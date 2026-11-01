@@ -24,7 +24,7 @@ export async function snapshotDb(srcPath, destPath) {
   // Use SQLite backup so WAL-backed Pi DBs are captured consistently while still open.
   const src = new DatabaseSync(srcPath);
   try {
-    backup(src, destPath);
+    await backup(src, destPath);
   } finally {
     src.close();
   }
