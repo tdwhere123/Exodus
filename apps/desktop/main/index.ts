@@ -16,7 +16,7 @@ async function createWindow(): Promise<void> {
       sandbox: true,
     },
   });
-  await win.loadFile(path.join(here, "../renderer/index.html"));
+  await win.loadFile(path.join(here, "../../renderer/index.html"));
 }
 
 app.whenReady().then(() => {
