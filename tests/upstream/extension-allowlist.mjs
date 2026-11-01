@@ -2,7 +2,6 @@
 /**
  * Extension allowlist: registry.install must not expand an explicit conversation allowlist.
  * Neg detectability: default "all installed" conversation DOES see the new tool.
- * 对应检查项：P09
  */
 import { rm } from "node:fs/promises";
 import { join } from "node:path";

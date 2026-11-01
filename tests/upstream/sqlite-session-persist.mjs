@@ -2,7 +2,6 @@
 /**
  * SQLite session persistence: reopen reads same session, documents, pending submission.
  * Order: negative control first, then positive (crash mid-tool + reopen).
- * 对应检查项：P02
  */
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";

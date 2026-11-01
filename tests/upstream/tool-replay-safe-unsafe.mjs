@@ -3,7 +3,6 @@
  * Tool replay safe vs unsafe: prove detection (safe replays) BEFORE claiming non-safe does not.
  * Negative (detectability): safe tool after crash → execute count 1→2.
  * Positive non-safe: unsafe tool after crash → count stays 1 + interrupted result.
- * 对应检查项：P07
  */
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";

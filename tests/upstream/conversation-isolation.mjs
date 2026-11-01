@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
  * Multi-conversation isolation: config/history/execution do not mix.
- * 对应检查项：P04
  */
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";

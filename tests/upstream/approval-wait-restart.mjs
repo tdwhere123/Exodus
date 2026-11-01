@@ -2,7 +2,6 @@
 /**
  * Approval wait across process restart: beforeTool gate blocks until gate file appears.
  * Crash while blocked; reopen must resume wait then release.
- * 对应检查项：附加·审批跨重启
  */
 import { writeFile, readFile, rm, access } from "node:fs/promises";
 import { join } from "node:path";

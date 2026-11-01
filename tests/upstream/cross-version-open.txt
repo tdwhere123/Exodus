@@ -1,2 +1,2 @@
 NOT_RUN: cross-version open of old SQLite with a different pi-durable version.
-Reason: EX-002 lock matrix is tip 0245cbef + @earendil-works/pi-durable@1.4.0 only; introducing a second package version would violate the freeze. Requires a sanctioned second version artifact from platform/research before probing.
+Reason: lock matrix is tip 0245cbef + @earendil-works/pi-durable@1.4.0 only; introducing a second package version would violate the freeze. Requires a sanctioned second version artifact from platform/research before probing.

@@ -3,7 +3,6 @@
  * View reconnect / late-join incremental events:
  * Neg: if late-join replayed full history as events, we would see message_start for already-committed user entry.
  * Pos: late join gets current snapshot/view; subsequent events are only new deltas (no full history replay).
- * 对应检查项：P08
  */
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";

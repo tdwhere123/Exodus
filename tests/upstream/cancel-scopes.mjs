@@ -2,7 +2,6 @@
 /**
  * Cancel scopes — foreground / work-item / background; each path: negative then positive.
  * Hang tools respect context.abortSignal so abort/abortTask can complete.
- * 对应检查项：P06
  */
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";

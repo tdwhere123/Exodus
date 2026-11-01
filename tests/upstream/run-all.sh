@@ -2,7 +2,7 @@
 set -euo pipefail
 export PATH="${HOME}/.local/node-current/bin:${PATH}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-EV_ROOT="${EV_ROOT:-/workspace/projects/exodus-eng/evidence/g0/ex-002-upstream-probes}"
+EV_ROOT="${EV_ROOT:?set EV_ROOT to the evidence pack root}"
 cd "$ROOT"
 NODE_BIN="$(command -v node)"
 echo "node=$NODE_BIN"

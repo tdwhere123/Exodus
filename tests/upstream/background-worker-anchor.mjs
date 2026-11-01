@@ -4,7 +4,6 @@
  * 1) Neg detectability: non-background owned child stops on parent abort
  * 2) Pos: background owned child continues after parent abort; no UI/view
  * 3) Pos: reporter requestId → reopen does not double-post report
- * 对应检查项：P05
  */
 import { writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
