@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * P02 native persistence: SQLite reopen reads same session, documents, pending submission.
+ * SQLite session persistence: reopen reads same session, documents, pending submission.
  * Order: negative control first, then positive (crash mid-tool + reopen).
+ * 对应检查项：P02
  */
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -42,11 +43,11 @@ const Notes = defineDoc({
   checkpointWhen: () => false,
 });
 
-function probeRegistry(hangPath) {
+function persistRegistry(hangPath) {
   const registry = createRegistry();
   registry.install(
     defineExtension({
-      name: "p02",
+      name: "persist",
       tools: [
         defineTool({
           name: "hang",
@@ -72,17 +73,17 @@ if (mode === "writer") {
   const db = join(dir, "session.sqlite");
   const hangPath = join(dir, "hang-count");
   const { harness, root } = await openStack(db, {
-    registry: probeRegistry(hangPath),
+    registry: persistRegistry(hangPath),
     responses: [fauxAssistantMessage([fauxToolCall("hang", {}, { id: "c1" })], { stopReason: "toolUse" })],
   });
   await root.commit(async (tx) => {
-    (await tx.doc(Notes, root.id)).text = "p02-persist-marker";
+    (await tx.doc(Notes, root.id)).text = "persist-marker";
   }, context);
-  const sub = await root.submit({ type: "input", content: "run hang", requestId: "p02-req-1" }, context);
+  const sub = await root.submit({ type: "input", content: "run hang", requestId: "persist-req-1" }, context);
   await waitForFile(hangPath + ".started");
   await writeFile(
     join(dir, "writer-meta.json"),
-    JSON.stringify({ rootId: root.id, submissionId: sub.id, requestId: "p02-req-1" }),
+    JSON.stringify({ rootId: root.id, submissionId: sub.id, requestId: "persist-req-1" }),
   );
   // Abrupt exit: simulates crash with pending tool / unsettled run (no harness.close).
   process.exit(0);
@@ -91,7 +92,7 @@ if (mode === "writer") {
 async function negativeEmptyDb(dir) {
   const emptyDb = join(dir, "empty.sqlite");
   const { harness, root } = await openStack(emptyDb, {
-    registry: probeRegistry(null),
+    registry: persistRegistry(null),
     responses: [fauxAssistantMessage("unused")],
   });
   const entries = await root.entries({}, 50, undefined, context);
@@ -99,7 +100,7 @@ async function negativeEmptyDb(dir) {
   const kinds = entries.items.map((e) => e.kind);
   log({ phase: "negative-empty", rootId: root.id, kinds, note });
   assert(kinds.length === 0, "empty db should have no transcript entries before submit");
-  assert(note === undefined || note.text === "", "empty db must not carry p02 marker");
+  assert(note === undefined || note.text === "", "empty db must not carry persist marker");
   await harness.close(context);
   return { ok: true, kinds, note };
 }
@@ -108,13 +109,13 @@ async function negativeWrongDb(dir, markerDbMeta) {
   // Open a different sqlite file; must NOT see the marker written to session.sqlite.
   const other = join(dir, "other.sqlite");
   const { harness, root } = await openStack(other, {
-    registry: probeRegistry(null),
+    registry: persistRegistry(null),
     responses: [fauxAssistantMessage("unused")],
   });
   const note = await harness.snapshot(Notes, root.id, context);
   const entries = await root.entries({}, 50, undefined, context);
   log({ phase: "negative-wrong-db", note, kinds: entries.items.map((e) => e.kind), expectAbsent: markerDbMeta });
-  assert(note === undefined || note.text !== "p02-persist-marker", "wrong db must not show marker");
+  assert(note === undefined || note.text !== "persist-marker", "wrong db must not show marker");
   await harness.close(context);
   return { ok: true };
 }
@@ -126,18 +127,18 @@ async function positive(dir) {
   assert(hangCountAfterCrash === 1, "writer must have entered hang once");
 
   const { harness, root } = await openStack(join(dir, "session.sqlite"), {
-    registry: probeRegistry(join(dir, "hang-count-reopen")),
+    registry: persistRegistry(join(dir, "hang-count-reopen")),
     responses: [fauxAssistantMessage("should-not-call")],
   });
   assert(root.id === meta.rootId, `root id mismatch ${root.id} vs ${meta.rootId}`);
   const note = await harness.snapshot(Notes, root.id, context);
-  assert(note?.text === "p02-persist-marker", `note missing: ${JSON.stringify(note)}`);
+  assert(note?.text === "persist-marker", `note missing: ${JSON.stringify(note)}`);
   const entries = await root.entries({}, 50, undefined, context);
   const kinds = entries.items.map((e) => e.kind);
   assert(kinds.includes("pi.user"), "user entry missing after reopen");
   assert(kinds.includes("pi.assistant"), "assistant entry missing after reopen");
 
-  const again = await root.submit({ type: "input", content: "run hang", requestId: "p02-req-1" }, context);
+  const again = await root.submit({ type: "input", content: "run hang", requestId: "persist-req-1" }, context);
   assert(again.id === meta.submissionId, `requestId did not reacquire submission ${again.id} vs ${meta.submissionId}`);
   const reacquired = await harness.submission(meta.submissionId, context);
   assert(!!reacquired, "harness.submission(id) missing");
@@ -175,7 +176,7 @@ async function positive(dir) {
   };
 }
 
-const dir = await shortWorkDir("ex002-p02-");
+const dir = await shortWorkDir("persist-");
 try {
   const neg1 = await negativeEmptyDb(dir);
   // Writer creates session.sqlite; then wrong-db negative; then positive reopen.
@@ -187,16 +188,16 @@ try {
 
   // Re-open the written DB for positive assertions (writer already ran).
   const { harness, root } = await openStack(join(dir, "session.sqlite"), {
-    registry: probeRegistry(join(dir, "hang-count-reopen")),
+    registry: persistRegistry(join(dir, "hang-count-reopen")),
     responses: [fauxAssistantMessage("should-not-call")],
   });
   assert(root.id === meta.rootId, "root id");
   const note = await harness.snapshot(Notes, root.id, context);
-  assert(note?.text === "p02-persist-marker", "document");
+  assert(note?.text === "persist-marker", "document");
   const entries = await root.entries({}, 50, undefined, context);
   const kinds = entries.items.map((e) => e.kind);
   assert(kinds.includes("pi.user") && kinds.includes("pi.assistant"), "session entries");
-  const again = await root.submit({ type: "input", content: "run hang", requestId: "p02-req-1" }, context);
+  const again = await root.submit({ type: "input", content: "run hang", requestId: "persist-req-1" }, context);
   assert(again.id === meta.submissionId, "pending submission reacquired by requestId");
   const insp = await harness.inspect(context);
   assert(
@@ -222,14 +223,14 @@ try {
   await harness.close(context);
 
   verdict(true, {
-    probe: "P02",
+    case: "sqlite-session-persist",
     negativeEmpty: neg1,
     negativeWrongDb: neg2,
     positive: { rootId: root.id, note, kinds, submissionId: again.id, settledStatus: settled.status },
   });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "P02", error: String(err?.stack || err) });
+  verdict(false, { case: "sqlite-session-persist", error: String(err?.stack || err) });
 } finally {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }
