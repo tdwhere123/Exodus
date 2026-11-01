@@ -19,6 +19,8 @@ SCRIPTS=(
   dup-deliver.mjs
   missing-target-session.mjs
   map-conflict.mjs
+  submit-error-pause.mjs
+  after-submit-before-mark.mjs
   no-pi-private-table.mjs
   storage-contrast.mjs
 )

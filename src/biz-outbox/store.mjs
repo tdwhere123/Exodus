@@ -245,7 +245,7 @@ export class BizStore {
    * @param {object} deps
    * @param {(piConversationId: string) => Promise<{submit: Function, id: string}|undefined>} deps.getConversation
    * @param {object} deps.context chord Context
-   * @param {{ skipPi?: boolean, afterBizMark?: () => void }} [hooks]
+   * @param {{ skipPi?: boolean, crashAfterSubmitBeforeMark?: boolean, afterBizMark?: () => void }} [hooks]
    */
   async deliverOne(deliveryId, deps, hooks = {}) {
     const row = this.getOutbox(deliveryId);
@@ -297,6 +297,14 @@ export class BizStore {
         { type: "input", content, requestId: row.delivery_id },
         deps.context,
       );
+      if (hooks.crashAfterSubmitBeforeMark) {
+        // Crash window: Pi submit already succeeded; leave outbox pending (no mark delivered).
+        return {
+          outcome: "crashed-after-submit-before-mark",
+          row: this.getOutbox(deliveryId),
+          submissionId: sub.id,
+        };
+      }
       const updated = this.markOutbox(deliveryId, {
         status: "delivered",
         piSubmissionId: sub.id,
