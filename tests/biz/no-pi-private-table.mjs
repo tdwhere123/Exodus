@@ -89,7 +89,7 @@ try {
     staticFindings: findings,
     piTables: tables,
     bizTablesAbsentFromPi: true,
-    apiSurface: ["Harness.conversation", "Conversation.submit(requestId)", "Harness.submissionByRequest"],
+    apiSurface: ["Harness.conversation", "Conversation.submit(requestId)", "Storage.submissionByRequest"],
   };
   log({ phase: "runtime-audit", ...report });
 
