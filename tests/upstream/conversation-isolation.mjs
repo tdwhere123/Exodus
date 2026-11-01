@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * P04 multi Conversation: config/history/execution do not mix.
+ * Multi-conversation isolation: config/history/execution do not mix.
+ * 对应检查项：P04
  */
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ import {
 } from "./lib.mjs";
 
 const Marker = defineDoc({
-  kind: "app.p04-marker",
+  kind: "app.notes-marker",
   version: 1,
   scope: "conversation",
   history: "latest",
@@ -36,13 +37,13 @@ const Marker = defineDoc({
   checkpointWhen: () => false,
 });
 
-const dir = await shortWorkDir("ex002-p04-");
+const dir = await shortWorkDir("isol-");
 const counter = join(dir, "hang");
 try {
   const registry = createRegistry();
   registry.install(
     defineExtension({
-      name: "p04",
+      name: "isolation",
       tools: [
         defineTool({
           name: "hang",
@@ -84,7 +85,7 @@ try {
   }, context);
 
   // Ensure tools visible
-  log({ phase: "p04-tools", a: (await a.agent(context)).tools.map((t) => t.name), b: (await b.agent(context)).tools.map((t) => t.name) });
+  log({ phase: "isolation-tools", a: (await a.agent(context)).tools.map((t) => t.name), b: (await b.agent(context)).tools.map((t) => t.name) });
 
   faux.setResponses([fauxAssistantMessage([fauxText("reply-A")])]);
   await (await a.submit({ type: "input", content: "hello-A", requestId: "a1" }, context)).wait(context);
@@ -98,7 +99,7 @@ try {
   const usersA = (await a.entries({}, 50, undefined, context)).items.filter((e) => UserEntry.is(e)).map((e) => e.model?.[0]?.content);
   const usersB = (await b.entries({}, 50, undefined, context)).items.filter((e) => UserEntry.is(e)).map((e) => e.model?.[0]?.content);
   const cross = markA?.who === "B" || markB?.who === "A" || usersA.includes("hello-B") || usersB.includes("hello-A");
-  log({ phase: "p04-isolation", ids: { a: a.id, b: b.id }, marks: { markA, markB }, usersA, usersB, crossWouldBe: cross, instructions: { a: agentA.instructions, b: agentB.instructions } });
+  log({ phase: "isolation-check", ids: { a: a.id, b: b.id }, marks: { markA, markB }, usersA, usersB, crossWouldBe: cross, instructions: { a: agentA.instructions, b: agentB.instructions } });
   assert(!cross, "no cross");
   assert(markA?.who === "A" && markB?.who === "B", "docs");
   assert(agentA.instructions === "agent-A-only" && agentB.instructions === "agent-B-only", "config");
@@ -113,21 +114,21 @@ try {
   await waitForFile(counter + ".started", { tries: 200, ms: 25 });
   const liveA = await harness.snapshot(LiveDoc, a.id, context);
   const liveB = await harness.snapshot(LiveDoc, b.id, context);
-  log({ phase: "p04-exec", aRun: !!liveA?.run, bRun: !!liveB?.run, aTools: liveA?.tools?.map((t) => t.status) });
+  log({ phase: "isolation-exec", aRun: !!liveA?.run, bRun: !!liveB?.run, aTools: liveA?.tools?.map((t) => t.status) });
   assert(liveA?.run !== undefined, "A executing");
   assert(liveB?.run === undefined, "B idle while A executes");
 
   await a.abort(context);
   await harness.close(context);
   verdict(true, {
-    probe: "P04",
+    case: "conversation-isolation",
     ids: { a: a.id, b: b.id },
     marks: { markA, markB },
     instructions: { a: agentA.instructions, b: agentB.instructions },
   });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "P04", error: String(err?.stack || err) });
+  verdict(false, { case: "conversation-isolation", error: String(err?.stack || err) });
 } finally {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }

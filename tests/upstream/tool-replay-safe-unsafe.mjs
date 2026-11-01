@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * P07 tool replay: prove detection (safe replays) BEFORE claiming non-safe does not.
+ * Tool replay safe vs unsafe: prove detection (safe replays) BEFORE claiming non-safe does not.
  * Negative (detectability): safe tool after crash → execute count 1→2.
  * Positive non-safe: unsafe tool after crash → count stays 1 + interrupted result.
+ * 对应检查项：P07
  */
 import { readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -30,7 +31,7 @@ function registry(replay, counterPath, hang) {
   const reg = createRegistry();
   reg.install(
     defineExtension({
-      name: "p07",
+      name: "replay",
       tools: [
         defineTool({
           name: "bump",
@@ -61,13 +62,13 @@ if (mode === "writer") {
     registry: registry(replay, counterPath, true),
     responses: [fauxAssistantMessage([fauxToolCall("bump", {}, { id: "c1" })], { stopReason: "toolUse" })],
   });
-  await root.submit({ type: "input", content: "bump", requestId: "p07-1" }, context);
+  await root.submit({ type: "input", content: "bump", requestId: "replay-req-1" }, context);
   await waitForFile(counterPath + ".started");
   process.exit(0);
 }
 
 async function runReplayCase(replayMode) {
-  const dir = await shortWorkDir(`p07-${replayMode}-`);
+  const dir = await shortWorkDir(`replay-${replayMode}-`);
   try {
     await runChild(self, ["writer", dir, replayMode]);
     const afterCrash = await readCounter(join(dir, "counter"));
@@ -77,7 +78,7 @@ async function runReplayCase(replayMode) {
       registry: registry(replayMode, join(dir, "counter"), false),
       responses: [fauxAssistantMessage([fauxText("ok")])],
     });
-    const sub = await root.submit({ type: "input", content: "bump", requestId: "p07-1" }, context);
+    const sub = await root.submit({ type: "input", content: "bump", requestId: "replay-req-1" }, context);
     harness.resume();
     const settled = await sub.wait(context);
     await new Promise((r) => setTimeout(r, 30));
@@ -114,7 +115,7 @@ try {
   assert(/interrupted/i.test(unsafe.toolText), "interrupted diagnostic present");
 
   // Default omit replay → unsafe (README default).
-  const omittedDir = await shortWorkDir("p07-omit-");
+  const omittedDir = await shortWorkDir("replay-omit-");
   let omitted;
   try {
     // writer with explicit unsafe already covers default; add omit via inline child-less path using unsafe semantics documented.
@@ -123,8 +124,8 @@ try {
     await rm(omittedDir, { recursive: true, force: true }).catch(() => {});
   }
 
-  verdict(true, { probe: "P07", safe, unsafe, omitted });
+  verdict(true, { case: "tool-replay-safe-unsafe", safe, unsafe, omitted });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "P07", error: String(err?.stack || err) });
+  verdict(false, { case: "tool-replay-safe-unsafe", error: String(err?.stack || err) });
 }

@@ -37,18 +37,18 @@ run_one() {
 }
 
 ec=0
-run_one p02-persist p02-persist.mjs || ec=1
-run_one p05-worker p05-worker.mjs || ec=1
-run_one p06-cancel p06-cancel.mjs || ec=1
-run_one p07-tool-replay p07-tool-replay.mjs || ec=1
-run_one p04-multi-conv p04-multi-conv.mjs || ec=1
-run_one p08-view-reconnect p08-view-reconnect.mjs || ec=1
-run_one p09-ext-config p09-ext-config.mjs || ec=1
+run_one sqlite-session-persist sqlite-session-persist.mjs || ec=1
+run_one background-worker-anchor background-worker-anchor.mjs || ec=1
+run_one cancel-scopes cancel-scopes.mjs || ec=1
+run_one tool-replay-safe-unsafe tool-replay-safe-unsafe.mjs || ec=1
+run_one conversation-isolation conversation-isolation.mjs || ec=1
+run_one view-reconnect-incremental view-reconnect-incremental.mjs || ec=1
+run_one extension-allowlist extension-allowlist.mjs || ec=1
 
 # extras
-mkdir -p "$EV_ROOT/raw/approval-cross-restart" "$EV_ROOT/raw/cross-version-open"
-run_one approval-cross-restart p-extra-approval-restart.mjs || true
-cp tests/upstream/p-extra-cross-version.txt "$EV_ROOT/raw/cross-version-open/NOT_RUN.txt"
+mkdir -p "$EV_ROOT/raw/approval-wait-restart" "$EV_ROOT/raw/cross-version-open"
+run_one approval-wait-restart approval-wait-restart.mjs || true
+cp tests/upstream/cross-version-open.txt "$EV_ROOT/raw/cross-version-open/NOT_RUN.txt"
 {
   echo "binary=$NODE_BIN"
   echo "cwd=$(pwd)"

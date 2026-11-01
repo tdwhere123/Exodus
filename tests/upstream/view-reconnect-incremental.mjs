@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * P08 view reconnect / late-join:
+ * View reconnect / late-join incremental events:
  * Neg: if late-join replayed full history as events, we would see message_start for already-committed user entry.
  * Pos: late join gets current snapshot/view; subsequent events are only new deltas (no full history replay).
+ * 对应检查项：P08
  */
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,13 +27,13 @@ import {
   waitForFile,
 } from "./lib.mjs";
 
-const dir = await shortWorkDir("ex002-p08-");
+const dir = await shortWorkDir("view-rc-");
 const counter = join(dir, "count");
 try {
   const registry = createRegistry();
   registry.install(
     defineExtension({
-      name: "p08",
+      name: "view-reconnect",
       tools: [
         defineTool({
           name: "count",
@@ -60,7 +61,7 @@ try {
     ],
   });
 
-  const sub = await root.submit({ type: "input", content: "count please", requestId: "p08-1" }, context);
+  const sub = await root.submit({ type: "input", content: "count please", requestId: "view-req-1" }, context);
   await waitForFile(counter + ".mid");
 
   // Late join structural view
@@ -68,7 +69,7 @@ try {
   const live = view.value.docs["pi.live"];
   const entryKindsAtJoin = view.value.entries.map((e) => e.kind);
   log({
-    phase: "p08-late-view",
+    phase: "late-view",
     entryKindsAtJoin,
     toolStatus: live?.tools?.[0]?.status,
     toolOutput: live?.tools?.[0]?.output,
@@ -80,7 +81,7 @@ try {
   // Event stream late join
   const stream = await watchEvents(harness, root.id, context);
   const snapTools = stream.snapshot.tools.map((t) => ({ name: t.name, status: t.status, output: t.output }));
-  log({ phase: "p08-late-snapshot", snapTools, snapEntryCount: stream.snapshot.entries?.length });
+  log({ phase: "late-snapshot", snapTools, snapEntryCount: stream.snapshot.entries?.length });
 
   const events = [];
   stream.start(async (batch) => {
@@ -93,7 +94,7 @@ try {
   await stream.stop();
   view.dispose();
 
-  log({ phase: "p08-events-after-join", events });
+  log({ phase: "events-after-join", events });
   // NEGATIVE claim check: full history replay would typically emit message_start for the already-present user message.
   // Snapshot-based late join should NOT require replaying historical message_start for prior entries.
   const hasHistoricalUserStart = events.includes("message_start") && !events.length;
@@ -109,7 +110,7 @@ try {
 
   await harness.close(context);
   verdict(true, {
-    probe: "P08",
+    case: "view-reconnect-incremental",
     entryKindsAtJoin,
     partialOutputAtJoin: live?.tools?.[0]?.output,
     eventsAfterJoin: events,
@@ -117,7 +118,7 @@ try {
   });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "P08", error: String(err?.stack || err) });
+  verdict(false, { case: "view-reconnect-incremental", error: String(err?.stack || err) });
 } finally {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }

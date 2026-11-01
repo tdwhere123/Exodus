@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Extra (no separate probe id): approval-style beforeTool block across process restart.
- * Hook blocks tool until a gate file appears; crash while blocked; reopen must resume wait (still blocked) then release.
+ * Approval wait across process restart: beforeTool gate blocks until gate file appears.
+ * Crash while blocked; reopen must resume wait then release.
+ * 对应检查项：附加·审批跨重启
  */
 import { writeFile, readFile, rm, access } from "node:fs/promises";
 import { join } from "node:path";
@@ -65,7 +66,7 @@ if (mode === "writer") {
   process.exit(0); // crash while approval pending
 }
 
-const dir = await shortWorkDir("ex002-appr-");
+const dir = await shortWorkDir("appr-wait-");
 try {
   await runChild(self, ["writer", dir]);
   const seenAfterCrash = await readFile(join(dir, "seen"), "utf8");
@@ -86,10 +87,10 @@ try {
   const settled = await sub.wait(context);
   log({ phase: "after-approve", settled });
   await harness.close(context);
-  verdict(true, { probe: "EXTRA-approval-restart", settledStatus: settled.status, note: "best-effort; see KNOWN-RISKS if beforeTool not re-entered" });
+  verdict(true, { case: "approval-wait-restart", settledStatus: settled.status, note: "best-effort; see KNOWN-RISKS if beforeTool not re-entered" });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "EXTRA-approval-restart", error: String(err?.stack || err) });
+  verdict(false, { case: "approval-wait-restart", error: String(err?.stack || err) });
 } finally {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }

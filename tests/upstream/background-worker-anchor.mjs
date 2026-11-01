@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * P05 background Worker
+ * Background worker / anchor: owned child lifecycle and reporter idempotency.
  * 1) Neg detectability: non-background owned child stops on parent abort
  * 2) Pos: background owned child continues after parent abort; no UI/view
  * 3) Pos: reporter requestId → reopen does not double-post report
+ * 对应检查项：P05
  */
 import { writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -37,7 +38,7 @@ const self = fileURLToPath(import.meta.url);
 const mode = process.argv[2] ?? "main";
 
 const Subagents = defineDoc({
-  kind: "app.p05-subagents",
+  kind: "app.bg-subagents",
   version: 1,
   scope: "conversation",
   history: "latest",
@@ -47,7 +48,7 @@ const Subagents = defineDoc({
 });
 
 const Anchor = defineTask({
-  name: "app.p05-anchor",
+  name: "app.bg-anchor",
   version: 1,
   initial: () => ({ phase: "done" }),
   phases: {
@@ -59,7 +60,7 @@ const Anchor = defineTask({
 });
 
 const Reporter = defineTask({
-  name: "app.p05-reporter",
+  name: "app.bg-reporter",
   version: 1,
   initial: () => ({ phase: "deliver" }),
   phases: {
@@ -67,7 +68,7 @@ const Reporter = defineTask({
       const { conversationId, message } = reporter.input;
       const subagent = await runtime.conversation(conversationId, taskContext);
       const submission = await subagent.submit(
-        { type: "input", content: message, requestId: `p05-sub:${reporter.id}` },
+        { type: "input", content: message, requestId: `bg-sub:${reporter.id}` },
         taskContext,
       );
       const settled = await submission.wait(taskContext);
@@ -90,7 +91,7 @@ const Reporter = defineTask({
             type: "input",
             content: `[report] ${report}`,
             whenBusy: "followUp",
-            requestId: `p05-rep:${reporter.id}`,
+            requestId: `bg-rep:${reporter.id}`,
           },
           taskContext,
         );
@@ -124,7 +125,7 @@ function hangTool(counterPath) {
 
 function makeRegistry(counterPath) {
   const registry = createRegistry();
-  registry.install(defineExtension({ name: "p05", tasks: [Anchor, Reporter], tools: [hangTool(counterPath)] }));
+  registry.install(defineExtension({ name: "bg-worker", tasks: [Anchor, Reporter], tools: [hangTool(counterPath)] }));
   return registry;
 }
 
@@ -148,7 +149,7 @@ async function negativeNonBackgroundStops(dir) {
   await root.abort(context);
   await new Promise((r) => setTimeout(r, 80));
   const after = await harness.snapshot(LiveDoc, childId, context);
-  log({ phase: "p05-neg-nonbg-stopped", childRun: after?.run ?? null });
+  log({ phase: "bg-neg-nonbg-stopped", childRun: after?.run ?? null });
   assert(after?.run === undefined, "neg: non-background child stops on parent abort");
   await harness.close(context);
   return { ok: true };
@@ -175,7 +176,7 @@ async function positiveBackgroundContinues(dir) {
   await root.abort(context);
   await new Promise((r) => setTimeout(r, 80));
   const after = await harness.snapshot(LiveDoc, childId, context);
-  log({ phase: "p05-pos-bg-continues-no-ui", childRun: !!after?.run, tools: after?.tools?.map((t) => t.status) });
+  log({ phase: "bg-pos-continues-no-ui", childRun: !!after?.run, tools: after?.tools?.map((t) => t.status) });
   assert(after?.run !== undefined, "background child continues after parent abort without UI");
   await root.abort(context, { background: true });
   await harness.close(context);
@@ -232,7 +233,7 @@ if (mode === "reporter-writer") {
 async function positiveNoDuplicateReport(dir) {
   await runChild(self, ["reporter-writer", dir]);
   const meta = JSON.parse(await readFile(join(dir, "meta.json"), "utf8"));
-  log({ phase: "p05-writer-meta", meta });
+  log({ phase: "bg-writer-meta", meta });
   assert(meta.phase === "report" || meta.phase === "done-early", `unexpected writer phase ${meta.phase}`);
 
   const counter = join(dir, "rep-counter");
@@ -248,7 +249,7 @@ async function positiveNoDuplicateReport(dir) {
   await harness.waitForTask(meta.reporterId, context);
   await root.waitForIdle(context);
   const doc1 = await harness.snapshot(Subagents, root.id, context);
-  log({ phase: "p05-after-reopen", doc: doc1 });
+  log({ phase: "bg-after-reopen", doc: doc1 });
   assert(doc1?.reportPosts === 1, `reportPosts===1 after reopen, got ${doc1?.reportPosts}`);
 
   await harness.close(context);
@@ -267,7 +268,7 @@ async function positiveNoDuplicateReport(dir) {
       type: "input",
       content: `[report] child-answer-unique`,
       whenBusy: "followUp",
-      requestId: `p05-rep:${meta.reporterId}`,
+      requestId: `bg-rep:${meta.reporterId}`,
     },
     context,
   );
@@ -277,27 +278,27 @@ async function positiveNoDuplicateReport(dir) {
   const reports = page.items.filter(
     (e) => UserEntry.is(e) && String(e.model?.[0]?.content ?? "").includes("[report]"),
   );
-  log({ phase: "p05-second-reopen", doc: doc2, reportEntries: reports.length });
+  log({ phase: "bg-second-reopen", doc: doc2, reportEntries: reports.length });
   assert(doc2?.reportPosts === 1, "reportPosts must stay 1 across second reopen");
   assert(reports.length === 1, `exactly one [report] user entry, got ${reports.length}`);
   await second.harness.close(context);
   return { ok: true, reportPosts: doc2.reportPosts, reportEntries: reports.length, writerPhase: meta.phase };
 }
 
-const dir = await shortWorkDir("ex002-p05-");
+const dir = await shortWorkDir("bg-anchor-");
 try {
   const neg = await negativeNonBackgroundStops(dir);
   const cont = await positiveBackgroundContinues(dir);
   const nodup = await positiveNoDuplicateReport(dir);
   verdict(true, {
-    probe: "P05",
+    case: "background-worker-anchor",
     negativeNonBackgroundStops: neg,
     backgroundContinuesNoUI: cont,
     noDuplicateReport: nodup,
   });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "P05", error: String(err?.stack || err) });
+  verdict(false, { case: "background-worker-anchor", error: String(err?.stack || err) });
 } finally {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }

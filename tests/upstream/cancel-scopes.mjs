@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * P06 cancel scopes — each path: negative control then positive.
+ * Cancel scopes — foreground / work-item / background; each path: negative then positive.
  * Hang tools respect context.abortSignal so abort/abortTask can complete.
+ * 对应检查项：P06
  */
 import { writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -28,7 +29,7 @@ import {
 } from "./lib.mjs";
 
 const Anchor = defineTask({
-  name: "app.p06-anchor",
+  name: "app.cancel-anchor",
   version: 1,
   initial: () => ({ phase: "done" }),
   phases: {
@@ -43,7 +44,7 @@ function makeRegistry(counterPath) {
   const registry = createRegistry();
   registry.install(
     defineExtension({
-      name: "p06",
+      name: "cancel",
       tasks: [Anchor],
       tools: [
         defineTool({
@@ -159,15 +160,15 @@ async function backgroundScope(dir) {
   return { ok: true, childId: ids.childId };
 }
 
-const dir = await shortWorkDir("ex002-p06-");
+const dir = await shortWorkDir("cancel-");
 try {
   const foreground = await foregroundScope(dir);
   const workItem = await workItemScope(dir);
   const background = await backgroundScope(dir);
-  verdict(true, { probe: "P06", foreground, workItem, background });
+  verdict(true, { case: "cancel-scopes", foreground, workItem, background });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "P06", error: String(err?.stack || err) });
+  verdict(false, { case: "cancel-scopes", error: String(err?.stack || err) });
 } finally {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }

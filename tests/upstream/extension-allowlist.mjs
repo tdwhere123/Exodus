@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * P09: registry.install must not expand an explicit conversation allowlist.
+ * Extension allowlist: registry.install must not expand an explicit conversation allowlist.
  * Neg detectability: default "all installed" conversation DOES see the new tool.
+ * 对应检查项：P09
  */
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ const dangerous = defineTool({
 });
 const Extra = defineExtension({ name: "extra", tools: [dangerous] });
 
-const dir = await shortWorkDir("ex002-p09-");
+const dir = await shortWorkDir("allowlist-");
 try {
   const registry = createRegistry();
   registry.install(Base);
@@ -37,30 +38,30 @@ try {
 
   await root.configure({ extensions: [Base], tools: [readTool] }, context);
   const beforeNames = (await root.agent(context)).tools.map((t) => t.name);
-  log({ phase: "p09-before-install", tools: beforeNames });
+  log({ phase: "before-install", tools: beforeNames });
   assert(beforeNames.includes("read_only") && !beforeNames.includes("danger_wipe"), "allowlist baseline");
 
   registry.install(Extra);
   const midNames = (await root.agent(context)).tools.map((t) => t.name);
-  log({ phase: "p09-after-registry-install", tools: midNames });
+  log({ phase: "after-registry-install", tools: midNames });
   assert(!midNames.includes("danger_wipe"), "explicit allowlist does not expand on registry.install");
   assert(midNames.includes("read_only"), "prior tool retained");
 
   const other = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
   const otherNames = (await other.agent(context)).tools.map((t) => t.name);
-  log({ phase: "p09-neg-default-all-installed", tools: otherNames });
+  log({ phase: "neg-default-all-installed", tools: otherNames });
   assert(otherNames.includes("danger_wipe"), "neg: default-all sees newly installed tool");
 
   await root.configure({ extensions: [Base, Extra], tools: [readTool, dangerous] }, context);
   const afterNames = (await root.agent(context)).tools.map((t) => t.name);
-  log({ phase: "p09-after-explicit-select", tools: afterNames });
+  log({ phase: "after-explicit-select", tools: afterNames });
   assert(afterNames.includes("danger_wipe"), "explicit configure can grant tool");
 
   await harness.close(context);
-  verdict(true, { probe: "P09", beforeNames, midNames, otherNames, afterNames });
+  verdict(true, { case: "extension-allowlist", beforeNames, midNames, otherNames, afterNames });
 } catch (err) {
   console.error(err);
-  verdict(false, { probe: "P09", error: String(err?.stack || err) });
+  verdict(false, { case: "extension-allowlist", error: String(err?.stack || err) });
 } finally {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }
