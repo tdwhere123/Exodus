@@ -15,6 +15,7 @@ import {
   log,
   preparePair,
   sha256File,
+  snapshotDb,
   submissionByRequest,
   verdict,
   writeEvidenceMeta,
@@ -27,8 +28,12 @@ await writeEvidenceMeta(evDir, { command: "node tests/biz/storage-contrast.mjs" 
 
 const { dir, piPath, store, harness, root, bizPath, storage } = await preparePair();
 
-function hash(p) {
-  return sha256File(p);
+async function hashViaBackup(src, label) {
+  if (evDir) {
+    return snapshotDb(src, join(evDir, label + ".sqlite"));
+  }
+  const dest = join(dir, label + ".sqlite");
+  return snapshotDb(src, dest);
 }
 
 try {
@@ -42,8 +47,8 @@ try {
     payload: { text: "indep" },
     deliveries: [{ logicalSessionId: "ls-a", deliveryId: "del-c-indep" }],
   });
-  const indepBizHash = await hash(bizPath);
-  const indepPiHash = await hash(piPath);
+  const indepBizHash = await hashViaBackup(bizPath, "indep-biz");
+  const indepPiHash = await hashViaBackup(piPath, "indep-pi");
   assert(store.getOutbox("del-c-indep").status === "pending");
   const piSub = await submissionByRequest(storage, root.id, "del-c-indep");
   assert(!piSub, "independent: Pi has no submission yet — proves no cross-API atomicity");
@@ -57,7 +62,7 @@ try {
   `);
   prefixed.prepare(`INSERT INTO exodus_biz_documents(doc_id, body_json) VALUES(?,?)`).run("doc-pfx", JSON.stringify({ mode: "prefix" }));
   prefixed.close();
-  const prefixPiHash = await hash(piPath);
+  const prefixPiHash = await hashViaBackup(piPath, "prefix-pi");
 
   // Still: writing a prefixed table does NOT admit a Pi submission.
   const stillNo = await submissionByRequest(storage, root.id, "del-never");
