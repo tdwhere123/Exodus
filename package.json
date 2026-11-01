@@ -3,9 +3,25 @@
   "private": true,
   "description": "Exodus: local durable multi-agent workbench (Linux V1). Minimal upstream lock for @earendil-works/pi-durable@1.4.0.",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.19.0",
+    "pnpm": ">=10.0.0"
+  },
+  "packageManager": "pnpm@10.34.6",
+  "scripts": {
+    "typecheck": "pnpm -r --if-present typecheck",
+    "build": "pnpm -r --if-present build",
+    "test": "pnpm run test:unit && pnpm run test:boundary && pnpm run test:biz-smoke",
+    "test:unit": "pnpm --filter @exodus/contracts test && pnpm --filter @exodus/runtime test",
+    "test:boundary": "node tests/boundary/import-boundaries.test.mjs",
+    "test:biz-smoke": "node --check src/biz-outbox/index.mjs && node --check src/biz-outbox/store.mjs && node --check src/biz-outbox/deliver.mjs",
+    "test:biz": "bash tests/biz/run-all.sh",
+    "test:upstream": "bash tests/upstream/run-all.sh",
+    "start:runtime": "pnpm --filter @exodus/runtime start"
   },
   "dependencies": {
     "@earendil-works/pi-durable": "1.4.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }
