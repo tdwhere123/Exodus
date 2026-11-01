@@ -2,7 +2,7 @@
 /**
  * Audit: business code does not write Pi private SQLite tables; only public Harness APIs.
  */
-import { readFile, writeFile, readdir } from "node:fs/promises";
+import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import {
@@ -19,7 +19,9 @@ import {
   writeEvidenceMeta,
 } from "./lib.mjs";
 
-const evDir = await ensureEvidenceDir("raw");
+const evRoot = process.env.EV_ROOT;
+const evDir = evRoot ? join(evRoot, "raw") : null;
+if (evDir) await mkdir(evDir, { recursive: true });
 const repoRoot = join(import.meta.dirname, "../..");
 
 async function collectSources(dir, acc = []) {
@@ -102,12 +104,8 @@ try {
 
   // Evidence file at raw/no-pi-private-table.txt (not a directory)
   if (evDir) {
-    await writeEvidenceMeta(evDir, { command: "node tests/biz/no-pi-private-table.mjs" });
-    // overwrite meta into parent raw is messy; write the required file:
     await writeFile(join(evDir, "no-pi-private-table.txt"), textOut + JSON.stringify(report, null, 2) + "\n");
-    // Also a small dir for hashes/command consistency
     const sub = join(evDir, "no-pi-private-table-run");
-    const { mkdir } = await import("node:fs/promises");
     await mkdir(sub, { recursive: true });
     await writeEvidenceMeta(sub, { command: "node tests/biz/no-pi-private-table.mjs" });
     const bizHash = await snapshotDb(bizPath, join(sub, "biz-after.sqlite"));

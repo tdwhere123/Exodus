@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { backup, DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 import { openBizStore, piDepsFromHarness } from "../../src/biz-outbox/index.mjs";
@@ -20,7 +21,13 @@ export async function sha256File(path) {
 }
 
 export async function snapshotDb(srcPath, destPath) {
-  await copyFile(srcPath, destPath);
+  // Use SQLite backup so WAL-backed Pi DBs are captured consistently while still open.
+  const src = new DatabaseSync(srcPath);
+  try {
+    backup(src, destPath);
+  } finally {
+    src.close();
+  }
   return sha256File(destPath);
 }
 
