@@ -1,0 +1,11 @@
+{
+  "name": "exodus",
+  "private": true,
+  "description": "Exodus: local durable multi-agent workbench (Linux V1). Minimal upstream lock for EX-001/P01 A4.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@earendil-works/pi-durable": "1.4.0"
+  }
+}
