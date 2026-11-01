@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "renderer/src",
+    "outDir": "dist/renderer",
+    "lib": ["ES2022", "DOM"],
+    "types": [],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": false,
+    "composite": true
+  },
+  "references": [{ "path": "../../packages/contracts" }],
+  "include": ["renderer/src/**/*.ts"],
+  "exclude": ["dist"]
+}
