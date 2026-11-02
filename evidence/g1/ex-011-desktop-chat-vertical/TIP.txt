@@ -1,4 +1,5 @@
-tip: (pending local commit)
+tip: 2ad7414424285685f03346bd5e82e1d50832bd7a
 rebase onto: 569e552d75e25ebda5edc9253e5beee0cb77d724
-mount commit (domain HTTP/SSE vertical): (see git log after rebase; prior e639459d…)
-note: Pi deliveryDeps + generation register tip pending; do not push until 阿墨授权.
+mount commit (domain HTTP/SSE vertical): ce13dea53f3fd2eae3d3f21f7bcf1bb405dfc5c8
+pi-wire commit: 2ad7414424285685f03346bd5e82e1d50832bd7a
+note: local tip only; do not push until 阿墨授权. Frontend tip 595880b already on branch; Pi wire is this tip.
