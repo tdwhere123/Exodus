@@ -4,7 +4,7 @@ pnpm: 10.34.6
 branch: g1/frontend-design-prototype
 baseline: 6ac0e85baedccff0eea7bc2be89ade9f8575e8b8
 code_tip: ea99d040f4f975816e70813dcbd01f8967ea75db
-head: c83a6c51dc20f1938bce9a1cb60948a971a2bc8f
+head: ee7efdf82ecbbc582561c9573dd359803643014a
 head_tag: frontend-design-prototype-review
 authority: in-repo evidence/g1/ex-048-frontend-design-prototype on g1/frontend-design-prototype
 note: head equals git rev-parse HEAD at the moment this versions.txt was written; after the stamp commit amend, prefer head_tag / git rev-parse HEAD as the review tip.
