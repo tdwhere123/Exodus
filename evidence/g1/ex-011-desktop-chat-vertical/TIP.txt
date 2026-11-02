@@ -1,5 +1,7 @@
 tip: 2ad7414424285685f03346bd5e82e1d50832bd7a
+pi-wire: 2ad7414424285685f03346bd5e82e1d50832bd7a
+mount (HTTP/SSE): ce13dea53f3fd2eae3d3f21f7bcf1bb405dfc5c8
 rebase onto: 569e552d75e25ebda5edc9253e5beee0cb77d724
-mount commit (domain HTTP/SSE vertical): ce13dea53f3fd2eae3d3f21f7bcf1bb405dfc5c8
-pi-wire commit: 2ad7414424285685f03346bd5e82e1d50832bd7a
-note: local tip only; do not push until 阿墨授权. Frontend tip 595880b already on branch; Pi wire is this tip.
+frontend tip on branch (separate): 595880bc81c932765a3f249ced1e2bc2bbc186e8
+branch HEAD at evidence stamp: 8e5ba9bfd591f0f2c9c087bb3bfe9f5eb6a85b6d
+note: reviewed tip = pi-wire feature; tip-align docs may sit above. local only — 勿 push/合. Card-level model E2E NOT claimed.
