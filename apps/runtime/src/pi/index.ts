@@ -67,3 +67,5 @@ export {
   MEMORY_SECTION_MARKER,
   type SnapshotInjectOptions,
 } from "./memory/snapshot-inject.js";
+
+export { piDeliveryDepsFromHarness } from "./delivery-deps.js";

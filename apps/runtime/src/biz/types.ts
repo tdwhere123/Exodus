@@ -1,0 +1,152 @@
+export const OUTBOX_STATUSES = Object.freeze([
+  "pending",
+  "delivered",
+  "failed",
+  "blocked",
+] as const);
+export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
+
+export const SESSION_MAP_STATUSES = Object.freeze([
+  "active",
+  "blocked",
+  "retired",
+] as const);
+export type SessionMapStatus = (typeof SESSION_MAP_STATUSES)[number];
+
+export const WORK_ITEM_STATUSES = Object.freeze([
+  "draft",
+  "ready",
+  "running",
+  "waiting",
+  "review",
+  "succeeded",
+  "failed",
+  "cancelled",
+] as const);
+export type WorkItemStatus = (typeof WORK_ITEM_STATUSES)[number];
+
+export const APPROVAL_STATUSES = Object.freeze([
+  "pending",
+  "approved",
+  "rejected",
+  "expired",
+  "revoked",
+] as const);
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+export const ROOM_KINDS = Object.freeze(["dm", "group", "peer"] as const);
+export type RoomKind = (typeof ROOM_KINDS)[number];
+
+export type RoomRow = {
+  room_id: string;
+  kind: RoomKind;
+  title: string | null;
+  status: "active" | "archived";
+  revision: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type WorkItemRow = {
+  work_item_id: string;
+  room_id: string | null;
+  title: string;
+  goal_json: string;
+  status: WorkItemStatus;
+  assignee_agent_id: string | null;
+  assignment_epoch: number;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AttemptRow = {
+  attempt_id: string;
+  work_item_id: string;
+  agent_id: string;
+  config_revision: string;
+  status: string;
+  pi_conversation_id: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  summary: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ApprovalRow = {
+  approval_id: string;
+  work_item_id: string | null;
+  attempt_id: string | null;
+  action_kind: string;
+  target_summary: string;
+  status: ApprovalStatus;
+  decision_note: string | null;
+  expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type BizMessageRow = {
+  message_id: string;
+  room_id: string;
+  author_kind: string;
+  author_id: string;
+  payload_json: string;
+  work_item_id: string | null;
+  created_at: string;
+};
+
+export type SessionMapRow = {
+  logical_session_id: string;
+  pi_conversation_id: string;
+  room_id: string | null;
+  status: SessionMapStatus;
+  note: string | null;
+  updated_at: string;
+};
+
+export type TaskMapRow = {
+  work_item_id: string;
+  attempt_id: string;
+  pi_task_id: string;
+  pi_conversation_id: string | null;
+  config_revision: string;
+  status: SessionMapStatus;
+  note: string | null;
+  updated_at: string;
+};
+
+export type OutboxRow = {
+  delivery_id: string;
+  message_id: string;
+  logical_session_id: string;
+  status: OutboxStatus;
+  pi_submission_id: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Injected Pi public-surface deps — no direct Pi private tables. */
+export type DeliveryDeps = {
+  context: unknown;
+  getConversation: (
+    piConversationId: string,
+  ) => Promise<{ submit: Function; id: string } | undefined>;
+  /** Optional observable: whether a prior submit with this requestId exists. */
+  findSubmissionByRequest?: (
+    piConversationId: string,
+    requestId: string,
+  ) => Promise<{ id: string } | undefined>;
+};
+
+export class MapConflictError extends Error {
+  readonly code = "MAP_CONFLICT";
+  readonly existing: unknown;
+  constructor(message: string, existing: unknown) {
+    super(message);
+    this.name = "MapConflictError";
+    this.existing = existing;
+  }
+}
