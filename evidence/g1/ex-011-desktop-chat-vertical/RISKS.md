@@ -1,10 +1,11 @@
-# RISKS｜桌面聊天纵链（Pi deliveryDeps 接线后）
+# RISKS｜桌面聊天纵链（bridge 打回修后）
 
-1. **真实模型 E2E**：无 vault 密钥时 outbox 显式 `blocked`（missing-provider-secret）。有密钥后的模型回答 / ViewEvent 投影仍待端到端钉证；勿宣称卡级 E2E 已通。
-2. **partial token**：合同允许中间 token 不经 ViewEvent；仅已提交 `message.appended` 保证不丢。Pi 流式增量未挂桌面投影。
-3. **hostActor 固定**：`desktop-local` user；尚无 per-login 身份映射（与 local-auth token 通道一致但非用户账户体系）。
-4. **SSE ring**：cursor 过旧会 `gap`；客户端须 refetch snapshot + messages 页。
-5. **前端默认 mock**：产品路径须在挂载 tip 后切 HTTP/bridge client；密钥仍禁进 renderer。同 wt 前端 WIP 未纳入本 tip。
-6. **stop 与 Pi abort**：已接 registry←outbox register←`conversation.abort`；hang/faux 探针已证 HTTP `cancelled:true`。真人长生成与 ownerless 边界仍对照 `pi/contract-suite`。
-7. **EXODUS_PI_FAUX**：仅可测路径；生产勿设。faux≠真实供应商。
-8. **delivered 语义**：outbox `delivered` = Pi 已接受 submission（非工具/模型最终完成）。密钥门闩在 submit 前，避免无密钥假成功。
+1. **真实模型 E2E**：领域 deliveryDeps 已挂；无 vault 密钥时 outbox 显式 `blocked`。有密钥后的模型回答 / ViewEvent 投影仍待端到端钉证；勿宣称卡级 E2E 已通。
+2. **IME**：TextArea composition 仍在代码路径；**实机未核**（打回项诚实保留）。
+3. **partial token**：合同允许中间 token 不经 ViewEvent；仅已提交 `message.appended` 保证不丢。
+4. **hostActor 固定**：`desktop-local` user；尚无 per-login 身份映射。
+5. **SSE ring**：cursor 过旧会 `gap`；客户端须 refetch snapshot + messages 页。
+6. **Bearer 边界**：main 现忽略客户端 Authorization；若日后有非 bridge 直连 fetch 误把密钥放进 renderer，仍属违规——本修不解除「密钥禁进 renderer」约束。
+7. **无 baseUrl/token**：bridge 返回 503/401；App isError 面依赖 Query 抛错/失败态，需产品路径把非 2xx 转成 query error（HTTP client 已 throw on !ok）。
+8. **EXODUS_PI_FAUX**：仅可测路径；生产勿设。
+9. **未 push / 未合**：本地 tip；与 remote 已 diverge，合入须另授权。

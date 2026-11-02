@@ -1,6 +1,7 @@
-tip: 2ad7414424285685f03346bd5e82e1d50832bd7a
+tip: a44706502078fe0582bbb9914ff13f7c83e3b567
+frontend (HTTP/bridge kickback fix): a44706502078fe0582bbb9914ff13f7c83e3b567
+prior frontend HTTP wire tip: 595880bc81c932765a3f249ced1e2bc2bbc186e8
 pi-wire: 2ad7414424285685f03346bd5e82e1d50832bd7a
 mount (HTTP/SSE): ce13dea53f3fd2eae3d3f21f7bcf1bb405dfc5c8
 rebase onto: 569e552d75e25ebda5edc9253e5beee0cb77d724
-frontend tip on branch (separate): 595880bc81c932765a3f249ced1e2bc2bbc186e8
-note: reviewed tip = pi-wire feature commit; evidence docs may sit above. local only — 勿 push/合. Card-level model E2E NOT claimed. SUMS recomputed after raw align (2026-11-02).
+note: reviewed tip for阿墨 = frontend kickback fix. deliveryDeps/IME still NOT claimed card-complete. local only — 勿 push/合. no apps/runtime in this tip.
