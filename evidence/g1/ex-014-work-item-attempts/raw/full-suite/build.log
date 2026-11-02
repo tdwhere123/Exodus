@@ -1,0 +1,21 @@
+
+> exodus@ build /workspace/projects/exodus-eng/Exodus-ex014
+> pnpm -r --if-present build
+
+Scope: 3 of 4 workspace projects
+packages/contracts build$ tsc -b
+packages/contracts build: Done
+apps/desktop build$ tsc -b && vite build
+apps/runtime build$ tsc -b && mkdir -p dist/biz && cp src/biz/schema.sql dist/biz/schema.sql
+apps/runtime build: Done
+apps/desktop build: vite v6.3.5 building for production...
+apps/desktop build: transforming...
+apps/desktop build: ✓ 109 modules transformed.
+apps/desktop build: rendering chunks...
+apps/desktop build: computing gzip size...
+apps/desktop build: ../dist/renderer-ui/index.html                   0.42 kB │ gzip:  0.30 kB
+apps/desktop build: ../dist/renderer-ui/assets/index-JZtM7r8E.css    2.66 kB │ gzip:  1.07 kB
+apps/desktop build: ../dist/renderer-ui/assets/index-CmqHD26M.js   261.54 kB │ gzip: 80.60 kB │ map: 1,131.02 kB
+apps/desktop build: ✓ built in 915ms
+apps/desktop build: Done
+EXIT:0

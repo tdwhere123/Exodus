@@ -1,0 +1,12 @@
+
+> exodus@ typecheck /workspace/projects/exodus-eng/Exodus-ex014
+> pnpm -r --if-present typecheck
+
+Scope: 3 of 4 workspace projects
+packages/contracts typecheck$ tsc -b --pretty false
+packages/contracts typecheck: Done
+apps/desktop typecheck$ tsc -b --pretty false && tsc -p tsconfig.renderer.json --pretty false --noEmit
+apps/runtime typecheck$ tsc -b --pretty false
+apps/runtime typecheck: Done
+apps/desktop typecheck: Done
+EXIT:0
