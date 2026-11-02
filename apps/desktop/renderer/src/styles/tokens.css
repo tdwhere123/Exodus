@@ -1,0 +1,86 @@
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --ex-font-sans: "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC",
+    "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --ex-font-mono: "JetBrains Mono", "Sarasa Mono SC", ui-monospace, monospace;
+
+  --ex-space-1: 4px;
+  --ex-space-2: 8px;
+  --ex-space-3: 12px;
+  --ex-space-4: 16px;
+  --ex-space-5: 24px;
+  --ex-space-6: 32px;
+
+  --ex-radius-sm: 4px;
+  --ex-radius-md: 8px;
+  --ex-radius-lg: 12px;
+
+  /* §18 shell widths: sidebar 240–280, inspector 320–400 */
+  --ex-sidebar-width: 260px;
+  --ex-inspector-width: 360px;
+  --ex-topbar-height: 48px;
+
+  /* Light gray three-column shell (own tokens; not a Grok brand copy) */
+  --ex-color-bg: #f0f0f0;
+  --ex-color-surface: #ffffff;
+  --ex-color-surface-2: #eef1f5;
+  --ex-color-border: #d5dbe3;
+  --ex-color-text: #1a2332;
+  --ex-color-text-muted: #5b677a;
+  /* Accent stays blue for buttons / nav selection / focus (not user bubble) */
+  --ex-color-accent: #2f6fed;
+  --ex-color-accent-fg: #ffffff;
+  --ex-color-danger: #c62828;
+  --ex-color-warning: #ef6c00;
+  --ex-color-success: #2e7d32;
+  --ex-color-info: #0277bd;
+  --ex-color-focus: #2f6fed;
+  --ex-shadow-drawer: 0 8px 32px rgba(16, 24, 40, 0.18);
+
+  /*
+   * Chat bubbles (sampled from session-page reference screenshot):
+   * user teal-green #149484 (dominant cluster ~#149484 / #189884), white fg;
+   * assistant gray #e8e8e8, dark fg. Do not reuse success green for user bubble.
+   */
+  --ex-color-bubble-user: #149484;
+  --ex-color-bubble-user-fg: #ffffff;
+  --ex-color-bubble-assistant: #e8e8e8;
+  --ex-color-bubble-assistant-fg: #1a2332;
+
+  --ex-status-available: #2e7d32;
+  --ex-status-busy: #ef6c00;
+  --ex-status-offline: #78909c;
+  --ex-status-error: #c62828;
+  --ex-status-pending: #5c6bc0;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ex-color-bg: #0f141c;
+  --ex-color-surface: #171e29;
+  --ex-color-surface-2: #212b3a;
+  --ex-color-border: #334155;
+  --ex-color-text: #e8eef7;
+  --ex-color-text-muted: #9aa8bc;
+  --ex-color-accent: #6b9bff;
+  --ex-color-accent-fg: #0b1220;
+  --ex-color-danger: #ef5350;
+  --ex-color-warning: #ffb74d;
+  --ex-color-success: #81c784;
+  --ex-color-info: #4fc3f7;
+  --ex-color-focus: #82b1ff;
+  --ex-shadow-drawer: 0 8px 32px rgba(0, 0, 0, 0.45);
+
+  /* Dark pair: same teal-green user hue; assistant uses surface-2 gray */
+  --ex-color-bubble-user: #149484;
+  --ex-color-bubble-user-fg: #ecfdf5;
+  --ex-color-bubble-assistant: #2a3444;
+  --ex-color-bubble-assistant-fg: #e8eef7;
+
+  --ex-status-available: #81c784;
+  --ex-status-busy: #ffb74d;
+  --ex-status-offline: #90a4ae;
+  --ex-status-error: #ef5350;
+  --ex-status-pending: #9fa8da;
+}

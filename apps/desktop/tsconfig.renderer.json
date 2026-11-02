@@ -2,15 +2,19 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "renderer/src",
-    "outDir": "dist/renderer",
-    "lib": ["ES2022", "DOM"],
+    "outDir": "dist/renderer-types",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": [],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "noEmit": false,
-    "composite": true
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": false
   },
-  "references": [{ "path": "../../packages/contracts" }],
-  "include": ["renderer/src/**/*.ts"],
-  "exclude": ["dist"]
+  "include": ["renderer/src/**/*.ts", "renderer/src/**/*.tsx"],
+  "exclude": ["dist", "node_modules"]
 }

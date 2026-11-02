@@ -1,0 +1,62 @@
+
+> exodus@ test:boundary .
+> node tests/boundary/import-boundaries.test.mjs
+
+TAP version 13
+# Subtest: contracts package.json has no pi or electron dependencies
+ok 1 - contracts package.json has no pi or electron dependencies
+  ---
+  duration_ms: 1.888096
+  type: 'test'
+  ...
+# Subtest: contracts sources do not import Pi or Electron
+ok 2 - contracts sources do not import Pi or Electron
+  ---
+  duration_ms: 0.688638
+  type: 'test'
+  ...
+# Subtest: renderer sources do not import Pi and avoid Node file/secret/DB APIs
+ok 3 - renderer sources do not import Pi and avoid Node file/secret/DB APIs
+  ---
+  duration_ms: 3.613742
+  type: 'test'
+  ...
+# Subtest: runtime bootstrap does not import Pi
+ok 4 - runtime bootstrap does not import Pi
+  ---
+  duration_ms: 0.154179
+  type: 'test'
+  ...
+# Subtest: Pi imports are confined to apps/runtime/src/pi/**
+ok 5 - Pi imports are confined to apps/runtime/src/pi/**
+  ---
+  duration_ms: 3.255307
+  type: 'test'
+  ...
+# Subtest: renderer tsconfig does not include Node types
+ok 6 - renderer tsconfig does not include Node types
+  ---
+  duration_ms: 0.161306
+  type: 'test'
+  ...
+# Subtest: preload exposes no secret or credential APIs
+ok 7 - preload exposes no secret or credential APIs
+  ---
+  duration_ms: 0.376952
+  type: 'test'
+  ...
+# Subtest: desktop main auth-channel module does not import into renderer or preload
+ok 8 - desktop main auth-channel module does not import into renderer or preload
+  ---
+  duration_ms: 0.875841
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19.605671

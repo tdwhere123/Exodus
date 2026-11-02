@@ -1,0 +1,4 @@
+
+> @exodus/desktop@0.0.0 typecheck ./apps/desktop
+> tsc -b --pretty false && tsc -p tsconfig.renderer.json --pretty false --noEmit
+
