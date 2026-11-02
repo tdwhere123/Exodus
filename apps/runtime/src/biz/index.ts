@@ -14,14 +14,36 @@ export {
   OUTBOX_STATUSES,
   SESSION_MAP_STATUSES,
   WORK_ITEM_STATUSES,
+  ATTEMPT_STATUSES,
+  ATTEMPT_TERMINAL_STATUSES,
   APPROVAL_STATUSES,
   ROOM_KINDS,
   MapConflictError,
+  WorkOutcomeConflictError,
+  AttemptTransitionError,
   type DeliveryDeps,
   type OutboxStatus,
   type WorkItemStatus,
+  type AttemptStatus,
   type ApprovalStatus,
 } from "./types.js";
+export {
+  createWorkItem,
+  getWorkItem,
+  updateWorkItem,
+  updateWorkItemStatus,
+  bumpAssignmentEpoch,
+  assignWorkItem,
+  listWorkItems,
+  createAttempt,
+  getAttempt,
+  listAttemptsByWorkItem,
+  updateAttemptStatus,
+  applyNativeAbort,
+  applyWorkOutcome,
+} from "./entities.js";
+export type { ApplyWorkOutcomeResult } from "./entities.js";
+export { migrateV3ToV4 } from "./migrate.js";
 
 export {
   DEFAULT_AGENT_ID,

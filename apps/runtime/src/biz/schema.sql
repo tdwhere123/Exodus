@@ -25,11 +25,13 @@ CREATE TABLE IF NOT EXISTS work_items (
   room_id TEXT,
   title TEXT NOT NULL,
   goal_json TEXT NOT NULL,
+  acceptance_json TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL CHECK (status IN (
     'draft', 'ready', 'running', 'waiting', 'review', 'succeeded', 'failed', 'cancelled'
   )),
   assignee_agent_id TEXT,
   assignment_epoch INTEGER NOT NULL DEFAULT 0,
+  waiting_reason TEXT,
   revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -41,9 +43,11 @@ CREATE TABLE IF NOT EXISTS attempts (
   work_item_id TEXT NOT NULL,
   agent_id TEXT NOT NULL,
   config_revision TEXT NOT NULL,
+  assignment_epoch INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL CHECK (status IN (
     'pending', 'running', 'waiting', 'succeeded', 'failed', 'cancelled', 'unknown'
   )),
+  waiting_reason TEXT,
   pi_conversation_id TEXT,
   started_at TEXT,
   ended_at TEXT,

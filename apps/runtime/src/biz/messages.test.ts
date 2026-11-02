@@ -35,14 +35,14 @@ async function withStore(
   }
 }
 
-test("schema migrates v2 → v3 and fresh install stamps v3", async () => {
+test("schema migrates v2 → current and fresh install stamps current", async () => {
   const dir = await mkdtemp(join(tmpdir(), "biz-msg-mig-"));
   try {
     const fresh = openBizStore(join(dir, "fresh.sqlite"));
     assert.equal(fresh.ok, true);
     if (!fresh.ok) return;
     assert.equal(fresh.migrate.to, BIZ_SCHEMA_VERSION);
-    assert.equal(getSchemaVersion(fresh.store.db), 3);
+    assert.equal(getSchemaVersion(fresh.store.db), BIZ_SCHEMA_VERSION);
     const cols = fresh.store.db
       .prepare(`PRAGMA table_info(dedupe_registry)`)
       .all() as Array<{ name: string }>;
@@ -112,7 +112,7 @@ test("schema migrates v2 → v3 and fresh install stamps v3", async () => {
     assert.equal(mid.ok, true);
     if (!mid.ok) return;
     assert.equal(mid.from, 2);
-    assert.equal(mid.to, 3);
+    assert.equal(mid.to, BIZ_SCHEMA_VERSION);
     const fp = raw
       .prepare(`SELECT content_fingerprint FROM dedupe_registry WHERE dedupe_key = ?`)
       .get("req-mig") as { content_fingerprint: string };

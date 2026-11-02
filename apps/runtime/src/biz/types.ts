@@ -25,6 +25,25 @@ export const WORK_ITEM_STATUSES = Object.freeze([
 ] as const);
 export type WorkItemStatus = (typeof WORK_ITEM_STATUSES)[number];
 
+export const ATTEMPT_STATUSES = Object.freeze([
+  "pending",
+  "running",
+  "waiting",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "unknown",
+] as const);
+export type AttemptStatus = (typeof ATTEMPT_STATUSES)[number];
+
+/** Terminal attempt statuses — no further domain transitions. */
+export const ATTEMPT_TERMINAL_STATUSES = Object.freeze([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "unknown",
+] as const);
+
 export const APPROVAL_STATUSES = Object.freeze([
   "pending",
   "approved",
@@ -52,9 +71,11 @@ export type WorkItemRow = {
   room_id: string | null;
   title: string;
   goal_json: string;
+  acceptance_json: string;
   status: WorkItemStatus;
   assignee_agent_id: string | null;
   assignment_epoch: number;
+  waiting_reason: string | null;
   revision: number;
   created_at: string;
   updated_at: string;
@@ -65,7 +86,9 @@ export type AttemptRow = {
   work_item_id: string;
   agent_id: string;
   config_revision: string;
-  status: string;
+  assignment_epoch: number;
+  status: AttemptStatus;
+  waiting_reason: string | null;
   pi_conversation_id: string | null;
   started_at: string | null;
   ended_at: string | null;
@@ -148,6 +171,48 @@ export class MapConflictError extends Error {
     super(message);
     this.name = "MapConflictError";
     this.existing = existing;
+  }
+}
+
+/**
+ * Stale assignment epoch (or related outcome apply conflict).
+ * Domain code; HTTP surfaces may map to REVISION_CONFLICT.
+ */
+export class WorkOutcomeConflictError extends Error {
+  readonly code = "ASSIGNMENT_EPOCH_STALE";
+  readonly workItemId: string;
+  readonly attemptId: string;
+  readonly outcomeEpoch: number;
+  readonly currentEpoch: number;
+  constructor(
+    message: string,
+    detail: {
+      workItemId: string;
+      attemptId: string;
+      outcomeEpoch: number;
+      currentEpoch: number;
+    },
+  ) {
+    super(message);
+    this.name = "WorkOutcomeConflictError";
+    this.workItemId = detail.workItemId;
+    this.attemptId = detail.attemptId;
+    this.outcomeEpoch = detail.outcomeEpoch;
+    this.currentEpoch = detail.currentEpoch;
+  }
+}
+
+export class AttemptTransitionError extends Error {
+  readonly code = "ATTEMPT_TRANSITION_INVALID";
+  readonly attemptId: string;
+  readonly from: string;
+  readonly to: string;
+  constructor(attemptId: string, from: string, to: string, message?: string) {
+    super(message ?? `invalid attempt transition ${from} → ${to} for ${attemptId}`);
+    this.name = "AttemptTransitionError";
+    this.attemptId = attemptId;
+    this.from = from;
+    this.to = to;
   }
 }
 

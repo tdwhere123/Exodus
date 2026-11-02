@@ -4,8 +4,10 @@ import * as entities from "./entities.js";
 import * as journal from "./journal.js";
 import * as maps from "./maps.js";
 import * as messages from "./messages.js";
+import type { WorkOutcome } from "@exodus/contracts";
 import type {
   ApprovalStatus,
+  AttemptStatus,
   RoomKind,
   SessionMapStatus,
   WorkItemStatus,
@@ -38,17 +40,35 @@ export class BizStore {
     workItemId: string;
     title: string;
     goal: unknown;
+    acceptance?: unknown;
     roomId?: string | null;
     status?: WorkItemStatus;
     assigneeAgentId?: string | null;
+    waitingReason?: string | null;
   }) {
     return entities.createWorkItem(this.db, input);
   }
   getWorkItem(workItemId: string) {
     return entities.getWorkItem(this.db, workItemId);
   }
-  updateWorkItemStatus(workItemId: string, status: WorkItemStatus) {
-    return entities.updateWorkItemStatus(this.db, workItemId, status);
+  updateWorkItemStatus(
+    workItemId: string,
+    status: WorkItemStatus,
+    opts?: Parameters<typeof entities.updateWorkItemStatus>[3],
+  ) {
+    return entities.updateWorkItemStatus(this.db, workItemId, status, opts);
+  }
+  updateWorkItem(
+    workItemId: string,
+    patch: Parameters<typeof entities.updateWorkItem>[2],
+  ) {
+    return entities.updateWorkItem(this.db, workItemId, patch);
+  }
+  bumpAssignmentEpoch(workItemId: string) {
+    return entities.bumpAssignmentEpoch(this.db, workItemId);
+  }
+  assignWorkItem(workItemId: string, assigneeAgentId: string | null) {
+    return entities.assignWorkItem(this.db, workItemId, assigneeAgentId);
   }
   listWorkItems() {
     return entities.listWorkItems(this.db);
@@ -58,13 +78,33 @@ export class BizStore {
     workItemId: string;
     agentId: string;
     configRevision: string;
-    status?: string;
+    status?: AttemptStatus;
     piConversationId?: string | null;
+    assignmentEpoch?: number;
   }) {
     return entities.createAttempt(this.db, input);
   }
   getAttempt(attemptId: string) {
     return entities.getAttempt(this.db, attemptId);
+  }
+  listAttemptsByWorkItem(workItemId: string) {
+    return entities.listAttemptsByWorkItem(this.db, workItemId);
+  }
+  updateAttemptStatus(
+    attemptId: string,
+    status: AttemptStatus,
+    opts?: Parameters<typeof entities.updateAttemptStatus>[3],
+  ) {
+    return entities.updateAttemptStatus(this.db, attemptId, status, opts);
+  }
+  applyNativeAbort(
+    attemptId: string,
+    opts?: Parameters<typeof entities.applyNativeAbort>[2],
+  ) {
+    return entities.applyNativeAbort(this.db, attemptId, opts);
+  }
+  applyWorkOutcome(outcome: WorkOutcome) {
+    return entities.applyWorkOutcome(this.db, outcome);
   }
   createApproval(input: {
     approvalId: string;
