@@ -135,3 +135,24 @@ test("desktop main auth-channel module does not import into renderer or preload"
     assert.equal(/local-auth|apiKey|credentialsVault/i.test(text), false, file);
   }
 });
+
+test("workspace-search package has no Pi dependencies and sources stay Pi-free", () => {
+  const pkg = JSON.parse(read("packages/workspace-search/package.json"));
+  const all = {
+    ...pkg.dependencies,
+    ...pkg.devDependencies,
+    ...pkg.peerDependencies,
+    ...pkg.optionalDependencies,
+  };
+  for (const name of Object.keys(all ?? {})) {
+    assert.ok(!name.includes("pi-durable"), `forbidden dep: ${name}`);
+    assert.ok(!name.startsWith("@earendil-works/pi"), `forbidden dep: ${name}`);
+  }
+  const files = walk(path.join(repoRoot, "packages/workspace-search/src"));
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    assert.equal(PI_IMPORT.test(text), false, file);
+  }
+});
+
