@@ -5,16 +5,25 @@
   "type": "module",
   "main": "./dist/main/index.js",
   "scripts": {
-    "typecheck": "tsc -b --pretty false",
-    "build": "tsc -b",
-    "test": "node --test ../../tests/boundary/desktop-renderer-boundary.test.mjs"
+    "typecheck": "tsc -b --pretty false && tsc -p tsconfig.renderer.json --pretty false --noEmit",
+    "build": "tsc -b && vite build",
+    "dev:renderer": "vite",
+    "preview:renderer": "vite preview --host 127.0.0.1 --port 5173",
+    "test": "node --test ../../tests/boundary/desktop-renderer-boundary.test.mjs ../../tests/desktop/*.test.mjs"
   },
   "dependencies": {
-    "@exodus/contracts": "workspace:*"
+    "@exodus/contracts": "workspace:*",
+    "@tanstack/react-query": "5.90.2",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
   },
   "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.6",
+    "@vitejs/plugin-react": "4.5.2",
     "electron": "37.10.3",
     "typescript": "5.9.3",
-    "@types/node": "22.20.5"
+    "vite": "6.3.5"
   }
 }
