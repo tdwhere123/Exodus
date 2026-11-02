@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import * as agents from "./agent-registry.js";
 import * as entities from "./entities.js";
 import * as journal from "./journal.js";
 import * as maps from "./maps.js";
@@ -153,5 +154,43 @@ export class BizStore {
     input: Parameters<typeof journal.markOutbox>[2],
   ) {
     return journal.markOutbox(this.db, deliveryId, input);
+  }
+
+  // --- persistent agent registry ---
+  createAgent(input: Parameters<typeof agents.createAgent>[1]) {
+    return agents.createAgent(this.db, input);
+  }
+  getAgent(agentId: string) {
+    return agents.getAgent(this.db, agentId);
+  }
+  listAgents(opts?: Parameters<typeof agents.listAgents>[1]) {
+    return agents.listAgents(this.db, opts);
+  }
+  updateAgent(input: Parameters<typeof agents.updateAgent>[1]) {
+    return agents.updateAgent(this.db, input);
+  }
+  archiveAgent(agentId: string) {
+    return agents.archiveAgent(this.db, agentId);
+  }
+  restoreAgent(agentId: string) {
+    return agents.restoreAgent(this.db, agentId);
+  }
+  setDefaultAgent(agentId: string) {
+    return agents.setDefaultAgent(this.db, agentId);
+  }
+  ensureDefaultAgent(opts?: Parameters<typeof agents.ensureDefaultAgent>[1]) {
+    return agents.ensureDefaultAgent(this.db, opts);
+  }
+  getDefaultAgent() {
+    return agents.getDefaultAgent(this.db);
+  }
+  getAgentConfigRevision(agentId: string, revision: number) {
+    return agents.getConfigRevision(this.db, agentId, revision);
+  }
+  resolveAgentConfigAtRevision(agentId: string, revision: number) {
+    return agents.resolveAgentConfigAtRevision(this.db, agentId, revision);
+  }
+  effectiveEnabledSkillIds(agentId: string, revision?: number) {
+    return agents.effectiveEnabledSkillIds(this.db, agentId, revision);
   }
 }

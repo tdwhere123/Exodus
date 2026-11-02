@@ -136,3 +136,35 @@ CREATE INDEX IF NOT EXISTS idx_messages_room_created ON biz_messages(room_id, cr
 CREATE INDEX IF NOT EXISTS idx_work_items_status ON work_items(status);
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status);
 CREATE INDEX IF NOT EXISTS idx_attempts_work_item ON attempts(work_item_id);
+
+-- Persistent agents (identity) and immutable config revisions (EX domain: agent-registry).
+-- agent_id is stable across model changes; config lives only in revisions.
+CREATE TABLE IF NOT EXISTS agents (
+  agent_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IN ('active', 'archived')) DEFAULT 'active',
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  current_config_revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_config_revisions (
+  agent_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  model_ref TEXT NOT NULL,
+  thinking_profile TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  enabled_skill_ids TEXT NOT NULL,
+  tool_policy_ref TEXT,
+  resource_profile_ref TEXT,
+  default_workspace_id TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (agent_id, revision),
+  FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agents_status ON agents(status);
+CREATE INDEX IF NOT EXISTS idx_agents_default ON agents(is_default) WHERE is_default = 1;
+CREATE INDEX IF NOT EXISTS idx_agent_revisions_agent ON agent_config_revisions(agent_id);

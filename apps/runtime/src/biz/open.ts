@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { ErrorCode } from "@exodus/contracts";
 import { migrateBizDb, type MigrateResult } from "./migrate.js";
+import { ensureDefaultAgent } from "./agent-registry.js";
 import { BizStore } from "./store.js";
 
 export type OpenBizResult =
@@ -34,5 +35,9 @@ export function openBizStore(dbPath: string): OpenBizResult {
     }
     return { ok: false, code: migrated.code, detail: migrated.detail };
   }
-  return { ok: true, store: new BizStore(db, dbPath), migrate: migrated };
+  const store = new BizStore(db, dbPath);
+  // Seed default entry agent when missing (idempotent; no skill/tool auto-grant).
+  ensureDefaultAgent(store.db);
+  return { ok: true, store, migrate: migrated };
 }
+
