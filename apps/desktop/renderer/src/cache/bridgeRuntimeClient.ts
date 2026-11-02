@@ -73,13 +73,12 @@ export function createBridgeHttpRuntimeClient(
     });
   };
 
-  // getToken is unused when all traffic uses fetchImpl that already auth'd —
-  // still required by factory; throw if somehow called for a direct URL.
+  // Product Bearer is injected only by main authorizedFetch. getToken returns
+  // "" so requestJson's authHeaders skips Authorization; never throw here
+  // (throwing killed every bridge list/agents request).
   const client = createHttpRuntimeClient({
     baseUrl,
-    getToken: async () => {
-      throw new Error("bridge client must not read token in renderer");
-    },
+    getToken: async () => "",
     fetchImpl,
   });
 

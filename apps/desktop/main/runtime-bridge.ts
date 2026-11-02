@@ -66,10 +66,13 @@ async function authorizedFetch(args: RequestArgs): Promise<{
   const url = new URL(args.path.replace(/^\//, ""), config.baseUrl.endsWith("/")
     ? config.baseUrl
     : `${config.baseUrl}/`);
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-    ...(args.headers ?? {}),
-  };
+  // Client/renderer Authorization (empty or otherwise) must never override main Bearer.
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(args.headers ?? {})) {
+    if (k.toLowerCase() === "authorization") continue;
+    headers[k] = v;
+  }
+  headers.Authorization = `Bearer ${token}`;
   const init: RequestInit = { method, headers };
   if (args.body != null && method !== "GET" && method !== "HEAD") {
     init.body = args.body;

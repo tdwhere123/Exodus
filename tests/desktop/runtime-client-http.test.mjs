@@ -55,6 +55,20 @@ test("main runtime-bridge keeps Bearer in main; no renderer secret bridge", () =
   assert.match(main, /registerRuntimeBridgeIpc/);
   assert.match(main, /EXODUS_RUNTIME_BASE_URL|EXODUS_PROFILE_DIR/);
   assert.doesNotMatch(bridge, /webContents\.send\([^)]*token/i);
+  // Bearer must be assigned after stripping client Authorization (not spread-overridable).
+  assert.match(bridge, /k\.toLowerCase\(\) === ["']authorization["']/);
+  assert.match(bridge, /headers\.Authorization = `Bearer \$\{token\}`/);
+  assert.doesNotMatch(
+    bridge,
+    /Authorization:\s*`Bearer \$\{token\}`,\s*\.\.\.\(args\.headers/,
+  );
+});
+
+test("bridge client getToken returns empty string (no throw) so requestJson can proceed", () => {
+  const src = read("apps/desktop/renderer/src/cache/bridgeRuntimeClient.ts");
+  assert.match(src, /getToken:\s*async\s*\(\)\s*=>\s*""/);
+  assert.doesNotMatch(src, /bridge client must not read token in renderer/);
+  assert.doesNotMatch(src, /getToken:\s*async\s*\(\)\s*=>\s*\{[\s\S]*?throw/);
 });
 
 test("Chat product path drops mock demo dependency labels when documenting http", () => {
@@ -181,4 +195,77 @@ test("parseSseChunk + http client behave against a fake fetch", async () => {
   }
 
   assert.ok(loaded);
+});
+
+test("bridge request listAgents does not die on getToken (BRIDGE_LIST path)", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const script = `
+    import { createBridgeHttpRuntimeClient } from ${JSON.stringify(
+      path.join(repoRoot, "apps/desktop/renderer/src/cache/bridgeRuntimeClient.ts"),
+    )};
+    const calls = [];
+    const bridge = {
+      getConnection: async () => ({ baseUrl: "http://127.0.0.1:9" }),
+      request: async (args) => {
+        calls.push(args);
+        if (String(args.path).includes("/v1/biz/agents")) {
+          return {
+            ok: true,
+            status: 200,
+            bodyText: JSON.stringify({
+              agents: [{
+                agentId: "a1",
+                status: "active",
+                configRevision: 1,
+                modelRef: "m",
+                displayName: "A",
+                isDefault: true,
+              }],
+            }),
+            headers: { "content-type": "application/json" },
+          };
+        }
+        return { ok: false, status: 404, bodyText: "{}", headers: {} };
+      },
+      subscribeView: async () => ({ ok: true }),
+      unsubscribeView: async () => ({ ok: true }),
+      onViewChunk: () => () => {},
+      onViewMeta: () => () => {},
+      onViewError: () => () => {},
+    };
+    const client = createBridgeHttpRuntimeClient(bridge, "http://127.0.0.1:9");
+    let agents;
+    try {
+      agents = await client.listAgents();
+    } catch (err) {
+      console.error("BRIDGE_LIST_FAIL", err && err.message ? err.message : String(err));
+      process.exit(2);
+    }
+    if (!agents || agents[0]?.agentId !== "a1") {
+      console.error("BRIDGE_LIST_FAIL", "bad agents", agents);
+      process.exit(3);
+    }
+    if (!calls.some((c) => String(c.path).includes("/v1/biz/agents"))) {
+      console.error("BRIDGE_LIST_FAIL", "request not used", calls);
+      process.exit(4);
+    }
+    // Renderer must not push Authorization through bridge.request
+    if (calls.some((c) => c.headers && Object.keys(c.headers).some((k) => k.toLowerCase() === "authorization"))) {
+      console.error("BRIDGE_LIST_FAIL", "authorization leaked from client", calls);
+      process.exit(5);
+    }
+    console.log("BRIDGE_LIST_OK", JSON.stringify({ agents: agents.length, calls: calls.length }));
+  `;
+  const r = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "--input-type=module", "-e", script],
+    {
+      cwd: path.join(repoRoot, "apps/runtime"),
+      encoding: "utf8",
+      env: { ...process.env },
+    },
+  );
+  assert.equal(r.status, 0, `bridge listAgents probe failed:\\n${r.stdout}\\n${r.stderr}`);
+  assert.match(r.stdout, /BRIDGE_LIST_OK/);
+  assert.doesNotMatch(r.stdout + r.stderr, /BRIDGE_LIST_FAIL/);
 });

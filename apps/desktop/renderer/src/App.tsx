@@ -40,6 +40,29 @@ export function App(): React.ReactElement {
     return unsub;
   }, [client, qc]);
 
+  if (snapshotQuery.isError) {
+    const detail =
+      snapshotQuery.error instanceof Error
+        ? snapshotQuery.error.message
+        : String(snapshotQuery.error ?? "unknown");
+    return (
+      <div style={{ padding: 24, display: "grid", gap: 12, maxWidth: 480 }}>
+        <StatusChip tone="error" label="快照加载失败" />
+        <p className="ex-muted" style={{ margin: 0 }}>
+          {client.mode === "http"
+            ? "无法从 Runtime 取得 UI 快照。请检查本机 Runtime / 鉴权后重试。"
+            : "假数据快照加载失败。"}
+        </p>
+        <p className="ex-muted" style={{ margin: 0, fontSize: 12 }}>
+          {detail}
+        </p>
+        <button type="button" onClick={() => void snapshotQuery.refetch()}>
+          重试
+        </button>
+      </div>
+    );
+  }
+
   if (snapshotQuery.isLoading || !snapshotQuery.data) {
     return (
       <div style={{ padding: 24 }}>

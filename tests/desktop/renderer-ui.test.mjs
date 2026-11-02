@@ -151,3 +151,14 @@ test("bubble tokens are teal-green user / gray assistant and ChatPage consumes t
   assert.match(chat, /--ex-color-bubble-user/);
   assert.match(chat, /--ex-color-bubble-assistant/);
 });
+
+test("App surfaces snapshotQuery isError explicitly (not silent empty success)", () => {
+  const app = read("apps/desktop/renderer/src/App.tsx");
+  assert.match(app, /snapshotQuery\.isError/);
+  assert.match(app, /快照加载失败/);
+  assert.match(app, /snapshotQuery\.refetch/);
+  // Loading path must not swallow error as "still loading" without isError branch first.
+  const errIdx = app.indexOf("snapshotQuery.isError");
+  const loadIdx = app.indexOf("snapshotQuery.isLoading");
+  assert.ok(errIdx >= 0 && loadIdx >= 0 && errIdx < loadIdx, "isError must be checked before isLoading");
+});
