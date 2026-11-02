@@ -22,6 +22,8 @@ import { invokeViaSkill, type AdapterContext } from "../policy/adapters.js";
 import type { CallerBinding, ToolMetadata } from "../policy/types.js";
 import {
   MAX_PACKAGE_BYTES,
+  MAX_RESOURCE_BYTES,
+  MAX_RESOURCE_COUNT,
   MAX_SKILL_MD_BYTES,
   SkillError,
   catalogHashDivergedFromPin,
@@ -168,6 +170,86 @@ test("SKILL.md over size limit fails with RESOURCE_LIMIT", () => {
     const dir = writeSkillDir(root, "huge", {
       name: "huge",
       entryBytes: MAX_SKILL_MD_BYTES + 64,
+    });
+    assert.throws(
+      () =>
+        loadSkillFromDirectory({
+          skillDirectory: dir,
+          allowedRoots: [root],
+        }),
+      (err: unknown) =>
+        err instanceof SkillError &&
+        err.kind === "size_exceeded" &&
+        err.code === ErrorCode.RESOURCE_LIMIT,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects resource over 512 KiB with RESOURCE_LIMIT", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "skill-res-size-"));
+  try {
+    const oversized = "x".repeat(MAX_RESOURCE_BYTES + 64);
+    const dir = writeSkillDir(root, "big-res", {
+      name: "big.res",
+      resources: { "blob.txt": oversized },
+    });
+    assert.throws(
+      () =>
+        loadSkillFromDirectory({
+          skillDirectory: dir,
+          allowedRoots: [root],
+        }),
+      (err: unknown) =>
+        err instanceof SkillError &&
+        err.kind === "size_exceeded" &&
+        err.code === ErrorCode.RESOURCE_LIMIT,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects package over 2 MiB with RESOURCE_LIMIT", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "skill-pkg-size-"));
+  try {
+    // Five ≤512 KiB resources sum past 2 MiB without tripping the per-resource ceiling.
+    const chunk = "y".repeat(450 * 1024);
+    const resources: Record<string, string> = {};
+    for (let i = 0; i < 5; i++) {
+      resources[`part-${i}.bin`] = chunk;
+    }
+    const dir = writeSkillDir(root, "big-pkg", {
+      name: "big.pkg",
+      resources,
+    });
+    assert.throws(
+      () =>
+        loadSkillFromDirectory({
+          skillDirectory: dir,
+          allowedRoots: [root],
+        }),
+      (err: unknown) =>
+        err instanceof SkillError &&
+        err.kind === "size_exceeded" &&
+        err.code === ErrorCode.RESOURCE_LIMIT,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("rejects resource count over 64 with RESOURCE_LIMIT", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "skill-res-count-"));
+  try {
+    const resources: Record<string, string> = {};
+    for (let i = 0; i < MAX_RESOURCE_COUNT + 1; i++) {
+      resources[`r${i}.txt`] = "n";
+    }
+    const dir = writeSkillDir(root, "many-res", {
+      name: "many.res",
+      resources,
     });
     assert.throws(
       () =>
