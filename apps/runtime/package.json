@@ -10,7 +10,7 @@
     "dev": "tsx src/bootstrap.ts",
     "doctor": "node dist/cli.js doctor",
     "cli": "node dist/cli.js",
-    "test": "node --test --import tsx src/bootstrap.test.ts src/lock/write-lock.test.ts src/stop-state/global-stop.test.ts src/profile/open.test.ts src/creds/**/*.test.ts src/pricing/**/*.test.ts src/local-auth/**/*.test.ts src/http/**/*.test.ts src/pi/**/*.test.ts src/execution-env/**/*.test.ts src/policy/**/*.test.ts src/biz/store.test.ts src/biz/agent-registry.test.ts src/biz/messages.test.ts src/biz/outbox.test.ts src/biz/view/hub.test.ts"
+    "test": "node --test --import tsx src/bootstrap.test.ts src/lock/write-lock.test.ts src/stop-state/global-stop.test.ts src/profile/open.test.ts src/creds/**/*.test.ts src/pricing/**/*.test.ts src/local-auth/**/*.test.ts src/http/**/*.test.ts src/pi/**/*.test.ts src/execution-env/**/*.test.ts src/policy/**/*.test.ts src/skills/**/*.test.ts src/biz/store.test.ts src/biz/agent-registry.test.ts src/biz/messages.test.ts src/biz/outbox.test.ts src/biz/view/hub.test.ts"
   },
   "dependencies": {
     "@earendil-works/pi-durable": "1.4.0",

@@ -98,3 +98,17 @@ export function invokeViaWorker<TArgs, TResult>(
   }
   return throughGate(ctx, "worker", toolName, args, execute);
 }
+
+/**
+ * Skill channel adapter — skills supply instructions/materials only.
+ * Invocations still require the same admission gate; channel name alone grants nothing.
+ */
+export function invokeViaSkill<TArgs, TResult>(
+  ctx: AdapterContext,
+  toolName: string,
+  args: TArgs,
+  execute: ToolExecutor<TArgs, TResult>,
+): Promise<AuthorizedRunResult<TResult>> {
+  return throughGate(ctx, "skill", toolName, args, execute);
+}
+
