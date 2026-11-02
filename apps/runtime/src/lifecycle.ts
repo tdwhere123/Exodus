@@ -2,6 +2,9 @@ import { ErrorCode } from "@exodus/contracts";
 import { openProfile } from "./profile/open.js";
 import { acquireWriteLock, type LockHolder } from "./lock/write-lock.js";
 import { readGlobalStop, type GlobalStopDoc } from "./stop-state/global-stop.js";
+import { openAuthChannel, type AuthChannelInfo } from "./local-auth/channel.js";
+import { profilePaths } from "./profile/paths.js";
+import { ensureCredentialsDir } from "./creds/vault.js";
 
 export type RuntimeHandle = {
   profileDir: string;
@@ -10,6 +13,8 @@ export type RuntimeHandle = {
   stopDoc?: GlobalStopDoc;
   /** True only when lock held and global stop is not active. */
   writable: boolean;
+  /** Loopback auth channel — token must never reach Renderer. */
+  auth: AuthChannelInfo;
   release: () => void;
 };
 
@@ -28,10 +33,11 @@ export type StartRuntimeResult =
     };
 
 /**
- * Cold-start order (design §21, minimal):
+ * Cold-start order (design §21, extended for credentials channel):
  * 1) open Profile (data version / integrity — never rebuild empty on damage)
  * 2) exclusive write lock + holder identity
  * 3) read global stop (must apply before any schedule restore / writable open)
+ * 4) ensure credentials dir + local auth channel (token file mode 0600)
  */
 export function startRuntime(explicitProfileDir?: string | null): StartRuntimeResult {
   const opened = openProfile(explicitProfileDir);
@@ -53,11 +59,25 @@ export function startRuntime(explicitProfileDir?: string | null): StartRuntimeRe
   const stopped = stop.stopped;
   const writable = !stopped;
 
+  const paths = profilePaths(opened.profileDir);
+  const credDir = ensureCredentialsDir(paths.credentialsDir);
+  if (!credDir.ok) {
+    locked.release();
+    return { ok: false, code: credDir.code, detail: credDir.detail };
+  }
+
+  const auth = openAuthChannel(paths.localAuthToken);
+  if (!auth.ok) {
+    locked.release();
+    return { ok: false, code: auth.code, detail: auth.detail };
+  }
+
   const runtime: RuntimeHandle = {
     profileDir: opened.profileDir,
     holder: locked.holder,
     stopped,
     writable,
+    auth: auth.value,
     release: locked.release,
   };
   if (stopped) {
