@@ -8,9 +8,10 @@
     "build": "tsc -b",
     "start": "node dist/bootstrap.js",
     "dev": "tsx src/bootstrap.ts",
-    "test": "node --test --import tsx src/bootstrap.test.ts"
+    "test": "node --test --import tsx src/bootstrap.test.ts src/pi/**/*.test.ts"
   },
   "dependencies": {
+    "@earendil-works/pi-durable": "1.4.0",
     "@exodus/contracts": "workspace:*"
   },
   "devDependencies": {

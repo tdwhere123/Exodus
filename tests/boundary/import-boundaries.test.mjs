@@ -88,6 +88,26 @@ test("runtime bootstrap does not import Pi", () => {
   assert.equal(PI_IMPORT.test(text), false);
 });
 
+test("Pi imports are confined to apps/runtime/src/pi/**", () => {
+  const roots = [
+    path.join(repoRoot, "apps/runtime/src"),
+    path.join(repoRoot, "packages"),
+    path.join(repoRoot, "apps/desktop"),
+  ];
+  const allowedPrefix = path.join(repoRoot, "apps/runtime/src/pi") + path.sep;
+  const offenders = [];
+  for (const root of roots) {
+    for (const file of walk(root)) {
+      if (file.startsWith(allowedPrefix)) continue;
+      if (file.includes(`${path.sep}node_modules${path.sep}`)) continue;
+      if (file.includes(`${path.sep}dist${path.sep}`)) continue;
+      const text = readFileSync(file, "utf8");
+      if (PI_IMPORT.test(text)) offenders.push(path.relative(repoRoot, file));
+    }
+  }
+  assert.deepEqual(offenders, [], `Pi imports outside adapter: ${offenders.join(", ")}`);
+});
+
 test("renderer tsconfig does not include Node types", () => {
   const ts = JSON.parse(read("apps/desktop/tsconfig.renderer.json"));
   const types = ts.compilerOptions?.types ?? null;
