@@ -1,11 +1,11 @@
-date: 2026-11-02 11:41:06 CST
+date: 2026-11-02 11:41:07 CST
 node: v22.19.0
 pnpm: 10.34.6
 branch: g1/frontend-design-prototype
 baseline: 96dc6ad25d8f80ebcb5d5c46b5b38ed06129425b
 visual_atop: 9f6658dc7bc97822fa5463ea84859f289f9f0054
 code_tip: 160e3da4b7267b2bace215f63921e9b3956a2454
-head: 01e9ea8815e1c1dcf25b5aaa48ccad697dae6f52
+head: 16f972e1e75f0daa9a2a3e92b4bad2fd5e7688b1
 head_tag: frontend-design-prototype-review
 authority: in-repo evidence/g1/ex-048-frontend-design-prototype on g1/frontend-design-prototype
-note: visual increment atop 9f6658dc; rebased onto 96dc6ad2; head equals evidence pack commit at stamp time; prefer head_tag / git rev-parse HEAD as review tip after record commit.
+note: visual increment atop 9f6658dc; rebased onto 96dc6ad2; head equals stamp commit; prefer head_tag / git rev-parse HEAD as the review tip after this record commit.
