@@ -1,6 +1,6 @@
 # CLAIMS｜WorkItem 与 ExecutionAttempt（领域）
 
-基线 tip：`4c9a94787f94c13e23baa7725c61fc6f1b3e2449`；本证据 tip：`31101011e3578f1bdee4e86663a5cae028ed8444`（分支 `g1/work-item-attempts`；**未 push**）；Node / pnpm 见 `raw/versions/versions.txt`。工程自测通过 ≠ 验证组验收。
+基线 tip：`4c9a94787f94c13e23baa7725c61fc6f1b3e2449`；本证据 tip：`1c6f9451566f513bcf52ef376101f1df64b1b388`（分支 `g1/work-item-attempts`；**未 push**）；Node / pnpm 见 `raw/versions/versions.txt`。工程自测通过 ≠ 验证组验收。
 
 权威口径：PLAN `evidence/g1/ex-014-work-item-attempts/PLAN.md`；对齐 EX-007 `695c7bbe`（复用 session_map/task_map/ViewHub，不重做）；011 桌面合同只读对齐，本卡不改 UI。
 
