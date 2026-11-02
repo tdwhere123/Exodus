@@ -12,6 +12,9 @@ import {
   createGenerationCancelRegistry,
   type GenerationCancelRegistry,
 } from "./biz/generation-cancel.js";
+import type { DeliveryDeps } from "./biz/types.js";
+import { openProfilePiWire } from "./pi/index.js";
+import { getDefaultAgent } from "./biz/agent-registry.js";
 
 export type RuntimeHandle = {
   profileDir: string;
@@ -28,6 +31,18 @@ export type RuntimeHandle = {
   viewHub: ViewHub | null;
   /** In-process generation cancel registry (stop-reply ≠ global-stop). */
   generations: GenerationCancelRegistry;
+  /** Pi outbox delivery deps; null until attachPiWire succeeds (or non-writable). */
+  deliveryDeps: DeliveryDeps | null;
+  /** Ensure session_map ↔ Pi conversation when deliveryDeps is live. */
+  ensureLogicalSession:
+    | ((
+        store: BizStore,
+        logicalSessionId: string,
+        roomId?: string | null,
+      ) => Promise<{ logicalSessionId: string; piConversationId: string }>)
+    | null;
+  /** Close Pi host if attached (best-effort). */
+  closePi?: (() => Promise<void>) | undefined;
   release: () => void;
 };
 
@@ -53,7 +68,7 @@ export type StartRuntimeResult =
  * 4) ensure credentials dir + local auth channel (token file mode 0600)
  * 5) when writable: openBizStore(profile/biz.sqlite) + ViewHub (ensureDefaultAgent inside open)
  *
- * TODO(pi-wire): optionally open Pi host + attach deliveryDeps / register abort on generations.
+ * Pi host + deliveryDeps attach via attachPiWire (async) after this returns.
  */
 export function startRuntime(explicitProfileDir?: string | null): StartRuntimeResult {
   const opened = openProfile(explicitProfileDir);
@@ -102,20 +117,6 @@ export function startRuntime(explicitProfileDir?: string | null): StartRuntimeRe
     viewHub = new ViewHub(biz);
   }
 
-  const release = (): void => {
-    generations.clear();
-    if (biz) {
-      try {
-        biz.close();
-      } catch {
-        /* ignore */
-      }
-      biz = null;
-      viewHub = null;
-    }
-    locked.release();
-  };
-
   const runtime: RuntimeHandle = {
     profileDir: opened.profileDir,
     holder: locked.holder,
@@ -125,10 +126,75 @@ export function startRuntime(explicitProfileDir?: string | null): StartRuntimeRe
     biz,
     viewHub,
     generations,
-    release,
+    deliveryDeps: null,
+    ensureLogicalSession: null,
+    release: () => {
+      generations.clear();
+      const closer = runtime.closePi;
+      delete runtime.closePi;
+      runtime.deliveryDeps = null;
+      runtime.ensureLogicalSession = null;
+      if (closer) void closer();
+      if (biz) {
+        try {
+          biz.close();
+        } catch {
+          /* ignore */
+        }
+        biz = null;
+        viewHub = null;
+        runtime.biz = null;
+        runtime.viewHub = null;
+      }
+      locked.release();
+    },
   };
   if (stopped) {
     runtime.stopDoc = stop.doc;
   }
   return { ok: true, runtime };
+}
+
+/**
+ * Writable path: open Pi host + attach deliveryDeps / generation register (007/052).
+ * Safe to call once after startRuntime. Failure leaves deliveryDeps null (messages still commit).
+ */
+export async function attachPiWire(
+  runtime: RuntimeHandle,
+): Promise<{ ok: true } | { ok: false; detail: string }> {
+  if (!runtime.writable || !runtime.biz) {
+    return { ok: true };
+  }
+  if (runtime.deliveryDeps) {
+    return { ok: true };
+  }
+  const paths = profilePaths(runtime.profileDir);
+  const fauxEnv = process.env.EXODUS_PI_FAUX;
+  const fauxMode =
+    fauxEnv === "hang" ? "hang" : fauxEnv === "1" || fauxEnv === "true" ? "1" : null;
+  let defaultModelRef: string | undefined;
+  try {
+    const agent = getDefaultAgent(runtime.biz.db);
+    if (agent?.modelRef) defaultModelRef = agent.modelRef;
+  } catch {
+    /* ignore — use profile-wire default */
+  }
+  try {
+    const wire = await openProfilePiWire({
+      piDbPath: paths.piDb,
+      generations: runtime.generations,
+      fauxMode,
+      credentialsVault: paths.credentialsVault,
+      ...(defaultModelRef ? { defaultModelRef } : {}),
+    });
+    runtime.deliveryDeps = wire.deliveryDeps;
+    runtime.ensureLogicalSession = wire.ensureLogicalSession;
+    runtime.closePi = () => wire.close();
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    };
+  }
 }

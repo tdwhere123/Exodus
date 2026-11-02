@@ -17,6 +17,8 @@ export const PROFILE_LAYOUT = {
   /** Local API auth token for Desktop/runtime loopback channel (mode 0600). */
   localAuthToken: "local-auth.json",
   bizDb: "biz.sqlite",
+  /** Pi durable sqlite — sole writer via openPiHost (007/052). */
+  piDb: "pi.sqlite",
 } as const;
 
 export function profilePaths(profileDir: string) {
@@ -31,5 +33,6 @@ export function profilePaths(profileDir: string) {
     credentialsVault: path.join(root, PROFILE_LAYOUT.credentialsVault),
     localAuthToken: path.join(root, PROFILE_LAYOUT.localAuthToken),
     bizDb: path.join(root, PROFILE_LAYOUT.bizDb),
+    piDb: path.join(root, PROFILE_LAYOUT.piDb),
   };
 }

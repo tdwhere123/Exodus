@@ -231,7 +231,8 @@ test("stop-reply: cancels active generation; does not write global-stop", async 
   const dir = mkdtempSync(path.join(tmpdir(), "exodus-biz-stop-"));
   try {
     assert.equal(initProfile(dir).ok, true);
-    const child = spawnTs(["--profile", dir]);
+    // Hang faux generation so register stays live for HTTP stop.
+    const child = spawnTs(["--profile", dir], { EXODUS_PI_FAUX: "hang" });
     try {
       const url = await waitReady(child);
       const token = readToken(dir);
@@ -253,20 +254,128 @@ test("stop-reply: cancels active generation; does not write global-stop", async 
       assert.equal(idleBody.logicalSessionId, "sess-1");
       assert.equal(existsSync(profilePaths(dir).globalStop), false);
 
-      // Registry unit: cancel fires without global-stop (in-process)
-      const reg = createGenerationCancelRegistry();
-      let hit = false;
-      reg.register("sess-live", () => {
-        hit = true;
+      await fetch(`${url}/v1/biz/rooms`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ roomId: "r-stop", kind: "dm" }),
       });
-      const r = await reg.cancel("sess-live");
-      assert.equal(r.cancelled, true);
-      assert.equal(hit, true);
+
+      // Fire post with deliveries; hang tool keeps generation registered after submit returns.
+      const postP = fetch(`${url}/v1/biz/rooms/r-stop/messages`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          requestId: "stop-req-1",
+          content: "please hang",
+          deliveries: [{ logicalSessionId: "sess-live" }],
+        }),
+      });
+
+      let cancelled = false;
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        const stopRes = await fetch(`${url}/v1/biz/sessions/sess-live/stop`, {
+          method: "POST",
+          headers,
+        });
+        assert.equal(stopRes.status, 200);
+        const stopBody = (await stopRes.json()) as { cancelled: boolean; ok: boolean };
+        assert.equal(stopBody.ok, true);
+        if (stopBody.cancelled) {
+          cancelled = true;
+          break;
+        }
+      }
+      assert.equal(cancelled, true, "expected HTTP stop to cancel registered generation");
+      assert.equal(existsSync(profilePaths(dir).globalStop), false);
+
+      const postRes = await postP;
+      assert.equal(postRes.status, 200);
+      const postBody = (await postRes.json()) as {
+        outcome: string;
+        deliveryOutcomes?: Array<{ outcome: string }>;
+      };
+      assert.equal(postBody.outcome, "committed");
+      // Secrets must not appear in delivery response
+      const raw = JSON.stringify(postBody);
+      assert.doesNotMatch(raw, /api[_-]?key/i);
+      assert.doesNotMatch(raw, /sk-/);
     } finally {
       child.kill("SIGTERM");
       await once(child, "exit").catch(() => undefined);
     }
     assert.equal(existsSync(profilePaths(dir).globalStop), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("deliveries without Pi key: explicit failure state; no global-stop; no secrets", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "exodus-biz-nokey-"));
+  try {
+    assert.equal(initProfile(dir).ok, true);
+    // No EXODUS_PI_FAUX → host opens without provider keys; submit must not fake success.
+    const child = spawnTs(["--profile", dir]);
+    try {
+      const url = await waitReady(child);
+      const token = readToken(dir);
+      const headers = authHeaders(token);
+
+      await fetch(`${url}/v1/biz/rooms`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ roomId: "r-nokey", kind: "dm" }),
+      });
+
+      const postRes = await fetch(`${url}/v1/biz/rooms/r-nokey/messages`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          requestId: "nokey-1",
+          content: "no key path",
+          deliveries: [{ logicalSessionId: "sess-nokey" }],
+        }),
+      });
+      assert.equal(postRes.status, 200);
+      const postBody = (await postRes.json()) as {
+        outcome: string;
+        deliveryState: {
+          total: number;
+          byStatus: { pending: number; delivered: number; failed: number; blocked: number };
+        };
+        deliveryOutcomes?: Array<{ outcome: string; error?: string }>;
+      };
+      assert.equal(postBody.outcome, "committed");
+      // Must not invent delivered success without a key.
+      assert.equal(postBody.deliveryState.byStatus.delivered, 0);
+      const outcomes = postBody.deliveryOutcomes ?? [];
+      assert.ok(outcomes.length >= 1, "expected deliveryOutcomes");
+      assert.ok(
+        outcomes.every((o) => o.outcome !== "delivered"),
+        `expected non-delivered outcomes, got ${JSON.stringify(outcomes)}`,
+      );
+      const bs = postBody.deliveryState.byStatus;
+      assert.ok(bs.blocked + bs.failed + bs.pending >= 1);
+      assert.equal(existsSync(profilePaths(dir).globalStop), false);
+
+      const stopRes = await fetch(`${url}/v1/biz/sessions/sess-nokey/stop`, {
+        method: "POST",
+        headers,
+      });
+      assert.equal(stopRes.status, 200);
+      const stopBody = (await stopRes.json()) as { cancelled: boolean };
+      // No lasting generation after failed submit.
+      assert.equal(stopBody.cancelled, false);
+      assert.equal(existsSync(profilePaths(dir).globalStop), false);
+
+      const raw = JSON.stringify(postBody) + JSON.stringify(stopBody);
+      assert.doesNotMatch(raw, /api[_-]?key/i);
+      assert.doesNotMatch(raw, /sk-/);
+      assert.doesNotMatch(raw, /Bearer\s+/i);
+    } finally {
+      child.kill("SIGTERM");
+      await once(child, "exit").catch(() => undefined);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,4 +1,4 @@
-branch tip (local, not pushed): 595880bc81c932765a3f249ced1e2bc2bbc186e8
-http client commit: 595880bc81c932765a3f249ced1e2bc2bbc186e8
-docs tip note: subsequent docs commits stamp evidence only; review primary tip = http client commit above
-SUMS file hash: d3184dc266a8a18dea048f6d64f66cb9c78f79ba55ebadf9d70a820352e18b88
+tip: (pending local commit)
+rebase onto: 569e552d75e25ebda5edc9253e5beee0cb77d724
+mount commit (domain HTTP/SSE vertical): (see git log after rebase; prior e639459d…)
+note: Pi deliveryDeps + generation register tip pending; do not push until 阿墨授权.

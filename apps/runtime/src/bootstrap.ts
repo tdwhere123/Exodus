@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { ErrorCode } from "@exodus/contracts";
-import { startRuntime, type RuntimeHandle } from "./lifecycle.js";
+import { attachPiWire, startRuntime, type RuntimeHandle } from "./lifecycle.js";
 import { writeGlobalStop } from "./stop-state/global-stop.js";
 import { profilePaths } from "./profile/paths.js";
 import { authorizeLocalRequest } from "./local-auth/middleware.js";
@@ -100,8 +100,8 @@ function bizCtx(): BizHttpContext {
     writable: runtime.writable,
     hostActor: DESKTOP_HOST_ACTOR,
     generations: runtime.generations,
-    // TODO(pi-wire): attach piDeliveryDepsFromHarness when Pi host opens in lifecycle.
-    deliveryDeps: null,
+    deliveryDeps: runtime.deliveryDeps,
+    ensureLogicalSession: runtime.ensureLogicalSession,
   };
 }
 
@@ -193,19 +193,41 @@ function controlledStopShutdown(): void {
   releaseAndExit(0);
 }
 
-// Bind loopback only — never 0.0.0.0 by default.
-server.listen(port, "127.0.0.1", () => {
+async function main(): Promise<void> {
+  const wired = await attachPiWire(runtime);
+  if (!wired.ok) {
+    process.stderr.write(`exodus-runtime pi-wire skipped: ${wired.detail}\n`);
+  }
+
+  // Bind loopback only — never 0.0.0.0 by default.
+  await new Promise<void>((resolve, reject) => {
+    server.listen(port, "127.0.0.1", () => resolve());
+    server.on("error", reject);
+  });
   const addr = server.address();
   const bound =
     addr && typeof addr === "object" ? `127.0.0.1:${addr.port}` : String(addr);
   const mode = runtime.writable ? "writable" : "stopped-read-only";
+  const pi = runtime.deliveryDeps ? "pi-wired" : "pi-unwired";
   process.stdout.write(
-    `exodus-runtime ready on http://${bound} (${mode}) profile=${runtime.profileDir}\n`,
+    `exodus-runtime ready on http://${bound} (${mode}, ${pi}) profile=${runtime.profileDir}\n`,
   );
-});
 
-process.on("SIGINT", normalShutdown);
-process.on("SIGTERM", () => {
-  if (stopOnShutdown) controlledStopShutdown();
-  else normalShutdown();
+  process.on("SIGINT", normalShutdown);
+  process.on("SIGTERM", () => {
+    if (stopOnShutdown) controlledStopShutdown();
+    else normalShutdown();
+  });
+}
+
+void main().catch((err) => {
+  process.stderr.write(
+    `exodus-runtime boot failed: ${err instanceof Error ? err.message : String(err)}\n`,
+  );
+  try {
+    runtime.release();
+  } catch {
+    /* ignore */
+  }
+  process.exit(1);
 });

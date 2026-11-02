@@ -12,6 +12,7 @@ import {
   listRooms,
   listRoomMessages,
   postRoomMessage,
+  getMessageDeliveryAck,
   type AgentRecord,
   type BizStore,
   type HostActor,
@@ -35,9 +36,17 @@ export type BizHttpContext = {
   generations: GenerationCancelRegistry;
   /**
    * Optional Pi delivery deps. When absent, messages still commit; outbox stays pending.
-   * TODO(pi-wire): attach via piDeliveryDepsFromHarness once Pi host opens in lifecycle.
+   * Wired from lifecycle attachPiWire (007/052 piDeliveryDepsFromHarness).
    */
   deliveryDeps?: DeliveryDeps | null;
+  /** When Pi is wired: create/bind session_map before outbox commit for deliveries. */
+  ensureLogicalSession?:
+    | ((
+        store: BizStore,
+        logicalSessionId: string,
+        roomId?: string | null,
+      ) => Promise<{ logicalSessionId: string; piConversationId: string }>)
+    | null;
 };
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -342,6 +351,17 @@ export async function handleBizRequest(
     void _ignoredAuthor;
     void _ignoredRoom;
     try {
+      const deliveries = Array.isArray(rest.deliveries)
+        ? (rest.deliveries as Array<{ logicalSessionId: string; deliveryId?: string }>)
+        : [];
+      // Bind logical sessions to Pi conversations before journal requires session_map.
+      if (ctx.deliveryDeps && ctx.ensureLogicalSession && deliveries.length > 0) {
+        for (const d of deliveries) {
+          if (typeof d?.logicalSessionId === "string" && d.logicalSessionId.trim()) {
+            await ctx.ensureLogicalSession(store, d.logicalSessionId.trim(), roomId);
+          }
+        }
+      }
       const result = postRoomMessage(store.db, ctx.hostActor, {
         ...(rest as {
           requestId: string;
@@ -373,12 +393,28 @@ export async function handleBizRequest(
           requestId: result.requestId,
         },
       });
+      let deliveryState = result.deliveryState;
+      let deliveryOutcomes: Array<{ deliveryId: string; outcome: string; error?: string }> | undefined;
       // Delivery: use Pi deps when wired; otherwise leave pending outbox (库路径).
       if (ctx.deliveryDeps && result.outbox.some((o) => o.status === "pending")) {
         try {
-          await deliverAllPending(store, ctx.deliveryDeps);
-        } catch {
-          // Persist already committed; delivery retry is reconcile's job.
+          const delivered = await deliverAllPending(store, ctx.deliveryDeps);
+          deliveryOutcomes = delivered.map((d) => ({
+            deliveryId: d.row.delivery_id,
+            outcome: d.outcome,
+            ...(d.error ? { error: d.error } : {}),
+          }));
+          deliveryState = getMessageDeliveryAck(store.db, result.messageId);
+        } catch (err) {
+          // Persist already committed; never invent success — surface failure explicitly.
+          deliveryOutcomes = [
+            {
+              deliveryId: "*",
+              outcome: "failed",
+              error: err instanceof Error ? err.message : String(err),
+            },
+          ];
+          deliveryState = getMessageDeliveryAck(store.db, result.messageId);
         }
       }
       json(res, 200, {
@@ -389,7 +425,8 @@ export async function handleBizRequest(
         author: result.author,
         payload: result.payload,
         createdAt: result.createdAt,
-        deliveryState: result.deliveryState,
+        deliveryState,
+        ...(deliveryOutcomes ? { deliveryOutcomes } : {}),
       });
     } catch (err) {
       const mapped = mapDomainError(err);

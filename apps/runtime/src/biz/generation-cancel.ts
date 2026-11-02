@@ -2,8 +2,8 @@
  * In-process cancel handles for the current logical-session generation.
  * Stop-reply uses this registry (and optional Pi abort hook) — never global-stop.json.
  *
- * TODO(pi-wire): when outbox delivery opens a live Pi conversation generation,
- * register(logicalSessionId, () => conversation.abort(ctx)) so HTTP stop reaches Pi.
+ * Outbox delivery (when Pi wired) registers via DeliveryDeps.registerActiveGeneration
+ * so HTTP stop reaches conversation.abort — never global-stop.json.
  */
 
 export type CancelGenerationResult = {

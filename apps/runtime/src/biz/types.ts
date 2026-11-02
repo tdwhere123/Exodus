@@ -152,16 +152,32 @@ export type OutboxRow = {
 };
 
 /** Injected Pi public-surface deps — no direct Pi private tables. */
+export type DeliveryConversation = {
+  id: string;
+  submit: Function;
+  /** Optional abort for stop-reply; wired from Conversation.abort when Pi is open. */
+  abort?: (context?: unknown) => void | Promise<void>;
+};
+
 export type DeliveryDeps = {
   context: unknown;
   getConversation: (
     piConversationId: string,
-  ) => Promise<{ submit: Function; id: string } | undefined>;
+  ) => Promise<DeliveryConversation | undefined>;
   /** Optional observable: whether a prior submit with this requestId exists. */
   findSubmissionByRequest?: (
     piConversationId: string,
     requestId: string,
   ) => Promise<{ id: string } | undefined>;
+  /**
+   * When a live Pi generation is opened for outbox delivery, register a cancel
+   * handle so POST .../sessions/:id/stop can reach it (never global-stop).
+   */
+  registerActiveGeneration?: (
+    logicalSessionId: string,
+    cancel: () => void | Promise<void>,
+  ) => void;
+  unregisterActiveGeneration?: (logicalSessionId: string) => void;
 };
 
 export class MapConflictError extends Error {

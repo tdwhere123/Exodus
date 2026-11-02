@@ -96,3 +96,10 @@ export {
   type CodingBudgetTracker,
   type CodingContextBundle,
 } from "./coding/index.js";
+
+export {
+  openProfilePiWire,
+  type ProfilePiWire,
+  type OpenProfilePiWireOptions,
+} from "./profile-wire.js";
+
