@@ -5,5 +5,7 @@
 - 列表虚拟化、大消息性能未做。
 - mock 增量同步仅有演示函数，无真实 SSE。
 - 根 `package.json` 含 `pnpm.onlyBuiltDependencies`（esbuild/electron）以便 Vite 构建。
-- **中文 IME**：组件层已对 composition / Process 键避让（Input/TextArea/List）；**实机输入法未在本环境核验**，需评审机实测。
+- **中文 IME**：组件层已对 composition / Process 键避让（Input/TextArea/List）；**实机输入法未在本环境核验**，需评审机实测。本轮未改 Composer IME 路径。
+- 泡色取自会话页参考截图像素采样（dominant `#149484`），与墨线区间一致；暗色主题助手泡为自有 surface 灰，非参考图（参考图为浅色会话）。
 - 本分支 HEAD / tag `frontend-design-prototype-review` 上的 `evidence/g1/ex-048-frontend-design-prototype/` 为权威证据包。
+- 未 push；远端 tip 可能仍停在旧提交。

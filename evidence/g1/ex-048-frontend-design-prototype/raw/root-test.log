@@ -1,0 +1,772 @@
+
+> exodus@ test .
+> pnpm run test:unit && pnpm run test:boundary && pnpm run test:biz-smoke
+
+
+> exodus@ test:unit .
+> pnpm --filter @exodus/contracts test && pnpm --filter @exodus/runtime test
+
+
+> @exodus/contracts@0.0.0 test ./packages/contracts
+> node --test --import tsx src/contracts.test.ts
+
+TAP version 13
+# Subtest: error codes include the design-required set
+ok 1 - error codes include the design-required set
+  ---
+  duration_ms: 0.84309
+  type: 'test'
+  ...
+# Subtest: ActorRef / SourceRef / WorkOutcome parse
+ok 2 - ActorRef / SourceRef / WorkOutcome parse
+  ---
+  duration_ms: 4.10407
+  type: 'test'
+  ...
+# Subtest: AgentId rejects empty
+ok 3 - AgentId rejects empty
+  ---
+  duration_ms: 0.843464
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 212.455719
+
+> @exodus/runtime@0.0.0 test ./apps/runtime
+> node --test --import tsx src/bootstrap.test.ts src/lock/write-lock.test.ts src/stop-state/global-stop.test.ts src/profile/open.test.ts src/creds/**/*.test.ts src/pricing/**/*.test.ts src/local-auth/**/*.test.ts src/http/**/*.test.ts src/pi/**/*.test.ts src/execution-env/**/*.test.ts src/policy/**/*.test.ts src/biz/store.test.ts src/biz/agent-registry.test.ts src/biz/outbox.test.ts src/biz/view/hub.test.ts
+
+TAP version 13
+# (node:1818260) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: open seeds default entry agent without skill auto-grant
+ok 1 - open seeds default entry agent without skill auto-grant
+  ---
+  duration_ms: 27.390104
+  type: 'test'
+  ...
+# Subtest: schema migrates v1 → v2 and fresh install stamps v2
+ok 2 - schema migrates v1 → v2 and fresh install stamps v2
+  ---
+  duration_ms: 52.736363
+  type: 'test'
+  ...
+# Subtest: model change keeps agentId; revision bumps; old revision readable
+ok 3 - model change keeps agentId; revision bumps; old revision readable
+  ---
+  duration_ms: 30.167816
+  type: 'test'
+  ...
+# Subtest: archive default entry does not invalidate other agents; can set new default
+ok 4 - archive default entry does not invalidate other agents; can set new default
+  ---
+  duration_ms: 37.561395
+  type: 'test'
+  ...
+# Subtest: new global skill id does not auto-grant onto existing agent revisions
+ok 5 - new global skill id does not auto-grant onto existing agent revisions
+  ---
+  duration_ms: 34.976985
+  type: 'test'
+  ...
+# Subtest: attempt freezes config_revision; later model change does not rewrite it
+ok 6 - attempt freezes config_revision; later model change does not rewrite it
+  ---
+  duration_ms: 25.918116
+  type: 'test'
+  ...
+# Subtest: updateAgent optimistic ifMatchRevision conflict
+ok 7 - updateAgent optimistic ifMatchRevision conflict
+  ---
+  duration_ms: 25.426771
+  type: 'test'
+  ...
+# Subtest: create / edit / restore round-trip
+ok 8 - create / edit / restore round-trip
+  ---
+  duration_ms: 25.220112
+  type: 'test'
+  ...
+# Subtest: migrateV1ToV2 is callable explicitly
+ok 9 - migrateV1ToV2 is callable explicitly
+  ---
+  duration_ms: 0.242361
+  type: 'test'
+  ...
+# (node:1818261) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: pending reconcile delivers via injected Pi surface
+ok 10 - pending reconcile delivers via injected Pi surface
+  ---
+  duration_ms: 37.408499
+  type: 'test'
+  ...
+# Subtest: reconcile marks delivered when prior submission observable (crash window)
+ok 11 - reconcile marks delivered when prior submission observable (crash window)
+  ---
+  duration_ms: 28.897698
+  type: 'test'
+  ...
+# Subtest: MAP_CONFLICT stays explicit; inactive map blocks outbox
+ok 12 - MAP_CONFLICT stays explicit; inactive map blocks outbox
+  ---
+  duration_ms: 29.327213
+  type: 'test'
+  ...
+# Subtest: submit error pauses as blocked — never invents success
+ok 13 - submit error pauses as blocked — never invents success
+  ---
+  duration_ms: 30.715096
+  type: 'test'
+  ...
+# (node:1818263) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: migrate installs schema version and refuses damaged pre-meta db
+ok 14 - migrate installs schema version and refuses damaged pre-meta db
+  ---
+  duration_ms: 37.367288
+  type: 'test'
+  ...
+# Subtest: newer schema version fails closed
+ok 15 - newer schema version fails closed
+  ---
+  duration_ms: 31.06946
+  type: 'test'
+  ...
+# Subtest: room / work_item / approval / task_map round-trip
+ok 16 - room / work_item / approval / task_map round-trip
+  ---
+  duration_ms: 29.643601
+  type: 'test'
+  ...
+# Subtest: MAP_CONFLICT on session_map and task_map
+ok 17 - MAP_CONFLICT on session_map and task_map
+  ---
+  duration_ms: 35.784376
+  type: 'test'
+  ...
+# Subtest: history pagination is bounded — no infinite global array
+ok 18 - history pagination is bounded — no infinite global array
+  ---
+  duration_ms: 71.495482
+  type: 'test'
+  ...
+# Subtest: claiming success before commit is detectable as still-pending
+ok 19 - claiming success before commit is detectable as still-pending
+  ---
+  duration_ms: 27.514683
+  type: 'test'
+  ...
+# (node:1818268) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: SSE disconnect does not stop outbox advancement
+ok 20 - SSE disconnect does not stop outbox advancement
+  ---
+  duration_ms: 118.615697
+  type: 'test'
+  ...
+# Subtest: reconnect from cursor; gap hints snapshot; history page bounded
+ok 21 - reconnect from cursor; gap hints snapshot; history page bounded
+  ---
+  duration_ms: 38.718491
+  type: 'test'
+  ...
+# Subtest: optimistic success forbidden: publish must not claim approved/succeeded without store
+ok 22 - optimistic success forbidden: publish must not claim approved/succeeded without store
+  ---
+  duration_ms: 29.744167
+  type: 'test'
+  ...
+# Subtest: bootstrap prints ready and serves /health when profile is valid
+ok 23 - bootstrap prints ready and serves /health when profile is valid
+  ---
+  duration_ms: 261.6036
+  type: 'test'
+  ...
+# Subtest: second process cannot acquire write lock while first holds it
+ok 24 - second process cannot acquire write lock while first holds it
+  ---
+  duration_ms: 476.894069
+  type: 'test'
+  ...
+# Subtest: global stop persists across restart and blocks writable paths
+ok 25 - global stop persists across restart and blocks writable paths
+  ---
+  duration_ms: 823.675707
+  type: 'test'
+  ...
+# Subtest: damaged data-version fails start and does not recreate a healthy marker
+ok 26 - damaged data-version fails start and does not recreate a healthy marker
+  ---
+  duration_ms: 394.546378
+  type: 'test'
+  ...
+# Subtest: doctor reports real per-item status including damage
+ok 27 - doctor reports real per-item status including damage
+  ---
+  duration_ms: 360.035387
+  type: 'test'
+  ...
+# Subtest: provider store CRUD keeps multiple providers without secrets on disk metadata
+ok 28 - provider store CRUD keeps multiple providers without secrets on disk metadata
+  ---
+  duration_ms: 2.446664
+  type: 'test'
+  ...
+# Subtest: scrubEnvForChild removes known model credential keys
+ok 29 - scrubEnvForChild removes known model credential keys
+  ---
+  duration_ms: 1.140354
+  type: 'test'
+  ...
+# Subtest: real child process: unscrubbed env leaks; scrubbed env does not
+ok 30 - real child process: unscrubbed env leaks; scrubbed env does not
+  ---
+  duration_ms: 76.371873
+  type: 'test'
+  ...
+# Subtest: vault stores secrets with mode 0600 and round-trips by provider id
+ok 31 - vault stores secrets with mode 0600 and round-trips by provider id
+  ---
+  duration_ms: 2.064197
+  type: 'test'
+  ...
+# Subtest: redactSecrets removes known keys from log lines
+ok 32 - redactSecrets removes known keys from log lines
+  ---
+  duration_ms: 0.338231
+  type: 'test'
+  ...
+# Subtest: completed disposition carries the real exit code
+ok 33 - completed disposition carries the real exit code
+  ---
+  duration_ms: 0.578803
+  type: 'test'
+  ...
+# Subtest: timeout and cancel dispositions do not invent an exit code
+ok 34 - timeout and cancel dispositions do not invent an exit code
+  ---
+  duration_ms: 0.496351
+  type: 'test'
+  ...
+# Subtest: restart orphan is unknown without an exit code
+ok 35 - restart orphan is unknown without an exit code
+  ---
+  duration_ms: 0.091291
+  type: 'test'
+  ...
+# Subtest: probeIsolation on linux reports degraded without claiming kernel sandbox
+ok 36 - probeIsolation on linux reports degraded without claiming kernel sandbox
+  ---
+  duration_ms: 0.734149
+  type: 'test'
+  ...
+# Subtest: probeIsolation on win32 is unsupported and does not claim path gate isolation
+ok 37 - probeIsolation on win32 is unsupported and does not claim path gate isolation
+  ---
+  duration_ms: 0.090746
+  type: 'test'
+  ...
+# Subtest: probeIsolation on darwin is unsupported
+ok 38 - probeIsolation on darwin is unsupported
+  ---
+  duration_ms: 0.065906
+  type: 'test'
+  ...
+# Subtest: spawnManaged runs a real command successfully
+ok 39 - spawnManaged runs a real command successfully
+  ---
+  duration_ms: 10.899527
+  type: 'test'
+  ...
+# Subtest: spawnManaged times out without fabricating success
+ok 40 - spawnManaged times out without fabricating success
+  ---
+  duration_ms: 203.49213
+  type: 'test'
+  ...
+# Subtest: spawnManaged cancel kills the process group and leaves unrelated pids alive
+ok 41 - spawnManaged cancel kills the process group and leaves unrelated pids alive
+  ---
+  duration_ms: 155.225511
+  type: 'test'
+  ...
+# Subtest: spawnManaged spills oversized output to an artifact instead of refusing
+ok 42 - spawnManaged spills oversized output to an artifact instead of refusing
+  ---
+  duration_ms: 16.22917
+  type: 'test'
+  ...
+# Subtest: spawnManaged scrubs model credential env by default
+ok 43 - spawnManaged scrubs model credential env by default
+  ---
+  duration_ms: 2.711915
+  type: 'test'
+  ...
+# Subtest: resolveContainedPath accepts a file inside the root
+ok 44 - resolveContainedPath accepts a file inside the root
+  ---
+  duration_ms: 4.277527
+  type: 'test'
+  ...
+# Subtest: resolveContainedPath rejects lexical traversal with parent segments
+ok 45 - resolveContainedPath rejects lexical traversal with parent segments
+  ---
+  duration_ms: 1.597271
+  type: 'test'
+  ...
+# Subtest: resolveContainedPath rejects absolute paths outside the root
+ok 46 - resolveContainedPath rejects absolute paths outside the root
+  ---
+  duration_ms: 1.448338
+  type: 'test'
+  ...
+# Subtest: resolveContainedPath rejects a symlink that points outside the root
+ok 47 - resolveContainedPath rejects a symlink that points outside the root
+  ---
+  duration_ms: 1.242367
+  type: 'test'
+  ...
+# Subtest: resolveContainedPath rejects a directory symlink escape
+ok 48 - resolveContainedPath rejects a directory symlink escape
+  ---
+  duration_ms: 6.603419
+  type: 'test'
+  ...
+# Subtest: isPathInsideRoot treats the root itself as inside
+ok 49 - isPathInsideRoot treats the root itself as inside
+  ---
+  duration_ms: 0.13192
+  type: 'test'
+  ...
+# Subtest: local API: Host/Origin/token gates; secrets absent from process output and metadata
+ok 50 - local API: Host/Origin/token gates; secrets absent from process output and metadata
+  ---
+  duration_ms: 287.464305
+  type: 'test'
+  ...
+# Subtest: settings routes: multi-provider upsert, secret write-only, connect-test, no key in logs
+ok 51 - settings routes: multi-provider upsert, secret write-only, connect-test, no key in logs
+  ---
+  duration_ms: 53.817624
+  type: 'test'
+  ...
+# Subtest: Host must be loopback; non-loopback rejected
+ok 52 - Host must be loopback; non-loopback rejected
+  ---
+  duration_ms: 0.632199
+  type: 'test'
+  ...
+# Subtest: Origin empty allowed; foreign Origin rejected
+ok 53 - Origin empty allowed; foreign Origin rejected
+  ---
+  duration_ms: 0.207164
+  type: 'test'
+  ...
+# Subtest: Bearer required when requireBearer; wrong token unauthorized
+ok 54 - Bearer required when requireBearer; wrong token unauthorized
+  ---
+  duration_ms: 0.277516
+  type: 'test'
+  ...
+# Subtest: local auth token is unguessable, persisted mode 0600, and rotatable
+ok 55 - local auth token is unguessable, persisted mode 0600, and rotatable
+  ---
+  duration_ms: 2.205047
+  type: 'test'
+  ...
+# Subtest: acquireWriteLock is exclusive within one process identity check
+ok 56 - acquireWriteLock is exclusive within one process identity check
+  ---
+  duration_ms: 1.626011
+  type: 'test'
+  ...
+# (node:1818473) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: delivery: submit input settles with assistant answer
+ok 57 - delivery: submit input settles with assistant answer
+  ---
+  duration_ms: 29.486409
+  type: 'test'
+  ...
+# Subtest: pause/cancel: abort clears foreground run
+ok 58 - pause/cancel: abort clears foreground run
+  ---
+  duration_ms: 19.911917
+  type: 'test'
+  ...
+# Subtest: view: viewState and watchEvents available
+ok 59 - view: viewState and watchEvents available
+  ---
+  duration_ms: 14.750274
+  type: 'test'
+  ...
+# Subtest: persistent wait: waitForIdle after delivery
+ok 60 - persistent wait: waitForIdle after delivery
+  ---
+  duration_ms: 6.030453
+  type: 'test'
+  ...
+# Subtest: config snapshot / model switch: in-flight keeps prepare checkpoint; idle applies new model
+ok 61 - config snapshot / model switch: in-flight keeps prepare checkpoint; idle applies new model
+  ---
+  duration_ms: 35.372109
+  type: 'test'
+  ...
+# Subtest: policy + ExecutionEnv wiring: allowlist filters tools; env factory constructs SecureLocalExecutionEnv
+ok 62 - policy + ExecutionEnv wiring: allowlist filters tools; env factory constructs SecureLocalExecutionEnv
+  ---
+  duration_ms: 2.540102
+  type: 'test'
+  ...
+# Subtest: background worker slice: ownerless conversation independent of root abort
+ok 63 - background worker slice: ownerless conversation independent of root abort
+  ---
+  duration_ms: 3.74116
+  type: 'test'
+  ...
+# Subtest: no second agent loop: adapter uses Harness.open only (smoke via inspect scheduling)
+ok 64 - no second agent loop: adapter uses Harness.open only (smoke via inspect scheduling)
+  ---
+  duration_ms: 1.261135
+  type: 'test'
+  ...
+# (node:1818480) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: dto-map: conversation/entry/settled → Exodus DTO + WorkOutcome
+ok 65 - dto-map: conversation/entry/settled → Exodus DTO + WorkOutcome
+  ---
+  duration_ms: 26.081708
+  type: 'test'
+  ...
+# (node:1818496) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: harness lifecycle: open, deliver, inspect, idle, close
+ok 66 - harness lifecycle: open, deliver, inspect, idle, close
+  ---
+  duration_ms: 22.868102
+  type: 'test'
+  ...
+# Subtest: unique writer: second open on same sqlite path rejected
+ok 67 - unique writer: second open on same sqlite path rejected
+  ---
+  duration_ms: 45.09142
+  type: 'test'
+  ...
+# Subtest: resume: reopen sqlite reads same conversation id
+ok 68 - resume: reopen sqlite reads same conversation id
+  ---
+  duration_ms: 51.769819
+  type: 'test'
+  ...
+# Subtest: secure env runs a real command inside the sandbox cwd
+ok 69 - secure env runs a real command inside the sandbox cwd
+  ---
+  duration_ms: 19.934061
+  type: 'test'
+  ...
+# Subtest: secure env rejects read path escape via parent segments
+ok 70 - secure env rejects read path escape via parent segments
+  ---
+  duration_ms: 2.423644
+  type: 'test'
+  ...
+# Subtest: secure env rejects symlink that escapes the visible root
+ok 71 - secure env rejects symlink that escapes the visible root
+  ---
+  duration_ms: 9.95658
+  type: 'test'
+  ...
+# Subtest: secure env rejects write outside writeRoot
+ok 72 - secure env rejects write outside writeRoot
+  ---
+  duration_ms: 1.583484
+  type: 'test'
+  ...
+# Subtest: secure env exec cwd escape fails
+ok 73 - secure env exec cwd escape fails
+  ---
+  duration_ms: 3.541743
+  type: 'test'
+  ...
+# Subtest: secure env timeout returns ExecutionError without a fabricated exitCode
+ok 74 - secure env timeout returns ExecutionError without a fabricated exitCode
+  ---
+  duration_ms: 216.917945
+  type: 'test'
+  ...
+# Subtest: secure env cancel does not kill an unrelated process
+ok 75 - secure env cancel does not kill an unrelated process
+  ---
+  duration_ms: 160.712555
+  type: 'test'
+  ...
+# Subtest: secure env spills large output to an artifact under writeRoot
+ok 76 - secure env spills large output to an artifact under writeRoot
+  ---
+  duration_ms: 13.649464
+  type: 'test'
+  ...
+# Subtest: createNodeEnvFactory returns a SecureLocalExecutionEnv with degraded isolation
+ok 77 - createNodeEnvFactory returns a SecureLocalExecutionEnv with degraded isolation
+  ---
+  duration_ms: 1.667083
+  type: 'test'
+  ...
+# Subtest: createSecureEnvFactory wires the same secure env
+ok 78 - createSecureEnvFactory wires the same secure env
+  ---
+  duration_ms: 1.909738
+  type: 'test'
+  ...
+# (node:1818521) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: NEG: re-resolve on every beforeRequest picks up mutated memory (detectability)
+ok 79 - NEG: re-resolve on every beforeRequest picks up mutated memory (detectability)
+  ---
+  duration_ms: 38.132068
+  type: 'test'
+  ...
+# Subtest: POS: snapshot-then-inject reuses persisted texts/order/auth/sourceRefs across retry
+ok 80 - POS: snapshot-then-inject reuses persisted texts/order/auth/sourceRefs across retry
+  ---
+  duration_ms: 23.321756
+  type: 'test'
+  ...
+# Subtest: intersection narrows to tools present in every layer
+ok 81 - intersection narrows to tools present in every layer
+  ---
+  duration_ms: 1.29323
+  type: 'test'
+  ...
+# Subtest: explicit deny wins over allowlist intersection
+ok 82 - explicit deny wins over allowlist intersection
+  ---
+  duration_ms: 0.400448
+  type: 'test'
+  ...
+# Subtest: explicit tool selection required; catalog registration alone does not admit
+ok 83 - explicit tool selection required; catalog registration alone does not admit
+  ---
+  duration_ms: 0.20131
+  type: 'test'
+  ...
+# Subtest: new catalog tool is not auto-granted
+ok 84 - new catalog tool is not auto-granted
+  ---
+  duration_ms: 0.140098
+  type: 'test'
+  ...
+# Subtest: caller binding failure is unbound_caller not denied
+ok 85 - caller binding failure is unbound_caller not denied
+  ---
+  duration_ms: 0.110451
+  type: 'test'
+  ...
+# Subtest: worker caller requires workerId and agentId
+ok 86 - worker caller requires workerId and agentId
+  ---
+  duration_ms: 0.21384
+  type: 'test'
+  ...
+# Subtest: worker layer further narrows effective tools
+ok 87 - worker layer further narrows effective tools
+  ---
+  duration_ms: 0.104413
+  type: 'test'
+  ...
+# Subtest: risk class rejection is risk_rejected distinct from not_admitted
+ok 88 - risk class rejection is risk_rejected distinct from not_admitted
+  ---
+  duration_ms: 0.12331
+  type: 'test'
+  ...
+# Subtest: missing capability uses UNSUPPORTED_CAPABILITY
+ok 89 - missing capability uses UNSUPPORTED_CAPABILITY
+  ---
+  duration_ms: 0.243351
+  type: 'test'
+  ...
+# Subtest: unknown tool status distinct from not_admitted
+ok 90 - unknown tool status distinct from not_admitted
+  ---
+  duration_ms: 0.259079
+  type: 'test'
+  ...
+# Subtest: revoke blocks new invokes with status revoked
+ok 91 - revoke blocks new invokes with status revoked
+  ---
+  duration_ms: 0.50444
+  type: 'test'
+  ...
+# Subtest: schema change voids prior admission (re-admit required)
+ok 92 - schema change voids prior admission (re-admit required)
+  ---
+  duration_ms: 0.146804
+  type: 'test'
+  ...
+# Subtest: listAdmissibleTools hides non-admitted and schema-mismatched tools
+ok 93 - listAdmissibleTools hides non-admitted and schema-mismatched tools
+  ---
+  duration_ms: 6.169104
+  type: 'test'
+  ...
+# Subtest: audit sink records every decision
+ok 94 - audit sink records every decision
+  ---
+  duration_ms: 0.160459
+  type: 'test'
+  ...
+# Subtest: keys are not policy: having credential capability material is orthogonal
+ok 95 - keys are not policy: having credential capability material is orthogonal
+  ---
+  duration_ms: 0.089939
+  type: 'test'
+  ...
+# Subtest: already-allowed single invoke completes even if revoke happens after gate
+ok 96 - already-allowed single invoke completes even if revoke happens after gate
+  ---
+  duration_ms: 0.180633
+  type: 'test'
+  ...
+# Subtest: registration filter alone is insufficient: direct execute still runs denied tool
+ok 97 - registration filter alone is insufficient: direct execute still runs denied tool
+  ---
+  duration_ms: 1.082996
+  type: 'test'
+  ...
+# Subtest: hidden channel: raw bypass works; adapter requires admission; hidden stays off list
+ok 98 - hidden channel: raw bypass works; adapter requires admission; hidden stays off list
+  ---
+  duration_ms: 7.154579
+  type: 'test'
+  ...
+# Subtest: nested channel: parent success does not skip child gate
+ok 99 - nested channel: parent success does not skip child gate
+  ---
+  duration_ms: 0.582949
+  type: 'test'
+  ...
+# Subtest: MCP adapter stub cannot widen grants; unadmitted MCP tool blocked
+ok 100 - MCP adapter stub cannot widen grants; unadmitted MCP tool blocked
+  ---
+  duration_ms: 0.307363
+  type: 'test'
+  ...
+# Subtest: Worker entry cannot bypass; unbound worker rejected; narrow layer enforced
+ok 101 - Worker entry cannot bypass; unbound worker rejected; narrow layer enforced
+  ---
+  duration_ms: 0.272105
+  type: 'test'
+  ...
+# Subtest: revoke after prior allow blocks new actions on all four channels
+ok 102 - revoke after prior allow blocks new actions on all four channels
+  ---
+  duration_ms: 0.273377
+  type: 'test'
+  ...
+# Subtest: unknown prices display 未知, never 免费 or fabricated 0
+ok 103 - unknown prices display 未知, never 免费 or fabricated 0
+  ---
+  duration_ms: 0.558045
+  type: 'test'
+  ...
+# Subtest: finite numeric prices stringify without claiming free for unknown
+ok 104 - finite numeric prices stringify without claiming free for unknown
+  ---
+  duration_ms: 0.087856
+  type: 'test'
+  ...
+# Subtest: openProfile refuses missing and corrupt markers without repair
+ok 105 - openProfile refuses missing and corrupt markers without repair
+  ---
+  duration_ms: 1.519336
+  type: 'test'
+  ...
+# Subtest: global stop write/read/clear round-trip
+ok 106 - global stop write/read/clear round-trip
+  ---
+  duration_ms: 1.315859
+  type: 'test'
+  ...
+1..106
+# tests 106
+# suites 0
+# pass 106
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12475.313253
+
+> exodus@ test:boundary .
+> node tests/boundary/import-boundaries.test.mjs
+
+TAP version 13
+# Subtest: contracts package.json has no pi or electron dependencies
+ok 1 - contracts package.json has no pi or electron dependencies
+  ---
+  duration_ms: 1.994677
+  type: 'test'
+  ...
+# Subtest: contracts sources do not import Pi or Electron
+ok 2 - contracts sources do not import Pi or Electron
+  ---
+  duration_ms: 0.832231
+  type: 'test'
+  ...
+# Subtest: renderer sources do not import Pi and avoid Node file/secret/DB APIs
+ok 3 - renderer sources do not import Pi and avoid Node file/secret/DB APIs
+  ---
+  duration_ms: 4.419405
+  type: 'test'
+  ...
+# Subtest: runtime bootstrap does not import Pi
+ok 4 - runtime bootstrap does not import Pi
+  ---
+  duration_ms: 0.215829
+  type: 'test'
+  ...
+# Subtest: Pi imports are confined to apps/runtime/src/pi/**
+ok 5 - Pi imports are confined to apps/runtime/src/pi/**
+  ---
+  duration_ms: 3.713667
+  type: 'test'
+  ...
+# Subtest: renderer tsconfig does not include Node types
+ok 6 - renderer tsconfig does not include Node types
+  ---
+  duration_ms: 0.174846
+  type: 'test'
+  ...
+# Subtest: preload exposes no secret or credential APIs
+ok 7 - preload exposes no secret or credential APIs
+  ---
+  duration_ms: 0.433004
+  type: 'test'
+  ...
+# Subtest: desktop main auth-channel module does not import into renderer or preload
+ok 8 - desktop main auth-channel module does not import into renderer or preload
+  ---
+  duration_ms: 0.981443
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 21.226813
+
+> exodus@ test:biz-smoke .
+> node --check src/biz-outbox/index.mjs && node --check src/biz-outbox/store.mjs && node --check src/biz-outbox/deliver.mjs
+

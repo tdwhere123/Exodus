@@ -1,4 +1,4 @@
-# RUN｜前端设计原型
+# RUN｜前端设计原型（视觉增量）
 
 时区：Asia/Taipei。版本见 `raw/versions.txt`。
 
@@ -14,6 +14,8 @@ pnpm --filter @exodus/desktop preview:renderer
 ```
 
 浏览器打开 `http://127.0.0.1:5173/`。顶栏有「假数据原型 · review-only」横幅。
+
+进入「会话 / Chat」页核对：用户消息青绿泡（右）、助手灰泡（左）；浅灰三栏壳。
 
 开发热更新：
 
@@ -38,3 +40,4 @@ pnpm test
 
 - 原型 **不计功能接线**；mock 适配器无 Runtime HTTP。
 - Vite 仅用于 React 渲染层打包；main/preload 仍为 `tsc`。原因见 `apps/desktop/vite.config.ts` 注释与 `CACHE.md`。
+- 视觉真源在 `apps/desktop/renderer/src/styles/tokens.css`；ChatPage 只消费 bubble token。

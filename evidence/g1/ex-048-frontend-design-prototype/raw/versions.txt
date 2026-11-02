@@ -1,10 +1,11 @@
-date: 2026-11-02 08:10:17 CST
+date: 2026-11-02 11:40:41 CST
 node: v22.19.0
 pnpm: 10.34.6
 branch: g1/frontend-design-prototype
-baseline: 6ac0e85baedccff0eea7bc2be89ade9f8575e8b8
-code_tip: ea99d040f4f975816e70813dcbd01f8967ea75db
-head: ee7efdf82ecbbc582561c9573dd359803643014a
+baseline: 96dc6ad25d8f80ebcb5d5c46b5b38ed06129425b
+visual_atop: 9f6658dc7bc97822fa5463ea84859f289f9f0054
+code_tip: 160e3da4b7267b2bace215f63921e9b3956a2454
+head: PENDING_AFTER_EVIDENCE_COMMIT
 head_tag: frontend-design-prototype-review
 authority: in-repo evidence/g1/ex-048-frontend-design-prototype on g1/frontend-design-prototype
-note: head equals git rev-parse HEAD at the moment this versions.txt was written; after the stamp commit amend, prefer head_tag / git rev-parse HEAD as the review tip.
+note: visual increment atop pre-rebase tip 9f6658dc; rebased onto baseline 96dc6ad2; head filled after evidence stamp commit.
