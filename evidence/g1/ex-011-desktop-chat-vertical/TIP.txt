@@ -1,3 +1,4 @@
-branch tip (local, not pushed): db39c94b095fa1e1edda7dd61a58ba208d965d67
+branch tip (local, not pushed): 595880bc81c932765a3f249ced1e2bc2bbc186e8
 http client commit: 595880bc81c932765a3f249ced1e2bc2bbc186e8
+docs tip note: subsequent docs commits stamp evidence only; review primary tip = http client commit above
 SUMS file hash: d3184dc266a8a18dea048f6d64f66cb9c78f79ba55ebadf9d70a820352e18b88
