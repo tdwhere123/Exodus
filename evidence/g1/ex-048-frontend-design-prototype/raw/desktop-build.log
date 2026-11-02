@@ -1,0 +1,14 @@
+
+> @exodus/desktop@0.0.0 build ./apps/desktop
+> tsc -b && vite build
+
+vite v6.3.5 building for production...
+transforming...
+✓ 109 modules transformed.
+rendering chunks...
+computing gzip size...
+../dist/renderer-ui/index.html                   0.42 kB │ gzip:  0.30 kB
+../dist/renderer-ui/assets/index-rw1-8PKQ.css    2.37 kB │ gzip:  1.01 kB
+../dist/renderer-ui/assets/index-BKlYVMCs.js   261.26 kB │ gzip: 80.50 kB │ map: 1,129.99 kB
+✓ built in 1.05s
+EXIT:0

@@ -1,0 +1,9 @@
+date: 2026-11-02 08:10:06 CST
+node: v22.19.0
+pnpm: 10.34.6
+branch: g1/frontend-design-prototype
+baseline: 6ac0e85baedccff0eea7bc2be89ade9f8575e8b8
+code_tip: ea99d040f4f975816e70813dcbd01f8967ea75db
+head: 96d9c82aadd6bfa96fcf4a1e074a59d33bbfdca9
+head_tag: frontend-design-prototype-review
+authority: in-repo evidence/g1/ex-048-frontend-design-prototype on g1/frontend-design-prototype

@@ -21,6 +21,36 @@ test("tokens.css defines light/dark and status color vars", () => {
   assert.match(css, /--ex-space-4/);
 });
 
+test("token color values are valid hex and have no will-fix placeholders", () => {
+  const css = read("apps/desktop/renderer/src/styles/tokens.css");
+  assert.equal(/will fix/i.test(css), false);
+  const colorVars = [
+    "--ex-color-warning",
+    "--ex-color-danger",
+    "--ex-color-success",
+    "--ex-color-info",
+    "--ex-color-accent",
+    "--ex-status-available",
+    "--ex-status-busy",
+    "--ex-status-offline",
+    "--ex-status-error",
+    "--ex-status-pending",
+  ];
+  for (const name of colorVars) {
+    const re = new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*:\\s*([^;]+);", "g");
+    const matches = [...css.matchAll(re)];
+    assert.ok(matches.length >= 1, `missing ${name}`);
+    for (const m of matches) {
+      const value = m[1].trim();
+      assert.match(
+        value,
+        /^#[0-9a-fA-F]{3,8}$/,
+        `${name} invalid color: ${value}`,
+      );
+    }
+  }
+});
+
 test("base.css defines focus-visible", () => {
   const css = read("apps/desktop/renderer/src/styles/base.css");
   assert.match(css, /:focus-visible/);

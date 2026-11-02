@@ -14,19 +14,26 @@ type Props = {
 };
 
 export function List({ items, selectedId, onSelect, label }: Props): React.ReactElement {
-  function onKeyDown(e: KeyboardEvent<HTMLUListElement>): void {
-    if (e.nativeEvent.isComposing) return;
+  function move(delta: number): void {
     const idx = items.findIndex((i) => i.id === selectedId);
+    const base = idx < 0 ? 0 : idx;
+    const next = items[Math.min(items.length - 1, Math.max(0, base + delta))];
+    if (next) onSelect(next.id);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLElement>): void {
+    if (e.nativeEvent.isComposing || e.key === "Process") return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      const next = items[Math.min(items.length - 1, Math.max(0, idx + 1))];
-      if (next) onSelect(next.id);
+      move(1);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      const next = items[Math.max(0, idx <= 0 ? 0 : idx - 1)];
-      if (next) onSelect(next.id);
+      move(-1);
     } else if (e.key === "Enter" || e.key === " ") {
-      if (selectedId) onSelect(selectedId);
+      if (selectedId) {
+        e.preventDefault();
+        onSelect(selectedId);
+      }
     }
   }
 
@@ -44,7 +51,9 @@ export function List({ items, selectedId, onSelect, label }: Props): React.React
           <li key={item.id} role="option" aria-selected={selected}>
             <button
               type="button"
+              tabIndex={selected ? 0 : -1}
               onClick={() => onSelect(item.id)}
+              onKeyDown={onKeyDown}
               style={{
                 width: "100%",
                 textAlign: "left",

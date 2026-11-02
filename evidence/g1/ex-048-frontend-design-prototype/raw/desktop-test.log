@@ -1,0 +1,99 @@
+
+> @exodus/desktop@0.0.0 test ./apps/desktop
+> node --test ../../tests/boundary/desktop-renderer-boundary.test.mjs ../../tests/desktop/*.test.mjs
+
+TAP version 13
+# Subtest: contracts package.json has no pi or electron dependencies
+ok 1 - contracts package.json has no pi or electron dependencies
+  ---
+  duration_ms: 2.085469
+  type: 'test'
+  ...
+# Subtest: contracts sources do not import Pi or Electron
+ok 2 - contracts sources do not import Pi or Electron
+  ---
+  duration_ms: 0.641445
+  type: 'test'
+  ...
+# Subtest: renderer sources do not import Pi and avoid Node file/secret/DB APIs
+ok 3 - renderer sources do not import Pi and avoid Node file/secret/DB APIs
+  ---
+  duration_ms: 3.439902
+  type: 'test'
+  ...
+# Subtest: runtime bootstrap does not import Pi
+ok 4 - runtime bootstrap does not import Pi
+  ---
+  duration_ms: 0.184579
+  type: 'test'
+  ...
+# Subtest: renderer tsconfig does not include Node types
+ok 5 - renderer tsconfig does not include Node types
+  ---
+  duration_ms: 0.657705
+  type: 'test'
+  ...
+# Subtest: tokens.css defines light/dark and status color vars
+ok 6 - tokens.css defines light/dark and status color vars
+  ---
+  duration_ms: 0.892509
+  type: 'test'
+  ...
+# Subtest: token color values are valid hex and have no will-fix placeholders
+ok 7 - token color values are valid hex and have no will-fix placeholders
+  ---
+  duration_ms: 0.654197
+  type: 'test'
+  ...
+# Subtest: base.css defines focus-visible
+ok 8 - base.css defines focus-visible
+  ---
+  duration_ms: 0.143595
+  type: 'test'
+  ...
+# Subtest: status helper exposes glyph + label non-color cues
+ok 9 - status helper exposes glyph + label non-color cues
+  ---
+  duration_ms: 0.121513
+  type: 'test'
+  ...
+# Subtest: breakpoint helper uses drawer max width
+ok 10 - breakpoint helper uses drawer max width
+  ---
+  duration_ms: 0.19625
+  type: 'test'
+  ...
+# Subtest: mock banner and memory note wording present
+ok 11 - mock banner and memory note wording present
+  ---
+  duration_ms: 0.251345
+  type: 'test'
+  ...
+# Subtest: cache decision: single QueryClient, no optimistic approve
+ok 12 - cache decision: single QueryClient, no optimistic approve
+  ---
+  duration_ms: 0.204197
+  type: 'test'
+  ...
+# Subtest: renderer package.json deps stay free of pi/electron runtime deps
+ok 13 - renderer package.json deps stay free of pi/electron runtime deps
+  ---
+  duration_ms: 0.206859
+  type: 'test'
+  ...
+# Subtest: vite config documents why bundler exists
+ok 14 - vite config documents why bundler exists
+  ---
+  duration_ms: 0.268499
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 54.808904
+EXIT:0
