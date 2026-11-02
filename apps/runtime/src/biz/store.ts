@@ -1,0 +1,157 @@
+import type { DatabaseSync } from "node:sqlite";
+import * as entities from "./entities.js";
+import * as journal from "./journal.js";
+import * as maps from "./maps.js";
+import type {
+  ApprovalStatus,
+  RoomKind,
+  SessionMapStatus,
+  WorkItemStatus,
+} from "./types.js";
+
+/** Domain facade over the independent business SQLite. */
+export class BizStore {
+  constructor(
+    readonly db: DatabaseSync,
+    readonly dbPath: string,
+  ) {}
+
+  close(): void {
+    this.db.close();
+  }
+
+  createRoom(input: { roomId: string; kind: RoomKind; title?: string | null }) {
+    return entities.createRoom(this.db, input);
+  }
+  getRoom(roomId: string) {
+    return entities.getRoom(this.db, roomId);
+  }
+  listRooms() {
+    return entities.listRooms(this.db);
+  }
+  createWorkItem(input: {
+    workItemId: string;
+    title: string;
+    goal: unknown;
+    roomId?: string | null;
+    status?: WorkItemStatus;
+    assigneeAgentId?: string | null;
+  }) {
+    return entities.createWorkItem(this.db, input);
+  }
+  getWorkItem(workItemId: string) {
+    return entities.getWorkItem(this.db, workItemId);
+  }
+  updateWorkItemStatus(workItemId: string, status: WorkItemStatus) {
+    return entities.updateWorkItemStatus(this.db, workItemId, status);
+  }
+  listWorkItems() {
+    return entities.listWorkItems(this.db);
+  }
+  createAttempt(input: {
+    attemptId: string;
+    workItemId: string;
+    agentId: string;
+    configRevision: string;
+    status?: string;
+    piConversationId?: string | null;
+  }) {
+    return entities.createAttempt(this.db, input);
+  }
+  getAttempt(attemptId: string) {
+    return entities.getAttempt(this.db, attemptId);
+  }
+  createApproval(input: {
+    approvalId: string;
+    actionKind: string;
+    targetSummary: string;
+    workItemId?: string | null;
+    attemptId?: string | null;
+    expiresAt?: string | null;
+  }) {
+    return entities.createApproval(this.db, input);
+  }
+  getApproval(approvalId: string) {
+    return entities.getApproval(this.db, approvalId);
+  }
+  decideApproval(
+    approvalId: string,
+    status: Exclude<ApprovalStatus, "pending">,
+    note?: string | null,
+  ) {
+    return entities.decideApproval(this.db, approvalId, status, note);
+  }
+  listApprovalsByStatus(status: ApprovalStatus) {
+    return entities.listApprovalsByStatus(this.db, status);
+  }
+
+  upsertSessionMap(input: {
+    logicalSessionId: string;
+    piConversationId: string;
+    roomId?: string | null;
+    status?: SessionMapStatus;
+    note?: string | null;
+  }) {
+    return maps.upsertSessionMap(this.db, input);
+  }
+  getSessionMap(logicalSessionId: string) {
+    return maps.getSessionMap(this.db, logicalSessionId);
+  }
+  getSessionMapByPi(piConversationId: string) {
+    return maps.getSessionMapByPi(this.db, piConversationId);
+  }
+  upsertTaskMap(input: {
+    workItemId: string;
+    attemptId: string;
+    piTaskId: string;
+    configRevision: string;
+    piConversationId?: string | null;
+    status?: SessionMapStatus;
+    note?: string | null;
+  }) {
+    return maps.upsertTaskMap(this.db, input);
+  }
+  getTaskMap(workItemId: string, attemptId: string) {
+    return maps.getTaskMap(this.db, workItemId, attemptId);
+  }
+  getTaskMapByPi(piTaskId: string) {
+    return maps.getTaskMapByPi(this.db, piTaskId);
+  }
+
+  commitBusinessIntent(
+    intent: Parameters<typeof journal.commitBusinessIntent>[1],
+    hooks?: Parameters<typeof journal.commitBusinessIntent>[2],
+  ) {
+    return journal.commitBusinessIntent(this.db, intent, hooks);
+  }
+  getMessage(messageId: string) {
+    return journal.getMessage(this.db, messageId);
+  }
+  listMessagesPage(
+    roomId: string,
+    opts?: Parameters<typeof journal.listMessagesPage>[2],
+  ) {
+    return journal.listMessagesPage(this.db, roomId, opts);
+  }
+  countMessages(roomId?: string) {
+    return journal.countMessages(this.db, roomId);
+  }
+  listOutboxForMessage(messageId: string) {
+    return journal.listOutboxForMessage(this.db, messageId);
+  }
+  listPendingOutbox() {
+    return journal.listPendingOutbox(this.db);
+  }
+  getOutbox(deliveryId: string) {
+    return journal.getOutbox(this.db, deliveryId);
+  }
+  countOutboxByStatus() {
+    return journal.countOutboxByStatus(this.db);
+  }
+  markOutbox(
+    deliveryId: string,
+    input: Parameters<typeof journal.markOutbox>[2],
+  ) {
+    return journal.markOutbox(this.db, deliveryId, input);
+  }
+}

@@ -16,6 +16,7 @@ export const PROFILE_LAYOUT = {
   credentialsVault: "credentials/vault.json",
   /** Local API auth token for Desktop/runtime loopback channel (mode 0600). */
   localAuthToken: "local-auth.json",
+  bizDb: "biz.sqlite",
 } as const;
 
 export function profilePaths(profileDir: string) {
@@ -29,5 +30,6 @@ export function profilePaths(profileDir: string) {
     credentialsDir: path.join(root, PROFILE_LAYOUT.credentialsDir),
     credentialsVault: path.join(root, PROFILE_LAYOUT.credentialsVault),
     localAuthToken: path.join(root, PROFILE_LAYOUT.localAuthToken),
+    bizDb: path.join(root, PROFILE_LAYOUT.bizDb),
   };
 }
