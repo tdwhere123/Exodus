@@ -212,3 +212,44 @@ export class AgentRegistryError extends Error {
     this.code = code;
   }
 }
+
+/** Host-trusted actor — never taken from client-claimed author fields. */
+export type HostActor = {
+  kind: "user" | "agent" | "worker" | "system";
+  id: string;
+};
+
+/** Visibility of a business message within a room. */
+export const MESSAGE_VISIBILITIES = Object.freeze(["members", "author", "system"] as const);
+export type MessageVisibility = (typeof MESSAGE_VISIBILITIES)[number];
+
+/**
+ * Authoritative message body schema stored in biz_messages.payload_json.
+ * Columns hold identity/query keys only — do not dual-write these fields.
+ */
+export type MessagePayload = {
+  schemaVersion: 1;
+  contentParts: Array<{ type: string; text?: string; [k: string]: unknown }>;
+  recipientAgentIds: string[];
+  replyTo: string | null;
+  threadId: string | null;
+  causationId: string | null;
+  correlationId: string | null;
+  sourceRef: unknown | null;
+  visibility: MessageVisibility;
+  /** Convenience text mirror when a single text part exists; not compared separately. */
+  text?: string;
+};
+
+export class MessageIdempotencyError extends Error {
+  readonly code = "IDEMPOTENCY_CONFLICT";
+  readonly requestId: string;
+  readonly existingMessageId: string;
+  constructor(message: string, requestId: string, existingMessageId: string) {
+    super(message);
+    this.name = "MessageIdempotencyError";
+    this.requestId = requestId;
+    this.existingMessageId = existingMessageId;
+  }
+}
+

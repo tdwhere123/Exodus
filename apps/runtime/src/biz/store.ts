@@ -3,6 +3,7 @@ import * as agents from "./agent-registry.js";
 import * as entities from "./entities.js";
 import * as journal from "./journal.js";
 import * as maps from "./maps.js";
+import * as messages from "./messages.js";
 import type {
   ApprovalStatus,
   RoomKind,
@@ -24,11 +25,14 @@ export class BizStore {
   createRoom(input: { roomId: string; kind: RoomKind; title?: string | null }) {
     return entities.createRoom(this.db, input);
   }
+  ensureRoom(input: { roomId: string; kind: RoomKind; title?: string | null }) {
+    return entities.ensureRoom(this.db, input);
+  }
   getRoom(roomId: string) {
     return entities.getRoom(this.db, roomId);
   }
-  listRooms() {
-    return entities.listRooms(this.db);
+  listRooms(opts?: Parameters<typeof entities.listRooms>[1]) {
+    return entities.listRooms(this.db, opts);
   }
   createWorkItem(input: {
     workItemId: string;
@@ -192,5 +196,25 @@ export class BizStore {
   }
   effectiveEnabledSkillIds(agentId: string, revision?: number) {
     return agents.effectiveEnabledSkillIds(this.db, agentId, revision);
+  }
+
+  // --- room messages (host-bound, idempotent) ---
+  postRoomMessage(
+    hostActor: Parameters<typeof messages.postRoomMessage>[1],
+    cmd: Parameters<typeof messages.postRoomMessage>[2],
+  ) {
+    return messages.postRoomMessage(this.db, hostActor, cmd);
+  }
+  getRoomMessage(messageId: string) {
+    return messages.getRoomMessage(this.db, messageId);
+  }
+  listRoomMessages(
+    roomId: string,
+    opts?: Parameters<typeof messages.listRoomMessages>[2],
+  ) {
+    return messages.listRoomMessages(this.db, roomId, opts);
+  }
+  getMessageDeliveryAck(messageId: string) {
+    return messages.getMessageDeliveryAck(this.db, messageId);
   }
 }

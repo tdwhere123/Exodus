@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { ErrorCode } from "@exodus/contracts";
 
 /** Current authoritative business schema version. Bump only with an explicit migration path. */
-export const BIZ_SCHEMA_VERSION = 2;
+export const BIZ_SCHEMA_VERSION = 3;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_SQL_PATH = join(__dirname, "schema.sql");
@@ -74,11 +74,129 @@ CREATE INDEX IF NOT EXISTS idx_agent_revisions_agent ON agent_config_revisions(a
 `);
 }
 
+/**
+ * Explicit v2 → v3: dedupe content fingerprint for idempotency conflict detection.
+ * payload_json remains the sole authority for message refs/content; fingerprint is
+ * a durable compare key bound to requestId (dedupe_key).
+ */
+export function migrateV2ToV3(db: DatabaseSync): void {
+  const cols = db.prepare(`PRAGMA table_info(dedupe_registry)`).all() as Array<{
+    name: string;
+  }>;
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has("content_fingerprint")) {
+    db.exec(`ALTER TABLE dedupe_registry ADD COLUMN content_fingerprint TEXT`);
+  }
+
+  // Backfill fingerprints from stored messages so replay comparison works on old rows.
+  const rows = db
+    .prepare(
+      `SELECT d.dedupe_key AS dedupe_key,
+              m.room_id AS room_id,
+              m.author_kind AS author_kind,
+              m.author_id AS author_id,
+              m.payload_json AS payload_json,
+              m.work_item_id AS work_item_id
+       FROM dedupe_registry d
+       JOIN biz_messages m ON m.message_id = d.message_id
+       WHERE d.content_fingerprint IS NULL OR d.content_fingerprint = ''`,
+    )
+    .all() as Array<{
+    dedupe_key: string;
+    room_id: string;
+    author_kind: string;
+    author_id: string;
+    payload_json: string;
+    work_item_id: string | null;
+  }>;
+
+  const upd = db.prepare(
+    `UPDATE dedupe_registry SET content_fingerprint = ? WHERE dedupe_key = ?`,
+  );
+  for (const r of rows) {
+    let payload: unknown = {};
+    try {
+      payload = JSON.parse(r.payload_json);
+    } catch {
+      payload = { raw: r.payload_json };
+    }
+    const fp = fingerprintBusinessIntent({
+      roomId: r.room_id,
+      authorKind: r.author_kind,
+      authorId: r.author_id,
+      workItemId: r.work_item_id,
+      payload,
+    });
+    upd.run(fp, r.dedupe_key);
+  }
+
+  // Any remaining null (orphan dedupe without message) gets a sentinel — fail closed on compare.
+  db.prepare(
+    `UPDATE dedupe_registry SET content_fingerprint = 'legacy-orphan'
+     WHERE content_fingerprint IS NULL OR content_fingerprint = ''`,
+  ).run();
+}
+
+/** Canonical fingerprint of authoritative message intent fields (for idempotency). */
+export function fingerprintBusinessIntent(input: {
+  roomId: string;
+  authorKind: string;
+  authorId: string;
+  workItemId?: string | null;
+  payload: unknown;
+}): string {
+  const p =
+    input.payload && typeof input.payload === "object"
+      ? (input.payload as Record<string, unknown>)
+      : {};
+  const contentParts = Array.isArray(p.contentParts)
+    ? p.contentParts
+    : p.text != null
+      ? [{ type: "text", text: String(p.text) }]
+      : [];
+  const recipients = Array.isArray(p.recipientAgentIds)
+    ? [...p.recipientAgentIds].map(String).sort()
+    : [];
+  const canonical = {
+    roomId: input.roomId,
+    authorKind: input.authorKind,
+    authorId: input.authorId,
+    workItemId: input.workItemId ?? null,
+    recipientAgentIds: recipients,
+    replyTo: p.replyTo ?? null,
+    threadId: p.threadId ?? null,
+    causationId: p.causationId ?? null,
+    correlationId: p.correlationId ?? null,
+    sourceRef: p.sourceRef ?? null,
+    visibility: p.visibility ?? "members",
+    contentParts,
+  };
+  return stableStringify(canonical);
+}
+
+function stableStringify(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
+}
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(obj).sort()) {
+      out[k] = sortKeys(obj[k]);
+    }
+    return out;
+  }
+  return value;
+}
+
 type ForwardMigration = (db: DatabaseSync) => void;
 
 /** Map: fromVersion → migrator that advances to fromVersion+1. */
 const FORWARD: Record<number, ForwardMigration> = {
   1: migrateV1ToV2,
+  2: migrateV2ToV3,
 };
 
 function stampVersion(db: DatabaseSync, version: number): void {

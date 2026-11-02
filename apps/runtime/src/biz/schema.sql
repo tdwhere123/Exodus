@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE TABLE IF NOT EXISTS dedupe_registry (
   dedupe_key TEXT PRIMARY KEY,
   message_id TEXT NOT NULL,
+  content_fingerprint TEXT NOT NULL,
   created_at TEXT NOT NULL,
   FOREIGN KEY (message_id) REFERENCES biz_messages(message_id)
 );
