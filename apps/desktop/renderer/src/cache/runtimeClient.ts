@@ -1,6 +1,6 @@
 /**
  * Desktop → Runtime adapter surface (frozen paths in evidence DESKTOP-CONTRACT).
- * Default implementation is fixture mock until bootstrap mounts /v1/biz/* + /v1/stream.
+ * Default remains fixture mock until `{baseUrl, getToken}` (or Electron bridge) is injected.
  * Do not invent top-level rooms/agents HTTP aliases outside /v1/biz/*.
  */
 import {
@@ -15,6 +15,11 @@ import {
   fetchMessages,
   fetchSnapshot,
 } from "./mockApi";
+import { createHttpRuntimeClient, type HttpRuntimeClientOptions } from "./httpRuntimeClient";
+import {
+  createBridgeHttpRuntimeClient,
+  type DesktopRuntimeBridgeApi,
+} from "./bridgeRuntimeClient";
 
 /** Agent row minimal set from DESKTOP-CONTRACT §1 (aligned with AgentRecord). */
 export type AgentSummary = {
@@ -82,18 +87,19 @@ export type SubscribeViewOptions = {
 };
 
 /**
- * Connection facts for a future HTTP client.
+ * Connection facts for HTTP client (injection / tests).
  * DESKTOP-CONTRACT §0: Bearer stays in main; preload exposes non-secret APIs.
  * Do not hard-code tokens in source.
  */
 export type RuntimeConnection = {
   baseUrl: string;
+  getToken: () => string | Promise<string>;
 };
 
 export type RuntimeClient = {
   readonly mode: "mock" | "http";
   health(): Promise<{ ok: boolean; service?: string; writable?: boolean; stopped?: boolean }>;
-  /** Prototype shell projection — mock until ViewHub snapshot drives UI. */
+  /** Shell projection — mock fixtures or synthesized from /v1/biz list endpoints. */
   fetchUiSnapshot(): Promise<ServerSnapshot>;
   listAgents(): Promise<AgentSummary[]>;
   getAgent(agentId: string): Promise<AgentSummary | null>;
@@ -107,7 +113,7 @@ export type RuntimeClient = {
   postMessage(roomId: string, body: PostMessageInput): Promise<PostMessageResult>;
   subscribeView(options: SubscribeViewOptions): () => void;
   stopSession(logicalSessionId: string): Promise<{ ok: boolean; logicalSessionId: string }>;
-  /** Demo-only presence patch; no-op shape for HTTP later. */
+  /** Demo-only presence patch; HTTP no-ops to live snapshot. */
   applyIncrementalDemo(
     patch: Partial<Pick<ServerSnapshot, "presence">>,
   ): Promise<ServerSnapshot>;
@@ -135,18 +141,19 @@ function roomFromMock(r: MockRoom): RoomSummary {
 }
 
 function messageFromMock(m: MockMessage): MessageListItem {
-  return {
+  const out: MessageListItem = {
     id: m.id,
     roomId: m.roomId,
     author: m.author,
     body: m.body,
-    quote: m.quote,
-    attachment: m.attachment,
-    status: m.status,
   };
+  if (m.quote !== undefined) out.quote = m.quote;
+  if (m.attachment !== undefined) out.attachment = m.attachment;
+  if (m.status !== undefined) out.status = m.status;
+  return out;
 }
 
-/** Fixture-backed client — product path must switch to HTTP after domain mounts routes. */
+/** Fixture-backed client — kept for review-only / no-injection path. */
 export function createMockRuntimeClient(): RuntimeClient {
   return {
     mode: "mock",
@@ -167,13 +174,14 @@ export function createMockRuntimeClient(): RuntimeClient {
       if (!current) {
         throw new Error(`agent not found: ${agentId}`);
       }
-      // Mock only — does not persist; HTTP will PATCH /v1/biz/agents/:agentId.
-      return {
+      const next: AgentSummary = {
         ...current,
         modelRef: patch.modelRef ?? current.modelRef,
-        instructions: patch.instructions ?? current.instructions,
         configRevision: current.configRevision + 1,
       };
+      const instructions = patch.instructions ?? current.instructions;
+      if (instructions !== undefined) next.instructions = instructions;
+      return next;
     },
     async listRooms() {
       const snap = await fetchSnapshot();
@@ -195,8 +203,6 @@ export function createMockRuntimeClient(): RuntimeClient {
       return rows.map(messageFromMock);
     },
     async postMessage(roomId, body) {
-      // Reserved: POST /v1/biz/rooms/:roomId/messages
-      // Optimistic pending only — never optimistic approve/success.
       const { clientId } = await enqueuePendingSend(roomId, body.content);
       return {
         outcome: "pending-local",
@@ -206,12 +212,10 @@ export function createMockRuntimeClient(): RuntimeClient {
       };
     },
     subscribeView(options) {
-      // No SSE in mock mode. Reserved: GET /v1/stream?cursor=<seq>
       void options;
       return () => undefined;
     },
     async stopSession(logicalSessionId) {
-      // Mock acknowledges shape only — real stop is POST /v1/biz/sessions/:id/stop (Pi cancel).
       return { ok: true, logicalSessionId };
     },
     applyIncrementalDemo,
@@ -224,7 +228,6 @@ export function getRuntimeClient(): RuntimeClient {
   return active;
 }
 
-/** Test / future HTTP swap — product default remains mock until routes mount. */
 export function setRuntimeClient(client: RuntimeClient): void {
   active = client;
 }
@@ -233,10 +236,51 @@ export function resetRuntimeClientToMock(): void {
   active = createMockRuntimeClient();
 }
 
-/** Seed for a future HTTP client; paths frozen in DESKTOP-CONTRACT, not implemented here. */
-export function createHttpRuntimeClientPlaceholder(_connection: RuntimeConnection): RuntimeClient {
-  void _connection;
-  throw new Error(
-    "HTTP runtime client not mounted yet — wait for bootstrap /v1/biz/* and /v1/stream",
-  );
+/** Real HTTP/SSE client — paths frozen in DESKTOP-CONTRACT. */
+export function createHttpRuntimeClientFromConnection(
+  connection: RuntimeConnection,
+  extras?: Pick<HttpRuntimeClientOptions, "fetchImpl">,
+): RuntimeClient {
+  const opts: HttpRuntimeClientOptions = {
+    baseUrl: connection.baseUrl,
+    getToken: connection.getToken,
+  };
+  if (extras?.fetchImpl) opts.fetchImpl = extras.fetchImpl;
+  return createHttpRuntimeClient(opts);
+}
+
+export { createHttpRuntimeClient, parseSseChunk } from "./httpRuntimeClient";
+export type { HttpRuntimeClientOptions } from "./httpRuntimeClient";
+export { createBridgeHttpRuntimeClient } from "./bridgeRuntimeClient";
+export type { DesktopRuntimeBridgeApi } from "./bridgeRuntimeClient";
+
+export type ExodusDesktopBridge = {
+  version?: string;
+  runtime?: DesktopRuntimeBridgeApi;
+};
+
+declare global {
+  interface Window {
+    exodusDesktop?: ExodusDesktopBridge;
+    /** Test / manual injection without Electron (token via closure; never commit secrets). */
+    __EXODUS_RUNTIME__?: RuntimeConnection;
+  }
+}
+
+/**
+ * Prefer window.__EXODUS_RUNTIME__ (node/browser injection), then Electron preload bridge.
+ * Returns null → caller keeps mock (must keep mock banner visible).
+ */
+export async function tryCreateInjectedHttpClient(): Promise<RuntimeClient | null> {
+  const injected =
+    typeof window !== "undefined" ? window.__EXODUS_RUNTIME__ : undefined;
+  if (injected?.baseUrl && typeof injected.getToken === "function") {
+    return createHttpRuntimeClientFromConnection(injected);
+  }
+  const bridge =
+    typeof window !== "undefined" ? window.exodusDesktop?.runtime : undefined;
+  if (!bridge?.getConnection || !bridge.request || !bridge.subscribeView) return null;
+  const conn = await bridge.getConnection();
+  if (!conn?.baseUrl) return null;
+  return createBridgeHttpRuntimeClient(bridge, conn.baseUrl);
 }

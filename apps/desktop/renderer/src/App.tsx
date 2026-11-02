@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "./layout/AppShell";
 import { queryKeys } from "./cache/keys";
 import { getRuntimeClient } from "./cache/runtimeClient";
@@ -18,15 +19,34 @@ import { StatusChip } from "./components";
 export function App(): React.ReactElement {
   const ui = useUiState();
   const client = getRuntimeClient();
+  const qc = useQueryClient();
   const snapshotQuery = useQuery({
     queryKey: queryKeys.snapshot,
     queryFn: () => client.fetchUiSnapshot(),
   });
 
+  useEffect(() => {
+    if (client.mode !== "http") return;
+    const unsub = client.subscribeView({
+      onEvent: (ev) => {
+        if (ev.type === "message.appended" || ev.type === "snapshot" || ev.type === "upsert") {
+          void qc.invalidateQueries({ queryKey: ["server"] });
+        }
+      },
+      onGap: () => {
+        void qc.invalidateQueries({ queryKey: ["server"] });
+      },
+    });
+    return unsub;
+  }, [client, qc]);
+
   if (snapshotQuery.isLoading || !snapshotQuery.data) {
     return (
       <div style={{ padding: 24 }}>
-        <StatusChip tone="pending" label="加载假数据快照…" />
+        <StatusChip
+          tone="pending"
+          label={client.mode === "http" ? "连接 Runtime…" : "加载假数据快照…"}
+        />
       </div>
     );
   }

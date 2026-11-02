@@ -1,4 +1,1 @@
-tip: 33b66ef046de52eb11ba3d968120740ba657063b
-mount commit (domain HTTP/SSE vertical): e639459d5fba9c5c4066067431c721cab079a1f7
-SUMS: 339f6e47a8adc3b194b22424dd99eb30f45d2b24b357f0d7840279c5bcb40eb7
-note: tip/SUMS above are the reviewed freeze; this file was corrected after review.
+branch tip (local, not pushed): PENDING
