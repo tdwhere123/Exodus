@@ -42,5 +42,6 @@ export {
   invokeNestedTool,
   invokeViaMcpAdapter,
   invokeViaWorker,
+  invokeViaSkill,
   type AdapterContext,
 } from "./adapters.js";
