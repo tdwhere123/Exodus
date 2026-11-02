@@ -1,7 +1,11 @@
 import type { Context } from "@earendil-works/chord";
 import type { EnvTarget, Extension, ToolRegistration } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import {
+  createSecureEnvFactory,
+  SecureLocalExecutionEnv,
+  type SecureLocalEnvOptions,
+} from "./secure-env.js";
 import type { PolicyAuthority } from "../policy/authority.js";
 import { intersectAllowedTools } from "../policy/authority.js";
 
@@ -56,13 +60,19 @@ export function filterExtensionsTools(
 
 /**
  * ExecutionEnv factory for HarnessOptions.env.
- * cwd is taken from the conversation agent when present.
+ * Builds a SecureLocalExecutionEnv (path gate + scrub + process group).
+ * cwd is taken from the conversation agent when present; cwd ≠ sandbox —
+ * visibleRoot/writeRoot come from rootCwd (or explicit secure options).
  */
-export function createNodeEnvFactory(rootCwd: string) {
-  return async (target: EnvTarget, _context: Context): Promise<ExecutionEnv> => {
-    const cwd = target.cwd ?? rootCwd;
-    return new NodeExecutionEnv({ cwd });
-  };
+export function createNodeEnvFactory(
+  rootCwd: string,
+  secureOptions?: Omit<SecureLocalEnvOptions, "cwd" | "visibleRoot"> & {
+    visibleRoot?: string;
+  },
+) {
+  return createSecureEnvFactory(rootCwd, secureOptions);
 }
 
+export { createSecureEnvFactory, SecureLocalExecutionEnv };
+export type { SecureLocalEnvOptions };
 export type { ExecutionEnv, EnvTarget };

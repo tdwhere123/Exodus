@@ -53,11 +53,17 @@ export async function openTestStack(options: {
       ...(options.settings ? { settings: options.settings } : {}),
       ...(options.cwd
         ? {
-            env: async (target: { cwd?: string }) => {
-              const { NodeExecutionEnv } = await import(
-                "@earendil-works/pi-durable/env/node"
+            env: async (target: { cwd?: string }, context) => {
+              const { createSecureEnvFactory } = await import("./secure-env.js");
+              const factory = createSecureEnvFactory(options.cwd!);
+              return factory(
+                {
+                  conversationId: 0 as never,
+                  cwd: target.cwd ?? options.cwd!,
+                  read: {} as never,
+                },
+                context,
               );
-              return new NodeExecutionEnv({ cwd: target.cwd ?? options.cwd! });
             },
           }
         : {}),

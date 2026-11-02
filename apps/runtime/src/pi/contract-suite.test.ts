@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import { defineExtension, defineTool, watchEvents } from "@earendil-works/pi-durable";
 import { basePromptExtension, pingExtension, pingTool } from "./extensions.js";
-import { createToolPolicy, filterToolsByPolicy, createNodeEnvFactory } from "./policy-env.js";
+import { createToolPolicy, filterToolsByPolicy, createNodeEnvFactory, SecureLocalExecutionEnv } from "./policy-env.js";
 import { applyConfigWhenIdle, stageConfig } from "./config.js";
 import { BACKGROUND_CONTEXT, openTestStack, shortDir } from "./test-stack.js";
 import { buildRegistry } from "./extensions.js";
@@ -187,7 +187,7 @@ test("config snapshot / model switch: in-flight keeps prepare checkpoint; idle a
   }
 });
 
-test("policy + ExecutionEnv wiring: allowlist filters tools; env factory constructs NodeExecutionEnv", async () => {
+test("policy + ExecutionEnv wiring: allowlist filters tools; env factory constructs SecureLocalExecutionEnv", async () => {
   const ping = pingTool();
   const denied = defineTool({
     name: "denied_wipe",
@@ -208,6 +208,8 @@ test("policy + ExecutionEnv wiring: allowlist filters tools; env factory constru
     BACKGROUND_CONTEXT,
   );
   assert.equal(env.cwd, dir);
+  assert.ok(env instanceof SecureLocalExecutionEnv);
+  assert.equal(env.isolationLevel, "degraded");
   await rm(dir, { recursive: true, force: true });
 });
 
