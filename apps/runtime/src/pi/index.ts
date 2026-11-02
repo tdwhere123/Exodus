@@ -73,3 +73,26 @@ export {
 } from "./memory/snapshot-inject.js";
 
 export { piDeliveryDepsFromHarness } from "./delivery-deps.js";
+
+export {
+  createCodingProfile,
+  codingProfileManifest,
+  CODING_PROFILE_EXTENSION_NAME,
+  createSearchTools,
+  createGrepTool,
+  createFindTool,
+  createLsTool,
+  createCodingBudgetTracker,
+  CodingBudgetExceededError,
+  loadProjectAgentsFiles,
+  loadPromptTemplates,
+  AGENTS_FILENAME_PRIORITY,
+  CODING_SECTION_ORDER,
+  SEARCH_TOOL_NAMES,
+  DURABLE_CODING_TOOL_NAMES,
+  type CodingProfile,
+  type CodingProfileOptions,
+  type CodingBudgetLimits,
+  type CodingBudgetTracker,
+  type CodingContextBundle,
+} from "./coding/index.js";
