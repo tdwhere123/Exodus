@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, List, Panel, StatusChip, TextArea } from "../components";
 import { queryKeys } from "../cache/keys";
-import { enqueuePendingSend, fetchMessages } from "../cache/mockApi";
+import { getRuntimeClient } from "../cache/runtimeClient";
 import type { ServerSnapshot } from "../fixtures/snapshot";
 import { DemoStatePicker } from "./DemoStatePicker";
 import { setDraft, setUiState, useUiState } from "../state/uiStore";
@@ -39,6 +39,7 @@ function roomTone(
 export function ChatPage({ snapshot }: { snapshot: ServerSnapshot }): React.ReactElement {
   const ui = useUiState();
   const qc = useQueryClient();
+  const client = getRuntimeClient();
   const rooms =
     ui.demoStateKey === "default"
       ? snapshot.rooms
@@ -49,13 +50,17 @@ export function ChatPage({ snapshot }: { snapshot: ServerSnapshot }): React.Reac
 
   const messagesQuery = useQuery({
     queryKey: queryKeys.roomMessages(roomId),
-    queryFn: () => fetchMessages(roomId),
+    queryFn: () => client.listMessages(roomId),
   });
 
   async function send(): Promise<void> {
     if (!draft.trim() || room?.state === "no-permission") return;
     // Optimistic pending send only — never optimistic approve/success.
-    await enqueuePendingSend(roomId, draft.trim());
+    // HTTP shape: POST /v1/biz/rooms/:roomId/messages with requestId (host-bound author).
+    await client.postMessage(roomId, {
+      requestId: `local-${Date.now()}`,
+      content: draft.trim(),
+    });
     setDraft(roomId, "");
     await qc.invalidateQueries({ queryKey: queryKeys.roomMessages(roomId) });
   }

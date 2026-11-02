@@ -91,6 +91,30 @@ test("cache decision: single QueryClient, no optimistic approve", () => {
   assert.match(approvals, /不会乐观写入「已批准」/);
 });
 
+test("runtimeClient adapter surface exists; pages do not import mockApi directly", () => {
+  const client = read("apps/desktop/renderer/src/cache/runtimeClient.ts");
+  assert.match(client, /export type RuntimeClient/);
+  assert.match(client, /listAgents/);
+  assert.match(client, /postMessage/);
+  assert.match(client, /subscribeView/);
+  assert.match(client, /stopSession/);
+  assert.match(client, /\/v1\/biz\/agents/);
+  assert.match(client, /\/v1\/biz\/rooms/);
+  assert.match(client, /\/v1\/stream/);
+  assert.equal(/\/v1\/rooms(?!\/)/.test(client.replaceAll("/v1/biz/rooms", "")), false);
+  assert.equal(/\/v1\/agents(?!\/)/.test(client.replaceAll("/v1/biz/agents", "")), false);
+  for (const rel of [
+    "apps/desktop/renderer/src/App.tsx",
+    "apps/desktop/renderer/src/pages/ChatPage.tsx",
+    "apps/desktop/renderer/src/pages/AgentDetailPage.tsx",
+    "apps/desktop/renderer/src/pages/SettingsPage.tsx",
+  ]) {
+    const src = read(rel);
+    assert.match(src, /getRuntimeClient/);
+    assert.doesNotMatch(src, /from ["'].*mockApi["']/);
+  }
+});
+
 test("renderer package.json deps stay free of pi/electron runtime deps", () => {
   const pkg = JSON.parse(read("apps/desktop/package.json"));
   const all = { ...pkg.dependencies, ...pkg.devDependencies };

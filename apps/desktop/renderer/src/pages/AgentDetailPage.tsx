@@ -1,4 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { List, Panel, StatusChip, Badge } from "../components";
+import { queryKeys } from "../cache/keys";
+import { getRuntimeClient } from "../cache/runtimeClient";
 import type { ServerSnapshot } from "../fixtures/snapshot";
 import { DemoStatePicker } from "./DemoStatePicker";
 import { setUiState, useUiState } from "../state/uiStore";
@@ -13,10 +16,22 @@ const OPTIONS = [
 
 export function AgentDetailPage({ snapshot }: { snapshot: ServerSnapshot }): React.ReactElement {
   const ui = useUiState();
+  const client = getRuntimeClient();
+  // Adapter path: GET /v1/biz/agents (mock until bootstrap mounts).
+  const agentsQuery = useQuery({
+    queryKey: queryKeys.agents,
+    queryFn: () => client.listAgents(),
+  });
+
+  const byId = new Map(snapshot.agents.map((a) => [a.id, a]));
+  const fromClient = (agentsQuery.data ?? [])
+    .map((s) => byId.get(s.agentId))
+    .filter((a): a is NonNullable<typeof a> => Boolean(a));
+  const source = fromClient.length > 0 ? fromClient : snapshot.agents;
   const filtered =
     ui.demoStateKey === "default"
-      ? snapshot.agents
-      : snapshot.agents.filter((a) => a.state === ui.demoStateKey);
+      ? source
+      : source.filter((a) => a.state === ui.demoStateKey);
   const selected =
     filtered.find((a) => a.id === ui.selectedId) ?? filtered[0] ?? snapshot.agents[0];
 

@@ -1,4 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { Badge, Panel, StatusChip, Tabs } from "../components";
+import { queryKeys } from "../cache/keys";
+import { getRuntimeClient } from "../cache/runtimeClient";
 import type { ServerSnapshot } from "../fixtures/snapshot";
 import { DemoStatePicker } from "./DemoStatePicker";
 import { useState } from "react";
@@ -14,6 +17,12 @@ const OPTIONS = [
 export function SettingsPage({ snapshot }: { snapshot: ServerSnapshot }): React.ReactElement {
   const ui = useUiState();
   const [tab, setTab] = useState("models");
+  const client = getRuntimeClient();
+  // Probe adapter; provider secrets stay on /v1/settings/* + /v1/integrations/:id (008).
+  const healthQuery = useQuery({
+    queryKey: queryKeys.health,
+    queryFn: () => client.health(),
+  });
   const issues =
     ui.demoStateKey === "default"
       ? snapshot.settings
@@ -53,6 +62,12 @@ export function SettingsPage({ snapshot }: { snapshot: ServerSnapshot }): React.
           </div>
         ))}
         <p className="ex-muted">{snapshot.memoryNote}</p>
+        <p className="ex-muted" style={{ fontSize: 12 }}>
+          runtimeClient.mode={client.mode}
+          {healthQuery.data
+            ? ` · health=${healthQuery.data.ok ? "ok" : "down"}`
+            : ""}
+        </p>
       </Panel>
     </div>
   );

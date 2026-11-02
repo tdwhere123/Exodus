@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "./layout/AppShell";
 import { queryKeys } from "./cache/keys";
-import { fetchSnapshot } from "./cache/mockApi";
+import { getRuntimeClient } from "./cache/runtimeClient";
 import { useUiState } from "./state/uiStore";
 import { InboxPage } from "./pages/InboxPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -17,9 +17,10 @@ import { StatusChip } from "./components";
 
 export function App(): React.ReactElement {
   const ui = useUiState();
+  const client = getRuntimeClient();
   const snapshotQuery = useQuery({
     queryKey: queryKeys.snapshot,
-    queryFn: fetchSnapshot,
+    queryFn: () => client.fetchUiSnapshot(),
   });
 
   if (snapshotQuery.isLoading || !snapshotQuery.data) {
