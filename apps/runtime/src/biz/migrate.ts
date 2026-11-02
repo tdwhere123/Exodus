@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { ErrorCode } from "@exodus/contracts";
 
 /** Current authoritative business schema version. Bump only with an explicit migration path. */
-export const BIZ_SCHEMA_VERSION = 3;
+export const BIZ_SCHEMA_VERSION = 4;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_SQL_PATH = join(__dirname, "schema.sql");
@@ -137,6 +137,30 @@ export function migrateV2ToV3(db: DatabaseSync): void {
   ).run();
 }
 
+/**
+ * Explicit v3 → v4: WorkItem acceptance / waiting_reason; Attempt frozen assignment_epoch
+ * and waiting_reason. Epoch write-guard for outcomes lives in domain apply path.
+ */
+export function migrateV3ToV4(db: DatabaseSync): void {
+  const wiCols = db.prepare(`PRAGMA table_info(work_items)`).all() as Array<{ name: string }>;
+  const wiNames = new Set(wiCols.map((c) => c.name));
+  if (!wiNames.has("acceptance_json")) {
+    db.exec(`ALTER TABLE work_items ADD COLUMN acceptance_json TEXT NOT NULL DEFAULT '{}'`);
+  }
+  if (!wiNames.has("waiting_reason")) {
+    db.exec(`ALTER TABLE work_items ADD COLUMN waiting_reason TEXT`);
+  }
+
+  const attCols = db.prepare(`PRAGMA table_info(attempts)`).all() as Array<{ name: string }>;
+  const attNames = new Set(attCols.map((c) => c.name));
+  if (!attNames.has("assignment_epoch")) {
+    db.exec(`ALTER TABLE attempts ADD COLUMN assignment_epoch INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!attNames.has("waiting_reason")) {
+    db.exec(`ALTER TABLE attempts ADD COLUMN waiting_reason TEXT`);
+  }
+}
+
 /** Canonical fingerprint of authoritative message intent fields (for idempotency). */
 export function fingerprintBusinessIntent(input: {
   roomId: string;
@@ -197,6 +221,7 @@ type ForwardMigration = (db: DatabaseSync) => void;
 const FORWARD: Record<number, ForwardMigration> = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
+  3: migrateV3ToV4,
 };
 
 function stampVersion(db: DatabaseSync, version: number): void {
