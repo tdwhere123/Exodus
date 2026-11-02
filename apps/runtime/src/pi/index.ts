@@ -26,6 +26,7 @@ export {
 
 export {
   createToolPolicy,
+  toolPolicyFromAuthority,
   filterToolsByPolicy,
   createNodeEnvFactory,
   type ToolPolicy,
