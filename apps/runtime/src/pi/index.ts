@@ -29,9 +29,12 @@ export {
   toolPolicyFromAuthority,
   filterToolsByPolicy,
   createNodeEnvFactory,
+  createSecureEnvFactory,
+  SecureLocalExecutionEnv,
   type ToolPolicy,
   type ExecutionEnv,
   type EnvTarget,
+  type SecureLocalEnvOptions,
 } from "./policy-env.js";
 
 export {
