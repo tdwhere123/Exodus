@@ -33,8 +33,30 @@ export function getRoom(db: DatabaseSync, roomId: string): RoomRow | undefined {
   return db.prepare(`SELECT * FROM rooms WHERE room_id = ?`).get(roomId) as RoomRow | undefined;
 }
 
-export function listRooms(db: DatabaseSync): RoomRow[] {
-  return db.prepare(`SELECT * FROM rooms ORDER BY created_at, room_id`).all() as RoomRow[];
+/**
+ * Get-or-create a room used as DM / group / peer display container.
+ * Kind/title of an existing room are not silently overwritten.
+ */
+export function ensureRoom(
+  db: DatabaseSync,
+  input: { roomId: string; kind: RoomKind; title?: string | null },
+): RoomRow {
+  const existing = getRoom(db, input.roomId);
+  if (existing) return existing;
+  return createRoom(db, input);
+}
+
+export function listRooms(
+  db: DatabaseSync,
+  opts: { status?: "active" | "archived" | "all" } = {},
+): RoomRow[] {
+  const status = opts.status ?? "active";
+  if (status === "all") {
+    return db.prepare(`SELECT * FROM rooms ORDER BY created_at, room_id`).all() as RoomRow[];
+  }
+  return db
+    .prepare(`SELECT * FROM rooms WHERE status = ? ORDER BY created_at, room_id`)
+    .all(status) as RoomRow[];
 }
 
 export function createWorkItem(

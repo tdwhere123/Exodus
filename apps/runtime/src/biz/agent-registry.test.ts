@@ -10,6 +10,7 @@ import {
   getSchemaVersion,
   migrateBizDb,
   migrateV1ToV2,
+  migrateV2ToV3,
   readSchemaSql,
 } from "./migrate.js";
 import {
@@ -60,7 +61,7 @@ test("schema migrates v1 → v2 and fresh install stamps v2", async () => {
     assert.equal(fresh.ok, true);
     if (!fresh.ok) return;
     assert.equal(fresh.migrate.to, BIZ_SCHEMA_VERSION);
-    assert.equal(getSchemaVersion(fresh.store.db), 2);
+    assert.equal(getSchemaVersion(fresh.store.db), BIZ_SCHEMA_VERSION);
     const tables = fresh.store.db
       .prepare(`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`)
       .all() as Array<{ name: string }>;
@@ -86,8 +87,8 @@ test("schema migrates v1 → v2 and fresh install stamps v2", async () => {
     assert.equal(mid.ok, true);
     if (!mid.ok) return;
     assert.equal(mid.from, 1);
-    assert.equal(mid.to, 2);
-    assert.equal(getSchemaVersion(raw), 2);
+    assert.equal(mid.to, BIZ_SCHEMA_VERSION);
+    assert.equal(getSchemaVersion(raw), BIZ_SCHEMA_VERSION);
     const agentsTable = raw
       .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='agents'`)
       .get();
@@ -342,4 +343,8 @@ test("create / edit / restore round-trip", async () => {
 // Keep migrateV1ToV2 referenced for explicit-path evidence (also used via FORWARD map).
 test("migrateV1ToV2 is callable explicitly", () => {
   assert.equal(typeof migrateV1ToV2, "function");
+});
+
+test("migrateV2ToV3 is callable explicitly", () => {
+  assert.equal(typeof migrateV2ToV3, "function");
 });

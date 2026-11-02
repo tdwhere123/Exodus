@@ -1,7 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getRoom } from "./entities.js";
 import { getSessionMap } from "./maps.js";
-import { OUTBOX_STATUSES, type BizMessageRow, type OutboxRow, type OutboxStatus } from "./types.js";
+import { fingerprintBusinessIntent } from "./migrate.js";
+import {
+  OUTBOX_STATUSES,
+  MessageIdempotencyError,
+  type BizMessageRow,
+  type OutboxRow,
+  type OutboxStatus,
+} from "./types.js";
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -120,18 +127,63 @@ export function listMessagesPage(
   };
 }
 
+export type CommitBusinessIntent = {
+  /** Idempotency / request identity (stable across retries). */
+  dedupeKey: string;
+  roomId: string;
+  messageId: string;
+  authorKind: string;
+  authorId: string;
+  payload: unknown;
+  workItemId?: string | null;
+  /**
+   * Target session deliveries. Empty allowed for display-only rooms (no Pi queue).
+   * deliveryId is the stable Pi requestId when present.
+   */
+  deliveries: Array<{ logicalSessionId: string; deliveryId: string }>;
+  /** Optional precomputed fingerprint; otherwise derived from intent fields. */
+  contentFingerprint?: string;
+};
+
+function resolveFingerprint(intent: CommitBusinessIntent): string {
+  if (intent.contentFingerprint) return intent.contentFingerprint;
+  return fingerprintBusinessIntent({
+    roomId: intent.roomId,
+    authorKind: intent.authorKind,
+    authorId: intent.authorId,
+    workItemId: intent.workItemId ?? null,
+    payload: intent.payload,
+  });
+}
+
+function readStoredFingerprint(
+  db: DatabaseSync,
+  dedupeKey: string,
+  messageId: string,
+): string {
+  const row = db
+    .prepare(`SELECT content_fingerprint FROM dedupe_registry WHERE dedupe_key = ?`)
+    .get(dedupeKey) as { content_fingerprint: string | null } | undefined;
+  if (row?.content_fingerprint) return row.content_fingerprint;
+  const msg = getMessage(db, messageId);
+  if (!msg) return "legacy-orphan";
+  return fingerprintBusinessIntent({
+    roomId: msg.room_id,
+    authorKind: msg.author_kind,
+    authorId: msg.author_id,
+    workItemId: msg.work_item_id,
+    payload: msg.payload,
+  });
+}
+
+/**
+ * Persist an immutable business message + optional outbox rows under a dedupe key.
+ * Same key + same content → outcome=deduped (original messageId/outbox).
+ * Same key + different content → IDEMPOTENCY_CONFLICT (never overwrite).
+ */
 export function commitBusinessIntent(
   db: DatabaseSync,
-  intent: {
-    dedupeKey: string;
-    roomId: string;
-    messageId: string;
-    authorKind: string;
-    authorId: string;
-    payload: unknown;
-    workItemId?: string | null;
-    deliveries: Array<{ logicalSessionId: string; deliveryId: string }>;
-  },
+  intent: CommitBusinessIntent,
   hooks: { crashBeforeCommit?: boolean } = {},
 ): { outcome: "deduped" | "committed"; messageId: string; outbox: OutboxRow[] } {
   const {
@@ -144,7 +196,7 @@ export function commitBusinessIntent(
     workItemId,
     deliveries,
   } = intent;
-  if (!dedupeKey || !roomId || !messageId || !Array.isArray(deliveries) || deliveries.length === 0) {
+  if (!dedupeKey || !roomId || !messageId || !Array.isArray(deliveries)) {
     throw new Error("commitBusinessIntent: missing required fields");
   }
   for (const d of deliveries) {
@@ -153,10 +205,20 @@ export function commitBusinessIntent(
     }
   }
 
+  const incomingFp = resolveFingerprint(intent);
+
   const existingDedupe = db
     .prepare(`SELECT message_id FROM dedupe_registry WHERE dedupe_key = ?`)
     .get(dedupeKey) as { message_id: string } | undefined;
   if (existingDedupe) {
+    const storedFp = readStoredFingerprint(db, dedupeKey, existingDedupe.message_id);
+    if (storedFp !== incomingFp) {
+      throw new MessageIdempotencyError(
+        `idempotency conflict for key ${dedupeKey}: content differs from original message ${existingDedupe.message_id}`,
+        dedupeKey,
+        existingDedupe.message_id,
+      );
+    }
     return {
       outcome: "deduped",
       messageId: existingDedupe.message_id,
@@ -171,6 +233,29 @@ export function commitBusinessIntent(
   const ts = nowIso();
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Re-check inside the transaction against races.
+    const raced = db
+      .prepare(`SELECT message_id, content_fingerprint FROM dedupe_registry WHERE dedupe_key = ?`)
+      .get(dedupeKey) as { message_id: string; content_fingerprint: string | null } | undefined;
+    if (raced) {
+      db.exec("ROLLBACK");
+      const storedFp =
+        raced.content_fingerprint ||
+        readStoredFingerprint(db, dedupeKey, raced.message_id);
+      if (storedFp !== incomingFp) {
+        throw new MessageIdempotencyError(
+          `idempotency conflict for key ${dedupeKey}: content differs from original message ${raced.message_id}`,
+          dedupeKey,
+          raced.message_id,
+        );
+      }
+      return {
+        outcome: "deduped",
+        messageId: raced.message_id,
+        outbox: listOutboxForMessage(db, raced.message_id),
+      };
+    }
+
     db.prepare(
       `INSERT INTO biz_messages(message_id, room_id, author_kind, author_id, payload_json, work_item_id, created_at)
        VALUES(?,?,?,?,?,?,?)`,
@@ -184,11 +269,9 @@ export function commitBusinessIntent(
       ts,
     );
 
-    db.prepare(`INSERT INTO dedupe_registry(dedupe_key, message_id, created_at) VALUES(?,?,?)`).run(
-      dedupeKey,
-      messageId,
-      ts,
-    );
+    db.prepare(
+      `INSERT INTO dedupe_registry(dedupe_key, message_id, content_fingerprint, created_at) VALUES(?,?,?,?)`,
+    ).run(dedupeKey, messageId, incomingFp, ts);
 
     for (const d of deliveries) {
       const map = getSessionMap(db, d.logicalSessionId);

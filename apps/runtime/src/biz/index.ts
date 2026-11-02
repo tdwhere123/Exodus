@@ -49,3 +49,21 @@ export {
   type AgentConfigRevisionRow,
   type AgentRecord,
 } from "./types.js";
+
+export {
+  postRoomMessage,
+  getRoomMessage,
+  listRoomMessages,
+  getMessageDeliveryAck,
+  ensureRoom,
+  RoomMessageError,
+} from "./messages.js";
+export {
+  MESSAGE_VISIBILITIES,
+  MessageIdempotencyError,
+  type HostActor,
+  type MessagePayload,
+  type MessageVisibility,
+} from "./types.js";
+export { fingerprintBusinessIntent, migrateV2ToV3 } from "./migrate.js";
+
