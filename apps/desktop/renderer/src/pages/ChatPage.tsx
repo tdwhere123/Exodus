@@ -99,36 +99,56 @@ export function ChatPage({ snapshot }: { snapshot: ServerSnapshot }): React.Reac
         </Panel>
         <Panel title="消息">
           <div style={{ maxHeight: 320, overflow: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
-            {(messagesQuery.data ?? []).map((m) => (
-              <article
-                key={m.id}
-                className="ex-wrap-cjk"
-                style={{
-                  padding: 8,
-                  borderRadius: 8,
-                  background: "var(--ex-color-surface-2)",
-                  border: "1px solid var(--ex-color-border)",
-                }}
-              >
-                <header className="ex-muted" style={{ fontSize: 12 }}>
-                  {m.author} {m.status ? `· ${m.status}` : ""}
-                </header>
-                {m.quote ? (
-                  <blockquote
+            {(messagesQuery.data ?? []).map((m) => {
+              const isUser = m.author.startsWith("user:");
+              return (
+                <article
+                  key={m.id}
+                  className="ex-wrap-cjk"
+                  style={{
+                    padding: 8,
+                    borderRadius: 8,
+                    alignSelf: isUser ? "flex-end" : "flex-start",
+                    maxWidth: "85%",
+                    background: isUser
+                      ? "var(--ex-color-bubble-user)"
+                      : "var(--ex-color-bubble-assistant)",
+                    color: isUser
+                      ? "var(--ex-color-bubble-user-fg)"
+                      : "var(--ex-color-bubble-assistant-fg)",
+                    border: isUser
+                      ? "1px solid transparent"
+                      : "1px solid var(--ex-color-border)",
+                  }}
+                >
+                  <header
                     style={{
-                      margin: "4px 0",
-                      paddingLeft: 8,
-                      borderLeft: "3px solid var(--ex-color-border)",
-                      color: "var(--ex-color-text-muted)",
+                      fontSize: 12,
+                      opacity: 0.85,
+                      color: isUser
+                        ? "var(--ex-color-bubble-user-fg)"
+                        : "var(--ex-color-text-muted)",
                     }}
                   >
-                    {m.quote}
-                  </blockquote>
-                ) : null}
-                <div>{m.body}</div>
-                {m.attachment ? <Badge>{m.attachment}</Badge> : null}
-              </article>
-            ))}
+                    {m.author} {m.status ? `· ${m.status}` : ""}
+                  </header>
+                  {m.quote ? (
+                    <blockquote
+                      style={{
+                        margin: "4px 0",
+                        paddingLeft: 8,
+                        borderLeft: "3px solid var(--ex-color-border)",
+                        opacity: 0.9,
+                      }}
+                    >
+                      {m.quote}
+                    </blockquote>
+                  ) : null}
+                  <div>{m.body}</div>
+                  {m.attachment ? <Badge>{m.attachment}</Badge> : null}
+                </article>
+              );
+            })}
           </div>
         </Panel>
         <Panel title="输入（IME 友好）">

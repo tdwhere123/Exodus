@@ -30,6 +30,10 @@ test("token color values are valid hex and have no will-fix placeholders", () =>
     "--ex-color-success",
     "--ex-color-info",
     "--ex-color-accent",
+    "--ex-color-bubble-user",
+    "--ex-color-bubble-user-fg",
+    "--ex-color-bubble-assistant",
+    "--ex-color-bubble-assistant-fg",
     "--ex-status-available",
     "--ex-status-busy",
     "--ex-status-offline",
@@ -102,4 +106,20 @@ test("renderer package.json deps stay free of pi/electron runtime deps", () => {
 test("vite config documents why bundler exists", () => {
   const vite = read("apps/desktop/vite.config.ts");
   assert.match(vite, /Why Vite/);
+});
+
+test("bubble tokens are teal-green user / gray assistant and ChatPage consumes them", () => {
+  const css = read("apps/desktop/renderer/src/styles/tokens.css");
+  // Sampled from session-page reference: user teal-green, not success green, not accent blue
+  assert.match(css, /--ex-color-bubble-user:\s*#149484/);
+  assert.match(css, /--ex-color-bubble-user-fg:\s*#ffffff/);
+  assert.match(css, /--ex-color-bubble-assistant:\s*#e8e8e8/);
+  assert.match(css, /--ex-color-bubble-assistant-fg:\s*#[0-9a-fA-F]{3,8}/);
+  // Accent remains blue for buttons/focus; bubble-user is separate teal
+  assert.match(css, /--ex-color-accent:\s*#2f6fed/);
+  assert.equal(/--ex-color-bubble-user:\s*#2e7d32/.test(css), false);
+  const chat = read("apps/desktop/renderer/src/pages/ChatPage.tsx");
+  assert.match(chat, /author\.startsWith\("user:"\)/);
+  assert.match(chat, /--ex-color-bubble-user/);
+  assert.match(chat, /--ex-color-bubble-assistant/);
 });
