@@ -5,6 +5,12 @@ import { writeGlobalStop } from "./stop-state/global-stop.js";
 import { profilePaths } from "./profile/paths.js";
 import { authorizeLocalRequest } from "./local-auth/middleware.js";
 import { handleSettingsRequest, type SettingsContext } from "./http/settings-routes.js";
+import {
+  DESKTOP_HOST_ACTOR,
+  handleBizRequest,
+  handleViewStream,
+  type BizHttpContext,
+} from "./http/biz-routes.js";
 import { redactSecrets } from "./creds/vault.js";
 
 function argValue(flag: string): string | undefined {
@@ -58,6 +64,7 @@ function healthBody(minimal: boolean): Record<string, unknown> {
     stopped: runtime.stopped,
     profileDir: runtime.profileDir,
     holderPid: runtime.holder.pid,
+    bizOpen: Boolean(runtime.biz),
     ...(runtime.stopDoc
       ? { stopAt: runtime.stopDoc.at, stopReason: runtime.stopDoc.reason }
       : {}),
@@ -85,6 +92,18 @@ const settingsCtx: SettingsContext = {
   log: safeLog,
   writable: runtime.writable,
 };
+
+function bizCtx(): BizHttpContext {
+  return {
+    store: runtime.biz,
+    hub: runtime.viewHub,
+    writable: runtime.writable,
+    hostActor: DESKTOP_HOST_ACTOR,
+    generations: runtime.generations,
+    // TODO(pi-wire): attach piDeliveryDepsFromHarness when Pi host opens in lifecycle.
+    deliveryDeps: null,
+  };
+}
 
 async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const urlPath = req.url?.split("?")[0] ?? "/";
@@ -120,8 +139,14 @@ async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void
   }
 
   settingsCtx.writable = runtime.writable;
-  const handled = await handleSettingsRequest(req, res, settingsCtx);
-  if (handled) return;
+  const handledSettings = await handleSettingsRequest(req, res, settingsCtx);
+  if (handledSettings) return;
+
+  const ctx = bizCtx();
+  if (handleViewStream(req, res, ctx)) return;
+
+  const handledBiz = await handleBizRequest(req, res, ctx);
+  if (handledBiz) return;
 
   sendJson(res, 404, { error: ErrorCode.NOT_FOUND });
 }

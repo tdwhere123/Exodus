@@ -26,6 +26,9 @@ export {
   type WorkItemStatus,
   type AttemptStatus,
   type ApprovalStatus,
+  type RoomRow,
+  type BizMessageRow,
+  type RoomKind,
 } from "./types.js";
 export {
   createWorkItem,
@@ -78,6 +81,8 @@ export {
   listRoomMessages,
   getMessageDeliveryAck,
   ensureRoom,
+  listRooms,
+  getRoom,
   RoomMessageError,
 } from "./messages.js";
 export {
@@ -89,3 +94,9 @@ export {
 } from "./types.js";
 export { fingerprintBusinessIntent, migrateV2ToV3 } from "./migrate.js";
 
+
+export {
+  createGenerationCancelRegistry,
+  type CancelGenerationResult,
+  type GenerationCancelRegistry,
+} from "./generation-cancel.js";

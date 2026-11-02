@@ -5,6 +5,13 @@ import { readGlobalStop, type GlobalStopDoc } from "./stop-state/global-stop.js"
 import { openAuthChannel, type AuthChannelInfo } from "./local-auth/channel.js";
 import { profilePaths } from "./profile/paths.js";
 import { ensureCredentialsDir } from "./creds/vault.js";
+import { openBizStore } from "./biz/open.js";
+import { BizStore } from "./biz/store.js";
+import { ViewHub } from "./biz/view/hub.js";
+import {
+  createGenerationCancelRegistry,
+  type GenerationCancelRegistry,
+} from "./biz/generation-cancel.js";
 
 export type RuntimeHandle = {
   profileDir: string;
@@ -15,6 +22,12 @@ export type RuntimeHandle = {
   writable: boolean;
   /** Loopback auth channel — token must never reach Renderer. */
   auth: AuthChannelInfo;
+  /** Independent biz SQLite + default agent; present when writable open succeeded. */
+  biz: BizStore | null;
+  /** View bridge for SSE; present with biz. */
+  viewHub: ViewHub | null;
+  /** In-process generation cancel registry (stop-reply ≠ global-stop). */
+  generations: GenerationCancelRegistry;
   release: () => void;
 };
 
@@ -33,11 +46,14 @@ export type StartRuntimeResult =
     };
 
 /**
- * Cold-start order (design §21, extended for credentials channel):
+ * Cold-start order (design §21, extended for credentials channel + biz):
  * 1) open Profile (data version / integrity — never rebuild empty on damage)
  * 2) exclusive write lock + holder identity
  * 3) read global stop (must apply before any schedule restore / writable open)
  * 4) ensure credentials dir + local auth channel (token file mode 0600)
+ * 5) when writable: openBizStore(profile/biz.sqlite) + ViewHub (ensureDefaultAgent inside open)
+ *
+ * TODO(pi-wire): optionally open Pi host + attach deliveryDeps / register abort on generations.
  */
 export function startRuntime(explicitProfileDir?: string | null): StartRuntimeResult {
   const opened = openProfile(explicitProfileDir);
@@ -72,13 +88,44 @@ export function startRuntime(explicitProfileDir?: string | null): StartRuntimeRe
     return { ok: false, code: auth.code, detail: auth.detail };
   }
 
+  let biz: BizStore | null = null;
+  let viewHub: ViewHub | null = null;
+  const generations = createGenerationCancelRegistry();
+
+  if (writable) {
+    const bizOpened = openBizStore(paths.bizDb);
+    if (!bizOpened.ok) {
+      locked.release();
+      return { ok: false, code: bizOpened.code, detail: bizOpened.detail };
+    }
+    biz = bizOpened.store;
+    viewHub = new ViewHub(biz);
+  }
+
+  const release = (): void => {
+    generations.clear();
+    if (biz) {
+      try {
+        biz.close();
+      } catch {
+        /* ignore */
+      }
+      biz = null;
+      viewHub = null;
+    }
+    locked.release();
+  };
+
   const runtime: RuntimeHandle = {
     profileDir: opened.profileDir,
     holder: locked.holder,
     stopped,
     writable,
     auth: auth.value,
-    release: locked.release,
+    biz,
+    viewHub,
+    generations,
+    release,
   };
   if (stopped) {
     runtime.stopDoc = stop.doc;
