@@ -150,3 +150,65 @@ export class MapConflictError extends Error {
     this.existing = existing;
   }
 }
+
+export const AGENT_STATUSES = Object.freeze(["active", "archived"] as const);
+export type AgentStatus = (typeof AGENT_STATUSES)[number];
+
+/** Opaque model reference (provider/model or provider-specific id). Not an agentId. */
+export type ModelRefString = string;
+
+/** Thinking / reasoning profile label stored on a config revision. */
+export type ThinkingProfile = string;
+
+export type AgentRow = {
+  agent_id: string;
+  name: string;
+  description: string | null;
+  status: AgentStatus;
+  is_default: number;
+  current_config_revision: number;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Immutable snapshot of agent configuration at a revision. */
+export type AgentConfigRevisionRow = {
+  agent_id: string;
+  revision: number;
+  model_ref: string;
+  thinking_profile: string;
+  instructions: string;
+  enabled_skill_ids: string;
+  tool_policy_ref: string | null;
+  resource_profile_ref: string | null;
+  default_workspace_id: string | null;
+  created_at: string;
+};
+
+/** Domain view: identity + current (or selected) revision payload. */
+export type AgentRecord = {
+  agentId: string;
+  name: string;
+  description: string | null;
+  status: AgentStatus;
+  isDefault: boolean;
+  configRevision: number;
+  modelRef: string;
+  thinkingProfile: string;
+  instructions: string;
+  enabledSkillIds: string[];
+  toolPolicyRef: string | null;
+  resourceProfileRef: string | null;
+  defaultWorkspaceId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export class AgentRegistryError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "AgentRegistryError";
+    this.code = code;
+  }
+}

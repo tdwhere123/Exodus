@@ -22,3 +22,30 @@ export {
   type WorkItemStatus,
   type ApprovalStatus,
 } from "./types.js";
+
+export {
+  DEFAULT_AGENT_ID,
+  DEFAULT_AGENT_INSTRUCTIONS,
+  DEFAULT_MODEL_REF,
+  DEFAULT_THINKING_PROFILE,
+  createAgent,
+  getAgent,
+  listAgents,
+  updateAgent,
+  archiveAgent,
+  restoreAgent,
+  setDefaultAgent,
+  ensureDefaultAgent,
+  getDefaultAgent,
+  getConfigRevision,
+  resolveAgentConfigAtRevision,
+  effectiveEnabledSkillIds,
+} from "./agent-registry.js";
+export {
+  AGENT_STATUSES,
+  AgentRegistryError,
+  type AgentStatus,
+  type AgentRow,
+  type AgentConfigRevisionRow,
+  type AgentRecord,
+} from "./types.js";
