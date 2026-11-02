@@ -1,8 +1,11 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { ErrorCode } from "@exodus/contracts";
 import { startRuntime, type RuntimeHandle } from "./lifecycle.js";
 import { writeGlobalStop } from "./stop-state/global-stop.js";
 import { profilePaths } from "./profile/paths.js";
+import { authorizeLocalRequest } from "./local-auth/middleware.js";
+import { handleSettingsRequest, type SettingsContext } from "./http/settings-routes.js";
+import { redactSecrets } from "./creds/vault.js";
 
 function argValue(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -26,7 +29,28 @@ if (!started.ok) {
 const runtime: RuntimeHandle = started.runtime;
 let releasing = false;
 
-function healthBody(): Record<string, unknown> {
+/** In-memory log lines for tests; secrets must be redacted before push. */
+const logBuffer: string[] = [];
+const knownSecrets: string[] = [];
+
+function safeLog(line: string): void {
+  const redacted = redactSecrets(line, knownSecrets);
+  logBuffer.push(redacted);
+  // Avoid printing secrets to stdout/stderr — only operational status.
+  if (!redacted.includes("[REDACTED]") && !/api[_-]?key|bearer\s+[a-z0-9_-]{8,}/i.test(redacted)) {
+    // settings routes already redact; keep bootstrap quiet except ready line
+  }
+}
+
+function healthBody(minimal: boolean): Record<string, unknown> {
+  if (minimal) {
+    return {
+      ok: true,
+      service: "exodus-runtime",
+      writable: runtime.writable,
+      stopped: runtime.stopped,
+    };
+  }
   return {
     ok: true,
     service: "exodus-runtime",
@@ -40,32 +64,76 @@ function healthBody(): Record<string, unknown> {
   };
 }
 
-const server: Server = createServer((req, res) => {
-  if (req.url === "/health" && req.method === "GET") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify(healthBody()));
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+function rejectAuth(res: ServerResponse, auth: { status: number; code: string; detail: string }): void {
+  sendJson(res, auth.status, { error: auth.code, detail: auth.detail });
+}
+
+const paths = profilePaths(runtime.profileDir);
+
+const settingsCtx: SettingsContext = {
+  paths: {
+    providersConfig: paths.providersConfig,
+    credentialsVault: paths.credentialsVault,
+    localAuthToken: paths.localAuthToken,
+  },
+  knownSecrets,
+  log: safeLog,
+  writable: runtime.writable,
+};
+
+async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const urlPath = req.url?.split("?")[0] ?? "/";
+
+  // Host check on every route; health may skip bearer (design §19 minimal unauth health).
+  const isHealth =
+    (urlPath === "/health" || urlPath === "/v1/health") && req.method === "GET";
+  const auth = authorizeLocalRequest(req, runtime.auth.token, {
+    requireBearer: !isHealth,
+  });
+  if (!auth.ok) {
+    rejectAuth(res, auth);
     return;
   }
 
-  // Writable probe: only when not globally stopped.
-  if (req.url === "/write-probe" && req.method === "POST") {
+  if (isHealth) {
+    // Unauthenticated health: minimal fields only (no profile path / pid).
+    const hasBearer = Boolean(req.headers.authorization);
+    sendJson(res, 200, healthBody(!hasBearer));
+    return;
+  }
+
+  if (urlPath === "/write-probe" && req.method === "POST") {
     if (!runtime.writable) {
-      res.writeHead(503, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          error: ErrorCode.FORBIDDEN,
-          detail: runtime.stopped ? "global stop active; writable paths closed" : "not writable",
-        }),
-      );
+      sendJson(res, 503, {
+        error: ErrorCode.FORBIDDEN,
+        detail: runtime.stopped ? "global stop active; writable paths closed" : "not writable",
+      });
       return;
     }
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, written: true }));
+    sendJson(res, 200, { ok: true, written: true });
     return;
   }
 
-  res.writeHead(404, { "content-type": "application/json" });
-  res.end(JSON.stringify({ error: ErrorCode.NOT_FOUND }));
+  settingsCtx.writable = runtime.writable;
+  const handled = await handleSettingsRequest(req, res, settingsCtx);
+  if (handled) return;
+
+  sendJson(res, 404, { error: ErrorCode.NOT_FOUND });
+}
+
+const server: Server = createServer((req, res) => {
+  void dispatch(req, res).catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    safeLog(`request error: ${msg}`);
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: ErrorCode.STORAGE_UNAVAILABLE, detail: "internal error" });
+    }
+  });
 });
 
 function releaseAndExit(code: number): void {
@@ -87,8 +155,8 @@ function normalShutdown(): void {
 }
 
 function controlledStopShutdown(): void {
-  const paths = profilePaths(runtime.profileDir);
-  const written = writeGlobalStop(paths.globalStop, "controlled-stop-service");
+  const p = profilePaths(runtime.profileDir);
+  const written = writeGlobalStop(p.globalStop, "controlled-stop-service");
   if (!written.ok) {
     process.stderr.write(`exodus-runtime stop-state write failed: ${written.detail}\n`);
   } else {
@@ -100,6 +168,7 @@ function controlledStopShutdown(): void {
   releaseAndExit(0);
 }
 
+// Bind loopback only — never 0.0.0.0 by default.
 server.listen(port, "127.0.0.1", () => {
   const addr = server.address();
   const bound =

@@ -116,3 +116,22 @@ test("renderer tsconfig does not include Node types", () => {
   assert.ok(libs.includes("DOM"));
   assert.ok(!libs.some((l) => String(l).toLowerCase().includes("node")));
 });
+
+
+test("preload exposes no secret or credential APIs", () => {
+  const text = read("apps/desktop/preload/index.ts");
+  assert.equal(/apiKey|keytar|credential|localAuth|secret/i.test(text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")), false);
+  assert.match(text, /exposeInMainWorld\(\s*["']exodusDesktop["']/);
+  assert.doesNotMatch(text, /exposeInMainWorld\([\s\S]*apiKey/);
+});
+
+test("desktop main auth-channel module does not import into renderer or preload", () => {
+  const preload = read("apps/desktop/preload/index.ts");
+  const rendererFiles = walk(path.join(repoRoot, "apps/desktop/renderer"));
+  assert.equal(preload.includes("auth-channel"), false);
+  for (const file of rendererFiles) {
+    const text = readFileSync(file, "utf8");
+    assert.equal(text.includes("auth-channel"), false, file);
+    assert.equal(/local-auth|apiKey|credentialsVault/i.test(text), false, file);
+  }
+});

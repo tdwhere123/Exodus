@@ -64,6 +64,17 @@ async function waitExit(child: ChildProcess, timeoutMs = 10_000): Promise<{ code
   return result;
 }
 
+function readAuthToken(profileDir: string): string {
+  const authPath = profilePaths(profileDir).localAuthToken;
+  const doc = JSON.parse(readFileSync(authPath, "utf8")) as { token: string };
+  assert.ok(typeof doc.token === "string" && doc.token.length >= 32);
+  return doc.token;
+}
+
+function authHeaders(token: string, extra: Record<string, string> = {}): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, ...extra };
+}
+
 test("bootstrap prints ready and serves /health when profile is valid", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "exodus-rt-"));
   try {
@@ -74,10 +85,14 @@ test("bootstrap prints ready and serves /health when profile is valid", async ()
       const ready = await waitReady(child);
       const res = await fetch(`${ready}/health`);
       assert.equal(res.status, 200);
-      const body = (await res.json()) as { ok: boolean; writable: boolean; stopped: boolean };
+      const body = (await res.json()) as { ok: boolean; writable: boolean; stopped: boolean; profileDir?: string };
       assert.equal(body.ok, true);
       assert.equal(body.writable, true);
       assert.equal(body.stopped, false);
+      // Unauthenticated health is minimal — no profileDir leak required.
+      assert.equal(body.profileDir, undefined);
+      // Auth channel file exists for Desktop main.
+      assert.equal(existsSync(profilePaths(dir).localAuthToken), true);
     } finally {
       child.kill("SIGTERM");
       await once(child, "exit").catch(() => undefined);
@@ -94,9 +109,13 @@ test("second process cannot acquire write lock while first holds it", async () =
     const first = spawnTs(entry, ["--profile", dir], { EXODUS_RUNTIME_PORT: "0" });
     try {
       const ready = await waitReady(first);
+      const token = readAuthToken(dir);
       const health = await fetch(`${ready}/health`);
       assert.equal(health.status, 200);
-      const write = await fetch(`${ready}/write-probe`, { method: "POST" });
+      const write = await fetch(`${ready}/write-probe`, {
+        method: "POST",
+        headers: authHeaders(token),
+      });
       assert.equal(write.status, 200);
 
       const second = spawnTs(entry, ["--profile", dir], { EXODUS_RUNTIME_PORT: "0" });
@@ -126,13 +145,17 @@ test("global stop persists across restart and blocks writable paths", async () =
     const first = spawnTs(entry, ["--profile", dir], { EXODUS_RUNTIME_PORT: "0" });
     try {
       const ready = await waitReady(first);
+      const token = readAuthToken(dir);
       const body = (await (await fetch(`${ready}/health`)).json()) as {
         writable: boolean;
         stopped: boolean;
       };
       assert.equal(body.stopped, true);
       assert.equal(body.writable, false);
-      const write = await fetch(`${ready}/write-probe`, { method: "POST" });
+      const write = await fetch(`${ready}/write-probe`, {
+        method: "POST",
+        headers: authHeaders(token),
+      });
       assert.equal(write.status, 503);
     } finally {
       first.kill("SIGTERM");
