@@ -13,10 +13,10 @@
 3. `EXODUS_PI_FAUX=hang` 下 HTTP session stop → `cancelled:true`（generation cancel）。
 4. 自测：`test-raw-biz-routes.txt` 7/7；`test-raw-runtime.txt` 149/149；import-boundaries 9/9。
 
-## 同分支前端（另 tip，不计入本审 tip）
+## 同分支前端（另 tip；阿墨复审已绿）
 
-- bridge 打回修（getToken→`""`、Bearer 不可覆盖、App `isError`）在同线另 tip；**卡级送验等前端 tip 修绿**。
-- 本领域 tip **未夹带** 以前端为交付主张的桌面改动进审 tip `2ad7414`。
+- bridge 打回修 tip `a44706502078fe0582bbb9914ff13f7c83e3b567`（证据 HEAD 曾 `dd6f9c74…`）：getToken→`""`、Bearer 不可覆盖、App `isError`；desktop 28/28；**阿墨复审通过**。
+- 领域审 tip 仍为 `2ad7414`；PR#17 正文钉两 tip；**卡级真实模型 E2E 未通 / 未送验**；**勿合**。
 
 ## 明确非主张
 

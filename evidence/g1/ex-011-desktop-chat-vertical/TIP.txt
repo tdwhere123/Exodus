@@ -1,6 +1,5 @@
-tip: 2ad7414424285685f03346bd5e82e1d50832bd7a
-pi-wire: 2ad7414424285685f03346bd5e82e1d50832bd7a
+tip (domain reviewed): 2ad7414424285685f03346bd5e82e1d50832bd7a
+tip (frontend reviewed green): a44706502078fe0582bbb9914ff13f7c83e3b567
 baseline: 569e552d75e25ebda5edc9253e5beee0cb77d724
-mount (HTTP/SSE): ce13dea53f3fd2eae3d3f21f7bcf1bb405dfc5c8
-frontend tip on branch (separate; 打回后另修): see desktop commits above domain tip
-note: reviewed tip = pi-wire feature. CLAIMS/BASELINE/FRONTEND-GAP aligned to 569e552d; deliveryDeps/stop marked wired. local only — 勿 push/合 until FE tip green (or PR body pins domain tip). Card-level E2E NOT claimed.
+PR#17: force-with-lease update; 勿合
+note: FE tip a4470650 阿墨复审通过（打回四项全关）。Card-level real-model E2E NOT claimed / 未送验.
