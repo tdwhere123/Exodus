@@ -1,0 +1,69 @@
+/**
+ * Sole Pi reference surface for the Exodus runtime.
+ * Other packages and apps/runtime modules outside this directory must not import Pi.
+ */
+
+export {
+  openPiHost,
+  resumePiHost,
+  isWriterHeld,
+  BACKGROUND_CONTEXT,
+  type OpenHostOptions,
+  type PiHost,
+  type StorageBackend,
+} from "./host.js";
+
+export {
+  buildRegistry,
+  basePromptExtension,
+  pingTool,
+  pingExtension,
+  defineExtension,
+  defineTool,
+  section,
+  createRegistry,
+} from "./extensions.js";
+
+export {
+  createToolPolicy,
+  filterToolsByPolicy,
+  createNodeEnvFactory,
+  type ToolPolicy,
+  type ExecutionEnv,
+  type EnvTarget,
+} from "./policy-env.js";
+
+export {
+  applyConfigWhenIdle,
+  stageConfig,
+  type AgentConfigSnapshot,
+} from "./config.js";
+
+export {
+  mapConversation,
+  mapConversationId,
+  mapEntry,
+  mapTask,
+  mapSettledTask,
+  toWorkOutcomeSketch,
+  type ConversationDto,
+  type EntryDto,
+  type TaskDto,
+  type SettledTaskDto,
+} from "./dto-map.js";
+
+export { FakeMemory, snapshotFingerprint, newSourceRef } from "./memory/fake-memory.js";
+export type {
+  MemoryPrincipal,
+  BoundedMemoryItem,
+  ContextSnapshot,
+  ResolveContextInput,
+  MemoryBridge,
+} from "./memory/types.js";
+export {
+  createSnapshotInjectExtension,
+  injectMemorySegment,
+  CONTEXT_SNAPSHOT_MEMO,
+  MEMORY_SECTION_MARKER,
+  type SnapshotInjectOptions,
+} from "./memory/snapshot-inject.js";
