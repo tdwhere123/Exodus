@@ -6,7 +6,7 @@ import {
   type FauxProviderHandle,
 } from "@earendil-works/pi-ai/providers/faux";
 import { Type } from "@earendil-works/pi-ai";
-import type { DeliveryDeps } from "../biz/types.js";
+import type { DeliveryConversation, DeliveryDeps } from "../biz/types.js";
 import type { GenerationCancelRegistry } from "../biz/generation-cancel.js";
 import type { BizStore } from "../biz/store.js";
 import { BACKGROUND_CONTEXT, openPiHost, type PiHost } from "./host.js";
@@ -134,6 +134,7 @@ export async function openProfilePiWire(
       : parseModelRef(options.defaultModelRef ?? "anthropic/claude-sonnet-4");
 
   // Without faux/test keys: refuse to claim Pi submit success when vault has no apiKey.
+  // exactOptionalPropertyTypes: omit abort when absent; never assign abort: undefined.
   const deliveryDeps: DeliveryDeps =
     fauxMode != null || !options.credentialsVault
       ? rawDeps
@@ -142,9 +143,8 @@ export async function openProfilePiWire(
           async getConversation(piConversationId: string) {
             const conversation = await rawDeps.getConversation(piConversationId);
             if (!conversation) return undefined;
-            return {
+            const wrapped: DeliveryConversation = {
               id: conversation.id,
-              abort: conversation.abort,
               async submit(input: unknown, context: unknown) {
                 const secret = getProviderSecret(
                   options.credentialsVault!,
@@ -161,6 +161,10 @@ export async function openProfilePiWire(
                 return conversation.submit(input, context);
               },
             };
+            if (conversation.abort) {
+              wrapped.abort = conversation.abort;
+            }
+            return wrapped;
           },
         };
 
