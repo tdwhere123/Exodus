@@ -4,7 +4,7 @@
 - **契约**：`DESKTOP-CONTRACT.md` v0
 - **证据包**：`evidence/g1/ex-011-desktop-chat-vertical/`
 - **审 tip（领域功能）**：`2ad7414424285685f03346bd5e82e1d50832bd7a`
-- **本轮 tip（typecheck TS2375 修复，本地未 push）**：见 `TIP.txt`（提交后钉死）
+- **本轮 tip（typecheck TS2375 修复，本地未 push）**：`69a2156e12c406ad1932af7fddd7b0aebd0936d8`（见 TIP.txt）
 - **rebase 状态**：相对冻结基线 `569e552d` 已对齐；**未**包含 main `d5deae8a…`（EX-014）；**禁止称已 rebase 到当前 main**
 
 ## 本轮主张（领域）
