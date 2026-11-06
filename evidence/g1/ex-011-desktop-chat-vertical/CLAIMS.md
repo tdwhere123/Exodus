@@ -13,7 +13,8 @@
 2. post + deliveries：ensure session_map → outbox → Pi submit；无 vault 密钥 → `blocked` / `missing-provider-secret`（勿假成功；不写 global-stop）。
 3. `EXODUS_PI_FAUX=hang` 下 HTTP session stop → `cancelled:true`（generation cancel）。
 4. `profile-wire` vault 包装 `getConversation`：`exactOptionalPropertyTypes` 下 **omit** absent `abort`，存在时再赋值（修 CI TS2375）；不放宽 tsconfig、不用类型断言掩盖。
-5. 自测（本轮 raw）：`raw/typecheck-before-profile-wire.log` 复现 TS2375；`raw/typecheck-after-profile-wire.log` / `raw/repo-typecheck-after-profile-wire.log` 通过；`raw/build-after-profile-wire.log` 通过；`raw/test-biz-routes-after-profile-wire.log` 7/7；`raw/test-runtime-after-profile-wire.log` 125/125；desktop typecheck+test 28/28；import-boundaries 9/9。
+5. 自测（本轮 raw）：`raw/typecheck-before-profile-wire.log` 复现 TS2375；`raw/typecheck-after-profile-wire.log` / `raw/repo-typecheck-after-profile-wire.log` 通过；`raw/build-after-profile-wire.log`（仅 runtime）通过；**`raw/repo-build-after-profile-wire.log` 根 `pnpm build` 通过（EXIT 0）**；`raw/test-biz-routes-after-profile-wire.log` 7/7；`raw/test-runtime-after-profile-wire.log` **125/125**（当前 `pnpm --filter @exodus/runtime test` 实测）；desktop typecheck+test 28/28；import-boundaries 9/9。
+6. **125 vs 旧 raw 149（只读）**：`package.json` test 脚本字符串与 tip `2ad74144` 相同；差 24 条均属 `src/pi/*.test.ts` 顶层（contract-suite/harness-lifecycle/secure-env/dto-map/snapshot-inject 等）。本环境 bash **未** `globstar` 时 `src/pi/**/*.test.ts` 只扩到 `src/pi/*/*.test.ts`（coding 子目录），顶层未进 argv——属脚本 glob 展开差异，**非**本轮漏跑后写绿；未为凑数改脚本/补跑。旧 149 不当作本轮覆盖主张。
 
 ## 同分支前端（另 tip；阿墨复审已绿）
 

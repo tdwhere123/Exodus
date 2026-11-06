@@ -5,3 +5,4 @@ baseline: 569e552d75e25ebda5edc9253e5beee0cb77d724
 main-not-included: d5deae8a2029fe6991805b5ba1bac9e8736e58fe
 PR#17: 本地 tip 未 push；勿合；未 rebase 到当前 main
 note: Card-level real-model E2E NOT claimed / 未送验. typecheck fix only.
+repo-build: raw/repo-build-after-profile-wire.log EXIT 0; runtime-test this-env 125/125 (not old 149; globstar).

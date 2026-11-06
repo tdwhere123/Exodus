@@ -11,3 +11,4 @@
 9. **未 push / 未合**：本地 tip；与 remote 已 diverge，合入须另授权。
 10. **CI typecheck（已本地修，未 push）**：`profile-wire` 曾对 optional `abort` 赋 `T|undefined` 触发 TS2375；修复为条件赋值。远端 PR checks 仍可能红直至 push。
 11. **未含 main EX-014**：分支相对 `d5deae8a…` 落后；rebase/force-with-lease 需另授权。
+12. **runtime test 计数**：本环境 `pnpm --filter @exodus/runtime test` 为 125；旧 evidence 149 含顶层 `src/pi/*.test.ts`，差在 shell globstar 展开，不抬为已跑那 24 条。
