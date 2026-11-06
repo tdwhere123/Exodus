@@ -1,0 +1,5 @@
+
+> @exodus/runtime@0.0.0 typecheck /workspace/projects/exodus-eng/Exodus-ex011/apps/runtime
+> tsc -b --pretty false
+
+EXIT:0
