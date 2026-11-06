@@ -1,9 +1,7 @@
-tip (domain feature reviewed): 2ad7414424285685f03346bd5e82e1d50832bd7a
-tip (frontend reviewed green): a44706502078fe0582bbb9914ff13f7c83e3b567
-tip (typecheck TS2375 local): 69a2156e12c406ad1932af7fddd7b0aebd0936d8
-baseline: 569e552d75e25ebda5edc9253e5beee0cb77d724
-main-not-included: d5deae8a2029fe6991805b5ba1bac9e8736e58fe
-PR#17: 本地 tip 未 push；勿合；未 rebase 到当前 main
-note: Card-level real-model E2E NOT claimed / 未送验. typecheck fix only.
-repo-build: raw/repo-build-after-profile-wire.log EXIT 0; runtime-test this-env 125/125 (not old 149; globstar).
-pi-toplevel-explicit: 5 files, 24/24, raw/test-pi-toplevel-after-profile-wire.log EXIT 0.
+tip (domain feature, post-rebase): 
+tip (frontend reviewed green, post-rebase): 
+tip (typecheck TS2375, post-rebase): 
+baseline (current main): d5deae8a2029fe6991805b5ba1bac9e8736e58fe
+pre-rebase backup tip: 8867e0c3dd6ee35f522e07bb2b311a01bb5392da
+PR#17: local rebase done; NOT pushed; needs force-with-lease after review
+note: Card-level real-model E2E NOT claimed. 0 model requests.

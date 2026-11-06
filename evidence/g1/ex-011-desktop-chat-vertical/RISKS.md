@@ -13,3 +13,4 @@
 11. **未含 main EX-014**：分支相对 `d5deae8a…` 落后；rebase/force-with-lease 需另授权。
 12. **runtime test 计数**：本环境 `pnpm --filter @exodus/runtime test` 为 125；旧 evidence 149 含顶层 `src/pi/*.test.ts`，差在 shell globstar 展开，不抬为已跑那 24 条。
 13. **顶层 Pi 覆盖**：globstar 缺口仍在默认脚本；本轮已用显式 5 文件补跑 24/24 留 raw，不改 package.json。
+14. **本地已 rebase onto d5deae8a（未 push）**：历史重写；远端更新须 `push --force-with-lease`；旧 CI/旧 PR head 不代表本 tip。
