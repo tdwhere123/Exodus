@@ -1,10 +1,16 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { ErrorCode } from "@exodus/contracts";
-import { startRuntime, type RuntimeHandle } from "./lifecycle.js";
+import { attachPiWire, startRuntime, type RuntimeHandle } from "./lifecycle.js";
 import { writeGlobalStop } from "./stop-state/global-stop.js";
 import { profilePaths } from "./profile/paths.js";
 import { authorizeLocalRequest } from "./local-auth/middleware.js";
 import { handleSettingsRequest, type SettingsContext } from "./http/settings-routes.js";
+import {
+  DESKTOP_HOST_ACTOR,
+  handleBizRequest,
+  handleViewStream,
+  type BizHttpContext,
+} from "./http/biz-routes.js";
 import { redactSecrets } from "./creds/vault.js";
 
 function argValue(flag: string): string | undefined {
@@ -58,6 +64,7 @@ function healthBody(minimal: boolean): Record<string, unknown> {
     stopped: runtime.stopped,
     profileDir: runtime.profileDir,
     holderPid: runtime.holder.pid,
+    bizOpen: Boolean(runtime.biz),
     ...(runtime.stopDoc
       ? { stopAt: runtime.stopDoc.at, stopReason: runtime.stopDoc.reason }
       : {}),
@@ -85,6 +92,18 @@ const settingsCtx: SettingsContext = {
   log: safeLog,
   writable: runtime.writable,
 };
+
+function bizCtx(): BizHttpContext {
+  return {
+    store: runtime.biz,
+    hub: runtime.viewHub,
+    writable: runtime.writable,
+    hostActor: DESKTOP_HOST_ACTOR,
+    generations: runtime.generations,
+    deliveryDeps: runtime.deliveryDeps,
+    ensureLogicalSession: runtime.ensureLogicalSession,
+  };
+}
 
 async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const urlPath = req.url?.split("?")[0] ?? "/";
@@ -120,8 +139,14 @@ async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void
   }
 
   settingsCtx.writable = runtime.writable;
-  const handled = await handleSettingsRequest(req, res, settingsCtx);
-  if (handled) return;
+  const handledSettings = await handleSettingsRequest(req, res, settingsCtx);
+  if (handledSettings) return;
+
+  const ctx = bizCtx();
+  if (handleViewStream(req, res, ctx)) return;
+
+  const handledBiz = await handleBizRequest(req, res, ctx);
+  if (handledBiz) return;
 
   sendJson(res, 404, { error: ErrorCode.NOT_FOUND });
 }
@@ -168,19 +193,41 @@ function controlledStopShutdown(): void {
   releaseAndExit(0);
 }
 
-// Bind loopback only — never 0.0.0.0 by default.
-server.listen(port, "127.0.0.1", () => {
+async function main(): Promise<void> {
+  const wired = await attachPiWire(runtime);
+  if (!wired.ok) {
+    process.stderr.write(`exodus-runtime pi-wire skipped: ${wired.detail}\n`);
+  }
+
+  // Bind loopback only — never 0.0.0.0 by default.
+  await new Promise<void>((resolve, reject) => {
+    server.listen(port, "127.0.0.1", () => resolve());
+    server.on("error", reject);
+  });
   const addr = server.address();
   const bound =
     addr && typeof addr === "object" ? `127.0.0.1:${addr.port}` : String(addr);
   const mode = runtime.writable ? "writable" : "stopped-read-only";
+  const pi = runtime.deliveryDeps ? "pi-wired" : "pi-unwired";
   process.stdout.write(
-    `exodus-runtime ready on http://${bound} (${mode}) profile=${runtime.profileDir}\n`,
+    `exodus-runtime ready on http://${bound} (${mode}, ${pi}) profile=${runtime.profileDir}\n`,
   );
-});
 
-process.on("SIGINT", normalShutdown);
-process.on("SIGTERM", () => {
-  if (stopOnShutdown) controlledStopShutdown();
-  else normalShutdown();
+  process.on("SIGINT", normalShutdown);
+  process.on("SIGTERM", () => {
+    if (stopOnShutdown) controlledStopShutdown();
+    else normalShutdown();
+  });
+}
+
+void main().catch((err) => {
+  process.stderr.write(
+    `exodus-runtime boot failed: ${err instanceof Error ? err.message : String(err)}\n`,
+  );
+  try {
+    runtime.release();
+  } catch {
+    /* ignore */
+  }
+  process.exit(1);
 });

@@ -1,6 +1,7 @@
 import type { Context } from "@earendil-works/chord";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import type { DeliveryDeps } from "../biz/types.js";
+import type { GenerationCancelRegistry } from "../biz/generation-cancel.js";
 
 /**
  * Build outbox delivery deps from Pi Harness public APIs only.
@@ -16,6 +17,7 @@ export function piDeliveryDepsFromHarness(
       context: Context,
     ) => Promise<{ id: string | number } | undefined | null>;
   },
+  generations?: GenerationCancelRegistry | null,
 ): DeliveryDeps {
   const deps: DeliveryDeps = {
     context,
@@ -28,6 +30,7 @@ export function piDeliveryDepsFromHarness(
       return {
         id: String(conversation.id),
         submit: conversation.submit.bind(conversation),
+        abort: (ctx?: unknown) => conversation.abort((ctx as Context | undefined) ?? context),
       };
     },
   };
@@ -39,6 +42,14 @@ export function piDeliveryDepsFromHarness(
         context,
       );
       return row?.id != null ? { id: String(row.id) } : undefined;
+    };
+  }
+  if (generations) {
+    deps.registerActiveGeneration = (logicalSessionId, cancel) => {
+      generations.register(logicalSessionId, cancel);
+    };
+    deps.unregisterActiveGeneration = (logicalSessionId) => {
+      generations.unregister(logicalSessionId);
     };
   }
   return deps;

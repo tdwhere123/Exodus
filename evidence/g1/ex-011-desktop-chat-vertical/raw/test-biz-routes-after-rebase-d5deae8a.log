@@ -1,0 +1,53 @@
+TAP version 13
+# Subtest: clean-profile: default agent, post+list messages, hostActor bound
+ok 1 - clean-profile: default agent, post+list messages, hostActor bound
+  ---
+  duration_ms: 578.467889
+  type: 'test'
+  ...
+# Subtest: sse reconnect: abort subscriber then cursor catch-up; disconnect ≠ stop
+ok 2 - sse reconnect: abort subscriber then cursor catch-up; disconnect ≠ stop
+  ---
+  duration_ms: 2537.338265
+  type: 'test'
+  ...
+# Subtest: stop-reply: cancels active generation; does not write global-stop
+ok 3 - stop-reply: cancels active generation; does not write global-stop
+  ---
+  duration_ms: 572.778837
+  type: 'test'
+  ...
+# Subtest: deliveries without Pi key: explicit failure state; no global-stop; no secrets
+ok 4 - deliveries without Pi key: explicit failure state; no global-stop; no secrets
+  ---
+  duration_ms: 509.384484
+  type: 'test'
+  ...
+# Subtest: biz routes require bearer; secrets stay out of agent/message responses
+ok 5 - biz routes require bearer; secrets stay out of agent/message responses
+  ---
+  duration_ms: 492.893633
+  type: 'test'
+  ...
+# Subtest: reopen same profile: messages still listed from biz.sqlite
+ok 6 - reopen same profile: messages still listed from biz.sqlite
+  ---
+  duration_ms: 1012.242687
+  type: 'test'
+  ...
+# Subtest: no bare /v1/agents or /v1/rooms aliases
+ok 7 - no bare /v1/agents or /v1/rooms aliases
+  ---
+  duration_ms: 493.304779
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6418.50004
+BIZ:0

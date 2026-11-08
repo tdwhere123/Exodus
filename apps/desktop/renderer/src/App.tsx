@@ -1,7 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "./layout/AppShell";
 import { queryKeys } from "./cache/keys";
-import { fetchSnapshot } from "./cache/mockApi";
+import { getRuntimeClient } from "./cache/runtimeClient";
 import { useUiState } from "./state/uiStore";
 import { InboxPage } from "./pages/InboxPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -17,15 +18,58 @@ import { StatusChip } from "./components";
 
 export function App(): React.ReactElement {
   const ui = useUiState();
+  const client = getRuntimeClient();
+  const qc = useQueryClient();
   const snapshotQuery = useQuery({
     queryKey: queryKeys.snapshot,
-    queryFn: fetchSnapshot,
+    queryFn: () => client.fetchUiSnapshot(),
   });
+
+  useEffect(() => {
+    if (client.mode !== "http") return;
+    const unsub = client.subscribeView({
+      onEvent: (ev) => {
+        if (ev.type === "message.appended" || ev.type === "snapshot" || ev.type === "upsert") {
+          void qc.invalidateQueries({ queryKey: ["server"] });
+        }
+      },
+      onGap: () => {
+        void qc.invalidateQueries({ queryKey: ["server"] });
+      },
+    });
+    return unsub;
+  }, [client, qc]);
+
+  if (snapshotQuery.isError) {
+    const detail =
+      snapshotQuery.error instanceof Error
+        ? snapshotQuery.error.message
+        : String(snapshotQuery.error ?? "unknown");
+    return (
+      <div style={{ padding: 24, display: "grid", gap: 12, maxWidth: 480 }}>
+        <StatusChip tone="error" label="快照加载失败" />
+        <p className="ex-muted" style={{ margin: 0 }}>
+          {client.mode === "http"
+            ? "无法从 Runtime 取得 UI 快照。请检查本机 Runtime / 鉴权后重试。"
+            : "假数据快照加载失败。"}
+        </p>
+        <p className="ex-muted" style={{ margin: 0, fontSize: 12 }}>
+          {detail}
+        </p>
+        <button type="button" onClick={() => void snapshotQuery.refetch()}>
+          重试
+        </button>
+      </div>
+    );
+  }
 
   if (snapshotQuery.isLoading || !snapshotQuery.data) {
     return (
       <div style={{ padding: 24 }}>
-        <StatusChip tone="pending" label="加载假数据快照…" />
+        <StatusChip
+          tone="pending"
+          label={client.mode === "http" ? "连接 Runtime…" : "加载假数据快照…"}
+        />
       </div>
     );
   }

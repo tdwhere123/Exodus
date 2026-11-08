@@ -91,6 +91,34 @@ test("cache decision: single QueryClient, no optimistic approve", () => {
   assert.match(approvals, /不会乐观写入「已批准」/);
 });
 
+test("runtimeClient adapter surface exists; pages do not import mockApi directly", () => {
+  const client = read("apps/desktop/renderer/src/cache/runtimeClient.ts");
+  const http = read("apps/desktop/renderer/src/cache/httpRuntimeClient.ts");
+  assert.match(client, /export type RuntimeClient/);
+  assert.match(client, /listAgents/);
+  assert.match(client, /postMessage/);
+  assert.match(client, /subscribeView/);
+  assert.match(client, /stopSession/);
+  assert.match(client, /createHttpRuntimeClient/);
+  assert.match(client, /tryCreateInjectedHttpClient/);
+  assert.match(http, /\/v1\/biz\/agents/);
+  assert.match(http, /\/v1\/biz\/rooms/);
+  assert.match(http, /\/v1\/stream/);
+  assert.equal(/\/v1\/rooms(?!\/)/.test(http.replaceAll("/v1/biz/rooms", "")), false);
+  assert.equal(/\/v1\/agents(?!\/)/.test(http.replaceAll("/v1/biz/agents", "")), false);
+  assert.doesNotMatch(client, /HTTP runtime client not mounted yet/);
+  for (const rel of [
+    "apps/desktop/renderer/src/App.tsx",
+    "apps/desktop/renderer/src/pages/ChatPage.tsx",
+    "apps/desktop/renderer/src/pages/AgentDetailPage.tsx",
+    "apps/desktop/renderer/src/pages/SettingsPage.tsx",
+  ]) {
+    const src = read(rel);
+    assert.match(src, /getRuntimeClient/);
+    assert.doesNotMatch(src, /from ["'].*mockApi["']/);
+  }
+});
+
 test("renderer package.json deps stay free of pi/electron runtime deps", () => {
   const pkg = JSON.parse(read("apps/desktop/package.json"));
   const all = { ...pkg.dependencies, ...pkg.devDependencies };
@@ -119,7 +147,18 @@ test("bubble tokens are teal-green user / gray assistant and ChatPage consumes t
   assert.match(css, /--ex-color-accent:\s*#2f6fed/);
   assert.equal(/--ex-color-bubble-user:\s*#2e7d32/.test(css), false);
   const chat = read("apps/desktop/renderer/src/pages/ChatPage.tsx");
-  assert.match(chat, /author\.startsWith\("user:"\)/);
+  assert.match(chat, /author\.startsWith\("user:"\)|isUserAuthor/);
   assert.match(chat, /--ex-color-bubble-user/);
   assert.match(chat, /--ex-color-bubble-assistant/);
+});
+
+test("App surfaces snapshotQuery isError explicitly (not silent empty success)", () => {
+  const app = read("apps/desktop/renderer/src/App.tsx");
+  assert.match(app, /snapshotQuery\.isError/);
+  assert.match(app, /快照加载失败/);
+  assert.match(app, /snapshotQuery\.refetch/);
+  // Loading path must not swallow error as "still loading" without isError branch first.
+  const errIdx = app.indexOf("snapshotQuery.isError");
+  const loadIdx = app.indexOf("snapshotQuery.isLoading");
+  assert.ok(errIdx >= 0 && loadIdx >= 0 && errIdx < loadIdx, "isError must be checked before isLoading");
 });

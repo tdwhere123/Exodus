@@ -75,7 +75,7 @@ export async function deliverOne(
       ? ((message!.payload as { text: string }).text)
       : JSON.stringify(message?.payload ?? { deliveryId });
 
-  let conversation: { submit: Function; id: string } | undefined;
+  let conversation: Awaited<ReturnType<DeliveryDeps["getConversation"]>>;
   try {
     conversation = await deps.getConversation(map.pi_conversation_id);
   } catch (err) {
@@ -98,11 +98,31 @@ export async function deliverOne(
     return { outcome: "blocked", reason: "missing-target-session", row: updated };
   }
 
+  const logicalSessionId = row.logical_session_id;
+  let generationRegistered = false;
+  if (deps.registerActiveGeneration && conversation.abort) {
+    const abortFn = conversation.abort;
+    deps.registerActiveGeneration(logicalSessionId, () => abortFn(deps.context));
+    generationRegistered = true;
+  }
+
+  const clearGeneration = (): void => {
+    if (!generationRegistered) return;
+    generationRegistered = false;
+    deps.unregisterActiveGeneration?.(logicalSessionId);
+  };
+
   try {
     const sub = await conversation.submit(
       { type: "input", content, requestId: row.delivery_id },
       deps.context,
     );
+    // Keep cancel handle until the submission settles (or stop aborts it).
+    if (generationRegistered && sub && typeof sub.wait === "function") {
+      void Promise.resolve(sub.wait(deps.context)).finally(clearGeneration);
+    } else {
+      clearGeneration();
+    }
     if (hooks.crashAfterSubmitBeforeMark) {
       return {
         outcome: "crashed-after-submit-before-mark",
@@ -118,6 +138,7 @@ export async function deliverOne(
     if (hooks.afterBizMark) hooks.afterBizMark();
     return { outcome: "delivered", row: updated, submissionId: String(sub.id) };
   } catch (err) {
+    clearGeneration();
     // Unknown external side effect: pause for verification — never invent success.
     const updated = store.markOutbox(deliveryId, {
       status: "blocked",

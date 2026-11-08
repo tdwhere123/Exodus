@@ -1,0 +1,7 @@
+tip (domain feature, post-rebase): 98fab709a9371b48bbcd803a02b13fa6b5dadbc4
+tip (frontend reviewed green, post-rebase): dcb585937dc9b9ab2dff001bd724c791a938107e
+tip (typecheck TS2375, post-rebase): 058ba9285f9a156ac640d43ef275c9943b52d4cb
+baseline (current main): d5deae8a2029fe6991805b5ba1bac9e8736e58fe
+pre-rebase backup tip: 8867e0c3dd6ee35f522e07bb2b311a01bb5392da
+PR#17: local rebase done; NOT pushed; needs force-with-lease after review
+note: Card-level real-model E2E NOT claimed. 0 model requests.
