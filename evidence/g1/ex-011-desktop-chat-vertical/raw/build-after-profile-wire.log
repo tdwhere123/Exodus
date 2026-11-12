@@ -1,5 +1,0 @@
-
-> @exodus/runtime@0.0.0 build /workspace/projects/exodus-eng/Exodus-ex011/apps/runtime
-> tsc -b && mkdir -p dist/biz && cp src/biz/schema.sql dist/biz/schema.sql
-
-BUILD_EXIT:0

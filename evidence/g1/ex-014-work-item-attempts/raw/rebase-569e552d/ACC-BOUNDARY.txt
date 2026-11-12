@@ -1,4 +1,0 @@
-Acc 划界（有条件通过条件 2）
-- long-task-chat-free：仅证明域层 session_map / task_map 解耦下，running Attempt 时仍可 postRoomMessage（消息可提交）。
-- ≠ 证明 Pi runtime 聊天路径不堵；Pi 全量编排/任务恢复不在本卡验收范围。
-- 仍缺口：HTTP /v1/biz/work-items* 未接线；Desktop WorkItemsPage 仍假数据未接线。

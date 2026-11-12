@@ -1,4 +1,0 @@
-- [ ] Causal owner identified
-- [ ] Contract probe expectation independent of implementation
-- [ ] Focused command observed
-- [ ] Gaps named when paths remain unchecked

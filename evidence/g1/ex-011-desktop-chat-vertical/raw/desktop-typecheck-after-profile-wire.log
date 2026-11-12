@@ -1,5 +1,0 @@
-
-> @exodus/desktop@0.0.0 typecheck /workspace/projects/exodus-eng/Exodus-ex011/apps/desktop
-> tsc -b --pretty false && tsc -p tsconfig.renderer.json --pretty false --noEmit
-
-DESKTOP_TC_EXIT:0
