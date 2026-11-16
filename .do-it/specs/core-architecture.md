@@ -71,11 +71,50 @@ WorkItem 的责任人、实际执行者和结果发表位置分开。并行辅�
 
 Main Composer 的模型/Effort 修改更新该 Bot 的默认配置，供之后新接受的请求使用；Fork 的临时修改仅影响本分支之后新接受的请求，不回写 Bot 默认；Room 只读各目标 Bot 配置，不提供统一覆盖。目录选择是新工作的默认，已绑定分支保持原 cwd；引用文件不等于改目录。已有 Delivery、请求与 Attempt 均保留实际选择。
 
-**真实绑定前提：**上述快照必须落实到实际执行。若 DSH 原生队列只保存文本、配置属于 Session 全局，适配须核实每次执行或安全 Turn 边界的配置应用能力；不能只保存 UI 快照便宣称执行已固定，也不另造可并发写同一 Session 的队列。
+**真实绑定前提：**上述快照必须落实到整个已接受 Turn 的实际执行，包括工具返回后的后续 Step、Steer 续步和允许的请求重试；只在 claim 或首个请求前写一次 Session 配置不构成证明。实现与验收见本节「整 Turn 配置合同」。不另造可并发写同一 Session 的队列。
 
 DSH Session Controller/Inbox 是实际请求接纳与执行队列的权威。Exodus 不重建执行队列；仅在 Room 多收件、跨 Session 回交或原生回执不足以可靠恢复时保留最小 Host Outbox/Delivery 账本。业务接受、原生排队、claim/执行、消息发表、Attempt 结束和 WorkItem 完成仍按真实事实区分，不把一个原生回执扩大解释为业务完成。未取得原生接收回执显示“发送中”；有队列回执才显示“已排队”；实际开始后才显示“处理中”。单个模型结束、工具返回或 UI 无新 token 不直接证明工作完成。
 
 同一去重范围内，同 requestId 同内容返回既有结果，异内容报告冲突。超时先查询既有投递；若采用的原生路径无法去重或核对接收事实，进入“待核实”，不能盲目重发。投递幂等不等于外部副作用恰好一次。实体修改、接管和终态提交校验版本/当前有效 Attempt；旧执行结果不能复活已取消工作。
+
+### 3.1 分域状态合同
+
+以下是类型边界，不是一套全局状态枚举或任意字段笛卡尔积；各 owner 按真实回执定义自己的判别联合及合法转换，原生状态优先直接映射。
+
+| 维度 / 类型目标 | 语义与 owner |
+| --- | --- |
+| `SendState` / `TurnState` | E01：客户端 `sending`、原生 `queued` 与实际 `running` / `waiting_user` / `stopped` / `completed` / `failed` 分阶段投影；`sending` 不是持久 Turn 终态 |
+| `DeliveryState` / `ReconciliationState` | E01 提供跨存储交付协议，E03 拥有 Room 每收件人记录：业务持久化、待派发、原生已接纳、拒绝/取消与 `unknown_pending_reconcile` 分开；未知是证据不足，不证明执行失败或未执行 |
+| `WorkItemState` / `AttemptState` | E02：工作目标与一次执行分开，Turn 完成不得自动推导 WorkItem 完成 |
+| `ModelReadiness` | E01：`ready` / `model_unavailable` 等模型就绪事实；凭据连接状态另取 DSH 原生投影，不作为运行终态 |
+| `MemoryProcessing` / `MemoryFormationResult` | E04：提交/接收/处理状态与形成结果分开；仅真实处理 `completed` 时可携带 `formed` 或 `zero_memory_formed`；未获终态为 `unknown`，不是零条 |
+| `DataSource` | E00：`live` / `mock_unwired` 是端口数据出处，不参与执行转换；模拟结果永远不是真实联调证据 |
+| `BotLifecycle` / `CleanupProgress` | E01 拥有归档/恢复/删除协调，E04 拥有 grants 与 Alaya 清理；不可逆删除意图、项级清理结果和可恢复归档分开 |
+
+组合约束：模型不可用可与已完成历史并存，但不能接纳需要该模型的新执行；合法零记忆不等于 Turn 或工作失败；Mock 也可模拟 running，但必须携带出处且不能晋升为 live 回执。运行时 Schema 与类型测试拒绝 `TurnState = model_unavailable / zero_memory_formed / mock_unwired`、未完成记忆处理却宣称零结果，以及没有原生接纳回执的 `queued`。`null` 表示合同允许的明确无值，`undefined` 表示未提供/未查询，`[]` 表示已知空集合；Usage 未知用带原因的 `unknown` 判别分支，禁止补零。
+
+### 3.2 跨存储投递合同
+
+**事务边界：**Exodus SQLite 与 DSH 原生 Session 日志不是同一原子事务。E01 拥有原生投递适配、恢复与对账；E03 在一个 SQLite 短事务内提交 Room 消息、各收件人的 Delivery 与持久 Outbox 意图，事务提交只证明业务接纳，不证明 DSH 排队。Outbox 是可靠交付账本，不是第二个执行队列。
+
+- 每个收件人有稳定 `deliveryId`、`bindingId`、固定目标 `dshSessionId`、独立 `nativeRequestId`、冻结载荷/版本及 `payloadDigest`；父用户 `requestId` 不能直接充当所有收件人的原生键。键映射先持久化，重试不可换键或静默换 Session（去重作用域可能仅限 Session）。明确目标会话切换必须先核实旧投递并建立新的续接关系。
+- 提交后由持有有效派发租约/版本的 Host 在事务外调用原生接口；优先复用 DSH 按 requestId 去重的接纳基础，不重写原生 Inbox。持久化真实原生回执与队列/Turn/事件引用后才能投影 `queued` / `running`；不得从 Delivery 行存在推导原生成功。
+- 崩溃恢复先接管并核实旧派发者，再以原目标 Session + nativeRequestId 对账。覆盖「提交前崩溃」「提交后未派发」「DSH 已接纳但回执丢失」「收到回执但未回写 SQLite」。已接纳则补录原回执，不再创建新 Turn；确定未接纳才沿同键派发。
+- 若原生只能用同键重提取回既有回执，须先验证固定版的去重持久性、作用域、保留期和同键异载荷冲突；只有仍在可证明的去重保障内才允许这种对账。查不到记录不自动等于未执行；无法证明时保留 `unknown_pending_reconcile` 并阻止盲重发。
+- 每次派发/claim/发布重验当前权限、取消与生命周期版本；撤权后仍可查询旧回执，但不能借重提做出新效果。取消与原生 claim 竞态以原生事实收敛，不能仅改 SQLite 就宣称已停止。重试持久计数/退避沿 §8，不与 SDK 重试叠乘。
+- Main/Fork 普通发送优先使用原生持久接纳与去重，只存业务绑定/冻结元数据；仅在存在尚未跨过原生接纳边界的必要业务意图时使用同一 Outbox 协议，不复制完整私聊日志。
+
+**实现接口目标（非上游现成 API）：**`NativeDeliveryPort.submit/reconcile` 接收上述稳定身份与冻结载荷，返回 `accepted`（真实 receiptRef）、`not_accepted`（可验证依据）、`rejected` 或 `unknown`；Room 与跨 Session 回交共用此协议。固定 DSH 版本的具体方法、持久去重/查询能力及重启证据仍为 `NOT_VERIFIED`，由 E01 核实，E03/E02 消费结果。
+
+### 3.3 整 Turn 配置合同
+
+E01 拥有 `FrozenSendSnapshot` → 原生 Turn 配置绑定。接受时冻结 Provider/Model/Effort、适用 cwd/文件版本及配置引用，绑定 requestId/Turn；之后修改 Bot 默认值或原生 Session 的可变配置只影响以后接受的请求，不改变当前 Turn 或已入队请求。凭据仍由 DSH 管理，当前安全限制与撤权优先，不保证旧凭据永远可用。
+
+**Steer 配置归属：**显式新 Steer 绑定目标活动 Turn 的冻结执行配置，不独立选择下一 Turn 的模型；界面须区分此动作与普通发送。既有排队项转 Steer 时，先比较 Provider/Model/Effort、cwd 等执行配置是否与目标 Turn 一致：不一致则拒绝转换、保留原排队项及快照，提示继续排队或另发明确补充，绝不暗改任何一方配置。一致时仍须满足 §8 原项移除/Steer 接纳的恢复合同并重验资源权限。
+
+用户反馈的接线风险是 DSH Agent Loop 在每个 Step 前读取模型配置；固定版行为尚待实测。优先使用原生不可变逐 Turn 配置或插件支持的请求级配置解析，覆盖所有 Step 与所有配置写入口；只在 claim 时覆盖一次全局 Session 配置不足够。不能靠 Bot 全局锁、暗换 Provider 或复制 Agent Loop 达成。
+
+验收必须在真实 Loop + 本地假 Provider 下捕获至少两次实际请求：首 Step 工具调用暂停期间改变 Bot 默认及受支持的 Session 配置入口，工具返回后继续、Steer 与允许的重试仍使用原冻结配置；之后新接受的 Turn 使用新默认，之前已入队的仍用旧快照。目标不可用/权限撤回时明确拒绝或停止，不静默切换。另测活动 Turn 使用 X、后接受排队项使用 Y 时转 Steer 被拒绝且队列不变；配置相同的转换至多消费一次。若固定版本无安全扩展点，报告具体读取/写入路径、替代扩展方案与阻塞项，不宣称首请求通过就是整 Turn 通过，也不擅改核心循环。
 
 ## 4. 连续私聊、后台工作与执行并发
 
@@ -111,7 +150,7 @@ Room 独立于 Coordinator Session。创建时必须有 Coordinator，默认主 
 
 Room Message 与各成员实际消费记录是不同事实。保存、用户浏览、注入上下文和模型唤醒分开；不得把“已进 Room 时间线”显示成“所有 Bot 已读”。流式排序使用业务 seq，DSH 自己的 Session 事件顺序保持原义。
 
-**跨成员上下文同步（本次工程默认）：**不复制 Room 全部消息到每个成员的 DSH Session，更不在后台自动唤醒成员。某 Bot 的 Room Session 下一次真正接到请求时，Host 读取该 Room 迄今已稳定提交且对“该 Bot + 本次 Room 受众”合法可见的必要共享消息；与该 Session 原生日志中已消费的内容按稳定 roomMessageId/sourceRef、修订及覆盖 seq 去重，作为标明原作者和时间顺序的受限 Context 片段装配。其他 Bot 的话不是新的用户命令；未稳定的流式 delta 不冒充已发表结论。记录本次实际装配的来源/版本/顺序与请求绑定，不能仅凭最高 seq、用户打开页面或 UI 已读标记声称 Bot 已消费。房间变长时按需提供可追溯的有界摘要和 Alaya Recall，而非反复注入全部历史。撤权或成员移除后新请求重新过滤，旧 Session 中已不可合法重放的内容必须剔除，必要时使用新的 Session 续接。具体拼装入口优先复用 DSH 原有 Prompt/Context 扩展点。
+**跨成员上下文同步（本次工程默认）：**不复制 Room 全部消息到每个成员的 DSH Session，更不在后台自动唤醒成员。某 Bot 的 Room Session 下一次真正接到请求时，Host 读取该 Room 迄今已稳定提交且对“该 Bot + 本次 Room 受众”合法可见的必要共享消息；与该 Session 原生日志中已消费的内容按稳定 roomMessageId/sourceRef、修订及覆盖 seq 去重，作为标明原作者和时间顺序的受限 Context 片段装配。其他 Bot 的话不是新的用户命令；未稳定的流式 delta 不冒充已发表结论。记录本次实际装配的来源/版本/顺序与请求绑定，不能仅凭最高 seq、用户打开页面或 UI 已读标记声称 Bot 已消费。房间变长时按需提供可追溯的有界摘要和 Alaya Recall，而非反复注入全部历史。撤权或成员移除后新请求重新过滤，旧 Session 中已不可合法重放的内容必须剔除，必要时使用新的 Session 续接。具体分工固定为 E03 产出候选及消费投影、E04 做可信授权与交付证据、DSH 做最终模型请求装配，接口见 §6.1；E03 不直接写 Provider 输入。
 
 **Coordinator 交接：**原子更新职责与版本，不重建 Room、不重跑工作、不改投已接受 Delivery。旧协调者可继续仍获授权的既有责任，但不能凭旧角色版本新增代表全 Room 的分派；明确移交 WorkItem 时更新负责人/有效尝试，继任者据此续接。迟到结果保留而不覆盖新状态。无继任者时保留 Room 和工作，暂停新的模糊协调并提示指定；明确收件投递及仍获授权的既有工作继续，不建设自动选举。
 
@@ -141,7 +180,7 @@ Room Message 与各成员实际消费记录是不同事实。保存、用户浏�
 - [父组合与显式 Preset](https://github.com/deepseek-ai/deepseek-harness/blob/e8f7b93a344964de3dca1ace9e72b6e4d6de87cb/packages/subagent/subagent/src/child-agent.ts#L177-L218)；[Skill 来源](https://github.com/deepseek-ai/deepseek-harness/blob/e8f7b93a344964de3dca1ace9e72b6e4d6de87cb/packages/skill/skill-filesystem/src/index.ts#L251-L270)。
 - [Subagent Fork](https://github.com/deepseek-ai/deepseek-harness/blob/e8f7b93a344964de3dca1ace9e72b6e4d6de87cb/packages/subagent/subagent-fork-in-process/src/index.ts#L38-L77)；[普通 Session Fork](https://github.com/deepseek-ai/deepseek-harness/blob/e8f7b93a344964de3dca1ace9e72b6e4d6de87cb/packages/api/session-controller/src/commands.ts#L224-L291)；[Session writable directories](https://github.com/deepseek-ai/deepseek-harness/blob/e8f7b93a344964de3dca1ace9e72b6e4d6de87cb/packages/sandbox/sandbox-policy/README.md#session-writable-directories)。
 
-**一个最终上下文装配位置：**共用约定、Bot 约定、当前请求、必要近期原文、实时状态、Alaya 交付与按需 Skill/工具信息，在具体 Provider 适配边界统一处理容量预算。顺序与缓存按实际能力调整，不让多个插件各自压缩同一历史。稳定前缀不混入请求 UUID、实时时钟和不断变化的工作列表；工具 Schema 稳定序列化。
+**一个最终上下文装配位置：**DSH 在原生 Provider 请求边界最终装配共用约定、Bot 约定、当前请求、必要近期原文、实时状态、Alaya 交付与按需 Skill/工具信息，统一处理容量预算；Exodus 通过原生扩展点提交经可信授权的输入，不另建 Prompt Builder。顺序与缓存按实际能力调整，不让多个插件各自压缩同一历史。稳定前缀不混入请求 UUID、实时时钟和不断变化的工作列表；工具 Schema 稳定序列化。
 
 Skill/Preset/工具合同及配置版本关联真实请求/Attempt，生成中不静默热改。当前撤权与必要安全更新优先于旧快照；资源缺失、版本或工具不兼容明确报错。日期仅作检索锚点，不按午夜强制压缩。Context Snapshot 记录实际提交内容与来源，不能从 Token 总数反推记忆注入，也不能把召回候选冒充模型已使用。
 
@@ -154,6 +193,24 @@ Skill/Preset/工具合同及配置版本关联真实请求/Attempt，生成中�
 **Token 与费用范围：**先消除无必要模型执行：不开全群相关性判断，不强制每轮计划/审查，不为打开进度面板调用模型，不让 Lead 改写已有正式结果。Main、Fork、Worker、重试与后台整理按真实请求归集 Usage，避免遗漏和重复。上下文估算不等于账单。
 
 用户已确认首版不做 Exodus 自有费用预算、阈值提醒/自动暂停或额外费用机制。模型不可调用时如实提示；DSH/Provider 原有上下文、并发与执行限制保留。真实用量展示不取消，未知用量不显示为零或免费。
+
+### 6.1 请求上下文接口与证据
+
+这是 E03/E04 并行开发前须固定的共享接口目标，不是新服务或上游同名 API。E00 只建立端口基础；E03/E04 在首个消费者实现前共同定版此接口，代码落共享契约包，原生映射仍待锁定版核实。
+
+| 责任与接口目标 | 输入 → 输出 / 必留字段 |
+| --- | --- |
+| E03 `RoomContextCandidatePort.list` | `roomId + botId + bindingId + requestId`、有界读取范围 → 已稳定提交的候选列表；含 `roomMessageId/sourceRef`、`contentVersion`、`seq`、原作者、文本/摘要引用及覆盖来源；有界片段带稳定 `fragmentRef` 与版本内明确单位/起止的 `sourceRange`。按实际片段覆盖证据去重，不出具最终授权或交付成功 |
+| E04 `ContextAuthorizationPort.authorize` | Host 绑定的主体/受众、候选、来源版本与旧历史来源依赖 → 允许的有序片段及授权依据/版本，或 `denied` / `requires_clean_session`；每次 Provider 请求（含工具后续 Step）重验，不仅首次 claim |
+| DSH 原生请求装配扩展点 | 接收已授权片段，结合原生历史/Skills/工具、预算与裁剪后组装最终请求；必须保证旧历史/摘要也经过撤权守卫。缺少可靠过滤时 E04 阻止续接，E01 负责干净 Session 绑定续接 |
+| E04 `ContextDeliveryEvidence` | 从实际提交边界取得 `contextSnapshotId`、原生 request/Turn/Step 引用、真正发送的有界文本（或可还原持久引用）、顺序/来源版本/授权依据、实际 `fragmentRef/sourceRange` 覆盖及 DSH 裁剪结果与实际 Alaya deliveryRef（若有）；准备候选不构成交付证明 |
+| E03 `RoomConsumptionProjection.apply` | 仅消费上述实际交付证据，以 `contextSnapshotId + request/Step + sourceRef + version + fragmentRef/sourceRange` 幂等登记实际交付覆盖；未发出/被拒绝/完全裁掉的片段不登记，部分裁剪只登记发送部分，不能标整条消息已消费；证据丢失则待核实而非推进已消费游标 |
+
+所有接口绑定 Host 可信身份，调用方传 botId/sessionId 不等于授权。候选阶段只读取当时获准数据，最终授权再处理竞态；快照与消费记录是证据/投影，不取得授权权威。Provider 发送超时须区分「本地已提交输入」与「远端接收未知」，不得声称模型已采用。E04 不复制 DSH 最终装配逻辑，E03 不另设鉴权器；Alaya delivery 不由 Host 自造。记忆证据细节归 [Alaya 合同 §3](alaya-memory-and-source-contract.md#3-实时状态按需摘要与请求上下文)。
+
+片段覆盖属于指定 sourceRef/version，范围单位与边界须在共享 Schema 固定；下一请求只排除有证据覆盖的部分，未发送余段仍可作为候选。摘要按自身版本/片段登记交付，覆盖原文只是来源关系，不冒称逐字消费了全部原文。若 DSH 裁剪/改写后无法可靠映射范围，标该部分消费不可核实，不提升为整消息已消费。
+
+验收覆盖候选 A/B 中 B 在发送前撤权、预算仅选 A 的子集、首 Step 后撤权阻止旧历史重放、证据落盘中断及重复回放：实际 Provider 输入、Snapshot 与 Room 消费投影一致，拒绝/未发送内容零消费；A 仅交付前半后再次请求，已交付片段不重复选入，未发送后半仍可交付，整条 A 不提前标完。
 
 ## 7. 事件、提醒与工作可观察性
 
@@ -209,6 +266,8 @@ Steer 不能让同一内容同时留在 next-turn 再执行一遍。把既有排
 永久删除是独立命名并明确确认的操作，清除 Bot 独有私人数据。已正式发布的 Room/Workspace 共享消息、产物与必要来源关系保留，作者显示“已删除”，不再展示原名称、头像或私人资料，不把发言改归他人；仅保留不可反向解析的最小作者墓碑。共享内容自身的撤回是另一操作。
 
 删除范围按来源所有权和实际引用确定，不能把“仅该 Bot 获授权”当成 Bot 独有数据；归用户管理的外部导入来源不会随 Bot 删除，原工具文件也不受影响。具体清理与授权语义以 Alaya 合同为准。
+
+生命周期从核心模型建立时实现，不等管理 UI 收口。E01 拥有持久归档/删除意图、派发/claim 屏障与清理协调，以及 DSH 私有 Session/附件清理；E02 处理工作责任和有效执行，E03 处理成员/Coordinator/待投递与共享墓碑，E04 处理 grants/来源所有权与 Alaya 清理，E08 仅消费管理接口与组合验收。跨层不是原子事务：以稳定操作身份保存分项进度，重启先恢复撤权/删除屏障，再核实未知回执并继续未完成项；不可逆删除不能退回可恢复归档。
 
 实际清理涉及 DSH 私有 Session、Alaya 私有来源/派生内容、附件和备份，按真实能力逐项记录结果，失败不报全部成功。已合法交付模型或下载的历史副本不能倒流撤销；未来 Recall、展开、缓存和新 Context 仍须检查当前授权。
 

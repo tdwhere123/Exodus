@@ -5,6 +5,11 @@
 
 全局硬约束归 [`README.md`](README.md)；运行与恢复权威归 [`../specs/core-architecture.md`](../specs/core-architecture.md) §3–4、§6–8；工作轨道、Worker 只读与待处理交互归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §5、§7、§10、§14–15。
 
+## 按需阅读与接口定位
+
+- [架构 §3.2 投递](../specs/core-architecture.md#32-跨存储投递合同)、[§3.3 整 Turn 配置](../specs/core-architecture.md#33-整-turn-配置合同)、[§4 Worker/Fork](../specs/core-architecture.md#4-连续私聊后台工作与执行并发)、[§8 恢复](../specs/core-architecture.md#8-恢复停止与业务完成)。消费 E01 `NativeDeliveryPort.submit/reconcile` / `FrozenSendSnapshot`；本卡拥有 `WorkItem`、`Attempt`、租约和结果回交投影。
+- [UX §10 工作轨道](../ui-ux/ux-ui-design.md#10-工作轨道结果与待处理)；原生 Subagent `delivery`、Fork/Skill 入口见[架构 §6 固定历史线索](../specs/core-architecture.md#6-上下文记忆与-token-成本)，实际符号按 E00 固定版重新定位。按标题局部读取，不整读大于 30 KB 文件。
+
 ## 1. 职责边界与防走偏红线
 
 - **普通交流绝不强制建 `WorkItem`：** 日常问答与轻量工具操作直接在原 `Turn` 完成；只有独立可交办后台任务、同身份分支任务或需跨回合追踪的持续外部目标才创建 `WorkItem`。**严禁**增加专门的“前置意图分类路由模型”，由当前 `Bot` 原有回合自然决定直接回复、派发 `Worker` 或 `Fork`。
@@ -49,8 +54,11 @@
 4. **切片 2.4 — 会话/全局「待处理」投影与三级停止控制：** 接通原生审批/提问投影与多入口幂等提交；严格区分并验证三级停止：① 停止当前 `Turn`（`E01`）、② 取消单个 `WorkItem`（停止有效 `Attempt` 与所属 `Worker`，不误杀无关 `Main`/`Room`）、③ 全局紧急停止。
 5. **切片 2.5 — 异常重启恢复对账器与有界重试：** 实现 Host 启动恢复流程：先拿唯一 `leaseEpoch` → 核查各未完结 `Attempt` 的 `DSH Session` 原生记录与外部产物 → 区分“安全续接”、“按退避策略创建新 `Attempt`（≤3 次且不与底层重试叠乘）”与“外部写不明进入 `unknown_pending_reconcile`”；补齐显式授权的最小 `Routine` 门禁。
 
+6. **随 2.1–2.5 落地的投递与生命周期要求：** Worker 启动及跨 Session 结果回交复用 E01 原生去重/对账协议，持久保存意图、原生请求身份和回执；完成结果与待回交意图同事务保存，不靠 Promise。`Attempt.frozenConfig` 覆盖整个 Turn，不因工具续步改变。联动 E01 生命周期屏障，归档/删除先处理责任与未完工作，再允许终态；恢复、claim 与迟到回交重核权限/生命周期版本，不等 E08。普通无 WorkItem 的 Main/Fork 恢复仍归 E01。
+
 ## 5. 完成与真实边界验收（Done means）
 
 - **隔离实证测试：** 启动公共 `Worker` 执行任务，在真实插件宿主中验证：① 其可用工具列表**完全不含**任何 Alaya 记忆读写工具；② 当发起 `Bot` 禁用了某个项目 Skill 时，`Worker` 在该 `cwd` 下仍能按规则发现该 Skill，且无法越过 `Workspace Write` 沙箱写入未授权目录；③ 向 `Worker` 直接调用聊天发送接口被 Host 明确拒绝。
 - **并发与三级停止回归：** `Main` 派发 2 个并行 `Worker` 与 1 个 `Fork` 后自身 `Turn` 结束，验证 `Main` 立即空闲可继续私聊；取消该 `WorkItem` 精准终止所属 `Worker` 而不影响 `Main` 与其他 `WorkItem`；旧 `Attempt` 模拟迟到写回无法篡改已取消状态。
+- **原生丢回执与生命周期竞态：** 在 DSH 已接纳但 SQLite 未存回执、结果已提交但回交未发出时中断重启，验证稳定 requestId 对账、无重复 Worker/Turn 或 UI 结果；租约本身不证明未执行。归档/删除与 claim、接管、迟到发布竞态不复活工作，工具后续 Step 保持冻结配置。
 - **崩溃对账与超时不盲重发回归：** 模拟 Host 在外部写提交后、本地标记完成前崩溃重启，恢复器通过唯一租约与回执核查进入正确恢复/待核实分支，零静默丢单、零越权自动重做外部非幂等写、重试总次数严格封顶。

@@ -7,6 +7,8 @@ Canonical repository instructions for **Exodus**.
 - This file is English-only.
 - Read and write source as UTF-8 without BOM.
 - Do not read files larger than 30 KB in full; use targeted reads or `rg`.
+  Follow each card's section/interface references: locate headings with
+  `rg -n '^#{1,4} ' <path>`, then read only the relevant offset/limit range.
 
 ## Repository
 
@@ -87,14 +89,15 @@ not current requirements.
   approved") are never credentials. Local view actions and streaming partial
   tool arguments (`Preparing` / `tool-call-delta`) must never trigger external
   effects or report optimistic completion.
-- **Explicit states:** preserve distinctions that affect authorization, retry,
-  recovery, or user feedback across types and boundary protocols: `sending`,
-  `queued`, `running`, `waiting_user`, `stopped` (active `Turn` halted while
-  preserving FIFO inbox), `completed`, `zero_memory_formed` (valid Alaya
-  completion), `failed`, `unknown_pending_reconcile` (timeout is never proof of
-  non-execution), `model_unavailable`, and `mock_unwired`. Define `null`,
-  `undefined`, and `[]` explicitly; never normalize unknown usage or telemetry
-  to `0`.
+- **Typed state domains, not one global state machine:** keep send/Turn and
+  WorkItem/Attempt execution, delivery reconciliation, model readiness,
+  memory processing/results, Bot lifecycle, and data-source provenance separate.
+  `model_unavailable` is readiness; `zero_memory_formed` is a result only after
+  confirmed Alaya processing completion; `mock_unwired` is adapter provenance.
+  `unknown_pending_reconcile` never proves non-execution. Validate legal
+  combinations and domain transitions (core architecture section 3.1).
+  `stopped` halts the active Turn while preserving FIFO inbox. Define `null`,
+  `undefined`, and `[]` explicitly; never normalize unknown usage to `0`.
 - **Owned effects and recovery:** separate pure routing and context assembly
   from SQLite short transactions and external dispatch. Acquire the unique
   execution lease and reconcile native/external receipts before resuming or
@@ -188,9 +191,11 @@ host environment.
 Do not treat as source truth: `dist/`, `build/`, `var/`, `data/`, `coverage/`,
 `node_modules/`, `.worktrees/`, `.codegraph/`.
 
-`.do-it/` holds local specifications, UI/UX references, execution plans, and
-worklogs (gitignored once `.gitignore` lands in `E00`); product build and runtime
-tests must never depend on `.do-it/`.
+Keep `.do-it/specs/`, `.do-it/ui-ux/`, and `.do-it/plans/` (including completed
+cards) versioned so independent worktrees share the same contracts. Ignore only
+local temporary records and generated artifacts, such as `.do-it/worklog/`,
+`.do-it/tmp/`, and `.do-it/generated/`; preserve existing tracked historical
+records. Product build and runtime tests must never depend on `.do-it/`.
 
 ## CodeGraph
 

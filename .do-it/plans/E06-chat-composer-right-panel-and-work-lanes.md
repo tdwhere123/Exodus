@@ -5,10 +5,15 @@
 
 全局硬约束归 [`README.md`](README.md)；交互行为权威归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §5、§7、§9–11；视觉与动效细节归 [`../ui-ux/visual-spec.md`](../ui-ux/visual-spec.md) §5–8。
 
+## 按需阅读与接口定位
+
+- [UX §7 Composer](../ui-ux/ux-ui-design.md#7-composer运行中发送与停止)、[§9 文件](../ui-ux/ux-ui-design.md#9-右侧面板与文件资源)、[§10 工作](../ui-ux/ux-ui-design.md#10-工作轨道结果与待处理)、[§11 Room](../ui-ux/ux-ui-design.md#11-room-协作)。
+- [架构 §3.1–3.3](../specs/core-architecture.md#31-分域状态合同)与[§6.1 Context](../specs/core-architecture.md#61-请求上下文接口与证据)：消费 E01 原生接纳/运行回执及 `FrozenSendSnapshot`、E02 工作投影、E03 逐收件 Delivery/消费证据，不自行推导业务终态。原生 Conversation/Composer/Inbox 接口按 E00 固定版映射定位；按标题局部读取大文件。
+
 ## 1. 职责边界与防走偏红线
 
 - **严守四类中央视图的控制差异：**
-  - `Main`：用户右对齐 `bubble-user` 轻气泡（右下角 `6px`），`Bot` 左对齐无气泡（连续多条仅首条旁显 `28px` 光球）；独立后台 `Worker`/`Fork` 运行中绝不锁死 `Main` 输入框，但 `Main` 自身 `Turn` 未结束前主发送行为为入队（`queued`）。
+  - `Main`：用户右对齐 `bubble-user` 轻气泡（右下角 `6px`），`Bot` 左对齐无气泡（连续多条仅首条旁显 `28px` 光球）；独立后台 `Worker`/`Fork` 运行中绝不锁死 `Main` 输入框，但 `Main` 自身 `Turn` 未结束前主发送行为为请求入队，但拿到原生回执前仍为 sending/待核实，不能乐观标 `queued`。
   - `Fork`：顶部显示当前分支会话名（不与任务标题混为一谈）及「返回原对话」（精确还原源对话消息锚点、滚动位置、草稿与面板状态）；Composer 修改模型/Effort **只作用于本分支后续新请求，绝不反写 `Bot` 全局默认**。
   - `Worker`：**纯只读中央视图**（展示 `Task Brief`、委派来源、折叠工具过程与回执结果），**严禁渲染向 Worker 聊天的 Composer**；提供「回到原对话补充要求」入口，自动定位原发起 `Main` 或 `Room`（绝不一刀切跳回 `Main`）并预填该 `workItemId` 引用。
   - `Room`：共享正式时间线，按业务 `seq` 原位流式更新多 `Bot` 发言；Composer **严禁提供 Model Selector、Effort 滑块或单次覆盖**（仅只读展示无 `@` 时 Coordinator、单 `@` 时目标 Bot、多 `@` 时“已选 N 个 Bot”的实际配置）；已发消息下展示各目标独立状态行（如 `A 回复中 · B 排队中`），点击可按 `deliveryId` 单独取消未 `claim` 项或 Stop 指定 `Bot` 的当前 `Turn`，绝不误杀其他成员；不提供已提交消息原位编辑，引导追加自然更正。
@@ -25,7 +30,7 @@
 2. **Composer 控制带与输入安全（[`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §7；[`../ui-ux/visual-spec.md`](../ui-ux/visual-spec.md) §6–7）：**
    - `Effort` 档位：读取 `DSH` 模型真实能力目录渲染离散磁吸滑块（滑块头为当前 `Bot` 小光球，随档位加快内部流动；仅松手确认有效档位时提交，绝不逐像素发请求；无档位元数据时隐藏/不画假滑块；切模型后若原档位不支持则回退新模型合法默认并明示）。
    - `@` 菜单严格分「`Bot`」与「`工作区文件`」两组，插入带稳定 ID 与类型的芯片（仅 `Bot` 芯片改变 `Room` 收件人；文件芯片保留 `workspaceTarget + version`，切目录后不误指同名新文件）。
-   - 同 `Session` 等待条：自 Composer 上沿展开，支持对 Host 确认未 `claim` 的 `Main`/`Fork` 纯文本项按版本编辑或移除（收到真实回执才更新，竞态已开始则回滚权威文本并提示），二级入口支持有效 `Steer`（补充指令）。
+   - 同 `Session` 等待条：自 Composer 上沿展开，支持对 Host 确认未 `claim` 的 `Main`/`Fork` 纯文本项按版本编辑或移除（收到真实回执才更新，竞态已开始则回滚权威文本并提示），二级入口支持有效 `Steer`（补充指令，使用目标 Turn 冻结配置）；排队项与目标 Turn 执行配置不一致时，转换被拒绝并保留排队项，提示原因，不静默切换模型。
    - 发送/停止同位形变（圆形箭头 ⇄ 圆角方块，且框内有未发草稿文字时仍保留可达的停止入口；下方如实提示 `Stop` 后保留 `N` 条排队消息）；完整监听中文输入法 `isComposing` 组合态，杜绝拼音回车选词误发送。
 3. **右栏四纯图标切换与多文件标签去重（[`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §9；[`../ui-ux/visual-spec.md`](../ui-ux/visual-spec.md) §6）：**
    - 顶部右侧四个纯图标：工作（`git-branch`）、文件（`folder`）、预览（`eye`）、更改（`git-compare`，有改动时仅加小圆点），无常驻文字 Tab 条，配滑动 `selected` 选中底块与流体名称提示；按每个 `Bot`/`Room` 对象独立记忆上次打开的 Tab（首次默认「工作」）；中间分隔线支持拖拽调宽与上下限弹性回弹。
@@ -43,7 +48,10 @@
 4. **切片 6.4 — 右侧纯图标四合一面板、弹性调宽与多维资源标签管理：** 对接 `DSH` 右栏、`ui-sidebar-files`、`ui-sidebar-documentpreview` 与 `workspace-changes`，完成四图标切换、按对象记忆 Tab、多文件去重标签与全屏返回锚点保持。
 5. **切片 6.5 — 工作轨道可视化、`Room` 头像聚焦与「待处理」双入口联动：** 实现 `Main`/`Fork`/只读 `Worker` 视图跳转与返回锚点恢复、工作轨道树与结果回收展示、`Room` 成员簇聚焦过滤及「待处理」幂等操作闭环，逐条替换 `E01`–`E03` 真实后端接口。
 
+**切片 6.2/6.3 的合同补充：**分别显示“下一次发送默认配置”与每条已接受请求的冻结配置；SQLite 已发表、DSH 已接纳、实际请求已消费是三个事实。丢回执显示待核实而非失败或已排队；模型就绪、执行、数据出处使用独立字段组合，不以一个全局 status 驱动所有控件。
+
 ## 4. 完成与验收判据（Done means）
 
 - 接入 `E01`–`E03` 真实 Host 插件后，端到端跑通：`Main` 流式对话与工具折叠 → 忙时入队编辑未 `claim` 文本与 `Stop` 保队列 → 派发只读 `Worker`（确认无聊天框、补充要求回原会话并带 `workItemId`）与可对话 `Fork`（改分支模型不改 `Bot` 默认，点返回精确回到原滚动锚点）→ `Room` 多 `@` 并行流式与头像聚焦仅筛右栏轨道。
+- **冻结与投递证据联调：** 工具执行中通过 UI 改模型/Effort/下一 cwd，捕获后续 Provider Step 仍用旧快照，新接受 Turn 用新默认；回执丢失时刷新不假报 queued、不重复提交。Room 候选被过滤/裁剪不标已消费。
 - **防污染专项回归：** ① 中文拼音输入候选态按 Enter 100% 只上屏汉字不误发消息；② 点开旧 `Worker` 产物文件预览后，验证 Composer 下一请求 `cwd` 未发生隐式跳变；③ 审批项点击关闭或刷新页面后仍留在「待处理」直至收到真实审批回执。
