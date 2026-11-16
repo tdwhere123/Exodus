@@ -58,8 +58,8 @@
 | --- | --- | --- |
 | 本仓库 Git 基线 | 本轮整理起点 `ab65829`（`5c4fd02` 已清空旧 Pi/Electron 实现与 `EX-*` 证据目录），无业务源码；已建立 [`AGENTS.md`](../../AGENTS.md)、本地规范镜像 `.do-it/specs/` + `.do-it/ui-ux/` 及本计划树 | `.gitignore` 已存在且本轮清理；工作区包结构、构建/测试脚手架、`docs/handbook/` 尚未建立（归 [`E00`](E00-baseline-and-shared-contracts.md)） |
 | 产品与视觉规范 | 六篇收敛规范已完整落盘至 [`../specs/`](../specs/README.md) 与 [`../ui-ux/`](../ui-ux/README.md)：三层职责、对象语义、交互路径、Alaya 合同、薄荷雾 Token、光球头像与 OFL 字体清单已定稿 | 光球 20/28/40/64px 实机渲染微调、个别承载载体（创建弹窗/抽屉、右栏切换形态微调）随前端实现收口 |
-| `DSH` 上游底座 | 本地规范中留有 `fcc0ad462`（2026-11-04/09）与 `e8f7b93`（Skills/Fork/文件交互）只读源码线索；本机 `/home/tdwhere/vibe` 下尚未检出 `deepseek-harness` 源码 | 选定并锁定单一可复现 `DSH` 版本/提交，建立本地开发引入方式并逐项实机核验接线点（当前全部 `NOT_VERIFIED`） |
-| `Alaya` 长期记忆底座 | 本地同级仓库 `/home/tdwhere/vibe/Do-SOUL-Alaya` 位于 `469e1908d`；记忆合同基于 `6d148de` 做过只读核查（`HostOccurrence`、Recall、`signals`、`proposals` 已有基础） | 锁定 Exodus 接入的固定 Alaya 版本/协议边界，补齐可信多主体/Room 受众 ACL 与撤权适配（归 [`E00`](E00-baseline-and-shared-contracts.md)、[`E04`](E04-alaya-integration-acl-and-import-pipeline.md)） |
+| `DSH` 上游底座 | 已检出 `/home/tdwhere/vibe/deepseek-harness`，HEAD 精确为 `39163dd30f703a79079e2d2446545cff3c453738`，许可证 MIT；历史 `fcc0ad462` / `e8f7b93` 仅保留为线索 | E00 正在建立固定获取、隔离环境与真实纵向链路；运行接线仍为 `NOT_VERIFIED`，后续能力不能由源码存在推导已验收 |
+| `Alaya` 长期记忆底座 | 只读核实干净提交 `469e1908d1a9c6e8df101765d457c1a0dcc3a549`：daemon `@do-soul/alaya@0.3.11` + protocol `41.1.0` 均为 private 源码工作区包（非 npm 安装路径）；Node ≥24，pnpm 12.3.4；AGPL-3.0-only | 以整工作区精确提交/lockfile 固定组合；`/health` 仅 liveness，不能证明启动隔离或就绪；E04 再验证真实协议、主体/Room ACL 与撤权，不能沿用旧 `6d148de` 结论充数。当前未引入/分发 Alaya 源码 |
 | 第三方素材与许可 | OFL 字体四件套与 Lucide 图标方向已确认；`UI-Vault` 与 `Leibox` 候选边界已记录于 [`../ui-ux/ui-components-and-api-reference.md`](../ui-ux/ui-components-and-api-reference.md)（`Leibox` 无代码/素材分发授权） | 实际采用的依赖许可逐包核验、`NOTICE` 文件与打包字体子集落盘（归 [`E00`](E00-baseline-and-shared-contracts.md)、[`E05`](E05-visual-tokens-shell-nav-and-onboarding.md)） |
 
 ## 单一架构链与九张卡片职责归属（One architecture, nine owners）

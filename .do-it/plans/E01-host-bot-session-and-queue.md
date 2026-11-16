@@ -1,6 +1,8 @@
 # E01 — Host 插件底座、持久 Bot 身份、Session 绑定与私聊队列控制
 
-**状态：待执行（依赖 `E00`，与前端 `E05` 并行）。**
+**状态：待执行（依赖 `E00`；当前授权暂缓前端 `E05`）。**
+
+**启动期接线风险（2026-11-16，只读证据，非运行验收）：** E00 候选固定版 `39163dd30f703a79079e2d2446545cff3c453738` 的 `packages/core/agent-loop/src/agent.ts` 在每个 `preStep()` 内 claim 后读取 `agent.model.current()`，随后才组装工具/上下文；`agent/request` 已弃用且禁止覆盖 Provider/Model/Effort。原生 `sessionController.selectModel()` 直接记录 `model/selection`；Step 内重试保留已捕获选择，但工具返回后的下一 Step 会读新选择。已核对 scoped service、setup 与 claim/session 事件：没有已验证的整 Turn 绑定扩展，不能用事后事件恢复或替换原生 projection 冒充支持。E00 可继续；1.3 整 Turn 验收需先解决该缺口，不授权静默修改核心 Loop。候选最小上游扩展是在工具/Prompt 装配前增加受控选择解析入口，绑定已接受请求快照；历史 `639602e63af2cb04e8875b3b991709582d671923` 有 `agentModel.resolveForNextStep` 服务，但其集成/恢复与较新底座差异未验证，不据此降级。
 本卡拥有 Exodus 后端在 `DSH Host / Cordis` 上的核心落点：最小本地 SQLite 业务库与短事务机制、持久 `Bot` 身份与默认模型配置、唯一主 `Bot` 指针、`DirectTimeline`、四类 `SessionBinding` 生命周期、接受发送时的配置冻结与 `claim` 权限重检、向 `DSH Session Controller / Inbox` 的私聊收发/排队/`Steer`/未 claim 编辑/`Stop (keepInbox)`/全局紧急停止接线，以及可断线续读的事件游标流。
 
 全局硬约束归 [`README.md`](README.md)；核心运行语义归 [`../specs/core-architecture.md`](../specs/core-architecture.md) §2–4、§7–9；创建与发送/停止交互语义归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §2、§4、§7、§12、§15。
