@@ -28,6 +28,14 @@ export type EventPage =
 
 export type DeliveryProjection = { readonly requestId: string, readonly bindingId: string, readonly deliveryState: DeliveryState, readonly receiptRef: string | null }
 
+/** Native message references only; null means no read acknowledgement exists. */
+export type MessageVersionProjection = {
+  readonly bindingId: string
+  readonly messageId: string
+  readonly contentVersion: number
+  readonly readContentVersion: number | null
+}
+
 export type HostEventResyncSnapshot = {
   readonly instanceId: string
   readonly nextSeq: number
@@ -36,6 +44,7 @@ export type HostEventResyncSnapshot = {
   readonly bindings: readonly SessionBinding[]
   readonly alerts: Readonly<Record<string, AlertCounts>>
   readonly deliveries: readonly DeliveryProjection[]
+  readonly messages: readonly MessageVersionProjection[]
 }
 
 export type MainSearchHit = {

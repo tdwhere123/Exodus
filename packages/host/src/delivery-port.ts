@@ -1,3 +1,4 @@
+import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { NativeDeliveryPort, NativeDeliveryResult, NativeDeliverySubmit } from '@exodus/protocol'
 import { digestStableJson } from './digest.ts'
 import { denied, HostError } from './errors.ts'
@@ -31,7 +32,9 @@ export class HostNativeDelivery implements NativeDeliveryPort {
     } catch (error) {
       const found = await this.native.lookupRequest(input.dshSessionId, input.nativeRequestId)
       if (found.kind === 'accepted') return { kind: 'accepted', receiptRef: found.receiptRef }
-      if (found.kind === 'absent' && error instanceof HostError) return { kind: 'rejected', reason: error.message }
+      if (found.kind === 'absent' && (error instanceof HostError || remoteErrorOf(error)?.code === 'session/steer-unavailable')) {
+        return { kind: 'rejected', reason: error instanceof Error ? error.message : 'Steer target is unavailable' }
+      }
       return { kind: 'unknown' }
     }
   }

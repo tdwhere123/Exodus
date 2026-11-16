@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { parseHostRequest, parseHostResult } from '../src/host-command.ts'
+import { parseHostRequest, parseHostResult, type HostCommandMethod } from '../src/host-command.ts'
+
+it('does not admit Object prototype names as declared RPC fields or methods', () => {
+  for (const field of ['constructor', '__proto__', 'toString']) {
+    expect(() => parseHostRequest('listBots', JSON.parse(`{"${field}":{}}`))).toThrow(/undeclared/)
+    expect(() => parseHostRequest(field as HostCommandMethod, {})).toThrow(/unknown Host command/)
+  }
+})
 
 it('rejects authority injection, ambiguous targets, missing CAS and false native completion at the shared RPC boundary', () => {
   expect(() => parseHostRequest('send', { requestId: 'r', botId: 'b', text: 'x', principal: { kind: 'owner' } })).toThrow(/undeclared/)

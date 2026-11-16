@@ -87,7 +87,7 @@ const list = (check: Check): Check => value => { if (!Array.isArray(value)) thro
 function shape(required: Record<string, Check>, optional: Record<string, Check> = {}): Check {
   return value => {
     const item = object(value)
-    for (const key of Object.keys(item)) if (!(key in required) && !(key in optional)) throw new Error(`undeclared field ${key}`)
+    for (const key of Object.keys(item)) if (!Object.hasOwn(required, key) && !Object.hasOwn(optional, key)) throw new Error(`undeclared field ${key}`)
     for (const [key, check] of Object.entries(required)) check(item[key])
     for (const [key, check] of Object.entries(optional)) if (item[key] !== undefined) check(item[key])
   }
@@ -123,7 +123,7 @@ const schemas: Record<HostCommandMethod, Check> = {
 export const HOST_COMMAND_METHODS = Object.freeze(Object.keys(schemas) as HostCommandMethod[])
 export function parseHostRequest<K extends HostCommandMethod>(method: K, value: unknown): HostCommandRequests[K] {
   const validate = schemas[method]
-  if (validate === undefined) throw new Error('unknown Host command')
+  if (!Object.hasOwn(schemas, method) || validate === undefined) throw new Error('unknown Host command')
   validate(value)
   if (method === 'send') {
     const request = value as SendCommand
@@ -219,6 +219,13 @@ function eventPage(value: unknown): void {
   string(snapshot.instanceId); integer(snapshot.nextSeq)
   list(validateBot)(snapshot.bots); settings(snapshot.settings); list(binding)(snapshot.bindings)
   for (const counts of Object.values(object(snapshot.alerts))) parseAlertCounts(counts)
+  list(entry => {
+    shape({ bindingId: string, messageId: string, contentVersion: integer, readContentVersion: nullable(integer) })(entry)
+    const message = object(entry)
+    if (message.readContentVersion !== null && (message.readContentVersion as number) > (message.contentVersion as number)) {
+      throw new Error('read version exceeds native message evidence')
+    }
+  })(snapshot.messages)
   list(entry => {
     const delivery = object(entry)
     string(delivery.requestId); string(delivery.bindingId); parseDeliveryState(delivery.deliveryState); nullable(string)(delivery.receiptRef)

@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-llm'
 import { refuseUnconnectedMemory, type HostEventCursor } from '@exodus/protocol'
 import { insertBinding, bindingBySession, managedBindingBySession, mainBindingForBot } from './bindings.ts'
 import { authorizeCreation, mountCreationTool } from './creation-admission.ts'
-import { createBotWithMainBinding, ensureMainBinding } from './bot-creation.ts'
+import { createBotWithMainBinding, ensureMainBinding, recoverMainBindings } from './bot-creation.ts'
 import {
   batchCreateBots,
   getBot,
@@ -50,7 +50,7 @@ export class ExodusHost {
   ) {
     this.store = new HostStore(config.databasePath)
     this.native = native
-    const stopExecution = installExecution(ctx, this.store, native)
+    const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot)
     const unremote = mountExodusRemote(ctx, this)
     const untool = mountCreationTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store)
@@ -63,6 +63,7 @@ export class ExodusHost {
       unprojection()
     }
     this.ready = Promise.resolve(unremote).then(() => recoverLifecycle(this.store, native))
+      .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))
       .then(() => recoverPendingRequests(this.store, native))
     ctx.effect(() => () => this.dispose(), 'exodus-host: close business owner')
@@ -210,7 +211,8 @@ export class ExodusHost {
   }
 
   restore(botId: string, expectedVersion: number | null = null) {
-    return restoreBot(this.store, botId, expectedVersion)
+    // Restore may acquire a missing Main: retain the owner through publication, as for creation.
+    return this.creating(() => restoreBot(this.store, this.native, botId, expectedVersion))
   }
 
   permanentlyDelete(botId: string, successorPrimaryBotId: string | null = null, expectedVersion: number | null = null) {

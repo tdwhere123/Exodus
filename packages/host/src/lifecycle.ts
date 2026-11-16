@@ -4,7 +4,7 @@ import {
   type LifecycleOp, type LifecycleOpKind,
 } from '@exodus/protocol'
 import { closeBindingsForBot, reopenMainBindings, sessionIdsForBot } from './bindings.ts'
-import { drainMainCreation } from './bot-creation.ts'
+import { drainMainCreation, ensureMainBinding } from './bot-creation.ts'
 import { denied, notFound, versionConflict } from './errors.ts'
 import { getBot, readSettings, requireActiveBot, setBotLifecycle } from './identity.ts'
 import type { NativeRuntime } from './native-runtime.ts'
@@ -22,9 +22,9 @@ export async function permanentlyDeleteBot(store: HostStore, native: NativeRunti
   if (old !== undefined) { await resumeOp(store, native, old.opId); return readOp(store, old.opId) }
   return beginLifecycle(store, native, botId, 'permanent_delete', successor, expectedVersion)
 }
-export async function restoreBot(store: HostStore, botId: string, expectedVersion: number | null = null): Promise<LifecycleOp> {
+export async function restoreBot(store: HostStore, native: NativeRuntime, botId: string, expectedVersion: number | null = null): Promise<LifecycleOp> {
   if (getBot(store, botId).lifecycleState !== 'archived') throw denied('only a completed archive can be restored; deletion is irreversible')
-  return store.transact(() => {
+  const operation = store.transact(() => {
     const bot = getBot(store, botId)
     if (expectedVersion !== null && bot.version !== expectedVersion) throw versionConflict('Bot lifecycle', expectedVersion, bot.version)
     const opId = randomUUID()
@@ -34,6 +34,10 @@ export async function restoreBot(store: HostStore, botId: string, expectedVersio
     store.appendEvent('bot/restored', { botId })
     return readOp(store, opId)
   })
+  // Archive may have fenced publication while the original Main was acquiring.
+  // Reuse its durable planned identity; do not restore cancelled inputs or grants.
+  await ensureMainBinding(store, native, botId)
+  return operation
 }
 export async function recoverLifecycle(store: HostStore, native: NativeRuntime): Promise<void> {
   const rows = store.db.prepare("SELECT op_id FROM lifecycle_ops o WHERE kind IN ('archive', 'permanent_delete') AND EXISTS (SELECT 1 FROM lifecycle_targets t WHERE t.op_id = o.op_id AND t.state != 'completed') ORDER BY created_at").all() as { op_id: string }[]

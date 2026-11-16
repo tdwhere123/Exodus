@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { FrozenSendSnapshot } from '@exodus/protocol'
 import { listBindings, managedBindingBySession } from './bindings.ts'
 import { denied } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import { trustedRequestId, type NativeRuntime } from './native-runtime.ts'
-import { bindTurnSnapshot, recheckClaim, recheckHistoryAccess, snapshotForNativeRequest, turnSnapshot } from './send.ts'
+import { bindTurnSnapshot, installResourcePolicy, recheckClaim, recheckHistoryAccess, snapshotForNativeRequest, turnSnapshot } from './send.ts'
 import { sessionOwnership } from './session-ownership.ts'
 import type { HostStore } from './store.ts'
 
@@ -19,7 +20,8 @@ export function prepareHostComposition(ctx: Context): void {
 }
 
 /** Native shared mutation/Step seams, retained fail-closed across Host unload. */
-export function installExecution(ctx: Context, store: HostStore, native: NativeRuntime): () => void {
+export function installExecution(ctx: Context, store: HostStore, native: NativeRuntime, currentRoot: () => string | undefined): () => void {
+  installResourcePolicy(store, currentRoot)
   const authority = sessionOwnership(ctx)
   authority.attach(store)
   let online = true
@@ -65,9 +67,10 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
         if (request === undefined || request.snapshot.bindingId !== found.bindingId) {
           throw denied('input has no frozen request for this binding')
         }
-        if (target === 'next-step' && (request.snapshot.steerTargetTurn === undefined
-          || request.snapshot.steerTargetTurn !== native.currentTurn(session.id))) {
-          throw denied('Steer target Turn is no longer current')
+        if ((request.snapshot.steerTargetTurn !== undefined || target === 'next-step')
+          && (target !== 'next-step' || request.snapshot.steerTargetTurn === undefined
+            || request.snapshot.steerTargetTurn !== native.currentTurn(session.id))) {
+          throw new RemoteError('session/steer-unavailable', 'Steer target Turn is no longer current', { itemId: message.id as never })
         }
       }
     },
@@ -91,6 +94,8 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
       // No Provider/tool effect may precede durable Inbox acceptance.
       await ctx.sessionPersistence.flush()
       admit(input.agent.session as Session)
+      recheckClaim(store, snapshot, found.botId)
+      recheckHistoryAccess(store, input.agent.session.id)
       return { provider: snapshot.providerId, model: snapshot.modelId,
         ...(snapshot.effort === null ? {} : { reasoningEffort: snapshot.effort }) }
     },
@@ -124,6 +129,7 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     const snapshot = active(payload.agent.session)
     if (snapshot === undefined) return undefined
     recheckClaim(store, snapshot, found.botId)
+    recheckHistoryAccess(store, payload.agent.session.id)
     if (!['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'].includes(payload.failure.code)) return undefined
     const retries = payload.agent.session.snapshotEvents().filter(event => String(event.type) === 'llm/retry'
       && (event.data as unknown as { turn?: number }).turn === payload.turn).length
@@ -133,6 +139,7 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
       await ctx.sessionPersistence.flush()
       admit(payload.agent.session)
       recheckClaim(store, snapshot, found.botId)
+      recheckHistoryAccess(store, payload.agent.session.id)
     }
     return result
   }, { prepend: true })
@@ -157,7 +164,7 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     agentInboxAdmission?: {
       beforeClaim(session: Session): void
-      check(session: Session, target: string, inserted: readonly { source?: { rpcId?: string } }[]): void
+      check(session: Session, target: string, inserted: readonly { id: string, source?: { rpcId?: string } }[]): void
     }
     agentWorkingDirectory?: { resolve(session: Session): { cwd: string | null } | undefined }
   }

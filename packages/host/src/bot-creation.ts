@@ -32,6 +32,14 @@ export function ensureMainBinding(store: HostStore, native: NativeRuntime, botId
   return operation
 }
 
+/** Also completes a restore interrupted after its active lifecycle commit. */
+export async function recoverMainBindings(store: HostStore, native: NativeRuntime): Promise<void> {
+  const rows = store.db.prepare(`SELECT bot_id FROM bots WHERE lifecycle_state='active'
+    AND NOT EXISTS (SELECT 1 FROM session_bindings b WHERE b.bot_id=bots.bot_id
+      AND b.kind='bot_main' AND b.status='active')`).all() as { bot_id: string }[]
+  for (const row of rows) await ensureMainBinding(store, native, row.bot_id)
+}
+
 export async function drainMainCreation(store: HostStore, botId: string): Promise<void> {
   await mainCreations.get(store)?.get(botId)?.catch(() => undefined)
 }

@@ -119,6 +119,48 @@ it('resumes per-session permanent deletion after a process dies after actual unl
   await expect(restarted.host.restore(botId)).rejects.toThrow(/irreversible/)
 }, 30_000)
 
+for (const window of ['queue_edit', 'queue_remove']) {
+  it(`persists acknowledged ${window} through immediate real process exit`, async () => {
+    const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'queue-ack-crash-'))
+    const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+    const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
+    expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+    const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
+    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const id = mainBindingForBot(restarted.host.store, botId)!.dshSessionId
+    const resolved = await restarted.chain.ctx.sessionController.resolveAgent(id as never)
+    if ('error' in resolved) throw resolved.error
+    const text = resolved.agent.inbox.nextTurn.flatMap(item => item.content.flatMap(part => part.type === 'text' ? [part.text] : []))
+    expect(text).toEqual(window === 'queue_edit' ? ['durably acknowledged replacement'] : [])
+    expect(restarted.chain.adapter.requests).toHaveLength(0)
+  }, 30_000)
+}
+
+for (const window of ['steer_only', 'steer_only_emergency']) {
+  it(`never carries a durable interrupted Steer into a successor when native FIFO was empty (${window})`, async () => {
+    const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'steer-only-crash-'))
+    const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+    const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
+    expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+    const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
+    const restarted = await bootExodusHost(home); entry.chain = restarted
+    expect(restarted.chain.adapter.requests).toHaveLength(0)
+    if (window.endsWith('emergency')) {
+      await expect(restarted.host.send({ requestId: 'emergency-denied', botId, text: 'still blocked' })).rejects.toThrow(/emergency/)
+      await restarted.host.setEmergencyStop(false)
+    }
+    await restarted.host.send({ requestId: 'successor', botId, text: 'fresh ordinary successor' })
+    const id = mainBindingForBot(restarted.host.store, botId)!.dshSessionId
+    const agent = restarted.chain.ctx.agents.get(id as never)!
+    await agent.whenIdle()
+    expect(restarted.chain.adapter.requests).toHaveLength(1)
+    expect(JSON.stringify(restarted.chain.adapter.requests[0])).not.toContain('only for interrupted Turn')
+    const users = agent.session.snapshotEvents().filter(event => event.type === 'user/message')
+    expect(users.flatMap(event => 'rpcId' in event.data.source ? [event.data.source.rpcId] : [])).toEqual(['interrupted', 'successor'])
+    expect(agent.inbox.nextStep).toHaveLength(0)
+  }, 30_000)
+}
+
 for (const window of ['queued_fifo', 'queued_emergency']) {
   it(`startup resumes only safe native FIFO work without UI or a new send (${window})`, async () => {
     const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'queued-restart-'))

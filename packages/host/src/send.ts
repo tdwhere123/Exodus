@@ -67,6 +67,13 @@ export function callerPayloadDigest(input: AcceptSendInput): string {
   })
 }
 
+const resourcePolicies = new WeakMap<HostStore, () => string | undefined>()
+
+/** Current Host authority is separate from the immutable accepted resource identity. */
+export function installResourcePolicy(store: HostStore, currentRoot: () => string | undefined): void {
+  resourcePolicies.set(store, currentRoot)
+}
+
 export async function acceptSend(
   store: HostStore,
   native: NativeRuntime,
@@ -74,6 +81,7 @@ export async function acceptSend(
   input: AcceptSendInput,
   port: NativeDeliveryPort = new HostNativeDelivery(store, native),
 ): Promise<AcceptedSend> {
+  if (!resourcePolicies.has(store)) installResourcePolicy(store, () => workspaceRoot)
   const prepared = store.transact(() => prepareSend(store, native, workspaceRoot, input))
   if (prepared.kind === 'existing' && prepared.value.deliveryState === 'native_accepted') {
     return prepared.value
@@ -336,8 +344,10 @@ export function recheckHistoryAccess(store: HostStore, sessionId: string): void 
   const rows = store.db.prepare('SELECT snapshot_json FROM turn_bindings WHERE dsh_session_id=?').all(sessionId) as { snapshot_json: string }[]
   for (const row of rows) {
     const snapshot = JSON.parse(row.snapshot_json) as FrozenSendSnapshot
+    const currentRoot = resourcePolicies.get(store)?.()
+    if (snapshot.cwd !== null) resolveSendCwd(currentRoot, snapshot.cwd)
     for (const ref of snapshot.fileRefs) {
-      const path = resolveFileRefPath(snapshot.workspaceRoot ?? undefined, snapshot.cwd, ref.path)
+      const path = resolveFileRefPath(currentRoot, snapshot.cwd, ref.path)
       if (path !== ref.path) throw denied('historical resource path is no longer authorized')
       try { accessSync(path, constants.R_OK) } catch { throw denied('historical resource access cannot be verified; native replay blocked') }
     }
@@ -354,9 +364,10 @@ export function recheckClaim(
   if (botId === null) throw denied('managed binding is missing botId')
   const bot = getBot(store, botId)
   if (bot.lifecycleState !== 'active') throw denied(`bot "${botId}" is not active`)
-  if (snapshot.cwd !== null) resolveSendCwd(snapshot.workspaceRoot ?? undefined, snapshot.cwd)
+  const currentRoot = resourcePolicies.get(store)?.()
+  if (snapshot.cwd !== null) resolveSendCwd(currentRoot, snapshot.cwd)
   for (const ref of snapshot.fileRefs) {
-    const resolved = resolveFileRefPath(snapshot.workspaceRoot ?? undefined, snapshot.cwd, ref.path)
+    const resolved = resolveFileRefPath(currentRoot, snapshot.cwd, ref.path)
     if (resolved !== ref.path) throw denied('frozen resource path changed')
     const version = fileVersion(ref.path)
     if (version !== ref.version) throw denied('frozen file reference version no longer matches')

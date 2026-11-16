@@ -42,7 +42,12 @@ export class SessionOwnership {
   }
   gate(id: string, action: string): void {
     if (!this.managed(id)) return
-    if (action === 'fork' || trustedRequestId() === undefined) throw new RemoteError(
+    const creation = action === 'create' && this.store !== undefined
+      ? this.store.db.prepare(`SELECT c.bot_id, b.lifecycle_state FROM bot_creations c
+          LEFT JOIN bots b ON b.bot_id=c.bot_id WHERE c.dsh_session_id=?`).get(id) as { bot_id: string | null, lifecycle_state: string | null } | undefined
+      : undefined
+    const validCreation = creation !== undefined && (creation.bot_id === null || creation.lifecycle_state === 'active')
+    if (action === 'fork' || trustedRequestId() === undefined || (action === 'create' && !validCreation)) throw new RemoteError(
       'session/agent-busy', 'managed Session mutation requires its trusted Host owner',
       { reason: 'MANAGED_SESSION_REQUIRES_EXODUS_HOST' },
     )
@@ -55,6 +60,11 @@ export function sessionOwnership(ctx: Context): SessionOwnership {
   const owner = new SessionOwnership()
   ctx.provide('exodusSessionOwnership', owner)
   const controller = ctx.sessionController
+  const create = controller.create.bind(controller)
+  controller.create = (async request => {
+    if (request.sessionId !== undefined) owner.gate(request.sessionId, 'create')
+    return create(request)
+  }) as typeof controller.create
   const prompt = controller.prompt.bind(controller)
   const queue = controller.updateQueue.bind(controller)
   const fork = controller.fork.bind(controller)

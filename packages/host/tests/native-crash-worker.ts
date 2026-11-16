@@ -43,7 +43,7 @@ if (window === 'during_delete') {
   await host.permanentlyDelete(bot.botId)
   throw new Error('lifecycle crash did not occur')
 }
-if (window === 'queued_fifo' || window === 'queued_emergency') {
+if (['queued_fifo', 'queued_emergency', 'steer_only', 'steer_only_emergency', 'queue_edit', 'queue_remove'].includes(window)) {
   let signalStarted!: () => void
   const started = new Promise<void>(resolve => { signalStarted = resolve })
   chain.adapter.responder = async function* () {
@@ -54,10 +54,23 @@ if (window === 'queued_fifo' || window === 'queued_emergency') {
   }
   await host.send({ requestId: 'interrupted', botId: bot.botId, text: 'interrupted effect must never replay' })
   await started
-  await host.send({ requestId: 'queued-one', botId: bot.botId, text: 'safe FIFO one' })
-  await host.send({ requestId: 'queued-two', botId: bot.botId, text: 'safe FIFO two' })
+  if (window.startsWith('queue_')) {
+    const binding = mainBindingForBot(host.store, bot.botId)!
+    await host.send({ requestId: 'mutated-item', botId: bot.botId, text: 'pre-edit text must not revive' })
+    await chain.ctx.sessionPersistence.flush()
+    const item = host.queue(binding.bindingId).remaining[0]!
+    const input = { bindingId: binding.bindingId, itemId: item.itemId, expectedVersion: item.version }
+    if (window === 'queue_edit') await host.editQueued({ ...input, text: 'durably acknowledged replacement' })
+    else await host.removeQueued(input)
+    host.store.db.prepare('UPDATE workspace_settings SET global_emergency_stop=1 WHERE id=1').run()
+    crash(window) // No explicit native flush after the successful command acknowledgement.
+  }
+  if (!window.startsWith('steer_only')) {
+    await host.send({ requestId: 'queued-one', botId: bot.botId, text: 'safe FIFO one' })
+    await host.send({ requestId: 'queued-two', botId: bot.botId, text: 'safe FIFO two' })
+  }
   await host.send({ requestId: 'stranded-steer', botId: bot.botId, text: 'only for interrupted Turn', mode: 'steer', targetTurn: 1 })
-  if (window === 'queued_emergency') host.store.db.prepare('UPDATE workspace_settings SET global_emergency_stop=1 WHERE id=1').run()
+  if (window.endsWith('emergency')) host.store.db.prepare('UPDATE workspace_settings SET global_emergency_stop=1 WHERE id=1').run()
   await chain.ctx.sessionPersistence.flush()
   crash(window)
 }

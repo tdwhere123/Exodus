@@ -12,3 +12,7 @@ end-to-end closeout criteria.
   — accepted on `2026-11-16`; main-checkout build/check and 80 provider-free tests
   verify native execution, recovery, authorization and private lifecycle boundaries.
   E02 and all later cards remain paused; this authorized implementation round is complete.
+- [E00/E01 — scoped review and repair acceptance](native-baseline-review.md)
+  — accepted on `2026-11-16`; confirmed isolation, authority, recovery, lifecycle and
+  projection findings repaired; independently rebuilt native artifacts and combined
+  main checks pass 213 provider-free tests. Explicit unverified seams remain recorded.

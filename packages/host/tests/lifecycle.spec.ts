@@ -48,7 +48,7 @@ describe('lifecycle, events, and search', () => {
     await expect(acceptSend(store, native, undefined, {
       requestId: 'after-archive', botId: alpha.botId, text: 'nope',
     })).rejects.toThrow(/not active/)
-    await restoreBot(store, alpha.botId)
+    await restoreBot(store, native, alpha.botId)
     expect(getBot(store, alpha.botId).lifecycleState).toBe('active')
     expect(readSettings(store).primaryBotId).toBe(beta.botId)
     expect(mainBindingForBot(store, alpha.botId)?.status).toBe('active')

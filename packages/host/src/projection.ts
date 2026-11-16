@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import {
   EMPTY_ALERT_COUNTS, refuseUnconnectedMemory,
-  type AlertCounts, type HostEventCursor, type EventPage, type HostEvent, type MainSearchHit, type MessageReadState,
+  type AlertCounts, type HostEventCursor, type EventPage, type HostEvent, type MainSearchHit, type MessageReadState, type MessageVersionProjection,
 } from '@exodus/protocol'
 import { getBinding, listBindings, managedBindingBySession } from './bindings.ts'
 import { getBot, listBots, readSettings } from './identity.ts'
@@ -17,7 +17,7 @@ export function eventsSince(store: HostStore, cursor: HostEventCursor): EventPag
     || (cursor.instanceId !== undefined && cursor.instanceId !== store.ownerToken) || (cursor.seq > 0 && cursor.instanceId === undefined)) {
     return { kind: 'resync', snapshot: {
       instanceId: store.ownerToken, nextSeq: bounds.last, bots: listBots(store), settings: readSettings(store),
-      bindings: listBindings(store), alerts: readAllAlerts(store), deliveries: deliveryViews(store),
+      bindings: listBindings(store), alerts: readAllAlerts(store), deliveries: deliveryViews(store), messages: messageViews(store),
     } }
   }
   const rows = store.db.prepare('SELECT seq, type, payload_json, created_at FROM event_log WHERE seq > ? ORDER BY seq').all(cursor.seq) as { seq: number, type: string, payload_json: string, created_at: number }[]
@@ -31,10 +31,12 @@ export function markRead(store: HostStore, bindingId: string, state: MessageRead
   store.transact(() => {
     const actual = store.db.prepare('SELECT content_version FROM message_versions WHERE binding_id = ? AND message_id = ?').get(bindingId, state.messageId) as { content_version: number } | undefined
     if (actual === undefined || state.contentVersion > actual.content_version) throw invalid('read version has no native message evidence')
-    store.db.prepare(`
+    const result = store.db.prepare(`
       INSERT INTO message_read_state VALUES (?, ?, ?)
-      ON CONFLICT(binding_id, message_id) DO UPDATE SET content_version = MAX(content_version, excluded.content_version)
+      ON CONFLICT(binding_id, message_id) DO UPDATE SET content_version = excluded.content_version
+      WHERE message_read_state.content_version < excluded.content_version
     `).run(bindingId, state.messageId, state.contentVersion)
+    if (result.changes === 0) return
     refreshAlerts(store, bindingId)
     store.appendEvent('message/read', { bindingId, messageId: state.messageId, contentVersion: state.contentVersion })
   })
@@ -110,8 +112,12 @@ export async function searchMain(store: HostStore, native: NativeRuntime, query:
     && allowed.has(binding.botId) && getBot(store, binding.botId).lifecycleState !== 'deleted_tombstone')
   const bySession = new Map(bindings.map(binding => [binding.dshSessionId, binding]))
   return (await native.search(trimmed, [...bySession.keys()])).flatMap(hit => {
-    const binding = bySession.get(hit.sessionId)
-    return binding?.botId === undefined || binding.botId === null ? [] : [{
+    const candidate = bySession.get(hit.sessionId)
+    // Native reads yield; publication must not use pre-delete ownership evidence.
+    const binding = managedBindingBySession(store, hit.sessionId)
+    if (binding?.botId === undefined || binding.botId === null || binding.bindingId !== candidate?.bindingId
+      || !allowed.has(binding.botId) || getBot(store, binding.botId).lifecycleState === 'deleted_tombstone') return []
+    return [{
       botId: binding.botId, bindingId: binding.bindingId, dshSessionId: hit.sessionId, messageId: hit.messageId, excerpt: hit.excerpt,
     }]
   })
@@ -121,6 +127,13 @@ export function refuseMemorySearch(): never { refuseUnconnectedMemory('search me
 function deliveryViews(store: HostStore) {
   const rows = store.db.prepare('SELECT request_id,binding_id,delivery_state,native_receipt_ref FROM accepted_requests').all() as { request_id: string, binding_id: string, delivery_state: import('@exodus/protocol').DeliveryState, native_receipt_ref: string | null }[]
   return rows.map(row => ({ requestId: row.request_id, bindingId: row.binding_id, deliveryState: row.delivery_state, receiptRef: row.native_receipt_ref }))
+}
+function messageViews(store: HostStore): readonly MessageVersionProjection[] {
+  return store.db.prepare(`SELECT m.binding_id AS bindingId, m.message_id AS messageId,
+    m.content_version AS contentVersion, r.content_version AS readContentVersion
+    FROM message_versions m LEFT JOIN message_read_state r
+    ON m.binding_id = r.binding_id AND m.message_id = r.message_id
+    ORDER BY m.binding_id, m.content_version, m.message_id`).all() as MessageVersionProjection[]
 }
 function readAllAlerts(store: HostStore): Record<string, AlertCounts> {
   const rows = store.db.prepare('SELECT scope_kind, scope_id FROM alert_state').all() as { scope_kind: 'binding' | 'room', scope_id: string }[]

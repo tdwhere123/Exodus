@@ -83,7 +83,9 @@ Proven by `packages/host/tests` (including `native-host.spec.ts`):
   commit, native acceptance before receipt, receipt before SQLite writeback), plus
   unknown receipt/concurrent reconciliation, archived-before-dispatch and a crash
   after actual private unlink before cleanup-receipt commit
-- unclaimed queue edit, claimed-race refusal, Stop keepInbox, queued→Steer refused
+- unclaimed queue edit/removal acknowledgement waits for native persistence and
+  survives abrupt process exit; a failed flush reports uncertain durability, not rollback
+- claimed-race refusal, Stop keepInbox, queued→Steer refused
 - actual two-Step tool pause, Steer and native retry retain Provider/Model/Effort,
   cwd and resource hashes; old/new queued defaults remain distinct
 - actual captured-Turn cancellation request, stopped native event and FIFO continuation;
@@ -93,10 +95,16 @@ Proven by `packages/host/tests` (including `native-host.spec.ts`):
   objects retained (including distinct filename aliases for shared bytes); paused
   E02/E03/E04 items remain explicitly unwired
 - real Cordis business-plugin unload/reload keeps composition-owned fences alive;
-  unmanaged native Sessions still run and managed history cannot be forked/adopted
-- instance-aware event resync, native message/terminal content versions, monotonic reads,
-  separate reminder domains and authorized cold Main search without Agent resumption
-- native Typert strict invocation descriptors, shared typed live/mock port, trusted owner
+  unmanaged native Sessions still run and managed history cannot be forked/adopted;
+  native creation cannot resurrect a purged managed Session, including after cold restart
+- instance-aware event resync includes per-message native versions and read versions
+  (`null` means never acknowledged), without copying chat bodies; stale acknowledgements
+  cannot emit regressed read events
+- separate reminder domains and authorized cold Main search without Agent resumption;
+  search publication rechecks live ownership after native reads, retaining archived
+  history but discarding results when the Bot was permanently deleted
+- native Typert strict invocation descriptors (prototype property names are not declared
+  RPC fields/methods), shared typed live/mock port, trusted owner
   commands and an actual native creation tool requiring a bound user intent/delegation
 
 Local native extensions in `patches/dsh/` are applied to disposable
@@ -121,7 +129,9 @@ the native Agent and verify one input/Turn and at most one fake Provider call.
 Interrupted Turns remain native interrupted history, not fabricated completed replies.
 Startup explicitly asks the native controller to resume accepted, unclaimed FIFO work;
 it does not replay interrupted Turns or their stranded next-step supplements, and
-persistent emergency stop blocks this activation.
+persistent emergency stop blocks this activation. Cold supplements are also retired
+when FIFO is empty or emergency stop defers activation; a later ordinary send cannot
+inherit them. These tests use abrupt `process.exit(73)`, not power-loss simulation.
 
 RPCs use actual Typert invocation descriptors and the shared `ExodusHostPort`
 request/result codecs. Lifecycle and emergency-stop commands require CAS versions;
@@ -135,27 +145,41 @@ before flushing. A matching input appended beyond that barrier remains unknown;
 unrelated tail activity must not prevent absence proof for a different request. Resync snapshots include delivery metadata without
 message bodies; native Inbox remains the execution queue. A cold Inbox query fails
 explicitly rather than pretending its pending list is known empty. Whole-Turn
-resource checks include path/hash validation and authorization checks before replay
-of old native resource context. Plugin disposal drains admitted dispatch/lifecycle
+resource checks use current Host workspace authority, independently of the immutable
+accepted snapshot: dispatch, claim/Step, source reads, history replay and retries
+recheck it, including after awaited persistence. A narrowed, replaced or absent root
+cannot reuse old authority merely because the file remains OS-readable. Plugin disposal drains admitted dispatch/lifecycle
 work and native cancellation before releasing the SQLite owner.
 
 Captured-Turn Stop preserves next-turn FIFO but cancels that Turn's unclaimed
 next-step supplements, so a Steer cannot leak into its successor. The receipt says
 `cancellation_requested`; actual stopped state comes from the native Turn end.
+A Steer arriving during aborted-Turn cleanup is rejected before Inbox insertion,
+not demoted into an ordinary FIFO message.
 
 Main creation remains owned before native writer acquisition and through retirement;
 teardown drains admitted creation and retains minimal Session fences after deletion.
 Late batch receipts rehydrate current identities so they cannot resurrect private profiles.
+If archive fences binding publication during acquisition, restore reuses the durable
+planned Main identity; startup repairs an interrupted restore's missing binding.
+Direct restore uses the same creation admission/drain: shutdown rejects new restores
+and retains the owner until admitted binding publication or failure settles.
 
-Final local acceptance: `pnpm build` and `pnpm check`
-exercise 80 tests, including the real browser/Slot success and anonymous denial.
-A single browser bootstrap 401/Session-readiness timeout was observed; subsequent
-full-suite and three isolated browser checks passed with unchanged assertions.
-Root cause remains `NOT_VERIFIED`; failure diagnostics deliberately omit token and
-cookie values.
+Post-review local acceptance: main independently rebuilt all 145 native artifacts
+with matching hashes; `pnpm build`, `pnpm check` and a retained-evidence `pnpm test`
+pass 26 files / 213 tests (including 100 source-family guard cases), with actual
+browser/Slot success and anonymous denial. Original acceptance is historical in
+the archived plan cards. A single historical browser bootstrap 401/Session-readiness
+timeout remains unexplained; three additional isolated browser starts and the
+combined suites passed unchanged assertions. Root cause remains `NOT_VERIFIED`;
+failure diagnostics deliberately omit token and cookie values.
 
 ## NOT_VERIFIED / outside this baseline
 
 - Native Client reconnect (the required alternative Host lifecycle test passes)
+- Concurrent request-image variant generation versus purge with future image-capable
+  providers: current managed sends are text/file-reference-only and the enabled fake
+  provider does not call the variant API. Awaited variant deletion tests do not prove
+  this future concurrency boundary.
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
 - Alaya runtime (candidate metadata only), product Bot/Room UI (paused)

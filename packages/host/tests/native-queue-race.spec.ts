@@ -1,6 +1,36 @@
 import { expect, it } from 'vitest'
 import { nativeFixture } from './native-fixture.ts'
 const fixture = nativeFixture()
+
+it('does not acknowledge a queue splice whose persistence barrier fails, and preserves native mutation evidence', async () => {
+  const { host, ctx, chain, bot, binding, agent } = await fixture()
+  const entered = latch(), release = latch()
+  chain.adapter.responder = async function* () {
+    entered.resolve(); await release.promise
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'finished' } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  await host.send({ requestId: 'uncertain-queue', botId: bot.botId, text: 'hold active Turn' }); await entered.promise
+  await host.send({ requestId: 'pending-uncertain-queue', botId: bot.botId, text: 'original pending text' })
+  await ctx.sessionPersistence.flush()
+  const item = host.queue(binding.bindingId).remaining[0]!
+  const flush = ctx.sessionPersistence.flush.bind(ctx.sessionPersistence)
+  ctx.sessionPersistence.flush = async () => { throw new Error('synthetic flush unavailable') }
+  try {
+    await expect(host.editQueued({ bindingId: binding.bindingId, itemId: item.itemId, expectedVersion: item.version, text: 'uncertain native edit' })).rejects.toThrow(/durability is unknown/)
+    const edited = host.queue(binding.bindingId).remaining[0]!
+    expect(edited.text).toBe('uncertain native edit')
+    expect(edited.version).toBeGreaterThan(item.version)
+    await expect(host.editQueued({ bindingId: binding.bindingId, itemId: item.itemId, expectedVersion: item.version, text: 'stale retry' })).rejects.toThrow(/version/)
+    await expect(host.removeQueued({ bindingId: binding.bindingId, itemId: item.itemId, expectedVersion: edited.version })).rejects.toThrow(/durability is unknown/)
+    expect(host.queue(binding.bindingId).remaining).toHaveLength(0)
+  } finally {
+    ctx.sessionPersistence.flush = flush
+    release.resolve(); await agent.whenIdle()
+  }
+}, 30_000)
+
 function latch() {
   let resolve!: () => void
   const promise = new Promise<void>(done => { resolve = done })

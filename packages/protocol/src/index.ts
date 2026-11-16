@@ -94,6 +94,7 @@ export {
   type HostEventResyncSnapshot,
   type MainSearchHit,
   type MessageReadState,
+  type MessageVersionProjection,
   type SearchRefusal,
 } from './events.ts'
 export { HOST_COMMAND_METHODS, parseHostRequest, parseHostResult, hostPort, type HostCommandMethod, type HostCommandRequests, type HostCommandResults, type ExodusHostPort, type SendCommand, type SendReceipt, type StopReceipt, type QueueSnapshot, type ModelEntry } from './host-command.ts'

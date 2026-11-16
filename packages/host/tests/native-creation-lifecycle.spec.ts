@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { expect, it } from 'vitest'
 import { bootExodusHost } from '../src/boot.ts'
 import { mainBindingForBot } from '../src/bindings.ts'
@@ -91,6 +92,70 @@ it('batch publication and repeated receipts rehydrate a deleted earlier Bot afte
     expect(JSON.parse(row.result_json)).toEqual(result)
     expect(row.result_json).not.toContain('Private medical profile')
   }
+}, 30_000)
+
+it.each([false, true])('Host unload owns direct restore through native acquisition settlement (acquisition fails: %s)', async fails => {
+  const { host, ctx, home, bot: lateBot, unloadHost, chain } = await fixture()
+  await host.archive(lateBot.botId)
+  const create = host.native.createSession.bind(host.native)
+  const planned = deferred<string>(), releaseOriginal = deferred()
+  host.native.createSession = async (cwd, id) => {
+    planned.resolve(id!); await releaseOriginal.promise
+    return create(cwd, id)
+  }
+  const batch = host.batchCreate('restore-unload', [{ itemId: 'a', name: 'Restore before shutdown', defaultProviderId: 'exodus-fake', defaultModelId: 'fake-model' }])
+  const id = await planned.promise
+  const bot = host.listBots().find(value => value.name === 'Restore before shutdown')!
+  const archiving = host.archive(bot.botId)
+  releaseOriginal.resolve(); await batch; await archiving
+  expect(mainBindingForBot(host.store, bot.botId)).toBeUndefined()
+  await expect(host.restore(bot.botId, -1)).rejects.toThrow(/version/)
+
+  const acquired = deferred(), releaseRestore = deferred()
+  host.native.createSession = async (cwd, requested) => {
+    const actual = await create(cwd, requested)
+    acquired.resolve(); await releaseRestore.promise // Pause RETURN, after actual native creation.
+    if (fails) throw new Error('synthetic restore acquisition failure')
+    return actual
+  }
+  let bindingAtClose: ReturnType<typeof mainBindingForBot>
+  let closed = false
+  const close = host.store.close.bind(host.store)
+  host.store.close = () => {
+    bindingAtClose = mainBindingForBot(host.store, bot.botId)
+    closed = true; close()
+  }
+  const restored = host.restore(bot.botId).then(value => ({ value }), error => ({ error }))
+  await acquired.promise
+  expect(ctx.agents.get(id as never)).toBeDefined()
+  expect(await ctx.sessionPersistence.stat(id as never)).toBeDefined()
+  const unloading = unloadHost()
+  const disposing = host.dispose() // Same owner drain; starts the direct-entry shutdown fence now.
+  const late = host.restore(lateBot.botId).then(() => null, error => error)
+  let closedBeforeRelease: boolean
+  try {
+    await setImmediate()
+    closedBeforeRelease = closed
+  } finally { releaseRestore.resolve() }
+  const result = await restored
+  await Promise.all([unloading, disposing])
+  expect(closedBeforeRelease, 'the owner must retain its DB until admitted restore settles').toBe(false)
+  expect(await late).toMatchObject({ message: 'Exodus Host owner is closed' })
+  if (fails) {
+    expect(result).toMatchObject({ error: { message: 'synthetic restore acquisition failure' } })
+    expect(bindingAtClose).toBeUndefined()
+  } else {
+    expect(result).toMatchObject({ value: { kind: 'restore', botId: bot.botId } })
+    expect(bindingAtClose?.dshSessionId).toBe(id)
+  }
+  const { host: replacement } = await mountExodusHost(ctx, { databasePath: join(home, 'exodus.sqlite'), workspaceRoot: home })
+  expect(mainBindingForBot(replacement.store, bot.botId)?.dshSessionId).toBe(id)
+  expect(replacement.listBots().find(value => value.botId === lateBot.botId)?.lifecycleState).toBe('archived')
+  expect(replacement.queue(mainBindingForBot(replacement.store, bot.botId)!.bindingId).remaining).toEqual([])
+  expect(chain.adapter.requests).toHaveLength(0)
+  await replacement.send({ requestId: 'after-restore-unload', botId: bot.botId, text: 'ordinary restored Main' })
+  await ctx.agents.get(id as never)!.whenIdle()
+  expect(chain.adapter.requests).toHaveLength(1)
 }, 30_000)
 
 it('Host unload drains creation admitted before shutdown and retains its managed identity on reload', async () => {

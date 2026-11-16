@@ -19,10 +19,10 @@
    }
 
 +  resumePendingTurns(): void {
-+    if (this.phase.kind !== 'idle' || this.inbox.nextTurn.length === 0) return
++    if (this.phase.kind !== 'idle') return
 +    // A cold next-step supplement belongs to the interrupted Turn, not its successor.
 +    this.inbox.splice('next-step', 0, this.inbox.nextStep.length, [])
-+    this.wakeDriver()
++    if (this.inbox.nextTurn.length > 0) this.wakeDriver()
 +  }
 +
    followup(input: UserMessage): void {
@@ -254,7 +254,7 @@
    private agentOptions(): AgentOptions {
 --- a/packages/api/session-controller/src/index.ts
 +++ b/packages/api/session-controller/src/index.ts
-@@ -269,6 +269,20 @@
+@@ -269,6 +269,21 @@
     * @param sessionId - Session identity whose Agent owns the operation.
     * @returns the live Agent or the stable Session-domain failure.
     */
@@ -266,7 +266,8 @@
 +  /** Host startup recovery: cold projection selects work; native resume repairs interrupted history. */
 +  async resumePending(sessionId: SessionId): Promise<void> {
 +    using observation = await this.ctx.sessionQuery.observeSession(sessionId)
-+    if ((observation.projections?.values.inbox?.['next-turn'].length ?? 0) === 0) return
++    const inbox = observation.projections?.values.inbox
++    if ((inbox?.['next-turn'].length ?? 0) + (inbox?.['next-step'].length ?? 0) === 0) return
 +    const resolved = await this.agents.resolveObservedAgent(observation)
 +    if ('error' in resolved) throw resolved.error
 +    resolved.agent.resumePendingTurns()

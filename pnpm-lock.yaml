@@ -551,7 +551,7 @@ packages:
       '@deepseek-ai/dsh-working-directory': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-agent-loop@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-HGgeg/kl8xqazmJB31hMw2eKkEGv8XdtvvKTalJu0TPs8PBapKBJv9JBDpb4oOs7xkZZWkExrU9ym2fRmJYs/A==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-MAt+xpb8z0K/M2Ms9GkgNVOrx0wRZ+yZ2rYRymGNt7gP744ol2tX6hVEgnxHfmptUMJkPb0JNQpHc5jdcqQ42w==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -610,14 +610,14 @@ packages:
       '@deepseek-ai/cordis': ~4.1.0
 
   '@deepseek-ai/dsh-api-remotes@file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-BJ7GXKiaEZtR6It/06XIedKdkY4FwvUnNazpMTU9wuTwYmf3x61NOwwNJLiIGXWGF45eGLfZfXNvFPSF1FeUmw==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-KXEwShq/HibD/qgs9aNeF3VDWskTKG2rYswOfbDH5nLKsD3fC2Z5MzpVgOnj2+sJsLeeka4RPR9npbAovdubxA==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
       '@deepseek-ai/dsh-scope': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-api-session-controller@file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-Y7ykA1fUsggThHlybOeQogMxRlFYJXQGrppRysTJNc10EmMc7C/HjWrw5h/6oA1+uYXcl7G/rBgSQoOIwNoSqQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-V+V4xTAONypNvr/t52lUOpEW4pGSKVDJbBMPXMFC75dfSYl6+6LJ8w0DEB9uOcXgYaaE94r5XGAJqt7D/a58Ng==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0

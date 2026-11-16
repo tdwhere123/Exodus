@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-projection'
+import { runTrustedNative } from './native-runtime.ts'
 import { extractMessage, lookupRpc, nativeEvents } from './native-events.ts'
 import type {
   NativeQueueItem,
@@ -15,13 +16,21 @@ import type {
 
 type TextPart = { type?: unknown, text?: unknown }
 
+async function durableQueueMutation(ctx: Context): Promise<void> {
+  try { await ctx.sessionPersistence.flush() }
+  catch (cause) {
+    // The splice already happened: a flush failure is not proof of non-mutation.
+    throw new Error('queue mutation durability is unknown; reconcile native Inbox before retry', { cause })
+  }
+}
+
 export function createLiveNative(ctx: Context): NativeRuntime {
   return {
     async createSession(cwd, id) {
-      const created = await ctx.sessionController.create({
+      const created = await runTrustedNative(`create:${id ?? 'native'}`, () => ctx.sessionController.create({
         ...(cwd === null ? {} : { cwd }),
         ...(id === undefined ? {} : { sessionId: sessionId(id) }),
-      }) as { sessionId: string }
+      })) as { sessionId: string }
       if (id !== undefined && created.sessionId !== id) throw new Error('native Session creation identity conflict')
       await ctx.sessionPersistence.flush()
       return created.sessionId
@@ -77,6 +86,7 @@ export function createLiveNative(ctx: Context): NativeRuntime {
         ifVersion: expectedVersion,
         action: { kind: 'edit', content: [{ type: 'text', text }] },
       } as never)
+      await durableQueueMutation(ctx)
       return queueItemVersion(ctx, sessionIdValue, itemId)
     },
 
@@ -89,6 +99,7 @@ export function createLiveNative(ctx: Context): NativeRuntime {
         ifVersion: expectedVersion,
         action: { kind: 'remove' },
       } as never)
+      await durableQueueMutation(ctx)
     },
 
     async search(query, sessionIds = []) {
