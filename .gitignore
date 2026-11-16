@@ -1,0 +1,49 @@
+node_modules/
+.pnpm-store/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.turbo/
+.next/
+.cache/
+.claude/
+.vscode/
+.agent/
+
+
+# Secrets / local env (.env.example stays tracked)
+.env
+.env.local
+.env.*.local
+
+# Local runtime data
+var/
+tions/navigation.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Tooling local config
+.worktrees/
+
+# Note: .codex and .claude are KEPT in git per user instruction
+# Note: vendor/do-what-new-snapshot/ was the v0.1 port-time source
+#       reference; removed by Phase E vendor cleanup after v0.1.0.
+#       See CLAUDE.md §Project Genealogy for the upstream commit hash.
+
+# do-it plugin internal artifacts (per-worktree plan stub for grill hook)
+.gitnexus
+.codegraph/
+.pi-subagents/
+
+# Generated CI shard execution evidence
+/shard-projects.json
+/shard-manifest.json
