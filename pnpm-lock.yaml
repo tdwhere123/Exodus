@@ -177,6 +177,7 @@ overrides:
   '@deepseek-ai/dsh-http-proxy': file:.cache/dsh-artifacts/deepseek-ai-dsh-http-proxy-0.2.2-rc.3.tgz
   '@deepseek-ai/dsh-launch-environment': file:.cache/dsh-artifacts/deepseek-ai-dsh-launch-environment-0.2.2-rc.3.tgz
   '@deepseek-ai/dsh-lazy-require': file:.cache/dsh-artifacts/deepseek-ai-dsh-lazy-require-0.2.2-rc.3.tgz
+  '@deepseek-ai/dsh-llm-retry': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz
   '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz
   '@deepseek-ai/dsh-mcp-client': file:.cache/dsh-artifacts/deepseek-ai-dsh-mcp-client-0.2.2-rc.3.tgz
   '@deepseek-ai/dsh-mcp-manager': file:.cache/dsh-artifacts/deepseek-ai-dsh-mcp-manager-0.2.2-rc.3.tgz
@@ -271,6 +272,51 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.10.1)(vite@8.3.8(@types/node@24.10.1)(esbuild@0.27.4)(yaml@2.9.1))
 
+  packages/host:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
+      '@deepseek-ai/dsh-agent':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
+      '@deepseek-ai/dsh-api-session-controller':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(62a6cb68cd238b61c867cd081036bc4c)
+      '@deepseek-ai/dsh-brand':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-llm':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session-persistence':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-timeout@file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session-projection':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
+      '@deepseek-ai/dsh-tools':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
+      '@deepseek-ai/dsh-typert-protocol':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-typert-protocol-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-typert-protocol-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-typert-registry':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-typert-registry-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-typert-registry-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-workspace':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-workspace-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-workspace-0.2.2-rc.3.tgz(acd5c52d502a126f40086eac2815cecd)
+      '@exodus/native-chain':
+        specifier: workspace:*
+        version: link:../native-chain
+      '@exodus/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   packages/native-chain:
     dependencies:
       '@deepseek-ai/cordis':
@@ -296,7 +342,7 @@ importers:
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-api-session-controller':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz
-        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(839df56632bc99630f8c1e2b20fdc5c4)
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(62a6cb68cd238b61c867cd081036bc4c)
       '@deepseek-ai/dsh-attachment-local':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-attachment-local-0.2.2-rc.3.tgz
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-local-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-attachment@file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-home-paths@file:.cache/dsh-artifacts/deepseek-ai-dsh-home-paths-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@types/node@24.10.1)
@@ -339,6 +385,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-llm-retry':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz(71a460ddf4a1fd4fc9c23cb110f9cd65)
       '@deepseek-ai/dsh-sandbox-policy':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-policy-0.2.2-rc.3.tgz
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-policy-0.2.2-rc.3.tgz(bab08eedf447875225cec52d2a94742a)
@@ -401,7 +450,7 @@ importers:
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-api-session-controller':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz
-        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(839df56632bc99630f8c1e2b20fdc5c4)
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(e91e02069910016d9aa4057098ef3eb6)
       '@deepseek-ai/dsh-client-store':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-client-store-0.2.2-rc.3.tgz
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-client-store-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
@@ -502,7 +551,7 @@ packages:
       '@deepseek-ai/dsh-working-directory': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-agent-loop@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-AHOZdl7Wydbb6H3pcjv+96AiFbuav20Lk1CVjP2Gt/B/QOHJGn02abOu7TUmrBbv5Zk9TwDGJWccEWKV0V0+cA==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-HGgeg/kl8xqazmJB31hMw2eKkEGv8XdtvvKTalJu0TPs8PBapKBJv9JBDpb4oOs7xkZZWkExrU9ym2fRmJYs/A==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -516,7 +565,7 @@ packages:
       '@deepseek-ai/dsh-tools': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-agent-preset-registry@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-a0lo2OFRvrYYW8gKGoqiHvWpdER3dkg3Uq/8QyAfiQX0HR5JGt6wLbCmTYN1uAJ7vENYHS7UXiSQ/EDjHmkCog==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-AZ7mRK3MzTZSXFhD/h6MS30FxTga+fCxS8lQzQuzCVJxkywCvdw5nsL66AKZesZHiYkiqWsLusqM23la2IcoXw==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -532,7 +581,7 @@ packages:
       '@deepseek-ai/dsh-typert-protocol': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-8yDkDe7D/dOpARjpiRMIEqON72BCQn+q8pGzU96Qf+5gGp1TEUDw6OLJVop9D5y00/Ewp21FKM76wPUOY8YXLQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-wrAejYx8NhSJd21V4oS/hHO4k+oNF2IFE4rWBsRT1WjyetkR8kxddTpOEQQYJ3aEcV302dXXeWto2HRzDTBF+w==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -561,14 +610,14 @@ packages:
       '@deepseek-ai/cordis': ~4.1.0
 
   '@deepseek-ai/dsh-api-remotes@file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-eTtfXm6khoQzF00az1jo9UPg5H+M3JxhV5FPC/Z1Fc4xoH4cGVnYcDamCu9uJEJzAZkvUgTBvsWUC9lJxfaHfA==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-BJ7GXKiaEZtR6It/06XIedKdkY4FwvUnNazpMTU9wuTwYmf3x61NOwwNJLiIGXWGF45eGLfZfXNvFPSF1FeUmw==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
       '@deepseek-ai/dsh-scope': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-api-session-controller@file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-4TB0GFe0IZmX7wz646mXqZZQXKnb9nSwbKV/s0gNPG/QO0EzfcBmZUK2VYzHbW+wq0WZndcG3WKpi8LGEIGriQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-Y7ykA1fUsggThHlybOeQogMxRlFYJXQGrppRysTJNc10EmMc7C/HjWrw5h/6oA1+uYXcl7G/rBgSQoOIwNoSqQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -629,7 +678,7 @@ packages:
       '@deepseek-ai/dsh-error': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-attachment-local@file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-local-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-XTY2Sdsp/zWwMb5g4U54aCpFeK+a34PS/ZdmzSiyM9/gNuIxRv9dvpB1tNy9PkGZP/FRXh30f5BgDu9SVHyK0A==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-local-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-ARjQEFzAVpS9SbDf26s5bT1IMwK9UuY4FImm/44ZLmKB+dviKsFBzLXWLPCoQKlc2VFZIDv906+XcK68K+fLqA==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-local-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -637,7 +686,7 @@ packages:
       '@deepseek-ai/dsh-home-paths': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-attachment@file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-opFmOAozDcQvSO4UvHnxXPEdJ9IYwzOq2RpZQ41uMJ7FDqLf0IZhfQXENiqkWI24bz2KsSPggQuKKuL6maHOsw==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-HtFLjcxQGcKGCIgWqlC1Gbvc+Cgy1UhGbhdHuw0+d2jXCqQV5TG5WT6dGMY2K1cYmp9xsQllruj61IN/imnoTQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -663,7 +712,7 @@ packages:
       '@deepseek-ai/dsh-scope': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-client-file-upload@file:.cache/dsh-artifacts/deepseek-ai-dsh-client-file-upload-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-BgIIVW7zeX2nDwn2c5C/wckeGa4yoKH+pLKHkmYVPpyJ5lCOgtd3/NpfDR/rglT7TmRAw71cSVQ+mAk7u/NQ3g==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-client-file-upload-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-Q/e30UUoIjbbgXnmMe8a90BO/lYgSY1geD9YalWp/Rmk6KJy8XdWpuRvuuFzaDz1COrkQCV7sqSy0ip12fuyrw==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-client-file-upload-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -699,7 +748,7 @@ packages:
       '@deepseek-ai/cordis': ~4.1.0
 
   '@deepseek-ai/dsh-commands@file:.cache/dsh-artifacts/deepseek-ai-dsh-commands-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-mXncUaz5j1r+NqIuaxHt9w9BsvPaU2mgJqhi6iQt4FTEhABMs8hv1egeWkQcrR02twQW8z9nwFTPrgI3Bb4d7A==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-commands-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-kG1waarPCQxRP/oiTQ1U/BUPLZkM623yI6sqJGT5GkFJq5XcLXNVQwzL7Fqyd7mBHPyQEqp9xqC3wGjQJso/WA==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-commands-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -838,6 +887,17 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
 
+  '@deepseek-ai/dsh-llm-retry@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz':
+    resolution: {integrity: sha512-DMuoLpN/qLjVnXBQepCa/TlLf8xLIJOus4Eh5LJqZ7cL+YsNFoechC79KvhLhA9jy1BmDrcH1n5Di1xkwEZgPA==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz}
+    version: 0.2.2-rc.3
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.1.0
+      '@deepseek-ai/dsh-agent': 0.2.2-rc.3
+      '@deepseek-ai/dsh-llm': 0.2.2-rc.3
+      '@deepseek-ai/dsh-session': 0.2.2-rc.3
+      '@deepseek-ai/dsh-session-projection': 0.2.2-rc.3
+      '@deepseek-ai/dsh-timeout': 0.2.2-rc.3
+
   '@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz':
     resolution: {integrity: sha512-WBDPJCx7879huaYoCb2Wu2FsGvri0Qar3p751UXUuEveOAbaxKWbsRRteAKVlkuECdVVJujpNNlJ75bOUyuX9w==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
@@ -942,7 +1002,7 @@ packages:
       '@deepseek-ai/cordis': ~4.1.0
 
   '@deepseek-ai/dsh-session-persistence-jsonl@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-jsonl-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-QFOgvSh2dWqnNWC38AeQC7Sx0BWjgV5LRPjdwwuILHJerhQKwu+Bpt/GMUyULrqnmFnY9UwGiu0bSf5bKriMWQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-jsonl-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-vELfJGxVYbOKSUQmEDRfoxpWeNhksuenUVyhKvtsQo+sNItTB2nbeI1bq2UuGeQ6Vk81EuiAIfiQIhMgAHGuSQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-jsonl-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -950,7 +1010,7 @@ packages:
       '@deepseek-ai/dsh-session-persistence': 0.2.2-rc.3
 
   '@deepseek-ai/dsh-session-persistence@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-MN/v41LAvpldGHZ0n3TqFYG0CqFHdo7d1kH/Uu/DsE1zb5f4KLQwqgg7y/utPsyfIhv+OW3X/iHhWgKYluqrNw==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-raVegEyzrQqUuedCqCXE8iv6wxp05cZ2t1Vq0evYshu9jTaeOaxcSO/ypzh6CKTdc9IsFpcpG3xHwne0thfOmg==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -1052,7 +1112,7 @@ packages:
       '@deepseek-ai/cordis': ~4.1.0
 
   '@deepseek-ai/dsh-subagent@file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-5bdQqvRi5aQWHmWEPiCxvBr9xTn/T1eYwBYYET79mAPgEqeE4XwCrJTxx7iaSgStTPU4JnWXgjZujiXVytxohg==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-OKFqWCgvEJfSRAYTmD7Ts/Jye0jHkPTG1D9rcQC6YPCdUKCvkGOML2K+J0ghE1RRENHD0Mo6/PsGRqXZo/oWGQ==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -1214,7 +1274,7 @@ packages:
     version: 0.2.2-rc.3
 
   '@deepseek-ai/dsh-working-directory@file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz':
-    resolution: {integrity: sha512-W+IvxAEejxqf3MaSqDulkFP2FJKF0q1rj60dy0wda0lY4zDKTnOhsCTrT0qawyGMeyREBMXd8TgVev3D6/2XFA==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz}
+    resolution: {integrity: sha512-uXRbA8/qdaFcyGQu8e+EUojaVjT6ThiESpEYNxKf4QRacRw1Y7wLcIGFnScHKMEh3lrD1iAjP2apfj1jHC5u7A==, tarball: file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz}
     version: 0.2.2-rc.3
     peerDependencies:
       '@deepseek-ai/cordis': ~4.1.0
@@ -2412,7 +2472,7 @@ snapshots:
   '@deepseek-ai/dsh-agent-default-model@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-default-model-0.2.2-rc.3.tgz(afb1adc778857a9883b05967a981c955)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-config-editor': file:.cache/dsh-artifacts/deepseek-ai-dsh-config-editor-0.2.2-rc.3.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-app-boot@file:.cache/dsh-artifacts/deepseek-ai-dsh-app-boot-0.2.2-rc.3.tgz(249f77a92516e00c246a668ab095a86e))(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
@@ -2427,7 +2487,7 @@ snapshots:
   '@deepseek-ai/dsh-agent-loop-testkit@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-testkit-0.2.2-rc.3.tgz(792c5353793daef3b1a508ed6e6d31bf)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-agent-loop': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz(34717884a12bf0d084b82294947d94c1)
       '@deepseek-ai/dsh-fs-local': file:.cache/dsh-artifacts/deepseek-ai-dsh-fs-local-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-fs@file:.cache/dsh-artifacts/deepseek-ai-dsh-fs-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-sandbox@file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161)))
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
@@ -2436,8 +2496,8 @@ snapshots:
       '@deepseek-ai/dsh-system-prompt': file:.cache/dsh-artifacts/deepseek-ai-dsh-system-prompt-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-tool-executor-native': file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-executor-native-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-tools@file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e))
       '@deepseek-ai/dsh-tool-executor-ptc': file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-executor-ptc-0.2.2-rc.3.tgz(9826ad14d19282c86bd036f6cdaf75fd)
-      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)
-      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(0a202f1b1c50fff58f447ad930e74ec1)
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
+      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(6e4a3db6ed1a4f32c85b96e5f26fd40e)
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-ptc-runtime'
       - '@deepseek-ai/dsh-sandbox'
@@ -2448,7 +2508,7 @@ snapshots:
   '@deepseek-ai/dsh-agent-loop@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz(34717884a12bf0d084b82294947d94c1)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
@@ -2456,7 +2516,7 @@ snapshots:
       '@deepseek-ai/dsh-session-persistence': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-timeout@file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
       '@deepseek-ai/dsh-system-prompt': file:.cache/dsh-artifacts/deepseek-ai-dsh-system-prompt-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
-      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
       '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
       zod: 4.6.6
@@ -2466,14 +2526,14 @@ snapshots:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
       '@deepseek-ai/cordis-plugin-include': file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/cordis-plugin-loader': file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(node-addon-require-builtin@0.1.9)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-app-boot': file:.cache/dsh-artifacts/deepseek-ai-dsh-app-boot-0.2.2-rc.3.tgz(249f77a92516e00c246a668ab095a86e)
       '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
       '@deepseek-ai/dsh-settings': file:.cache/dsh-artifacts/deepseek-ai-dsh-settings-0.2.2-rc.3.tgz(932d8368cd826f7e9048cf2865ca39a1)
       '@deepseek-ai/dsh-system-prompt': file:.cache/dsh-artifacts/deepseek-ai-dsh-system-prompt-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
-      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
       '@deepseek-ai/dsh-typert-protocol': file:.cache/dsh-artifacts/deepseek-ai-dsh-typert-protocol-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
       zod: 4.6.6
@@ -2483,7 +2543,7 @@ snapshots:
       - '@deepseek-ai/dsh-home-paths'
       - '@deepseek-ai/dsh-launch-environment'
 
-  '@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)':
+  '@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
@@ -2526,10 +2586,10 @@ snapshots:
       '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
 
-  '@deepseek-ai/dsh-api-session-controller@file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(839df56632bc99630f8c1e2b20fdc5c4)':
+  '@deepseek-ai/dsh-api-session-controller@file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(62a6cb68cd238b61c867cd081036bc4c)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-agent-default-model': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-default-model-0.2.2-rc.3.tgz(afb1adc778857a9883b05967a981c955)
       '@deepseek-ai/dsh-agent-preset-registry': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.3.tgz(e0bb0579f9f3edad7c67c54ca811a515)
       '@deepseek-ai/dsh-api-gateway': file:.cache/dsh-artifacts/deepseek-ai-dsh-api-gateway-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
@@ -2540,15 +2600,15 @@ snapshots:
       '@deepseek-ai/dsh-commands': file:.cache/dsh-artifacts/deepseek-ai-dsh-commands-0.2.2-rc.3.tgz(dde6ff8d3c9117142e566af7fc9731a8)
       '@deepseek-ai/dsh-credentials': file:.cache/dsh-artifacts/deepseek-ai-dsh-credentials-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-deque': file:.cache/dsh-artifacts/deepseek-ai-dsh-deque-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
-      '@deepseek-ai/dsh-file-reference': file:.cache/dsh-artifacts/deepseek-ai-dsh-file-reference-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa))
+      '@deepseek-ai/dsh-file-reference': file:.cache/dsh-artifacts/deepseek-ai-dsh-file-reference-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1))
       '@deepseek-ai/dsh-fs': file:.cache/dsh-artifacts/deepseek-ai-dsh-fs-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-sandbox@file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161))
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-native-command': file:.cache/dsh-artifacts/deepseek-ai-dsh-native-command-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
-      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(b1eced3010dcc8a59baf7a7f4b1b1fd9)
-      '@deepseek-ai/dsh-session-title': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-title-0.2.2-rc.3.tgz(2d722b163b439cdad2c3c65fb3919b44)
+      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(da20f4c75f594d512cc7116e7bf21289)
+      '@deepseek-ai/dsh-session-title': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-title-0.2.2-rc.3.tgz(94d99dc10c45e451920f8f5f520a324f)
       '@deepseek-ai/dsh-skill': file:.cache/dsh-artifacts/deepseek-ai-dsh-skill-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-subagent': file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz(f8bf17c147188216e587bb4ad2c5d63a)
       '@deepseek-ai/dsh-timeout': file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
@@ -2557,7 +2617,47 @@ snapshots:
       '@deepseek-ai/dsh-util-time': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-time-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-util-workspace-path': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-workspace-path-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
-      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(0a202f1b1c50fff58f447ad930e74ec1)
+      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(6e4a3db6ed1a4f32c85b96e5f26fd40e)
+      '@deepseek-ai/dsh-workspace': file:.cache/dsh-artifacts/deepseek-ai-dsh-workspace-0.2.2-rc.3.tgz(acd5c52d502a126f40086eac2815cecd)
+      '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
+      mime-types: 3.0.2
+      zod: 4.6.6
+    optionalDependencies:
+      '@deepseek-ai/dsh-session-persistence': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-timeout@file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-settings': file:.cache/dsh-artifacts/deepseek-ai-dsh-settings-0.2.2-rc.3.tgz(932d8368cd826f7e9048cf2865ca39a1)
+
+  '@deepseek-ai/dsh-api-session-controller@file:.cache/dsh-artifacts/deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz(e91e02069910016d9aa4057098ef3eb6)':
+    dependencies:
+      '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
+      '@deepseek-ai/dsh-agent-default-model': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-default-model-0.2.2-rc.3.tgz(afb1adc778857a9883b05967a981c955)
+      '@deepseek-ai/dsh-agent-preset-registry': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.3.tgz(e0bb0579f9f3edad7c67c54ca811a515)
+      '@deepseek-ai/dsh-api-gateway': file:.cache/dsh-artifacts/deepseek-ai-dsh-api-gateway-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-attachment': file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-client-connection': file:.cache/dsh-artifacts/deepseek-ai-dsh-client-connection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-client-file-upload': file:.cache/dsh-artifacts/deepseek-ai-dsh-client-file-upload-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-commands': file:.cache/dsh-artifacts/deepseek-ai-dsh-commands-0.2.2-rc.3.tgz(dde6ff8d3c9117142e566af7fc9731a8)
+      '@deepseek-ai/dsh-credentials': file:.cache/dsh-artifacts/deepseek-ai-dsh-credentials-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-deque': file:.cache/dsh-artifacts/deepseek-ai-dsh-deque-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-file-reference': file:.cache/dsh-artifacts/deepseek-ai-dsh-file-reference-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1))
+      '@deepseek-ai/dsh-fs': file:.cache/dsh-artifacts/deepseek-ai-dsh-fs-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-sandbox@file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161))
+      '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-native-command': file:.cache/dsh-artifacts/deepseek-ai-dsh-native-command-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
+      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(da20f4c75f594d512cc7116e7bf21289)
+      '@deepseek-ai/dsh-session-title': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-title-0.2.2-rc.3.tgz(94d99dc10c45e451920f8f5f520a324f)
+      '@deepseek-ai/dsh-skill': file:.cache/dsh-artifacts/deepseek-ai-dsh-skill-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-subagent': file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz(2b18e6d2275d030c2a48c04b6f62ca78)
+      '@deepseek-ai/dsh-timeout': file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-typert-protocol': file:.cache/dsh-artifacts/deepseek-ai-dsh-typert-protocol-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-typert-registry': file:.cache/dsh-artifacts/deepseek-ai-dsh-typert-registry-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-util-time': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-time-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-util-workspace-path': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-workspace-path-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(6e4a3db6ed1a4f32c85b96e5f26fd40e)
       '@deepseek-ai/dsh-workspace': file:.cache/dsh-artifacts/deepseek-ai-dsh-workspace-0.2.2-rc.3.tgz(acd5c52d502a126f40086eac2815cecd)
       '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
       mime-types: 3.0.2
@@ -2657,7 +2757,7 @@ snapshots:
   '@deepseek-ai/dsh-commands@file:.cache/dsh-artifacts/deepseek-ai-dsh-commands-0.2.2-rc.3.tgz(dde6ff8d3c9117142e566af7fc9731a8)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-attachment': file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
@@ -2667,16 +2767,16 @@ snapshots:
       '@deepseek-ai/dsh-util-crypto': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-crypto-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       zod: 4.6.6
 
-  '@deepseek-ai/dsh-compaction-image-offload@file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-image-offload-0.2.2-rc.3.tgz(82d6ad94b6e85586a71bbde4023b1192)':
+  '@deepseek-ai/dsh-compaction-image-offload@file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-image-offload-0.2.2-rc.3.tgz(e3bf16ddf28bb72b7c3c607706fd6ebe)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
-      '@deepseek-ai/dsh-compaction': file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-0.2.2-rc.3.tgz(01938e258849090e09f65ec5276bc5a2)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
+      '@deepseek-ai/dsh-compaction': file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-0.2.2-rc.3.tgz(e602989ec920defc635a83a8445181c3)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
 
-  '@deepseek-ai/dsh-compaction@file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-0.2.2-rc.3.tgz(01938e258849090e09f65ec5276bc5a2)':
+  '@deepseek-ai/dsh-compaction@file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-0.2.2-rc.3.tgz(e602989ec920defc635a83a8445181c3)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
       '@deepseek-ai/dsh-commands': file:.cache/dsh-artifacts/deepseek-ai-dsh-commands-0.2.2-rc.3.tgz(dde6ff8d3c9117142e566af7fc9731a8)
@@ -2718,10 +2818,10 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
 
-  '@deepseek-ai/dsh-file-reference@file:.cache/dsh-artifacts/deepseek-ai-dsh-file-reference-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa))':
+  '@deepseek-ai/dsh-file-reference@file:.cache/dsh-artifacts/deepseek-ai-dsh-file-reference-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-agent@file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1))':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
 
   '@deepseek-ai/dsh-fs-local@file:.cache/dsh-artifacts/deepseek-ai-dsh-fs-local-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-fs@file:.cache/dsh-artifacts/deepseek-ai-dsh-fs-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-sandbox@file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161)))':
     dependencies:
@@ -2781,6 +2881,18 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
 
+  '@deepseek-ai/dsh-llm-retry@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz(71a460ddf4a1fd4fc9c23cb110f9cd65)':
+    dependencies:
+      '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
+      '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
+      '@deepseek-ai/dsh-timeout': file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
+      zod: 4.6.6
+
   '@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
@@ -2820,7 +2932,7 @@ snapshots:
   '@deepseek-ai/dsh-sandbox-policy@file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-policy-0.2.2-rc.3.tgz(bab08eedf447875225cec52d2a94742a)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-sandbox': file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
@@ -2844,7 +2956,7 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
-      '@deepseek-ai/dsh-compaction-image-offload': file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-image-offload-0.2.2-rc.3.tgz(82d6ad94b6e85586a71bbde4023b1192)
+      '@deepseek-ai/dsh-compaction-image-offload': file:.cache/dsh-artifacts/deepseek-ai-dsh-compaction-image-offload-0.2.2-rc.3.tgz(e3bf16ddf28bb72b7c3c607706fd6ebe)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-format': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-format-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-session-format-v0-to-v1': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-format-v0-to-v1-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
@@ -2933,19 +3045,19 @@ snapshots:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
-      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(b1eced3010dcc8a59baf7a7f4b1b1fd9)
+      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(da20f4c75f594d512cc7116e7bf21289)
       '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
     optionalDependencies:
       '@deepseek-ai/dsh-session-persistence': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-timeout@file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
 
-  '@deepseek-ai/dsh-session-query@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(b1eced3010dcc8a59baf7a7f4b1b1fd9)':
+  '@deepseek-ai/dsh-session-query@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(da20f4c75f594d512cc7116e7bf21289)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-format-catalog': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-format-catalog-0.2.2-rc.3.tgz(734211153c10d758fb6e4c1d68f54f11)
-      '@deepseek-ai/dsh-session-title': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-title-0.2.2-rc.3.tgz(2d722b163b439cdad2c3c65fb3919b44)
-      '@deepseek-ai/dsh-tool-todo': file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-todo-0.2.2-rc.3.tgz(51ec3439b6eded1d994c1e5f1ce5d3c8)
+      '@deepseek-ai/dsh-session-title': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-title-0.2.2-rc.3.tgz(94d99dc10c45e451920f8f5f520a324f)
+      '@deepseek-ai/dsh-tool-todo': file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-todo-0.2.2-rc.3.tgz(d0dff624fde0edeafef39411ee267784)
     optionalDependencies:
       '@deepseek-ai/dsh-session-persistence': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-timeout@file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
@@ -2954,10 +3066,10 @@ snapshots:
       - '@deepseek-ai/dsh-compaction'
       - '@deepseek-ai/dsh-error'
 
-  '@deepseek-ai/dsh-session-title@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-title-0.2.2-rc.3.tgz(2d722b163b439cdad2c3c65fb3919b44)':
+  '@deepseek-ai/dsh-session-title@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-title-0.2.2-rc.3.tgz(94d99dc10c45e451920f8f5f520a324f)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
@@ -3019,10 +3131,10 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
 
-  '@deepseek-ai/dsh-subagent@file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz(f8bf17c147188216e587bb4ad2c5d63a)':
+  '@deepseek-ai/dsh-subagent@file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz(2b18e6d2275d030c2a48c04b6f62ca78)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-attachment': file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-chunked-list': file:.cache/dsh-artifacts/deepseek-ai-dsh-chunked-list-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
@@ -3031,11 +3143,38 @@ snapshots:
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
       '@deepseek-ai/dsh-system-prompt': file:.cache/dsh-artifacts/deepseek-ai-dsh-system-prompt-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
-      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
       '@deepseek-ai/dsh-typert-protocol': file:.cache/dsh-artifacts/deepseek-ai-dsh-typert-protocol-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-util-time': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-time-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
-      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(0a202f1b1c50fff58f447ad930e74ec1)
+      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(6e4a3db6ed1a4f32c85b96e5f26fd40e)
+      '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
+      zod: 4.6.6
+    optionalDependencies:
+      '@deepseek-ai/dsh-agent-preset-registry': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.3.tgz(e0bb0579f9f3edad7c67c54ca811a515)
+      '@deepseek-ai/dsh-sandbox': file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161)
+      '@deepseek-ai/dsh-session-persistence': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-timeout@file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(da20f4c75f594d512cc7116e7bf21289)
+      '@deepseek-ai/dsh-user-approval': file:.cache/dsh-artifacts/deepseek-ai-dsh-user-approval-0.2.2-rc.3.tgz(5e1536b050d8b75a080c6665a86a1d60)
+      '@deepseek-ai/dsh-workspace': file:.cache/dsh-artifacts/deepseek-ai-dsh-workspace-0.2.2-rc.3.tgz(acd5c52d502a126f40086eac2815cecd)
+
+  '@deepseek-ai/dsh-subagent@file:.cache/dsh-artifacts/deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz(f8bf17c147188216e587bb4ad2c5d63a)':
+    dependencies:
+      '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
+      '@deepseek-ai/dsh-attachment': file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-chunked-list': file:.cache/dsh-artifacts/deepseek-ai-dsh-chunked-list-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
+      '@deepseek-ai/dsh-system-prompt': file:.cache/dsh-artifacts/deepseek-ai-dsh-system-prompt-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
+      '@deepseek-ai/dsh-typert-protocol': file:.cache/dsh-artifacts/deepseek-ai-dsh-typert-protocol-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
+      '@deepseek-ai/dsh-util-time': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-time-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(6e4a3db6ed1a4f32c85b96e5f26fd40e)
       '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
       zod: 4.6.6
     optionalDependencies:
@@ -3043,7 +3182,7 @@ snapshots:
       '@deepseek-ai/dsh-sandbox': file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161)
       '@deepseek-ai/dsh-sandbox-policy': file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-policy-0.2.2-rc.3.tgz(bab08eedf447875225cec52d2a94742a)
       '@deepseek-ai/dsh-session-persistence': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-timeout@file:.cache/dsh-artifacts/deepseek-ai-dsh-timeout-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
-      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(b1eced3010dcc8a59baf7a7f4b1b1fd9)
+      '@deepseek-ai/dsh-session-query': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-query-0.2.2-rc.3.tgz(da20f4c75f594d512cc7116e7bf21289)
       '@deepseek-ai/dsh-user-approval': file:.cache/dsh-artifacts/deepseek-ai-dsh-user-approval-0.2.2-rc.3.tgz(5e1536b050d8b75a080c6665a86a1d60)
       '@deepseek-ai/dsh-workspace': file:.cache/dsh-artifacts/deepseek-ai-dsh-workspace-0.2.2-rc.3.tgz(acd5c52d502a126f40086eac2815cecd)
 
@@ -3061,12 +3200,12 @@ snapshots:
   '@deepseek-ai/dsh-tool-executor-native@file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-executor-native-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-tools@file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e))':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
 
   '@deepseek-ai/dsh-tool-executor-ptc@file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-executor-ptc-0.2.2-rc.3.tgz(9826ad14d19282c86bd036f6cdaf75fd)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-ptc-runtime': file:.cache/dsh-artifacts/deepseek-ai-dsh-ptc-runtime-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-attachment@file:.cache/dsh-artifacts/deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-sandbox@file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161))
@@ -3074,26 +3213,26 @@ snapshots:
       '@deepseek-ai/dsh-sandbox-policy': file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-policy-0.2.2-rc.3.tgz(bab08eedf447875225cec52d2a94742a)
       '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
-      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
       '@deepseek-ai/dsh-user-approval': file:.cache/dsh-artifacts/deepseek-ai-dsh-user-approval-0.2.2-rc.3.tgz(5e1536b050d8b75a080c6665a86a1d60)
       '@deepseek-ai/dsh-util-values': file:.cache/dsh-artifacts/deepseek-ai-dsh-util-values-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
-      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(0a202f1b1c50fff58f447ad930e74ec1)
+      '@deepseek-ai/dsh-working-directory': file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(6e4a3db6ed1a4f32c85b96e5f26fd40e)
       '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
 
-  '@deepseek-ai/dsh-tool-todo@file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-todo-0.2.2-rc.3.tgz(51ec3439b6eded1d994c1e5f1ce5d3c8)':
+  '@deepseek-ai/dsh-tool-todo@file:.cache/dsh-artifacts/deepseek-ai-dsh-tool-todo-0.2.2-rc.3.tgz(d0dff624fde0edeafef39411ee267784)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-session-projection': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-projection-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-session@file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))
-      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)
+      '@deepseek-ai/dsh-tools': file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)
       '@deepseek-ai/schemastery': file:.cache/dsh-artifacts/deepseek-ai-schemastery-3.19.0.tgz
       zod: 4.6.6
 
-  '@deepseek-ai/dsh-tools@file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(df298080e95aadb74e5f1f78dc3ed42e)':
+  '@deepseek-ai/dsh-tools@file:.cache/dsh-artifacts/deepseek-ai-dsh-tools-0.2.2-rc.3.tgz(e9ba76b8f37e4ea36a8ecf0a9fe5f54a)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-session': file:.cache/dsh-artifacts/deepseek-ai-dsh-session-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))(@deepseek-ai/dsh-scope@file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
@@ -3124,7 +3263,7 @@ snapshots:
   '@deepseek-ai/dsh-user-approval@file:.cache/dsh-artifacts/deepseek-ai-dsh-user-approval-0.2.2-rc.3.tgz(5e1536b050d8b75a080c6665a86a1d60)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-brand': file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))
       '@deepseek-ai/dsh-scope': file:.cache/dsh-artifacts/deepseek-ai-dsh-scope-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
@@ -3158,10 +3297,10 @@ snapshots:
     transitivePeerDependencies:
       - '@deepseek-ai/cordis'
 
-  '@deepseek-ai/dsh-working-directory@file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(0a202f1b1c50fff58f447ad930e74ec1)':
+  '@deepseek-ai/dsh-working-directory@file:.cache/dsh-artifacts/deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz(6e4a3db6ed1a4f32c85b96e5f26fd40e)':
     dependencies:
       '@deepseek-ai/cordis': file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz(@deepseek-ai/cordis-plugin-include@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-include-1.1.0.tgz)(@deepseek-ai/cordis-plugin-loader@file:.cache/dsh-artifacts/deepseek-ai-cordis-plugin-loader-1.1.0.tgz)
-      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(063c6e69124c74ed8d4c7ddc91b52caa)
+      '@deepseek-ai/dsh-agent': file:.cache/dsh-artifacts/deepseek-ai-dsh-agent-0.2.2-rc.3.tgz(d24a7bd8e16aed67d324b160964366f1)
       '@deepseek-ai/dsh-error': file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-fs': file:.cache/dsh-artifacts/deepseek-ai-dsh-fs-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-llm@file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)))(@deepseek-ai/dsh-sandbox@file:.cache/dsh-artifacts/deepseek-ai-dsh-sandbox-0.2.2-rc.3.tgz(75abfe65781135d3f1f3965951643161))
       '@deepseek-ai/dsh-llm': file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))

@@ -14,14 +14,18 @@ import `.do-it/`.
 
 ## Handoff
 
-- **E01** reuses `packages/native-chain` host composition (real Session
-  Controller + Gateway, fake LLM only) and its verified native browser roster;
-  see [native-wiring.md](native-wiring.md). Do not rebuild a second host skeleton.
+- **E01** has a real Cordis business plugin on `packages/native-chain`, with
+  native Session Controller/Gateway/Inbox/JSONL, SQLite, strict shared RPC and
+  explicit creation admission. See [native-wiring.md](native-wiring.md).
+  Its completion does not authorize E02 or later implementation.
 - **E05** (when unpaused) extends the native Client roster for product UI. Mock adapters must
   keep `dataSource: "mock_unwired"` on `ExodusDataPort`.
 - Shared leaf: `@exodus/protocol` — branded ids, command envelope
   `requestId` / `expectedVersion`, event cursor `seq` | `resync`, `DataSource`,
-  unknown Usage, `TurnState` exclusions, `ExodusDataPort`.
+  unknown Usage, `TurnState` exclusions, `ExodusDataPort`, Bot/binding/freeze/
+  delivery/lifecycle/event contracts, `ExodusHostPort` and runtime RPC codecs.
+- Host: `@exodus/host` — SQLite WAL store, Bot identity, Main bindings,
+  frozen send, native Session Controller gate, lifecycle barriers.
 
 ## Verified commands
 
@@ -37,10 +41,15 @@ pnpm test
 pnpm check
 ```
 
-## NOT_VERIFIED (do not treat as done)
+## Explicit exclusions / NOT_VERIFIED
 
-- Whole-Turn frozen model selection (E01)
+- Queued-item → Steer conversion (explicitly unavailable; native remove-then-steer
+  is not atomically recoverable; keep explicit new Steer)
 - npm `@deepseek-ai/dsh` tarball ≡ git `39163dd`
 - Full product CLI/desktop and Client reconnect (Host unload/reload is proven)
 - Alaya runtime (candidate metadata only)
-- SQLite search/index opening (real query plugin runs with `openAt: 'never'`)
+- Native Session-query SQLite index opening (`openAt: 'never'`); authorized
+  cold Main search uses native JSONL, not a claimed SQLite search index.
+- One native browser bootstrap run returned 401 before Session readiness;
+  subsequent full-suite and three isolated browser checks passed. Its cause is
+  `NOT_VERIFIED`; diagnostics record paths/cookie metadata, never credentials.

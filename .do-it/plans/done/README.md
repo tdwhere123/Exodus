@@ -8,3 +8,7 @@ end-to-end closeout criteria.
 - [E00 — pinned native baseline and shared contracts](E00-baseline-and-shared-contracts.md)
   — accepted on `2026-11-16`; real native browser/Slot, Host lifecycle and
   confined source-build recovery verified. This is not whole-product acceptance.
+- [E01 — Host, Bot identity, Session binding and queue control](E01-host-bot-session-and-queue.md)
+  — accepted on `2026-11-16`; main-checkout build/check and 80 provider-free tests
+  verify native execution, recovery, authorization and private lifecycle boundaries.
+  E02 and all later cards remain paused; this authorized implementation round is complete.

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync, mkdirSync, realpathSync, symlinkSync, existsSync, globSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdirSync, realpathSync, symlinkSync, existsSync, globSync, writeFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -8,6 +8,21 @@ const stage = process.cwd()
 const source = '/build/upstream'
 const pin = JSON.parse(readFileSync('pins.json', 'utf8')).dsh
 process.chdir(source)
+const patchDir = join(stage, 'patches/dsh')
+if (existsSync(patchDir)) {
+  for (const name of readdirSync(patchDir).filter(file => file.endsWith('.patch')).sort()) {
+    const patch = join(patchDir, name)
+    const already = spawnSync('git', ['apply', '--reverse', '--check', patch], { cwd: source, stdio: 'ignore' })
+    if (already.status === 0) {
+      console.log('DSH patch already applied:', name)
+      continue
+    }
+    console.log('DSH patch:', name)
+    const applied = spawnSync('git', ['apply', '--whitespace=nowarn', patch], { cwd: source, stdio: 'inherit' })
+    if (applied.error) throw applied.error
+    if (applied.status !== 0) throw new Error(`DSH patch ${name} failed`)
+  }
+}
 // /usr/bin/cc uses /etc/alternatives on Debian; expose its resolved binary,
 // not the host /etc tree, inside the already-owned build root.
 const tools = resolve(source, '../build-bin')

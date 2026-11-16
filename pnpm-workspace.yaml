@@ -78,6 +78,7 @@ overrides:
   '@deepseek-ai/dsh-http-proxy': 'file:.cache/dsh-artifacts/deepseek-ai-dsh-http-proxy-0.2.2-rc.3.tgz'
   '@deepseek-ai/dsh-launch-environment': 'file:.cache/dsh-artifacts/deepseek-ai-dsh-launch-environment-0.2.2-rc.3.tgz'
   '@deepseek-ai/dsh-lazy-require': 'file:.cache/dsh-artifacts/deepseek-ai-dsh-lazy-require-0.2.2-rc.3.tgz'
+  '@deepseek-ai/dsh-llm-retry': 'file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz'
   '@deepseek-ai/dsh-llm': 'file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz'
   '@deepseek-ai/dsh-mcp-client': 'file:.cache/dsh-artifacts/deepseek-ai-dsh-mcp-client-0.2.2-rc.3.tgz'
   '@deepseek-ai/dsh-mcp-manager': 'file:.cache/dsh-artifacts/deepseek-ai-dsh-mcp-manager-0.2.2-rc.3.tgz'

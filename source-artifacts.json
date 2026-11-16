@@ -39,7 +39,7 @@
     "name": "@deepseek-ai/dsh-agent",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-agent-0.2.2-rc.3.tgz",
-    "integrity": "sha512-8yDkDe7D/dOpARjpiRMIEqON72BCQn+q8pGzU96Qf+5gGp1TEUDw6OLJVop9D5y00/Ewp21FKM76wPUOY8YXLQ=="
+    "integrity": "sha512-wrAejYx8NhSJd21V4oS/hHO4k+oNF2IFE4rWBsRT1WjyetkR8kxddTpOEQQYJ3aEcV302dXXeWto2HRzDTBF+w=="
   },
   {
     "name": "@deepseek-ai/dsh-agent-default-model",
@@ -51,7 +51,7 @@
     "name": "@deepseek-ai/dsh-agent-loop",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-agent-loop-0.2.2-rc.3.tgz",
-    "integrity": "sha512-AHOZdl7Wydbb6H3pcjv+96AiFbuav20Lk1CVjP2Gt/B/QOHJGn02abOu7TUmrBbv5Zk9TwDGJWccEWKV0V0+cA=="
+    "integrity": "sha512-HGgeg/kl8xqazmJB31hMw2eKkEGv8XdtvvKTalJu0TPs8PBapKBJv9JBDpb4oOs7xkZZWkExrU9ym2fRmJYs/A=="
   },
   {
     "name": "@deepseek-ai/dsh-agent-loop-testkit",
@@ -63,13 +63,13 @@
     "name": "@deepseek-ai/dsh-agent-preset-registry",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.3.tgz",
-    "integrity": "sha512-a0lo2OFRvrYYW8gKGoqiHvWpdER3dkg3Uq/8QyAfiQX0HR5JGt6wLbCmTYN1uAJ7vENYHS7UXiSQ/EDjHmkCog=="
+    "integrity": "sha512-AZ7mRK3MzTZSXFhD/h6MS30FxTga+fCxS8lQzQuzCVJxkywCvdw5nsL66AKZesZHiYkiqWsLusqM23la2IcoXw=="
   },
   {
     "name": "@deepseek-ai/dsh-agent-team",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-agent-team-0.2.2-rc.3.tgz",
-    "integrity": "sha512-AJzISg+9nFgzzjYoJLhhal2FYVelgXPMULjCpyJjQmeoZgMT++wVhGbDHxGnFq4FCKZK6Rse6cz0SdNh0d5I4Q=="
+    "integrity": "sha512-ouEMVcZIsr6IgRbtXERBgVXAjd2wIvVR3kdQzjE3XkJ+wF38hOk5ZyRa9KnCNVKi4aqjz0GNb7dxTttGMMPwKA=="
   },
   {
     "name": "@deepseek-ai/dsh-anonymous-user-id",
@@ -99,13 +99,13 @@
     "name": "@deepseek-ai/dsh-api-remotes",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-api-remotes-0.2.2-rc.3.tgz",
-    "integrity": "sha512-eTtfXm6khoQzF00az1jo9UPg5H+M3JxhV5FPC/Z1Fc4xoH4cGVnYcDamCu9uJEJzAZkvUgTBvsWUC9lJxfaHfA=="
+    "integrity": "sha512-BJ7GXKiaEZtR6It/06XIedKdkY4FwvUnNazpMTU9wuTwYmf3x61NOwwNJLiIGXWGF45eGLfZfXNvFPSF1FeUmw=="
   },
   {
     "name": "@deepseek-ai/dsh-api-session-controller",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-api-session-controller-0.2.2-rc.3.tgz",
-    "integrity": "sha512-4TB0GFe0IZmX7wz646mXqZZQXKnb9nSwbKV/s0gNPG/QO0EzfcBmZUK2VYzHbW+wq0WZndcG3WKpi8LGEIGriQ=="
+    "integrity": "sha512-Y7ykA1fUsggThHlybOeQogMxRlFYJXQGrppRysTJNc10EmMc7C/HjWrw5h/6oA1+uYXcl7G/rBgSQoOIwNoSqQ=="
   },
   {
     "name": "@deepseek-ai/dsh-api-settings-controller",
@@ -117,7 +117,7 @@
     "name": "@deepseek-ai/dsh-api-terminal-controller",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-api-terminal-controller-0.2.2-rc.3.tgz",
-    "integrity": "sha512-F4MSxHyJB8KpIqLLWVVrEj7AoEx+bOTKphqq/Rzf/+EBf3+OTKZu/UQB93Enh6uRKCOOtmWP4kAtZT2cSkT3nA=="
+    "integrity": "sha512-1wCFHSR6ckzTmpAGRLllzGZJefd0F+pDWVibS/mJ8fQCKgkgDN4u5kcNO0+hvP53e1bN8tRu6PMXruhhGOox0g=="
   },
   {
     "name": "@deepseek-ai/dsh-api-workspace-controller",
@@ -147,13 +147,13 @@
     "name": "@deepseek-ai/dsh-attachment",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-attachment-0.2.2-rc.3.tgz",
-    "integrity": "sha512-opFmOAozDcQvSO4UvHnxXPEdJ9IYwzOq2RpZQ41uMJ7FDqLf0IZhfQXENiqkWI24bz2KsSPggQuKKuL6maHOsw=="
+    "integrity": "sha512-HtFLjcxQGcKGCIgWqlC1Gbvc+Cgy1UhGbhdHuw0+d2jXCqQV5TG5WT6dGMY2K1cYmp9xsQllruj61IN/imnoTQ=="
   },
   {
     "name": "@deepseek-ai/dsh-attachment-local",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-attachment-local-0.2.2-rc.3.tgz",
-    "integrity": "sha512-XTY2Sdsp/zWwMb5g4U54aCpFeK+a34PS/ZdmzSiyM9/gNuIxRv9dvpB1tNy9PkGZP/FRXh30f5BgDu9SVHyK0A=="
+    "integrity": "sha512-ARjQEFzAVpS9SbDf26s5bT1IMwK9UuY4FImm/44ZLmKB+dviKsFBzLXWLPCoQKlc2VFZIDv906+XcK68K+fLqA=="
   },
   {
     "name": "@deepseek-ai/dsh-authorization",
@@ -183,7 +183,7 @@
     "name": "@deepseek-ai/dsh-client-file-upload",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-client-file-upload-0.2.2-rc.3.tgz",
-    "integrity": "sha512-BgIIVW7zeX2nDwn2c5C/wckeGa4yoKH+pLKHkmYVPpyJ5lCOgtd3/NpfDR/rglT7TmRAw71cSVQ+mAk7u/NQ3g=="
+    "integrity": "sha512-Q/e30UUoIjbbgXnmMe8a90BO/lYgSY1geD9YalWp/Rmk6KJy8XdWpuRvuuFzaDz1COrkQCV7sqSy0ip12fuyrw=="
   },
   {
     "name": "@deepseek-ai/dsh-client-modules",
@@ -279,7 +279,7 @@
     "name": "@deepseek-ai/dsh-commands",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-commands-0.2.2-rc.3.tgz",
-    "integrity": "sha512-mXncUaz5j1r+NqIuaxHt9w9BsvPaU2mgJqhi6iQt4FTEhABMs8hv1egeWkQcrR02twQW8z9nwFTPrgI3Bb4d7A=="
+    "integrity": "sha512-kG1waarPCQxRP/oiTQ1U/BUPLZkM623yI6sqJGT5GkFJq5XcLXNVQwzL7Fqyd7mBHPyQEqp9xqC3wGjQJso/WA=="
   },
   {
     "name": "@deepseek-ai/dsh-compaction",
@@ -303,7 +303,7 @@
     "name": "@deepseek-ai/dsh-cordis-host-runner",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-cordis-host-runner-0.2.2-rc.3.tgz",
-    "integrity": "sha512-XaIQiJjh1fNzFqNg46obgLrqzuVB8Zj9l48BKj5I4G+AF8se0mfbB/9MkDpMWh7ncGowOW0D8fWASmBQ4pIsDQ=="
+    "integrity": "sha512-S1gG41bqD0HdIuoaLROXApQPf9uci6P4ejOObcVTrQMbTNCIpN6JFS3HCkW2IrvbIk5Ux04swjTtVArCvHo6VQ=="
   },
   {
     "name": "@deepseek-ai/dsh-credentials",
@@ -363,7 +363,7 @@
     "name": "@deepseek-ai/dsh-goal",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-goal-0.2.2-rc.3.tgz",
-    "integrity": "sha512-AIEZ6yZ+cierZyK0mFAKXLD9lj+ATPguawW3sZf74cj1dp9kjmqseiurqU2LhtpDVGMiaE3lrywYjLw+OaiW/w=="
+    "integrity": "sha512-YjxyDm/cZkowZX6ifFfbfsjsGxh6LIh5iIl6JvQxrGP+ip/5hw4yZNuLZnA9AglIDrxOJ+BDI0coGTgzZygmKA=="
   },
   {
     "name": "@deepseek-ai/dsh-hmr",
@@ -424,6 +424,12 @@
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-lazy-require-0.2.2-rc.3.tgz",
     "integrity": "sha512-60KF/YeFXOolgqzFrYCUvF9DaYQengf4QOFx2LJ2njs9MYtqbMRBnXEnnmr6Xudcv3LFx/Kua3cGngucupDh1g=="
+  },
+  {
+    "name": "@deepseek-ai/dsh-llm-retry",
+    "version": "0.2.2-rc.3",
+    "filename": "deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz",
+    "integrity": "sha512-DMuoLpN/qLjVnXBQepCa/TlLf8xLIJOus4Eh5LJqZ7cL+YsNFoechC79KvhLhA9jy1BmDrcH1n5Di1xkwEZgPA=="
   },
   {
     "name": "@deepseek-ai/dsh-llm",
@@ -597,13 +603,13 @@
     "name": "@deepseek-ai/dsh-session-persistence",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-session-persistence-0.2.2-rc.3.tgz",
-    "integrity": "sha512-MN/v41LAvpldGHZ0n3TqFYG0CqFHdo7d1kH/Uu/DsE1zb5f4KLQwqgg7y/utPsyfIhv+OW3X/iHhWgKYluqrNw=="
+    "integrity": "sha512-raVegEyzrQqUuedCqCXE8iv6wxp05cZ2t1Vq0evYshu9jTaeOaxcSO/ypzh6CKTdc9IsFpcpG3xHwne0thfOmg=="
   },
   {
     "name": "@deepseek-ai/dsh-session-persistence-jsonl",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-session-persistence-jsonl-0.2.2-rc.3.tgz",
-    "integrity": "sha512-QFOgvSh2dWqnNWC38AeQC7Sx0BWjgV5LRPjdwwuILHJerhQKwu+Bpt/GMUyULrqnmFnY9UwGiu0bSf5bKriMWQ=="
+    "integrity": "sha512-vELfJGxVYbOKSUQmEDRfoxpWeNhksuenUVyhKvtsQo+sNItTB2nbeI1bq2UuGeQ6Vk81EuiAIfiQIhMgAHGuSQ=="
   },
   {
     "name": "@deepseek-ai/dsh-session-projection",
@@ -633,7 +639,7 @@
     "name": "@deepseek-ai/dsh-session-reference",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-session-reference-0.2.2-rc.3.tgz",
-    "integrity": "sha512-ZG6uPnURYLUdn1VZMUayEIxUb91NpSU/fgZn1q985zChszsForQNCU8m4cfYALZDRsTtS1eJD7a7EAGjvWuNxw=="
+    "integrity": "sha512-QdYDH90QQ24yI0pDozJ/JrzzyCc0yNWXDnwbLXhp6mAK/CAaQRZ/wL0Y6dcEsEZ6nO8Rg5Ark37/PnUvvBqibg=="
   },
   {
     "name": "@deepseek-ai/dsh-session-title",
@@ -687,7 +693,7 @@
     "name": "@deepseek-ai/dsh-subagent",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-subagent-0.2.2-rc.3.tgz",
-    "integrity": "sha512-5bdQqvRi5aQWHmWEPiCxvBr9xTn/T1eYwBYYET79mAPgEqeE4XwCrJTxx7iaSgStTPU4JnWXgjZujiXVytxohg=="
+    "integrity": "sha512-OKFqWCgvEJfSRAYTmD7Ts/Jye0jHkPTG1D9rcQC6YPCdUKCvkGOML2K+J0ghE1RRENHD0Mo6/PsGRqXZo/oWGQ=="
   },
   {
     "name": "@deepseek-ai/dsh-subprocess",
@@ -759,7 +765,7 @@
     "name": "@deepseek-ai/dsh-user-questions",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-user-questions-0.2.2-rc.3.tgz",
-    "integrity": "sha512-zPknbIGB/8Xm1UR8a5HOFlyedgCoSIA5r1WjLtApawr8B7in/E0GX9QbTaC9IEonkWCqJqRkTKoM9bVK9R0k8g=="
+    "integrity": "sha512-putMtwsTVTGuOISBUOOopPGjWPns2EP83IeARkathhoqppLIGzdztJODnUElYGfF2yq+hLxtHilo1nKUQABNcg=="
   },
   {
     "name": "@deepseek-ai/dsh-util-code-language",
@@ -819,7 +825,7 @@
     "name": "@deepseek-ai/dsh-working-directory",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-working-directory-0.2.2-rc.3.tgz",
-    "integrity": "sha512-W+IvxAEejxqf3MaSqDulkFP2FJKF0q1rj60dy0wda0lY4zDKTnOhsCTrT0qawyGMeyREBMXd8TgVev3D6/2XFA=="
+    "integrity": "sha512-uXRbA8/qdaFcyGQu8e+EUojaVjT6ThiESpEYNxKf4QRacRw1Y7wLcIGFnScHKMEh3lrD1iAjP2apfj1jHC5u7A=="
   },
   {
     "name": "@deepseek-ai/dsh-workspace",

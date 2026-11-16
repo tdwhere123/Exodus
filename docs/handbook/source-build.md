@@ -54,7 +54,7 @@ owned-loopback positive and host TCP/UDS negative canaries as tests.
   full-platform release prepack checks are deliberately not claimed. Only the
   required Linux/glibc flock addon is built; Landlock/musl/other-platform binaries
   and their runtime behavior remain **NOT_VERIFIED**.
-- `source-artifacts.json` pins all 144 tarball hashes. Installation verifies them,
+- `source-artifacts.json` pins all 145 tarball hashes (including native request retry). Installation verifies them,
   copies them to `.cache/dsh-artifacts`, and the checked-in workspace overrides
   prevent source/registry DSH mixing. `pnpm check:source-artifacts` checks cached
   hashes and the lockfile's family resolutions.

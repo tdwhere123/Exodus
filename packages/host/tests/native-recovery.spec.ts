@@ -1,0 +1,152 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { build } from 'esbuild'
+import { afterEach, expect, it } from 'vitest'
+import { bootExodusHost, type ExodusHostChain } from '../src/boot.ts'
+import { HostNativeDelivery } from '../src/delivery-port.ts'
+import { getAcceptedRequest } from '../src/send.ts'
+import { mainBindingForBot } from '../src/bindings.ts'
+import { lookupRpc, nativeEvents } from '../src/native-events.ts'
+
+const entries: { home: string, chain?: ExodusHostChain }[] = []
+afterEach(async () => {
+  for (const entry of entries.splice(0)) {
+    try { await entry.chain?.dispose() } finally { rmSync(entry.home, { recursive: true, force: true }) }
+  }
+})
+let workerPath: string | undefined
+async function worker() {
+  if (workerPath !== undefined) return workerPath
+  workerPath = resolve('packages/host/tests/.generated/native-crash-worker.mjs')
+  mkdirSync(dirname(workerPath), { recursive: true })
+  await build({ entryPoints: ['packages/host/tests/native-crash-worker.ts'], outfile: workerPath, bundle: true, packages: 'external', platform: 'node', format: 'esm', target: 'node24', logLevel: 'silent' })
+  return workerPath
+}
+for (const window of ['before_commit', 'after_business_commit', 'after_native_acceptance', 'after_native_receipt']) {
+  it(`recovers ${window} from an abruptly exited process using the original native identity, never blind replay`, async () => {
+    const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'crash-window-'))
+    const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+    const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
+    expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+    expect(readFileSync(join(home, 'crash-stage'), 'utf8')).toBe(window)
+    const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
+    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const host = restarted.host
+    const binding = mainBindingForBot(host.store, botId)!
+    if (window === 'before_commit') expect(getAcceptedRequest(host.store, 'crash-request')).toBeUndefined()
+    else expect(getAcceptedRequest(host.store, 'crash-request')?.deliveryState).toBe('native_accepted')
+    const recovered = await host.send({ requestId: 'crash-request', botId, text: 'one durable native message' })
+    expect(recovered.deliveryState).toBe('native_accepted')
+    expect(await lookupRpc(restarted.chain.ctx, binding.dshSessionId, recovered.nativeRequestId)).toMatchObject({ kind: 'accepted', receiptRef: recovered.receiptRef })
+    // Open/repair the cold native Session too, rather than claiming a JSONL read revives execution.
+    const resolved = await restarted.chain.ctx.sessionController.resolveAgent(binding.dshSessionId as never)
+    if ('error' in resolved) throw resolved.error
+    await resolved.agent.whenIdle()
+    const events = await nativeEvents(restarted.chain.ctx, binding.dshSessionId)
+    expect(events.filter(event => event.type === 'turn/start')).toHaveLength(1)
+    const acceptedInputs = new Set(events.flatMap(event => event.type === 'agent/inbox/spliced'
+      ? event.data.inserted.filter(message => 'rpcId' in message.source && message.source.rpcId === 'crash-request').map(message => message.id) : []))
+    expect(acceptedInputs.size).toBe(1)
+    const callsPath = join(home, 'provider-calls.jsonl')
+    const priorCalls = existsSync(callsPath) ? readFileSync(callsPath, 'utf8').trim().split('\n').filter(Boolean).length : 0
+    expect(priorCalls + restarted.chain.adapter.requests.length).toBeLessThanOrEqual(1)
+    expect(host.store.db.prepare('SELECT text FROM outbox WHERE request_id=?').get('crash-request')).toMatchObject({ text: '' })
+    await expect(host.send({ requestId: 'crash-request', botId, text: 'different payload' })).rejects.toThrow(/different payload/)
+  }, 30_000)
+}
+
+it('does not dispatch a committed request cancelled by an archive before the crashed process resumes', async () => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'crash-cancel-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+  const exited = spawnSync(process.execPath, [await worker(), home, 'archived_before_dispatch'], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr).toBe(73)
+  const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
+  const restarted = await bootExodusHost(home); entry.chain = restarted
+  expect(getAcceptedRequest(restarted.host.store, 'crash-request')?.deliveryState).toBe('cancelled')
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+  expect((await restarted.host.send({ requestId: 'crash-request', botId, text: 'one durable native message' })).deliveryState).toBe('cancelled')
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+}, 30_000)
+
+it('returns typed unknown delivery without blind submission and coalesces concurrent recovery behind one dispatch lease', async () => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'unknown-delivery-'))
+  const restarted = await bootExodusHost(home); entries.push({ home, chain: restarted })
+  const host = restarted.host
+  const bot = await host.createBot({ requestId: 'unknown-bot', name: 'Unknown', defaultProviderId: 'exodus-fake', defaultModelId: 'fake-model' })
+  const lookup = host.native.lookupRequest.bind(host.native)
+  host.native.lookupRequest = async () => ({ kind: 'unknown' })
+  const initial = await host.send({ requestId: 'uncertain', botId: bot.botId, text: 'recover safely' })
+  expect(initial).toMatchObject({ deliveryState: 'unknown_pending_reconcile', receiptRef: null })
+  const unknown = await Promise.all(Array.from({ length: 5 }, () => host.reconcile('uncertain')))
+  expect(unknown.every(value => value.deliveryState === 'unknown_pending_reconcile')).toBe(true)
+  expect(host.store.db.prepare('SELECT retry_count FROM outbox WHERE request_id=?').get('uncertain')).toMatchObject({ retry_count: 0 })
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+  const row = host.store.db.prepare('SELECT delivery_id,payload_digest FROM outbox WHERE request_id=?').get('uncertain') as { delivery_id: string, payload_digest: string }
+  const port = new HostNativeDelivery(host.store, host.native)
+  expect(await port.submit({ deliveryId: row.delivery_id, bindingId: initial.bindingId, dshSessionId: initial.dshSessionId, nativeRequestId: initial.nativeRequestId, payloadDigest: row.payload_digest, snapshot: initial.snapshot, text: 'forged body', mode: 'queue' })).toMatchObject({ kind: 'rejected' })
+  expect(await port.reconcile({ dshSessionId: initial.dshSessionId, nativeRequestId: initial.nativeRequestId, payloadDigest: 'forged digest' })).toMatchObject({ kind: 'rejected' })
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+  const snapshot = host.events({ kind: 'resync' })
+  if (snapshot.kind !== 'resync') throw new Error('expected recovery snapshot')
+  expect(snapshot.snapshot.deliveries).toContainEqual({ requestId: 'uncertain', bindingId: initial.bindingId, deliveryState: 'unknown_pending_reconcile', receiptRef: null })
+  host.native.lookupRequest = lookup
+  const receipts = await Promise.all(Array.from({ length: 5 }, () => host.reconcile('uncertain')))
+  expect(new Set(receipts.map(value => value.receiptRef)).size).toBe(1)
+  const resolved = await restarted.chain.ctx.sessionController.resolveAgent(initial.dshSessionId as never)
+  if ('error' in resolved) throw resolved.error
+  await resolved.agent.whenIdle()
+  expect(restarted.chain.adapter.requests).toHaveLength(1)
+  expect(host.store.db.prepare('SELECT retry_count FROM outbox WHERE request_id=?').get('uncertain')).toMatchObject({ retry_count: 1 })
+}, 30_000)
+
+it('resumes per-session permanent deletion after a process dies after actual unlink but before its cleanup receipt commits', async () => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'crash-delete-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+  const exited = spawnSync(process.execPath, [await worker(), home, 'during_delete'], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr).toBe(73)
+  const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
+  const { privatePath } = JSON.parse(readFileSync(join(home, 'cleanup-identity.json'), 'utf8')) as { privatePath: string }
+  const restarted = await bootExodusHost(home); entry.chain = restarted
+  expect(restarted.host.listBots().find(bot => bot.botId === botId)).toMatchObject({ lifecycleState: 'deleted_tombstone', name: 'Deleted', defaultProviderId: null })
+  const targets = restarted.host.store.db.prepare('SELECT state FROM lifecycle_targets').all() as { state: string }[]
+  expect(targets).toHaveLength(4)
+  expect(targets.every(target => target.state === 'completed')).toBe(true)
+  expect(await restarted.chain.ctx.sessionPersistence.list()).toHaveLength(0)
+  expect(existsSync(privatePath)).toBe(false)
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+  await expect(restarted.host.restore(botId)).rejects.toThrow(/irreversible/)
+}, 30_000)
+
+for (const window of ['queued_fifo', 'queued_emergency']) {
+  it(`startup resumes only safe native FIFO work without UI or a new send (${window})`, async () => {
+    const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'queued-restart-'))
+    const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+    const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
+    expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+    const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
+    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const id = mainBindingForBot(restarted.host.store, botId)!.dshSessionId
+    expect(getAcceptedRequest(restarted.host.store, 'queued-one')?.deliveryState).toBe('native_accepted')
+    if (window === 'queued_emergency') {
+      expect(restarted.chain.ctx.agents.get(id as never)).toBeUndefined()
+      expect(restarted.chain.adapter.requests).toHaveLength(0)
+      return
+    }
+    const agent = restarted.chain.ctx.agents.get(id as never)
+    expect(agent, 'startup itself must activate pending native FIFO').toBeDefined()
+    await agent!.whenIdle()
+    expect(restarted.chain.adapter.requests).toHaveLength(2)
+    const events = await nativeEvents(restarted.chain.ctx, id)
+    expect(events.filter(event => event.type === 'turn/start')).toHaveLength(3)
+    const users = events.filter(event => event.type === 'user/message').filter(event => event.data.source.kind === 'user')
+    expect(users.map(event => 'rpcId' in event.data.source ? event.data.source.rpcId : null)).toEqual(['interrupted', 'queued-one', 'queued-two'])
+    expect(users.map(event => event.data.content.filter(part => part.type === 'text').map(part => part.text).join(''))).toEqual([
+      'interrupted effect must never replay', 'safe FIFO one', 'safe FIFO two',
+    ])
+    expect(readFileSync(join(home, 'provider-calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))).toEqual([{ process: 'worker', input: 'interrupted' }])
+    expect(agent!.inbox.nextStep).toHaveLength(0)
+    expect(agent!.inbox.nextTurn).toHaveLength(0)
+  }, 30_000)
+}

@@ -1,0 +1,34 @@
+export { HostError } from './errors.ts'
+export { HostStore } from './store.ts'
+export {
+  batchCreateBots,
+  createBot,
+  getBot,
+  listBots,
+  readSettings,
+  retryBatchCreateFailures,
+  setPrimaryBot,
+  updateBotDefaults,
+  type BatchCreateItem,
+  type BatchCreateResult,
+  type CreateBotInput,
+  type ModelCatalogEntry,
+} from './identity.ts'
+export { insertBinding, getBinding, listBindings, mainBindingForBot, bindingBySession } from './bindings.ts'
+export { HostNativeDelivery } from './delivery-port.ts'
+export { acceptSend, getAcceptedRequest, reconcileSend, type AcceptSendInput, type AcceptedSend } from './send.ts'
+export { createBotWithMainBinding } from './bot-creation.ts'
+export {
+  editQueuedText,
+  queueView,
+  refuseQueuedSteerConversion,
+  removeQueuedItem,
+  setEmergencyStop,
+  stopCurrentTurn,
+} from './queue.ts'
+export { archiveBot, permanentlyDeleteBot, restoreBot, readOp } from './lifecycle.ts'
+export { eventsSince, markRead, readAlerts, searchMain, refuseRoomSearch } from './projection.ts'
+export { applyExodusHost, mountExodusHost, ExodusHostPlugin, ExodusHost, type HostPluginConfig } from './plugin.ts'
+export { bootExodusHost, type ExodusHostChain } from './boot.ts'
+export { createLiveNative } from './live-native.ts'
+export { trustedNativeDispatch, runTrustedNative, type NativeRuntime } from './native-runtime.ts'

@@ -3,6 +3,12 @@ type Brand<T, Name extends string> = T & { readonly __brand: Name }
 export type BotId = Brand<string, 'BotId'>
 export type RequestId = Brand<string, 'RequestId'>
 export type EventCursorSeq = Brand<number, 'EventCursorSeq'>
+export type BindingId = Brand<string, 'BindingId'>
+export type DeliveryId = Brand<string, 'DeliveryId'>
+export type NativeRequestId = Brand<string, 'NativeRequestId'>
+export type LifecycleOpId = Brand<string, 'LifecycleOpId'>
+export type RoomId = Brand<string, 'RoomId'>
+export type WorkItemId = Brand<string, 'WorkItemId'>
 
 function requireNonEmpty(value: string, label: string): string {
   if (value.length === 0) throw new Error(`${label} must be a non-empty string`)
@@ -15,6 +21,30 @@ export function botId(value: string): BotId {
 
 export function requestId(value: string): RequestId {
   return requireNonEmpty(value, 'requestId') as RequestId
+}
+
+export function bindingId(value: string): BindingId {
+  return requireNonEmpty(value, 'bindingId') as BindingId
+}
+
+export function deliveryId(value: string): DeliveryId {
+  return requireNonEmpty(value, 'deliveryId') as DeliveryId
+}
+
+export function nativeRequestId(value: string): NativeRequestId {
+  return requireNonEmpty(value, 'nativeRequestId') as NativeRequestId
+}
+
+export function lifecycleOpId(value: string): LifecycleOpId {
+  return requireNonEmpty(value, 'lifecycleOpId') as LifecycleOpId
+}
+
+export function roomId(value: string): RoomId {
+  return requireNonEmpty(value, 'roomId') as RoomId
+}
+
+export function workItemId(value: string): WorkItemId {
+  return requireNonEmpty(value, 'workItemId') as WorkItemId
 }
 
 export function eventCursorSeq(value: number): EventCursorSeq {

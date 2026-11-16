@@ -14,9 +14,11 @@ Declared version: 0.2.2-rc.3
 License: MIT
 Copyright (c) 2026 DeepSeek
 
-This repository builds the unmodified pinned DSH/Cordis source tree into
-ignored local package artifacts; `source-artifacts.json` and `pnpm-lock.yaml`
-record their integrity. It does not rely on registry/source equivalence.
+This repository builds the pinned DSH/Cordis source tree into ignored local
+package artifacts; `source-artifacts.json` and `pnpm-lock.yaml` record their
+integrity. It does not rely on registry/source equivalence. E01 may apply
+`patches/dsh/` to a disposable build copy of commit `39163dd` before packing;
+the sibling deepseek-harness checkout is never mutated.
 Vendored Cordis/cosmokit/schemastery/Loader packages retain their upstream MIT
 LICENSE files. DSH's complete upstream dependency notices are available in
 THIRD_PARTY_NOTICES.md at the pinned source commit. Build caches and browser

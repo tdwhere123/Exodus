@@ -25,7 +25,7 @@ export async function runSourceBuild(options: SourceBuildOptions): Promise<numbe
   const stage = join(launch, 'stage')
   const canaries = await listenHostCanaries()
   try {
-    for (const path of ['packages/test-isolation/src', 'scripts/build-dsh-inner.mjs', 'scripts/native-roster.json', 'packages/native-chain/package.json', 'pins.json']) {
+    for (const path of ['packages/test-isolation/src', 'scripts/build-dsh-inner.mjs', 'scripts/native-roster.json', 'packages/native-chain/package.json', 'pins.json', 'patches/dsh']) {
       copyFiltered(join(options.worktree, path), join(stage, path), options.worktree)
     }
     const command = [process.execPath, join(stage, 'packages/test-isolation/src/inner.ts'),

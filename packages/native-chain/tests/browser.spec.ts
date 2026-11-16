@@ -12,6 +12,10 @@ describe('production native browser chain', () => {
     const { chain, origin, entryUrl, page } = fixture
     const errors: string[] = []
     const streams: string[] = []
+    const deniedPaths: string[] = []
+    page.on('response', response => {
+      if (response.status() === 401) deniedPaths.push(new URL(response.url()).pathname)
+    })
     page.on('pageerror', error => { errors.push(error.message) })
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
     page.on('websocket', socket => {
@@ -67,7 +71,8 @@ describe('production native browser chain', () => {
       console.log(`Native browser evidence: ${evidence}`)
     } catch (error) {
       console.error('Native browser diagnostics:', errors, await page.locator('body').innerText(),
-        { streamErrors: streams.filter(frame => frame.includes('error')), providerCalls: chain.adapter.requests.length })
+        { streamErrors: streams.filter(frame => frame.includes('error')), providerCalls: chain.adapter.requests.length,
+          deniedPaths, cookies: (await page.context().cookies()).map(cookie => ({ name: cookie.name, path: cookie.path, httpOnly: cookie.httpOnly })) })
       throw error
     } finally {
       await fixture.dispose()

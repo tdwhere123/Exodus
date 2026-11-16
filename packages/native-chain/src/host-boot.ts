@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import * as LlmRetry from '@deepseek-ai/dsh-llm-retry'
 import AgentDefaultModel from '@deepseek-ai/dsh-agent-default-model'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -52,9 +53,10 @@ export async function bootHost(home: string): Promise<HostChain> {
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   applyFakeLlm(ctx, adapter)
   await ctx.plugin(AgentDefaultModel, { provider: FAKE_PROVIDER, model: FAKE_MODEL })
-  await ctx.plugin(LocalAttachmentStore)
+  await ctx.plugin(LocalAttachmentStore, { dshHome: home })
   await ctx.plugin(CommandRuntime)
   await mountAgentLoopTestHarness(ctx)
+  await ctx.plugin(LlmRetry)
   await applyJsonl(ctx, { root: dirs.sessions, compression: 'none' } as JsonlConfig)
   await ctx.plugin(Storage)
   await ctx.plugin({

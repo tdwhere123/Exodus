@@ -39,6 +39,13 @@ outside both mounts, and artifact ingestion checks pinned regular files before
 reading/publishing anything. Ownership and interrupted-run recovery are detailed
 in [source-build.md](source-build.md#acquisitionbuild-ownership-and-recovery).
 
+The process-crash acceptance fixture is compiled inside the staged sandbox. Its
+Node children inherit that sandbox's PID/network/filesystem boundaries and use
+only synthetic SQLite/JSONL/attachment data and the local fake LLM. Abrupt exits
+exercise real recovery without opening external Provider or real user-data paths.
+Use `EXODUS_KEEP_ISOLATION_EVIDENCE=1 pnpm test` only when retaining evidence;
+do not apply that flag to `pnpm check`, whose launcher guard verifies cleanup.
+
 The only extra host input is the current Node installation's `include/node`
 header directory, not the Node installation or home prefix. GCC and shared
 libraries are already inside the read-only `/usr` mount. The resolved GCC binary

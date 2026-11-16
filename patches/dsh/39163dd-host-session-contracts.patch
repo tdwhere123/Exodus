@@ -1,0 +1,759 @@
+--- a/packages/core/agent-loop/src/agent.ts
++++ b/packages/core/agent-loop/src/agent.ts
+@@ -148,7 +148,12 @@
+     this.scope = createScope(loopCtx, this)
+     this.ctx = this.scope.ctx
+     this.model = new AgentModel(projections.modelSelection, session, options)
+-    this.inbox = new ReactLoopInbox(projections.inbox, session, this.dispatch)
++    this.inbox = new ReactLoopInbox(projections.inbox, session, this.dispatch, (target, inserted) => {
++      const admission = this.loopCtx.get('agentInboxAdmission') as {
++        check(session: Session, target: InboxTarget, inserted: readonly UserMessage[]): void
++      } | undefined
++      admission?.check(session, target, inserted)
++    })
+     this.phase = { kind: 'idle', lastTurn }
+     this.runtimeContext = new RuntimeContextProjection(this.ctx, session)
+     this.systemPrompt = new SystemPromptProjection(session)
+@@ -177,6 +182,13 @@
+     if (wakeup) this.wakeDriver(wakingAfterAbort)
+   }
+
++  resumePendingTurns(): void {
++    if (this.phase.kind !== 'idle' || this.inbox.nextTurn.length === 0) return
++    // A cold next-step supplement belongs to the interrupted Turn, not its successor.
++    this.inbox.splice('next-step', 0, this.inbox.nextStep.length, [])
++    this.wakeDriver()
++  }
++
+   followup(input: UserMessage): void {
+     this.send(input, 'next-turn', true)
+   }
+@@ -195,6 +207,7 @@
+     } finally {
+       // Queue persistence must not prevent cancellation of admitted work.
+       if (this.phase.kind !== 'idle') {
++        if (options.keepInbox && this.inbox.nextTurn.length > 0) this.phase.wakeRequested = true
+         if (!options.keepInbox) this.phase.wakeRequested = false
+         this.phase.abort.abort(cause)
+       }
+@@ -286,15 +299,48 @@
+     }
+   }
+
++
++  /**
++   * Resolve Provider/Model/Effort before tool and prompt assembly. A Host may
++   * bind an accepted-request snapshot for the whole Turn; unmanaged Sessions
++   * keep the mutable Session selection.
++   */
++  private async resolveStepSelection(
++    target: InboxTarget,
++    position: { turn: number; step: number },
++    claimed: readonly UserMessage[],
++  ): Promise<Readonly<ModelSelection>> {
++    const resolver = this.loopCtx.get('agentTurnSelection') as {
++      resolve(input: {
++        agent: Agent
++        target: InboxTarget
++        turn: number
++        step: number
++        claimed: readonly UserMessage[]
++      }): Readonly<ModelSelection> | undefined | Promise<Readonly<ModelSelection> | undefined>
++    } | undefined
++    const resolved = await resolver?.resolve({
++      agent: this,
++      target,
++      turn: position.turn,
++      step: position.step,
++      claimed,
++    })
++    const selection = resolved ?? this.model.current()
++    if (selection === undefined) {
++      throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or record a model selection`)
++    }
++    return selection
++  }
++
+   private async preStep(target: InboxTarget, position: { turn: number; step: number }): Promise<PreparedStep> {
+     /* v8 ignore next -- private callers establish the running phase before proposing a step */
+     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": pre-step outside running phase`)
+     const signal = this.phase.abort.signal
++    const admission = this.loopCtx.get('agentInboxAdmission') as { beforeClaim(session: Session): void } | undefined
++    admission?.beforeClaim(this.session)
+     const claimed = this.inbox.claim(target, position.turn)
+-    const selection = this.model.current()
+-    if (selection === undefined) {
+-      throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or record a model selection`)
+-    }
++    const selection = await this.resolveStepSelection(target, position, claimed)
+     const toolSet = await this.loopCtx.tools.resolve({ agent: this, modelSelection: selection, signal })
+     try {
+       const assembly = await this.loopCtx.systemPrompt.assemble({ ...assembleContextFor(this, signal), modelSelection: selection, toolSet })
+@@ -749,3 +795,18 @@
+     return request
+   }
+ }
++
++declare module '@deepseek-ai/cordis' {
++  interface Context {
++    /** Optional Host resolver used before each step's tool/prompt assembly. */
++    agentTurnSelection?: {
++      resolve(input: {
++        agent: Agent
++        target: InboxTarget
++        turn: number
++        step: number
++        claimed: readonly UserMessage[]
++      }): Readonly<ModelSelection> | undefined | Promise<Readonly<ModelSelection> | undefined>
++    }
++  }
++}
+--- a/packages/core/agent-loop/src/inbox.ts
++++ b/packages/core/agent-loop/src/inbox.ts
+@@ -75,6 +75,7 @@
+     private readonly readState: () => InboxState,
+     private readonly session: Session,
+     private readonly dispatch: AgentEventDispatch,
++    private readonly admit?: (target: InboxTarget, inserted: readonly UserMessage[]) => void,
+   ) {}
+
+   /** Prompts awaiting individual turns. */
+@@ -190,6 +191,7 @@
+     inserted: UserMessage[],
+     discardRemoved: boolean,
+   ): UserMessage[] {
++    this.admit?.(target, inserted)
+     const state = this.readState()
+     const inbox = state[target]
+     const truncatedStart = Math.trunc(start)
+--- a/packages/session/working-directory/src/index.ts
++++ b/packages/session/working-directory/src/index.ts
+@@ -36,6 +36,7 @@
+   }
+   interface Context {
+     workingDirectory: WorkingDirectoryService
++    agentWorkingDirectory?: { resolve(session: Session): { cwd: string | null } | undefined }
+   }
+ }
+
+@@ -115,7 +116,9 @@
+     })
+     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
+       if (context.agent === undefined) return next()
+-      await this.ensure(context.agent, context.signal)
++      if (ctx.get('agentWorkingDirectory')?.resolve(context.agent.session)?.cwd !== null) {
++        await this.ensure(context.agent, context.signal)
++      }
+       const assembly = await next()
+       this.lifecycle.signal.throwIfAborted()
+       const text = this.contextText(context.agent.session)
+@@ -139,6 +142,11 @@
+    * @returns its effective absolute directory.
+    */
+   get(session: Session): string {
++    const owned = this.ctx.get('agentWorkingDirectory')?.resolve(session)
++    if (owned !== undefined) {
++      if (owned.cwd === null) throw new WorkingDirectoryError('Choose a workspace before file/project operations.', 'WORKING_DIRECTORY_UNAVAILABLE')
++      return owned.cwd
++    }
+     return this.workingDirectoryProjectionHandle.stateOf(session) ?? this.defaultDirectory
+   }
+
+@@ -195,6 +203,7 @@
+   }
+
+   private contextText(session: Session): string {
++    if (this.ctx.get('agentWorkingDirectory')?.resolve(session)?.cwd === null) return 'No working directory selected. File/project operations are unavailable.'
+     return `Current working directory: ${JSON.stringify(this.get(session))}.`
+   }
+
+--- a/packages/api/session-controller/src/agent.ts
++++ b/packages/api/session-controller/src/agent.ts
+@@ -3,7 +3,7 @@
+ import { randomUUID } from 'node:crypto'
+ import { mkdir } from 'node:fs/promises'
+ import type { Context } from '@deepseek-ai/cordis'
+-import type { Agent, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
++import type { Agent, AgentHandle, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
+ import type {} from '@deepseek-ai/dsh-agent-default-model'
+ import { installModelSelection } from '@deepseek-ai/dsh-agent'
+ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+@@ -114,6 +114,27 @@
+
+ /** Owns every operation that may create, resume, or configure a Web Agent. */
+ export class ApiSessionAgentController {
++  private readonly handles = new Map<SessionId, AgentHandle>()
++
++  /** Retain the disposer capability with the owner that acquired the writer. */
++  own(handle: AgentHandle): Agent {
++    this.handles.set(handle.agent.id, handle)
++    return handle.agent
++  }
++
++  /** Host-only teardown before storage deletion. */
++  async disposeSession(id: SessionId): Promise<void> {
++    await this.claims.get(id)
++    await this.resumes.get(id)?.catch(() => undefined)
++    const handle = this.handles.get(id)
++    if (handle === undefined) {
++      if (this.ctx.agents.get(id) !== undefined) throw new Error('Session writer belongs to another owner')
++      return
++    }
++    await handle.dispose()
++    this.handles.delete(id)
++  }
++
+   private readonly resumes = new Map<SessionId, Promise<Agent>>()
+   private readonly claims = new Map<SessionId, Promise<void>>()
+   private readonly imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
+@@ -310,11 +331,11 @@
+     if (published !== undefined && hasApiSessionSubagentOwner(published)) {
+       throw new ApiSessionSubagentOwnership(sessionId)
+     }
+-    return (await this.ctx.agents.resume({
++    return this.own(await this.ctx.agents.resume({
+       resumeSessionId: sessionId,
+       agentOptions: this.agentOptions(),
+       setup: composition.setup,
+-    })).agent
++    }))
+   }
+
+   private async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
+@@ -364,11 +385,11 @@
+     if (!reusable) return this.createMinted(request.cwd, composition)
+     this.assertPresetApplicable(sessionId, request.agentPreset)
+     try {
+-      return (await this.ctx.agents.resume({
++      return this.own(await this.ctx.agents.resume({
+         resumeSessionId: sessionId,
+         agentOptions: this.agentOptions(),
+         setup: this.reuseSetup(composition),
+-      })).agent
++      }))
+     } catch (error: unknown) {
+       if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request.cwd, composition)
+       if (!(error instanceof Error) || error.name !== 'SessionAlreadyOwnedError') throw error
+@@ -439,7 +460,7 @@
+     } catch (error: unknown) {
+       throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
+     }
+-    return (await this.ctx.agents.create({
++    return this.own(await this.ctx.agents.create({
+       sessionId,
+       agentOptions: this.agentOptions(),
+       meta: {
+@@ -447,7 +468,7 @@
+         ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
+       },
+       setup: composition.setup,
+-    })).agent
++    }))
+   }
+
+   private agentOptions(): AgentOptions {
+--- a/packages/api/session-controller/src/index.ts
++++ b/packages/api/session-controller/src/index.ts
+@@ -269,6 +269,20 @@
+    * @param sessionId - Session identity whose Agent owns the operation.
+    * @returns the live Agent or the stable Session-domain failure.
+    */
++  /** Host-only release of Agent, scope, registry and persistence writer. */
++  disposeSession(sessionId: SessionId): Promise<void> {
++    return this.agents.disposeSession(sessionId)
++  }
++
++  /** Host startup recovery: cold projection selects work; native resume repairs interrupted history. */
++  async resumePending(sessionId: SessionId): Promise<void> {
++    using observation = await this.ctx.sessionQuery.observeSession(sessionId)
++    if ((observation.projections?.values.inbox?.['next-turn'].length ?? 0) === 0) return
++    const resolved = await this.agents.resolveObservedAgent(observation)
++    if ('error' in resolved) throw resolved.error
++    resolved.agent.resumePendingTurns()
++  }
++
+   resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult> {
+     return this.agents.resolveAgent(sessionId)
+   }
+--- a/packages/api/session-controller/src/commands.ts
++++ b/packages/api/session-controller/src/commands.ts
+@@ -55,6 +55,26 @@
+   SessionRequestId,
+ } from './types.ts'
+
++
++function inboxItemVersion(session: Session, itemId: MessageId): number {
++  let version = 0
++  for (const event of session.snapshotEvents()) {
++    if (event.type !== 'agent/inbox/spliced') continue
++    const inserted = event.data.inserted ?? []
++    if (inserted.some(message => message.id === itemId)) version = event.seq
++  }
++  return version
++}
++
++function currentTurnNumber(session: Session): number | null {
++  let turn: number | null = null
++  for (const event of session.snapshotEvents()) {
++    if (event.type === 'turn/start') turn = event.data.turn
++    if (event.type === 'turn/end') turn = null
++  }
++  return turn
++}
++
+ type PromptContentCandidate =
+   | SessionPromptRequest['content'][number]
+   | Extract<SessionUpdateQueueRequest['action'], { readonly kind: 'edit' }>['content'][number]
+@@ -276,7 +296,7 @@
+     const composition = await this.agents.composeAgent(this.agents.presetForObservation(source))
+     try {
+       const { provider, model } = this.ctx.agentDefaultModel.currentSelection()
+-      await this.ctx.agents.create({
++      this.agents.own(await this.ctx.agents.create({
+         sessionId: childId,
+         seed,
+         inheritedEventCount: SessionLogOffset(boundary + 1),
+@@ -289,7 +309,7 @@
+         },
+         agentOptions: { provider, model },
+         setup: composition.setup,
+-      })
++      }))
+     } catch (error) {
+       throw new RemoteError(
+         'gateway/internal',
+@@ -359,7 +379,7 @@
+             }
+           }
+         }
+-        const content = await this.ctx.attachments.admitPromptContent(admission.content)
++        const content = await this.ctx.attachments.withSessionOwner(agent.id, () => this.ctx.attachments.admitPromptContent(admission.content))
+         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+         const message: UserMessage = createUserMessage({ content, source })
+         if (this.ctx.agents.get(agent.id) !== agent) {
+@@ -489,6 +509,9 @@
+       throw new RemoteError('session/queue-item-not-found', 'queued item is no longer pending', { itemId: request.itemId })
+     }
+     const { target, message } = located
++    if (request.ifVersion !== undefined && inboxItemVersion(agent.session, request.itemId) !== request.ifVersion) {
++      throw new RemoteError('session/agent-busy', 'queued item version conflict', { reason: 'QUEUE_VERSION_CONFLICT' })
++    }
+     if (request.action.kind === 'steer' && (target !== 'next-turn' || agent.status !== 'running')) {
+       throw new RemoteError('session/steer-unavailable', 'current turn no longer accepts steering', { itemId: request.itemId })
+     }
+@@ -535,6 +558,13 @@
+     if (hasApiSessionSubagentOwner(agent.session)) {
+       throw apiSessionSubagentOwnershipError(request.sessionId)
+     }
++    if (request.turn !== undefined) {
++      if (agent.status !== 'running' || currentTurnNumber(agent.session) !== request.turn) {
++        throw new RemoteError('session/agent-busy', 'stop target Turn is no longer current', { reason: 'TURN_MISMATCH' })
++      }
++    }
++    // Unclaimed next-step input belongs to the captured Turn, never its FIFO successor.
++    if (request.turn !== undefined) agent.inbox.splice('next-step', 0, agent.inbox.nextStep.length, [])
+     agent.cancel({ kind: 'user' }, { keepInbox: true })
+     return { accepted: true }
+   }
+--- a/packages/api/session-controller/src/types.ts
++++ b/packages/api/session-controller/src/types.ts
+@@ -354,6 +354,8 @@
+ export interface SessionUpdateQueueRequest {
+   readonly sessionId: SessionId
+   readonly itemId: MessageId
++  /** Last inbox splice seq that wrote this item; mismatch refuses the mutation. */
++  readonly ifVersion?: number
+   readonly action: QueueAction
+ }
+
+@@ -365,6 +367,8 @@
+ /** Active-turn cancellation request. */
+ export interface SessionCancelRequest {
+   readonly sessionId: SessionId
++  /** Active Turn number captured by the caller; mismatch refuses cancellation. */
++  readonly turn?: number
+ }
+
+ /** Receipt after cancellation is admitted to the live Agent. */
+--- a/packages/session/session-persistence/src/index.ts
++++ b/packages/session/session-persistence/src/index.ts
+@@ -208,6 +208,12 @@
+    * @returns one snapshot per stored session.
+    */
+   abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
++
++  /**
++   * Permanently remove one stored Session's dedicated directory under this
++   * backend root. Live write ownership must already have been released.
++   */
++  abstract delete(id: SessionId): Promise<void>
+ }
+
+ export default SessionPersistence
+--- a/packages/session/session-persistence-jsonl/src/index.ts
++++ b/packages/session/session-persistence-jsonl/src/index.ts
+@@ -15,7 +15,7 @@
+ } from '@deepseek-ai/dsh-session-format-catalog'
+ import { readdirSync, type Dirent } from 'node:fs'
+ import { open, mkdir, readdir, realpath, link, rm, stat, truncate } from 'node:fs/promises'
+-import { dirname, join, resolve } from 'node:path'
++import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+ import { performance } from 'node:perf_hooks'
+ import { scheduler } from 'node:timers/promises'
+ import { createHash, randomBytes } from 'node:crypto'
+@@ -586,6 +586,29 @@
+     return snapshots
+   }
+
++  /**
++   * Remove the dedicated Session directory after verifying it is inside this
++   * backend root. Does not walk parent project directories.
++   */
++  async delete(id: SessionId): Promise<void> {
++    this.tracker.claimWrite(id)
++    let lease: SessionWriteLease | undefined
++    try {
++    const snapshot = await this.stat(id)
++    if (snapshot === undefined) return
++    const dir = sessionDir(this.root, snapshot.header.cwd, id)
++    const rel = relative(this.root, dir)
++    if (rel.startsWith('..') || isAbsolute(rel) || rel.length === 0) {
++      throw new Error(`session-persistence-jsonl: refused to delete "${id}" outside the backend root`)
++    }
++    lease = await this.acquireLease(id, undefined, dir)
++    this.coldLogMemo.delete(id)
++    await rm(dir, { recursive: true, force: true })
++    } finally {
++      try { await lease?.release() } finally { this.tracker.releaseClaim(id) }
++    }
++  }
++
+   // --- handle-facing storage internals (package-private via the handle class below) ---
+
+   /** Resolve and read one stored log, refusing loudly when the artifact is absent. */
+--- a/packages/attachment/attachment/src/index.ts
++++ b/packages/attachment/attachment/src/index.ts
+@@ -79,6 +79,12 @@
+     super(ctx, 'attachments')
+   }
+
++  /** Bind trusted native Session ownership while storage runs. */
++  withSessionOwner<T>(_session: string, action: () => Promise<T>): Promise<T> { return action() }
++
++  /** False means the backend cannot establish private cleanup. */
++  async purgeSession(_session: string, _preservedIds: readonly string[]): Promise<boolean> { return false }
++
+   /** Deployment-resolved image policy used by authoritative and fast-path validation. */
+   abstract readonly imageLimits: ImageAttachmentLimits
+
+--- a/packages/attachment/attachment-local/src/index.ts
++++ b/packages/attachment/attachment-local/src/index.ts
+@@ -1,6 +1,8 @@
+ /** Local durable attachment backend rooted below `DSH_HOME`. @module @deepseek-ai/dsh-attachment-local */
+
+ import { join } from 'node:path'
++import { createHash } from 'node:crypto'
++import { AttachmentOwnership } from './ownership.ts'
+ import { Context } from '@deepseek-ai/cordis'
+ import z from '@deepseek-ai/schemastery'
+ import { AttachmentStore } from '@deepseek-ai/dsh-attachment'
+@@ -20,7 +22,7 @@
+ import { CompressionLimiter, compressionFailure } from './compression-limiter.ts'
+ import { commitPreparedImageFile, normalizedImagePath, prepareImageFile, readImageFile, validateImageFile } from './store.ts'
+ import {
+-  readFileStreamVerbatim, saveFileStreamVerbatim, saveFileVerbatim, storedFilePath,
++  fileLeafName, readFileStreamVerbatim, saveFileStreamVerbatim, saveFileVerbatim, storedFilePath,
+ } from './file-store.ts'
+ import { readRequestImageFile, requestImageVariantId } from './request-image.ts'
+
+@@ -170,6 +172,7 @@
+   readonly normalizationPolicy: Readonly<NormalizationPolicy>
+   /** Resolved instance-level compression limit. */
+   readonly imageCompressionConcurrency: number
++  private readonly ownership: AttachmentOwnership
+   private readonly cacheRoot: string
+   private readonly compression: CompressionLimiter
+   private readonly requestInflight = new Map<string, SharedRequest<RequestImageAttachment>>()
+@@ -179,6 +182,8 @@
+     const dshHome = resolveDshHome(config.dshHome)
+     this.root = join(dshHome, 'attachments', 'v1')
+     this.cacheRoot = dshCachePath({ dshHome }, 'attachments')
++    this.ownership = new AttachmentOwnership(this.root, this.cacheRoot)
++    ctx.effect(() => () => this.ownership.close())
+     this.imageLimits = Object.freeze({
+       maxImageBytes: config.maxImageBytes ?? DEFAULT_MAX_IMAGE_BYTES,
+       maxImagesPerMessage: config.maxImagesPerMessage ?? DEFAULT_MAX_IMAGES_PER_MESSAGE,
+@@ -204,6 +209,15 @@
+     this.compression = new CompressionLimiter(compressionConcurrency)
+   }
+
++  override withSessionOwner<T>(session: string, action: () => Promise<T>): Promise<T> {
++    return this.ownership.withOwner(session, action)
++  }
++
++  override async purgeSession(session: string, preserved: readonly string[]): Promise<boolean> {
++    await this.ownership.purge(session, preserved)
++    return true
++  }
++
+   async validateImage(input: SaveImageAttachment): Promise<void> {
+     await this.compression.run(() => validateImageFile(input, this.imageLimits, this.normalizationPolicy))
+   }
+@@ -214,7 +228,10 @@
+       () => prepareImageFile(input, this.imageLimits, this.normalizationPolicy),
+     )))
+     const refs: ImageAttachmentRef[] = []
+-    for (const image of prepared) refs.push(await commitPreparedImageFile(this.root, image))
++    for (const image of prepared) {
++      this.ownership.record('image', image.ref.attachmentId)
++      refs.push(await commitPreparedImageFile(this.root, image))
++    }
+     return refs
+   }
+
+@@ -222,6 +239,7 @@
+     const prepared = await this.compression.run(
+       () => prepareImageFile(input, this.imageLimits, this.normalizationPolicy),
+     )
++    this.ownership.record('image', prepared.ref.attachmentId)
+     return commitPreparedImageFile(this.root, prepared)
+   }
+
+@@ -234,11 +252,12 @@
+   }
+
+   override async saveFile(input: SaveFileAttachment): Promise<FileAttachmentRef> {
++    this.ownership.record('file', 'sha256:' + createHash('sha256').update(input.data).digest('hex'), fileLeafName(input.name))
+     return saveFileVerbatim(this.root, input)
+   }
+
+   override async saveFileStream(input: SaveFileStreamAttachment): Promise<FileAttachmentRef> {
+-    return saveFileStreamVerbatim(this.root, input)
++    return saveFileStreamVerbatim(this.root, input, id => this.ownership.record('file', id, fileLeafName(input.name)))
+   }
+
+   override readFileStream(ref: FileAttachmentRef, signal?: AbortSignal): AsyncIterable<Uint8Array> {
+@@ -266,6 +285,7 @@
+     signal?.throwIfAborted()
+     const variantId = requestImageVariantId(ref, target)
+     const key = String(variantId)
++    this.ownership.variant(ref.attachmentId, key)
+     let operation = this.requestInflight.get(key)
+     if (operation?.controller.signal.aborted) {
+       this.requestInflight.delete(key)
+--- a/packages/attachment/attachment-local/src/file-store.ts
++++ b/packages/attachment/attachment-local/src/file-store.ts
+@@ -115,12 +115,13 @@
+ export async function saveFileStreamVerbatim(
+   root: string,
+   input: SaveFileStreamAttachment,
++  beforePublish?: (id: string) => void,
+ ): Promise<FileAttachmentRef> {
+   const name = fileLeafName(input.name)
+   const stored = await publishImmutableObjectStream(
+     root,
+     input.data,
+-    sha256 => storedFileObjectPath(root, sha256),
++    sha256 => { beforePublish?.('sha256:' + sha256); return storedFileObjectPath(root, sha256) },
+     input.signal,
+   )
+   const ref: FileAttachmentRef = {
+--- a/packages/attachment/attachment-local/src/store.ts
++++ b/packages/attachment/attachment-local/src/store.ts
+@@ -1,5 +1,6 @@
+ /** Content-addressed, owner-private local attachment storage. */
+
++import { attachmentTemporaryDirectory } from './ownership.ts'
+ import { createHash, randomUUID } from 'node:crypto'
+ import { constants, createReadStream } from 'node:fs'
+ import { chmod, link, mkdir, open, readFile, unlink } from 'node:fs/promises'
+@@ -310,7 +311,7 @@
+   data: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+   signal?: AbortSignal,
+ ): Promise<StagedImmutableObject> {
+-  const staging = join(root, 'tmp')
++  const staging = attachmentTemporaryDirectory(root)
+   // Establish DSH_HOME itself against the filesystem root once per process.
+   // Every process performs that proof independently, so observing a directory
+   // another process created can never be mistaken for durable publication.
+--- a/packages/client/file-upload/src/index.ts
++++ b/packages/client/file-upload/src/index.ts
+@@ -236,7 +236,9 @@
+   private async store<T>(agent: Agent, save: () => Promise<T>): Promise<T> {
+     this.assertOrdinaryAgent(agent)
+     try {
+-      return await save()
++      const gate = this.ctx.get('agentInboxAdmission') as { beforeClaim(session: Session): void } | undefined
++      gate?.beforeClaim(agent.session)
++      return await this.ctx.attachments.withSessionOwner(agent.id, save)
+     } catch (error) {
+       if (remoteErrorOf(error) !== undefined) throw error
+       if (this.ctx.attachments.isAttachmentError(error)) {
+--- /dev/null
++++ b/packages/attachment/attachment-local/src/ownership.ts
+@@ -0,0 +1,153 @@
++/** Durable ownership at the native content-addressed storage boundary. */
++import { AsyncLocalStorage } from 'node:async_hooks'
++import { createHash } from 'node:crypto'
++import { existsSync, mkdirSync, readdirSync } from 'node:fs'
++import { rm } from 'node:fs/promises'
++import { join } from 'node:path'
++import { DatabaseSync } from 'node:sqlite'
++
++const owner = new AsyncLocalStorage<string>()
++const digest = (value: string) => createHash('sha256').update(value).digest('hex')
++export function attachmentTemporaryDirectory(root: string): string {
++  const session = owner.getStore()
++  return join(root, 'tmp', session === undefined ? 'user' : 'session-' + digest(session))
++}
++export class AttachmentOwnership {
++  private readonly db: DatabaseSync
++  private readonly inflight = new Map<string, Set<Promise<unknown>>>()
++  constructor(private readonly root: string, private readonly cache: string) {
++    mkdirSync(root, { recursive: true, mode: 0o700 })
++    this.db = new DatabaseSync(join(root, 'ownership.sqlite'))
++    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
++      CREATE TABLE IF NOT EXISTS owners (kind TEXT NOT NULL, id TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY(kind,id,owner));
++      CREATE TABLE IF NOT EXISTS file_aliases (id TEXT NOT NULL, name TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY(id,name,owner));
++      CREATE TABLE IF NOT EXISTS deleting_aliases (id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(id,name));
++      CREATE TABLE IF NOT EXISTS retired (session TEXT PRIMARY KEY);
++      CREATE TABLE IF NOT EXISTS deleting (kind TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(kind,id));
++      CREATE TABLE IF NOT EXISTS variants (id TEXT NOT NULL, variant TEXT NOT NULL, PRIMARY KEY(id,variant));`)
++  }
++  async withOwner<T>(session: string, action: () => Promise<T>): Promise<T> {
++    if (this.db.prepare('SELECT 1 FROM retired WHERE session=?').get(session) !== undefined) throw new Error('attachment owner is retired')
++    const operation = owner.run(session, action)
++    let active = this.inflight.get(session)
++    if (active === undefined) { active = new Set(); this.inflight.set(session, active) }
++    active.add(operation)
++    try { return await operation } finally { active.delete(operation) }
++  }
++  record(kind: 'file' | 'image', id: string, name?: string): void {
++    const hash = this.hash(id)
++    const session = owner.getStore()
++    const who = session === undefined ? 'user' : 'session:' + session
++    this.db.exec('BEGIN IMMEDIATE')
++    try {
++      if (session !== undefined && this.db.prepare('SELECT 1 FROM retired WHERE session=?').get(session) !== undefined) throw new Error('attachment owner is retired')
++      if (this.db.prepare('SELECT 1 FROM deleting WHERE kind=? AND id=?').get(kind,id) !== undefined) throw new Error('attachment deletion in progress')
++      const existing = this.db.prepare('SELECT 1 FROM owners WHERE kind=? AND id=?').get(kind,id)
++      // Legacy/user-managed bytes do not become Bot-exclusive merely by being uploaded.
++      const path = join(this.root, kind === 'file' ? 'file-objects' : 'objects', hash.slice(0,2),hash)
++      if (existing === undefined && existsSync(path)) this.db.prepare('INSERT OR IGNORE INTO owners VALUES(?,?,?)').run(kind,id,'user')
++      this.db.prepare('INSERT OR IGNORE INTO owners VALUES(?,?,?)').run(kind,id,who)
++      if (kind === 'file' && name !== undefined) {
++        const alias = this.aliasPath(id, name)
++        if (this.db.prepare('SELECT 1 FROM deleting_aliases WHERE id=? AND name=?').get(id,name) !== undefined) throw new Error('file alias deletion in progress')
++        const known = this.db.prepare('SELECT 1 FROM file_aliases WHERE id=? AND name=?').get(id,name)
++        if (known === undefined && existsSync(alias)) this.db.prepare('INSERT OR IGNORE INTO file_aliases VALUES(?,?,?)').run(id,name,'user')
++        this.db.prepare('INSERT OR IGNORE INTO file_aliases VALUES(?,?,?)').run(id,name,who)
++      }
++      this.db.exec('COMMIT')
++    } catch (error) { this.db.exec('ROLLBACK'); throw error }
++  }
++  variant(id: string, variant: string): void {
++    this.hash(id); this.hash(variant)
++    this.db.prepare('INSERT OR IGNORE INTO variants VALUES (?,?)').run(id,variant)
++  }
++  async purge(session: string, preserved: readonly string[]): Promise<void> {
++    this.db.prepare('INSERT OR IGNORE INTO retired VALUES (?)').run(session)
++    await Promise.allSettled([...(this.inflight.get(session) ?? [])])
++    await rm(join(this.root,'tmp','session-'+digest(session)), { recursive:true, force:true })
++    const protect = new Set(preserved)
++    const who = 'session:' + session
++    await this.purgeAliases(who, protect)
++    const rows = this.db.prepare("SELECT DISTINCT kind,id FROM owners WHERE owner=? OR owner='shared'").all(who) as {kind:string,id:string}[]
++    for (const row of rows) {
++      // Serialize the ownership decision with publication, including another process.
++      this.db.exec('BEGIN IMMEDIATE')
++      try {
++        // Unjournaled legacy aliases are not evidence of Bot exclusivity.
++        if (row.kind === 'file') {
++          const hash = this.hash(row.id)
++          const directory = join(this.root,'files',hash.slice(0,2),hash)
++          if (existsSync(directory) && readdirSync(directory).length > 0
++            && this.db.prepare('SELECT 1 FROM file_aliases WHERE id=?').get(row.id) === undefined) {
++            this.db.prepare('INSERT OR IGNORE INTO owners VALUES(?,?,?)').run('file',row.id,'user')
++          }
++        }
++        const others = this.db.prepare("SELECT 1 FROM owners WHERE kind=? AND id=? AND owner NOT IN (?, 'shared')").get(row.kind,row.id,who)
++        if (others !== undefined || protect.has(row.id)) {
++          if (protect.has(row.id)) this.db.prepare('INSERT OR IGNORE INTO owners VALUES(?,?,?)').run(row.kind,row.id,'shared')
++          this.db.prepare('DELETE FROM owners WHERE kind=? AND id=? AND owner=?').run(row.kind,row.id,who)
++          this.db.exec('COMMIT')
++          continue
++        }
++        this.db.prepare('INSERT OR IGNORE INTO deleting VALUES (?,?)').run(row.kind,row.id)
++        this.db.exec('COMMIT')
++      } catch (error) { this.db.exec('ROLLBACK'); throw error }
++      const hash=this.hash(row.id)
++      if (row.kind==='file') {
++        await rm(join(this.root,'file-objects',hash.slice(0,2),hash),{force:true})
++      } else {
++        await rm(join(this.root,'objects',hash.slice(0,2),hash),{force:true})
++        const variants=this.db.prepare('SELECT variant FROM variants WHERE id=?').all(row.id) as {variant:string}[]
++        for (const item of variants) {
++          const key=this.hash(item.variant)
++          await rm(join(this.cache,'request-images',key.slice(0,2),key),{recursive:true,force:true})
++        }
++        this.db.prepare('DELETE FROM variants WHERE id=?').run(row.id)
++      }
++      this.db.exec('BEGIN IMMEDIATE')
++      try {
++        this.db.prepare("DELETE FROM owners WHERE kind=? AND id=? AND owner IN (?, 'shared')").run(row.kind,row.id,who)
++        this.db.prepare('DELETE FROM deleting WHERE kind=? AND id=?').run(row.kind,row.id)
++        this.db.exec('COMMIT')
++      } catch (error) { this.db.exec('ROLLBACK'); throw error }
++    }
++  }
++  /** Named aliases have independent private metadata even when their bytes are shared. */
++  private async purgeAliases(who: string, protect: Set<string>): Promise<void> {
++    const rows = this.db.prepare("SELECT DISTINCT id,name FROM file_aliases WHERE owner=? OR owner='shared'").all(who) as {id:string,name:string}[]
++    for (const row of rows) {
++      this.db.exec('BEGIN IMMEDIATE')
++      try {
++        const others = this.db.prepare("SELECT 1 FROM file_aliases WHERE id=? AND name=? AND owner NOT IN (?, 'shared')").get(row.id,row.name,who)
++        if (others !== undefined || protect.has('file:' + row.id + ':' + row.name)) {
++          if (protect.has('file:' + row.id + ':' + row.name)) this.db.prepare('INSERT OR IGNORE INTO file_aliases VALUES(?,?,?)').run(row.id,row.name,'shared')
++          this.db.prepare('DELETE FROM file_aliases WHERE id=? AND name=? AND owner=?').run(row.id,row.name,who)
++          this.db.exec('COMMIT')
++          continue
++        }
++        this.db.prepare('INSERT OR IGNORE INTO deleting_aliases VALUES(?,?)').run(row.id,row.name)
++        this.db.exec('COMMIT')
++      } catch (error) { this.db.exec('ROLLBACK'); throw error }
++      await rm(this.aliasPath(row.id,row.name), { force:true })
++      this.db.exec('BEGIN IMMEDIATE')
++      try {
++        this.db.prepare("DELETE FROM file_aliases WHERE id=? AND name=? AND owner IN (?, 'shared')").run(row.id,row.name,who)
++        this.db.prepare('DELETE FROM deleting_aliases WHERE id=? AND name=?').run(row.id,row.name)
++        this.db.exec('COMMIT')
++      } catch (error) { this.db.exec('ROLLBACK'); throw error }
++    }
++  }
++  private aliasPath(id: string, name: string): string {
++    const hash = this.hash(id)
++    if (!name || name === '.' || name === '..' || name.includes('/') || name.includes(String.fromCharCode(92))) throw new Error('invalid native file alias')
++    return join(this.root,'files',hash.slice(0,2),hash,name)
++  }
++  async close(): Promise<void> {
++    await Promise.allSettled([...this.inflight.values()].flatMap(active=>[...active]))
++    this.db.close()
++  }
++  private hash(id:string):string {
++    if (!/^sha256:[a-f0-9]{64}$/.test(id)) throw new Error('invalid native attachment identity')
++    return id.slice(7)
++  }
++}
+--- a/packages/core/agent/src/runtime-types.ts
++++ b/packages/core/agent/src/runtime-types.ts
+@@ -244,6 +244,9 @@
+    */
+     send(message: UserMessage, target: InboxTarget, wakeup: boolean): void
+
++    /** Wake only unclaimed FIFO Turns after native crash repair, never an interrupted Step. */
++    resumePendingTurns(): void
++
+     /**
+    * Queue an ordinary follow-up turn and wake the driver. The item becomes the
+    * sole ordinary message of its own turn.

@@ -20,6 +20,11 @@ Authoritative machine-readable pins: [`../../pins.json`](../../pins.json).
 - `npm view gitHead` was empty, so **npm tarball ≡ git `39163dd` is `NOT_VERIFIED`**
 - License: MIT
 
+The local `patches/dsh/39163dd-host-session-contracts.patch` is part of this
+reproducible combination. All 145 DSH/Cordis artifacts, including unchanged native
+`llm-retry`, come from that exact source tree; `source-artifacts.json` pins the
+patched bytes. No patched/unpatched package mixing or registry DSH fallback is used.
+
 Linux x64/glibc Host and the production browser shell are built and exercised.
 [Source build](source-build.md) owns the acquisition recipe and supported targets.
 The isolated upstream pnpm tarball integrity is also pinned in `pins.json`.

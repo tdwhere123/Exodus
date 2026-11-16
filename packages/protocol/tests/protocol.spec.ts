@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest'
 import {
   botId,
   mockUnwiredPort,
+  parseAlertCounts,
+  parseAvatarSpec,
   parseCommandEnvelope,
   parseDataSource,
+  parseDeliveryState,
   parseEventCursor,
+  parseFrozenSendSnapshot,
   parseSessionTranscriptView,
   parseTurnState,
   parseUsage,
+  pickIdentityHue,
+  refuseUnconnectedMemory,
+  snapshotsMatchForSteer,
 } from '../src/index.ts'
 
 describe('shared protocol', () => {
@@ -85,5 +92,42 @@ describe('shared protocol', () => {
     expect(view.dataSource).toBe('mock_unwired')
     expect(view.sessionId).toBeNull()
     expect(view.messages).toEqual([])
+  })
+
+  it('picks the identity hue farthest from existing unarchived hues', () => {
+    expect(pickIdentityHue([])).toBe(0)
+    expect(pickIdentityHue([0])).toBe(5)
+    expect(parseAvatarSpec({ kind: 'hue', hueIndex: 5 })).toEqual({ kind: 'hue', hueIndex: 5 })
+    expect(() => parseAvatarSpec({ kind: 'hue', hueIndex: 10 })).toThrow()
+  })
+
+  it('keeps frozen snapshots comparable for Steer without requiring cwd', () => {
+    const base = {
+      providerId: 'exodus-fake',
+      modelId: 'fake-model',
+      effort: null,
+      cwd: null,
+      fileRefs: [],
+      bindingId: 'bind-1',
+      coordinatorRoleVersion: null,
+    }
+    const frozen = parseFrozenSendSnapshot(base)
+    expect(frozen.cwd).toBeNull()
+    expect(snapshotsMatchForSteer(frozen, parseFrozenSendSnapshot({ ...base, cwd: '/tmp' }))).toBe(false)
+    expect(parseDeliveryState('unknown_pending_reconcile')).toBe('unknown_pending_reconcile')
+    expect(() => parseDeliveryState('queued')).toThrow()
+  })
+
+  it('keeps the three alert counts separate and refuses unconnected memory', () => {
+    expect(parseAlertCounts({
+      unreadMessageState: 1,
+      workPendingReview: 0,
+      actionRequiredCount: 2,
+    })).toEqual({
+      unreadMessageState: 1,
+      workPendingReview: 0,
+      actionRequiredCount: 2,
+    })
+    expect(() => refuseUnconnectedMemory('recall')).toThrow(/Alaya is not connected/)
   })
 })
