@@ -2,9 +2,9 @@
 
 建立本地优先、简洁美观灵动的个人多 `Bot` 长期工作环境：基于 **DeepSeek Harness (`DSH`)** 原生 Client UI 与 Host/`Cordis` 插件改造，连接独立的 **Alaya** 长期记忆层，支持连续私聊（`Main`）、多人 `Room` 协作与后台工作（公共临时 `Worker` / 同身份 `Fork`）自然切换，不把普通交流强制变成编程式任务、计划或审查流程。
 
-仓库级长期工程规范归 [`../../AGENTS.md`](../../AGENTS.md)；完整产品、架构、记忆与界面视觉原文已完整镜像至本地 [`../specs/`](../specs/README.md) 与 [`../ui-ux/`](../ui-ux/README.md)（不依赖在线读取 Notion）。**本 `README.md` 拥有项目启动期的硬约束、基线状态、模块唯一所有权、并行推进顺序、范围门禁、已定决策、防走偏禁令与验收协议**；各任务卡（`E00`–`E08`）拥有其独立边界内的目标产出、数据结构与状态机、上游待核接线点、分步可执行切片和完成判据；共享进展就地更新本计划与卡片；既有 [`../worklog/exodus-v1.md`](../worklog/exodus-v1.md) 保留为历史记录，新增本地临时 worklog 不充当跨 worktree 交接权威；已完成或关闭的卡片迁入 [`done/`](done/README.md)。本次整理仅建立本地规范与可执行计划，未编写业务代码、未触发外部模型调用。
+仓库级长期工程规范归 [`../../AGENTS.md`](../../AGENTS.md)；完整产品、架构、记忆与界面视觉原文已完整镜像至本地 [`../specs/`](../specs/README.md) 与 [`../ui-ux/`](../ui-ux/README.md)（不依赖在线读取 Notion）。**本 `README.md` 拥有项目启动期的硬约束、基线状态、模块唯一所有权、并行推进顺序、范围门禁、已定决策、防走偏禁令与验收协议**；各任务卡（`E00`–`E08`）拥有其独立边界内的目标产出、数据结构与状态机、上游待核接线点、分步可执行切片和完成判据；共享进展就地更新本计划与卡片；既有 [`../worklog/exodus-v1.md`](../worklog/exodus-v1.md) 保留为历史记录，新增本地临时 worklog 不充当跨 worktree 交接权威；已完成或关闭的卡片迁入 [`done/`](done/README.md)。规范整理阶段已结束；当前进入用户授权的本地实现阶段，应用测试仍禁止外部模型调用。
 
-首版尚未开始实现。本轮仅整理规范、计划及忽略规则，不授权开始业务实现。
+**当前执行授权（2026-11-16）：正式启动 v1，E00 验收后自动推进 E01，再按依赖推进 E02–E04；E05–E08 前端实现暂缓。** 维持稳定共享接口；E00 必需的原生 Client/Slot 接线证明不等于启动前端产品改造。Astra 负责架构、集成和验收；优先 Grok 4.6 xHigh 实施，gpt-6.1-Sol High 独立审查/边界测试，特别复杂的核心判断才委派 gpt-6-astra High。无需逐项请示；付费应用模型调用、远端写入、越界行为或无法自主解决的架构冲突仍须确认。
 
 **开工导航：**每张卡新增「按需阅读与接口定位」。先 `rg -n '^#{1,4} ' <path>` 定位标题，再 offset/limit 读取相关段落；大于 30 KB 文件不整读。共享接口的唯一运行合同在[架构 §3.1 分域状态](../specs/core-architecture.md#31-分域状态合同)、[§3.2 跨存储投递](../specs/core-architecture.md#32-跨存储投递合同)、[§3.3 整 Turn 配置](../specs/core-architecture.md#33-整-turn-配置合同)、[§6.1 Context 分工](../specs/core-architecture.md#61-请求上下文接口与证据)。文中的接口名是实现目标，固定版本方法/源码定位待 E00 与各 owner 记录；不是已存在代码的声明。
 
@@ -52,7 +52,7 @@
 
 ## 当前状态基线（2026-11-16）
 
-项目处于清空旧实验后的干净启动态；所有功能均为待实现。
+从干净基线 `7477973` 启动 E00；首个原生基线切片实施中，尚未验收。其余业务能力仍待实现。
 
 | 边界 | 当前已核实状态 | 仍缺失 / 待建立 |
 | --- | --- | --- |
@@ -82,6 +82,8 @@
 
 遵循[总纲 §4](../specs/overview.md#4-前后端分离复用-dsh-与并行开发)：最小真实链路先行、按接口并行、逐条替真、随接随验；不设全量上游审计或完整业务 Mock 前置。
 
+当前执行覆盖：下述依赖关系保留，E05–E08 的前端开工暂缓；只推进 E00–E04 及必需共享合同，不因旧并行安排擅自启动 UI。
+
 1. **E00 最小启动：**固定 DSH/Alaya 版本与隔离测试环境 → 真实 Cordis 插件 → Session → Gateway → Client 纵向成功/拒绝/重连证明 → 稳定最小 `ExodusDataPort`、分域状态原则、事件合同及一个 Mock 样例。全部领域状态/RPC/夹具由各 owner 后续补齐。
 2. **E01 与 E05 立即并行：**复用纵向骨架。E01 建 Bot/Session 业务数据、整 Turn 冻结、原生接纳对账和生命周期屏障；E05 建视觉、壳层与创建 UI。每个真实接口接通即替换对应 Mock，验证刷新、失败和恢复。
 3. **按接口扩展，而非等整张卡串行完工：**
@@ -101,7 +103,7 @@
 
 ## 执行授权与成本边界
 
-- 本轮获授权整理规范/计划卡、同步 `AGENTS.md` 与清理 `.gitignore`；后续进入具体卡片实现时，按用户明确指派或授权范围在本地推进。
+- 当前授权覆盖 E00–E04 本地实现、隔离 worktree、依赖获取、构建与 Provider-free/User-data-free 验证、已验收切片本地提交及集成。E05–E08 暂缓；不授权远端 push、PR、Release 或应用真实计费模型调用。用户指定的开发 Agent 委派属于本次开发安排，不改变应用测试的 Provider-free 边界。
 - 本地所有自动化单测、契约测试与联调回归**默认必须 Provider-free 且 User-data-free**：严禁在测试中向外部商用模型发起真实计费请求，严禁扫描或读取开发者本机真实的 `~/.codex`、`~/.claude` 会话历史或真实 `.env` 凭据。
 - 若需进行真实模型联调、第三方字体/组件构建产物引入或远端 `git push` / PR / Release，须遵守用户明确授权边界；绝不静默切换 Provider 或打印密钥。
 
@@ -152,7 +154,7 @@ UI 光球/徽标是上述独立事实的组合投影，不产生新的业务状�
 
 | 卡片 | 归属轨道 | 负责的核心产出 | 前置依赖 | 下一步动作 |
 | --- | --- | --- | --- | --- |
-| [`E00`](E00-baseline-and-shared-contracts.md) | 共同基础 | 固定版本/隔离脚手架、真实纵向链路、最小共享契约与 `ExodusDataPort`、handbook/NOTICE | 无（首张启动卡） | 先固定版本并验证 Cordis → Session → Gateway → Client，再稳定最小端口 |
+| [`E00`](E00-baseline-and-shared-contracts.md) | 共同基础 | 固定版本/隔离脚手架、真实纵向链路、最小共享契约与 `ExodusDataPort`、handbook/NOTICE | 无（首张启动卡） | **实施中**：`feat/native-baseline` 独占 0.1/0.2；先验证隔离守卫与真实纵向链，再稳定最小端口 |
 | [`E01`](E01-host-bot-session-and-queue.md) | 后端 Host | `Cordis` 插件、`Bot` 身份与默认配置、`DirectTimeline`、`SessionBinding`、整 Turn 冻结、原生丢回执对账、生命周期协调与 `DSH` 队列/Steer/未 claim 编辑/`Stop` 接线、事件游标流 | `E00` | 建立最小 SQLite 业务存储与 `Bot` + `Main SessionBinding` 原生收发闭环 |
 | [`E02`](E02-background-work-worker-fork-and-recovery.md) | 后端 Host | `WorkItem` & `Attempt` 状态机、唯一执行租约与重启/超时对账、公共无 Alaya `Worker` Preset（`cwd` Skills）、同身份 `Fork`、UI-only 结果回收与「待处理」投影 | `E00`, `E01` | 核实锁定版 `DSH` 的 `Worker Preset` 隔离与 `Session Fork` / `delivery` 回交接口并落盘状态机 |
 | [`E03`](E03-room-collaboration-and-context-sync.md) | 后端 Host | `Room` 成员与 `Coordinator` 原子交接、`@` 路由与多收件 `Delivery` 账本、正式流 `seq` 原位流式更新、Room 候选/消费投影、共享墓碑、按消息版本已读与追加更正 | `E00`；E01 投递接口；与 E04 先定 §6.1 接口 | 固定候选/证据接口，再实现 Room 消息+Delivery+Outbox 短事务与逐收件对账 |

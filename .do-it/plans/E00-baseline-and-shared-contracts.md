@@ -1,6 +1,13 @@
 # E00 — 固定版 DSH 纵向验证与最小共享契约
 
-**状态：待执行（首张启动卡；先真实纵向链路，再稳定最小契约）。**
+**状态：实施中（2026-11-16 启动；0.1/0.2 尚未验收）。**
+
+当前 owner：Grok 4.6 xHigh，独立 `.worktrees/native-baseline` / `feat/native-baseline` 实施固定版隔离脚手架与真实纵向链路；Astra 在根检出集成验收；Sol High 只读核对 Alaya 精确协议/daemon 组合。DSH 远端 HEAD 已解析为 `39163dd30f703a79079e2d2446545cff3c453738`，Alaya 本地干净 HEAD 为 `469e1908d1a9c6e8df101765d457c1a0dcc3a549`；这是候选版本事实，不是兼容性或运行验收。前端 E05–E08 暂缓，E00 原生 Client/Slot 证明仍属于本卡。
+
+- 0.1：进行中；先守卫，再任何原生运行探针。
+- 0.2：待 0.1 隔离成立后执行；只替换 Provider，不替换 Session/Gateway/Client。
+- 0.3：待真实链路证据稳定最小合同，不预铺业务 DTO。
+- 0.4：待验收后交接 E01；保留前端接口但不启动 E05。
 本卡只交付让 E01/E05 可并行编码的基础，不一次性实现全部业务状态、RPC 或 Mock 场景。锁定 DSH/Alaya 可复现版本，先证明真实 Cordis 插件 → Session → Gateway → Client 链路可用；再用该证据建立最小共享叶包与数据端口。全局范围与授权见 [总计划](README.md)。
 
 ## 按需阅读与接口定位
