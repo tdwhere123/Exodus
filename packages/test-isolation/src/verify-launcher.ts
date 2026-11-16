@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -159,8 +159,46 @@ async function hostCanaryStillLiveFromParent(): Promise<void> {
   }
 }
 
+async function confinedClientCollection(): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), 'exodus-client-collection-'))
+  const lib = join(root, 'packages/native-client/lib')
+  const sentinel = join(root, 'scripts/install-dependencies.mjs')
+  mkdirSync(lib, { recursive: true })
+  mkdirSync(join(root, 'scripts'))
+  cpSync(here, join(root, 'packages/test-isolation/src'), { recursive: true })
+  writeFileSync(sentinel, 'synthetic trusted script')
+  writeFileSync(join(lib, 'index.js'), 'previous')
+  const prepare = `const fs = require('node:fs'); const lib = 'packages/native-client/lib';
+    fs.rmSync(lib, { recursive: true, force: true }); fs.mkdirSync(lib, { recursive: true });`
+  const run = (script: string) => confineAndRun({
+    worktree: root, collectClientBuild: true,
+    command: [node, '-e', prepare + script], execPath: node, hostHome: homedir(),
+    uid: process.getuid?.() ?? 1000, gid: process.getgid?.() ?? 1000,
+  })
+  try {
+    assert(await run(`fs.writeFileSync(lib + '/index.js', 'accepted');`) === 0, 'Client build success failed')
+    assert(readFileSync(join(lib, 'index.js'), 'utf8') === 'accepted', 'Client build was not collected')
+    assert(await run(`fs.writeFileSync(lib + '/index.js', 'failed'); process.exit(7);`) === 7, 'lost failed build status')
+    assert(readFileSync(join(lib, 'index.js'), 'utf8') === 'accepted', 'failed build replaced prior artifacts')
+    let denied = false
+    try {
+      await run(`fs.writeFileSync(lib + '/index.js', 'unsafe'); fs.symlinkSync('../../../scripts', lib + '/pivot');`)
+    } catch (error) {
+      denied = error instanceof Error && error.message.includes('not a link')
+    }
+    assert(denied, 'confined Client output symlink was not rejected')
+    assert(readFileSync(join(lib, 'index.js'), 'utf8') === 'accepted', 'denied build replaced prior artifacts')
+    assert(!existsSync(join(lib, 'pivot')), 'denied build published its link')
+    assert(await run(`fs.mkdirSync(lib + '/pivot'); fs.writeFileSync(lib + '/pivot/install-dependencies.mjs', 'synthetic payload');`) === 0,
+      'follow-up Client build failed')
+    assert(readFileSync(sentinel, 'utf8') === 'synthetic trusted script', 'cross-build output escaped lib')
+    console.log('confined Client collection success, failure, link denial and cross-build recovery passed')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+}
+
 async function main(): Promise<void> {
   await stageFixture()
+  await confinedClientCollection()
   nodeBindIsNarrow()
   await hostCanaryStillLiveFromParent()
   await spoofInnerFails()

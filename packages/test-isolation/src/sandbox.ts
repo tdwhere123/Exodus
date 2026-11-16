@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process'
 import { sandboxPathEnv } from './policy.ts'
 import { listenHostCanaries } from './host-canary.ts'
 import { nodePathEnv, parentDirectories, resolveNodeBind, resolveNodeHeaders, whichBwrap } from './runtime-binds.ts'
-import { copyFiltered, stageWorktree } from './stage.ts'
+import { stageWorktree } from './stage.ts'
+import { promoteClientBuild } from './client-artifacts.ts'
 
 export type ConfineOptions = {
   worktree: string
@@ -109,8 +110,7 @@ export async function confineAndRun(options: ConfineOptions): Promise<number> {
     const result = spawnSync(whichBwrap(), args, { stdio: 'inherit' })
     if (result.error) throw result.error
     if (result.status === 0 && options.collectClientBuild === true) {
-      const output = 'packages/native-client/lib'
-      copyFiltered(join(stage, output), join(options.worktree, output), stage)
+      promoteClientBuild(stage, options.worktree)
     }
     return result.status ?? 1
   } finally {

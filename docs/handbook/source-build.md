@@ -109,8 +109,12 @@ native/Host/Client compilation separately exercise actual pnpm and DSH code.
 
 `pnpm build` typechecks separate Host and Client programs, then compiles Exodus's
 native Loader entries under confinement. It collects only
-`packages/native-client/lib/` back into the checkout. DSH imports use compiled
-package exports; no runtime imports point at DSH `./src`.
+`packages/native-client/lib/` back into the checkout. Collection validates regular
+files into a fresh tree and replaces the previous output instead of merge-copying
+through old destination links. Linked ancestors, symlinks, hardlinks and special
+files are rejected before accepted output changes; publication failure restores
+prior output (a failed restore retains `.client-artifacts-*/previous` for recovery).
+DSH imports use compiled package exports; no runtime imports point at DSH `./src`.
 
 `EXODUS_KEEP_ISOLATION_EVIDENCE=1 pnpm test` retains the sandbox printed by the
 browser test. Its `evidence/` contains `native-slot.png`, rendered HTML, and

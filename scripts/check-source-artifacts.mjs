@@ -10,7 +10,7 @@ for (const artifact of artifacts) {
   if (integrity !== artifact.integrity) throw new Error(`source artifact integrity mismatch: ${artifact.name}`)
 }
 const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8')
-for (const match of lock.matchAll(/^  '(@deepseek-ai\/(?:dsh-|cordis|cosmokit|schemastery|node-addon-system)[^@']+@[^']+)'(?=:)/gm)) {
+for (const match of lock.matchAll(/^  '(@deepseek-ai\/(?:dsh-[^@']+|(?:cordis|cosmokit|schemastery|node-addon-system)[^@']*)@[^']+)'(?=:)/gm)) {
   const resolution = match[1].slice(match[1].indexOf('@', 1) + 1)
   if (!resolution.startsWith('file:.cache/dsh-artifacts/')) throw new Error(`mixed source/registry DSH package: ${match[1]}`)
 }
