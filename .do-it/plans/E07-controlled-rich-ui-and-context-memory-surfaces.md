@@ -1,6 +1,6 @@
 # E07 — 受控交互富组件（Native + PTC）、轻量记忆浮层与 Context 用量环
 
-**状态：待执行（依赖 `E00`、`E05`、`E06`，与 `E01`、`E03`、`E04` 联调）。**
+**状态：前端实现暂缓，须另行开放（依赖 `E00`、`E05`/`E06` 前端阶段产物；先接 `E01`/`E03`，记忆替真待晚期 `E04`）。**
 本卡拥有聊天与记忆在会话界面上的深层表达闭环：复用 `DSH` Tool / Conversation / Renderer Slot 的供应商无关受控富组件白名单系统（含 Host 数据源路径/权限/限额校验、`Native` 与 `PTC` 双执行器完整调用门禁、`{{ui:key}}` 正文交错锚点、本地视图状态 vs 绑定原作者的表单提交与受限受众保持、持久回放，以及划词/组件块级「引用继续提问」）、身份块名称触发的轻量记忆浮层（最近 3–5 条 + 获授权全库搜索），以及 Composer 底部 `Context` 用量环与绑定真实 `ContextSnapshot` 的二级 Alaya 注入明细。
 
 全局硬约束归 [`README.md`](README.md)；富组件与记忆/Context 交互权威归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §6、§8；受众与快照合同归 [`../specs/alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md) §2–3；`DSH` Renderer / `PTC` / `ContextMeter` 历史线索归 [`../ui-ux/ui-components-and-api-reference.md`](../ui-ux/ui-components-and-api-reference.md)。
@@ -48,6 +48,8 @@
 **切片 7.3/7.5 的接口约束：**`actionId` 映射稳定原生请求身份，经 E01 submit/reconcile；原作者归档/删除或源撤权后 claim 拒绝，不暗改投他人。Snapshot 必须来自 DSH 最终提交证据并绑定正确成员/request/Turn/Step，区分下一请求估算与上一实际请求；Host snapshotId、原生请求 ID、Alaya deliveryRef 分开，部分交付按实际片段覆盖展示，不能显示整来源已注入；缺证据明确不可核实。
 
 ## 4. 完成与真实边界验收（Done means）
+
+**前端阶段完成（frontend phase complete）：**7.1–7.5 的组件/交互、刷新/失败/恢复与下列已就绪 DSH/Host 安全检查通过；7.4 记忆浮层、7.5 中 E04 通用 Snapshot/Alaya 明细与相关受众场景仅使用同一 `ExodusDataPort` 的显式 `mock_unwired` 合成数据，未接线生产查询/动作不可用，不将无证据显示为真实空记录。此阶段不依赖真实 E04；真实记忆/通用 ContextSnapshot、E03 3.4 证据消费、跨主体受限提交与撤权联测由全部前端阶段完成后的 [E04 4.3/4.6](E04-alaya-integration-acl-and-import-pipeline.md#3-分步可执行切片) 替真关闭，下面相关 live 要求保留且未满足。
 
 - **安全与门禁负向测试：** ① 模拟流式 `tool-call-delta` 半截 JSON 与代码围栏内的字面 `{{ui:chart}}`，验证零提前读盘、零误解析控制锚点；② 模型传入越界绝对路径 `/etc/passwd`、跨会话伪造 dataset 句柄或已撤权文件，Host 100% 拦截并渲染明确权限/失效降级态；③ 刷新页面与重启 Host 后，历史富组件完整原位恢复且工具执行计数不增加。
 - **裁剪/未发送/丢回执回归：** 候选被拒绝、被 DSH 预算裁掉或请求未发送时不显示已注入/消费；证据落盘中断不伪造空记录。动作已接纳但回执丢失仅对账不重复 Turn；作者归档/删除竞态返回真实拒绝。
