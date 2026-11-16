@@ -1,0 +1,10 @@
+{
+  "name": "@exodus/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal shared Exodus identifiers, envelopes, and data-port contract",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

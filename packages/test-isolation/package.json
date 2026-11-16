@@ -1,0 +1,10 @@
+{
+  "name": "@exodus/test-isolation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Namespace confinement runner for Exodus tests",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

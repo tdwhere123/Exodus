@@ -1,0 +1,64 @@
+Third-party notices
+===================
+
+This file records licenses of software Exodus pins or intends to consume.
+It does not grant rights beyond those licenses. Exact versions live in
+`pins.json`.
+
+DeepSeek Harness (DSH)
+----------------------
+Package: @deepseek-ai/dsh and the DeepSeek Harness workspace
+Source: https://github.com/deepseek-ai/deepseek-harness.git
+Pinned commit: 39163dd30f703a79079e2d2446545cff3c453738
+Declared version: 0.2.2-rc.3
+License: MIT
+Copyright (c) 2026 DeepSeek
+
+This repository builds the unmodified pinned DSH/Cordis source tree into
+ignored local package artifacts; `source-artifacts.json` and `pnpm-lock.yaml`
+record their integrity. It does not rely on registry/source equivalence.
+Vendored Cordis/cosmokit/schemastery/Loader packages retain their upstream MIT
+LICENSE files. DSH's complete upstream dependency notices are available in
+THIRD_PARTY_NOTICES.md at the pinned source commit. Build caches and browser
+binaries are not committed or published.
+
+Native system addon
+-------------------
+Package: @deepseek-ai/node-addon-system 0.1.2 (same source commit)
+License: BSD-3-Clause
+Copyright (c) 2026, node-addon-landlock-run contributors
+The source and platform packages carry the license; only the Linux/glibc
+flock target is built for this baseline, not a full-platform release.
+
+Native browser shell
+--------------------
+React / ReactDOM 18.3.1: MIT, Copyright (c) Facebook, Inc. and its affiliates.
+KaTeX (upstream locked dependency, including its font assets): MIT,
+Copyright (c) 2013-2020 Khan Academy and other contributors.
+Montserrat font: SIL Open Font License 1.1,
+Copyright 2024 The Montserrat.Git Project Authors
+(https://github.com/JulietaUla/Montserrat.git).
+These are unchanged upstream shell inputs, not Exodus product font adoption.
+The upstream web build preserves Montserrat-OFL.txt beside the font assets;
+package LICENSE files and upstream notices retain their original terms.
+
+Build / verification tools
+--------------------------
+esbuild 0.27.4: MIT, Copyright (c) 2020 Evan Wallace.
+Playwright 1.59.1: Apache-2.0; its package includes LICENSE and NOTICE.
+Chromium is acquired only for confined local verification; it and its bundled
+third-party notices are not redistributed by this repository.
+
+Alaya (Do-SOUL Alaya)
+---------------------
+Source: https://github.com/tdwhere123/Do-SOUL-Alaya.git
+Pinned commit: 469e1908d1a9c6e8df101765d457c1a0dcc3a549
+Protocol: @do-soul/alaya-protocol 41.1.0
+Daemon: @do-soul/alaya 0.3.11
+License: AGPL-3.0-only
+Distribution: unpublished; not installed from npm; sources are not copied
+into this repository.
+
+Exodus records this pin for later Host-boundary mapping. This file is not a
+redistribution of Alaya and makes no AGPL redistribution claim. Runtime
+Alaya wiring is out of scope for the current workspace slice.

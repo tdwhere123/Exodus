@@ -31,7 +31,7 @@
   3. `Alaya` 独立拥有长期来源、记忆对象、证据治理、语义索引、关系与召回；`Exodus` 只在 Host 侧完成可信身份/来源作者/受众权限映射与有界交付，**严禁**在 Exodus 内另写记忆筛选、去重合并或检索排序算法。
   4. **核心侵入熔断规则：** 开发中若发现某需求看似必须大面积修改 `DSH` 核心 Agent Loop 或 Session 引擎，**必须立即停下报告确切缺口与替代 Slot/插件方案**，严禁静默演变为重度分叉的私有 Harness。
 - **前后端同契约直接并行，模拟适配器绝不冒充联调验收：**
-  - 不把“先完成全量上游源码核查”当作编码前置门槛；前后端围绕 [`E00`](E00-baseline-and-shared-contracts.md) 真实纵向验证后确定的最小端口与事件游标（其余业务契约由领域 owner 随切片扩展）直接并行推进、按功能逐条接线。
+  - 不把“先完成全量上游源码核查”当作编码前置门槛；前后端围绕 [`E00`](done/E00-baseline-and-shared-contracts.md) 真实纵向验证后确定的最小端口与事件游标（其余业务契约由领域 owner 随切片扩展）直接并行推进、按功能逐条接线。
   - 前端开发允许通过**同一应用层端口的可替换模拟适配器（Mock Adapter）**先行跑通视图与交互，但必须显式标记模拟/未接线状态（`mock_unwired`）；**严禁**在 UI 组件内硬编码假业务状态，**严禁**把 Mock 跑通计为真实投递、恢复或权限验收通过；正式首版必须接通真实 `DSH` 与真实 `Alaya`。
 - **身份独立与同 Session 单写并发铁律：**
   - `Bot`（`botId`）≠ 模型 ≠ `Session`（`sessionId`）≠ 进程 ≠ `Worker`。更换模型、工作目录、面板视图或创建同身份 `Fork`，均不改变 `botId` 与 Alaya 记忆主体。
@@ -54,15 +54,15 @@
 
 ## 当前状态基线（2026-11-16）
 
-从干净基线 `7477973` 启动 E00；首个原生基线切片实施中，尚未验收。其余业务能力仍待实现。E00–E03 不依赖构建、安装或运行 Alaya；当前不再检查同级 Alaya 仓库。
+从干净基线 `7477973` 启动的 E00 已整卡验收：精确源码产物、原生浏览器纵向链与共享叶包就绪。下一授权卡为 E01；其余业务能力仍待实现。E00–E03 不依赖构建、安装或运行 Alaya；当前不再检查同级 Alaya 仓库。
 
 | 边界 | 当前已核实状态 | 仍缺失 / 待建立 |
 | --- | --- | --- |
-| 本仓库 Git 基线 | 本轮整理起点 `ab65829`（`5c4fd02` 已清空旧 Pi/Electron 实现与 `EX-*` 证据目录），无业务源码；已建立 [`AGENTS.md`](../../AGENTS.md)、本地规范镜像 `.do-it/specs/` + `.do-it/ui-ux/` 及本计划树 | `.gitignore` 已存在且本轮清理；工作区包结构、构建/测试脚手架、`docs/handbook/` 尚未建立（归 [`E00`](E00-baseline-and-shared-contracts.md)） |
+| 本仓库 Git 基线 | 本轮整理起点 `ab65829`（`5c4fd02` 已清空旧 Pi/Electron 实现与 `EX-*` 证据目录），无业务源码；已建立 [`AGENTS.md`](../../AGENTS.md)、本地规范镜像 `.do-it/specs/` + `.do-it/ui-ux/` 及本计划树 | E00 的工作区、隔离构建/测试、共享合同与 `docs/handbook/` 已集成并通过主检出验证；这只是已交付工程基线，不是完整产品 |
 | 产品与视觉规范 | 六篇收敛规范已完整落盘至 [`../specs/`](../specs/README.md) 与 [`../ui-ux/`](../ui-ux/README.md)：三层职责、对象语义、交互路径、Alaya 合同、薄荷雾 Token、光球头像与 OFL 字体清单已定稿 | 光球 20/28/40/64px 实机渲染微调、个别承载载体（创建弹窗/抽屉、右栏切换形态微调）随前端实现收口 |
-| `DSH` 上游底座 | 已检出 `/home/tdwhere/vibe/deepseek-harness`，HEAD 精确为 `39163dd30f703a79079e2d2446545cff3c453738`，许可证 MIT；历史 `fcc0ad462` / `e8f7b93` 仅保留为线索 | E00 正在建立固定获取、隔离环境与真实纵向链路；运行接线仍为 `NOT_VERIFIED`，后续能力不能由源码存在推导已验收 |
+| `DSH` 上游底座 | 已检出 `/home/tdwhere/vibe/deepseek-harness`，HEAD 精确为 `39163dd30f703a79079e2d2446545cff3c453738`，许可证 MIT；历史 `fcc0ad462` / `e8f7b93` 仅保留为线索 | 未修改源码的 144 项产物哈希固定并复现；真实 Host/JSONL/拒绝/生命周期/浏览器 Slot、缓存再入与产物导入边界通过主检出 30 项测试及守卫检查。npm 等价性、其他平台和 E01 业务能力未据此验收 |
 | `Alaya` 长期记忆底座 | 只读核实干净提交 `469e1908d1a9c6e8df101765d457c1a0dcc3a549`：daemon `@do-soul/alaya@0.3.11` + protocol `41.1.0` 均为 private 源码工作区包（非 npm 安装路径）；Node ≥24，pnpm 12.3.4；AGPL-3.0-only | 仅作已检查的源码候选，非 E00 成功门槛；前端阶段完成后 E04 运行入口再固定整工作区提交/lockfile/协议组合并验证隔离、主体/Room ACL 与撤权；`/health` 仅 liveness。当前未引入/分发 Alaya 源码，运行接线 `NOT_VERIFIED` |
-| 第三方素材与许可 | OFL 字体四件套与 Lucide 图标方向已确认；`UI-Vault` 与 `Leibox` 候选边界已记录于 [`../ui-ux/ui-components-and-api-reference.md`](../ui-ux/ui-components-and-api-reference.md)（`Leibox` 无代码/素材分发授权） | 实际采用的依赖许可逐包核验、`NOTICE` 文件与打包字体子集落盘（归 [`E00`](E00-baseline-and-shared-contracts.md)、[`E05`](E05-visual-tokens-shell-nav-and-onboarding.md)） |
+| 第三方素材与许可 | OFL 字体四件套与 Lucide 图标方向已确认；`UI-Vault` 与 `Leibox` 候选边界已记录于 [`../ui-ux/ui-components-and-api-reference.md`](../ui-ux/ui-components-and-api-reference.md)（`Leibox` 无代码/素材分发授权） | 实际采用的依赖许可逐包核验、`NOTICE` 文件与打包字体子集落盘（归 [`E00`](done/E00-baseline-and-shared-contracts.md)、[`E05`](E05-visual-tokens-shell-nav-and-onboarding.md)） |
 
 ## 单一架构链与九张卡片职责归属（One architecture, nine owners）
 
@@ -70,7 +70,7 @@
 
 | 链路层级 | 负责卡片 | 唯一拥有的运行时 / 界面职责 | 严禁越界行为 |
 | --- | --- | --- | --- |
-| 0 底座锁定与共享契约 | [`E00`](E00-baseline-and-shared-contracts.md) | 锁定 `DSH` 版本（Alaya 仅保留源码候选）、仓库工作区与 `.gitignore`、`docs/handbook/`、真实 Cordis → Session → Gateway → Client 纵向验证、最小共享契约/事件与 Mock/Live 端口、Provider-free 测试守卫与许可证门禁 | 不提前塞入未定 UI 细节，不定义替代 `DSH` 原生事件的平行协议 |
+| 0 底座锁定与共享契约 | [`E00`](done/E00-baseline-and-shared-contracts.md) | 锁定 `DSH` 版本（Alaya 仅保留源码候选）、仓库工作区与 `.gitignore`、`docs/handbook/`、真实 Cordis → Session → Gateway → Client 纵向验证、最小共享契约/事件与 Mock/Live 端口、Provider-free 测试守卫与许可证门禁 | 不提前塞入未定 UI 细节，不定义替代 `DSH` 原生事件的平行协议 |
 | 1 Host 核心与私聊队列 | [`E01`](E01-host-bot-session-and-queue.md) | `Cordis` 插件骨架、`Bot` 注册与主 `Bot` 指针、`DirectTimeline`、四类 `SessionBinding`、整 Turn 冻结、`claim` 重检、跨存储投递对账、归档/恢复/删除协调与 `DSH Session Controller` 队列/Steer/未 claim 编辑/`Stop (keepInbox)`/紧急停止、事件游标与快照续读 | 不镜像 `Main` 正文日志，不自建第二套队列或凭据库 |
 | 2 后台工作、Worker/Fork 与恢复 | [`E02`](E02-background-work-worker-fork-and-recovery.md) | `WorkItem` 与 `Attempt` 状态机、唯一执行租约与重启对账（最多 3 次不叠乘重试、超时核查）、公共 `Worker` Preset（无 Alaya + `cwd` Skills）、同身份 `Fork` 闭合切点、UI-only 结果归并与全局/会话「待处理」投影、受控 `Routine/Subscription` 边界 | 不把每句聊天转成 `WorkItem`，不建有状态共享 `Worker` 池，不合并两个可写 `Session` |
 | 3 Room 多人协作与跨成员同步 | [`E03`](E03-room-collaboration-and-context-sync.md) | `Room` 成员与 `Coordinator` 原子交接、无 `@` / 多 `@` 路由与逐收件人 `Delivery` 账本、正式消息流 `seq` 与流式原位持久化、Room Context 候选/有界摘要与实际消费投影（E04 拥有通用最终授权/交付证据，3.4 联合验收待晚期接线；DSH 最终装配）、按 `(messageId, version)` 已读状态与追加更正 | 不复制群聊到所有成员 `Session`，不全员跑相关性模型，不设 Room 全局队列或模型覆盖器 |
@@ -147,7 +147,7 @@ UI 光球/徽标是上述独立事实的组合投影，不产生新的业务状�
 
 ## 联调、测试与验证协议
 
-- **版本先锁定再宣称兼容：** 在 [`E00`](E00-baseline-and-shared-contracts.md) 中固定所采用的 `DSH` 提交/包版本；Alaya 已检查的提交仅为源码候选，晚期 E04 运行入口重新固定提交/协议组合，再记录到仓库配置与 `docs/handbook/`；上游升级必须在隔离 Profile/数据副本上先跑通历史读取、取消、恢复与 UI Slot 检查。
+- **版本先锁定再宣称兼容：** 在 [`E00`](done/E00-baseline-and-shared-contracts.md) 中固定所采用的 `DSH` 提交/包版本；Alaya 已检查的提交仅为源码候选，晚期 E04 运行入口重新固定提交/协议组合，再记录到仓库配置与 `docs/handbook/`；上游升级必须在隔离 Profile/数据副本上先跑通历史读取、取消、恢复与 UI Slot 检查。
 - **代码完成门禁：** 任何代码切片完成前必须通过 `git diff --check`、构建（`build`）、全量类型检查（`typecheck`）、结构/代码卫生检查与受影响范围的定向测试；纯文档修改须核查 `git diff` 与全部相对链接有效性。
 - **真实边界必测（拒绝纯 Mock 自嗨）：** 涉及 SQLite 业务库短事务、崩溃/重启执行权接管、`Cordis` 插件生命周期、`DSH Session Controller` 队列/Steer/Stop、`Alaya` 主体与受众交集/撤权重放拦截、外部 JSONL 增量导入与敏感信息遮盖、受控富组件路径校验与回放的改动，**必须至少包含一条穿过真实边界（真实本地 SQLite、真实插件宿主/Loopback 传输、真实临时文件目录夹具）的自动化验证**，同时覆盖成功路径与拒绝/撤权/中断恢复路径。
 - **UI 与交互必验维度：** 覆盖空态、骨架加载、模型未就绪/不可调用、权限拒绝、部分成功、主动停止（保留队列）、结果未知待核实、合法 0 记忆；同时检查窄窗覆盖面板、全键盘焦点环与 Esc 焦点回收、触控热区（`≥44×44`）、中文输入法（IME `compositionstart`/`compositionend` 候选词回车不误发）以及 `prefers-reduced-motion` 降级表现。
@@ -155,9 +155,11 @@ UI 光球/徽标是上述独立事实的组合投影，不产生新的业务状�
 
 ## 活动任务卡（Active cards）
 
+已交付依赖：[`E00`](done/E00-baseline-and-shared-contracts.md)（2026-11-16 整卡验收）。当前继续 E01，完成后 STOP。
+
 | 卡片 | 归属轨道 | 负责的核心产出 | 前置依赖 | 下一步动作 |
 | --- | --- | --- | --- | --- |
-| [`E00`](E00-baseline-and-shared-contracts.md) | 共同基础 | 固定版本/隔离脚手架、真实纵向链路、最小共享契约与 `ExodusDataPort`、handbook/NOTICE | 无（首张启动卡） | **实施中**：`feat/native-baseline` 独占 0.1/0.2；先验证隔离守卫与真实纵向链，再稳定最小端口 |
+
 | [`E01`](E01-host-bot-session-and-queue.md) | 后端 Host | `Cordis` 插件、`Bot` 身份与默认配置、`DirectTimeline`、`SessionBinding`、整 Turn 冻结、原生丢回执对账、生命周期协调与 `DSH` 队列/Steer/未 claim 编辑/`Stop` 接线、事件游标流 | `E00` | 建立最小 SQLite 业务存储与 `Bot` + `Main SessionBinding` 原生收发闭环；本卡验收后 **STOP**，不推进 E02 |
 | [`E02`](E02-background-work-worker-fork-and-recovery.md) | 后端 Host | `WorkItem` & `Attempt` 状态机、唯一执行租约与重启/超时对账、公共无 Alaya `Worker` Preset（`cwd` Skills）、同身份 `Fork`、UI-only 结果回收与「待处理」投影 | `E00`, `E01` | **暂停，待用户重新开放**；未来核实锁定版 `DSH` 的 `Worker Preset` 隔离与 `Session Fork` / `delivery` 回交接口并落盘状态机 |
 | [`E03`](E03-room-collaboration-and-context-sync.md) | 后端 Host | `Room` 成员与 `Coordinator` 原子交接、`@` 路由与多收件 `Delivery` 账本、正式流 `seq` 原位流式更新、Room 候选/消费投影、共享墓碑、按消息版本已读与追加更正 | `E00`；E01 投递接口；E04 仅逻辑合同协作 | **暂停，待用户重新开放**；未来固定候选/证据目标，实现正常接纳/成员门禁下的 Room 路由、新共享消息与逐收件对账；当前阶段不含 3.4，通用最终授权/证据联合验收待晚期 E04 |
