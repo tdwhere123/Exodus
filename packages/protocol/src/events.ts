@@ -1,6 +1,9 @@
+import type { ActionRequiredItem } from './action-required.ts'
 import type { BotRecord, WorkspaceSettings } from './bot.ts'
 import type { DeliveryState } from './delivery.ts'
+import type { RoutineRecord } from './routine.ts'
 import type { SessionBinding } from './binding.ts'
+import type { WorkAttempt, WorkItem, WorkResultAnchor } from './work-item.ts'
 
 export type AlertCounts = {
   readonly unreadMessageState: number
@@ -45,6 +48,11 @@ export type HostEventResyncSnapshot = {
   readonly alerts: Readonly<Record<string, AlertCounts>>
   readonly deliveries: readonly DeliveryProjection[]
   readonly messages: readonly MessageVersionProjection[]
+  readonly workItems?: readonly WorkItem[]
+  readonly attempts?: readonly WorkAttempt[]
+  readonly workResultAnchors?: readonly WorkResultAnchor[]
+  readonly actionRequired?: readonly ActionRequiredItem[]
+  readonly routines?: readonly RoutineRecord[]
 }
 
 export type MainSearchHit = {

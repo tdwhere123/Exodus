@@ -3,9 +3,11 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-llm'
 import { refuseUnconnectedMemory, type HostEventCursor } from '@exodus/protocol'
+import { listActionRequired, respondActionRequired } from './action-required.ts'
 import { insertBinding, bindingBySession, managedBindingBySession, mainBindingForBot } from './bindings.ts'
 import { authorizeCreation, mountCreationTool } from './creation-admission.ts'
 import { createBotWithMainBinding, ensureMainBinding, recoverMainBindings } from './bot-creation.ts'
+import { forkSession, mergeWorkResult } from './fork-session.ts'
 import {
   batchCreateBots,
   getBot,
@@ -21,13 +23,22 @@ import {
 import { archiveBot, lifecycleBarrierActive, permanentlyDeleteBot, restoreBot, recoverLifecycle, drainLifecycle } from './lifecycle.ts'
 import { installExecution, prepareHostComposition } from './execution.ts'
 import { createLiveNative } from './live-native.ts'
+import { HostNativeDelivery } from './delivery-port.ts'
 import { type NativeRuntime } from './native-runtime.ts'
 import { eventsSince, markRead, readAlerts, refuseMemorySearch, refuseRoomSearch, searchMain, mountNativeProjection, recoverNativeProjection } from './projection.ts'
-import { editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
+import { cancelWorkItemAndStop, editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
 import { mountExodusRemote } from './remotes.ts'
-import { acceptSend, reconcileSend, recoverPendingRequests, drainDispatches, type AcceptSendInput } from './send.ts'
+import { createRoutine, evaluateRoutineTrigger, listRoutines, updateRoutine } from './routines.ts'
+import { acceptSend, dispatchOrReconcile, reconcileSend, recoverPendingRequests, drainDispatches, type AcceptSendInput } from './send.ts'
 import { resolveSendCwd } from './path.ts'
 import { HostStore } from './store.ts'
+import { recoverWorkItems } from './work-recovery.ts'
+import type { WorkTurns } from './work-item-queries.ts'
+import {
+  createWorkItem, getWorkItem, listAttempts, listWorkItems,
+} from './work-items.ts'
+import { dispatchWorker } from './worker-dispatch.ts'
+import { registerWorkerPreset } from './worker-preset.ts'
 
 export type HostPluginConfig = {
   readonly databasePath: string
@@ -50,21 +61,25 @@ export class ExodusHost {
   ) {
     this.store = new HostStore(config.databasePath)
     this.native = native
-    const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot)
+    const turns: WorkTurns = new Map()
+    const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot, turns)
+    const unpreset = registerWorkerPreset(ctx)
     const unremote = mountExodusRemote(ctx, this)
     const untool = mountCreationTool(ctx, this)
-    const unprojection = mountNativeProjection(ctx, this.store)
+    const unprojection = mountNativeProjection(ctx, this.store, turns)
     this.uninstall = async () => {
       const remoteDisposal = unremote.dispose()
       untool()
       await remoteDisposal
       await Promise.allSettled([...this.creations])
       stopExecution()
-      unprojection()
+      await unprojection()
+      unpreset()
     }
     this.ready = Promise.resolve(unremote).then(() => recoverLifecycle(this.store, native))
       .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))
+      .then(() => recoverWorkItems(this.store, native))
       .then(() => recoverPendingRequests(this.store, native))
     ctx.effect(() => () => this.dispose(), 'exodus-host: close business owner')
   }
@@ -245,6 +260,51 @@ export class ExodusHost {
 
   recallMemory(): never {
     refuseUnconnectedMemory('recall')
+  }
+
+  createWorkItem(input: Parameters<typeof createWorkItem>[1]) {
+    return createWorkItem(this.store, input)
+  }
+  listWorkItems(filter: Parameters<typeof listWorkItems>[1] = {}) {
+    return listWorkItems(this.store, filter)
+  }
+  getWorkItem(workItemId: string) {
+    return getWorkItem(this.store, workItemId)
+  }
+  listAttempts(workItemId: string) {
+    return listAttempts(this.store, workItemId)
+  }
+  cancelWorkItem(input: { readonly workItemId: string, readonly expectedVersion: number, readonly reason?: string }) {
+    return cancelWorkItemAndStop(this.store, this.native, input)
+  }
+  dispatchWorker(input: Parameters<typeof dispatchWorker>[3]) {
+    return this.creating(() => dispatchWorker(this.store, this.native, this.config.workspaceRoot, input))
+  }
+  forkSession(input: Parameters<typeof forkSession>[3]) {
+    return this.creating(() => forkSession(this.store, this.native, this.config.workspaceRoot, input))
+  }
+  mergeWorkResult(input: Parameters<typeof mergeWorkResult>[1]) {
+    return mergeWorkResult(this.store, input)
+  }
+  listActionRequired(filter: Parameters<typeof listActionRequired>[1] = {}) {
+    return listActionRequired(this.store, filter)
+  }
+  respondActionRequired(input: Parameters<typeof respondActionRequired>[2]) {
+    return respondActionRequired(this.store, this.native, input)
+  }
+  createRoutine(input: Parameters<typeof createRoutine>[1]) {
+    return createRoutine(this.store, input)
+  }
+  listRoutines(filter: Parameters<typeof listRoutines>[1] = {}) {
+    return listRoutines(this.store, filter)
+  }
+  async triggerRoutine(input: { readonly routineId: string, readonly dedupeKey: string, readonly hasNewEvent: boolean, readonly eventPayload?: Record<string, unknown>, readonly occurrenceAt?: number }) {
+    const result = evaluateRoutineTrigger(this.store, { ...input, now: Date.now() })
+    if (result.deliveryId !== null) await dispatchOrReconcile(this.store, new HostNativeDelivery(this.store, this.native), result.deliveryId)
+    return result
+  }
+  updateRoutine(input: { readonly routineId: string, readonly expectedVersion: number, readonly enabled: boolean }) {
+    return updateRoutine(this.store, input.routineId, input.expectedVersion, input.enabled)
   }
 }
 

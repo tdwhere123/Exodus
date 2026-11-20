@@ -1,10 +1,47 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { nativeFixture } from './native-fixture.ts'
 
 const fixture = nativeFixture()
+
+it('injects the verified bytes when an editor replaces the pathname during prompt assembly', async () => {
+  const { host, home, bot, agent, ctx, chain } = await fixture()
+  const file = join(home, 'frozen.txt'), replacement = join(home, 'replacement.txt')
+  writeFileSync(file, 'verified revision')
+  writeFileSync(replacement, 'unverified replacement')
+  let refreshing = false, swapped = false
+  const refresh = ctx.systemPrompt.refreshContext.bind(ctx.systemPrompt)
+  const duringAssembly = vi.spyOn(ctx.systemPrompt, 'refreshContext').mockImplementation((...args) => {
+    refreshing = true
+    try { return refresh(...args) } finally { refreshing = false }
+  })
+  const access = fs.accessSync
+  const duringHistoryCheck = vi.spyOn(fs, 'accessSync').mockImplementation((path, mode) => {
+    access(path, mode)
+    if (refreshing && path === file && !swapped) {
+      renameSync(replacement, file)
+      swapped = true
+    }
+  })
+  syncBuiltinESMExports()
+  try {
+    const accepted = await host.send({ requestId: 'atomic-source', botId: bot.botId, text: 'read frozen source', fileRefs: [{ path: file }] })
+    await agent.whenIdle()
+    expect(swapped).toBe(true)
+    expect(chain.adapter.requests).toHaveLength(1)
+    const request = JSON.stringify(chain.adapter.requests[0])
+    expect(request).toContain(`(sha256 ${accepted.snapshot.fileRefs[0]!.version}):\\nverified revision`)
+    expect(request).not.toContain('unverified replacement')
+  } finally {
+    duringHistoryCheck.mockRestore()
+    syncBuiltinESMExports()
+    duringAssembly.mockRestore()
+  }
+}, 30_000)
+
 it('ordinary cwd-less chat never gains native file/project cwd, and symlinked references cannot escape its authorized workspace', async () => {
   const { host, home, bot, agent, ctx } = await fixture()
   await host.send({ requestId: 'ordinary-chat', botId: bot.botId, text: 'ordinary conversation' }); await agent.whenIdle()

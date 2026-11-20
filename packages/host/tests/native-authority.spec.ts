@@ -6,10 +6,33 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { bootExodusHost } from '../src/boot.ts'
 import { mainBindingForBot } from '../src/bindings.ts'
+import { runTrustedNative } from '../src/native-runtime.ts'
 import { mountExodusHost } from '../src/plugin.ts'
 import { deferred, nativeFixture } from './native-fixture.ts'
 
 const fixture = nativeFixture()
+
+it('requires Host trust and a captured Turn to cancel managed Sessions through the native controller', async () => {
+  const { host, bot, binding, ctx, agent, chain } = await fixture()
+  const entered = deferred(), release = deferred()
+  chain.adapter.responder = async function* () {
+    entered.resolve()
+    await release.promise
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  try {
+    await host.send({ requestId: 'managed-cancel', botId: bot.botId, text: 'hold for Stop' })
+    await entered.promise
+    expect(() => ctx.sessionController.cancel({ sessionId: agent.id })).toThrow(expect.objectContaining({ code: 'session/agent-busy' }))
+    expect(() => ctx.sessionController.cancel({ sessionId: agent.id, turn: 1 })).toThrow(expect.objectContaining({ code: 'session/agent-busy' }))
+    await expect(runTrustedNative('uncaptured-stop', async () => ctx.sessionController.cancel({ sessionId: agent.id })))
+      .rejects.toMatchObject({ code: 'session/agent-busy' })
+    const ordinary = await ctx.sessionController.create({})
+    expect(ctx.sessionController.cancel({ sessionId: ordinary.sessionId })).toEqual({ accepted: true })
+    await expect(host.stop({ bindingId: binding.bindingId, turn: 1 })).resolves.toMatchObject({ result: 'cancellation_requested' })
+  } finally { release.resolve(); await agent.whenIdle() }
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'turn/end').at(-1)?.data.reason.kind).toBe('aborted')
+}, 30_000)
 
 it('rechecks live workspace policy after business acceptance but before native dispatch without rewriting the snapshot', async () => {
   const { host, home, bot, chain } = await fixture()

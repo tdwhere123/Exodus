@@ -1,11 +1,15 @@
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { FAKE_MODEL, FAKE_PROVIDER } from '@exodus/native-chain'
 import type { NativeDeliveryPort } from '@exodus/protocol'
 import { bootExodusHost } from '../src/boot.ts'
 import { HostNativeDelivery } from '../src/delivery-port.ts'
 import { insertBinding, mainBindingForBot } from '../src/bindings.ts'
 import { acceptSend } from '../src/send.ts'
+import { cancelWorkItem } from '../src/work-items.ts'
 
 const [home, window] = process.argv.slice(2)
 if (!home || !window) throw new Error('crash fixture requires home and window')
@@ -21,6 +25,98 @@ chain.adapter.responder = async function* () {
 function crash(stage: string): never {
   writeFileSync(join(home!, 'crash-stage'), stage)
   process.exit(73) // Intentionally no disposal: real WAL rollback and OS writer release.
+}
+if (window.startsWith('worker_')) {
+  const origin = mainBindingForBot(host.store, bot.botId)!
+  const item = host.createWorkItem({
+    requestId: 'crash-work', ownerBotId: bot.botId, originBindingId: origin.bindingId,
+    title: 'Crash work', goal: 'Survive reboot', acceptanceCriteria: 'one turn',
+  })
+  writeFileSync(join(home, 'identity.json'), JSON.stringify({ botId: bot.botId, workItemId: item.workItemId }))
+  if (window === 'worker_before_native_create') {
+    host.native.createWorkerSession = async () => crash(window)
+  }
+  if (window === 'worker_accepted_before_writeback') {
+    const prompt = host.native.prompt.bind(host.native)
+    host.native.prompt = async input => {
+      const result = await prompt(input)
+      await chain.ctx.sessionPersistence.flush()
+      crash(window)
+      return result
+    }
+  }
+  if (window === 'worker_turn_complete_before_writeback') {
+    const transact = host.store.transact.bind(host.store)
+    host.store.transact = fn => transact(() => {
+      const value = fn()
+      if (host.store.db.prepare("SELECT 1 FROM work_attempts WHERE status = 'completed'").get() !== undefined) {
+        throw new Error('rollback completed writeback')
+      }
+      return value
+    })
+  }
+  if (window === 'worker_tool_started' || window === 'worker_cancelled_without_receipt') {
+    chain.ctx.tools.register(defineTool({
+      name: 'crash_write', description: 'Start an external write then die.', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      async execute() {
+        appendFileSync(join(home, 'provider-calls.jsonl'), JSON.stringify({ process: 'worker', tool: 'crash_write' }) + '\n')
+        await chain.ctx.sessionPersistence.flush()
+        if (window === 'worker_cancelled_without_receipt') {
+          cancelWorkItem(host.store, item.workItemId, host.getWorkItem(item.workItemId).version, 'crash after cancel intent')
+        }
+        crash(window)
+        return 'wrote'
+      },
+    }))
+    chain.adapter.responder = async function* () {
+      yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+      yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: brandString<ToolCallId>('crash-write'), name: 'crash_write', arguments: '{}' } }
+      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+    }
+  }
+  try {
+    const receipt = await host.dispatchWorker({
+      requestId: 'crash-worker', workItemId: item.workItemId, callerBotId: bot.botId, taskBrief: 'one durable worker turn',
+      ...(['worker_before_native_create', 'worker_cancelled_without_receipt'].includes(window) ? { cwd: home } : {}),
+    })
+    writeFileSync(join(home, 'identity.json'), JSON.stringify({
+      botId: bot.botId, workItemId: item.workItemId, sessionId: receipt.binding.dshSessionId, attemptId: receipt.attempt.attemptId,
+    }))
+    await chain.ctx.agents.get(receipt.binding.dshSessionId as never)?.whenIdle()
+  } catch {
+    await chain.ctx.sessionPersistence.flush()
+    crash(window)
+  }
+  await chain.ctx.sessionPersistence.flush()
+  crash(window)
+}
+if (window === 'fork_before_native_create' || window === 'fork_second_turn_started') {
+  const origin = mainBindingForBot(host.store, bot.botId)!
+  await host.send({ requestId: 'source-turn', botId: bot.botId, text: 'complete the source Turn' })
+  const source = chain.ctx.agents.get(origin.dshSessionId as never)!
+  await source.whenIdle()
+  const cut = source.session.snapshotEvents().findLast(event => event.type === 'turn/end')!
+  const item = host.createWorkItem({
+    requestId: 'fork-work', ownerBotId: bot.botId, originBindingId: origin.bindingId,
+    title: 'Fork crash fixture', goal: 'Preserve the true Turn boundary', acceptanceCriteria: 'one active Turn',
+  })
+  writeFileSync(join(home, 'identity.json'), JSON.stringify({ botId: bot.botId, workItemId: item.workItemId }))
+  if (window === 'fork_before_native_create') host.native.createForkSession = async () => crash(window)
+  const forked = await host.forkSession({
+    requestId: 'crash-fork', workItemId: item.workItemId, sourceBindingId: origin.bindingId,
+    cutSeq: Number(cut.seq), taskBrief: 'complete the first Fork Turn', cwd: home,
+  })
+  const child = chain.ctx.agents.get(forked.binding.dshSessionId as never)!
+  await child.whenIdle()
+  await chain.ctx.sessionPersistence.flush()
+  chain.adapter.responder = async function* () {
+    await chain.ctx.sessionPersistence.flush()
+    crash(window)
+  }
+  await host.send({ requestId: 'fork-followup', botId: bot.botId, bindingId: forked.binding.bindingId, text: 'interrupt the second Fork Turn', cwd: home })
+  await child.whenIdle()
+  throw new Error('Fork crash window was not reached')
 }
 if (window === 'before_commit') {
   const transact = host.store.transact.bind(host.store)

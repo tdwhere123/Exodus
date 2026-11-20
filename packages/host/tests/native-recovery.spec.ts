@@ -7,8 +7,11 @@ import { afterEach, expect, it } from 'vitest'
 import { bootExodusHost, type ExodusHostChain } from '../src/boot.ts'
 import { HostNativeDelivery } from '../src/delivery-port.ts'
 import { getAcceptedRequest } from '../src/send.ts'
-import { mainBindingForBot } from '../src/bindings.ts'
+import { getBinding, mainBindingForBot } from '../src/bindings.ts'
 import { lookupRpc, nativeEvents } from '../src/native-events.ts'
+import { listActionRequired } from '../src/action-required.ts'
+import { getWorkItem, listAttempts, listResultAnchors } from '../src/work-items.ts'
+import { listWriteLeases } from '../src/workspace-write-gate.ts'
 
 const entries: { home: string, chain?: ExodusHostChain }[] = []
 afterEach(async () => {
@@ -160,6 +163,111 @@ for (const window of ['steer_only', 'steer_only_emergency']) {
     expect(agent.inbox.nextStep).toHaveLength(0)
   }, 30_000)
 }
+
+for (const window of ['worker_accepted_before_writeback', 'worker_turn_complete_before_writeback']) {
+  it(`reconciles ${window} by original native identity with one Worker Turn and one result anchor`, async () => {
+    const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'crash-worker-turn-'))
+    const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+    const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
+    expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+    const identity = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string, workItemId: string, sessionId?: string }
+    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const item = getWorkItem(restarted.host.store, identity.workItemId)
+    expect(['completed', 'running']).toContain(item.status)
+    if (window === 'worker_turn_complete_before_writeback') expect(item.status).toBe('completed')
+    const attempts = listAttempts(restarted.host.store, identity.workItemId)
+    expect(attempts).toHaveLength(1)
+    const anchors = listResultAnchors(restarted.host.store, { workItemId: identity.workItemId })
+    if (item.status === 'completed') expect(anchors).toHaveLength(1)
+    const sessionId = identity.sessionId ?? attempts[0]?.dshSessionId
+    if (sessionId !== undefined && sessionId !== null) {
+      const events = await nativeEvents(restarted.chain.ctx, sessionId)
+      expect(events.filter(event => event.type === 'turn/start').length).toBeLessThanOrEqual(1)
+    }
+    expect(restarted.chain.adapter.requests.length).toBeLessThanOrEqual(1)
+  }, 30_000)
+}
+
+it('does not re-execute after a crash that started a tool write', async () => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'crash-worker-tool-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+  const exited = spawnSync(process.execPath, [await worker(), home, 'worker_tool_started'], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+  const identity = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { workItemId: string }
+  const restarted = await bootExodusHost(home); entry.chain = restarted
+  expect(getWorkItem(restarted.host.store, identity.workItemId).status).toBe('unknown_pending_reconcile')
+  expect(listActionRequired(restarted.host.store, { workItemId: identity.workItemId }).some(action => action.kind === 'reconcile_required')).toBe(true)
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+  const callsPath = join(home, 'provider-calls.jsonl')
+  const priorCalls = existsSync(callsPath) ? readFileSync(callsPath, 'utf8').trim().split('\n').filter(Boolean).length : 0
+  expect(priorCalls).toBeLessThanOrEqual(1)
+}, 30_000)
+
+it('retains a cancelled writer lease across restart when its native log has no stop receipt', async () => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'cancelled-writer-crash-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }
+  entries.push(entry)
+  const exited = spawnSync(process.execPath, [await worker(), home, 'worker_cancelled_without_receipt'], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+  const { botId, workItemId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))
+  const restarted = await bootExodusHost(home)
+  entry.chain = restarted
+  const { host } = restarted
+  expect(host.getWorkItem(workItemId).status).toBe('cancelled')
+  const [attempt] = host.listAttempts(workItemId)
+  expect(listWriteLeases(host.store)).toEqual([expect.objectContaining({ owner_id: attempt!.attemptId })])
+  const competitor = host.createWorkItem({
+    requestId: 'blocked-writer', ownerBotId: botId, originBindingId: mainBindingForBot(host.store, botId)!.bindingId,
+    title: 'Writer', goal: 'Overlap the stopped Session', acceptanceCriteria: 'deny without a stop receipt',
+  })
+  await expect(host.dispatchWorker({
+    requestId: 'blocked-dispatch', workItemId: competitor.workItemId, callerBotId: botId,
+    taskBrief: 'never overlap an unreconciled write', cwd: home,
+  })).rejects.toThrow(/locked by active writer/)
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+}, 30_000)
+
+it.each(['worker', 'fork'])('retires an unsubmitted %s brief after a real pre-create crash', async kind => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'planned-creation-crash-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }
+  entries.push(entry)
+  const window = `${kind}_before_native_create`
+  const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+  expect(readFileSync(join(home, 'crash-stage'), 'utf8')).toBe(window)
+  const { workItemId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))
+  const restarted = await bootExodusHost(home)
+  entry.chain = restarted
+  const { store } = restarted.host
+  expect(getWorkItem(store, workItemId)).toMatchObject({ status: 'failed', retryBudgetUsed: 0 })
+  const [attempt] = listAttempts(store, workItemId)
+  expect(attempt).toMatchObject({ status: 'failed', dshSessionId: null })
+  expect(getBinding(store, attempt!.frozenConfig.bindingId).status).toBe('closed')
+  expect(getAcceptedRequest(store, `crash-${kind}`)).toMatchObject({ deliveryState: 'rejected' })
+  expect(listWriteLeases(store)).toHaveLength(0)
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+}, 30_000)
+
+it('fences a second Fork Turn that started after a durably completed first Turn', async () => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'second-fork-turn-crash-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }
+  entries.push(entry)
+  const exited = spawnSync(process.execPath, [await worker(), home, 'fork_second_turn_started'], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+  const { workItemId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))
+  const restarted = await bootExodusHost(home)
+  entry.chain = restarted
+  const { store } = restarted.host
+  const [attempt] = listAttempts(store, workItemId)
+  const events = await nativeEvents(restarted.chain.ctx, attempt!.dshSessionId!)
+  expect(events.filter(event => event.type === 'turn/start')).toHaveLength(3)
+  expect(events.filter(event => event.type === 'turn/end')).toHaveLength(2)
+  expect(getWorkItem(store, workItemId).status).toBe('unknown_pending_reconcile')
+  expect(attempt?.status).toBe('unknown_pending_reconcile')
+  expect(listActionRequired(store, { workItemId })).toEqual([expect.objectContaining({ kind: 'reconcile_required', status: 'pending' })])
+  expect(listWriteLeases(store)).toEqual([expect.objectContaining({ owner_id: attempt?.attemptId })])
+  expect(restarted.chain.adapter.requests).toHaveLength(0)
+}, 30_000)
 
 for (const window of ['queued_fifo', 'queued_emergency']) {
   it(`startup resumes only safe native FIFO work without UI or a new send (${window})`, async () => {

@@ -6,11 +6,59 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { insertBinding, mainBindingForBot } from '../src/bindings.ts'
+import { bootExodusHost } from '../src/boot.ts'
 import { getBot } from '../src/identity.ts'
 import { mountExodusHost } from '../src/plugin.ts'
-import { nativeFixture } from './native-fixture.ts'
+import { getAcceptedRequest } from '../src/send.ts'
+import { deferred, nativeFixture } from './native-fixture.ts'
 
 const fixture = nativeFixture()
+
+it('clears durable cold FIFO on archive before restore can wake it', async () => {
+  const { host, home, bot, agent, ctx, chain, dispose } = await fixture()
+  const entered = deferred(), release = deferred()
+  chain.adapter.responder = async function* () {
+    entered.resolve()
+    await release.promise
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  let receiptRef: string | null
+  try {
+    await host.send({ requestId: 'active-before-archive', botId: bot.botId, text: 'hold the first Turn' })
+    await entered.promise
+    const queued = await host.send({ requestId: 'retired-fifo', botId: bot.botId, text: 'retired FIFO payload' })
+    expect(queued.deliveryState).toBe('native_accepted')
+    receiptRef = queued.receiptRef
+    await host.setEmergencyStop(true)
+  } finally { release.resolve() }
+  await agent.whenIdle()
+  expect(agent.inbox.nextTurn).toHaveLength(1)
+  await ctx.sessionPersistence.flush()
+  await dispose()
+
+  const restarted = await bootExodusHost(home)
+  try {
+    const owner = restarted.host, native = restarted.chain.ctx
+    expect(native.agents.get(agent.id)).toBeUndefined()
+    await owner.archive(bot.botId)
+    expect(getBot(owner.store, bot.botId).lifecycleState).toBe('archived')
+    expect(getAcceptedRequest(owner.store, 'retired-fifo')).toMatchObject({ deliveryState: 'cancelled', receiptRef })
+    expect(restarted.chain.adapter.requests).toHaveLength(0)
+    await native.sessionController.disposeSession(agent.id)
+    await owner.restore(bot.botId)
+    await owner.setEmergencyStop(false)
+    await owner.send({ requestId: 'fresh-fifo', botId: bot.botId, text: 'fresh FIFO payload' })
+    const resumed = native.agents.get(agent.id)!
+    await resumed.whenIdle()
+    expect(restarted.chain.adapter.requests).toHaveLength(1)
+    const calls = JSON.stringify(restarted.chain.adapter.requests)
+    expect(calls).toContain('fresh FIFO payload')
+    expect(calls).not.toContain('retired FIFO payload')
+    expect(resumed.session.snapshotEvents()).toContainEqual(expect.objectContaining({
+      type: 'agent/inbox/spliced', data: expect.objectContaining({ target: 'next-turn', outcome: 'canceled', removedCount: 1 }),
+    }))
+  } finally { await restarted.dispose() }
+}, 30_000)
 
 it('purges Bot-exclusive file aliases while retaining shared bytes, other names and unknown legacy aliases', async () => {
   const { host, ctx, agent } = await fixture()
@@ -72,7 +120,8 @@ it('archives quiescently, restores continuous Main, and permanently deletes priv
   expect(mainBindingForBot(host.store, bot.botId)?.dshSessionId).toBe(binding.dshSessionId)
   await host.archive(bot.botId, null)
   const result = await host.permanentlyDelete(bot.botId)
-  expect(result.items.filter(item => !item.kind.startsWith('alaya') && !item.kind.startsWith('room') && item.kind !== 'running_work').every(item => item.state === 'completed')).toBe(true)
+  expect(result.items.filter(item => !item.kind.startsWith('alaya') && !item.kind.startsWith('room')).every(item => item.state === 'completed')).toBe(true)
+  expect(result.items.find(item => item.kind === 'running_work')?.state).toBe('completed')
   expect(ctx.agents.get(agent.id)).toBeUndefined()
   expect(ctx.sessions.get(agent.id)).toBeUndefined()
   expect(await ctx.sessionPersistence.stat(agent.id)).toBeUndefined()

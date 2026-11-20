@@ -3,12 +3,16 @@ import {
   UNWIRED_LIFECYCLE_CONSUMERS, type CleanupItem, type CleanupItemKind, type CleanupItemState,
   type LifecycleOp, type LifecycleOpKind,
 } from '@exodus/protocol'
+import { isTerminalWorkItemStatus } from '@exodus/protocol'
 import { closeBindingsForBot, reopenMainBindings, sessionIdsForBot } from './bindings.ts'
 import { drainMainCreation, ensureMainBinding } from './bot-creation.ts'
 import { denied, notFound, versionConflict } from './errors.ts'
 import { getBot, readSettings, requireActiveBot, setBotLifecycle } from './identity.ts'
 import type { NativeRuntime } from './native-runtime.ts'
 import type { HostStore } from './store.ts'
+import { cancelWorkItem, getWorkItem, revokeWritableGrantsForBot } from './work-items.ts'
+import { eraseBotPrivateWorkPayloads, workIdsAttributedTo } from './work-privacy.ts'
+import { settleStoppedSessionLeases } from './workspace-write-gate.ts'
 
 export function lifecycleBarrierActive(store: HostStore, botId: string): boolean {
   return getBot(store, botId).lifecycleState !== 'active'
@@ -40,7 +44,17 @@ export async function restoreBot(store: HostStore, native: NativeRuntime, botId:
   return operation
 }
 export async function recoverLifecycle(store: HostStore, native: NativeRuntime): Promise<void> {
-  const rows = store.db.prepare("SELECT op_id FROM lifecycle_ops o WHERE kind IN ('archive', 'permanent_delete') AND EXISTS (SELECT 1 FROM lifecycle_targets t WHERE t.op_id = o.op_id AND t.state != 'completed') ORDER BY created_at").all() as { op_id: string }[]
+  const rows = store.db.prepare(`
+    SELECT o.op_id FROM lifecycle_ops o JOIN bots b ON b.bot_id = o.bot_id
+    WHERE o.kind IN ('archive', 'permanent_delete') AND (
+      EXISTS (SELECT 1 FROM lifecycle_targets t WHERE t.op_id = o.op_id AND t.state != 'completed')
+      OR EXISTS (SELECT 1 FROM lifecycle_items i WHERE i.op_id = o.op_id AND i.state = 'pending')
+      OR (o.kind = 'archive' AND b.lifecycle_state = 'archiving_pending' AND o.op_id = (
+        SELECT op_id FROM lifecycle_ops WHERE bot_id = o.bot_id AND kind = 'archive'
+        ORDER BY created_at DESC, rowid DESC LIMIT 1
+      ))
+    ) ORDER BY o.created_at, o.rowid
+  `).all() as { op_id: string }[]
   for (const row of rows) await resumeOp(store, native, row.op_id)
 }
 
@@ -58,7 +72,7 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
     setBotLifecycle(store, botId, kind === 'permanent_delete' ? 'deleted_tombstone' : 'archiving_pending',
       kind === 'permanent_delete' ? { name: 'Deleted', avatar: { kind: 'hue', hueIndex: 0 } } : {})
     closeBindingsForBot(store, botId)
-    store.db.prepare('UPDATE creation_intents SET revoked=1 WHERE session_id IN (SELECT dsh_session_id FROM session_bindings WHERE bot_id=?)').run(botId)
+    store.db.prepare('UPDATE creation_intents SET revoked=1 WHERE session_id IN (SELECT dsh_session_id FROM session_bindings WHERE bot_id=? OR caller_bot_id=?)').run(botId, botId)
     const items: CleanupItem[] = [
       item('dispatch_barrier', 'completed', 'new acceptance blocked'),
       item('claim_barrier', 'completed', 'native shared Inbox/Step blocked'),
@@ -66,6 +80,7 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
       item('dsh_private_attachment', kind === 'archive' ? 'completed' : 'pending', kind === 'archive' ? 'retained for archive' : null),
       item('exodus_private_snapshot', kind === 'archive' ? 'completed' : 'pending', kind === 'archive' ? 'retained for archive' : null),
       item('exodus_event_redaction', 'completed', 'event log contains identities, not private bodies'),
+      item('running_work', 'pending', null),
       ...unwired(),
     ]
     writeOp(store, id, kind, botId, items)
@@ -74,8 +89,7 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
         store.db.prepare('INSERT INTO lifecycle_targets VALUES (?, ?, ?, ?, NULL)').run(id, session, targetKind, 'pending')
       }
     }
-    store.db.prepare("UPDATE accepted_requests SET delivery_state = 'cancelled', text = '' WHERE binding_id IN (SELECT binding_id FROM session_bindings WHERE bot_id = ?) AND delivery_state != 'native_accepted'").run(botId)
-    store.db.prepare("UPDATE outbox SET delivery_state = 'cancelled', text = '' WHERE binding_id IN (SELECT binding_id FROM session_bindings WHERE bot_id = ?) AND delivery_state != 'native_accepted'").run(botId)
+    retireDeliveries(store, botId)
     if (kind === 'permanent_delete') {
       purgePrivateState(store, botId)
       setItem(store, id, 'exodus_private_snapshot', 'completed', 'private metadata purged')
@@ -83,6 +97,7 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
     store.appendEvent(kind === 'archive' ? 'bot/archive-intent' : 'bot/delete-intent', { botId, opId: id })
     return id
   })
+  fenceRunningWork(store, botId, kind)
   await resumeOp(store, native, opId)
   return readOp(store, opId)
 }
@@ -101,6 +116,7 @@ function resumeOp(store: HostStore, native: NativeRuntime, opId: string): Promis
 }
 async function finishOp(store: HostStore, native: NativeRuntime, opId: string): Promise<void> {
   const op = readOp(store, opId)
+  if (op.kind === 'archive' || op.kind === 'permanent_delete') fenceRunningWork(store, op.botId, op.kind)
   // Retirement is already durable. Wait even when creation has not acquired a native writer yet.
   await drainMainCreation(store, op.botId)
   const targets = store.db.prepare("SELECT session_id, kind FROM lifecycle_targets WHERE op_id = ? AND state != 'completed' ORDER BY kind, session_id").all(opId) as { session_id: string, kind: string }[]
@@ -109,27 +125,99 @@ async function finishOp(store: HostStore, native: NativeRuntime, opId: string): 
     let result
     try {
       // Quiesce first; attachment refs must be captured/cleaned before JSONL deletion.
-      result = target.kind === 'attachment'
-        ? await native.stopSession(target.session_id).then(() => native.deletePrivateAttachments(target.session_id, allTargets.map(row => row.session_id)))
-        : op.kind === 'archive' ? await native.stopSession(target.session_id) : await native.deletePrivateSession(target.session_id)
+      if (target.kind === 'attachment') {
+        result = await native.stopSession(target.session_id)
+        if (result.kind === 'accepted') result = await native.deletePrivateAttachments(target.session_id, allTargets.map(row => row.session_id))
+      } else {
+        result = op.kind === 'archive' ? await native.stopSession(target.session_id) : await native.deletePrivateSession(target.session_id)
+      }
     } catch { result = { kind: 'unknown' as const } }
     store.transact(() => {
       store.db.prepare('UPDATE lifecycle_targets SET state = ?, receipt_ref = ? WHERE op_id = ? AND session_id = ? AND kind = ?')
         .run(result.kind === 'accepted' ? 'completed' : 'unknown_pending_reconcile', result.kind === 'accepted' ? result.receiptRef : null, opId, target.session_id, target.kind)
       store.db.prepare('UPDATE lifecycle_ops SET version = version + 1 WHERE op_id = ?').run(opId)
+      if (result.kind === 'accepted' && target.kind === 'session') settleStoppedSessionLeases(store, target.session_id, result.receiptRef)
     })
     // Never destroy the only native attachment evidence while its cleanup is unknown.
     if (target.kind === 'attachment' && result.kind !== 'accepted') break
   }
-  store.transact(() => {
-    for (const [targetKind, itemKind] of [['session', 'dsh_private_session'], ['attachment', 'dsh_private_attachment']] as const) {
-      const rows = store.db.prepare('SELECT state FROM lifecycle_targets WHERE op_id = ? AND kind = ?').all(opId, targetKind) as { state: string }[]
-      if (rows.length === 0 && op.kind === 'archive' && targetKind === 'attachment') continue
-      setItem(store, opId, itemKind, rows.every(row => row.state === 'completed') ? 'completed' : 'unknown_pending_reconcile', 'per-session receipts retained')
-    }
-    const remaining = store.db.prepare("SELECT COUNT(*) AS n FROM lifecycle_targets WHERE op_id = ? AND state != 'completed'").get(opId) as { n: number }
-    if (op.kind === 'archive' && remaining.n === 0 && getBot(store, op.botId).lifecycleState === 'archiving_pending') setBotLifecycle(store, op.botId, 'archived')
+  store.transact(() => finalizeFromReceipts(store, op))
+}
+
+function finalizeFromReceipts(store: HostStore, op: LifecycleOp): void {
+  let complete = true
+  let reconciled = false
+  for (const [target, item] of [['session', 'dsh_private_session'], ['attachment', 'dsh_private_attachment']] as const) {
+    if (op.kind === 'archive' && target === 'attachment') continue
+    const outstanding = store.db.prepare("SELECT 1 FROM lifecycle_targets WHERE op_id = ? AND kind = ? AND state != 'completed' LIMIT 1").get(op.opId, target)
+    const state = outstanding === undefined ? 'completed' : 'unknown_pending_reconcile'
+    complete &&= state === 'completed'
+    if (op.items.find(entry => entry.kind === item)?.state === state) continue
+    setItem(store, op.opId, item, state, 'per-session receipts retained')
+    reconciled = true
+  }
+  const workState = runningWorkItemState(store, op)
+  if (op.items.find(entry => entry.kind === 'running_work')?.state !== workState) {
+    setItem(store, op.opId, 'running_work', workState, workState === 'completed' ? 'owned work cancelled' : 'worker session stop unknown')
+    reconciled = true
+  }
+  if (!complete) return
+  let bot = getBot(store, op.botId)
+  if (op.kind === 'archive') {
+    if (bot.lifecycleState !== 'archiving_pending' || latestOp(store, op.botId, 'archive')?.opId !== op.opId) return
+    bot = setBotLifecycle(store, op.botId, 'archived')
+  } else if (!reconciled) return
+  store.appendEvent('bot/lifecycle_finalized', {
+    botId: bot.botId, opId: op.opId, lifecycleState: bot.lifecycleState, version: bot.version,
   })
+}
+
+function fenceRunningWork(store: HostStore, botId: string, kind: 'archive' | 'permanent_delete'): void {
+  const now = Date.now()
+  store.db.prepare('UPDATE routines SET enabled = 0, version = version + 1, updated_at = ? WHERE owner_bot_id = ?').run(now, botId)
+  revokeWritableGrantsForBot(store, botId)
+  const extraSessions = new Set<string>()
+  for (const workItemId of workIdsAttributedTo(store, botId)) {
+    if (kind === 'permanent_delete') {
+      const sessions = store.db.prepare(`SELECT dsh_session_id FROM session_bindings WHERE work_item_id = ?
+        AND kind IN ('ephemeral_worker', 'bot_fork')`).all(workItemId) as { dsh_session_id: string }[]
+      for (const session of sessions) extraSessions.add(session.dsh_session_id)
+    }
+    const current = getWorkItem(store, workItemId)
+    if (current.cancelRequested || isTerminalWorkItemStatus(current.status)) continue
+    const cancelled = cancelWorkItem(store, current.workItemId, current.version, 'bot lifecycle')
+    for (const sessionId of cancelled.cancelledSessionIds) extraSessions.add(sessionId)
+  }
+  addMissingWorkTargets(store, botId, kind, extraSessions)
+  if (kind === 'permanent_delete') eraseBotPrivateWorkPayloads(store, botId)
+}
+
+function addMissingWorkTargets(
+  store: HostStore, botId: string, kind: 'archive' | 'permanent_delete', extraSessions: ReadonlySet<string>,
+): void {
+  const op = latestOp(store, botId, kind)
+  if (op === undefined) return
+  const known = new Set(
+    (store.db.prepare('SELECT session_id FROM lifecycle_targets WHERE op_id = ?').all(op.opId) as { session_id: string }[])
+      .map(row => row.session_id),
+  )
+  for (const sessionId of extraSessions) {
+    if (known.has(sessionId)) continue
+    known.add(sessionId)
+    for (const targetKind of kind === 'archive' ? ['session'] : ['attachment', 'session']) {
+      store.db.prepare('INSERT INTO lifecycle_targets VALUES (?, ?, ?, ?, NULL)').run(op.opId, sessionId, targetKind, 'pending')
+    }
+  }
+}
+
+function retireDeliveries(store: HostStore, botId: string): void {
+  for (const table of ['accepted_requests', 'outbox']) {
+    store.db.prepare(`
+      UPDATE ${table} SET delivery_state = 'cancelled', text = '', lease_version = lease_version + 1, updated_at = ?
+      WHERE binding_id IN (SELECT binding_id FROM session_bindings WHERE bot_id = ? OR caller_bot_id = ?)
+        AND delivery_state IN ('pending_dispatch', 'unknown_pending_reconcile', 'native_accepted')
+    `).run(Date.now(), botId, botId)
+  }
 }
 
 function purgePrivateState(store: HostStore, botId: string): void {
@@ -138,13 +226,15 @@ function purgePrivateState(store: HostStore, botId: string): void {
     store.db.prepare('DELETE FROM creation_intents WHERE session_id = ?').run(sessionId)
     store.db.prepare('DELETE FROM native_projection_cursors WHERE session_id = ?').run(sessionId)
   }
-  const bindings = store.db.prepare('SELECT binding_id FROM session_bindings WHERE bot_id = ?').all(botId) as { binding_id: string }[]
+  const bindings = store.db.prepare('SELECT binding_id FROM session_bindings WHERE bot_id = ? OR caller_bot_id = ?').all(botId, botId) as { binding_id: string }[]
   for (const { binding_id: id } of bindings) {
     for (const table of ['accepted_requests', 'outbox', 'message_read_state', 'message_versions', 'native_actions']) store.db.prepare(`DELETE FROM ${table} WHERE binding_id = ?`).run(id)
     store.db.prepare("DELETE FROM alert_state WHERE scope_kind = 'binding' AND scope_id = ?").run(id)
   }
   store.db.prepare('UPDATE bots SET default_provider_id = NULL, default_model_id = NULL, default_effort = NULL, skill_filter_policy = NULL, readiness_state = ? WHERE bot_id = ?').run('model_unavailable', botId)
-  store.db.prepare('UPDATE session_bindings SET cwd = NULL, workspace_target = NULL, cut_point_ref = NULL, parent_binding_id = NULL, work_item_id = NULL WHERE bot_id = ?').run(botId)
+  store.db.prepare(`UPDATE session_bindings SET cwd = NULL, workspace_target = NULL, cut_point_ref = NULL, parent_binding_id = NULL,
+    work_item_id = CASE WHEN kind IN ('ephemeral_worker', 'bot_fork') THEN work_item_id ELSE NULL END
+    WHERE bot_id = ? OR caller_bot_id = ?`).run(botId, botId)
   // Keep only the immutable Session identity: deletion/restart must never forget its fence.
   store.db.prepare('UPDATE bot_creations SET cwd = NULL WHERE bot_id = ?').run(botId)
   const batches = store.db.prepare('SELECT request_id, result_json FROM batch_creates').all() as { request_id: string, result_json: string }[]
@@ -178,4 +268,15 @@ function setItem(store: HostStore, id: string, kind: CleanupItemKind, state: Cle
   store.db.prepare('UPDATE lifecycle_items SET state = ?, detail = ? WHERE op_id = ? AND kind = ?').run(state, detail, id, kind)
 }
 function item(kind: CleanupItemKind, state: CleanupItemState, detail: string | null): CleanupItem { return { kind, state, detail } }
+function runningWorkItemState(store: HostStore, op: LifecycleOp): CleanupItemState {
+  const rows = store.db.prepare(`
+    SELECT t.state AS state FROM lifecycle_targets t
+    JOIN session_bindings b ON b.dsh_session_id = t.session_id
+    WHERE t.op_id = ? AND b.kind IN ('ephemeral_worker', 'bot_fork') AND (b.bot_id = ? OR b.caller_bot_id = ?)
+  `).all(op.opId, op.botId, op.botId) as { state: string }[]
+  if (rows.some(row => row.state === 'unknown_pending_reconcile')) return 'unknown_pending_reconcile'
+  if (rows.some(row => row.state !== 'completed')) return 'pending'
+  return 'completed'
+}
+
 function unwired(): CleanupItem[] { return UNWIRED_LIFECYCLE_CONSUMERS.map(kind => item(kind, 'unwired', 'paused consumer; apply existing barriers before activation')) }

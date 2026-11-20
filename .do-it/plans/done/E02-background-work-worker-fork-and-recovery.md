@@ -58,9 +58,19 @@
 
 6. **随 2.1–2.5 落地的投递与生命周期要求：** Worker 启动及跨 Session 结果回交复用 E01 原生去重/对账协议，持久保存意图、原生请求身份和回执；完成结果与待回交意图同事务保存，不靠 Promise。`Attempt.frozenConfig` 覆盖整个 Turn，不因工具续步改变。联动 E01 生命周期屏障，归档/删除先处理责任与未完工作，再允许终态；恢复、claim 与迟到回交重核权限/生命周期版本，不等 E08。普通无 WorkItem 的 Main/Fork 恢复仍归 E01。
 
+Host 已接通：`work-recovery.ts` 启动对账、`worker-ephemeral` Preset、Fork 闭合切点（含完成 `turn/end` 与继承 Inbox）、ActionRequired CAS、共享 ≤3 重试预算、生命周期 `running_work`（Alaya/Room 项仍 `unwired`）。边界证据：`packages/host/tests/native-worker-fork.spec.ts`、`work-recovery.spec.ts`、`native-recovery.spec.ts` 的 Worker 崩溃窗。
+
 ## 5. 完成与真实边界验收（Done means）
 
 - **隔离实证测试：** 启动公共 `Worker` 执行任务，在真实插件宿主中验证：① 其可用工具列表**完全不含**任何 Alaya 记忆读写工具；② 当发起 `Bot` 禁用了某个项目 Skill 时，`Worker` 在该 `cwd` 下仍能按规则发现该 Skill，且无法越过 `Workspace Write` 沙箱写入未授权目录；③ 向 `Worker` 直接调用聊天发送接口被 Host 明确拒绝。
 - **并发与三级停止回归：** `Main` 派发 2 个并行 `Worker` 与 1 个 `Fork` 后自身 `Turn` 结束，验证 `Main` 立即空闲可继续私聊；取消该 `WorkItem` 精准终止所属 `Worker` 而不影响 `Main` 与其他 `WorkItem`；旧 `Attempt` 模拟迟到写回无法篡改已取消状态。
 - **原生丢回执与生命周期竞态：** 在 DSH 已接纳但 SQLite 未存回执、结果已提交但回交未发出时中断重启，验证稳定 requestId 对账、无重复 Worker/Turn 或 UI 结果；租约本身不证明未执行。归档/删除与 claim、接管、迟到发布竞态不复活工作，工具后续 Step 保持冻结配置。
 - **崩溃对账与超时不盲重发回归：** 模拟 Host 在外部写提交后、本地标记完成前崩溃重启，恢复器通过唯一租约与回执核查进入正确恢复/待核实分支，零静默丢单、零越权自动重做外部非幂等写、重试总次数严格封顶。
+
+### 已确认盲区补充（2026-11-19，纳入本卡实现与验收）
+
+1. **崩溃期间挂起审批不可原位复活：** DSH `ApprovalService` 应答通道仅存于工具进程内存。重启后未配对的 `approval/asked` 必须投影为 `interrupted` / `reconcile_required` 并禁用旧按钮，仅在核实未执行且仍需授权时发起新审批；绝不跨 `Attempt` 继承 `allowed-once`。
+2. **Fork 切点必须验证继承 Inbox 为空：** DSH `buildForkSeed` 会把切点处已入队未消费的父 `next-turn` 消息带入子 Session；Trusted Host Fork 入口在允许子 Session 运行前必须验证继承的可执行 Inbox 为空（不满足则拒绝该切点）。
+3. **动态可写目录（`registerWritableRoot`）明确生命周期：** DSH 按内存 `WeakMap` 持有每 Session 动态授权，重启/Fork 即失效；默认按临时处理，仅 Host 显式持久化且在派发/恢复前重核路径与有效权限的授权才重注册。
+4. **共享 `cwd` 并发写准入规则（E03 复用）：** 普通聊天与只读并发；对重叠目录的写操作或写集未知工具在派发/执行边界实施目录写范围串行化或隔离准入，防止无人值守并发覆盖。
+5. **子 WorkItem 屏障、Routine 漏触发与删除防残留：** 父 `WorkItem` 取消或换主时同步屏障从属子 Worker 的派发/claim/发布；静默长工具超时先核原生执行权与回执，存活不明落 `unknown_pending_reconcile`；`Routine` 休眠漏触发采用“宽限期内补发 1 次、超期标 `missed` 不雪崩”；Bot 永久删除保留最小去重/Usage 账本并擦除私密 Brief/审批载荷/结果摘要。

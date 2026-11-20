@@ -1,15 +1,22 @@
-import { randomUUID } from 'node:crypto'
-import { accessSync, constants, readFileSync, statSync } from 'node:fs'
-import { createHash } from 'node:crypto'
-import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort } from '@exodus/protocol'
-import { acquireDispatchLease, HostNativeDelivery, MAX_DISPATCH_ATTEMPTS } from './delivery-port.ts'
+import { createHash, randomUUID } from 'node:crypto'
+import { accessSync, closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
+import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort, NativeDeliveryResult } from '@exodus/protocol'
+import {
+  acquireDispatchLease, dispatchableStates, HostNativeDelivery, MAX_DISPATCH_ATTEMPTS,
+  mirrorDelivery, readDelivery, sendDeliveryMatch, type DeliveryRow,
+} from './delivery-port.ts'
 import { digestStableJson } from './digest.ts'
 import { denied, invalid, payloadConflict } from './errors.ts'
-import { bindingBySession, getBinding, mainBindingForBot } from './bindings.ts'
+import { bindingBySession, getBinding, mainBindingForBot, managedBindingBySession } from './bindings.ts'
+import { assertForkAudience, parseForkCutPoint } from './fork-session.ts'
 import { getBot, readSettings, requireActiveBot } from './identity.ts'
 import { resolveFileRefPath, resolveSendCwd } from './path.ts'
+import {
+  assertWorkDeliveryAuthority, recheckInheritedEventPaths, responsibleDeliveryBotId, settleRejectedWorkDelivery,
+} from './send-authority.ts'
 import type { NativeRuntime } from './native-runtime.ts'
 import type { HostStore } from './store.ts'
+import { getWorkItem } from './work-items.ts'
 
 export type AcceptSendInput = {
   readonly requestId: string
@@ -82,11 +89,8 @@ export async function acceptSend(
   port: NativeDeliveryPort = new HostNativeDelivery(store, native),
 ): Promise<AcceptedSend> {
   if (!resourcePolicies.has(store)) installResourcePolicy(store, () => workspaceRoot)
-  const prepared = store.transact(() => prepareSend(store, native, workspaceRoot, input))
-  if (prepared.kind === 'existing' && prepared.value.deliveryState === 'native_accepted') {
-    return prepared.value
-  }
-  return dispatchOrReconcile(store, native, port, prepared.value.requestId)
+  const accepted = store.transact(() => prepareSend(store, native, workspaceRoot, input))
+  return reconcileAccepted(store, port, accepted)
 }
 
 export async function reconcileSend(
@@ -97,23 +101,29 @@ export async function reconcileSend(
 ): Promise<AcceptedSend> {
   const current = getAcceptedRequest(store, requestId)
   if (current === undefined) throw invalid(`request "${requestId}" is not accepted`)
-  if (current.deliveryState === 'native_accepted' || current.deliveryState === 'rejected' || current.deliveryState === 'cancelled') {
-    return current
-  }
-  return dispatchOrReconcile(store, native, port, requestId)
+  return reconcileAccepted(store, port, current)
+}
+
+function reconcileAccepted(store: HostStore, port: NativeDeliveryPort, current: AcceptedSend): Promise<AcceptedSend> {
+  if (current.deliveryState !== 'pending_dispatch' && current.deliveryState !== 'unknown_pending_reconcile') return Promise.resolve(current)
+  const row = store.db.prepare(`
+    SELECT o.delivery_id FROM accepted_requests r JOIN outbox o ON ${sendDeliveryMatch} WHERE r.request_id = ?
+  `).get(current.requestId) as { delivery_id: string } | undefined
+  if (row === undefined) throw invalid('accepted request has no delivery')
+  return dispatchOrReconcile(store, port, row.delivery_id)
 }
 
 const dispatches = new WeakMap<HostStore, Map<string, Promise<AcceptedSend>>>()
 
 export function dispatchOrReconcile(
-  store: HostStore, native: NativeRuntime, port: NativeDeliveryPort, requestId: string,
+  store: HostStore, port: NativeDeliveryPort, deliveryId: string,
 ): Promise<AcceptedSend> {
   let active = dispatches.get(store)
   if (active === undefined) { active = new Map(); dispatches.set(store, active) }
-  const previous = active.get(requestId)
+  const previous = active.get(deliveryId)
   if (previous !== undefined) return previous
-  const pending = dispatchOwned(store, native, port, requestId).finally(() => active.delete(requestId))
-  active.set(requestId, pending)
+  const pending = dispatchOwned(store, port, deliveryId).finally(() => active.delete(deliveryId))
+  active.set(deliveryId, pending)
   return pending
 }
 
@@ -122,73 +132,90 @@ export async function drainDispatches(store: HostStore): Promise<void> {
 }
 
 export async function recoverPendingRequests(store: HostStore, native: NativeRuntime): Promise<void> {
-  const rows = store.db.prepare("SELECT request_id FROM outbox WHERE delivery_state IN ('pending_dispatch', 'unknown_pending_reconcile') ORDER BY created_at").all() as { request_id: string }[]
+  const port = new HostNativeDelivery(store, native)
+  const rows = store.db.prepare(`SELECT delivery_id FROM outbox WHERE delivery_state IN ${dispatchableStates} ORDER BY created_at`).all() as { delivery_id: string }[]
   for (const row of rows) {
-    try { await reconcileSend(store, native, row.request_id) }
+    if (workBlocksDispatch(store, row.delivery_id)) continue
+    try { await dispatchOrReconcile(store, port, row.delivery_id) }
     catch { /* The persisted unknown/rejected state is authoritative; never reset to queued. */ }
   }
   if (readSettings(store).globalEmergencyStop) return
-  const sessions = store.db.prepare(`SELECT DISTINCT b.dsh_session_id FROM session_bindings b
-    JOIN bots ON bots.bot_id=b.bot_id JOIN outbox o ON o.binding_id=b.binding_id
-    WHERE b.status='active' AND bots.lifecycle_state='active' AND o.delivery_state='native_accepted'`).all() as { dsh_session_id: string }[]
+  const sessions = store.db.prepare(`
+    SELECT DISTINCT b.dsh_session_id FROM session_bindings b
+    LEFT JOIN bots ON bots.bot_id = COALESCE(b.bot_id, b.caller_bot_id)
+    LEFT JOIN work_items w ON w.work_item_id = b.work_item_id
+    JOIN outbox o ON o.binding_id = b.binding_id
+    WHERE b.status = 'active' AND bots.lifecycle_state = 'active' AND o.delivery_state = 'native_accepted'
+      AND (b.work_item_id IS NULL OR (w.cancel_requested = 0 AND w.status IN ('running', 'waiting_user')
+        AND EXISTS (SELECT 1 FROM work_attempts a WHERE a.attempt_id = w.active_attempt_id
+          AND a.dsh_session_id = b.dsh_session_id)))
+  `).all() as { dsh_session_id: string }[]
   for (const session of sessions) await native.resumePendingSession(session.dsh_session_id)
+}
+
+function workBlocksDispatch(store: HostStore, deliveryId: string): boolean {
+  const row = store.db.prepare(`
+    SELECT w.cancel_requested AS cancel_requested, w.status AS status
+    FROM outbox o JOIN session_bindings b ON b.binding_id = o.binding_id
+    LEFT JOIN work_items w ON w.work_item_id = b.work_item_id WHERE o.delivery_id = ?
+  `).get(deliveryId) as { cancel_requested: number | null, status: string | null } | undefined
+  if (row?.status === null || row?.status === undefined) return false
+  return row.cancel_requested === 1 || row.status === 'cancelled' || row.status === 'unknown_pending_reconcile'
 }
 
 async function dispatchOwned(
   store: HostStore,
-  native: NativeRuntime,
   port: NativeDeliveryPort,
-  requestId: string,
+  deliveryId: string,
 ): Promise<AcceptedSend> {
-  const lease = store.transact(() => acquireDispatchLease(store, requestId))
-  if (lease === 'done') {
-    const done = getAcceptedRequest(store, requestId)
-    if (done === undefined) throw invalid(`request "${requestId}" is missing`)
-    return done
-  }
-  if (lease === 'blocked') {
-    return recordOutcome(store, requestId, 'unknown_pending_reconcile')
-  }
-  const snapshot = JSON.parse(lease.snapshotJson) as FrozenSendSnapshot
-  const binding = getBinding(store, lease.bindingId)
+  const { delivery, leased } = store.transact(() => acquireDispatchLease(store, deliveryId))
+  if (!leased) return deliveryView(delivery)
   const evidence = await port.reconcile({
-    dshSessionId: lease.dshSessionId,
-    nativeRequestId: lease.nativeRequestId,
-    payloadDigest: lease.payloadDigest,
+    dshSessionId: delivery.dsh_session_id,
+    nativeRequestId: delivery.native_request_id,
+    payloadDigest: delivery.payload_digest,
   })
-  if (evidence.kind === 'accepted') {
-    return store.transact(() => finishAccepted(store, requestId, evidence.receiptRef))
+  if (evidence.kind !== 'not_accepted') return recordOutcome(store, delivery, evidence)
+  if (delivery.text.length === 0) return recordOutcome(store, delivery, { kind: 'unknown' })
+  if (delivery.retry_count >= MAX_DISPATCH_ATTEMPTS) {
+    return recordOutcome(store, delivery, { kind: 'rejected', reason: 'dispatch attempts exhausted' })
   }
-  if (evidence.kind === 'unknown') {
-    return recordOutcome(store, requestId, 'unknown_pending_reconcile')
-  }
-  if (evidence.kind === 'rejected') {
-    return recordOutcome(store, requestId, 'rejected')
-  }
-  if (lease.retryCount >= MAX_DISPATCH_ATTEMPTS) return recordOutcome(store, requestId, 'rejected')
-  const retry = store.db.prepare('SELECT next_attempt_at FROM outbox WHERE request_id = ?').get(requestId) as { next_attempt_at: number }
-  const delay = retry.next_attempt_at - Date.now()
+  const delay = delivery.next_attempt_at - Date.now()
   if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
-  try { recheckClaim(store, snapshot, binding.botId) }
-  catch { return recordOutcome(store, requestId, 'rejected') }
-  store.transact(() => {
-    store.db.prepare('UPDATE outbox SET retry_count = retry_count + 1, next_attempt_at = ? WHERE request_id = ? AND lease_version = ?').run(Date.now() + 100 * (lease.retryCount + 1) ** 2, requestId, lease.leaseVersion)
-    store.db.prepare('UPDATE accepted_requests SET retry_count = retry_count + 1 WHERE request_id = ? AND lease_version = ?').run(requestId, lease.leaseVersion)
-  })
-  const submitted = await port.submit({
-    deliveryId: lease.deliveryId,
-    bindingId: lease.bindingId,
-    dshSessionId: lease.dshSessionId,
-    nativeRequestId: lease.nativeRequestId,
-    payloadDigest: lease.payloadDigest,
-    snapshot,
-    text: lease.text,
-    mode: lease.mode,
-  })
-  if (submitted.kind === 'accepted') {
-    return store.transact(() => finishAccepted(store, requestId, submitted.receiptRef))
+  const snapshot = JSON.parse(delivery.snapshot_json) as FrozenSendSnapshot
+  try {
+    const binding = getBinding(store, delivery.binding_id)
+    assertWorkDeliveryAuthority(store, binding, delivery.dsh_session_id)
+    recheckClaim(store, snapshot, responsibleDeliveryBotId(store, binding))
+  } catch (error) {
+    settleRejectedWorkDelivery(store, delivery, error)
+    return recordOutcome(store, delivery, { kind: 'rejected', reason: String(error) })
   }
-  return recordOutcome(store, requestId, submitted.kind === 'rejected' ? 'rejected' : 'unknown_pending_reconcile')
+  if (!beginSubmit(store, delivery)) return currentDeliveryView(store, delivery)
+  const submitted = await port.submit({
+    deliveryId,
+    bindingId: delivery.binding_id,
+    dshSessionId: delivery.dsh_session_id,
+    nativeRequestId: delivery.native_request_id,
+    payloadDigest: delivery.payload_digest,
+    snapshot,
+    text: delivery.text,
+    mode: delivery.mode,
+  })
+  return recordOutcome(store, delivery, submitted)
+}
+
+function beginSubmit(store: HostStore, delivery: DeliveryRow): boolean {
+  return store.transact(() => {
+    const now = Date.now()
+    const updated = store.db.prepare(`
+      UPDATE outbox SET retry_count = retry_count + 1, next_attempt_at = ?, updated_at = ?
+      WHERE delivery_id = ? AND lease_version = ? AND delivery_state IN ${dispatchableStates}
+    `).run(now + 100 * (delivery.retry_count + 1) ** 2, now, delivery.delivery_id, delivery.lease_version)
+    if (updated.changes === 0) return false
+    mirrorDelivery(store, delivery.delivery_id, delivery.lease_version)
+    return true
+  })
 }
 
 export function turnSnapshot(
@@ -203,12 +230,11 @@ export function turnSnapshot(
   return JSON.parse(row.snapshot_json) as FrozenSendSnapshot
 }
 
-export function latestTurnSnapshot(store: HostStore, dshSessionId: string): FrozenSendSnapshot | undefined {
+export function latestTurnBinding(store: HostStore, dshSessionId: string): { requestId: string, snapshot: FrozenSendSnapshot } | undefined {
   const row = store.db.prepare(
-    'SELECT snapshot_json FROM turn_bindings WHERE dsh_session_id = ? ORDER BY turn DESC LIMIT 1',
-  ).get(dshSessionId) as { snapshot_json: string } | undefined
-  if (row === undefined) return undefined
-  return JSON.parse(row.snapshot_json) as FrozenSendSnapshot
+    'SELECT request_id, snapshot_json FROM turn_bindings WHERE dsh_session_id = ? ORDER BY turn DESC LIMIT 1',
+  ).get(dshSessionId) as { request_id: string, snapshot_json: string } | undefined
+  return row === undefined ? undefined : { requestId: row.request_id, snapshot: JSON.parse(row.snapshot_json) as FrozenSendSnapshot }
 }
 
 export function bindTurnSnapshot(
@@ -228,11 +254,13 @@ export function bindTurnSnapshot(
 
 export function snapshotForNativeRequest(
   store: HostStore,
+  sessionId: string,
   nativeRequestId: string,
 ): { requestId: string, snapshot: FrozenSendSnapshot } | undefined {
   const row = store.db.prepare(
-    'SELECT request_id, snapshot_json FROM accepted_requests WHERE native_request_id = ?',
-  ).get(nativeRequestId) as { request_id: string, snapshot_json: string } | undefined
+    `SELECT request_id, snapshot_json FROM outbox WHERE dsh_session_id = ? AND native_request_id = ?
+      AND delivery_state IN ('pending_dispatch', 'unknown_pending_reconcile', 'native_accepted')`,
+  ).get(sessionId, nativeRequestId) as { request_id: string, snapshot_json: string } | undefined
   if (row === undefined) return undefined
   return { requestId: row.request_id, snapshot: JSON.parse(row.snapshot_json) as FrozenSendSnapshot }
 }
@@ -242,14 +270,14 @@ function prepareSend(
   native: NativeRuntime,
   workspaceRoot: string | undefined,
   input: AcceptSendInput,
-): { kind: 'existing', value: AcceptedSend } | { kind: 'created', value: AcceptedSend } {
+): AcceptedSend {
   const digest = callerPayloadDigest(input)
   const existing = store.db.prepare(
     'SELECT * FROM accepted_requests WHERE request_id = ?',
   ).get(input.requestId) as RequestRow | undefined
   if (existing !== undefined) {
     if (existing.payload_digest !== digest) throw payloadConflict(input.requestId)
-    return { kind: 'existing', value: toAccepted(store, existing) }
+    return toAccepted(store, existing)
   }
   const settings = readSettings(store)
   if (settings.globalEmergencyStop) throw denied('global emergency stop is active')
@@ -285,16 +313,8 @@ function prepareSend(
   )
   store.appendEvent('send/accepted', { requestId: input.requestId, bindingId: binding.bindingId })
   return {
-    kind: 'created',
-    value: {
-      requestId: input.requestId,
-      bindingId: binding.bindingId,
-      dshSessionId: binding.dshSessionId,
-      nativeRequestId,
-      snapshot,
-      deliveryState: 'pending_dispatch',
-      receiptRef: null,
-    },
+    requestId: input.requestId, bindingId: binding.bindingId, dshSessionId: binding.dshSessionId,
+    nativeRequestId, snapshot, deliveryState: 'pending_dispatch', receiptRef: null,
   }
 }
 
@@ -325,7 +345,7 @@ function freezeSnapshot(
   const cwd = resolveSendCwd(workspaceRoot, input.cwd === undefined ? null : input.cwd)
   const fileRefs = (input.fileRefs ?? []).map(ref => {
     const path = resolveFileRefPath(workspaceRoot, cwd, ref.path)
-    return { path, version: fileVersion(path) }
+    return { path, version: fileDigest(readResource(path)) }
   })
   return {
     providerId: bot.defaultProviderId,
@@ -340,8 +360,23 @@ function freezeSnapshot(
 }
 
 /** Old native context remains replayable only while its resource paths stay authorized. */
-export function recheckHistoryAccess(store: HostStore, sessionId: string): void {
-  const rows = store.db.prepare('SELECT snapshot_json FROM turn_bindings WHERE dsh_session_id=?').all(sessionId) as { snapshot_json: string }[]
+export function recheckHistoryAccess(
+  store: HostStore, sessionId: string, events: readonly { type: string, seq?: number, data?: unknown }[] = [],
+): void {
+  recheckTurnBindings(store, sessionId)
+  const binding = managedBindingBySession(store, sessionId)
+  if (binding?.kind !== 'bot_fork' || binding.parentBindingId === null || binding.workItemId === null) return
+  const parent = getBinding(store, binding.parentBindingId)
+  assertForkAudience(store, parent, getWorkItem(store, binding.workItemId))
+  const cut = parseForkCutPoint(binding.cutPointRef)
+  recheckTurnBindings(store, parent.dshSessionId, cut?.cutTurn ?? null)
+  recheckInheritedEventPaths(events, cut?.cutSeq ?? -1, resourcePolicies.get(store)?.())
+}
+
+function recheckTurnBindings(store: HostStore, sessionId: string, maxTurn: number | null = null): void {
+  const rows = maxTurn === null
+    ? store.db.prepare('SELECT snapshot_json FROM turn_bindings WHERE dsh_session_id=?').all(sessionId) as { snapshot_json: string }[]
+    : store.db.prepare('SELECT snapshot_json FROM turn_bindings WHERE dsh_session_id=? AND turn<=?').all(sessionId, maxTurn) as { snapshot_json: string }[]
   for (const row of rows) {
     const snapshot = JSON.parse(row.snapshot_json) as FrozenSendSnapshot
     const currentRoot = resourcePolicies.get(store)?.()
@@ -358,7 +393,7 @@ export function recheckClaim(
   store: HostStore,
   snapshot: FrozenSendSnapshot,
   botId: string | null,
-): void {
+) {
   const settings = readSettings(store)
   if (settings.globalEmergencyStop) throw denied('global emergency stop is active')
   if (botId === null) throw denied('managed binding is missing botId')
@@ -366,12 +401,13 @@ export function recheckClaim(
   if (bot.lifecycleState !== 'active') throw denied(`bot "${botId}" is not active`)
   const currentRoot = resourcePolicies.get(store)?.()
   if (snapshot.cwd !== null) resolveSendCwd(currentRoot, snapshot.cwd)
-  for (const ref of snapshot.fileRefs) {
+  return snapshot.fileRefs.map(ref => {
     const resolved = resolveFileRefPath(currentRoot, snapshot.cwd, ref.path)
     if (resolved !== ref.path) throw denied('frozen resource path changed')
-    const version = fileVersion(ref.path)
-    if (version !== ref.version) throw denied('frozen file reference version no longer matches')
-  }
+    const bytes = readResource(resolved)
+    if (fileDigest(bytes) !== ref.version) throw denied('frozen file reference version no longer matches')
+    return { ...ref, bytes }
+  })
 }
 
 function requireMainBinding(store: HostStore, botId: string) {
@@ -381,51 +417,63 @@ function requireMainBinding(store: HostStore, botId: string) {
   return binding
 }
 
-function recordOutcome(store: HostStore, requestId: string, state: 'rejected' | 'unknown_pending_reconcile'): AcceptedSend {
+function recordOutcome(store: HostStore, delivery: DeliveryRow, result: NativeDeliveryResult): AcceptedSend {
+  const state = result.kind === 'accepted' ? 'native_accepted'
+    : result.kind === 'rejected' ? 'rejected' : 'unknown_pending_reconcile'
+  const receiptRef = result.kind === 'accepted' ? result.receiptRef : null
+  const { delivery_id: deliveryId, request_id: requestId, lease_version: version } = delivery
   return store.transact(() => {
-    markDelivery(store, requestId, state, null, state === 'rejected')
-    store.appendEvent('send/delivery-state', { requestId, deliveryState: state })
-    const value = getAcceptedRequest(store, requestId)
-    if (value === undefined) throw invalid('accepted request is missing')
-    return value
+    const updated = store.db.prepare(`
+      UPDATE outbox SET delivery_state = ?, receipt_ref = ?, text = CASE WHEN ? THEN '' ELSE text END, updated_at = ?
+      WHERE delivery_id = ? AND lease_version = ? AND delivery_state IN ${dispatchableStates} RETURNING *
+    `).get(state, receiptRef, state === 'unknown_pending_reconcile' ? 0 : 1, Date.now(), deliveryId, version) as DeliveryRow | undefined
+    if (updated !== undefined) {
+      mirrorDelivery(store, deliveryId, version)
+      if (receiptRef === null) store.appendEvent('send/delivery-state', { requestId, deliveryId, deliveryState: state })
+      else store.appendEvent('send/native-accepted', { requestId, deliveryId, receiptRef })
+      return deliveryView(updated)
+    }
+    if (receiptRef !== null) {
+      const retained = store.db.prepare(`
+        UPDATE outbox SET receipt_ref = ?, updated_at = ?
+        WHERE delivery_id = ? AND lease_version = ? AND delivery_state = 'cancelled' AND receipt_ref IS NULL
+      `).run(receiptRef, Date.now(), deliveryId, version + 1)
+      if (retained.changes !== 0) mirrorDelivery(store, deliveryId, version + 1)
+      // The event retains receipt evidence even when permanent deletion has purged the private rows.
+      store.appendEvent('send/late-native-receipt', { requestId, deliveryId, receiptRef })
+    }
+    return currentDeliveryView(store, delivery, receiptRef)
   })
 }
 
-function finishAccepted(store: HostStore, requestId: string, receiptRef: string): AcceptedSend {
-  markDelivery(store, requestId, 'native_accepted', receiptRef, true)
-  store.appendEvent('send/native-accepted', { requestId, receiptRef })
-  const accepted = getAcceptedRequest(store, requestId)
-  if (accepted === undefined) throw invalid(`request "${requestId}" missing after dispatch`)
-  return accepted
+function currentDeliveryView(store: HostStore, delivery: DeliveryRow, receiptRef: string | null = null): AcceptedSend {
+  // Permanent deletion removes the row after retiring its lease.
+  return deliveryView(readDelivery(store, delivery.delivery_id)
+    ?? { ...delivery, delivery_state: 'cancelled', receipt_ref: receiptRef })
 }
 
-function markDelivery(
-  store: HostStore,
-  requestId: string,
-  state: DeliveryState,
-  receiptRef: string | null,
-  clearBody: boolean,
-): void {
-  store.db.prepare(`
-    UPDATE accepted_requests
-    SET delivery_state = ?, native_receipt_ref = ?, text = CASE WHEN ? THEN '' ELSE text END, updated_at = ?
-    WHERE request_id = ?
-  `).run(state, receiptRef, clearBody ? 1 : 0, Date.now(), requestId)
-  store.db.prepare(`
-    UPDATE outbox
-    SET delivery_state = ?, receipt_ref = ?, text = CASE WHEN ? THEN '' ELSE text END, updated_at = ?
-    WHERE request_id = ?
-  `).run(state, receiptRef, clearBody ? 1 : 0, Date.now(), requestId)
+function deliveryView(row: DeliveryRow): AcceptedSend {
+  return {
+    requestId: row.request_id, bindingId: row.binding_id, dshSessionId: row.dsh_session_id,
+    nativeRequestId: row.native_request_id, snapshot: JSON.parse(row.snapshot_json) as FrozenSendSnapshot,
+    deliveryState: row.delivery_state, receiptRef: row.receipt_ref,
+  }
 }
 
-function fileVersion(path: string): string {
+function readResource(path: string): Buffer {
   try {
-    const stat = statSync(path)
-    if (!stat.isFile()) throw invalid('file reference is not a regular file')
-    return createHash('sha256').update(readFileSync(path)).digest('hex')
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      if (!fstatSync(fd).isFile()) throw invalid('file reference is not a regular file')
+      return readFileSync(fd)
+    } finally { closeSync(fd) }
   } catch {
     throw invalid(`file reference "${path}" is not readable`)
   }
+}
+
+function fileDigest(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex')
 }
 
 function toAccepted(store: HostStore, row: RequestRow): AcceptedSend {

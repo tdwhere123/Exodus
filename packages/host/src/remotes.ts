@@ -62,6 +62,20 @@ function dispatch<K extends HostCommandMethod>(host: ExodusHost, method: K, valu
     case 'searchMain': return host.searchMain(input('searchMain').query, host.listBots().filter(bot => bot.lifecycleState !== 'deleted_tombstone').map(bot => bot.botId))
     case 'searchRoom': return host.searchRoom()
     case 'searchMemory': return host.searchMemory()
+    case 'createWorkItem': return host.createWorkItem(input('createWorkItem'))
+    case 'listWorkItems': return host.listWorkItems(input('listWorkItems'))
+    case 'getWorkItem': return host.getWorkItem(input('getWorkItem').workItemId)
+    case 'listAttempts': return host.listAttempts(input('listAttempts').workItemId)
+    case 'cancelWorkItem': return host.cancelWorkItem(input('cancelWorkItem'))
+    case 'dispatchWorker': return host.dispatchWorker(input('dispatchWorker'))
+    case 'forkSession': return host.forkSession(input('forkSession'))
+    case 'mergeWorkResult': return host.mergeWorkResult(input('mergeWorkResult'))
+    case 'listActionRequired': return host.listActionRequired(input('listActionRequired'))
+    case 'respondActionRequired': return host.respondActionRequired(input('respondActionRequired'))
+    case 'createRoutine': return host.createRoutine(input('createRoutine'))
+    case 'listRoutines': return host.listRoutines(input('listRoutines'))
+    case 'triggerRoutine': return host.triggerRoutine(input('triggerRoutine'))
+    case 'updateRoutine': return host.updateRoutine(input('updateRoutine'))
   }
 }
 declare module '@deepseek-ai/cordis' { interface Context { exodusRemote: ExodusRemote } }

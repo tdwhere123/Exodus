@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { insertBinding, mainBindingForBot } from '../src/bindings.ts'
 import { createBot, getBot, readSettings, setPrimaryBot } from '../src/identity.ts'
-import { archiveBot, permanentlyDeleteBot, restoreBot } from '../src/lifecycle.ts'
+import { archiveBot, permanentlyDeleteBot, readOp, recoverLifecycle, restoreBot } from '../src/lifecycle.ts'
 import { eventsSince, markRead, readAlerts, refuseRoomSearch, searchMain } from '../src/projection.ts'
 import { acceptSend } from '../src/send.ts'
 import { HostStore } from '../src/store.ts'
@@ -26,6 +26,31 @@ function setup() {
 }
 
 describe('lifecycle, events, and search', () => {
+  it.each(['completed target', 'completed summary', 'zero targets'])('recovers archive finalization with %s', async scenario => {
+    const { store, native } = setup()
+    const bot = createBot(store, { name: 'Archive recovery', catalog })
+    const opId = 'interrupted-cleanup'
+    store.db.prepare("UPDATE bots SET lifecycle_state = 'archiving_pending' WHERE bot_id = ?").run(bot.botId)
+    store.db.prepare("INSERT INTO lifecycle_ops VALUES (?, 'archive', ?, 0, ?)").run(opId, bot.botId, Date.now())
+    store.db.prepare("INSERT INTO lifecycle_items VALUES (?, 'dsh_private_session', ?, NULL)")
+      .run(opId, scenario === 'completed summary' ? 'completed' : 'pending')
+    if (scenario !== 'zero targets') {
+      store.db.prepare("INSERT INTO lifecycle_targets VALUES (?, 'already-stopped', 'session', 'completed', 'native-stop-receipt')").run(opId)
+    }
+    const stop = vi.spyOn(native, 'stopSession')
+    await recoverLifecycle(store, native)
+    await recoverLifecycle(store, native)
+    expect(stop).not.toHaveBeenCalled()
+    const archived = getBot(store, bot.botId)
+    expect(archived.lifecycleState).toBe('archived')
+    expect(readOp(store, opId).items).toContainEqual(expect.objectContaining({ kind: 'dsh_private_session', state: 'completed' }))
+    const page = eventsSince(store, { kind: 'seq', seq: 0 })
+    if (page.kind !== 'seq') throw new Error('expected seq page')
+    expect(page.events.filter(event => event.type === 'bot/lifecycle_finalized').map(event => event.payload))
+      .toEqual([{ botId: bot.botId, opId, lifecycleState: 'archived', version: archived.version }])
+    store.close()
+  })
+
   it('archives without deleting history, restores without taking primary, and purges private snapshots on delete', async () => {
     const { store, native } = setup()
     const alpha = createBot(store, {
@@ -44,6 +69,7 @@ describe('lifecycle, events, and search', () => {
     expect(getBot(store, alpha.botId).lifecycleState).toBe('archived')
     expect(getBot(store, alpha.botId).name).toBe('Alpha')
     expect(archived.items.some(item => item.kind === 'alaya_grants' && item.state === 'unwired')).toBe(true)
+    expect(archived.items.find(item => item.kind === 'running_work')?.state).toBe('completed')
     expect(archived.items.find(item => item.kind === 'dsh_private_attachment')?.detail).toBe('retained for archive')
     await expect(acceptSend(store, native, undefined, {
       requestId: 'after-archive', botId: alpha.botId, text: 'nope',

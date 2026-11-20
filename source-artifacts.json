@@ -426,16 +426,16 @@
     "integrity": "sha512-60KF/YeFXOolgqzFrYCUvF9DaYQengf4QOFx2LJ2njs9MYtqbMRBnXEnnmr6Xudcv3LFx/Kua3cGngucupDh1g=="
   },
   {
-    "name": "@deepseek-ai/dsh-llm-retry",
-    "version": "0.2.2-rc.3",
-    "filename": "deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz",
-    "integrity": "sha512-DMuoLpN/qLjVnXBQepCa/TlLf8xLIJOus4Eh5LJqZ7cL+YsNFoechC79KvhLhA9jy1BmDrcH1n5Di1xkwEZgPA=="
-  },
-  {
     "name": "@deepseek-ai/dsh-llm",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-llm-0.2.2-rc.3.tgz",
     "integrity": "sha512-WBDPJCx7879huaYoCb2Wu2FsGvri0Qar3p751UXUuEveOAbaxKWbsRRteAKVlkuECdVVJujpNNlJ75bOUyuX9w=="
+  },
+  {
+    "name": "@deepseek-ai/dsh-llm-retry",
+    "version": "0.2.2-rc.3",
+    "filename": "deepseek-ai-dsh-llm-retry-0.2.2-rc.3.tgz",
+    "integrity": "sha512-DMuoLpN/qLjVnXBQepCa/TlLf8xLIJOus4Eh5LJqZ7cL+YsNFoechC79KvhLhA9jy1BmDrcH1n5Di1xkwEZgPA=="
   },
   {
     "name": "@deepseek-ai/dsh-mcp-client",
@@ -666,6 +666,12 @@
     "integrity": "sha512-0Hc3uDpbUyJhbgkG6FHVjuT7gFOZ/BADpWs6d0Ybim6qILmzqFIojROaiyyGq3iCjQJ7E7DqzvnRXyjOegy2TQ=="
   },
   {
+    "name": "@deepseek-ai/dsh-skill-filesystem",
+    "version": "0.2.2-rc.3",
+    "filename": "deepseek-ai-dsh-skill-filesystem-0.2.2-rc.3.tgz",
+    "integrity": "sha512-FTwqwbjfPeQ3OdhGoOdf/ksUfdlQmIW3M11WwTywlZWkjniANca6dzhDCoLF/8z2cXBke2xU1CiezbBcanLDoA=="
+  },
+  {
     "name": "@deepseek-ai/dsh-spill",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-spill-0.2.2-rc.3.tgz",
@@ -714,6 +720,12 @@
     "integrity": "sha512-Yi2FZmvSLYZQCCTEx5SH+IbA0WMyjT05dib7x9HYKMD7sDbgRLUgVS54ZgNSzkoBIK0GEaN5g9suwo8cs9gLxQ=="
   },
   {
+    "name": "@deepseek-ai/dsh-tool-ask-user",
+    "version": "0.2.2-rc.3",
+    "filename": "deepseek-ai-dsh-tool-ask-user-0.2.2-rc.3.tgz",
+    "integrity": "sha512-Bxg8KBhDWxLXDNWMHQZN8TYXY/nWt9L3CxJ6YDt2h5P4xMnprQOJEOTMNE4IB9VzFJPvFdvjJ2lV19ZfvSjbLA=="
+  },
+  {
     "name": "@deepseek-ai/dsh-tool-executor-native",
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-tool-executor-native-0.2.2-rc.3.tgz",
@@ -724,6 +736,12 @@
     "version": "0.2.2-rc.3",
     "filename": "deepseek-ai-dsh-tool-executor-ptc-0.2.2-rc.3.tgz",
     "integrity": "sha512-JtyO4HV7vA/TJSOn1bahNCfb+lOjYuV/5pDYPLeTHIcyQtY1ftDd8WknM0fGny14y+u7D/baVnewq6phXk1BvA=="
+  },
+  {
+    "name": "@deepseek-ai/dsh-tool-skill",
+    "version": "0.2.2-rc.3",
+    "filename": "deepseek-ai-dsh-tool-skill-0.2.2-rc.3.tgz",
+    "integrity": "sha512-KvZeZscBIiJBlkxvSvTv0RrCRy2GvbuSLAJukynn4HtBw0KsYOWmzORf7xsPm5KaEdehWvEG92eA8rgrdPPu7g=="
   },
   {
     "name": "@deepseek-ai/dsh-tool-todo",

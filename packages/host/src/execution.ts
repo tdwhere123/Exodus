@@ -1,15 +1,20 @@
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { parse } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import type { FrozenSendSnapshot } from '@exodus/protocol'
+import { isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type FrozenSendSnapshot, type SessionBinding } from '@exodus/protocol'
 import { listBindings, managedBindingBySession } from './bindings.ts'
 import { denied } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import { trustedRequestId, type NativeRuntime } from './native-runtime.ts'
-import { bindTurnSnapshot, installResourcePolicy, recheckClaim, recheckHistoryAccess, snapshotForNativeRequest, turnSnapshot } from './send.ts'
+import { bindTurnSnapshot, installResourcePolicy, latestTurnBinding, recheckClaim, recheckHistoryAccess, snapshotForNativeRequest, turnSnapshot } from './send.ts'
 import { sessionOwnership } from './session-ownership.ts'
 import type { HostStore } from './store.ts'
+import { attemptAuthority, compareAttemptAuthority, type WorkTurns } from './work-item-queries.ts'
+import { beginWorkTurn, findAttemptForSession, getWorkItem, reserveWorkRetry } from './work-items.ts'
+import { acquireWriteLease, releaseWriteLease } from './workspace-write-gate.ts'
+import { hasDeletedWorkAttribution } from './work-privacy.ts'
 
 /** Root composition installs stable identities before the unloadable business plugin. */
 export function prepareHostComposition(ctx: Context): void {
@@ -20,7 +25,7 @@ export function prepareHostComposition(ctx: Context): void {
 }
 
 /** Native shared mutation/Step seams, retained fail-closed across Host unload. */
-export function installExecution(ctx: Context, store: HostStore, native: NativeRuntime, currentRoot: () => string | undefined): () => void {
+export function installExecution(ctx: Context, store: HostStore, native: NativeRuntime, currentRoot: () => string | undefined, turns: WorkTurns): () => void {
   installResourcePolicy(store, currentRoot)
   const authority = sessionOwnership(ctx)
   authority.attach(store)
@@ -43,13 +48,13 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
       return undefined
     }
     if (found.status !== 'active') throw denied('managed binding is closed')
-    if (found.botId === null) throw denied('binding is owned by an inactive work consumer')
-    requireActiveBot(store, found.botId)
     if (readSettings(store).globalEmergencyStop) throw denied('global emergency stop is active')
-    return found
+    const current = admitWorkBinding(store, found)
+    const admitted = turns.get(session.id)
+    if (admitted !== undefined && !compareAttemptAuthority(store, admitted.authority)) throw denied('stale attempt authority')
+    return { found, current }
   }
   function active(session: Session): FrozenSendSnapshot | undefined {
-    if (binding(session.id) === undefined) return undefined
     const turn = native.currentTurn(session.id)
     return turn === null ? undefined : turnSnapshot(store, session.id, turn)
   }
@@ -57,13 +62,16 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     beforeClaim(session) { admit(session) },
     check(session, target, inserted) {
       if (inserted.length === 0) return
-      const found = admit(session)
-      if (found === undefined) return
-      if (trustedRequestId() === undefined) throw denied('managed input requires trusted Host admission')
+      const admitted = admit(session)
+      if (admitted === undefined) return
+      const { found } = admitted
+      const trusted = trustedRequestId()
+      if (trusted === undefined) throw denied('managed input requires trusted Host admission')
       for (const message of inserted) {
+        if (message.source?.kind === 'user-question-reply' && trusted === `question:${session.id}:${message.source.callId}`) continue
         const rpc = message.source?.rpcId
         if (rpc !== undefined) authority.remember(rpc)
-        const request = rpc === undefined ? undefined : snapshotForNativeRequest(store, rpc)
+        const request = rpc === undefined ? undefined : snapshotForNativeRequest(store, session.id, rpc)
         if (request === undefined || request.snapshot.bindingId !== found.bindingId) {
           throw denied('input has no frozen request for this binding')
         }
@@ -76,26 +84,45 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     },
   }
   expose(ctx, 'agentInboxAdmission', admission)
+  const nullCwdSkillMask = new Map<string, () => void>()
+  const syncNullCwdSkillMask = (sessionIdValue: string, hasCwd: boolean): void => {
+    const existing = nullCwdSkillMask.get(sessionIdValue)
+    if (hasCwd) {
+      if (existing !== undefined) { existing(); nullCwdSkillMask.delete(sessionIdValue) }
+      return
+    }
+    if (existing !== undefined || ctx.tools.get('skill') === undefined) return
+    const agent = ctx.agents.get(sessionIdValue as never)
+    if (agent === undefined) return
+    nullCwdSkillMask.set(sessionIdValue, agent.ctx.tools.restrict({ deny: ['skill'] }))
+  }
   const selection: NonNullable<Context['agentTurnSelection']> = {
     async resolve(input) {
-      const found = admit(input.agent.session as Session)
-      if (found === undefined) return undefined
-      let snapshot = turnSnapshot(store, input.agent.session.id, input.turn)
+      const session = input.agent.session as Session
+      const admitted = admit(session)
+      if (admitted === undefined) return undefined
+      const { found, current } = admitted
+      if (current !== undefined && turns.get(session.id)?.turn !== input.turn) {
+        turns.set(session.id, { turn: input.turn, authority: current, started: false })
+      }
+      let snapshot = turnSnapshot(store, session.id, input.turn)
       if (snapshot === undefined) {
         // claim(next-turn) puts exactly its FIFO Turn owner last, after next-step inputs.
-        const rpc = input.claimed.at(-1)?.source?.rpcId
-        const request = rpc === undefined ? undefined : snapshotForNativeRequest(store, rpc)
+        const source = input.claimed.at(-1)?.source as { kind: string, rpcId?: string } | undefined
+        const request = source?.rpcId !== undefined ? snapshotForNativeRequest(store, session.id, source.rpcId)
+          : source?.kind === 'user-question-reply' ? latestTurnBinding(store, session.id) : undefined
         if (request === undefined || request.snapshot.bindingId !== found.bindingId
           || request.snapshot.steerTargetTurn !== undefined) throw denied('managed Turn has no frozen owner')
-        snapshot = bindTurnSnapshot(store, input.agent.session.id, input.turn, request.requestId, request.snapshot)
+        snapshot = bindTurnSnapshot(store, session.id, input.turn, request.requestId, request.snapshot)
       }
-      recheckClaim(store, snapshot, found.botId)
-      recheckHistoryAccess(store, input.agent.session.id)
+      recheckClaim(store, snapshot, responsibleBotId(found))
+      recheckHistoryAccess(store, session.id, session.snapshotEvents())
       // No Provider/tool effect may precede durable Inbox acceptance.
       await ctx.sessionPersistence.flush()
-      admit(input.agent.session as Session)
-      recheckClaim(store, snapshot, found.botId)
-      recheckHistoryAccess(store, input.agent.session.id)
+      admit(session)
+      recheckClaim(store, snapshot, responsibleBotId(found))
+      recheckHistoryAccess(store, session.id, session.snapshotEvents())
+      syncNullCwdSkillMask(session.id, snapshot.cwd !== null)
       return { provider: snapshot.providerId, model: snapshot.modelId,
         ...(snapshot.effort === null ? {} : { reasoningEffort: snapshot.effort }) }
     },
@@ -103,10 +130,13 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
   expose(ctx, 'agentTurnSelection', selection)
   const directory: NonNullable<Context['agentWorkingDirectory']> = {
     resolve(session) {
-      if (binding(session.id) === undefined) return undefined
+      const current = binding(session.id)
+      if (current === undefined) return undefined
       const snapshot = active(session)
-      if (snapshot !== undefined) recheckClaim(store, snapshot, managedBindingBySession(store, session.id)?.botId ?? null)
-      return { cwd: snapshot?.cwd ?? null }
+      if (snapshot !== undefined) recheckClaim(store, snapshot, responsibleBotId(current))
+      const cwd = snapshot === undefined ? current.cwd : snapshot.cwd
+      syncNullCwdSkillMask(session.id, cwd !== null)
+      return { cwd }
     },
   }
   expose(ctx, 'agentWorkingDirectory', directory)
@@ -116,41 +146,140 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
       if (context.agent === undefined) return ''
       const snapshot = active(context.agent.session)
       if (snapshot === undefined) return ''
-      const found = admit(context.agent.session)
-      if (found === undefined) return ''
-      recheckClaim(store, snapshot, found.botId)
-      recheckHistoryAccess(store, context.agent.session.id)
-      return snapshot.fileRefs.map(ref => `File reference ${JSON.stringify(ref.path)} (sha256 ${ref.version}):\n${readFileSync(ref.path, 'utf8')}`).join('\n\n')
+      const admitted = admit(context.agent.session)
+      if (admitted === undefined) return ''
+      const resources = recheckClaim(store, snapshot, responsibleBotId(admitted.found))
+      recheckHistoryAccess(store, context.agent.session.id, context.agent.session.snapshotEvents())
+      return resources.map(ref => `File reference ${JSON.stringify(ref.path)} (sha256 ${ref.version}):\n${ref.bytes.toString('utf8')}`).join('\n\n')
     },
   })
+  const unstep = ctx.on('agent/pre-step', async ({ agent, messages }, next) => {
+    if (active(agent.session)?.cwd === null && (ctx.tools.get('skill') !== undefined || ctx.tools.get('skill', agent) !== undefined)
+      && messages.some(message => message.source.kind === 'user'
+        && message.content.some(part => part.type === 'text' && /(^|\s)\/[a-z0-9]+(?:-[a-z0-9]+)*(?=\s|$)/.test(part.text)))) {
+      return { kind: 'reject' }
+    }
+    const execution = turns.get(agent.session.id)
+    const decision = await next()
+    if (decision.kind === 'enter' && execution !== undefined && !execution.started) {
+      admit(agent.session)
+      execution.authority = beginWorkTurn(store, execution.authority)
+      execution.started = true
+    }
+    return decision
+  }, { prepend: true })
   const unretry = ctx.on('agent/request-error', async (payload, next) => {
-    const found = admit(payload.agent.session)
-    if (found === undefined) return next()
-    const snapshot = active(payload.agent.session)
+    const { session } = payload.agent
+    const admitted = admit(session)
+    if (admitted === undefined) return next()
+    const work = turns.get(session.id)?.authority
+    const snapshot = active(session)
     if (snapshot === undefined) return undefined
-    recheckClaim(store, snapshot, found.botId)
-    recheckHistoryAccess(store, payload.agent.session.id)
+    recheckClaim(store, snapshot, responsibleBotId(admitted.found))
+    recheckHistoryAccess(store, session.id, session.snapshotEvents())
     if (!['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'].includes(payload.failure.code)) return undefined
-    const retries = payload.agent.session.snapshotEvents().filter(event => String(event.type) === 'llm/retry'
+    const before = session.snapshotEvents()
+    const retries = before.filter(event => String(event.type) === 'llm/retry'
       && (event.data as unknown as { turn?: number }).turn === payload.turn).length
     if (retries >= 3) return undefined
-    const result = await next()
-    if (result?.kind === 'retry') {
-      await ctx.sessionPersistence.flush()
-      admit(payload.agent.session)
-      recheckClaim(store, snapshot, found.botId)
-      recheckHistoryAccess(store, payload.agent.session.id)
+    if (work !== undefined) {
+      const item = getWorkItem(store, work.workItemId)
+      if (item.retryBudgetUsed >= item.maxRetries) return undefined
     }
+    const result = await next()
+    if (result?.kind !== 'retry') return result
+    const started = session.snapshotEvents().slice(before.length).some(event => {
+      const retry = event.data as { turn?: number, step?: number, retryId?: string }
+      return String(event.type) === 'llm/retry-started' && retry.turn === payload.turn && retry.step === payload.step
+        && typeof retry.retryId === 'string'
+    })
+    if (!started) return undefined
+    await ctx.sessionPersistence.flush()
+    payload.signal.throwIfAborted()
+    admit(session)
+    recheckClaim(store, snapshot, responsibleBotId(admitted.found))
+    recheckHistoryAccess(store, session.id, session.snapshotEvents())
+    if (work !== undefined && !reserveWorkRetry(store, work, Date.now()).allowed) return undefined
     return result
   }, { prepend: true })
+  const untools = ctx.on('tools/execute', async (exec, next) => {
+    if (exec.agent === undefined) return next()
+    const { session } = exec.agent
+    const admitted = admit(session)
+    if (admitted === undefined) return next()
+    const snapshot = active(session)
+    const cwd = snapshot === undefined ? admitted.found.cwd : snapshot.cwd
+    if (exec.name === 'skill' && cwd === null) throw denied('skill requires a workspace directory')
+    if (isReadOnlyTool(exec.name)) return next()
+    const scope = cwd === null || exec.name === 'run_code' ? parse(cwd ?? currentRoot() ?? '/').root : cwd
+    const work = admitted.current
+    if (work !== undefined && store.db.prepare(`SELECT 1 FROM workspace_write_leases
+      WHERE owner_id = ? AND lease_epoch = ? AND normalized_scope = ?`).get(work.attemptId, work.leaseEpoch, scope)) return next()
+    const key = `${session.id}:${exec.rootCallId}`
+    if (activeToolLeases.has(key)) return next()
+    const ownerId = `${session.id}/${native.currentTurn(session.id) ?? ''}/${randomUUID()}`
+    const lease = acquireWriteLease(store, {
+      scopePath: scope, ownerKind: 'native_tool', ownerId, leaseEpoch: 1,
+      ...(work === undefined ? {} : { attemptOwnerId: work.attemptId }),
+    })
+    if (!lease.acquired) throw denied(`workspace directory is locked by active writer "${lease.conflictOwnerId}"`)
+    activeToolLeases.add(key)
+    try { return await next() } finally {
+      activeToolLeases.delete(key)
+      releaseWriteLease(store, ownerId, 1)
+    }
+  }, { prepend: true })
+  const activeToolLeases = new Set<string>()
   return () => {
     for (const entry of listBindings(store)) owned.add(entry.dshSessionId)
     online = false
     authority.detach(store)
     uncontext()
+    unstep()
     unretry()
+    untools()
+    for (const release of nullCwdSkillMask.values()) release()
+    nullCwdSkillMask.clear()
     for (const id of owned) ctx.agents.get(id as never)?.cancel({ kind: 'disposed' }, { keepInbox: true })
   }
+}
+
+function admitWorkBinding(store: HostStore, found: SessionBinding) {
+  if (found.kind === 'ephemeral_worker') {
+    if (found.botId !== null || found.callerBotId === null || found.workItemId === null) {
+      throw denied('temporary Worker requires caller/work identity, not botId')
+    }
+    requireActiveBot(store, found.callerBotId)
+  } else {
+    if (found.botId === null) throw denied('binding is owned by an inactive work consumer')
+    requireActiveBot(store, found.botId)
+  }
+  if (found.workItemId === null) return undefined
+  const item = getWorkItem(store, found.workItemId)
+  if (item.cancelRequested || isTerminalWorkItemStatus(item.status) || item.status === 'unknown_pending_reconcile') {
+    throw denied('work item is not runnable')
+  }
+  requireActiveBot(store, item.ownerBotId)
+  if (hasDeletedWorkAttribution(store, item.workItemId)) throw denied('work attribution has been deleted')
+  const attempt = findAttemptForSession(store, found.dshSessionId)
+  if (attempt === undefined || attempt.dshSessionId !== found.dshSessionId || item.activeAttemptId !== attempt.attemptId) {
+    throw denied('session is not the active attempt')
+  }
+  if (isTerminalWorkAttemptStatus(attempt.status)) throw denied('attempt is not runnable')
+  return attemptAuthority(item, attempt)
+}
+
+function responsibleBotId(found: SessionBinding): string {
+  const botId = found.botId ?? found.callerBotId
+  if (botId === null) throw denied('managed binding is missing botId')
+  return botId
+}
+
+function isReadOnlyTool(name: string): boolean {
+  const n = name.toLowerCase().replace(/_/g, '-')
+  return n === 'skill' || n === 'ask-user-question' || n === 'ask-user' || n === 'read' || n === 'grep'
+    || n === 'glob' || n === 'search' || n === 'ls' || n === 'list' || n === 'find'
+    || n === 'read-file' || n === 'list-directory'
 }
 
 /** Composition-owned service identities survive a business plugin's unload. */
@@ -164,7 +293,10 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     agentInboxAdmission?: {
       beforeClaim(session: Session): void
-      check(session: Session, target: string, inserted: readonly { id: string, source?: { rpcId?: string } }[]): void
+      check(session: Session, target: string, inserted: readonly {
+        id: string
+        source?: { rpcId?: string, kind?: string, callId?: string }
+      }[]): void
     }
     agentWorkingDirectory?: { resolve(session: Session): { cwd: string | null } | undefined }
   }

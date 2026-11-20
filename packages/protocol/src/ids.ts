@@ -9,6 +9,10 @@ export type NativeRequestId = Brand<string, 'NativeRequestId'>
 export type LifecycleOpId = Brand<string, 'LifecycleOpId'>
 export type RoomId = Brand<string, 'RoomId'>
 export type WorkItemId = Brand<string, 'WorkItemId'>
+export type AttemptId = Brand<string, 'AttemptId'>
+export type ActionId = Brand<string, 'ActionId'>
+export type RoutineId = Brand<string, 'RoutineId'>
+export type WorkResultAnchorId = Brand<string, 'WorkResultAnchorId'>
 
 function requireNonEmpty(value: string, label: string): string {
   if (value.length === 0) throw new Error(`${label} must be a non-empty string`)
@@ -45,6 +49,22 @@ export function roomId(value: string): RoomId {
 
 export function workItemId(value: string): WorkItemId {
   return requireNonEmpty(value, 'workItemId') as WorkItemId
+}
+
+export function attemptId(value: string): AttemptId {
+  return requireNonEmpty(value, 'attemptId') as AttemptId
+}
+
+export function actionId(value: string): ActionId {
+  return requireNonEmpty(value, 'actionId') as ActionId
+}
+
+export function routineId(value: string): RoutineId {
+  return requireNonEmpty(value, 'routineId') as RoutineId
+}
+
+export function workResultAnchorId(value: string): WorkResultAnchorId {
+  return requireNonEmpty(value, 'workResultAnchorId') as WorkResultAnchorId
 }
 
 export function eventCursorSeq(value: number): EventCursorSeq {

@@ -1,10 +1,13 @@
 import { snapshotsMatchForSteer, type FrozenSendSnapshot, type StopReceipt } from '@exodus/protocol'
-import { bindingBySession, getBinding, listBindings } from './bindings.ts'
+import { bindingBySession, getBinding, listBindings, managedBindingBySession } from './bindings.ts'
 import { denied, invalid, versionConflict } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import { runTrustedNative, type NativeQueueItem, type NativeRuntime } from './native-runtime.ts'
 import { getAcceptedRequest } from './send.ts'
 import type { HostStore } from './store.ts'
+import { cancelWorkItem } from './work-items.ts'
+import { settleStoppedSessionLeases } from './workspace-write-gate.ts'
+import type { WorkItem } from '@exodus/protocol'
 
 export type QueueView = {
   readonly sessionId: string
@@ -118,9 +121,28 @@ export async function setEmergencyStop(
   for (const binding of listBindings(store)) {
     if (binding.status !== 'active') continue
     const turn = native.currentTurn(binding.dshSessionId)
-    if (turn === null) continue
-    await native.cancelTurn(binding.dshSessionId, turn)
+    if (turn !== null) await native.cancelTurn(binding.dshSessionId, turn)
+    if (binding.kind === 'ephemeral_worker' || binding.kind === 'bot_fork') {
+      await native.stopSession(binding.dshSessionId)
+    }
   }
+}
+
+export async function cancelWorkItemAndStop(
+  store: HostStore,
+  native: NativeRuntime,
+  input: { readonly workItemId: string, readonly expectedVersion: number, readonly reason?: string },
+): Promise<WorkItem> {
+  const cancelled = cancelWorkItem(store, input.workItemId, input.expectedVersion, input.reason ?? 'cancelled')
+  for (const sessionId of new Set(cancelled.cancelledSessionIds)) {
+    const owned = managedBindingBySession(store, sessionId)
+    if (owned === undefined || (owned.kind !== 'ephemeral_worker' && owned.kind !== 'bot_fork')) continue
+    const turn = native.currentTurn(sessionId)
+    if (turn !== null) await native.cancelTurn(sessionId, turn)
+    const result = await native.stopSession(sessionId)
+    if (result.kind === 'accepted') store.transact(() => settleStoppedSessionLeases(store, sessionId, result.receiptRef))
+  }
+  return cancelled.workItem
 }
 
 export function requireNotEmergencyStopped(store: HostStore): void {

@@ -1,15 +1,24 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import {
   EMPTY_ALERT_COUNTS, refuseUnconnectedMemory,
   type AlertCounts, type HostEventCursor, type EventPage, type HostEvent, type MainSearchHit, type MessageReadState, type MessageVersionProjection,
+  type SessionBinding,
 } from '@exodus/protocol'
+import { applyUpsertActionRequired, listActionRequired, refreshActionAlertCount, settleNativeQuestion } from './action-required.ts'
 import { getBinding, listBindings, managedBindingBySession } from './bindings.ts'
 import { getBot, listBots, readSettings } from './identity.ts'
 import { denied, invalid } from './errors.ts'
+import { parseForkCutPoint } from './fork-session.ts'
 import { extractMessage, nativeEvents } from './native-events.ts'
 import type { NativeRuntime } from './native-runtime.ts'
+import { listRoutines } from './routines.ts'
 import type { HostStore } from './store.ts'
+import { commitAttemptOutcome, findAttemptForSession, listAttempts, listResultAnchors, listWorkItems } from './work-items.ts'
+import type { AttemptAuthority, WorkTurns } from './work-item-queries.ts'
+import { hasDeletedWorkAttribution } from './work-privacy.ts'
+import { workTurnStatus } from './work-recovery.ts'
 
 export function eventsSince(store: HostStore, cursor: HostEventCursor): EventPage {
   const bounds = store.db.prepare('SELECT COALESCE(MAX(seq), 0) AS last, COALESCE(MIN(seq), 1) AS first FROM event_log').get() as { last: number, first: number }
@@ -18,6 +27,11 @@ export function eventsSince(store: HostStore, cursor: HostEventCursor): EventPag
     return { kind: 'resync', snapshot: {
       instanceId: store.ownerToken, nextSeq: bounds.last, bots: listBots(store), settings: readSettings(store),
       bindings: listBindings(store), alerts: readAllAlerts(store), deliveries: deliveryViews(store), messages: messageViews(store),
+      workItems: listWorkItems(store),
+      attempts: listWorkItems(store).flatMap(item => listAttempts(store, item.workItemId)),
+      workResultAnchors: listResultAnchors(store),
+      actionRequired: listActionRequired(store, { includeResolved: true }),
+      routines: listRoutines(store),
     } }
   }
   const rows = store.db.prepare('SELECT seq, type, payload_json, created_at FROM event_log WHERE seq > ? ORDER BY seq').all(cursor.seq) as { seq: number, type: string, payload_json: string, created_at: number }[]
@@ -42,38 +56,152 @@ export function markRead(store: HostStore, bindingId: string, state: MessageRead
   })
 }
 
-export function mountNativeProjection(ctx: Context, store: HostStore): () => void {
-  return ctx.on('session/event', (session, event) => { projectNativeEvent(store, session, event) })
+export function mountNativeProjection(ctx: Context, store: HostStore, turns: WorkTurns): () => Promise<void> {
+  const pending = new Set<Promise<void>>()
+  const unmount = ctx.on('session/event', (session, event) => {
+    projectNativeEvent(store, session, event)
+    const replies = questionReplies(event)
+    if (replies.length > 0) {
+      pending.add(settleDurably(() => { for (const callId of replies) settleNativeQuestion(store, session.id, callId) }))
+      return
+    }
+    if (event.type !== 'turn/end') return
+    const execution = turns.get(session.id)
+    if (execution?.turn !== event.data.turn) return
+    turns.delete(session.id)
+    const task = settleDurably(() => projectWorkTurn(store, session, event, execution.authority))
+    pending.add(task)
+  })
+  function settleDurably(settle: () => void): Promise<void> {
+    // The persistence listener must observe the append before capturing its flush target.
+    const task = Promise.resolve().then(() => ctx.sessionPersistence.flush()).then(settle)
+      .catch(error => ctx.logger.warn('Host durable projection could not settle: %o', error))
+      .finally(() => { pending.delete(task) })
+    return task
+  }
+  return async () => {
+    unmount()
+    await Promise.all(pending)
+  }
 }
 
 export async function recoverNativeProjection(ctx: Context, store: HostStore): Promise<void> {
   for (const binding of listBindings(store)) {
-    if (binding.botId === null || getBot(store, binding.botId).lifecycleState === 'deleted_tombstone') continue
+    const ownerId = binding.botId ?? binding.callerBotId
+    if (ownerId === null || getBot(store, ownerId).lifecycleState === 'deleted_tombstone') continue
+    const stored = await ctx.sessionPersistence.stat(brandString<SessionId>(binding.dshSessionId))
+    if (stored === undefined) continue
     const events = await nativeEvents(ctx, binding.dshSessionId)
-    for (const event of events) projectNativeEvent(store, { id: binding.dshSessionId, snapshotEvents: () => events }, event)
+    for (const event of events) {
+      projectNativeEvent(store, { id: binding.dshSessionId, snapshotEvents: () => events }, event)
+      if (event.seq > (parseForkCutPoint(binding.cutPointRef)?.cutSeq ?? -1)) {
+        for (const callId of questionReplies(event)) settleNativeQuestion(store, binding.dshSessionId, callId)
+      }
+    }
   }
 }
 
 function projectNativeEvent(store: HostStore, session: Pick<Session, 'id' | 'snapshotEvents'> | { id: string, snapshotEvents(): readonly SessionEvent[] }, event: SessionEvent): void {
   const binding = managedBindingBySession(store, session.id)
-  if (binding?.botId === null || binding?.botId === undefined || getBot(store, binding.botId).lifecycleState === 'deleted_tombstone') return
+  const ownerId = binding?.botId ?? binding?.callerBotId
+  if (binding === undefined || ownerId == null || getBot(store, ownerId).lifecycleState === 'deleted_tombstone') return
+  if (binding.workItemId !== null && hasDeletedWorkAttribution(store, binding.workItemId)) return
   store.transact(() => {
-    const cursor = store.db.prepare('SELECT seq FROM native_projection_cursors WHERE session_id = ?').get(session.id) as { seq: number } | undefined
-    if ((cursor?.seq ?? -1) >= event.seq) return
+    const followUp = collectProjection(store, binding, session, event)
+    if (followUp === undefined) return
+    if (followUp.askedId !== undefined) projectNativeCard(store, binding, session.id, followUp.askedId, 'native_approval', 'Native approval requested')
+    if (followUp.questionId !== undefined) {
+      projectNativeCard(store, binding, session.id, followUp.questionId, 'native_user_question', 'Native user question requested')
+    }
+    if (followUp.decidedId !== undefined) {
+      resolveNativeApproval(store, binding.bindingId, followUp.decidedId)
+      refreshActionAlertCount(store, binding.bindingId)
+    }
+  })
+}
+
+function collectProjection(
+  store: HostStore, binding: SessionBinding,
+  session: Pick<Session, 'id' | 'snapshotEvents'> | { id: string, snapshotEvents(): readonly SessionEvent[] },
+  event: SessionEvent,
+): { askedId?: string, decidedId?: string, questionId?: string } | undefined {
+  const cursor = store.db.prepare('SELECT seq FROM native_projection_cursors WHERE session_id = ?').get(session.id) as { seq: number } | undefined
+  if ((cursor?.seq ?? -1) >= event.seq) return undefined
+  const cut = parseForkCutPoint(binding.cutPointRef)?.cutSeq ?? Number.NaN
+  const inherited = binding.kind === 'bot_fork' && Number.isSafeInteger(cut) && event.seq <= cut
+  const followUp: { askedId?: string, decidedId?: string, questionId?: string } = {}
+  if (!inherited) {
     const message = extractMessage(event)
     if (message?.role === 'assistant' && message.text.length > 0) recordVersion(store, binding.bindingId, session.id, message.messageId, event.seq)
     if (event.type === 'turn/end') {
       const last = session.snapshotEvents().filter(candidate => candidate.seq <= event.seq).reverse().find(candidate => candidate.type === 'assistant/message' && candidate.data.turn === event.data.turn)
       const final = last === undefined ? undefined : extractMessage(last)
       if (final !== undefined && final.text.length > 0) recordVersion(store, binding.bindingId, session.id, final.messageId, event.seq)
-      if (event.data.reason.kind === 'error') action(store, binding.bindingId, `turn:${event.data.turn}`, true)
+      const reason = String(event.data.reason.kind)
+      if (reason === 'error') action(store, binding.bindingId, `turn:${event.data.turn}`, true)
     }
     const type = String(event.type)
-    const data = event.data as unknown as { id?: string }
-    if (data.id !== undefined && (type === 'approval/asked' || type === 'approval/decided')) action(store, binding.bindingId, data.id, type === 'approval/asked')
-    store.db.prepare('INSERT OR REPLACE INTO native_projection_cursors VALUES (?, ?)').run(session.id, event.seq)
-    refreshAlerts(store, binding.bindingId)
+    const data = event.data as { id?: string, callId?: string, name?: string }
+    if (data.id !== undefined && (type === 'approval/asked' || type === 'approval/decided')) {
+      action(store, binding.bindingId, data.id, type === 'approval/asked')
+      if (type === 'approval/asked') followUp.askedId = data.id
+      else followUp.decidedId = data.id
+    }
+    if (type === 'tool/call' && (data.name === 'ask_user_question' || data.name === 'ask_user') && data.callId !== undefined) {
+      followUp.questionId = data.callId
+    }
+  }
+  store.db.prepare('INSERT OR REPLACE INTO native_projection_cursors VALUES (?, ?)').run(session.id, event.seq)
+  refreshAlerts(store, binding.bindingId)
+  return followUp
+}
+
+function projectWorkTurn(
+  store: HostStore, session: Session, event: Extract<SessionEvent, { type: 'turn/end' }>, authority: AttemptAuthority,
+): void {
+  const binding = managedBindingBySession(store, session.id)
+  if (binding === undefined) return
+  const events = session.snapshotEvents()
+  const reason = event.data.reason.kind
+  const status = workTurnStatus(binding.kind, reason)
+  if (status === undefined) return
+  if (status === 'waiting_user' && events.some(candidate => candidate.type === 'turn/start' && candidate.seq > event.seq)) return
+  const last = events.findLast(candidate => candidate.type === 'assistant/message' && candidate.data.turn === event.data.turn)
+  commitAttemptOutcome(store, {
+    authority, status,
+    usage: { kind: 'unknown', reason: `native turn ${reason}` },
+    deliverableRefs: [], resultSummary: last === undefined ? null : extractMessage(last)?.text ?? null,
+    error: reason === 'completed' ? null : {
+      code: 'TURN_ENDED', message: `native turn ${reason}`, transient: reason !== 'error',
+    }, deliveryMode: 'ui_only',
   })
+}
+
+function questionReplies(event: SessionEvent): string[] {
+  const messages = event.type === 'agent/inbox/spliced' ? event.data.inserted : event.type === 'user/message' ? [event.data] : []
+  return messages.flatMap(message => {
+    const source = message.source as { kind: string, callId?: string }
+    return source.kind === 'user-question-reply' && source.callId !== undefined ? [source.callId] : []
+  })
+}
+
+function projectNativeCard(
+  store: HostStore, binding: SessionBinding, sessionId: string, nativeId: string,
+  kind: 'native_approval' | 'native_user_question', summary: string,
+): void {
+  const attempt = findAttemptForSession(store, sessionId)
+  applyUpsertActionRequired(store, {
+    bindingId: binding.bindingId, dshSessionId: sessionId, workItemId: binding.workItemId,
+    attemptId: attempt?.attemptId ?? null, attemptEpoch: attempt?.leaseEpoch ?? null,
+    kind, nativeRef: nativeId, summary, payload: { nativeId },
+  })
+}
+
+function resolveNativeApproval(store: HostStore, bindingId: string, nativeId: string): void {
+  const now = Date.now()
+  store.db.prepare(`UPDATE action_required_items SET status = 'resolved', version = version + 1,
+      resolution_json = ?, updated_at = ? WHERE binding_id = ? AND kind = 'native_approval' AND native_ref = ? AND status = 'pending'`)
+    .run(JSON.stringify({ outcome: 'decided', detail: null, resolvedAt: now }), now, bindingId, nativeId)
 }
 
 function recordVersion(store: HostStore, bindingId: string, sessionId: string, messageId: string, version: number): void {
@@ -89,9 +217,9 @@ function refreshAlerts(store: HostStore, bindingId: string): void {
   const unread = store.db.prepare(`SELECT COUNT(*) AS n FROM message_versions m LEFT JOIN message_read_state r
     ON m.binding_id = r.binding_id AND m.message_id = r.message_id
     WHERE m.binding_id = ? AND (r.content_version IS NULL OR r.content_version < m.content_version)`).get(bindingId) as { n: number }
-  const actions = store.db.prepare('SELECT COUNT(*) AS n FROM native_actions WHERE binding_id = ? AND pending = 1').get(bindingId) as { n: number }
   const old = readAlerts(store, 'binding', bindingId)
-  setAlerts(store, 'binding', bindingId, { unreadMessageState: unread.n, workPendingReview: old.workPendingReview, actionRequiredCount: actions.n })
+  setAlerts(store, 'binding', bindingId, { ...old, unreadMessageState: unread.n })
+  refreshActionAlertCount(store, bindingId)
 }
 
 export function readAlerts(store: HostStore, scopeKind: 'binding' | 'room', scopeId: string): AlertCounts {

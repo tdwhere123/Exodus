@@ -52,8 +52,9 @@ export function managedBindingBySession(store: HostStore, dshSessionId: string):
 
 export function sessionIdsForBot(store: HostStore, botId: string): string[] {
   const rows = store.db.prepare(
-    'SELECT dsh_session_id FROM session_bindings WHERE bot_id = ? UNION SELECT dsh_session_id FROM bot_creations WHERE bot_id = ? AND dsh_session_id IS NOT NULL',
-  ).all(botId, botId) as { dsh_session_id: string }[]
+    `SELECT dsh_session_id FROM session_bindings WHERE bot_id = ? OR caller_bot_id = ?
+     UNION SELECT dsh_session_id FROM bot_creations WHERE bot_id = ? AND dsh_session_id IS NOT NULL`,
+  ).all(botId, botId, botId) as { dsh_session_id: string }[]
   return rows.map(row => row.dsh_session_id)
 }
 
@@ -151,12 +152,12 @@ export function supersedeBinding(
 export function closeBindingsForBot(store: HostStore, botId: string): string[] {
   const rows = store.db.prepare(
     `SELECT binding_id, dsh_session_id FROM session_bindings
-     WHERE bot_id = ? AND status = 'active'`,
-  ).all(botId) as { binding_id: string, dsh_session_id: string }[]
+     WHERE (bot_id = ? OR caller_bot_id = ?) AND status = 'active'`,
+  ).all(botId, botId) as { binding_id: string, dsh_session_id: string }[]
   store.db.prepare(
     `UPDATE session_bindings SET status = 'closed', version = version + 1
-     WHERE bot_id = ? AND status = 'active'`,
-  ).run(botId)
+     WHERE (bot_id = ? OR caller_bot_id = ?) AND status = 'active'`,
+  ).run(botId, botId)
   return rows.map(row => row.dsh_session_id)
 }
 

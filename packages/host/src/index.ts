@@ -19,6 +19,7 @@ export { HostNativeDelivery } from './delivery-port.ts'
 export { acceptSend, getAcceptedRequest, reconcileSend, type AcceptSendInput, type AcceptedSend } from './send.ts'
 export { createBotWithMainBinding } from './bot-creation.ts'
 export {
+  cancelWorkItemAndStop,
   editQueuedText,
   queueView,
   refuseQueuedSteerConversion,
@@ -32,3 +33,16 @@ export { applyExodusHost, mountExodusHost, ExodusHostPlugin, ExodusHost, type Ho
 export { bootExodusHost, type ExodusHostChain } from './boot.ts'
 export { createLiveNative } from './live-native.ts'
 export { trustedNativeDispatch, runTrustedNative, type NativeRuntime } from './native-runtime.ts'
+export { recoverWorkItems } from './work-recovery.ts'
+export {
+  cancelWorkItem,
+  createWorkItem,
+  getWorkItem,
+  listAttempts,
+  listWorkItems,
+} from './work-items.ts'
+export { dispatchWorker } from './worker-dispatch.ts'
+export { forkSession, mergeWorkResult } from './fork-session.ts'
+export { listActionRequired, respondActionRequired } from './action-required.ts'
+export { createRoutine, listRoutines, updateRoutine, evaluateRoutineTrigger } from './routines.ts'
+export { registerWorkerPreset, listWorkerVisibleTools } from './worker-preset.ts'

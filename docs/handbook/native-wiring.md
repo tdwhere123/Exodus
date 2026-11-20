@@ -92,8 +92,9 @@ Proven by `packages/host/tests` (including `native-host.spec.ts`):
   native version CAS and claimed-race refusal; independent same-Bot bindings
 - archive/restore, irreversible intent and item-level cleanup recovery; real writer/scope
   disposal before JSONL deletion; private uploads/image variants removed, shared/user
-  objects retained (including distinct filename aliases for shared bytes); paused
-  E02/E03/E04 items remain explicitly unwired
+  objects retained (including distinct filename aliases for shared bytes); archive and
+  permanent delete cancel owned WorkItems, stop Worker/Fork sessions, and complete
+  `running_work`; paused Alaya/Room items remain explicitly unwired
 - real Cordis business-plugin unload/reload keeps composition-owned fences alive;
   unmanaged native Sessions still run and managed history cannot be forked/adopted;
   native creation cannot resurrect a purged managed Session, including after cold restart
@@ -113,7 +114,18 @@ Cordis seams are actually **provided services**, not inert property assignments.
 The Step resolver awaits durable native acceptance before tools or Provider work.
 WorkingDirectory resolves from the active Turn instead of mutating it on queued dispatch;
 null cwd permits chat but denies file/project operations. Native `llm-retry` owns retry
-scheduling/events; Host admission caps managed Turns at three transient retries.
+scheduling/events; Host admission caps managed Turns at three transient retries, and
+WorkItem replacement Attempts share that same lineage budget via `reserveWorkRetry`
+before native retry.
+
+Host startup recovers open WorkItems after native projection: unmatched `approval/asked`
+becomes `interrupted` (never fake-resumed); a child-owned `tool/call` without a completed
+result lands in `unknown_pending_reconcile` with `reconcile_required` and is not retried;
+completed native turns repair missing `ui_only` result anchors. Public Workers use the
+`worker-ephemeral` preset (no Alaya tools, workspace-write sandbox, cwd Skills). Fork
+requires a completed `turn/end` whose inherited inbox is empty. Proven by
+`native-worker-fork.spec.ts`, `work-recovery.spec.ts`, and the Worker crash windows in
+`native-recovery.spec.ts`.
 
 Attachment storage records ownership before publishing an accepted object, uses
 Session-scoped temporary paths and durable retirement/deletion fences, and retains

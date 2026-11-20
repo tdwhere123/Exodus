@@ -69,5 +69,4 @@ export const UNWIRED_LIFECYCLE_CONSUMERS = [
   'room_coordinator',
   'room_pending_delivery',
   'room_shared_tombstone',
-  'running_work',
 ] as const satisfies readonly CleanupItemKind[]

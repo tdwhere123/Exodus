@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -29,7 +30,7 @@ describe('host store', () => {
     expect(settings.global_emergency_stop).toBe(0)
     expect(settings.version).toBe(0)
     const migrations = store.db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]
-    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4])
+    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7])
     store.close()
   })
 
@@ -55,5 +56,49 @@ describe('host store', () => {
     first.close()
     const successor = new HostStore(path)
     successor.close()
+  })
+
+  it('refuses a contended database before applying pending schema migrations', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'host-owner-migrate-'))
+    dirs.push(dir)
+    const path = join(dir, 'older.sqlite')
+    const first = new HostStore(path)
+    first.db.exec('DROP TABLE work_items; DELETE FROM schema_migrations WHERE id >= 5')
+    expect(() => new HostStore(path)).toThrow(/another Host/)
+    const check = new DatabaseSync(path)
+    const migrations = check.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]
+    const table = check.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'work_items'").get()
+    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4])
+    expect(table).toBeUndefined()
+    check.close()
+    first.close()
+  })
+
+  it.each(['routine_occurrences', 'routine_dispatches'])('upgrades the previous %s schema and preserves its receipts', table => {
+    const dir = mkdtempSync(join(tmpdir(), 'routine-upgrade-'))
+    dirs.push(dir)
+    const path = join(dir, 'host.sqlite')
+    const first = new HostStore(path)
+    first.db.exec(`
+      DELETE FROM schema_migrations WHERE id = 7;
+      DROP TABLE routine_occurrences;
+      CREATE TABLE ${table} (
+        routine_id TEXT NOT NULL, dedupe_key TEXT PRIMARY KEY, occurrence_at INTEGER, delivery_id TEXT,
+        status TEXT NOT NULL, reason TEXT, created_at INTEGER NOT NULL
+      );
+      INSERT INTO ${table} VALUES ('one', 'same', 1, 'delivery-one', 'dispatched', NULL, 2);
+    `)
+    first.close()
+    const upgraded = new HostStore(path)
+    try {
+      upgraded.db.exec("INSERT INTO routine_occurrences VALUES ('two', 'same', 3, 'delivery-two', 'dispatched', NULL, 4)")
+      expect(upgraded.db.prepare('SELECT routine_id, dedupe_key, delivery_id FROM routine_occurrences ORDER BY routine_id').all()).toEqual([
+        { routine_id: 'one', dedupe_key: 'same', delivery_id: 'delivery-one' },
+        { routine_id: 'two', dedupe_key: 'same', delivery_id: 'delivery-two' },
+      ])
+      expect(() => upgraded.db.exec("INSERT INTO routine_occurrences VALUES ('one','same',NULL,NULL,'missed',NULL,5)")).toThrow(/UNIQUE/)
+    } finally {
+      upgraded.close()
+    }
   })
 })

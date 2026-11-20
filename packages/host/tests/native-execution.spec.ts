@@ -79,7 +79,6 @@ it('freezes actual tool-continuation Steps, target-bound Steer, queued defaults 
   const steer = await host.send({ requestId: 'steer', botId: bot.botId, text: 'adjust current', mode: 'steer', targetTurn: 1 })
   expect(steer.snapshot.modelId).toBe(FAKE_MODEL)
   await expect(host.send({ requestId: 'late-steer', botId: bot.botId, text: 'wrong target', mode: 'steer', targetTurn: 2 })).rejects.toThrow(/no longer current/)
-  // Contract-level independent binding, not E02 Fork creation behavior.
   const otherSession = await host.native.createSession(null)
   const other = host.store.transact(() => insertBinding(host.store, { kind: 'bot_fork', botId: bot.botId, dshSessionId: otherSession, cwd: null, parentBindingId: binding.bindingId, cutPointRef: 'closed-fixture-cut' }))
   await host.send({ requestId: 'independent', botId: bot.botId, bindingId: other.bindingId, text: 'parallel' })

@@ -25,8 +25,51 @@ export type NativeRequestLookup =
 
 export type NativeCancelResult = 'cancellation_requested' | 'mismatch' | 'idle'
 
+export type NativeSessionEvent = {
+  readonly seq: number
+  readonly type: string
+  readonly data: Record<string, unknown>
+}
+
+export type NativeWorkerCreated = {
+  readonly sessionId: string
+  readonly presetId: string
+  readonly permissionMode: string
+}
+
+export type NativeForkCreated = {
+  readonly sessionId: string
+  readonly inheritedEventCount: number
+}
+
 export type NativeRuntime = {
   createSession(cwd: string | null, id?: string): Promise<string>
+  createWorkerSession(input: {
+    readonly sessionId: string
+    readonly cwd: string | null
+    readonly presetId: string
+    readonly writableRoots: readonly string[]
+  }): Promise<NativeWorkerCreated>
+  createForkSession(input: {
+    readonly sourceSessionId: string
+    readonly childSessionId: string
+    readonly cutSeq: number
+    readonly cwd: string | null
+    readonly writableRoots: readonly string[]
+    readonly admit: (events: readonly { type: string, seq: number, data: unknown }[]) => void
+  }): Promise<NativeForkCreated>
+  readSessionEvents(sessionId: string): Promise<readonly NativeSessionEvent[]>
+  answerUserQuestion(input: {
+    readonly sessionId: string
+    readonly callId: string
+    readonly answers: Record<string, unknown>
+  }): Promise<void>
+  answerLiveApproval(input: {
+    readonly sessionId: string
+    readonly approvalId: string
+    readonly decision: 'allow' | 'deny'
+  }): Promise<'resolved' | 'not_live'>
+  listLiveApprovalIds(sessionId?: string): readonly string[]
   prompt(input: {
     readonly sessionId: string
     readonly requestId: string

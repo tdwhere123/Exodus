@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { insertBinding } from '../src/bindings.ts'
+import { HostNativeDelivery } from '../src/delivery-port.ts'
 import { createBot, updateBotDefaults } from '../src/identity.ts'
-import { acceptSend, getAcceptedRequest, reconcileSend } from '../src/send.ts'
+import { archiveBot } from '../src/lifecycle.ts'
+import { acceptSend, dispatchOrReconcile, getAcceptedRequest, reconcileSend } from '../src/send.ts'
 import { HostStore } from '../src/store.ts'
 import { editQueuedText, refuseQueuedSteerConversion, setEmergencyStop, stopCurrentTurn } from '../src/queue.ts'
 import { FakeNative } from './fake-native.ts'
@@ -32,6 +34,68 @@ function setup() {
 }
 
 describe('frozen send and delivery', () => {
+  it.each(['unknown', 'accepted'] as const)('retains archive cancellation after a late %s dispatch result', async kind => {
+    const { store, native, bot } = setup()
+    const session = await native.createSession(null)
+    store.transact(() => insertBinding(store, { kind: 'bot_main', botId: bot.botId, dshSessionId: session, cwd: null }))
+    const port = new HostNativeDelivery(store, native)
+    let signalEntered!: () => void, allowResult!: () => void
+    const entered = new Promise<void>(resolve => { signalEntered = resolve })
+    const release = new Promise<void>(resolve => { allowResult = resolve })
+    const input = { requestId: 'late-result', botId: bot.botId, text: 'retired dispatch' }
+    const sending = acceptSend(store, native, undefined, input, {
+      reconcile: port.reconcile.bind(port),
+      async submit(delivery) {
+        const receipt = await port.submit(delivery)
+        signalEntered()
+        await release
+        return kind === 'accepted' ? receipt : { kind: 'unknown' }
+      },
+    })
+    await entered
+    try { await archiveBot(store, native, bot.botId, null) } finally { allowResult() }
+    const receiptRef = kind === 'accepted' ? `native:${session}:${input.requestId}` : null
+    await expect(sending).resolves.toMatchObject({ deliveryState: 'cancelled', receiptRef })
+    expect(getAcceptedRequest(store, input.requestId)).toMatchObject({ deliveryState: 'cancelled', receiptRef })
+    expect(store.db.prepare('SELECT delivery_state, receipt_ref, lease_version, text FROM outbox WHERE request_id = ?').get(input.requestId))
+      .toEqual({ delivery_state: 'cancelled', receipt_ref: receiptRef, lease_version: 2, text: '' })
+    expect(store.db.prepare("SELECT 1 FROM event_log WHERE type = 'send/native-accepted'").get()).toBeUndefined()
+    store.close()
+  })
+
+  it('keeps sibling deliveries for one request on independent dispatch leases', async () => {
+    const { store, native, bot } = setup()
+    const firstSession = await native.createSession(null)
+    const secondSession = await native.createSession(null)
+    const first = insertBinding(store, { kind: 'bot_main', botId: bot.botId, dshSessionId: firstSession, cwd: null })
+    const second = insertBinding(store, { kind: 'bot_fork', botId: bot.botId, dshSessionId: secondSession, cwd: null, parentBindingId: first.bindingId, cutPointRef: 'closed' })
+    native.unknownLookup = true
+    await acceptSend(store, native, undefined, { requestId: 'parent-request', botId: bot.botId, text: 'deliver separately' })
+    const { delivery_id: firstId } = store.db.prepare('SELECT delivery_id FROM outbox').get() as { delivery_id: string }
+    store.db.prepare(`
+      INSERT INTO outbox (delivery_id, request_id, binding_id, dsh_session_id, native_request_id, payload_digest,
+        snapshot_json, text, mode, delivery_state, retry_count, lease_version, created_at, updated_at)
+      SELECT 'second-delivery', request_id, ?, ?, 'second-native-id', payload_digest,
+        json_set(snapshot_json, '$.bindingId', ?), text, mode, 'pending_dispatch', 1, 9, created_at, updated_at
+      FROM outbox WHERE delivery_id = ?
+    `).run(second.bindingId, secondSession, second.bindingId, firstId)
+    native.unknownLookup = false
+    const port = new HostNativeDelivery(store, native)
+    const [firstResult, secondResult] = await Promise.all([
+      dispatchOrReconcile(store, port, firstId),
+      dispatchOrReconcile(store, port, 'second-delivery'),
+    ])
+    expect(firstResult).toMatchObject({ bindingId: first.bindingId, deliveryState: 'native_accepted' })
+    expect(secondResult).toMatchObject({ bindingId: second.bindingId, deliveryState: 'native_accepted' })
+    expect(native.promptLog.map(entry => [entry.sessionId, entry.requestId]))
+      .toEqual([[firstSession, 'parent-request'], [secondSession, 'second-native-id']])
+    expect(store.db.prepare('SELECT lease_version, retry_count FROM outbox WHERE delivery_id = ?').get('second-delivery'))
+      .toEqual({ lease_version: 10, retry_count: 2 })
+    expect(store.db.prepare('SELECT lease_version, retry_count FROM accepted_requests').get())
+      .toEqual({ lease_version: 2, retry_count: 1 })
+    store.close()
+  })
+
   it('returns the original frozen receipt when defaults change before an identical retry', async () => {
     const { store, native, bot } = setup()
     const sessionId = await native.createSession(null)

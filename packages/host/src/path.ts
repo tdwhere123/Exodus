@@ -1,5 +1,5 @@
 import { lstatSync, realpathSync } from 'node:fs'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { denied, invalid } from './errors.ts'
 
 export function containPath(workspaceRoot: string | undefined, target: string): string {
@@ -8,7 +8,7 @@ export function containPath(workspaceRoot: string | undefined, target: string): 
   const rootReal = realExisting(resolve(workspaceRoot)) ?? resolve(workspaceRoot)
   const targetReal = realExisting(resolved) ?? resolved
   const rel = relative(rootReal, targetReal)
-  if (rel.startsWith('..') || isAbsolute(rel)) {
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     throw denied('path is outside the workspace root', { path: target })
   }
   return targetReal

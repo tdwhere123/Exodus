@@ -158,7 +158,7 @@ const MIGRATIONS: readonly string[] = [
   CREATE UNIQUE INDEX session_bindings_session_owner ON session_bindings(dsh_session_id);
   CREATE UNIQUE INDEX session_bindings_main_owner ON session_bindings(bot_id) WHERE kind = 'bot_main' AND status = 'active';
   CREATE UNIQUE INDEX session_bindings_room_owner ON session_bindings(bot_id,room_id) WHERE kind = 'room_member' AND status = 'active';
-  CREATE TABLE host_owner (id INTEGER PRIMARY KEY CHECK(id = 1), token TEXT NOT NULL, pid INTEGER NOT NULL, started TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS host_owner (id INTEGER PRIMARY KEY CHECK(id = 1), token TEXT NOT NULL, pid INTEGER NOT NULL, started TEXT NOT NULL);
   ALTER TABLE outbox ADD COLUMN next_attempt_at INTEGER NOT NULL DEFAULT 0;
   CREATE TABLE native_projection_cursors (session_id TEXT PRIMARY KEY, seq INTEGER NOT NULL);
   CREATE TABLE native_actions (binding_id TEXT NOT NULL, action_id TEXT NOT NULL, pending INTEGER NOT NULL, PRIMARY KEY(binding_id, action_id));
@@ -177,6 +177,165 @@ const MIGRATIONS: readonly string[] = [
   `,
   `CREATE TABLE batch_create_items (request_id TEXT NOT NULL, item_id TEXT NOT NULL, bot_id TEXT NOT NULL, PRIMARY KEY(request_id,item_id));
    ALTER TABLE creation_intents ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0;`,
+  `
+  CREATE TABLE work_items (
+    work_item_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    payload_digest TEXT NOT NULL,
+    parent_work_item_id TEXT,
+    title TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    acceptance_criteria TEXT NOT NULL,
+    owner_bot_id TEXT NOT NULL,
+    origin_binding_id TEXT NOT NULL,
+    origin_message_id TEXT,
+    audience_scope_json TEXT NOT NULL,
+    active_attempt_id TEXT,
+    status TEXT NOT NULL,
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
+    work_pending_review INTEGER NOT NULL DEFAULT 0,
+    retry_budget_used INTEGER NOT NULL DEFAULT 0,
+    max_retries INTEGER NOT NULL DEFAULT 3,
+    next_attempt_at INTEGER,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE work_attempts (
+    attempt_id TEXT PRIMARY KEY,
+    work_item_id TEXT NOT NULL,
+    attempt_no INTEGER NOT NULL,
+    executor_kind TEXT NOT NULL,
+    binding_id TEXT,
+    planned_session_id TEXT,
+    dsh_session_id TEXT,
+    native_request_id TEXT,
+    frozen_config_json TEXT NOT NULL,
+    lease_owner_id TEXT NOT NULL,
+    lease_epoch INTEGER NOT NULL,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    usage_json TEXT NOT NULL,
+    deliverable_refs_json TEXT NOT NULL,
+    result_summary TEXT,
+    status TEXT NOT NULL,
+    error_json TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (work_item_id, attempt_no)
+  );
+  CREATE TABLE work_attempt_late_evidence (
+    evidence_id TEXT PRIMARY KEY,
+    work_item_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    lease_epoch INTEGER NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE work_result_anchors (
+    anchor_id TEXT PRIMARY KEY,
+    work_item_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL UNIQUE,
+    origin_binding_id TEXT NOT NULL,
+    origin_message_id TEXT,
+    summary TEXT,
+    deliverable_refs_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    delivery_mode TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE work_writable_grants (
+    grant_id TEXT PRIMARY KEY,
+    binding_id TEXT NOT NULL,
+    work_item_id TEXT,
+    root_path TEXT NOT NULL,
+    authority_version INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE action_required_items (
+    action_id TEXT PRIMARY KEY,
+    binding_id TEXT NOT NULL,
+    dsh_session_id TEXT,
+    work_item_id TEXT,
+    attempt_id TEXT,
+    attempt_epoch INTEGER,
+    kind TEXT NOT NULL,
+    native_ref TEXT,
+    status TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    resolution_json TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE routines (
+    routine_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    payload_digest TEXT NOT NULL,
+    owner_bot_id TEXT NOT NULL,
+    origin_binding_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    source_kind TEXT NOT NULL,
+    trigger_spec_json TEXT NOT NULL,
+    policy_scope_json TEXT NOT NULL,
+    cooldown_ms INTEGER NOT NULL,
+    grace_window_ms INTEGER NOT NULL DEFAULT 300000,
+    last_triggered_at INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE routine_dispatches (
+    routine_id TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    occurrence_at INTEGER,
+    delivery_id TEXT,
+    status TEXT NOT NULL,
+    reason TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (routine_id, dedupe_key)
+  );
+  CREATE TABLE workspace_write_leases (
+    lease_id TEXT PRIMARY KEY,
+    normalized_scope TEXT NOT NULL,
+    owner_kind TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    lease_epoch INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
+  `ALTER TABLE creation_intents ADD COLUMN work_item_id TEXT;`,
+  `
+  CREATE TABLE IF NOT EXISTS routine_occurrences (
+    routine_id TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    occurrence_at INTEGER,
+    delivery_id TEXT,
+    status TEXT NOT NULL,
+    reason TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE routine_occurrences_upgrade (
+    routine_id TEXT NOT NULL,
+    dedupe_key TEXT NOT NULL,
+    occurrence_at INTEGER,
+    delivery_id TEXT,
+    status TEXT NOT NULL,
+    reason TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (routine_id, dedupe_key)
+  );
+  INSERT INTO routine_occurrences_upgrade
+    SELECT routine_id, dedupe_key, occurrence_at, delivery_id, status, reason, created_at FROM routine_occurrences;
+  CREATE TABLE IF NOT EXISTS routine_dispatches AS SELECT * FROM routine_occurrences WHERE 0;
+  INSERT OR IGNORE INTO routine_occurrences_upgrade
+    SELECT routine_id, dedupe_key, occurrence_at, delivery_id, status, reason, created_at FROM routine_dispatches;
+  DROP TABLE routine_occurrences;
+  DROP TABLE routine_dispatches;
+  ALTER TABLE routine_occurrences_upgrade RENAME TO routine_occurrences;
+  `,
 ]
 
 function processStart(pid: number): string {
@@ -201,14 +360,29 @@ export class HostStore {
     this.db.exec('PRAGMA journal_mode = WAL')
     this.db.exec('PRAGMA busy_timeout = 5000')
     this.db.exec('PRAGMA foreign_keys = ON')
-    this.migrate()
     try {
-      this.transact(() => {
-        const old = this.db.prepare('SELECT token, pid, started FROM host_owner WHERE id = 1').get() as { token: string, pid: number, started: string } | undefined
-        if (old !== undefined && processStart(old.pid) === old.started) throw new Error('another Host owns this database')
-        this.db.prepare('INSERT OR REPLACE INTO host_owner VALUES (1, ?, ?, ?)').run(this.ownerToken, process.pid, processStart(process.pid))
-      })
-    } catch (error) { this.db.close(); throw error }
+      this.acquireOwner()
+      this.migrate()
+    } catch (error) {
+      this.releaseOwnerQuietly()
+      this.db.close()
+      throw error
+    }
+  }
+
+  private acquireOwner(): void {
+    this.transact(() => {
+      this.db.exec('CREATE TABLE IF NOT EXISTS host_owner (id INTEGER PRIMARY KEY CHECK(id = 1), token TEXT NOT NULL, pid INTEGER NOT NULL, started TEXT NOT NULL)')
+      const old = this.db.prepare('SELECT token, pid, started FROM host_owner WHERE id = 1').get() as { token: string, pid: number, started: string } | undefined
+      if (old !== undefined && processStart(old.pid) === old.started) throw new Error('another Host owns this database')
+      this.db.prepare('INSERT OR REPLACE INTO host_owner VALUES (1, ?, ?, ?)').run(this.ownerToken, process.pid, processStart(process.pid))
+    })
+  }
+
+  private releaseOwnerQuietly(): void {
+    try {
+      this.db.prepare('DELETE FROM host_owner WHERE id = 1 AND token = ?').run(this.ownerToken)
+    } catch { /* host_owner may not exist if acquireOwner failed before commit */ }
   }
 
   journalMode(): string {
