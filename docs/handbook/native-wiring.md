@@ -109,23 +109,98 @@ Proven by `packages/host/tests` (including `native-host.spec.ts`):
   commands and an actual native creation tool requiring a bound user intent/delegation
 
 Local native extensions in `patches/dsh/` are applied to disposable
-`/build/upstream` only and packed into the 145 recorded source artifacts.
+`/build/upstream` only and packed into the 148 recorded source artifacts
+(including pinned Worker preset, permission presets, sandbox policy, user
+approval/questions, and Skill discovery/tool packages from commit
+`39163dd30f703a79079e2d2446545cff3c453738`).
 Cordis seams are actually **provided services**, not inert property assignments.
 The Step resolver awaits durable native acceptance before tools or Provider work.
 WorkingDirectory resolves from the active Turn instead of mutating it on queued dispatch;
-null cwd permits chat but denies file/project operations. Native `llm-retry` owns retry
-scheduling/events; Host admission caps managed Turns at three transient retries, and
-WorkItem replacement Attempts share that same lineage budget via `reserveWorkRetry`
-before native retry.
+null cwd permits chat (and blocks `/skill` and project file operations) without breaking
+ordinary Prompts. Native `llm-retry` owns retry scheduling/events; Host admission caps
+managed Turns at three transient retries, settling WorkItem lineage budget via
+`reserveWorkRetry` after durable `llm/retry-started` confirmation.
 
-Host startup recovers open WorkItems after native projection: unmatched `approval/asked`
-becomes `interrupted` (never fake-resumed); a child-owned `tool/call` without a completed
-result lands in `unknown_pending_reconcile` with `reconcile_required` and is not retried;
-completed native turns repair missing `ui_only` result anchors. Public Workers use the
-`worker-ephemeral` preset (no Alaya tools, workspace-write sandbox, cwd Skills). Fork
-requires a completed `turn/end` whose inherited inbox is empty. Proven by
-`native-worker-fork.spec.ts`, `work-recovery.spec.ts`, and the Worker crash windows in
-`native-recovery.spec.ts`.
+## Background work, Worker/Fork, ActionRequired, Recovery & Routines (E02)
+
+Host startup recovers open WorkItems after native projection:
+- Pre-creation planned Worker/Fork bindings are retired cleanly without blocking
+  projection startup or burning retry budget.
+- Unmatched `approval/asked` becomes `interrupted` (never fake-resumed, never carrying
+  `allowed-once` across Attempts).
+- Claimed child turns without a durable `turn/end` (including multi-turn Forks) or
+  uncompleted child `tool/call`s land in `unknown_pending_reconcile` with
+  `reconcile_required` and are never auto-retried.
+- Terminal Attempt writebacks and Fork merges share one atomic authority CAS over
+  WorkItem version, active Attempt, Session, and captured lease epoch, waiting for
+  durable native evidence before finalizing or releasing write leases.
+- Reciprocal workspace write leases serialize overlapping non-null `cwd` writes across
+  Main-session tools and Worker/Fork Attempts, retaining cancelled writers' leases until
+  durable stop confirmation.
+- Public Workers run as ordinary Host-owned Sessions under the `worker-ephemeral` preset
+  (read-only in UI, no Alaya tools, workspace-write sandbox when `cwd` is non-null,
+  strictly `read-only` with zero writable roots when `cwd` is `null`, global + `cwd`
+  Skills). Same-identity `Fork` validates a closed `turn/end` with empty inherited inbox,
+  re-verifies source/destination audience and Skill/path provenance before seed
+  persistence, projects completed Fork turns to `waiting_user`, and merges explicitly via
+  UI-only `mergeWorkResult` (`wake_parent` explicitly rejected).
+- `ActionRequired` cards bind to originating `(session, attempt, epoch)` and settle
+  per-call on durable reply acceptance.
+- Minimal controlled `Routine` triggers enforce owner-bound `originBindingId`,
+  `(routine_id, dedupe_key)` deduplication (Migration 7), trigger-spec evidence checks,
+  cooldown/grace windows, and live `outbox` dispatch.
+- Permanent deletion scrubs private WorkItem/Attempt/Routine/ActionRequired/outbox
+  payloads across owner, executor, and caller attributions while retaining `work_item_id`
+  tombstones and usage counts for `eventsSince` resync.
+
+## Room multi-Bot collaboration, streaming projection & §6.1 boundary (E03)
+
+- Migrations 8–9 (`packages/host/src/room-schema.ts`) add `rooms`, `room_members`,
+  `room_messages`, `room_send_requests`, `room_deliveries`, `room_message_read_state`,
+  `room_bounded_summaries`, `room_consumption_ledger` (range-aware uniqueness),
+  `room_delegation_chains`, `room_session_intents`, and `room_publication_cutoffs`, plus
+  SQLite triggers enforcing that non-null `rooms.coordinator_bot_id` always references an
+  active `room_members` row.
+- Room lifecycle supports active and archived states (permanent Room deletion is deferred
+  post-v1): archive stops new sends and Room Routines, reconciles and removes unclaimed
+  native Inbox deliveries, settles active streams, and preserves read-only history;
+  restore never resurrects cancelled work or routines.
+- Structured `@Bot` mentions are authoritative (ignoring code fences, exact-delimiter
+  inline code, blockquotes, and literal `@`); invalid/archived/removed `@Bot` chips fail
+  closed without falling back to Coordinator; `@file` chips resolve through workspace
+  containment into frozen sha256 `fileRefs`.
+- Multi-recipient `sendRoomMessage` commits 1 user `room_messages` row + `K` independent
+  `room_deliveries`/`outbox` rows (`${requestId}:${recipientBotId}`) in one SQLite
+  transaction after lazy `room_member` Session provisioning (zero LLM calls on join/open/
+  focus) and final-transaction revalidation of Coordinator/member/binding versions.
+  `cancelRoomDelivery` reconciles each recipient against its native Inbox (`ifVersion`
+  CAS) without disturbing claimed siblings.
+- Trusted Host `delegateRoomMessage` verifies Coordinator role and enforces delegation
+  depth (max 2) and shared root dispatch budget (max 5), recording `delegation_notice`
+  when capped.
+- `room-stream-projection.ts` binds `(room_id, binding_id, native_turn, native_step)` to
+  a stable `(roomMessageId, seq)` with cursor idempotency, monotonic finality
+  (`streaming -> committed_complete | committed_interrupted | failed`), durable terminal
+  flushing, revocation cutoffs, coupled `(seenContentVersion, seenIsFinal)` read state,
+  and append-only corrections that invalidate covered `room_bounded_summaries`.
+- `room-context-usage.ts` reports independent per-recipient `room_member` usage/window
+  from the latest request (zero LLM calls, never substituting `bot_main`, never summing
+  across targets, never normalizing unknown counters to `0`).
+- `room-context-sync.ts` implements `RoomContextCandidatePort`, bounded summary checks,
+  verified `RoomConsumptionProjection`, and a fail-closed `ContextAuthorizationPort` seam
+  checked fresh on every LLM request (including DSH same-Step retries) inside the single
+  `ctx.systemPrompt.context` hook.
+- Bot archive/permanent delete wires `'room_coordinator'`, `'room_pending_delivery'`, and
+  `'room_shared_tombstone'` (rewriting deleted Bot Room messages to
+  `'deleted_bot_tombstone'` / `'deleted'`), leaving only `'alaya_grants'` and
+  `'alaya_private_memory'` in `UNWIRED_LIFECYCLE_CONSUMERS`.
+
+Proven by `packages/protocol/tests/` and `packages/host/tests/` (including
+`native-worker-fork.spec.ts`, `native-work-fences.spec.ts`,
+`native-work-authority.spec.ts`, `native-room.spec.ts`, `room-context.spec.ts`, and
+Worker/Fork/Room `process.exit(73)` crash windows in `native-recovery.spec.ts`).
+Verified by full confined `pnpm build && TMPDIR=/tmp pnpm check`: **41 test files / 362
+provider-free tests** passed with 148 exact-source artifacts.
 
 Attachment storage records ownership before publishing an accepted object, uses
 Session-scoped temporary paths and durable retirement/deletion fences, and retains
@@ -194,4 +269,6 @@ failure diagnostics deliberately omit token and cookie values.
   provider does not call the variant API. Awaited variant deletion tests do not prove
   this future concurrency boundary.
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
-- Alaya runtime (candidate metadata only), product Bot/Room UI (paused)
+- Alaya runtime, E03 3.4 live Alaya joint acceptance (candidate metadata and fail-closed
+  `ContextAuthorizationPort` seam verified only; live E04 deferred after frontend
+  E05–E08), and product Bot/Room UI (pending frontend phase)

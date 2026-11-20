@@ -10,24 +10,28 @@
 
 **开工导航：**每张卡新增「按需阅读与接口定位」。先 `rg -n '^#{1,4} ' <path>` 定位标题，再 offset/limit 读取相关段落；大于 30 KB 文件不整读。共享接口的唯一运行合同在[架构 §3.1 分域状态](../specs/core-architecture.md#31-分域状态合同)、[§3.2 跨存储投递](../specs/core-architecture.md#32-跨存储投递合同)、[§3.3 整 Turn 配置](../specs/core-architecture.md#33-整-turn-配置合同)、[§6.1 Context 分工](../specs/core-architecture.md#61-请求上下文接口与证据)。文中的接口名是实现目标，固定版本方法/源码定位待 E00 与各 owner 记录；不是已存在代码的声明。
 
-## 临时模型编排规则（2026-11-19，已确认生效）
+## 临时模型编排规则（2026-11-20 更新）
 
-本规则为当前后端推进期（已授权推进 `E02` → `E03` 收口即停；`E04` 暂停待稳定性评估确认；前端 `E05`–`E08` 暂缓）的多模型协作编排约定，所有配置均按当前 T3 编排能力核实：
+- **后端已完成阶段（`E02` → `E03`）**：沿用既定多模型写审分离编排（Gemini 4 Neon High 协调、`antigravity_2` Hydrogen High + `pi` Grok 4.6 xHigh 实施与全量验证、`codex` Sol High / Astra High 复杂核心修复与独立 Review），已全部验收合入 `main`。
+- **前端阶段（`E05` → `E06` → `E07` → `E08`，待用户讨论确认后启动）**：
+  - **前端主实施子智能体**：`antigravity` → `gemini-4-neon`（`thought_level: high`），负责 E05–E08 视觉 Token、壳层、会话/Composer/右栏、受控富组件与个人中心主线实现；
+  - **前端设计讨论与 UI 细节打磨**：`cursor` → `claude-opus-5-5`（`effort: high`），负责先与主协调者讨论前端架构、交互与视觉细节方案，并在 Neon High 完成主体实现后进行 UI 细节打磨与精修优化；
+  - **全量构建与隔离测试**：按 [`AGENTS.md`](../../AGENTS.md) 交由支持同步等待完结的验证子智能体（如 `pi` → `xai/grok-4.6` xHigh）执行 `pnpm build && TMPDIR=/tmp pnpm check`。
+- **晚期 E04（Alaya 接入，排在全部前端卡片之后）**：因 Alaya 本身开发进度靠后，前端阶段前先在架构/契约层提前对齐 E04 接口边界（确保 E05–E08 使用同端口可替换适配器并显式展示 `mock_unwired`），待 E05–E08 全部完成后再启动真实 E04 接入、E03 3.4 联合验收与 4.6 全产品总验收。
 
 | 角色层级 | 模型与 Provider 配置 | 职责分工 | 调度与边界规则 |
 | --- | --- | --- | --- |
-| **主协调与集成** | 当前主线程（Gemini 4 Neon High） | 任务拆解、契约护栏、隔离 worktree 调度、分支集成、主检出门禁验证与用户同步；同时**把关各子代理（尤其 GPT 系列）的代码风格与边界简洁度** | 控边界、收口验收，不堆砌机械编码 |
-| **常规主力实施 A（长上下文/调研/切片）** | `antigravity_2` → `gemini-4-hydrogen` (`thought_level: high`)；额度/容量耗尽后切 `antigravity` → `gemini-4-hydrogen` (`thought_level: high`) | 长上下文跨规范/E00-E01 源码核查、上游 DSH 只读 seam 调研、中等复杂度后端切片实现、契约/测试夹具与文档更新 | 优先消耗 `antigravity_2`，确认耗尽后再切 `antigravity` |
-| **常规主力实施 B（高速独立切片/测试）** | `pi` → `xai/grok-4.6` (`thinking: xhigh`) | 独立后端切片编码、边界/回归测试编写、结构整理与定向问题修复 | 可与 Hydrogen 并行执行无写冲突的独立模块/worktree |
-| **后端复杂核心代码与独立 Review** | `codex` → `gpt-6.2-sol` (`reasoningEffort: high`) | 后端高并发/强一致核心生产代码（如 E02 `WorkItem`/`Attempt`/租约对账/Worker-Fork 隔离、E03 Room 原子多收件 Outbox/Delivery/并发流式 `seq`/Coordinator 交接竞态）与**独立代码 Review / 边界缺陷审计** | 严格写审分离：常规切片由 Sol 独立 Review；不让同一模型自审 |
-| **复杂内容研究与最核心算法设计/终审** | `codex` → `gpt-6.2-astra` (`reasoningEffort: high`) | 上游 DSH 棘手底层机制研究与侵入风险裁决、最核心算法/一致性协议设计与终审（如防重试叠乘+超时未知状态机、跨存储对账、乱序流式按版本已读、§6.1 失败关闭契约）以及关键 Review 争议仲裁 | 高杠杆按需调用，聚焦设计定型、难点研究与核心算法终审 |
+| **主协调与集成** | 当前主线程（Gemini 4 Neon High） | 任务拆解、契约护栏、隔离 worktree 调度、分支集成、主检出门禁验证与用户同步；把关代码风格与边界简洁度 | 控边界、收口验收，不堆砌机械编码 |
+| **前端主力实施** | `antigravity` → `gemini-4-neon` (`thought_level: high`) | E05–E08 前端组件、DSH Client UI Slot 适配、Mint Mist Token、光球、Composer/右栏、受控富组件与个人中心主体落地 | 严格遵循 `.do-it/ui-ux/` 与协议端口契约，每张卡独立验收并整卡 commit 至 `main` |
+| **前端设计共创与 UI 精修** | `cursor` → `claude-opus-5-5` (`effort: high`) | 开工前与主协调者讨论前端方案与交互细节；Neon High 完工后进行视觉层级、动效、状态反馈与微交互精细打磨 | 已核实 `cursor / claude-opus-5-5` (`effort: high`) 可用；聚焦设计质量与细节体验 |
+| **常规后端实施 / 调研 / 验证** | `antigravity_2` → `gemini-4-hydrogen` (`thought_level: high`，耗尽回退 `antigravity`)；`pi` → `xai/grok-4.6` (`thinking: xhigh`) | 长上下文规范/源码核查、后端切片、以及同步执行全量 `pnpm build && TMPDIR=/tmp pnpm check` 验证 | 优先消耗 `antigravity_2`；全量隔离测试优先派发 `pi` 同步执行 |
+| **复杂核心并发修复与独立 Review** | `codex` → `gpt-6.2-sol` (`reasoningEffort: high`) / `gpt-6.2-astra` (`reasoningEffort: high`) | 复杂并发/一致性核心代码与独立代码审查/协议审计 | 严格写审分离；编写代码时明确防过度防御性编程约束 |
 
 **编排纪律：**
-- **写审分离：** Grok / Hydrogen 实现的切片由 `gpt-6.2-sol` 独立 Review；`gpt-6.2-sol` 实现的核心并发/状态机代码由 `gpt-6.2-astra` 做核心算法/一致性终审（或独立复核）。小修小补由主协调者直接落地，不再为微小改动另起子代理。
-- **防过度防御性编程引导（针对 GPT 代码产出）：** GPT 模型（`gpt-6.2-sol` / `gpt-6.2-astra`）尤其擅长独立 Review 与复杂协议审计；在委派其编写核心生产代码时，必须在任务说明中明确引导——**遵循类型契约与单一权威边界，禁止堆砌冗余防御性代码**（如无意义的多层空值兜底、吞错降级、不可能分支的猜测式 fallback、重复校验同一不变量）；主协调者在集成前须主动审阅其产出，保持深模块简洁与快速失败语义。
+- **写审分离 & 每卡独立 Commit：** 每张卡验收通过后归档至 `done/` 并作为单个干净 commit 合入 `main`，清理临时 worktree/分支，不擅自 `git push`。
 - **隔离工作区：** 并行写代码任务统一使用 `delegate_task` 的 `isolation: "worktree"`（或主仓 `.worktrees/<task>`），**严禁**在 `.do-it/tmp/` 下存放仓库副本或 worktree。
-- **严格守约：** 仅使用上述已授权的 Provider/模型组合；除用户明确授权的 Hydrogen `antigravity_2 → antigravity` 回退外，额度不足或模型不可用时如实报告，不擅自切换其他 Provider。
-- **阶段边界（已确认）：** 依次推进并验收 `E02` → `E03`（当前阶段不含 3.4 与 Alaya 联合验收），`E03` 验收后停止；`E04` 暂停待稳定性评估与用户确认；前端 `E05`–`E08` 暂缓，待与用户沟通后再行安排。
+- **严格守约：** 仅使用上述已授权的 Provider/模型组合；不可用时如实报告，不擅自切换其他 Provider。
+- **当前执行顺序（已确认调整）：** `E00` → `E01` → `E02` → `E03`（均已落 `main`） → **待讨论后启动前端 `E05` → `E06` → `E07` → `E08`** → **最后执行 `E04`（Alaya 真实接入 + E03 3.4 联合验收 + 4.6 全产品总验收）**。
 
 ## 本地规范权威与冲突归口（2026-11-12 / 11-13 收敛版）
 
@@ -105,7 +109,7 @@
 
 遵循[总纲 §4](../specs/overview.md#4-前后端分离复用-dsh-与并行开发)：最小真实链路先行、按接口并行、逐条替真、随接随验；不设全量上游审计或完整业务 Mock 前置。
 
-当前执行覆盖（2026-11-19 更新）：**E02 → E03 → STOP（两卡当前阶段实现与验收完成即停）；E04 与前端 E05–E08 暂缓。** E04 逻辑确认已记录，待 E03 验收后与用户复评稳定性再决定；前端 E05–E08 须与用户沟通后再行开放。卡号/文件保持不变，编号不代表执行先后。
+当前执行顺序（2026-11-20 更新）：**`E00`–`E03` 后端主干已全部验收落 `main` → 先推进前端 `E05` → `E06` → `E07` → `E08` → 最后推进 `E04`（Alaya 真实接入 + E03 3.4 联合验收 + 4.6 全产品总验收）。** 因 Alaya 开发进度靠后，`E04` 明确后置至全部前端卡片之后，但在进入前端前先在架构与共享端口契约层完成 E04 预设计对齐，避免前端返工。卡号/文件名保持不变，编号不代表执行先后。
 
 1. **E00 最小启动：**固定 DSH 版本与隔离测试环境（不安装/构建/启动 Alaya） → 真实 Cordis 插件 → Session → Gateway → Client 纵向成功/拒绝/重连证明 → 稳定最小 `ExodusDataPort`、分域状态原则、事件合同及一个 Mock 样例。全部领域状态/RPC/夹具由各 owner 后续补齐。
 2. **E01 先行，前端另行开放：**复用纵向骨架建立 Bot/Session 业务数据、整 Turn 冻结、原生接纳对账和生命周期屏障；E05 开放后建视觉、壳层与创建 UI。DSH/Host 接口就绪即替换同端口 Mock，验证刷新、失败和恢复。
@@ -176,15 +180,15 @@ UI 光球/徽标是上述独立事实的组合投影，不产生新的业务状�
 
 ## 活动任务卡（Active cards）
 
-已交付并归档：[`E00`](done/E00-baseline-and-shared-contracts.md)、[`E01`](done/E01-host-bot-session-and-queue.md)（2026-11-16 整卡验收）、[`E02`](done/E02-background-work-worker-fork-and-recovery.md)（2026-11-20 整卡验收，148 精确源码产物、35 文件 / 305 隔离测试全通过）、[`E03`](done/E03-room-collaboration-and-context-sync.md)（2026-11-20 当前阶段验收，41 文件 / 362 隔离测试全通过；3.4 真实 E04 联合验收保留至晚期 E04）。历史交付保持归档；授权的 E00/E01 [审查修复](done/native-baseline-review.md)也已收口。**当前已按授权边界停在 E03 验收后（STOP）**，以下卡片暂停待用户决定下一步（评估 E04 稳定性或讨论并开启前端 E05–E08）：
+已交付并归档：[`E00`](done/E00-baseline-and-shared-contracts.md)、[`E01`](done/E01-host-bot-session-and-queue.md)（2026-11-16 整卡验收）、[`E02`](done/E02-background-work-worker-fork-and-recovery.md)（2026-11-20 整卡验收，148 精确源码产物、35 文件 / 305 隔离测试全通过）、[`E03`](done/E03-room-collaboration-and-context-sync.md)（2026-11-20 当前阶段验收，41 文件 / 362 隔离测试全通过；3.4 真实 E04 联合验收保留至晚期 E04）。历史交付保持归档；授权的 E00/E01 [审查修复](done/native-baseline-review.md)也已收口。以下按最新执行顺序排列（**先前端 `E05`–`E08`，最后 `E04`**；开工前先完成前端设计与 E04 架构预对齐讨论）：
 
-| 卡片 | 归属轨道 | 负责的核心产出 | 前置依赖 | 下一步动作 |
-| --- | --- | --- | --- | --- |
-| [`E04`](E04-alaya-integration-acl-and-import-pipeline.md) | 记忆与导入 | 专用 Alaya 封装工具与 `HostOccurrence` 映射、`(Bot 可读) ∩ (Room 可交付)` 与受限委派/撤权防重放、`ContextSnapshot`、`Codex`/`Claude Code` 只读脱敏增量导入、纠错与治理成本评估、grants/Alaya 项级清理 | 逻辑确认已记录；真实接入：E01/E02 + E03 当前阶段（不含 3.4 联合验收）+ E05–E08 前端阶段完成 | 逻辑确认已记录；**后续实现暂停**，待用户评估稳定性后决定接入时机（含晚期 E03 3.4 联合验收与 4.6 全产品联调） |
-| [`E05`](E05-visual-tokens-shell-nav-and-onboarding.md) | 前端 UI | `DSH Client UI` 薄荷雾 Token、OFL 打包字体、`Bot` 光球组件、三栏壳层与路由保存、左栏分区/三徽标/FLIP/搜索、首次创建引导/主 Bot 批量创建卡与历史导入向导 UI | `E00`（前端另行开放后可与后端并行） | **暂停，待用户重新开放**；落地语义 CSS Token、字体与光球基础组件，跑通三栏骨架与首次/日常创建流（先接同契约 Mock，DSH/Host 逐项替真；导入替真待晚期 E04） |
-| [`E06`](E06-chat-composer-right-panel-and-work-lanes.md) | 前端 UI | 中央 `Main`/`Fork`/只读 `Worker`/`Room` 视图与过程折叠、迁移身份块、Composer（磁吸 `Effort`、`@Bot`/`@文件`、`cwd` 条、等待条、Stop/IME）、右侧四纯图标面板与资源去重、工作轨道与待处理 UI | `E00`, `E05`（联调接 `E01`–`E03`） | **暂停，待用户重新开放**；改造 `DSH` 会话主区、Composer 控制带与右栏四视图切换，逐条接入 `E01`–`E03` 真实回执 |
-| [`E07`](E07-controlled-rich-ui-and-context-memory-surfaces.md) | 前端 + Host 协同 | 受控白名单富组件（`Native`+`PTC` 完整调用校验、`{{ui:key}}` 交错锚点、本地交互 vs 绑定原作者提交、块级引用提问）、轻量记忆浮层、Composer `Context` 用量环与 `ContextSnapshot` 二级 Alaya 明细 | `E00`, `E05`, `E06`（先接 `E01`/`E03`，记忆替真待晚期 E04） | **暂停，待用户重新开放**；定义受控组件 schema/source 白名单校验器，接入 `DSH` Conversation/Tool Slot 与 `ContextMeter` 扩展 |
-| [`E08`](E08-personal-center-memory-graph-and-lifecycle-closeout.md) | 前端管理与阶段收口 | 个人中心四 Tab（`总览`、`用量分析`、`记忆` 有界图谱+列表+安全外部源查看器+纠错/治理、`模型连接` Provider 目录与高级 CPA）、全局设置与 `Bot` Skill 筛选、归档交接与永久删除墓碑管理 UI；全产品总验收归晚期 E04 4.6 | 前端阶段：E00/E05 + 已就绪领域合同，不依赖真实 E04 | **暂停，待用户重新开放**；另行开放后完成个人中心/图谱/清理交互与前端阶段回归；Alaya 缺口显式 mock_unwired，保留晚期真实验收 |
+| 执行顺位 | 卡片 | 归属轨道 | 负责的核心产出 | 前置依赖 | 下一步动作 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | [`E05`](E05-visual-tokens-shell-nav-and-onboarding.md) | 前端 UI | `DSH Client UI` 薄荷雾 Token、OFL 打包字体、`Bot` 光球组件、三栏壳层与路由保存、左栏分区/三徽标/FLIP/搜索、首次创建引导/主 Bot 批量创建卡与历史导入向导 UI | `E00`–`E03` 已就绪 | **下一启动项（待设计讨论确认后开干）**；落地语义 CSS Token、字体与光球基础组件，跑通三栏骨架与创建流（导入向导走同端口 `mock_unwired`，待晚期 E04 替真） |
+| 2 | [`E06`](E06-chat-composer-right-panel-and-work-lanes.md) | 前端 UI | 中央 `Main`/`Fork`/只读 `Worker`/`Room` 视图与过程折叠、迁移身份块、Composer（磁吸 `Effort`、`@Bot`/`@文件`、`cwd` 条、等待条、Stop/IME）、右侧四纯图标面板与资源去重、工作轨道与待处理 UI | `E00`–`E03`, `E05` | **排队（E05 后推进）**；改造 `DSH` 会话主区、Composer 控制带与右栏四视图切换，逐条接入 `E01`–`E03` 真实回执 |
+| 3 | [`E07`](E07-controlled-rich-ui-and-context-memory-surfaces.md) | 前端 + Host 协同 | 受控白名单富组件（`Native`+`PTC` 完整调用校验、`{{ui:key}}` 交错锚点、本地交互 vs 绑定原作者提交、块级引用提问）、轻量记忆浮层、Composer `Context` 用量环与 `ContextSnapshot` 二级 Alaya 明细 | `E00`–`E03`, `E05`, `E06` | **排队（E06 后推进）**；定义受控组件 schema/source 白名单校验器，接入 `DSH` Conversation/Tool Slot 与 `ContextMeter` 扩展（记忆明细先走 `mock_unwired`） |
+| 4 | [`E08`](E08-personal-center-memory-graph-and-lifecycle-closeout.md) | 前端管理与阶段收口 | 个人中心四 Tab（`总览`、`用量分析`、`记忆` 有界图谱+列表+安全外部源查看器+纠错/治理、`模型连接` Provider 目录与高级 CPA）、全局设置与 `Bot` Skill 筛选、归档交接与永久删除墓碑管理 UI；前端阶段组合回归 | `E05`–`E07` + `E01`–`E03` 领域合同 | **排队（E07 后推进）**；完成个人中心/图谱/清理交互与前端阶段浏览器验收；Alaya 缺口显式 `mock_unwired` |
+| 5（最后） | [`E04`](E04-alaya-integration-acl-and-import-pipeline.md) | 记忆与导入 + 总验收 | 专用 Alaya 封装工具与 `HostOccurrence` 映射、`(Bot 可读) ∩ (Room 可交付)` 与受限委派/撤权防重放、`ContextSnapshot`、`Codex`/`Claude Code` 只读脱敏增量导入、纠错与治理成本评估、grants/Alaya 项级清理、E03 3.4 联合验收与 4.6 全产品去 Mock 总验收 | `E01`–`E03` + `E05`–`E08` 全部完成 | **明确后置至前端全部完成后**；当前仅提前对齐前端所需只读/导入/治理端口契约，不安装/构建/运行 Alaya |
 
 ## 协作与工作区规则（Working rules）
 
