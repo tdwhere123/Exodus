@@ -1,6 +1,7 @@
 import {
   MemoryUnavailableError,
   type ImportSurfacePort,
+  type MemoryPage,
   type MemorySurfacePort,
   type SurfaceResult,
 } from '@exodus/protocol'
@@ -33,8 +34,8 @@ export const unwiredImportSurface: ImportSurfacePort = {
 
 export const unwiredMemorySurface: MemorySurfacePort = {
   dataSource: 'live',
-  listRecent: () => unwiredResult(),
-  search: () => unwiredResult(),
+  listRecent: () => unwiredResult<MemoryPage>(),
+  search: () => unwiredResult<MemoryPage>(),
   getDetail: () => unwiredResult(),
   getGraph: () => unwiredResult(),
   getContextDelivery: () => unwiredResult(),

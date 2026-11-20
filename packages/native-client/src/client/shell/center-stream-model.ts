@@ -76,16 +76,6 @@ export interface ComposerRunStripState {
   readonly targetView?: Extract<ActiveBranchView, { kind: 'worker' }> | undefined
 }
 
-export interface ContextUsageEstimate {
-  readonly usedTokens: number
-  readonly limitTokens: number
-  readonly systemTokens: number | null
-  readonly toolsTokens: number | null
-  readonly messagesTokens: number | null
-  readonly unclassifiedTokens: number | null
-  readonly estimated: boolean
-}
-
 const TEN_MINUTES_MS = 10 * 60 * 1000
 
 function padTwo(n: number): string {

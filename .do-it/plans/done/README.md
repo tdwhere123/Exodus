@@ -58,3 +58,15 @@ end-to-end closeout criteria.
   isolation, and 5-part IDE preview deduplication without mutating Composer `cwd`. Verified across
   real `ExodusHost` + `DSH Connection RPC` + Chromium E2E suites and full confined `pnpm build &&
   TMPDIR=/tmp pnpm check`.
+- [E07 — controlled rich UI whitelist, quote-and-continue, memory popover & Context ring](E07-controlled-rich-ui-and-context-memory-surfaces.md)
+  — frontend + Host phase accepted on `2026-11-21` (**Alaya live memory/delivery evidence, PTC
+  `callId`/`presentationMeta` parity, and DSH `ContextMeter` slot remain `NOT_VERIFIED` or deferred
+  to late E04**); shipped `exodus_ui` Host tool + SQLite migration 12 + workspace-contained realpath
+  dataset resolver/pager + frozen author-bound `richUiSubmit`/`richUiReconcile` with private Room
+  delivery (`acceptPrivateMemberDelivery`) & restricted turn projection suppression, pure Markdown
+  `{{ui:key}}` anchor tokenizer, 11 controlled whitelist components (including pure-SVG 5-kind charts),
+  local-vs-explicit submit isolation, selection/block `QuoteRef` with Host `quote_audience_denied`
+  enforcement, `(principal, scope, grantVersion, viewGeneration)` race-guarded Memory Popover with
+  pagination & `memoryFocus` handoff, and live `bindingContextUsage` + independent multi-recipient
+  Room Context Ring. Verified across adversarial real-Host security/replay suites, Chromium suites,
+  and full confined `pnpm build && TMPDIR=/tmp pnpm check`.

@@ -5,6 +5,7 @@ import { parseDeliveryState } from './delivery.ts'
 import { isRoomEventType, parseAlertCounts, parseLatestPreview, parseMessageReadState, parseRoomEventPayload } from './events.ts'
 import type { HostCommandMethod } from './host-command.ts'
 import { parseCleanupItemKind, parseCleanupItemState, parseLifecycleOpKind } from './lifecycle.ts'
+import { quoteRefsCheck, richUiRequestSchemas, richUiResultParsers } from './rich-ui-command-codecs.ts'
 import { parseRoomDelivery, parseRoomMember, parseRoomMessage, parseRoomMessageAuthorKind, parseRoomReadState, parseRoomRecord } from './room.ts'
 import { roomRequestSchemas, roomResultParsers } from './room-command-codecs.ts'
 import { parseRoutineRecord, parseRoutineSourceKind, parseRoutineTriggerResult } from './routine.ts'
@@ -66,6 +67,7 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
     bindingId: nonEmptyString,
     cwd: nullable(nonEmptyString),
     fileRefs: fileRefsCheck,
+    quoteRefs: quoteRefsCheck,
     targetTurn: nonNegInt,
     mode: value => { if (value !== 'queue' && value !== 'steer') throw new Error('invalid mode') },
     executionOverride: shape({ providerId: nonEmptyString, modelId: nonEmptyString }, { effort: nullable(nonEmptyString) }),
@@ -155,6 +157,7 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
   triggerRoutine: shape({ routineId: nonEmptyString, dedupeKey: nonEmptyString, hasNewEvent: booleanCheck }, { eventPayload: plainObject, occurrenceAt: nonNegInt }),
   updateRoutine: shape({ routineId: nonEmptyString, expectedVersion: nonNegInt, enabled: booleanCheck }),
   ...roomRequestSchemas,
+  ...richUiRequestSchemas,
 }
 
 export const resultParsers: Record<HostCommandMethod, Check> = {
@@ -198,6 +201,7 @@ export const resultParsers: Record<HostCommandMethod, Check> = {
   triggerRoutine: parseRoutineTriggerResult,
   updateRoutine: parseRoutineRecord,
   ...roomResultParsers,
+  ...richUiResultParsers,
 }
 
 function validateCursor(value: unknown): void {

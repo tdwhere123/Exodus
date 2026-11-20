@@ -6,14 +6,8 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { AtSign, Check, ChevronDown, Plus } from 'lucide-react'
-import type {
-  ContextDeliveryView,
-  ConversationViewRef,
-  DataSource,
-  MemorySurfacePort,
-} from '@exodus/protocol'
-import { UnwiredNotice } from '../data/provenance-ribbon.tsx'
-import type { ContextUsageEstimate } from './center-stream-model.ts'
+import type { ExodusHostPort, MemorySurfacePort } from '@exodus/protocol'
+import { ContextUsageRing, type ContextUsageTarget } from './composer-context-popover.tsx'
 import { ComposerSendButton } from './composer-send-button.tsx'
 import { formatEffortLabel } from './model-label.ts'
 
@@ -167,184 +161,6 @@ export function ComposerPick({
   )
 }
 
-function formatTokenCount(count: number | null): string {
-  if (count === null) return '不可核实'
-  if (count >= 1000) return `${(count / 1000).toFixed(1)}k`
-  return String(count)
-}
-
-export function ContextUsageRing({
-  usage,
-  memoryPort,
-  contextViewRef,
-  dataSource,
-}: {
-  readonly usage?: ContextUsageEstimate | null | undefined
-  readonly memoryPort?: MemorySurfacePort | undefined
-  readonly contextViewRef?: ConversationViewRef | null | undefined
-  readonly dataSource: DataSource
-}) {
-  const [open, setOpen] = useState(false)
-  const [delivery, setDelivery] = useState<ContextDeliveryView | null>(null)
-  const [deliveryReason, setDeliveryReason] = useState<string | null>(null)
-  const [loadingDelivery, setLoadingDelivery] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-
-  const ratio = usage && usage.limitTokens > 0
-    ? Math.min(Math.max(usage.usedTokens / usage.limitTokens, 0), 1)
-    : null
-  const percent = ratio !== null ? Math.round(ratio * 100) : null
-  const tone = percent === null ? 'unknown' : percent >= 95 ? 'critical' : percent >= 80 ? 'warn' : 'normal'
-  const circumference = 2 * Math.PI * 6.5
-  const dashOffset = ratio !== null ? circumference * (1 - ratio) : circumference
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        setOpen(false)
-        triggerRef.current?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [open])
-
-  useEffect(() => {
-    if (!open || !memoryPort || !contextViewRef) return
-    let active = true
-    setLoadingDelivery(true)
-    setDeliveryReason(null)
-    void memoryPort.getContextDelivery(contextViewRef)
-      .then(result => {
-        if (!active) return
-        if (result.status === 'ok') setDelivery(result.value)
-        else { setDelivery(null); setDeliveryReason(result.reason) }
-      })
-      .catch(() => {
-        if (active) { setDelivery(null); setDeliveryReason('service_unavailable') }
-      })
-      .finally(() => { if (active) setLoadingDelivery(false) })
-    return () => { active = false }
-  }, [open, memoryPort, contextViewRef])
-
-  return (
-    <div ref={rootRef} className="ex-ctx-ring" data-context-ring="true" data-tone={tone}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="ex-ctx-ring__trigger"
-        aria-label={percent !== null ? `查看上下文用量 · 约 ${percent}%` : '上下文用量 · 暂无记录'}
-        title={percent !== null ? `上下文用量（估算约 ${percent}%）` : '上下文用量 · 暂无记录'}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        data-action="toggle-context-popover"
-        onClick={() => setOpen(prev => !prev)}
-      >
-        <svg viewBox="0 0 16 16" width={16} height={16} fill="none" aria-hidden="true">
-          <circle
-            cx="8"
-            cy="8"
-            r="6.5"
-            className="ex-ctx-ring__track"
-            strokeWidth="2"
-            strokeDasharray={ratio === null ? '1.5 2' : undefined}
-          />
-          {ratio !== null && (
-            <circle
-              cx="8"
-              cy="8"
-              r="6.5"
-              className="ex-ctx-ring__fill"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeDasharray={circumference.toFixed(2)}
-              strokeDashoffset={dashOffset.toFixed(2)}
-              transform="rotate(-90 8 8)"
-            />
-          )}
-        </svg>
-      </button>
-
-      {open && (
-        <div className="ex-ctx-popover" role="dialog" aria-label="上下文用量与记忆注入明细" data-context-popover="true">
-          <div className="ex-ctx-popover__head">
-            <span className="ex-ctx-popover__title">上下文用量</span>
-            {usage ? (
-              <span className="ex-ctx-popover__badge ex-tabular">
-                {formatTokenCount(usage.usedTokens)} / {formatTokenCount(usage.limitTokens)} · {usage.estimated ? '估算' : '已核实'}
-              </span>
-            ) : (
-              <span className="ex-ctx-popover__badge">暂无记录</span>
-            )}
-          </div>
-
-          {usage ? (
-            <dl className="ex-ctx-popover__rows">
-              <div className="ex-ctx-popover__row">
-                <dt>System</dt>
-                <dd className="ex-tabular">{formatTokenCount(usage.systemTokens)}</dd>
-              </div>
-              <div className="ex-ctx-popover__row">
-                <dt>Tools</dt>
-                <dd className="ex-tabular">{formatTokenCount(usage.toolsTokens)}</dd>
-              </div>
-              <div className="ex-ctx-popover__row">
-                <dt>Messages</dt>
-                <dd className="ex-tabular">{formatTokenCount(usage.messagesTokens)}</dd>
-              </div>
-              <div className="ex-ctx-popover__row ex-ctx-popover__row--muted">
-                <dt>未分类 / 不可核实</dt>
-                <dd className="ex-tabular">{formatTokenCount(usage.unclassifiedTokens)}</dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="ex-ctx-popover__empty">当前会话尚无已提交请求的上下文用量统计，不虚报 0%。</p>
-          )}
-
-          <div className="ex-ctx-popover__divider" aria-hidden="true" />
-
-          <div className="ex-ctx-popover__subhead">
-            <span>Alaya 记忆实际注入</span>
-            {dataSource === 'mock_unwired' && <span className="ex-ctx-popover__tag">mock_unwired</span>}
-          </div>
-
-          {!memoryPort || deliveryReason ? (
-            <UnwiredNotice
-              reason={deliveryReason ?? 'unwired'}
-              title="记忆快照未接线"
-              detail="当前环境尚未接入真实 Context Snapshot 交付明细，不以最新记忆库冒充已注入条目。"
-            />
-          ) : loadingDelivery ? (
-            <p className="ex-ctx-popover__empty">正在读取最近一次请求快照…</p>
-          ) : delivery?.status === 'delivered' && delivery.entries.length > 0 ? (
-            <ul className="ex-ctx-popover__entries">
-              {delivery.entries.map(entry => (
-                <li key={entry.memoryRef} className="ex-ctx-popover__entry">
-                  <span className="ex-ctx-popover__entry-text">{entry.excerpt}</span>
-                  {entry.sourceRef && <span className="ex-mono ex-ctx-popover__entry-ref">{entry.sourceRef}</span>}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="ex-ctx-popover__empty">最近请求尚无实际注入的 Alaya 记忆条目。</p>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 export interface ComposerControlStripProps {
   readonly mode: 'bot' | 'room'
   readonly disabled: boolean
@@ -361,10 +177,11 @@ export interface ComposerControlStripProps {
   readonly roomCoordinatorLabel?: string | undefined
   readonly forkExecutionMode?: 'override' | 'frozen-readonly' | undefined
   readonly frozenExecutionSummary?: string | undefined
-  readonly contextUsage?: ContextUsageEstimate | null | undefined
+  readonly contextTarget: ContextUsageTarget
+  readonly hostPort?: ExodusHostPort | undefined
   readonly memoryPort?: MemorySurfacePort | undefined
-  readonly contextViewRef?: ConversationViewRef | null | undefined
-  readonly dataSource: DataSource
+  readonly contextRefreshKey: string | number | null
+  readonly recipientNames: ReadonlyMap<string, string>
   readonly activeMenu: 'attach' | 'mention' | null
   readonly onToggleMenu: (kind: 'attach' | 'mention') => void
   readonly onModelChange?: ((value: string) => void) | undefined
@@ -377,7 +194,7 @@ export function ComposerControlStrip({
   mode, disabled, sending, sessionRunning, hasDraft, canSend, canStopPrimary,
   modelValue, modelShown, modelOptions, effort, effortChoices,
   roomCoordinatorLabel, forkExecutionMode, frozenExecutionSummary,
-  contextUsage, memoryPort, contextViewRef, dataSource, activeMenu,
+  contextTarget, hostPort, memoryPort, contextRefreshKey, recipientNames, activeMenu,
   onToggleMenu, onModelChange, onEffortChange, onSteer, onStop,
 }: ComposerControlStripProps) {
   const isForkReadonly = forkExecutionMode === 'frozen-readonly'
@@ -420,10 +237,11 @@ export function ComposerControlStrip({
 
       <div className="ex-composer__right">
         <ContextUsageRing
-          usage={contextUsage}
+          contextTarget={contextTarget}
+          hostPort={hostPort}
           memoryPort={memoryPort}
-          contextViewRef={contextViewRef}
-          dataSource={dataSource}
+          refreshKey={contextRefreshKey}
+          recipientNames={recipientNames}
         />
 
         {mode === 'room' ? (

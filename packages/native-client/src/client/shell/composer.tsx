@@ -13,12 +13,14 @@ import {
 import { AlertCircle, Folder, GitBranch } from 'lucide-react'
 import type {
   BotRecord,
-  ConversationViewRef,
   DataSource,
+  ExodusHostPort,
   MemorySurfacePort,
+  QuoteRef,
 } from '@exodus/protocol'
 import type { ActiveBranchView } from './branch-view-models.ts'
-import type { ComposerRunStripState, ContextUsageEstimate } from './center-stream-model.ts'
+import type { ComposerRunStripState } from './center-stream-model.ts'
+import type { ContextUsageTarget } from './composer-context-popover.tsx'
 import {
   ComposerAttachmentTray,
   ComposerInsertMenu,
@@ -32,13 +34,18 @@ import {
   type ComposerModelOption,
 } from './composer-controls.tsx'
 import { ComposerRunStrip } from './composer-run-strip.tsx'
+import { appendPlainQuoteText } from './composer-quote-chips.tsx'
 import { formatModelDisplayName } from './model-label.ts'
+import { quoteAttachmentId, useQuoteSink } from './quote-sink.tsx'
+import { isQuoteAudienceDenied } from './session-send-controller.ts'
 
 export { normalizeComposerEffort, type ComposerEffort, type ComposerModelOption }
 
 export interface ComposerSubmitPayload {
+  readonly text: string
   readonly fileRefs: readonly { readonly path: string }[]
   readonly mentionedBotIds: readonly string[]
+  readonly quoteRefs: readonly QuoteRef[]
 }
 
 export type ComposerProps = {
@@ -61,9 +68,10 @@ export type ComposerProps = {
   readonly cwd?: string | null | undefined
   readonly gitBranch?: string | null | undefined
   readonly dataSource?: DataSource | undefined
+  readonly hostPort?: ExodusHostPort | undefined
   readonly memoryPort?: MemorySurfacePort | undefined
-  readonly contextViewRef?: ConversationViewRef | null | undefined
-  readonly contextUsage?: ContextUsageEstimate | null | undefined
+  readonly contextRefreshKey?: string | number | null | undefined
+  readonly contextTarget?: ContextUsageTarget | undefined
   readonly runStripState?: ComposerRunStripState | null | undefined
   readonly queueStripNode?: ReactNode
   readonly workspaceFiles?: readonly WorkspaceFileCandidate[] | undefined
@@ -107,9 +115,10 @@ export function Composer({
   cwd = null,
   gitBranch = null,
   dataSource = 'live',
+  hostPort,
   memoryPort,
-  contextViewRef = null,
-  contextUsage = null,
+  contextRefreshKey = null,
+  contextTarget = { kind: 'none' },
   runStripState = null,
   queueStripNode,
   workspaceFiles = [],
@@ -128,11 +137,26 @@ export function Composer({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const composingRef = useRef(false)
   const dragDepthRef = useRef(0)
+  const quoteSink = useQuoteSink()
+  const sentQuotes = useRef<readonly QuoteRef[]>([])
 
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(() => initialAttachments)
+  const draftAttachments: readonly ComposerAttachment[] = [
+    ...attachments,
+    ...(quoteSink?.quoteRefs.map(quote => ({ kind: 'quote' as const, id: quoteAttachmentId(quote), quote })) ?? []),
+  ]
   const [activeMenu, setActiveMenu] = useState<'attach' | 'mention' | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
+  const mentionedBotIds = useMemo(() => attachments.flatMap(att => att.kind === 'bot' ? [att.bot.botId] : []), [attachments])
+  const resolvedContextTarget = contextTarget.kind === 'room' ? { ...contextTarget, mentionedBotIds } : contextTarget
+  const recipientNames = useMemo(() => new Map(mentionBots.map(bot => [bot.botId, bot.name])), [mentionBots])
+
+  const removeAttachment = (id: string) => {
+    quoteSink?.setQuoteRefs(current => current.filter(quote => quoteAttachmentId(quote) !== id))
+    setAttachments(current => current.filter(attachment => attachment.id !== id))
+    setLocalError(null)
+  }
 
   const hasDraft = value.trim().length > 0
   const hasUnwiredImage = attachments.some(att => att.kind === 'image')
@@ -212,7 +236,7 @@ export function Composer({
     return () => observer.disconnect()
   }, [])
 
-  const submitPayload = useCallback(async () => {
+  const submitPayload = async () => {
     if (!canSend) return
     if (hasUnwiredImage) {
       setLocalError('当前协议暂未接入图片附件传输（mock_unwired），请先移除模拟图片缩略图后再发送。')
@@ -222,13 +246,13 @@ export function Composer({
     const fileRefs = attachments
       .filter((att): att is Extract<ComposerAttachment, { kind: 'file' }> => att.kind === 'file')
       .map(att => ({ path: att.path }))
-    const mentionedBotIds = attachments
-      .filter((att): att is Extract<ComposerAttachment, { kind: 'bot' }> => att.kind === 'bot')
-      .map(att => att.bot.botId)
-    if (await onSubmit({ fileRefs, mentionedBotIds })) {
+    const quoteRefs = draftAttachments.flatMap(att => att.kind === 'quote' ? [att.quote] : [])
+    sentQuotes.current = quoteRefs
+    if (await onSubmit({ text: appendPlainQuoteText(value, quoteRefs), fileRefs, mentionedBotIds, quoteRefs })) {
       setAttachments(current => current.filter(item => !attachments.includes(item)))
+      quoteSink?.setQuoteRefs(current => current.filter(quote => !quoteRefs.includes(quote)))
     }
-  }, [canSend, hasUnwiredImage, attachments, onSubmit])
+  }
 
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -238,9 +262,10 @@ export function Composer({
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Protect CJK IME candidate confirmation across all engines (composition ref + isComposing + keyCode 229).
     if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (event.key === 'Backspace' && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0 && attachments.length > 0) {
+    const lastAttachment = draftAttachments.at(-1)
+    if (event.key === 'Backspace' && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0 && lastAttachment) {
       event.preventDefault()
-      setAttachments(prev => prev.slice(0, -1))
+      removeAttachment(lastAttachment.id)
       return
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
@@ -306,7 +331,12 @@ export function Composer({
     }
   }
 
-  const combinedError = localError ?? error
+  const quoteDenied = error !== null && isQuoteAudienceDenied(error)
+  const deniedQuotes = quoteDenied ? draftAttachments.flatMap(att =>
+    att.kind === 'quote' && sentQuotes.current.includes(att.quote) ? [att.quote] : []) : []
+  const combinedError = localError ?? (quoteDenied
+    ? deniedQuotes.length > 0 ? '收件人无权查看这次引用。' : null
+    : error)
 
   return (
     <div ref={wrapRef} className="ex-composer-wrap" data-composer-floating="true">
@@ -339,11 +369,8 @@ export function Composer({
         )}
 
         <ComposerAttachmentTray
-          attachments={attachments}
-          onRemove={id => {
-            setAttachments(prev => prev.filter(item => item.id !== id))
-            setLocalError(null)
-          }}
+          attachments={draftAttachments}
+          onRemove={removeAttachment}
         />
 
         <textarea
@@ -364,6 +391,14 @@ export function Composer({
           <div className="ex-composer__error" role="alert">
             <AlertCircle size={14} strokeWidth={1.5} aria-hidden="true" />
             <span className="ex-meta-text ex-composer__error-text">{combinedError}</span>
+            {deniedQuotes.length > 0 && (
+              <button type="button" className="ex-quote-recovery" onClick={() => {
+                quoteSink?.setQuoteRefs(current => current.filter(quote => !deniedQuotes.includes(quote)))
+                setAttachments(current => current.filter(att => att.kind !== 'quote' || !deniedQuotes.includes(att.quote)))
+                onChange(appendPlainQuoteText(value, deniedQuotes))
+                textareaRef.current?.focus()
+              }}>移除引用并保留纯文本</button>
+            )}
           </div>
         )}
 
@@ -397,15 +432,16 @@ export function Composer({
             roomCoordinatorLabel={roomCoordinatorLabel}
             forkExecutionMode={forkExecutionMode}
             frozenExecutionSummary={frozenExecutionSummary}
-            contextUsage={contextUsage}
+            contextTarget={resolvedContextTarget}
+            hostPort={hostPort}
             memoryPort={memoryPort}
-            contextViewRef={contextViewRef}
-            dataSource={dataSource}
+            contextRefreshKey={JSON.stringify([contextRefreshKey, sending, sessionRunning])}
+            recipientNames={recipientNames}
             activeMenu={activeMenu}
             onToggleMenu={kind => setActiveMenu(prev => (prev === kind ? null : kind))}
             onModelChange={onModelChange}
             onEffortChange={onEffortChange}
-            onSteer={onSteer && hasDraft ? () => { onSteer(value) } : undefined}
+            onSteer={onSteer && hasDraft && !draftAttachments.some(att => att.kind === 'quote') ? () => { onSteer(value) } : undefined}
             onStop={onStop}
           />
         </div>

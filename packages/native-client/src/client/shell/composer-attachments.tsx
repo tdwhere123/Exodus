@@ -1,10 +1,12 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
 import { FileText, Image as ImageIcon, X } from 'lucide-react'
-import type { BotRecord, DataSource } from '@exodus/protocol'
+import type { BotRecord, DataSource, QuoteRef } from '@exodus/protocol'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import { resolveAvatarSpec } from '../orb/orb-palette.ts'
+import { ComposerQuoteChip } from './composer-quote-chips.tsx'
 
 export type ComposerAttachment =
+  | { readonly kind: 'quote', readonly id: string, readonly quote: QuoteRef }
   | {
       readonly kind: 'file'
       readonly id: string
@@ -43,6 +45,7 @@ export function ComposerAttachmentTray({
   return (
     <div className="ex-composer__tray" role="list" aria-label="已添加的引用与附件" data-composer-tray="true">
       {attachments.map(att => {
+        if (att.kind === 'quote') return <ComposerQuoteChip key={att.id} quote={att.quote} onRemove={() => onRemove(att.id)} />
         if (att.kind === 'image') {
           return (
             <div

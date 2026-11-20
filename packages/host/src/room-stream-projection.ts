@@ -48,13 +48,15 @@ export function projectRoomStreamFrame(store: HostStore, sessionId: string, fram
   const streams = streamMap(store)
   if (frame.type === 'start') {
     if (!roomTurnWasRevoked(store, binding.bindingId, frame.turn)
+      && !roomTurnIsRestrictedRichUiAction(store, sessionId, frame.turn)
       && allocateStreamingRow(store, binding.roomId, binding.bindingId, binding.botId, sessionId, frame)) {
       streams.set(frame.attemptId, { turn: frame.turn, step: frame.step, blockTexts: new Map() })
     }
     return
   }
   const state = streams.get(frame.attemptId)
-  if (state === undefined || roomTurnWasRevoked(store, binding.bindingId, state.turn)) return
+  if (state === undefined || roomTurnWasRevoked(store, binding.bindingId, state.turn)
+    || roomTurnIsRestrictedRichUiAction(store, sessionId, state.turn)) return
   const cursor = formatCursor(frame.revision, frame.index)
   store.transact(() => {
     const row = loadTurnStepRow(store, binding.roomId, binding.bindingId, state.turn, state.step)
@@ -86,7 +88,8 @@ export function projectRoomSessionEvent(
   if (event.type !== 'assistant/message' && event.type !== 'assistant/attempt' && event.type !== 'turn/end') return
   const binding = managedBindingBySession(store, sessionId)
   if (binding === undefined || !canPublishRoomBinding(store, binding) || typeof event.data.turn !== 'number'
-    || roomTurnWasRevoked(store, binding.bindingId, event.data.turn)) return
+    || roomTurnWasRevoked(store, binding.bindingId, event.data.turn)
+    || roomTurnIsRestrictedRichUiAction(store, sessionId, event.data.turn)) return
   store.transact(() => {
     if (event.type === 'assistant/message') {
       applyAssistantMessage(store, binding.roomId, binding.bindingId, binding.botId, sessionId, event, options.allowMissingRowInsert !== false)
@@ -305,6 +308,14 @@ export function canPublishRoomBinding(
 
 export function roomTurnWasRevoked(store: HostStore, id: string, turn: number): boolean {
   return store.db.prepare('SELECT 1 FROM room_publication_cutoffs WHERE binding_id = ? AND native_turn >= ?').get(id, turn) !== undefined
+}
+
+export function roomTurnIsRestrictedRichUiAction(store: HostStore, sessionId: string, turn: number): boolean {
+  return store.db.prepare(`
+    SELECT 1 FROM turn_bindings t
+    JOIN rich_ui_actions a ON a.request_id = t.request_id
+    WHERE t.dsh_session_id = ? AND t.turn = ? AND a.audience_kind != 'room_shared'
+  `).get(sessionId, turn) !== undefined
 }
 
 function loadTurnStepRow(store: HostStore, roomId: string, bindingId: string, turn: number, step: number): MessageRow | undefined {

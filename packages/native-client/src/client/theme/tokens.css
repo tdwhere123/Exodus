@@ -235,6 +235,21 @@
   --ex-action-row-hover: color-mix(in srgb, var(--ex-status-waiting-bg) 52%, var(--ex-surface-raised));
   --ex-reconcile-ink: var(--ex-status-unknown-text);
 
+  /* Chart series, rich cards, and quote surfaces */
+  --ex-chart-1: #3E8061;
+  --ex-chart-2: #547D9D;
+  --ex-chart-3: #A17A43;
+  --ex-chart-4: #866F9A;
+  --ex-chart-5: #A66960;
+  --ex-chart-6: #6F803C;
+  --ex-rich-card-bg: var(--ex-surface-raised);
+  --ex-rich-card-border: var(--ex-border);
+  --ex-rich-header-bg: var(--ex-surface-sunken);
+  --ex-rich-degraded-bg: var(--ex-status-unknown-bg);
+  --ex-quote-bar-bg: var(--ex-popover-surface);
+  --ex-quote-chip-bg: var(--ex-accent-soft);
+  --ex-quote-chip-border: var(--ex-glaze-celadon);
+
   /* Focus ring */
   --ex-focus-ring: 0 0 0 2px var(--ex-canvas), 0 0 0 4px var(--ex-accent);
 }

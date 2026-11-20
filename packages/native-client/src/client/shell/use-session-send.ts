@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ExodusHostPort, QueueSnapshot } from '@exodus/protocol'
+import type { ExodusHostPort, QueueSnapshot, QuoteRef, SendReceipt } from '@exodus/protocol'
+import { quoteAttachmentId, useQuoteSink } from './quote-sink.tsx'
 import {
   beginSendSubmission,
   createInitialSendState,
   getSendLedgerEntry,
+  isQuoteAudienceDenied,
   isRequestVisiblyQueued,
   reconcileOrResubmit,
+  settleQuoteAudienceDenial,
   settleSendReceipt,
   settleSendTransportFailure,
   toSendStateAttr,
@@ -43,7 +46,7 @@ export interface UseSessionSendResult {
   readonly stopStatus: StopStatusState
   readonly queueNotice: string | null
   readonly error: string | null
-  readonly submitSend: (text: string, fileRefs: readonly { readonly path: string }[]) => Promise<void>
+  readonly submitSend: (text: string, fileRefs: readonly { readonly path: string }[], quoteRefs?: readonly QuoteRef[]) => Promise<boolean>
   readonly submitSteer: (text: string) => Promise<void>
   readonly reconcilePending: () => Promise<void>
   readonly stopCurrentTurn: () => Promise<void>
@@ -90,6 +93,7 @@ export function useSessionSend({
   const [stopStatus, setStopStatus] = useState<StopStatusState>(IDLE_STOP_STATUS)
   const [queueNotice, setQueueNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const quoteSink = useQuoteSink()
 
   const controllerRef = useRef(controller)
   controllerRef.current = controller
@@ -175,10 +179,12 @@ export function useSessionSend({
     }
   }, [ready, bindingId, queueActive, refreshQueue])
 
-  const submitSend = useCallback(async (text: string, fileRefs: readonly { readonly path: string }[]) => {
+  const submitSend = useCallback(async (
+    text: string, fileRefs: readonly { readonly path: string }[], quoteRefs?: readonly QuoteRef[],
+  ) => {
     const trimmed = text.trim()
-    if (!trimmed || !botId || !ready) return
-    if (controllerRef.current.phase.kind === 'submitting') return
+    if (!trimmed || !botId || !ready) return false
+    if (controllerRef.current.phase.kind === 'submitting') return false
 
     const storage = getBrowserStorage()
     const { state: nextState, entry, command } = beginSendSubmission(controllerRef.current, {
@@ -189,6 +195,7 @@ export function useSessionSend({
       text: trimmed,
       cwd: cwd ?? null,
       fileRefs,
+      quoteRefs,
       mode: 'queue',
       executionOverride,
       storage,
@@ -198,27 +205,30 @@ export function useSessionSend({
     setError(null)
     setStopStatus(IDLE_STOP_STATUS)
 
+    let receipt: SendReceipt
     try {
-      const receipt = await hostPort.request('send', command)
-      if (!mountedRef.current) return
-      const settled = settleSendReceipt(controllerRef.current, { receipt, entry, storage })
+      receipt = await hostPort.request('send', command)
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : String(reason)
+      const denied = Boolean(entry.quoteRefs?.length && isQuoteAudienceDenied(msg))
+      const failedState = denied ? settleQuoteAudienceDenial(entry, storage)
+        : settleSendTransportFailure(nextState, { entry, errorMessage: msg, storage })
+      if (mountedRef.current && controllerRef.current.draftKey === entry.draftKey) {
+        controllerRef.current = failedState
+        setController(failedState)
+        setError(denied ? 'quote_audience_denied' : `发送回执未确认（待核实）：${msg}`)
+      }
+      return false
+    }
+    const settled = settleSendReceipt(nextState, { receipt, entry, storage })
+    if (settled.clearDraft) onClearDraft()
+    if (mountedRef.current && controllerRef.current.draftKey === entry.draftKey) {
       controllerRef.current = settled.state
       setController(settled.state)
-      if (settled.clearDraft) onClearDraft()
       await refreshQueue()
       await onRefreshHost()
-    } catch (reason) {
-      if (!mountedRef.current) return
-      const msg = reason instanceof Error ? reason.message : String(reason)
-      const failedState = settleSendTransportFailure(controllerRef.current, {
-        entry,
-        errorMessage: msg,
-        storage,
-      })
-      controllerRef.current = failedState
-      setController(failedState)
-      setError(`发送回执未确认（待核实）：${msg}`)
     }
+    return settled.clearDraft
   }, [botId, ready, draftKey, bindingId, cwd, executionOverride, hostPort, onClearDraft, refreshQueue, onRefreshHost])
 
   const submitSteer = useCallback(async (text: string) => {
@@ -321,6 +331,14 @@ export function useSessionSend({
     const result = await reconcileOrResubmit({ hostPort, entry })
     if (!mountedRef.current) return
 
+    if (result.outcome === 'quote_audience_denied') {
+      const rejected = settleQuoteAudienceDenial(entry, storage)
+      controllerRef.current = rejected
+      setController(rejected)
+      setError('quote_audience_denied')
+      return
+    }
+
     if (result.outcome === 'still_unknown') {
       const unknownState = settleSendTransportFailure(controllerRef.current, {
         entry,
@@ -340,10 +358,16 @@ export function useSessionSend({
     })
     controllerRef.current = settled.state
     setController(settled.state)
-    if (settled.clearDraft) onClearDraft()
+    if (settled.clearDraft) {
+      onClearDraft()
+      if (quoteSink?.scopeKey === entry.draftKey && entry.quoteRefs?.length) {
+        const submittedQuotes = new Set(entry.quoteRefs.map(quoteAttachmentId))
+        quoteSink.setQuoteRefs(current => current.filter(quote => !submittedQuotes.has(quoteAttachmentId(quote))))
+      }
+    }
     await refreshQueue()
     await onRefreshHost()
-  }, [draftKey, hostPort, onClearDraft, refreshQueue, onRefreshHost])
+  }, [draftKey, hostPort, onClearDraft, refreshQueue, onRefreshHost, quoteSink])
 
   const stopCurrentTurn = useCallback(async () => {
     if (!bindingId) return

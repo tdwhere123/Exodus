@@ -20,6 +20,7 @@ import {
 } from './center-workspace.tsx'
 import { MemoryPopover, type MemoryPopoverState } from './memory-popover.tsx'
 import { usePanelResize } from './panel-resize.ts'
+import { QuoteSinkProvider } from './quote-sink.tsx'
 import { RightPanel } from './right-panel.tsx'
 import { useRightSurfaceLayout } from './right-surface-layout.ts'
 import {
@@ -30,6 +31,7 @@ import {
   type RightPanelTab,
 } from './route-state.ts'
 import { SessionBranchCard } from './session-branch-card.tsx'
+import { SelectionQuoteBar } from './selection-quote-bar.tsx'
 import { useBranchNavigation } from './use-branch-navigation.ts'
 import { useWorkTracks } from './use-work-tracks.ts'
 
@@ -118,7 +120,6 @@ export function AppShell({
   useEffect(() => {
     setFocusedRoomBotId(null)
     setContextMenu(null)
-    setMemoryPopover(null)
   }, [routeState.routeKind, routeState.targetId])
 
   useEffect(() => {
@@ -201,6 +202,13 @@ export function AppShell({
     onRefreshHost: refreshHost,
     onSelectBranchView: branchNav.selectBranchView,
   })
+  const branchView = branchNav.activeBranchView
+  const quoteDraftKey = branchView.kind === 'fork' ? `fork:${branchView.branchId}`
+    : branchView.kind === 'main' ? draftKey || null : null
+  const memoryRouteKey = quoteDraftKey ?? routeState.routeKind
+  const visibleMemoryPopover = memoryPopover?.routeKey === memoryRouteKey && branchView.kind !== 'worker' ? memoryPopover : null
+  const closeMemoryPopover = useCallback(() => setMemoryPopover(null), [])
+  useEffect(closeMemoryPopover, [memoryRouteKey, closeMemoryPopover])
 
   const topologyGraph = useMemo(
     () => deriveTopologyGraph({
@@ -264,22 +272,29 @@ export function AppShell({
   }, [])
 
   const handleOpenBotMemory = useCallback((bot: BotRecord, anchorEl: HTMLElement | null) => {
+    if (branchView.kind === 'worker') return
     setContextMenu(null)
     setMemoryPopover(prev => (
-      prev && prev.scope.kind === 'bot' && prev.scope.botId === bot.botId
+      prev?.routeKey === memoryRouteKey && prev.scope.kind === 'bot' && prev.scope.botId === bot.botId
         ? null
-        : { scope: { kind: 'bot', botId: toBotId(bot.botId) }, title: bot.name, scopeCaption: 'Bot 专属授权记忆范围', anchorEl }
+        : { scope: { kind: 'bot', botId: toBotId(bot.botId) }, title: bot.name, scopeCaption: 'Bot 专属授权记忆范围', anchorEl, routeKey: memoryRouteKey }
     ))
-  }, [])
+  }, [memoryRouteKey, branchView.kind])
 
   const handleOpenRoomMemory = useCallback((room: RoomRecord, anchorEl: HTMLElement | null) => {
+    if (branchView.kind === 'worker') return
+    if (branchView.kind === 'fork') {
+      const owner = bots.find(bot => bot.botId === branchView.ownerBotId)
+      if (owner) handleOpenBotMemory(owner, anchorEl)
+      return
+    }
     setContextMenu(null)
     setMemoryPopover(prev => (
-      prev && prev.scope.kind === 'room_shared' && prev.scope.roomId === room.roomId
+      prev?.routeKey === memoryRouteKey && prev.scope.kind === 'room_shared' && prev.scope.roomId === room.roomId
         ? null
-        : { scope: { kind: 'room_shared', roomId: toRoomId(room.roomId) }, title: room.name, scopeCaption: 'Room 共享记忆范围（不含成员私库）', anchorEl }
+        : { scope: { kind: 'room_shared', roomId: toRoomId(room.roomId) }, title: room.name, scopeCaption: 'Room 共享记忆范围（不含成员私库）', anchorEl, routeKey: memoryRouteKey }
     ))
-  }, [])
+  }, [memoryRouteKey, branchView, bots, handleOpenBotMemory])
 
   const handleBotContextMenu = useCallback((
     event: ReactMouseEvent<HTMLElement>,
@@ -358,7 +373,7 @@ export function AppShell({
     )
   }
 
-  const hasPopoverOpen = Boolean(contextMenu || memoryPopover)
+  const hasPopoverOpen = Boolean(contextMenu || visibleMemoryPopover)
 
   const sessionCardNode = (
     <SessionBranchCard
@@ -378,7 +393,7 @@ export function AppShell({
     />
   )
 
-  return (
+  const shell = (
     <div
       className="ex-shell"
       data-contained={contained ? 'true' : 'false'}
@@ -398,7 +413,7 @@ export function AppShell({
           restoreFocusRef.current = el; setQuickCreateKind(kind); setQuickCreateOpen(true)
         }}
         onOpenImport={el => { restoreFocusRef.current = el; setImportOpen(true) }}
-        onSelectProfile={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
+        onSelectProfile={() => setRouteState(({ memoryFocus: _focus, ...prev }) => ({ ...prev, routeKind: 'profile', targetId: null }))}
         onSelectSettings={() => setRouteState(prev => ({ ...prev, routeKind: 'settings', targetId: null }))}
       />
 
@@ -420,6 +435,7 @@ export function AppShell({
         originUnavailableNotice={branchNav.originUnavailableNotice}
         suppressHeaderProvenance={suppressHeaderProvenance}
         activeBranchView={branchNav.activeBranchView}
+        openProfileMemory={Boolean(routeState.memoryFocus)}
         mockImageDataUrl={initialExtra?.mockImageDataUrl}
         hostPort={hostPort} importPort={importPort} memoryPort={memoryPort}
         onChangeDraft={(key, text) => setRouteState(prev => ({ ...prev, drafts: { ...prev.drafts, [key]: text } }))}
@@ -454,15 +470,14 @@ export function AppShell({
         state={contextMenu} activeBotCount={activeBotCount} busy={menuBusy}
         onClose={() => setContextMenu(null)}
         onViewProfile={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
-        onViewMemory={handleOpenBotMemory}
+        onViewMemory={branchView.kind === 'main' ? handleOpenBotMemory : undefined}
         onSetCoordinator={(bot, room) => { void handleSetCoordinator(bot, room) }}
         onArchiveBot={bot => { void handleArchiveBot(bot) }}
       />
 
       <MemoryPopover
-        state={memoryPopover} memoryPort={memoryPort}
-        onClose={() => setMemoryPopover(null)}
-        onOpenFullNetwork={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
+        state={visibleMemoryPopover} memoryPort={memoryPort} onClose={closeMemoryPopover}
+        onOpenFullNetwork={memoryFocus => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null, memoryFocus }))}
       />
 
       <BotQuickCreateModal
@@ -480,4 +495,5 @@ export function AppShell({
       />
     </div>
   )
+  return <QuoteSinkProvider scopeKey={quoteDraftKey}>{shell}<SelectionQuoteBar /></QuoteSinkProvider>
 }

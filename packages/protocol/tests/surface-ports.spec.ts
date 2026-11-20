@@ -3,10 +3,13 @@ import {
   botId,
   memoryScopeForView,
   parseAvatarSpec,
+  parseContextDeliveryView,
+  parseConversationViewRef,
   parseImportBatchCounts,
   parseImportSelection,
   parseImportSessionCandidate,
   parseMemoryItemView,
+  parseMemoryPage,
   parseMemoryProcessingState,
   parseMemoryScope,
   parseSurfaceInvalidation,
@@ -136,7 +139,32 @@ it('maps conversation views to memory scopes and leaves workers without a scope'
   expect(memoryScopeForView({ kind: 'main', botId: botId('bot-1') })).toEqual({ kind: 'bot', botId: 'bot-1' })
   expect(memoryScopeForView({ kind: 'fork', botId: botId('bot-1') })).toEqual({ kind: 'bot', botId: 'bot-1' })
   expect(memoryScopeForView({ kind: 'room', roomId: roomId('room-1') })).toEqual({ kind: 'room_shared', roomId: 'room-1' })
+  expect(memoryScopeForView(parseConversationViewRef({ kind: 'room_member', roomId: 'room-1', botId: 'bot-1' })))
+    .toEqual({ kind: 'room_shared', roomId: 'room-1' })
   expect(memoryScopeForView({ kind: 'worker', workItemId: workItemId('wi-1') })).toBeNull()
+})
+
+it('preserves memory grant versions and partial delivery evidence', () => {
+  const page = { items: [], continuation: null, completeness: 'complete' }
+  expect(parseMemoryPage({ ...page, grantVersion: null }).grantVersion).toBeNull()
+  expect(parseMemoryPage({ ...page, grantVersion: 0 }).grantVersion).toBe(0)
+  expect(() => parseMemoryPage(page)).toThrow()
+  const entry = {
+    memoryRef: 'mem-1', sourceRef: 'src-1', excerpt: 'partial text',
+    scope: { kind: 'room_shared', roomId: 'room-1' }, deliveryRef: 'delivery-1',
+    coverage: { kind: 'partial', deliveredFragments: 1, totalFragments: 2 },
+  }
+  const delivered = {
+    status: 'delivered', requestId: 'req-1', nativeRequestId: 'native-1', snapshotId: 'snap-1', turn: 2,
+    entries: [entry],
+  }
+  expect(parseContextDeliveryView(delivered)).toEqual(delivered)
+  expect(parseContextDeliveryView({ status: 'evidence_unavailable', reason: 'interrupted' })).toEqual({
+    status: 'evidence_unavailable', reason: 'interrupted',
+  })
+  expect(() => parseContextDeliveryView({
+    ...delivered, entries: [{ ...entry, coverage: { kind: 'partial', deliveredFragments: 2, totalFragments: 2 } }],
+  })).toThrow(/partial coverage/)
 })
 
 it('accepts orb custom colors, photo crops, and keeps hue avatars', () => {

@@ -31,8 +31,32 @@ describe('host store', () => {
     expect(settings.global_emergency_stop).toBe(0)
     expect(settings.version).toBe(0)
     const migrations = store.db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]
-    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     store.close()
+  })
+
+  it('adds rich UI tables when reopening the previous schema', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rich-ui-upgrade-'))
+    dirs.push(dir)
+    const path = join(dir, 'host.sqlite')
+    const first = new HostStore(path)
+    first.db.exec(`
+      DROP TABLE rich_ui_actions;
+      DROP TABLE rich_ui_datasets;
+      DROP TABLE rich_ui_items;
+      DROP TABLE rich_ui_views;
+      DELETE FROM schema_migrations WHERE id = 12;
+    `)
+    first.appendEvent('before-upgrade', {})
+    first.close()
+    const upgraded = new HostStore(path)
+    try {
+      expect(upgraded.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'rich_ui_*' ORDER BY name").all())
+        .toEqual(['actions', 'datasets', 'items', 'views'].map(name => ({ name: `rich_ui_${name}` })))
+      expect(upgraded.db.prepare('SELECT type FROM event_log').get()).toEqual({ type: 'before-upgrade' })
+    } finally {
+      upgraded.close()
+    }
   })
 
   it('notifies event listeners only after a committed append', () => {

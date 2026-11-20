@@ -69,6 +69,7 @@ export function RoomTopbarIdentity({
   coordinator,
   members,
   botMap,
+  activeBranchView,
   sessionCardOpen,
   workerCount,
   onOpenRoomMemory,
@@ -79,6 +80,7 @@ export function RoomTopbarIdentity({
   readonly coordinator: ClusterMember | null
   readonly members: readonly ClusterMember[]
   readonly botMap: ReadonlyMap<string, BotRecord>
+  readonly activeBranchView: ActiveBranchView
   readonly sessionCardOpen: boolean
   readonly workerCount: number
   readonly onOpenRoomMemory: (room: RoomRecord, anchorEl: HTMLElement | null) => void
@@ -98,25 +100,28 @@ export function RoomTopbarIdentity({
     )
   }
 
+  const forkOwner = activeBranchView.kind === 'fork' ? botMap.get(activeBranchView.ownerBotId) : undefined
+  const canOpenMemory = activeBranchView.kind === 'main' || Boolean(forkOwner)
+  const Identity = canOpenMemory ? 'button' : 'span'
   return (
     <>
-      <button
-        type="button"
+      <Identity
+        type={canOpenMemory ? 'button' : undefined}
         className="ex-center__identity-trigger"
-        aria-label={`${room.name}，点击查看 Room 共享记忆`}
-        data-action="center-room-memory"
-        onClick={e => onOpenRoomMemory(room, e.currentTarget)}
+        aria-label={canOpenMemory ? forkOwner ? `${forkOwner.name}，点击查看记忆` : `${room.name}，点击查看 Room 共享记忆` : room.name}
+        data-action={canOpenMemory ? 'center-room-memory' : undefined}
+        onClick={canOpenMemory ? e => onOpenRoomMemory(room, e.currentTarget) : undefined}
         onContextMenu={e => {
           const coordBot = coordinator ? botMap.get(coordinator.botId) : undefined
           if (coordBot) onBotContextMenu(e, coordBot, room)
         }}
       >
         <RoomOrbCluster coordinator={coordinator} members={members} size={24} roomName={room.name} />
-        <span className="ex-center__name-swap">
+        {canOpenMemory ? <span className="ex-center__name-swap">
           <span className="ex-center__title ex-center__name-layer ex-center__name-layer--primary">{room.name}</span>
           <span className="ex-center__name-layer ex-center__name-layer--hint" aria-hidden="true">记忆</span>
-        </span>
-      </button>
+        </span> : <span className="ex-center__title">{room.name}</span>}
+      </Identity>
       <span className="ex-center__migrated-cue ex-tabular">{members.length} 位成员</span>
       {workerCount > 0 && (
         <button
@@ -136,6 +141,7 @@ export function RoomTopbarIdentity({
 export function BotTopbarIdentity({
   bot,
   status,
+  forkOwner,
   activeBranchView,
   sessionCardOpen,
   workerCount,
@@ -145,6 +151,7 @@ export function BotTopbarIdentity({
 }: {
   readonly bot: BotRecord | null
   readonly status?: RailRuntimeStatus | undefined
+  readonly forkOwner?: BotRecord | undefined
   readonly activeBranchView: ActiveBranchView
   readonly sessionCardOpen: boolean
   readonly workerCount: number
@@ -167,14 +174,17 @@ export function BotTopbarIdentity({
     )
   }
 
+  const canOpenMemory = activeBranchView.kind === 'main' || Boolean(forkOwner)
+  const memoryBot = forkOwner ?? bot
+  const Identity = canOpenMemory ? 'button' : 'span'
   return (
     <>
-      <button
-        type="button"
+      <Identity
+        type={canOpenMemory ? 'button' : undefined}
         className="ex-center__identity-trigger"
-        aria-label={`${bot.name}，悬停或点击查看记忆，右键快捷菜单`}
-        data-action="center-bot-memory"
-        onClick={e => onOpenBotMemory(bot, e.currentTarget)}
+        aria-label={canOpenMemory ? `${memoryBot.name}，点击查看记忆，右键快捷菜单` : bot.name}
+        data-action={canOpenMemory ? 'center-bot-memory' : undefined}
+        onClick={canOpenMemory ? e => onOpenBotMemory(memoryBot, e.currentTarget) : undefined}
         onContextMenu={e => onBotContextMenu(e, bot, null)}
       >
         <BotOrb
@@ -187,11 +197,11 @@ export function BotTopbarIdentity({
           attention={status?.attention}
           size={24}
         />
-        <span className="ex-center__name-swap">
+        {canOpenMemory ? <span className="ex-center__name-swap">
           <span className="ex-center__title ex-center__name-layer ex-center__name-layer--primary">{bot.name}</span>
           <span className="ex-center__name-layer ex-center__name-layer--hint" aria-hidden="true">记忆</span>
-        </span>
-      </button>
+        </span> : <span className="ex-center__title">{bot.name}</span>}
+      </Identity>
       {activeBranchView.kind === 'main' && <span className="ex-center__migrated-cue">主线对话</span>}
       {workerCount > 0 && (
         <button

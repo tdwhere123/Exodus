@@ -13,20 +13,29 @@ export function deferred<T = void>() {
 }
 
 export function nativeFixture() {
-  const entries: { home: string, chain: ExodusHostChain }[] = []
+  const entries: { home: string, chain: ExodusHostChain | undefined }[] = []
   afterEach(async () => {
     for (const entry of entries.splice(0)) {
-      try { await entry.chain.dispose() } finally { rmSync(entry.home, { recursive: true, force: true }) }
+      try { await entry.chain?.dispose() } finally { rmSync(entry.home, { recursive: true, force: true }) }
     }
   })
   return async () => {
     const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'host-boundary-'))
+    const entry: (typeof entries)[number] = { home, chain: undefined }
+    entries.push(entry)
     const chain = await bootExodusHost(home)
-    entries.push({ home, chain })
+    entry.chain = chain
     const bot = await chain.host.createBot({ requestId: 'fixture-bot', name: 'Private identity', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })
     const binding = mainBindingForBot(chain.host.store, bot.botId)!
     const ctx = chain.chain.ctx
     const agent = ctx.agents.get(binding.dshSessionId as never)!
-    return { ...chain, home, bot, binding, ctx, agent }
+    async function restart() {
+      await entry.chain?.dispose()
+      entry.chain = undefined
+      const next = await bootExodusHost(home)
+      entry.chain = next
+      return next
+    }
+    return { ...chain, home, bot, binding, ctx, agent, restart }
   }
 }

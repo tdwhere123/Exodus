@@ -11,7 +11,7 @@ import { BotOrb } from '../orb/bot-orb.tsx'
 import { WorkerOrb } from '../orb/worker-orb.tsx'
 import { ActionRequiredList, type RespondActionInput } from './action-required-list.tsx'
 import { formatForkSessionLabel } from './branch-origin.ts'
-import { MOCK_CONTEXT_USAGE_BY_TARGET, MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
+import { MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import { describeWorkStatus, type ActiveBranchView, type WorkerStepView } from './branch-view-models.ts'
 import {
@@ -327,9 +327,9 @@ export function CenterSubViewWorkspace({
     setOverrideByBranch(prev => ({ ...prev, [view.branchId]: { providerId, modelId, effort: nextEffort } }))
   }
   const handleSubmitFork = async (payload: ComposerSubmitPayload) => {
-    const text = forkDraftText.trim()
-    if (!text || !forkOwnerBot || !forkOwnerReady) return
-    await forkSessionSend.submitSend(text, payload.fileRefs)
+    const text = payload.text.trim()
+    if (!text || !forkOwnerBot || !forkOwnerReady) return false
+    if (!await forkSessionSend.submitSend(text, payload.fileRefs, payload.quoteRefs)) return false
     if (isMock) {
       const now = Date.now()
       const userMsg: ChatMessageView = { id: `fu-${now}`, role: 'user', text, createdAt: now }
@@ -339,6 +339,7 @@ export function CenterSubViewWorkspace({
       }
       setMockForkReplies(prev => ({ ...prev, [view.branchId]: [...(prev[view.branchId] ?? []), userMsg, botMsg] }))
     }
+    return true
   }
   const forkRunStrip = deriveRunStripState({
     sending: forkSessionSend.sending, sessionRunning: forkSessionSend.sessionRunning,
@@ -373,7 +374,9 @@ export function CenterSubViewWorkspace({
                 <p className="ex-meta-text ex-empty-stage__sub">此分支尚无消息，可在下方输入框继续围绕分支主题展开。</p>
               </div>
             ) : (
-              <BotChatStream messages={forkMessages} turnIdPrefix="fork" />
+              <BotChatStream messages={forkMessages} turnIdPrefix="fork"
+                richUiScope={{ kind: 'binding', bindingId: view.branchId }} authorBotId={toBotId(view.ownerBotId)}
+              />
             )}
           </div>
         </div>
@@ -391,9 +394,11 @@ export function CenterSubViewWorkspace({
             effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
             forkExecutionMode={forkExecutionMode} frozenExecutionSummary={frozenExecutionSummary}
             cwd={forkCwd} gitBranch={isMock ? 'main' : null}
-            dataSource={hostPort.dataSource} memoryPort={memoryPort}
-            contextViewRef={{ kind: 'fork', botId: toBotId(forkOwnerBot.botId) }}
-            contextUsage={isMock ? MOCK_CONTEXT_USAGE_BY_TARGET[forkOwnerBot.botId] ?? null : null}
+            dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
+            contextRefreshKey={forkMessages.findLast(message => message.role === 'bot')?.id}
+            contextTarget={forkBinding
+              ? { kind: 'binding', bindingId: forkBinding.bindingId, botId: toBotId(forkOwnerBot.botId), viewKind: 'fork' }
+              : { kind: 'none' }}
             runStripState={forkRunStrip}
             queueStripNode={(
               <SessionQueueStrip
@@ -406,7 +411,7 @@ export function CenterSubViewWorkspace({
             )}
             workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
             onChange={text => onChangeDraft(forkDraftKey, text)}
-            onSubmit={payload => { void handleSubmitFork(payload) }}
+            onSubmit={handleSubmitFork}
             onSteer={text => { void forkSessionSend.submitSteer(text) }}
             onStop={() => { void forkSessionSend.stopCurrentTurn() }}
             onModelChange={canOverrideFork ? handleForkModelChange : undefined}

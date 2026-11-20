@@ -2,10 +2,14 @@ import {
   botId,
   bindingId,
   parseRoomRecipientContextUsage,
+  type BindingContextUsage,
   type RoomContextUsageResult,
   type RoomRecipientContextUsage,
   type RoomRecipientUsageValue,
 } from '@exodus/protocol'
+import { getBinding } from './bindings.ts'
+import { denied } from './errors.ts'
+import { parseForkCutPoint } from './fork-session.ts'
 import { getBot } from './identity.ts'
 import type { NativeRuntime, NativeSessionEvent } from './native-runtime.ts'
 import { getRoom } from './rooms.ts'
@@ -15,6 +19,24 @@ type BindingRow = { binding_id: string, dsh_session_id: string }
 type RawUsage = {
   inputTokens?: unknown, outputTokens?: unknown, totalTokens?: unknown
   cacheReadTokens?: unknown, cacheWriteTokens?: unknown
+}
+
+export async function readBindingUsage(store: HostStore, native: NativeRuntime, bindingId: string): Promise<BindingContextUsage> {
+  const binding = getBinding(store, bindingId)
+  if (binding.botId === null || (binding.kind !== 'bot_main' && binding.kind !== 'bot_fork')) {
+    throw denied('binding context usage requires a Main or Fork binding')
+  }
+  const forkCut = binding.kind === 'bot_fork' ? parseForkCutPoint(binding.cutPointRef) : undefined
+  if (binding.kind === 'bot_fork' && !forkCut) throw denied('binding context usage requires a valid Fork cut point')
+  const { usage, window } = await readLatestRequest(native, binding.dshSessionId, forkCut?.cutSeq)
+  return {
+    bindingId: binding.bindingId,
+    botId: botId(binding.botId),
+    sessionKind: binding.kind === 'bot_main' ? 'main' : 'fork',
+    lastActual: usage,
+    nextEstimate: { kind: 'unknown', reason: 'estimate_not_exposed' },
+    contextWindow: window ?? null,
+  }
 }
 
 export async function roomContextUsage(
@@ -50,19 +72,7 @@ async function readRecipientUsage(
       contextWindow: await resolveBotModelWindow(store, native, targetBotId),
     })
   }
-  let events: readonly NativeSessionEvent[]
-  try {
-    events = await native.readSessionEvents(binding.dsh_session_id)
-  } catch {
-    return parseRoomRecipientContextUsage({
-      botId: botId(targetBotId),
-      bindingId: bindingId(binding.binding_id),
-      dshSessionId: binding.dsh_session_id,
-      usage: { kind: 'unknown', reason: 'usage_unavailable' },
-      contextWindow: null,
-    })
-  }
-  const { usage, window } = foldLatestRequest(events)
+  const { usage, window } = await readLatestRequest(native, binding.dsh_session_id)
   const contextWindow = window ?? (usage.kind === 'unknown' && usage.reason === 'no_requests_yet'
     ? await resolveBotModelWindow(store, native, targetBotId) : null)
   return parseRoomRecipientContextUsage({
@@ -72,6 +82,14 @@ async function readRecipientUsage(
     usage,
     contextWindow,
   })
+}
+
+async function readLatestRequest(native: NativeRuntime, sessionId: string, inheritedThrough = -1): Promise<ReturnType<typeof foldLatestRequest>> {
+  try {
+    return foldLatestRequest(await native.readSessionEvents(sessionId), inheritedThrough)
+  } catch {
+    return { usage: { kind: 'unknown', reason: 'usage_unavailable' }, window: null }
+  }
 }
 
 async function resolveBotModelWindow(store: HostStore, native: NativeRuntime, targetBotId: string): Promise<number | null> {
@@ -87,24 +105,28 @@ async function resolveBotModelWindow(store: HostStore, native: NativeRuntime, ta
   }
 }
 
-function foldLatestRequest(events: readonly NativeSessionEvent[]): {
+function foldLatestRequest(events: readonly NativeSessionEvent[], inheritedThrough: number): {
   usage: RoomRecipientUsageValue, window: number | null | undefined
 } {
   let window: number | null | undefined
   let usage: RoomRecipientUsageValue = { kind: 'unknown', reason: 'no_requests_yet' }
   const unavailable = { kind: 'unknown', reason: 'usage_unavailable' } as const
   for (const event of events) {
+    // DSH logs context only when it changes. A Fork inherits that baseline,
+    // but only events from its own requests can establish actual usage.
     if (event.type === 'request/context') {
       const w = event.data.contextWindow
       window = isNonNegInt(w) && w > 0 ? w : null
-      usage = unavailable
+      if (event.seq > inheritedThrough) usage = unavailable
+    } else if (event.seq <= inheritedThrough) {
+      continue
     } else if (event.type === 'step/start' || event.type === 'llm/retry-started') {
       usage = unavailable
     } else if (event.type === 'assistant/message' || event.type === 'assistant/attempt') {
       usage = normalizeUsage(event.data.usage) ?? usageFromStream(event.data.stream) ?? unavailable
     }
   }
-  return { usage, window }
+  return { usage, window: usage.kind === 'unknown' && usage.reason === 'no_requests_yet' ? undefined : window }
 }
 
 function usageFromStream(stream: unknown): RoomRecipientUsageValue | undefined {
@@ -126,6 +148,7 @@ function normalizeUsage(raw: unknown): RoomRecipientUsageValue | undefined {
   const cacheReadTokens = isNonNegInt(u.cacheReadTokens) ? u.cacheReadTokens : null
   const cacheWriteTokens = isNonNegInt(u.cacheWriteTokens) ? u.cacheWriteTokens : null
   const pressureTokens = u.inputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0)
+  if (!isNonNegInt(pressureTokens)) return undefined
   const totalTokens = isNonNegInt(u.totalTokens) ? u.totalTokens : null
   return {
     kind: 'known',

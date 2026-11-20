@@ -145,6 +145,9 @@ export function IdentityStage({
 }: IdentityStageProps) {
   const botMap = new Map(bots.map(b => [b.botId, b]))
 
+  const forkOwner = activeBranchView.kind === 'fork' ? botMap.get(activeBranchView.ownerBotId) : undefined
+  const canOpenMemory = activeBranchView.kind === 'main' || Boolean(forkOwner)
+
   if (activeRoom) {
     const activeMembers = roomMembers
       .filter(m => m.roomId === activeRoom.roomId && m.status === 'active')
@@ -295,28 +298,14 @@ export function IdentityStage({
         </div>
 
         <div className="ex-stage__caption-row">
-          <button
-            type="button"
-            className="ex-stage__memory-morph"
-            aria-label={
-              focusedRoomBotId && primaryBot
-                ? `${primaryBot.name}，悬停或点击查看记忆`
-                : `${activeRoom.name}，悬停或点击查看共享记忆`
-            }
-            data-action="open-room-memory"
-            onClick={e => (
-              focusedRoomBotId && primaryBot
-                ? onOpenBotMemory(primaryBot, e.currentTarget)
-                : onOpenRoomMemory(activeRoom, e.currentTarget)
-            )}
-          >
-            <span className="ex-stage__morph-layer ex-stage__morph-layer--name">
-              {focusedRoomBotId && primaryBot ? primaryBot.name : activeRoom.name}
-            </span>
-            <span className="ex-stage__morph-layer ex-stage__morph-layer--memory" aria-hidden="true">
-              记忆
-            </span>
-          </button>
+          {canOpenMemory ? (
+            <button type="button" className="ex-stage__memory-morph"
+              aria-label={forkOwner ? `${forkOwner.name}，点击查看记忆` : `${activeRoom.name}，点击查看共享记忆`}
+              data-action="open-room-memory" onClick={e => onOpenRoomMemory(activeRoom, e.currentTarget)}>
+              <span className="ex-stage__morph-layer ex-stage__morph-layer--name">{forkOwner?.name ?? activeRoom.name}</span>
+              <span className="ex-stage__morph-layer ex-stage__morph-layer--memory" aria-hidden="true">记忆</span>
+            </button>
+          ) : <span className="ex-stage__caption-name">{activeRoom.name}</span>}
           {focusedRoomBotId && (
             <button
               type="button"
@@ -335,6 +324,8 @@ export function IdentityStage({
   if (!activeBot) return null
 
   const runtime = botActivity?.[activeBot.botId]
+  const memoryBot = forkOwner ?? activeBot
+  const PrimaryOrb = canOpenMemory ? 'button' : 'span'
 
   return (
     <section
@@ -349,12 +340,12 @@ export function IdentityStage({
             data-stage-bot={activeBot.botId}
             data-stage-tier="primary"
           >
-            <button
-              type="button"
+            <PrimaryOrb
+              type={canOpenMemory ? 'button' : undefined}
               className="ex-stage__orb-btn ex-stage__orb-btn--primary"
-              aria-label={`${activeBot.name}，点击查看记忆，右键打开快捷菜单`}
+              aria-label={canOpenMemory ? `${memoryBot.name}，点击查看记忆，右键打开快捷菜单` : activeBot.name}
               data-action="stage-primary-orb"
-              onClick={e => onOpenBotMemory(activeBot, e.currentTarget)}
+              onClick={canOpenMemory ? e => onOpenBotMemory(memoryBot, e.currentTarget) : undefined}
               onContextMenu={e => onBotContextMenu(e, activeBot, null)}
             >
               <BotOrb
@@ -367,7 +358,7 @@ export function IdentityStage({
                 attention={runtime?.attention}
                 size={52}
               />
-            </button>
+            </PrimaryOrb>
           </div>
 
           <AttachedWorkerCluster
@@ -382,16 +373,13 @@ export function IdentityStage({
       </div>
 
       <div className="ex-stage__caption-row">
-        <button
-          type="button"
-          className="ex-stage__memory-morph"
-          aria-label={`${activeBot.name}，悬停或点击查看记忆`}
-          data-action="open-bot-memory"
-          onClick={e => onOpenBotMemory(activeBot, e.currentTarget)}
-        >
-          <span className="ex-stage__morph-layer ex-stage__morph-layer--name">{activeBot.name}</span>
-          <span className="ex-stage__morph-layer ex-stage__morph-layer--memory" aria-hidden="true">记忆</span>
-        </button>
+        {canOpenMemory ? (
+          <button type="button" className="ex-stage__memory-morph" aria-label={`${memoryBot.name}，点击查看记忆`}
+            data-action="open-bot-memory" onClick={e => onOpenBotMemory(memoryBot, e.currentTarget)}>
+            <span className="ex-stage__morph-layer ex-stage__morph-layer--name">{memoryBot.name}</span>
+            <span className="ex-stage__morph-layer ex-stage__morph-layer--memory" aria-hidden="true">记忆</span>
+          </button>
+        ) : <span className="ex-stage__caption-name">{activeBot.name}</span>}
       </div>
     </section>
   )

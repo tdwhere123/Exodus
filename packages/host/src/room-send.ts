@@ -1,25 +1,32 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { parseRoomDelivery, parseRoomMessage, parseRoomReadState, type CancelRoomDeliveryResult, type FrozenSendSnapshot, type NativeDeliveryPort, type RoomDelivery, type RoomMessage, type RoomMessagesPage, type RoomMentionTarget, type RoomRecord, type SendRoomMessageResult, type SessionBinding } from '@exodus/protocol'
-import { insertBinding, listBindings } from './bindings.ts'
+import { parseRoomDelivery, parseRoomMessage, parseRoomReadState, type CancelRoomDeliveryResult, type FrozenSendSnapshot, type NativeDeliveryPort, type QuoteRef, type RoomDelivery, type RoomMessage, type RoomMessagesPage, type RoomMentionTarget, type RoomRecord, type SendRoomMessageResult, type SessionBinding } from '@exodus/protocol'
+import { getBinding, insertBinding, listBindings } from './bindings.ts'
 import { HostNativeDelivery, requestRoomDeliveryCancellation, settleRoomDeliveryCancellation } from './delivery-port.ts'
 import { digestStableJson } from './digest.ts'
 import { denied, invalid, notFound, payloadConflict } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import type { NativeRuntime } from './native-runtime.ts'
 import { resolveFileRefPath, resolveSendCwd } from './path.ts'
+import { assertQuoteAudience, verifyQuoteMessageRefs } from './rich-ui-views.ts'
 import { advanceRoomDelegation, delegationStopped, resolveRoomDelegationParent, type RoomDelegationCaller } from './room-delegation.ts'
 import { resolveRoomSendTargets, type RoomSendTargetResult } from './room-mentions.ts'
 import {
   invalidateRoomSummariesForMessages, requireActiveRoom, requireActiveRoomMember,
 } from './rooms.ts'
 import { allocateNextRoomSeq } from './room-stream-projection.ts'
-import { dispatchOrReconcile, drainDispatches, installResourcePolicy, readResource } from './send.ts'
+import { dispatchOrReconcile, drainDispatches, getAcceptedRequest, installResourcePolicy, readResource, type AcceptedSend } from './send.ts'
 import type { HostStore } from './store.ts'
 
 export type SendRoomMessageInput = {
   readonly requestId: string, readonly roomId: string, readonly text: string
   readonly mentions?: readonly RoomMentionTarget[], readonly replyToMessageId?: string | null
   readonly cwd?: string | null, readonly fileRefs?: readonly { readonly path: string }[]
+  readonly quoteRefs?: readonly QuoteRef[]
+}
+
+export type PrivateMemberDeliveryInput = {
+  readonly requestId: string, readonly roomId: string, readonly botId: string
+  readonly bindingId: string, readonly text: string, readonly cwd?: string | null
 }
 
 type MessageRow = {
@@ -49,9 +56,10 @@ export async function sendRoomMessage(
   const payload = {
     roomId: input.roomId, text, replyToMessageId: replyTo, cwd: input.cwd ?? null,
     fileRefs: (input.fileRefs ?? []).map(ref => ref.path),
+    ...(input.quoteRefs?.length ? { quoteRefs: input.quoteRefs } : {}),
   }
   const digest = digestStableJson({ ...payload, mentions: input.mentions ?? null, caller: caller ?? null })
-  const legacyDigest = caller === undefined
+  const legacyDigest = caller === undefined && !input.quoteRefs?.length
     ? digestStableJson({ ...payload, mentions: input.mentions ?? [], delegationChainId: null }) : null
   const replay = replayAccepted(store, input.requestId, digest, legacyDigest)
   if (replay !== undefined) {
@@ -59,9 +67,11 @@ export async function sendRoomMessage(
     return { kind: 'accepted', message: replay.message, deliveries: deliveriesFor(store, replay.message.roomMessageId) }
   }
   if (readSettings(store).globalEmergencyStop) throw denied('global emergency stop is active')
+  const verifiedQuotes = input.quoteRefs?.length ? await verifyQuoteMessageRefs(store, native, input.quoteRefs) : undefined
   const room = requireActiveRoom(store, input.roomId)
   const targets = resolveRoomSendTargets(store, room, input)
   if (targets.kind === 'rejected') return { kind: 'rejected_targets', error: targets.error }
+  assertQuoteAudience(store, input.quoteRefs, targets.botIds, room.roomId, verifiedQuotes)
   if (caller !== undefined) resolveRoomDelegationParent(store, native, room, caller)
   if (replyTo !== null) assertReplyInRoom(store, input.roomId, replyTo)
   const cwd = resolveSendCwd(workspaceRoot, input.cwd ?? null)
@@ -83,7 +93,7 @@ export async function sendRoomMessage(
       await native.createSession(cwd, plan.sessionId)
     }
     committed = store.transact(() => commitRoomSend(store, native, workspaceRoot, {
-      input, digest, legacyDigest, text, replyTo, cwd, room, targets, planned, caller,
+      input, digest, legacyDigest, text, replyTo, cwd, room, targets, planned, caller, verifiedQuotes,
     }))
   } finally {
     await deleteRoomSessionOrphans(store, native, created)
@@ -91,6 +101,67 @@ export async function sendRoomMessage(
   if (committed.kind === 'stopped') throw delegationStopped()
   await dispatchPending(store, port, committed.deliveries)
   return { kind: 'accepted', message: committed.message, deliveries: deliveriesFor(store, committed.message.roomMessageId) }
+}
+
+export async function acceptPrivateMemberDelivery(
+  store: HostStore, native: NativeRuntime, workspaceRoot: string | undefined,
+  input: PrivateMemberDeliveryInput,
+  port: NativeDeliveryPort = new HostNativeDelivery(store, native),
+): Promise<AcceptedSend> {
+  installResourcePolicy(store, () => workspaceRoot)
+  const text = input.text.trim()
+  if (text.length === 0) throw invalid('send text is required')
+  const digest = digestStableJson({
+    kind: 'private_room_member', roomId: input.roomId, botId: input.botId,
+    bindingId: input.bindingId, text, cwd: input.cwd ?? null,
+  })
+  const prepared = store.transact(() => {
+    const existing = store.db.prepare('SELECT payload_digest FROM accepted_requests WHERE request_id = ?')
+      .get(input.requestId) as { payload_digest: string } | undefined
+    if (existing !== undefined) {
+      if (existing.payload_digest !== digest) throw payloadConflict(input.requestId)
+      const accepted = getAcceptedRequest(store, input.requestId)!
+      const outbox = store.db.prepare('SELECT delivery_id FROM outbox WHERE request_id = ? AND binding_id = ?')
+        .get(input.requestId, accepted.bindingId) as { delivery_id: string } | undefined
+      return { accepted, deliveryId: outbox?.delivery_id ?? null }
+    }
+    if (readSettings(store).globalEmergencyStop) throw denied('global emergency stop is active')
+    const room = requireActiveRoom(store, input.roomId)
+    requireActiveRoomMember(store, room.roomId, input.botId)
+    const binding = getBinding(store, input.bindingId)
+    if (binding.kind !== 'room_member' || binding.roomId !== room.roomId || binding.botId !== input.botId || binding.status !== 'active') {
+      throw denied('Room member binding is not active')
+    }
+    const cwd = resolveSendCwd(workspaceRoot, input.cwd ?? binding.cwd)
+    const snapshot = freezeRoomSnapshot(store, workspaceRoot, binding, cwd, [], room.coordinatorRoleVersion)
+    const now = Date.now(), deliveryId = randomUUID(), snapshotJson = JSON.stringify(snapshot)
+    // Private Room member delivery writes ONLY accepted_requests + outbox: zero room_messages row and zero seq.
+    store.db.prepare(`INSERT INTO accepted_requests (
+      request_id, payload_digest, binding_id, snapshot_json, text, mode,
+      admission_state, delivery_state, native_request_id, native_receipt_ref,
+      retry_count, lease_version, created_at, updated_at, execution_overridden
+    ) VALUES (?, ?, ?, ?, ?, 'queue', 'accepted', 'pending_dispatch', ?, NULL, 0, 0, ?, ?, 0)`)
+      .run(input.requestId, digest, binding.bindingId, snapshotJson, text, input.requestId, now, now)
+    store.db.prepare(`INSERT INTO outbox (
+      delivery_id, request_id, binding_id, dsh_session_id, native_request_id,
+      payload_digest, snapshot_json, text, mode, delivery_state, receipt_ref,
+      retry_count, lease_version, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queue', 'pending_dispatch', NULL, 0, 0, ?, ?)`)
+      .run(deliveryId, input.requestId, binding.bindingId, binding.dshSessionId, input.requestId,
+        digest, snapshotJson, text, now, now)
+    return {
+      accepted: {
+        requestId: input.requestId, bindingId: binding.bindingId, dshSessionId: binding.dshSessionId,
+        nativeRequestId: input.requestId, snapshot, deliveryState: 'pending_dispatch' as const, receiptRef: null,
+      },
+      deliveryId,
+    }
+  })
+  if (prepared.deliveryId === null || (prepared.accepted.deliveryState !== 'pending_dispatch'
+    && prepared.accepted.deliveryState !== 'unknown_pending_reconcile')) {
+    return prepared.accepted
+  }
+  return dispatchOrReconcile(store, port, prepared.deliveryId)
 }
 
 export async function deleteRoomSessionOrphans(
@@ -153,10 +224,11 @@ function commitRoomSend(
   store: HostStore, native: NativeRuntime, workspaceRoot: string | undefined,
   send: {
     input: SendRoomMessageInput, digest: string, legacyDigest: string | null, text: string, replyTo: string | null, cwd: string | null,
-    room: RoomRecord, targets: Targets, planned: readonly PlannedBinding[], caller: RoomDelegationCaller | undefined
+    room: RoomRecord, targets: Targets, planned: readonly PlannedBinding[], caller: RoomDelegationCaller | undefined,
+    verifiedQuotes: ReadonlySet<string> | undefined
   },
 ): { kind: 'accepted', message: RoomMessage, deliveries: RoomDelivery[] } | { kind: 'stopped' } {
-  const { input, digest, legacyDigest, text, replyTo, cwd, planned, caller } = send
+  const { input, digest, legacyDigest, text, replyTo, cwd, planned, caller, verifiedQuotes } = send
   const replay = replayAccepted(store, input.requestId, digest, legacyDigest)
   if (replay !== undefined) return { kind: 'accepted', ...replay }
   if (readSettings(store).globalEmergencyStop) throw denied('global emergency stop is active')
@@ -167,6 +239,7 @@ function commitRoomSend(
     || (planned.some(plan => plan.existing === undefined) && room.version !== send.room.version)) {
     throw denied('Room routing changed before acceptance')
   }
+  assertQuoteAudience(store, input.quoteRefs, targets.botIds, room.roomId, verifiedQuotes)
   const currentBindings = planned.map(plan => {
     const member = requireActiveRoomMember(store, room.roomId, plan.botId)
     const current = roomBinding(store, room.roomId, plan.botId)

@@ -1,7 +1,6 @@
 import type { WorkerStepView } from './branch-view-models.ts'
 import type {
   ChatMessageView,
-  ContextUsageEstimate,
   TurnProcessView,
 } from './center-stream-model.ts'
 import type { WorkspaceFileCandidate } from './composer-attachments.tsx'
@@ -29,36 +28,6 @@ export const MOCK_WORKSPACE_FILES: readonly WorkspaceFileCandidate[] = [
   { path: 'packages/native-client/src/client/shell/composer.tsx', name: 'composer.tsx', dir: 'shell' },
   { path: 'packages/native-client/src/client/shell/branch-spine-rail.tsx', name: 'branch-spine-rail.tsx', dir: 'shell' },
 ]
-
-export const MOCK_CONTEXT_USAGE_BY_TARGET: Readonly<Record<string, ContextUsageEstimate>> = {
-  'bot-moss': {
-    usedTokens: 18_420,
-    limitTokens: 64_000,
-    systemTokens: 3_120,
-    toolsTokens: 4_860,
-    messagesTokens: 9_640,
-    unclassifiedTokens: 800,
-    estimated: true,
-  },
-  'bot-linus': {
-    usedTokens: 52_900,
-    limitTokens: 64_000,
-    systemTokens: 4_100,
-    toolsTokens: 11_200,
-    messagesTokens: 35_400,
-    unclassifiedTokens: 2_200,
-    estimated: true,
-  },
-  'room-garden': {
-    usedTokens: 14_300,
-    limitTokens: 64_000,
-    systemTokens: 2_900,
-    toolsTokens: 3_400,
-    messagesTokens: 7_450,
-    unclassifiedTokens: 550,
-    estimated: true,
-  },
-}
 
 export const MOCK_TURN_PROCESS_BY_MSG: Readonly<Record<string, TurnProcessView>> = {
   'm-4': {

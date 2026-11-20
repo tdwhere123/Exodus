@@ -6,6 +6,8 @@ import controlsCss from './controls.css'
 import orbCss from '../orb/orb.css'
 import shellCss from '../shell/shell.css'
 import centerStreamCss from '../shell/center-stream.css'
+import richUiCss from '../rich-ui/rich-ui.css'
+import quoteCss from '../shell/quote.css'
 import branchSpineRailCss from '../shell/branch-spine-rail.css'
 import composerCss from '../shell/composer.css'
 import rightPanelCss from '../shell/right-panel.css'
@@ -58,6 +60,8 @@ export function installTheme(): void {
     orbCss,
     shellCss,
     centerStreamCss,
+    richUiCss,
+    quoteCss,
     branchSpineRailCss,
     composerCss,
     rightPanelCss,

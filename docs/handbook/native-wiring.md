@@ -299,6 +299,20 @@ UI (`import/`).
   and per-member Stop, persistent `ActionRequired` recovery across reload, Room focus
   right-side isolation, and 5-part IDE preview deduplication without mutating Composer `cwd`.
 
+## Controlled rich UI, memory popover & Context usage ring (E07)
+
+- Host mounts `exodus_ui` via `ctx.tools.register(defineTool(...))` (SQLite migration 12:
+  `rich_ui_views`, `rich_ui_items`, `rich_ui_datasets`, `rich_ui_actions`) with frozen-`cwd`
+  realpath/`O_NOFOLLOW` dataset containment, `v1:<sha256>` version checks, author-bound
+  idempotent `richUiSubmit`/`richUiReconcile`, `acceptPrivateMemberDelivery` + restricted
+  Room projection suppression, and Host `quoteRefs` audience verification (`quote_audience_denied`).
+- Client renders 11 controlled whitelist components (including 5 pure-SVG chart kinds) via
+  pure `{{ui:key}}` anchor parsing (ignoring user text and fenced/inline code), strict local-vs-submit
+  separation, selection & block quoting, `(principal, scope, grantVersion, viewGeneration)`
+  race-guarded Memory Popover, and live `bindingContextUsage` / independent multi-recipient
+  Room Context Ring (`native-rich-ui-security.spec.ts`, `workspace-rich-ui.spec.ts`,
+  `workspace-context-memory.spec.ts`, `binding-context-usage.spec.ts`).
+
 ## NOT_VERIFIED / outside this baseline
 
 - Native Client reconnect (the required alternative Host lifecycle test passes)
@@ -307,7 +321,10 @@ UI (`import/`).
   provider does not call the variant API. Awaited variant deletion tests do not prove
   this future concurrency boundary.
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
+- PTC nested `run_code` parity for `exec.callId` / `output.presentationMeta`, live streaming
+  `Preparing` row for `tool-call-delta`, DSH `ContextMeter` slot, and production restricted-grant
+  provisioning
 - Alaya runtime, E03 3.4 live Alaya joint acceptance (candidate metadata and fail-closed
   `ContextAuthorizationPort` seam verified only; live E04 deferred after frontend
-  E05–E08), live DSH process-folding / workspace file-tree / Diff RPCs, and remaining
-  frontend cards (`E07`–`E08`)
+  E05–E08), live DSH process-folding / workspace file-tree / Diff RPCs, and final
+  frontend management closeout (`E08`)

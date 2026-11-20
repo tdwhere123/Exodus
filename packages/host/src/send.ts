@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { accessSync, closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
-import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort, NativeDeliveryResult, SendCommand } from '@exodus/protocol'
+import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort, NativeDeliveryResult, QuoteRef, SendCommand } from '@exodus/protocol'
 import { MAX_DISPATCH_ATTEMPTS } from '@exodus/protocol'
 import {
   acquireDispatchLease, beginSubmit, dispatchableStates, HostNativeDelivery,
@@ -12,6 +12,7 @@ import { bindingBySession, getBinding, mainBindingForBot, managedBindingBySessio
 import { assertForkAudience, forkExecutionConfig, parseForkCutPoint, validateForkExecutionOverride } from './fork-session.ts'
 import { getBot, readSettings, requireActiveBot } from './identity.ts'
 import { resolveFileRefPath, resolveSendCwd } from './path.ts'
+import { assertQuoteAudience, verifyQuoteMessageRefs } from './rich-ui-views.ts'
 import { requireActiveRoom, requireActiveRoomMember } from './rooms.ts'
 import {
   assertWorkDeliveryAuthority, recheckInheritedEventPaths, responsibleDeliveryBotId, settleRejectedWorkDelivery,
@@ -31,6 +32,7 @@ export type AcceptSendInput = {
   readonly fileRefs?: readonly { readonly path: string }[]
   readonly mode?: 'queue' | 'steer'
   readonly executionOverride?: SendCommand['executionOverride']
+  readonly quoteRefs?: readonly QuoteRef[]
 }
 
 export type AcceptedSend = {
@@ -79,6 +81,7 @@ export function callerPayloadDigest(input: AcceptSendInput): string {
     ...(override === undefined ? {} : { executionOverride: {
       providerId: override.providerId, modelId: override.modelId, effort: override.effort ?? null,
     } }),
+    ...(input.quoteRefs?.length ? { quoteRefs: input.quoteRefs } : {}),
   })
 }
 
@@ -101,7 +104,8 @@ export async function acceptSend(
     requireSendBinding(store, input)
     await validateForkExecutionOverride(native, input.executionOverride)
   }
-  const accepted = store.transact(() => prepareSend(store, native, workspaceRoot, input))
+  const verifiedQuotes = input.quoteRefs?.length && getAcceptedRequest(store, input.requestId) === undefined ? await verifyQuoteMessageRefs(store, native, input.quoteRefs) : undefined
+  const accepted = store.transact(() => prepareSend(store, native, workspaceRoot, input, verifiedQuotes))
   return reconcileAccepted(store, port, accepted)
 }
 
@@ -249,6 +253,7 @@ function prepareSend(
   native: NativeRuntime,
   workspaceRoot: string | undefined,
   input: AcceptSendInput,
+  verifiedQuotes?: ReadonlySet<string>,
 ): AcceptedSend {
   const digest = callerPayloadDigest(input)
   const existing = store.db.prepare(
@@ -261,6 +266,7 @@ function prepareSend(
   const settings = readSettings(store)
   if (settings.globalEmergencyStop) throw denied('global emergency stop is active')
   const bot = requireActiveBot(store, input.botId)
+  assertQuoteAudience(store, input.quoteRefs, [bot.botId], undefined, verifiedQuotes)
   const text = input.text.trim()
   if (text.length === 0) throw invalid('send text is required')
   const binding = requireSendBinding(store, input)

@@ -24,7 +24,7 @@ export interface BotContextMenuProps {
   readonly busy?: boolean | undefined
   readonly onClose: () => void
   readonly onViewProfile: (bot: BotRecord) => void
-  readonly onViewMemory: (bot: BotRecord, anchorEl: HTMLElement | null) => void
+  readonly onViewMemory?: ((bot: BotRecord, anchorEl: HTMLElement | null) => void) | undefined
   readonly onSetCoordinator?: ((bot: BotRecord, room: RoomRecord) => void) | undefined
   readonly onArchiveBot: (bot: BotRecord) => void
 }
@@ -169,20 +169,13 @@ export function BotContextMenu({
         <span className="ex-bot-menu__label">查看资料与模型</span>
       </button>
 
-      <button
-        ref={el => { itemRefs.current[idx++] = el }}
-        type="button"
-        role="menuitem"
-        className="ex-bot-menu__item"
-        data-menu-action="view-memory"
-        onClick={() => {
-          onClose()
-          onViewMemory(bot, state.restoreFocusTo ?? null)
-        }}
-      >
-        <BookOpen size={15} strokeWidth={1.5} aria-hidden="true" />
-        <span className="ex-bot-menu__label">查看记忆</span>
-      </button>
+      {onViewMemory && !room && (
+        <button ref={el => { itemRefs.current[idx++] = el }} type="button" role="menuitem" className="ex-bot-menu__item"
+          data-menu-action="view-memory" onClick={() => { onClose(); onViewMemory(bot, state.restoreFocusTo ?? null) }}>
+          <BookOpen size={15} strokeWidth={1.5} aria-hidden="true" />
+          <span className="ex-bot-menu__label">查看记忆</span>
+        </button>
+      )}
 
       {room && (
         <button

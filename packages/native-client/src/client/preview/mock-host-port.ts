@@ -4,12 +4,15 @@ import {
   roomId,
   type BotRecord,
   type ExodusHostPort,
+  type HostCommandRequests,
   type HostEventCursor,
   type RoomMember,
   type RoomRecord,
 } from '@exodus/protocol'
 import { MOCK_BOTS } from './fixtures/scenarios.ts'
+import { mockBindingContextUsage, mockRoomContextUsage } from './mock-context-usage.ts'
 import { createMockHostState, type MockHostState } from './mock-host-state.ts'
+import { mockRichUiAction, mockRichUiDataset, mockRichUiViews } from './mock-rich-ui.ts'
 import { handleMockSessionCommand, isMockSessionCommand } from './mock-session-commands.ts'
 import { handleMockWorkCommand, isMockWorkCommand } from './mock-work-commands.ts'
 
@@ -59,6 +62,9 @@ export function createMockHostController(): MockHostController {
 
   const port = hostPort('mock_unwired', async (method, rawRequest) => {
     const req = (rawRequest ?? {}) as Record<string, unknown>
+    if ((method === 'send' || method === 'sendRoomMessage') && (req as Pick<HostCommandRequests['send'], 'quoteRefs'>).quoteRefs?.length) {
+      throw new Error('quote_audience_denied')
+    }
     if (isMockSessionCommand(method)) return handleMockSessionCommand(state, method, req)
     if (isMockWorkCommand(method)) return handleMockWorkCommand(state, method, req)
 
@@ -71,6 +77,18 @@ export function createMockHostController(): MockHostController {
         return state.settings
       case 'events':
         return buildEventsPage(state, req.cursor as HostEventCursor)
+      case 'richUiViews':
+        return mockRichUiViews(req as HostCommandRequests['richUiViews'])
+      case 'richUiDataset':
+        return mockRichUiDataset(req as HostCommandRequests['richUiDataset'])
+      case 'richUiSubmit':
+        return mockRichUiAction(req as HostCommandRequests['richUiSubmit'])
+      case 'richUiReconcile':
+        return mockRichUiAction(req as HostCommandRequests['richUiReconcile'])
+      case 'bindingContextUsage':
+        return mockBindingContextUsage(state, (req as HostCommandRequests['bindingContextUsage']).bindingId)
+      case 'roomContextUsage':
+        return mockRoomContextUsage(state, req as HostCommandRequests['roomContextUsage'])
       case 'createBot': {
         const now = Date.now()
         const newId = botId(`bot-mock-${now}`)

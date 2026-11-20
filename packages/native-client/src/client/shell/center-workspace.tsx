@@ -13,7 +13,7 @@ import { ProfileView } from '../profile/profile-view.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { RespondActionInput } from './action-required-list.tsx'
 import { computeRestoredScrollTop } from './branch-origin.ts'
-import { MOCK_CONTEXT_USAGE_BY_TARGET, MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
+import { MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.ts'
 import { CenterSubViewWorkspace } from './center-branch-view.tsx'
@@ -73,6 +73,7 @@ export interface CenterWorkspaceProps {
   readonly originUnavailableNotice?: string | null | undefined
   readonly suppressHeaderProvenance?: boolean
   readonly activeBranchView: ActiveBranchView
+  readonly openProfileMemory?: boolean
   readonly mockImageDataUrl?: string | undefined
   readonly hostPort: ExodusHostPort
   readonly importPort: ImportSurfacePort
@@ -106,7 +107,7 @@ export function CenterWorkspace({
   actionRequired, pendingActionIds, topologyGraph, catalog, botActivity, batchCards, draft, drafts,
   activeBindingCwd, sessionCardOpen, sessionCardOverlay, sessionCardNode, workerCount, rightPanelOpen,
   wenkaiEnabled, fallbackNotice, originUnavailableNotice = null, suppressHeaderProvenance = false,
-  activeBranchView, mockImageDataUrl, hostPort, importPort, memoryPort,
+  activeBranchView, openProfileMemory = false, mockImageDataUrl, hostPort, importPort, memoryPort,
   onChangeDraft, onToggleSessionCard, onToggleRightPanel, onToggleWenkai, onSelectBot, onOpenImport,
   onNavigateProfile, onRefreshHost, onRetryBatchFailed, onSelectBranchView, onReturnToOrigin,
   onSupplementWorker, onRespondAction, onForkFromMessage, onOpenBotMemory, onOpenRoomMemory, onBotContextMenu,
@@ -315,7 +316,8 @@ export function CenterWorkspace({
   }
   if (routeKind === 'profile') {
     return renderStaticPage('个人中心', '个人中心', (
-      <ProfileView bots={bots} catalog={catalog} hostPort={hostPort} memoryPort={memoryPort} onRefreshHost={onRefreshHost} />
+      <ProfileView bots={bots} catalog={catalog} hostPort={hostPort} memoryPort={memoryPort} onRefreshHost={onRefreshHost}
+        key={openProfileMemory ? 'memory' : 'profile'} initialTab={openProfileMemory ? 'memory' : 'overview'} />
     ))
   }
 
@@ -331,7 +333,7 @@ export function CenterWorkspace({
     const coord = members.find(m => m.botId === activeRoom.coordinatorBotId) ?? null
     const roomTopbar = renderTopbar(
       <RoomTopbarIdentity
-        room={activeRoom} coordinator={coord} members={members} botMap={botMap}
+        room={activeRoom} coordinator={coord} members={members} botMap={botMap} activeBranchView={activeBranchView}
         sessionCardOpen={sessionCardOpen} workerCount={workerCount}
         onOpenRoomMemory={onOpenRoomMemory} onBotContextMenu={onBotContextMenu} onOpenSessionCard={onToggleSessionCard}
       />,
@@ -362,6 +364,7 @@ export function CenterWorkspace({
   const botTopbar = renderTopbar(
     <BotTopbarIdentity
       bot={authoritativeBot} status={activeStatus} activeBranchView={activeBranchView}
+      forkOwner={activeBranchView.kind === 'fork' ? botMap.get(activeBranchView.ownerBotId) : undefined}
       sessionCardOpen={sessionCardOpen} workerCount={workerCount}
       onOpenBotMemory={onOpenBotMemory} onBotContextMenu={onBotContextMenu} onOpenSessionCard={onToggleSessionCard}
     />,
@@ -425,6 +428,8 @@ export function CenterWorkspace({
             ) : (
               <BotChatStream
                 messages={displayMessages} batchCards={batchCards} delegationsByMessage={delegationsByMessage}
+                richUiScope={activeBinding ? { kind: 'binding', bindingId: activeBinding.bindingId } : null}
+                authorBotId={authoritativeBot ? toBotId(authoritativeBot.botId) : undefined}
                 onSelectBot={onSelectBot} onSelectBranchView={onSelectBranchView}
                 onRetryBatchFailed={onRetryBatchFailed} onForkFromTurn={handleForkFromTurn}
               />
@@ -450,9 +455,11 @@ export function CenterWorkspace({
             modelValue={activeModelSpec} modelDisplayName={activeModelDisplay} modelOptions={catalogOptions}
             effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
             cwd={activeBindingCwd} gitBranch={isMock ? 'main' : null}
-            dataSource={hostPort.dataSource} memoryPort={memoryPort}
-            contextViewRef={{ kind: 'main', botId: toBotId(authoritativeBot.botId) }}
-            contextUsage={isMock ? MOCK_CONTEXT_USAGE_BY_TARGET[authoritativeBot.botId] ?? null : null}
+            dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
+            contextRefreshKey={displayMessages.findLast(message => message.role === 'bot')?.id}
+            contextTarget={activeBinding
+              ? { kind: 'binding', bindingId: activeBinding.bindingId, botId: toBotId(authoritativeBot.botId), viewKind: 'main' }
+              : { kind: 'none' }}
             runStripState={runStripState}
             queueStripNode={(
               <SessionQueueStrip
@@ -465,7 +472,7 @@ export function CenterWorkspace({
             )}
             workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []} mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
             onChange={text => onChangeDraft(`bot:${authoritativeBot.botId}`, text)}
-            onSubmit={(payload: ComposerSubmitPayload) => { void sessionSend.submitSend(draft, payload.fileRefs) }}
+            onSubmit={(payload: ComposerSubmitPayload) => sessionSend.submitSend(payload.text, payload.fileRefs, payload.quoteRefs)}
             onSteer={text => { void sessionSend.submitSteer(text) }}
             onStop={() => { void sessionSend.stopCurrentTurn() }}
             onOpenRunDetails={view => onSelectBranchView(view)}

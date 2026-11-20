@@ -1,7 +1,9 @@
+import { parseQuoteRef, RICH_UI_LIMITS } from '@exodus/protocol'
 import type {
   DeliveryState,
   ExodusHostPort,
   QueueSnapshot,
+  QuoteRef,
   SendCommand,
   SendReceipt,
 } from '@exodus/protocol'
@@ -29,6 +31,7 @@ export interface SendLedgerEntry {
   readonly text: string
   readonly cwd: string | null
   readonly fileRefs: readonly { readonly path: string }[]
+  readonly quoteRefs?: readonly QuoteRef[] | undefined
   readonly mode: 'queue' | 'steer'
   readonly targetTurn?: number | undefined
   readonly executionOverride?: SendExecutionOverride | undefined
@@ -109,6 +112,10 @@ export function readSendLedger(storage: LedgerStorage): Readonly<Record<string, 
 function isValidLedgerEntry(value: unknown): value is SendLedgerEntry {
   if (typeof value !== 'object' || value === null) return false
   const rec = value as Record<string, unknown>
+  if (rec.quoteRefs !== undefined) {
+    if (!Array.isArray(rec.quoteRefs) || rec.quoteRefs.length > RICH_UI_LIMITS.maxQuoteRefs) return false
+    try { rec.quoteRefs.forEach(parseQuoteRef) } catch { return false }
+  }
   return (
     typeof rec.draftKey === 'string'
     && typeof rec.rev === 'number'
@@ -172,6 +179,7 @@ export interface BeginSubmissionParams {
   readonly text: string
   readonly cwd: string | null
   readonly fileRefs: readonly { readonly path: string }[]
+  readonly quoteRefs?: readonly QuoteRef[] | undefined
   readonly mode: 'queue' | 'steer'
   readonly targetTurn?: number | undefined
   readonly executionOverride?: SendExecutionOverride | undefined
@@ -194,6 +202,7 @@ export function beginSendSubmission(
     text: params.text,
     cwd: params.mode === 'steer' ? null : params.cwd,
     fileRefs: params.mode === 'steer' ? [] : params.fileRefs,
+    ...(params.mode === 'queue' && params.quoteRefs?.length ? { quoteRefs: params.quoteRefs } : {}),
     mode: params.mode,
     ...(params.mode === 'steer' && params.targetTurn !== undefined ? { targetTurn: params.targetTurn } : {}),
     ...(params.mode !== 'steer' && params.executionOverride ? { executionOverride: params.executionOverride } : {}),
@@ -231,6 +240,7 @@ export function buildSendCommandFromLedger(entry: SendLedgerEntry): SendCommand 
     text: entry.text,
     ...(entry.cwd !== null ? { cwd: entry.cwd } : {}),
     ...(entry.fileRefs.length > 0 ? { fileRefs: entry.fileRefs } : {}),
+    ...(entry.quoteRefs?.length ? { quoteRefs: entry.quoteRefs } : {}),
     ...(entry.executionOverride
       ? {
           executionOverride: {
@@ -315,6 +325,23 @@ export function settleSendTransportFailure(
   }
 }
 
+export function isQuoteAudienceDenied(message: string): boolean {
+  return /(?:^|:\s+)quote_audience_denied$/.test(message.trim())
+}
+
+export function settleQuoteAudienceDenial(entry: SendLedgerEntry, storage: LedgerStorage | null): SendControllerState {
+  if (storage && getSendLedgerEntry(storage, entry.draftKey)?.requestId === entry.requestId) {
+    removeSendLedgerEntry(storage, entry.draftKey)
+  }
+  return {
+    draftKey: entry.draftKey,
+    phase: {
+      kind: 'admitted', rev: entry.rev, requestId: entry.requestId,
+      deliveryState: 'rejected', receipt: null, error: 'quote_audience_denied',
+    },
+  }
+}
+
 export function isRequestVisiblyQueued(params: {
   readonly phase: SendPhase
   readonly queue: QueueSnapshot | null
@@ -335,6 +362,7 @@ export function isReconcileNotFoundError(error: unknown): boolean {
 export type ReconcileOutcome =
   | { readonly outcome: 'reconciled'; readonly receipt: SendReceipt }
   | { readonly outcome: 'resubmitted'; readonly receipt: SendReceipt }
+  | { readonly outcome: 'quote_audience_denied' }
   | { readonly outcome: 'still_unknown'; readonly error: string }
 
 /**
@@ -362,9 +390,11 @@ export async function reconcileOrResubmit(params: {
     const receipt = await hostPort.request('send', buildSendCommandFromLedger(entry))
     return { outcome: 'resubmitted', receipt }
   } catch (resubmitError) {
+    const error = resubmitError instanceof Error ? resubmitError.message : String(resubmitError)
+    if (entry.quoteRefs?.length && isQuoteAudienceDenied(error)) return { outcome: 'quote_audience_denied' }
     return {
       outcome: 'still_unknown',
-      error: resubmitError instanceof Error ? resubmitError.message : String(resubmitError),
+      error,
     }
   }
 }

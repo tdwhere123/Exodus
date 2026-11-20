@@ -3,7 +3,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostEventCursor } from '@exodus/protocol'
+import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostEventCursor, type QuoteRef } from '@exodus/protocol'
 import { listActionRequired, respondActionRequired } from './action-required.ts'
 import { insertBinding, bindingBySession, managedBindingBySession, mainBindingForBot } from './bindings.ts'
 import { authorizeCreation, mountCreationTool } from './creation-admission.ts'
@@ -31,7 +31,11 @@ import { type NativeRuntime } from './native-runtime.ts'
 import { eventsSince, markRead, readAlerts, readRoomAlerts, refuseMemorySearch, searchMain, searchRoom, mountNativeProjection, recoverNativeProjection } from './projection.ts'
 import { cancelWorkItemAndStop, editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
 import { mountExodusRemote } from './remotes.ts'
-import { roomContextUsage } from './room-context-usage.ts'
+import { reconcileRichUiAction, submitRichUiAction } from './rich-ui-actions.ts'
+import { readRichUiDataset } from './rich-ui-datasets.ts'
+import { mountRichUiTool } from './rich-ui-tool.ts'
+import { assertQuoteAudience, listRichUiViews } from './rich-ui-views.ts'
+import { readBindingUsage, roomContextUsage } from './room-context-usage.ts'
 import { createRoomSummary } from './room-context-sync.ts'
 import { cancelRoomDelivery, deleteRoomSessionOrphans, listRoomMessages, reconcileRoomCancellations, sendRoomMessage } from './room-send.ts'
 import { markRoomRead, projectRoomStreamFrame, recoverRoomProjections } from './room-stream-projection.ts'
@@ -85,11 +89,13 @@ export class ExodusHost {
     const unpreset = registerWorkerPreset(ctx)
     const unremote = mountExodusRemote(ctx, this)
     const untool = mountCreationTool(ctx, this)
+    const unrichUiTool = mountRichUiTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
     const unstream = native.onAssistantStream((sessionId, frame) => projectRoomStreamFrame(this.store, sessionId, frame))
     this.uninstall = async () => {
       const remoteDisposal = unremote.dispose()
       untool()
+      unrichUiTool()
       await remoteDisposal
       await Promise.allSettled([...this.creations])
       stopExecution()
@@ -197,7 +203,8 @@ export class ExodusHost {
     })
   }
 
-  async send(input: AcceptSendInput) {
+  async send(input: AcceptSendInput & { readonly quoteRefs?: readonly QuoteRef[] }) {
+    assertQuoteAudience(input.quoteRefs)
     if (this.closed) throw new Error('Exodus Host owner is closed')
     await this.ready
     if (this.closed) throw new Error('Exodus Host owner is closed')
@@ -358,8 +365,9 @@ export class ExodusHost {
       return restoreRoom(this.store, input.roomId, input.expectedVersion)
     })
   }
-  sendRoomMessage(input: Parameters<typeof sendRoomMessage>[3]) {
+  sendRoomMessage(input: Parameters<typeof sendRoomMessage>[3] & { readonly quoteRefs?: readonly QuoteRef[] }) {
     return this.creating(async () => {
+      assertQuoteAudience(input.quoteRefs)
       await this.ready
       return sendRoomMessage(this.store, this.native, this.config.workspaceRoot, input)
     })
@@ -384,6 +392,21 @@ export class ExodusHost {
   }
   roomContextUsage(input: Parameters<typeof roomContextUsage>[2]) {
     return roomContextUsage(this.store, this.native, input)
+  }
+  bindingContextUsage(bindingId: string) {
+    return readBindingUsage(this.store, this.native, bindingId)
+  }
+  richUiViews(input: Parameters<typeof listRichUiViews>[1]) {
+    return listRichUiViews(this.store, input)
+  }
+  richUiDataset(input: Parameters<typeof readRichUiDataset>[1]) {
+    return readRichUiDataset(this.store, input)
+  }
+  richUiSubmit(input: Parameters<typeof submitRichUiAction>[1]) {
+    return submitRichUiAction(this.store, input)
+  }
+  richUiReconcile(input: Parameters<typeof reconcileRichUiAction>[1]) {
+    return reconcileRichUiAction(this.store, input)
   }
   createRoomSummary(input: Parameters<typeof createRoomSummary>[1]) {
     return createRoomSummary(this.store, input)

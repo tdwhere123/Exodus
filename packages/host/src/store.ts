@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { HostEvent } from '@exodus/protocol'
+import { RICH_UI_MIGRATION_SQL } from './rich-ui-schema.ts'
 import { ROOM_AUTHORITY_MIGRATION_SQL, ROOM_MIGRATION_SQL } from './room-schema.ts'
 
 const MIGRATIONS: readonly string[] = [
@@ -352,6 +353,7 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE accepted_requests ADD COLUMN execution_overridden INTEGER NOT NULL DEFAULT 0 CHECK (execution_overridden IN (0, 1));
   CREATE INDEX accepted_fork_execution_overrides ON accepted_requests (binding_id) WHERE execution_overridden = 1;
   `,
+  RICH_UI_MIGRATION_SQL,
 ]
 
 function processStart(pid: number): string {

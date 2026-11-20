@@ -1,4 +1,5 @@
 import type { RoomCommandMethod } from './host-command.ts'
+import { quoteRefsCheck } from './rich-ui-command-codecs.ts'
 import {
   parseRoomBoundedSummary,
   parseRoomDelivery,
@@ -34,6 +35,7 @@ export const roomRequestSchemas: Record<RoomCommandMethod, Check> = {
     replyToMessageId: nullable(nonEmptyString),
     cwd: nullable(nonEmptyString),
     fileRefs: fileRefsCheck,
+    quoteRefs: quoteRefsCheck,
   }),
   cancelRoomDelivery: shape({ roomId: nonEmptyString, roomMessageId: nonEmptyString }, { deliveryId: nullable(nonEmptyString) }),
   markRoomRead: shape({ roomId: nonEmptyString, roomMessageId: nonEmptyString, seenContentVersion: nonNegInt, seenIsFinal: booleanCheck }),

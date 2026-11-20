@@ -4,8 +4,11 @@ import type { AvatarSpec, BotProfile, BotRecord, WorkspaceSettings } from './bot
 import type { DeliveryState } from './delivery.ts'
 import type { AlertCounts, EventPage, HostEventCursor, MainSearchHit, MessageReadState, RoomSearchHit } from './events.ts'
 import { requestSchemas, resultParsers } from './host-command-codecs.ts'
-import type { BindingId, BotId, DeliveryId, RoomId } from './ids.ts'
+import type { ActionId, BindingId, BotId, DeliveryId, RoomId } from './ids.ts'
 import type { LifecycleOp } from './lifecycle.ts'
+import type {
+  BindingContextUsage, QuoteRef, RichUiActionReceipt, RichUiDatasetPage, RichUiScopeRef, RichUiStateDelta, RichUiView,
+} from './rich-ui.ts'
 import type {
   RoomBoundedSummary,
   RoomDelivery,
@@ -48,6 +51,7 @@ export type SendCommand = {
   text: string
   cwd?: string | null
   fileRefs?: readonly { path: string }[]
+  quoteRefs?: readonly QuoteRef[]
   mode?: 'queue' | 'steer'
   targetTurn?: number
   executionOverride?: { readonly providerId: string, readonly modelId: string, readonly effort?: string | null }
@@ -216,11 +220,20 @@ export interface HostCommandRequests {
     replyToMessageId?: string | null
     cwd?: string | null
     fileRefs?: readonly { path: string }[]
+    quoteRefs?: readonly QuoteRef[]
   }
   cancelRoomDelivery: { roomId: string, roomMessageId: string, deliveryId?: string | null }
   markRoomRead: { roomId: string, roomMessageId: string, seenContentVersion: number, seenIsFinal: boolean }
   roomMessages: { roomId: string, afterSeq?: number | null, beforeSeq?: number | null, limit?: number }
   roomContextUsage: { roomId: string, mentionedBotIds?: readonly string[] }
+  bindingContextUsage: { bindingId: string }
+  richUiViews: { scope: RichUiScopeRef, afterCreatedAt?: number }
+  richUiDataset: { viewId: string, itemId: string, offset: number, limit: number, expectedSourceVersion: string }
+  richUiSubmit: {
+    actionId: ActionId, viewId: string, itemId: string, kind: 'submit' | 'continue',
+    stateDelta: RichUiStateDelta, sourceVersion: string | null, actionSchemaVersion: number
+  }
+  richUiReconcile: { actionId: ActionId }
   createRoomSummary: {
     requestId: string
     roomId: string
@@ -289,6 +302,11 @@ export interface HostCommandResults {
   markRoomRead: RoomReadState
   roomMessages: RoomMessagesPage
   roomContextUsage: RoomContextUsageResult
+  bindingContextUsage: BindingContextUsage
+  richUiViews: readonly RichUiView[]
+  richUiDataset: RichUiDatasetPage
+  richUiSubmit: RichUiActionReceipt
+  richUiReconcile: RichUiActionReceipt
   createRoomSummary: RoomBoundedSummary
 }
 

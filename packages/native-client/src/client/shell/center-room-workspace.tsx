@@ -15,7 +15,7 @@ import {
 import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import { computeRestoredScrollTop } from './branch-origin.ts'
-import { MOCK_CONTEXT_USAGE_BY_TARGET, MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
+import { MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.ts'
 import { buildMainSpineItems } from './center-stream-model.ts'
@@ -211,7 +211,7 @@ export function CenterRoomWorkspace({
   }, [activeRoom.roomId, activeBranchView, syncFollowState])
 
   const submitRoomMessage = useCallback(async (payload: ComposerSubmitPayload) => {
-    if (sending || !draft.trim()) return false
+    if (sending || !payload.text.trim()) return false
     setSending(true)
     setSendError(null)
     try {
@@ -219,10 +219,11 @@ export function CenterRoomWorkspace({
       const result = await hostPort.request('sendRoomMessage', {
         requestId: `room-send:${activeRoom.roomId}:${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         roomId: activeRoom.roomId,
-        text: draft.trim(),
+        text: payload.text.trim(),
         ...(mentions.length > 0 ? { mentions } : {}),
         ...(activeBindingCwd ? { cwd: activeBindingCwd } : {}),
         ...(payload.fileRefs.length > 0 ? { fileRefs: payload.fileRefs } : {}),
+        ...(payload.quoteRefs.length > 0 ? { quoteRefs: payload.quoteRefs } : {}),
       })
       if (result.kind === 'rejected_targets') {
         setSendError(result.error.message)
@@ -238,7 +239,7 @@ export function CenterRoomWorkspace({
     } finally {
       setSending(false)
     }
-  }, [sending, draft, hostPort, activeRoom.roomId, activeBindingCwd, onChangeDraft, onRefreshHost])
+  }, [sending, hostPort, activeRoom.roomId, activeBindingCwd, onChangeDraft, onRefreshHost])
 
   const handleCancelDelivery = useCallback(async (roomMessageId: string, deliveryId: string | null) => {
     setBusyDeliveryId(deliveryId ?? roomMessageId)
@@ -338,6 +339,7 @@ export function CenterRoomWorkspace({
               <>
                 <RoomChatStream
                   messages={roomMessages}
+                  richUiScope={{ kind: 'room', roomId: toRoomId(activeRoom.roomId) }}
                   botMap={botMap}
                   renderMessageDeliveries={renderMessageDeliveries}
                   onSelectBot={onSelectBot}
@@ -383,9 +385,11 @@ export function CenterRoomWorkspace({
           cwd={activeBindingCwd}
           gitBranch={isMock ? 'main' : null}
           dataSource={hostPort.dataSource}
+          hostPort={hostPort}
           memoryPort={memoryPort}
-          contextViewRef={{ kind: 'room', roomId: toRoomId(activeRoom.roomId) }}
-          contextUsage={isMock ? MOCK_CONTEXT_USAGE_BY_TARGET[activeRoom.roomId] ?? null : null}
+          contextRefreshKey={JSON.stringify([activeRoom.version, roomMessages.filter(message =>
+            message.authorKind === 'bot' && message.finalityState !== 'streaming').map(message => [message.seq, message.contentVersion])])}
+          contextTarget={{ kind: 'room', roomId: toRoomId(activeRoom.roomId), mentionedBotIds: [] }}
           workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
           mentionBots={memberBots}
           mockImageDataUrl={isMock ? mockImageDataUrl : undefined}

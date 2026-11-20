@@ -22,16 +22,18 @@ export function ProfileView({
   catalog,
   hostPort,
   memoryPort,
+  initialTab = 'overview',
   onRefreshHost,
 }: {
   readonly bots: readonly BotRecord[]
   readonly catalog: readonly ModelEntry[]
   readonly hostPort: ExodusHostPort
   readonly memoryPort: MemorySurfacePort
+  readonly initialTab?: ProfileTabId
   readonly onRefreshHost: () => Promise<void>
 }) {
   const { mode } = useSurfaces()
-  const [activeTab, setActiveTab] = useState<ProfileTabId>('overview')
+  const [activeTab, setActiveTab] = useState<ProfileTabId>(initialTab)
   const tabListRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Partial<Record<ProfileTabId, HTMLButtonElement | null>>>({})
   const [indicator, setIndicator] = useState<{ readonly x: number; readonly width: number }>({

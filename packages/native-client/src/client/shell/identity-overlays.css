@@ -94,11 +94,14 @@
 }
 
 /* Lightweight Level-1 Memory Popover (360px, surface-raised, 12px radius) */
+.ex-stage__caption-name { font-size: 13px; color: var(--ex-ink); }
+span.ex-center__identity-trigger { cursor: default; }
+
 .ex-memory-popover {
   position: fixed;
   z-index: 55;
   width: min(360px, calc(100vw - 24px));
-  max-height: 420px;
+  max-height: min(420px, calc(100dvh - 24px));
   border-radius: var(--ex-radius-md);
   border: 1px solid var(--ex-border);
   background: var(--ex-surface-raised);
@@ -222,6 +225,7 @@
 }
 
 .ex-memory-popover__item {
+  width: 100%;
   padding: 8px 10px;
   border-radius: var(--ex-radius-sm);
   border: 1px solid var(--ex-hairline-soft);
@@ -229,13 +233,20 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
 }
+
+.ex-memory-popover__item:hover,
+.ex-memory-popover__item:focus-visible { background: var(--ex-selected); }
 
 .ex-memory-popover__excerpt {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
   color: var(--ex-ink);
+  overflow-wrap: anywhere;
 }
 
 .ex-memory-popover__meta {
@@ -274,6 +285,9 @@
 .ex-memory-popover__network-btn:focus-visible {
   background: var(--ex-selected);
 }
+
+.ex-memory-popover__more { margin-top: 8px; }
+.ex-memory-popover__more:disabled { cursor: default; color: var(--ex-ink-tertiary); }
 
 @media (prefers-reduced-motion: reduce) {
   .ex-bot-menu,

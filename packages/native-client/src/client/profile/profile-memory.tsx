@@ -76,7 +76,7 @@ export function ProfileMemory({
         setUnavailableReason(null)
       }
       if (recentRes.status === 'ok') {
-        setRecentItems(recentRes.value)
+        setRecentItems(recentRes.value.items)
       } else {
         setRecentItems([])
       }

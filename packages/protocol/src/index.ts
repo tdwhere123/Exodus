@@ -405,6 +405,7 @@ export {
   parseDeliveredMemoryEntry,
   parseMemoryDetailView,
   parseMemoryItemView,
+  parseMemoryPage,
   parseMemoryScope,
   type ContextDeliveryView,
   type ConversationViewRef,
@@ -412,6 +413,19 @@ export {
   type MemoryAdminLens,
   type MemoryDetailView,
   type MemoryItemView,
+  type MemoryPage,
   type MemoryScope,
   type MemorySurfacePort,
 } from './memory-surface.ts'
+export {
+  RICH_UI_TOOL_NAME, RICH_UI_COMPONENT_VERSION, RICH_UI_ACTION_SCHEMA_VERSION,
+  RICH_UI_COMPONENT_TYPES, RICH_UI_CHART_KINDS, RICH_UI_LIMITS,
+  parseRichUiToolArgs, parseRichUiView, parseRichUiDatasetPage, parseRichUiActionReceipt,
+  parseRichUiScopeRef, parseRichUiStateDelta, parseQuoteRef, parseBindingContextUsage,
+  type RichUiToolArgs, type RichUiView, type RichUiItemView, type RichUiDatasetMeta,
+  type RichUiDatasetPage, type RichUiScopeRef, type RichUiActionRejectReason,
+  type RichUiActionReceipt, type QuoteRef, type BindingContextUsage, type ContextSegments,
+  type RichUiScalar, type RichUiColumnSpec, type RichUiSourceInput, type RichUiFieldMap,
+  type RichUiComponentType, type RichUiChartKind, type RichUiParams, type RichUiItemInput,
+  type RichUiStateDelta, type RichUiDegradeReason,
+} from './rich-ui.ts'

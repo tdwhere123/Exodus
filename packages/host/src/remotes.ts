@@ -158,6 +158,11 @@ function dispatch<K extends HostCommandMethod>(host: ExodusHost, method: K, valu
     case 'markRoomRead': return host.markRoomRead(input('markRoomRead'))
     case 'roomMessages': return host.roomMessages(input('roomMessages'))
     case 'roomContextUsage': return host.roomContextUsage(input('roomContextUsage'))
+    case 'bindingContextUsage': return host.bindingContextUsage(input('bindingContextUsage').bindingId)
+    case 'richUiViews': return host.richUiViews(input('richUiViews'))
+    case 'richUiDataset': return host.richUiDataset(input('richUiDataset'))
+    case 'richUiSubmit': return host.richUiSubmit(input('richUiSubmit'))
+    case 'richUiReconcile': return host.richUiReconcile(input('richUiReconcile'))
     case 'createRoomSummary': return host.createRoomSummary(input('createRoomSummary'))
   }
 }

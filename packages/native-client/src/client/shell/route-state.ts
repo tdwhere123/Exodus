@@ -1,15 +1,17 @@
-import type { BotRecord, RoomRecord, WorkspaceSettings } from '@exodus/protocol'
+import { memoryRef, parseMemoryScope, type BotRecord, type MemoryRef, type MemoryScope, type RoomRecord, type WorkspaceSettings } from '@exodus/protocol'
 import { RIGHT_PANEL_DEFAULT, RIGHT_PANEL_MIN } from './panel-resize.ts'
 
 export type RouteKind = 'bot' | 'room' | 'onboarding' | 'settings' | 'profile'
 export type IdePanelTab = 'files' | 'preview' | 'changes'
 export type RightPanelTab = IdePanelTab | null
 export type SuspendedSurface = 'session' | 'panel' | null
+type MemoryFocus = { readonly scope: MemoryScope, readonly memoryRef: MemoryRef | null }
 
 export type PersistedRouteState = {
   readonly routeKind: RouteKind
   readonly targetId: string | null
   readonly anchorMessageId: string | null
+  readonly memoryFocus?: MemoryFocus
   readonly railCollapsed: boolean
   readonly sessionCardOpen: boolean
   readonly rightPanelOpen: boolean
@@ -50,6 +52,15 @@ export const DEFAULT_ROUTE_STATE: PersistedRouteState = {
   rightPanelTab: null,
   drafts: {},
   wenkaiEnabled: true,
+}
+
+function restoreMemoryFocus(focus: MemoryFocus | undefined): MemoryFocus | undefined {
+  if (!focus || (focus.memoryRef !== null && (typeof focus.memoryRef !== 'string' || !focus.memoryRef.trim()))) return
+  try {
+    return { scope: parseMemoryScope(focus.scope), memoryRef: focus.memoryRef === null ? null : memoryRef(focus.memoryRef) }
+  } catch {
+    return undefined
+  }
 }
 
 export function loadPersistedRouteState(): PersistedRouteState {
@@ -100,10 +111,12 @@ export function loadPersistedRouteState(): PersistedRouteState {
       sessionCardOpen = false
     }
 
+    const memoryFocus = validKind === 'profile' ? restoreMemoryFocus(parsed.memoryFocus) : undefined
     return {
       routeKind: validKind,
       targetId: typeof parsed.targetId === 'string' ? parsed.targetId : null,
       anchorMessageId: typeof parsed.anchorMessageId === 'string' ? parsed.anchorMessageId : null,
+      ...(memoryFocus ? { memoryFocus } : {}),
       railCollapsed: Boolean(parsed.railCollapsed),
       sessionCardOpen,
       rightPanelOpen,

@@ -1,9 +1,10 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { Check, Copy, GitBranch } from 'lucide-react'
-import type { BotRecord, RoomMessage } from '@exodus/protocol'
+import { botId, type BotId, type BotRecord, type RichUiScopeRef, type RoomMessage } from '@exodus/protocol'
 import { CreationResultCard } from '../onboarding/creation-result-card.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import { resolveAvatarSpec } from '../orb/orb-palette.ts'
+import { AssistantBody, ProseParagraphs } from '../rich-ui/assistant-body.tsx'
 import type { ActiveBranchView } from './branch-view-models.ts'
 import {
   formatTimeOfDay,
@@ -14,19 +15,8 @@ import {
   type InlineDelegationItem,
 } from './center-stream-model.ts'
 import { DelegationRow } from './delegation-row.tsx'
+import { messageQuoteAttrs } from './quote-anchor-attrs.ts'
 import { TurnProcessRow } from './turn-process-row.tsx'
-
-function ProseParagraphs({ text }: { readonly text: string }) {
-  const blocks = text.split(/\n{2,}/)
-  if (blocks.length <= 1) return <p className="ex-msg-p">{text}</p>
-  return (
-    <>
-      {blocks.map((block, index) => (
-        <p key={index} className="ex-msg-p">{block}</p>
-      ))}
-    </>
-  )
-}
 
 function BotHoverActions({
   messageId,
@@ -79,6 +69,8 @@ function BotHoverActions({
 
 export function BotChatStream({
   messages,
+  richUiScope,
+  authorBotId,
   batchCards = [],
   delegationsByMessage = {},
   turnIdPrefix = 'chat',
@@ -88,6 +80,8 @@ export function BotChatStream({
   onForkFromTurn,
 }: {
   readonly messages: readonly ChatMessageView[]
+  readonly richUiScope: RichUiScopeRef | null
+  readonly authorBotId?: BotId | undefined
   readonly batchCards?: readonly BatchCardState[] | undefined
   readonly delegationsByMessage?: Readonly<Record<string, readonly InlineDelegationItem[]>> | undefined
   readonly turnIdPrefix?: string | undefined
@@ -116,7 +110,7 @@ export function BotChatStream({
 
             {msg.role === 'user' ? (
               <div className="ex-msg-turn" data-turn-id={turnId}>
-                <div className="ex-msg-user">
+                <div className="ex-msg-user" {...messageQuoteAttrs(richUiScope, msg.id)}>
                   <ProseParagraphs text={msg.text} />
                 </div>
               </div>
@@ -124,8 +118,8 @@ export function BotChatStream({
               <div className="ex-msg-turn" data-turn-id={turnId}>
                 <div className="ex-msg-bot ex-msg-bot--frameless">
                   {msg.process && <TurnProcessRow process={msg.process} />}
-                  <div className="ex-msg-bot__body">
-                    <ProseParagraphs text={msg.text} />
+                  <div className="ex-msg-bot__body" {...messageQuoteAttrs(richUiScope, msg.id)}>
+                    <AssistantBody scope={richUiScope} messageId={msg.id} text={msg.text} final authorBotId={authorBotId} />
                   </div>
                   {delegations.length > 0 && (
                     <div className="ex-msg-bot__delegations">
@@ -173,6 +167,7 @@ export function BotChatStream({
 
 export function RoomChatStream({
   messages,
+  richUiScope,
   botMap,
   delegationsByMessage = {},
   renderMessageDeliveries,
@@ -180,6 +175,7 @@ export function RoomChatStream({
   onSelectBranchView,
 }: {
   readonly messages: readonly RoomMessage[]
+  readonly richUiScope: Extract<RichUiScopeRef, { kind: 'room' }>
   readonly botMap: ReadonlyMap<string, BotRecord>
   readonly delegationsByMessage?: Readonly<Record<string, readonly InlineDelegationItem[]>> | undefined
   readonly renderMessageDeliveries?: ((message: RoomMessage) => ReactNode) | undefined
@@ -205,7 +201,7 @@ export function RoomChatStream({
                 </div>
               )}
               <div className="ex-msg-turn" data-turn-id={turnId} data-seq={msg.seq} title={seqTitle}>
-                <div className="ex-msg-user">
+                <div className="ex-msg-user" {...messageQuoteAttrs(richUiScope, msg.roomMessageId)}>
                   <ProseParagraphs text={msg.body} />
                 </div>
                 {renderMessageDeliveries?.(msg)}
@@ -260,8 +256,10 @@ export function RoomChatStream({
                   </div>
                 )}
 
-                <div className="ex-msg-bot__body">
-                  <ProseParagraphs text={msg.body} />
+                <div className="ex-msg-bot__body" {...messageQuoteAttrs(richUiScope, msg.roomMessageId)}>
+                  <AssistantBody scope={richUiScope} messageId={msg.roomMessageId} text={msg.body}
+                    final={msg.finalityState !== 'streaming'} authorBotId={isDeleted ? undefined : botId(msg.authorId)}
+                  />
                 </div>
 
                 {delegations.length > 0 && (
