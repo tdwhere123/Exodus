@@ -1,3 +1,7 @@
+import type { BotId, RoomId, WorkItemId } from './ids.ts'
+import { booleanCheck, list, nonEmptyString, nonNegInt, nullable, shape, textString, typedParser } from './validation.ts'
+import { parseWorkItemStatus, type WorkItemStatus } from './work-item.ts'
+
 export const LIFECYCLE_OP_KINDS = ['archive', 'restore', 'permanent_delete'] as const
 
 export type LifecycleOpKind = (typeof LIFECYCLE_OP_KINDS)[number]
@@ -43,6 +47,25 @@ export type LifecycleOp = {
   readonly items: readonly CleanupItem[]
 }
 
+type SuccessorCandidate = { readonly botId: BotId; readonly name: string }
+type LifecycleRoom = { readonly roomId: RoomId; readonly name: string }
+
+export type LifecycleImpact = {
+  readonly version: number
+  readonly isPrimary: boolean
+  readonly primaryCandidates: readonly SuccessorCandidate[]
+  readonly coordinatorRooms: readonly (LifecycleRoom & {
+    readonly version: number
+    readonly eligibleSuccessors: readonly SuccessorCandidate[]
+  })[]
+  readonly memberRooms: readonly LifecycleRoom[]
+  readonly activeWorkItems: readonly {
+    readonly workItemId: WorkItemId; readonly title: string; readonly status: WorkItemStatus
+  }[]
+  readonly pendingDeliveryCount: number
+  readonly enabledRoutineCount: number
+}
+
 const OP_KINDS = new Set<string>(LIFECYCLE_OP_KINDS)
 const ITEM_KINDS = new Set<string>(CLEANUP_ITEM_KINDS)
 const ITEM_STATES = new Set<string>(CLEANUP_ITEM_STATES)
@@ -61,6 +84,25 @@ export function parseCleanupItemState(value: unknown): CleanupItemState {
   if (typeof value !== 'string' || !ITEM_STATES.has(value)) throw new Error('unknown cleanup item state')
   return value as CleanupItemState
 }
+
+export const parseLifecycleOp = typedParser<LifecycleOp>(shape({
+  opId: nonEmptyString, botId: nonEmptyString, kind: parseLifecycleOpKind, version: nonNegInt,
+  items: list(shape({ kind: parseCleanupItemKind, state: parseCleanupItemState, detail: nullable(textString) })),
+}))
+
+const successorCandidates = list(shape({ botId: nonEmptyString, name: nonEmptyString }))
+const lifecycleRoom = { roomId: nonEmptyString, name: nonEmptyString }
+
+export const parseLifecycleImpact = typedParser<LifecycleImpact>(shape({
+  version: nonNegInt,
+  isPrimary: booleanCheck,
+  primaryCandidates: successorCandidates,
+  coordinatorRooms: list(shape({ ...lifecycleRoom, version: nonNegInt, eligibleSuccessors: successorCandidates })),
+  memberRooms: list(shape(lifecycleRoom)),
+  activeWorkItems: list(shape({ workItemId: nonEmptyString, title: nonEmptyString, status: parseWorkItemStatus })),
+  pendingDeliveryCount: nonNegInt,
+  enabledRoutineCount: nonNegInt,
+}))
 
 /** Downstream owners not installed in this card. Do not treat as cleaned. */
 export const UNWIRED_LIFECYCLE_CONSUMERS = [

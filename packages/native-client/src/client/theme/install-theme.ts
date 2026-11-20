@@ -28,6 +28,7 @@ import profileCss from '../profile/profile.css'
 import profileUsageCss from '../profile/profile-usage.css'
 import profileMemoryCss from '../profile/profile-memory.css'
 import profileConnectionsCss from '../profile/profile-connections.css'
+import lifecycleCss from '../lifecycle/lifecycle.css'
 import importCss from '../import/import.css'
 import galleryCss from '../preview/gallery.css'
 
@@ -82,6 +83,7 @@ export function installTheme(): void {
     profileUsageCss,
     profileMemoryCss,
     profileConnectionsCss,
+    lifecycleCss,
     importCss,
     galleryCss,
   ].join('\n\n')

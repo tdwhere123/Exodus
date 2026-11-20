@@ -33,3 +33,7 @@ export function denied(reason: string, details: Readonly<Record<string, unknown>
 export function invalid(reason: string, details: Readonly<Record<string, unknown>> = {}): HostError {
   return new HostError('invalid', reason, details)
 }
+
+export function notImplemented(command: string): HostError {
+  return new HostError('not_implemented', `${command} is unavailable`)
+}

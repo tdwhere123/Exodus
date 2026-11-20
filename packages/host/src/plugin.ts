@@ -3,11 +3,12 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostEventCursor, type QuoteRef } from '@exodus/protocol'
+import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostEventCursor, type LifecycleOpKind, type QuoteRef, type UsageLedgerQuery } from '@exodus/protocol'
 import { listActionRequired, respondActionRequired } from './action-required.ts'
 import { insertBinding, bindingBySession, managedBindingBySession, mainBindingForBot } from './bindings.ts'
 import { authorizeCreation, mountCreationTool } from './creation-admission.ts'
 import { createBotWithMainBinding, ensureMainBinding, recoverMainBindings } from './bot-creation.ts'
+import { readBotSkills, validateBotSkillPolicy } from './bot-skills.ts'
 import { forkSession, mergeWorkResult } from './fork-session.ts'
 import {
   batchCreateBots,
@@ -22,13 +23,15 @@ import {
   type CreateBotInput,
   type ModelCatalogEntry,
 } from './identity.ts'
-import { archiveBot, lifecycleBarrierActive, permanentlyDeleteBot, restoreBot, recoverLifecycle, drainLifecycle } from './lifecycle.ts'
+import { archiveBot, latestOp, lifecycleBarrierActive, permanentlyDeleteBot, restoreBot, recoverLifecycle, drainLifecycle } from './lifecycle.ts'
+import { readLifecycleImpact } from './lifecycle-impact.ts'
 import { installExecution, prepareHostComposition } from './execution.ts'
 import { createLiveNative } from './live-native.ts'
 import { HostNativeDelivery } from './delivery-port.ts'
 import { denied } from './errors.ts'
 import { type NativeRuntime } from './native-runtime.ts'
 import { eventsSince, markRead, readAlerts, readRoomAlerts, refuseMemorySearch, searchMain, searchRoom, mountNativeProjection, recoverNativeProjection } from './projection.ts'
+import { readProviderDirectory } from './provider-directory.ts'
 import { cancelWorkItemAndStop, editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
 import { mountExodusRemote } from './remotes.ts'
 import { reconcileRichUiAction, submitRichUiAction } from './rich-ui-actions.ts'
@@ -46,6 +49,7 @@ import { createRoutine, evaluateRoutineTrigger, listRoutines, updateRoutine } fr
 import { acceptSend, dispatchOrReconcile, reconcileSend, recoverPendingRequests, drainDispatches, type AcceptSendInput } from './send.ts'
 import { resolveSendCwd } from './path.ts'
 import { HostStore } from './store.ts'
+import { readUsageLedger } from './usage-ledger.ts'
 import { recoverWorkItems } from './work-recovery.ts'
 import type { WorkTurns } from './work-item-queries.ts'
 import {
@@ -131,6 +135,26 @@ export class ExodusHost {
     return this.native.listModelCatalog()
   }
 
+  usageLedger(query: UsageLedgerQuery) {
+    return readUsageLedger(this.store, this.native, query)
+  }
+
+  providerDirectory() {
+    return readProviderDirectory(this.native)
+  }
+
+  botSkills(botId: string) {
+    return readBotSkills(this.store, this.native, botId)
+  }
+
+  lifecycleImpact(botId: string) {
+    return readLifecycleImpact(this.store, botId)
+  }
+
+  lifecycleOp(botId: string, kind: LifecycleOpKind) {
+    return latestOp(this.store, botId, kind) ?? null
+  }
+
   private creating<T>(action: () => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error('Exodus Host owner is closed'))
     const operation = Promise.resolve().then(action).finally(() => this.creations.delete(operation))
@@ -172,7 +196,12 @@ export class ExodusHost {
   }
 
   updateBotProfile(input: Parameters<typeof updateBotProfile>[1]) {
-    return updateBotProfile(this.store, input)
+    const policy = input.skillFilterPolicy
+    if (policy == null) return updateBotProfile(this.store, input)
+    return this.creating(async () => {
+      const skillFilterPolicy = await validateBotSkillPolicy(this.store, this.native, input.botId, policy)
+      return updateBotProfile(this.store, { ...input, skillFilterPolicy })
+    })
   }
 
   batchCreate(

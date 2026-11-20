@@ -5,6 +5,7 @@ import { parseDeliveryState } from './delivery.ts'
 import { isRoomEventType, parseAlertCounts, parseLatestPreview, parseMessageReadState, parseRoomEventPayload } from './events.ts'
 import type { HostCommandMethod } from './host-command.ts'
 import { parseCleanupItemKind, parseCleanupItemState, parseLifecycleOpKind } from './lifecycle.ts'
+import { profileRequestSchemas, profileResultParsers } from './profile-command-codecs.ts'
 import { quoteRefsCheck, richUiRequestSchemas, richUiResultParsers } from './rich-ui-command-codecs.ts'
 import { parseRoomDelivery, parseRoomMember, parseRoomMessage, parseRoomMessageAuthorKind, parseRoomReadState, parseRoomRecord } from './room.ts'
 import { roomRequestSchemas, roomResultParsers } from './room-command-codecs.ts'
@@ -158,6 +159,7 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
   updateRoutine: shape({ routineId: nonEmptyString, expectedVersion: nonNegInt, enabled: booleanCheck }),
   ...roomRequestSchemas,
   ...richUiRequestSchemas,
+  ...profileRequestSchemas,
 }
 
 export const resultParsers: Record<HostCommandMethod, Check> = {
@@ -202,6 +204,7 @@ export const resultParsers: Record<HostCommandMethod, Check> = {
   updateRoutine: parseRoutineRecord,
   ...roomResultParsers,
   ...richUiResultParsers,
+  ...profileResultParsers,
 }
 
 function validateCursor(value: unknown): void {

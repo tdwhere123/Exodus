@@ -9,7 +9,7 @@ import type { DeliveryProjection } from '../data/host-event-feed.ts'
 import { FirstBotFlow } from '../onboarding/first-bot-flow.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import type { ClusterMember } from '../orb/room-orb-cluster.tsx'
-import { ProfileView } from '../profile/profile-view.tsx'
+import { ProfileView, type ProfileRoute } from '../profile/profile-view.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { RespondActionInput } from './action-required-list.tsx'
 import { computeRestoredScrollTop } from './branch-origin.ts'
@@ -36,7 +36,7 @@ import {
 import { useSessionSend } from './use-session-send.ts'
 import { useStreamFollow } from './use-stream-follow.ts'
 import type { CancelWorkItemInput, ForkFromMessageInput } from './use-work-tracks.ts'
-import { SettingsView } from './workspace-views.tsx'
+import { SettingsView, type SettingsRoute } from './workspace-views.tsx'
 
 export type { BatchCardState, ChatMessageView }
 
@@ -73,7 +73,9 @@ export interface CenterWorkspaceProps {
   readonly originUnavailableNotice?: string | null | undefined
   readonly suppressHeaderProvenance?: boolean
   readonly activeBranchView: ActiveBranchView
-  readonly openProfileMemory?: boolean
+  readonly anchorMessageId: string | null
+  readonly profileRoute: ProfileRoute
+  readonly settingsRoute: SettingsRoute
   readonly mockImageDataUrl?: string | undefined
   readonly hostPort: ExodusHostPort
   readonly importPort: ImportSurfacePort
@@ -107,7 +109,7 @@ export function CenterWorkspace({
   actionRequired, pendingActionIds, topologyGraph, catalog, botActivity, batchCards, draft, drafts,
   activeBindingCwd, sessionCardOpen, sessionCardOverlay, sessionCardNode, workerCount, rightPanelOpen,
   wenkaiEnabled, fallbackNotice, originUnavailableNotice = null, suppressHeaderProvenance = false,
-  activeBranchView, openProfileMemory = false, mockImageDataUrl, hostPort, importPort, memoryPort,
+  activeBranchView, anchorMessageId, profileRoute, settingsRoute, mockImageDataUrl, hostPort, importPort, memoryPort,
   onChangeDraft, onToggleSessionCard, onToggleRightPanel, onToggleWenkai, onSelectBot, onOpenImport,
   onNavigateProfile, onRefreshHost, onRetryBatchFailed, onSelectBranchView, onReturnToOrigin,
   onSupplementWorker, onRespondAction, onForkFromMessage, onOpenBotMemory, onOpenRoomMemory, onBotContextMenu,
@@ -161,9 +163,11 @@ export function CenterWorkspace({
   const spineForks = useMemo(() => extractSpineForks(topologyGraph), [topologyGraph])
   const scopeKey = `${routeKind}:${authoritativeBot?.botId ?? ''}:${activeRoom?.roomId ?? ''}`
   const isBotMainActive = routeKind === 'bot' && activeBranchView.kind === 'main' && Boolean(authoritativeBot)
+  const anchorTurnId = anchorMessageId && displayMessages.some(message => message.id === anchorMessageId)
+    ? `chat:${anchorMessageId}` : null
   const hasRestoreOrFocus = Boolean(
     isBotMainActive && authoritativeBot
-    && ((activeBranchView.kind === 'main' && activeBranchView.focusTurnId)
+    && (anchorTurnId || (activeBranchView.kind === 'main' && activeBranchView.focusTurnId)
       || peekPendingScrollRestore('bot', authoritativeBot.botId)),
   )
   const mainGrowthToken = displayMessages.map(m => `${m.id}:${m.text.length}`).join('|')
@@ -207,8 +211,10 @@ export function CenterWorkspace({
     if (activeBranchView.kind === 'main' && activeBranchView.focusTurnId) {
       lane.querySelector(`[data-turn-id="${CSS.escape(activeBranchView.focusTurnId)}"]`)
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    } else if (anchorTurnId) {
+      lane.querySelector(`[data-turn-id="${CSS.escape(anchorTurnId)}"]`)?.scrollIntoView({ block: 'start' })
     }
-  }, [isBotMainActive, authoritativeBot?.botId, activeBranchView, isMock, botReady, liveMainTranscript.status, syncFollowState])
+  }, [isBotMainActive, authoritativeBot?.botId, activeBranchView, anchorTurnId, isMock, botReady, liveMainTranscript.status, syncFollowState])
 
   const handleUpdateDefaults = useCallback(async (patch: {
     readonly defaultProviderId: string | null
@@ -309,7 +315,7 @@ export function CenterWorkspace({
     return renderStaticPage('设置', '全局设置', (
       <SettingsView
         bots={bots} primaryBotId={primaryBotId} wenkaiEnabled={wenkaiEnabled}
-        fallbackNotice={fallbackNotice} hostPort={hostPort} importPort={importPort}
+        fallbackNotice={fallbackNotice} hostPort={hostPort} importPort={importPort} settingsRoute={settingsRoute}
         onToggleWenkai={onToggleWenkai} onOpenImport={onOpenImport} onRefreshHost={onRefreshHost}
       />
     ))
@@ -317,7 +323,7 @@ export function CenterWorkspace({
   if (routeKind === 'profile') {
     return renderStaticPage('个人中心', '个人中心', (
       <ProfileView bots={bots} catalog={catalog} hostPort={hostPort} memoryPort={memoryPort} onRefreshHost={onRefreshHost}
-        key={openProfileMemory ? 'memory' : 'profile'} initialTab={openProfileMemory ? 'memory' : 'overview'} />
+        key={profileRoute.memoryFocus ? 'memory' : 'profile'} profileRoute={profileRoute} />
     ))
   }
 
@@ -347,7 +353,7 @@ export function CenterWorkspace({
         botMap={botMap} roomMembers={roomMembers} roomMessages={roomMessages} roomDeliveries={roomDeliveries}
         workItems={workItems} topologyGraph={topologyGraph} botActivity={botActivity} draft={draft}
         activeBindingCwd={activeBindingCwd} sessionCardOpen={sessionCardOpen} fallbackNotice={fallbackNotice}
-        activeBranchView={activeBranchView} mockImageDataUrl={mockImageDataUrl}
+        activeBranchView={activeBranchView} anchorMessageId={anchorMessageId} mockImageDataUrl={mockImageDataUrl}
         hostPort={hostPort} memoryPort={memoryPort} onChangeDraft={onChangeDraft} onSelectBot={onSelectBot}
         onSelectBranchView={onSelectBranchView} onRefreshHost={onRefreshHost}
       />

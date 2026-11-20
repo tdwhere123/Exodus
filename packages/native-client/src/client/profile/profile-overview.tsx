@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Check, Pencil, X } from 'lucide-react'
-import { botId, type AvatarSpec, type BotRecord, type ExodusHostPort } from '@exodus/protocol'
+import { botId, type AvatarSpec, type BotRecord, type ExodusHostPort, type RoomRecord } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { AvatarPicker } from '../onboarding/avatar-picker.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
@@ -9,17 +9,16 @@ import {
   formatModelDisplayName,
   formatProviderDisplayName,
 } from '../shell/model-label.ts'
-import { buildMockHeatmapCells, MOCK_OVERVIEW_KPIS } from './profile-preview-fixtures.ts'
+import { BotSkillFilter } from './bot-skill-filter.tsx'
+import { UsageHeatmap } from './usage-heatmap.tsx'
+import { formatReportedTokens, NO_USAGE_FILTERS } from './usage-ledger-model.ts'
+import { useUsageLedger } from './use-usage-ledger.ts'
 
 const READINESS_LABELS: Record<BotRecord['readinessState'], string> = {
   ready: '已就绪',
   credentials_configured: '已配置凭据',
   identity_created: '仅建身份',
   model_unavailable: '模型未就绪',
-}
-
-function formatTokenCount(value: number): string {
-  return value.toLocaleString('en-US')
 }
 
 function formatBotModelSubtitle(bot: BotRecord): string {
@@ -31,13 +30,13 @@ function formatBotModelSubtitle(bot: BotRecord): string {
 }
 
 export function ProfileOverview({
-  mode,
   bots,
   hostPort,
   onRefreshHost,
 }: {
   readonly mode: 'live' | 'mock'
   readonly bots: readonly BotRecord[]
+  readonly rooms: readonly RoomRecord[]
   readonly hostPort: ExodusHostPort
   readonly onRefreshHost: () => Promise<void>
 }) {
@@ -48,14 +47,13 @@ export function ProfileOverview({
   const [profileError, setProfileError] = useState<string | null>(null)
   const [savedBotId, setSavedBotId] = useState<string | null>(null)
 
-  const heatmapCells = useMemo(
-    () => (mode === 'mock' ? buildMockHeatmapCells() : []),
-    [mode],
-  )
-
-  const editableBots = bots.filter(b => b.lifecycleState !== 'deleted_tombstone')
-  const activeBots = editableBots.filter(b => b.lifecycleState === 'active')
-  const readyBotsCount = activeBots.filter(b => b.readinessState === 'ready').length
+  const total = useUsageLedger(hostPort, 'all', NO_USAGE_FILTERS, true)
+  const week = useUsageLedger(hostPort, 'week')
+  const month = useUsageLedger(hostPort, 'month')
+  const editableBots = bots.filter(bot => bot.lifecycleState !== 'deleted_tombstone')
+  const activeBots = editableBots.filter(bot => bot.lifecycleState === 'active')
+  const usingBots = new Set(total.ledger?.rows.map(row => row.botId))
+  const activeWithUsage = activeBots.filter(bot => usingBots.has(botId(bot.botId))).length
 
   const beginEditProfile = (bot: BotRecord) => {
     setEditingBotId(bot.botId)
@@ -95,42 +93,39 @@ export function ProfileOverview({
     }
   }
 
-  const isMock = mode === 'mock'
-
   return (
     <div className="ex-profile-stack">
       <section className="ex-profile-section" aria-label="关键指标">
         <div className="ex-profile-kpi" role="group" aria-label="用量与活跃统计">
+          {([['累计 Token', total], ['本周', week], ['本月', month]] as const).map(([label, read]) => {
+            const counts = read.ledger?.totals
+            const value = counts?.total
+            const unavailable = read.error || read.ledger?.completeness === 'unavailable'
+            return (
+              <div key={label} className="ex-profile-kpi__cell">
+                <span className="ex-profile-kpi__label">{label}</span>
+                {counts && counts.requestCount > 0 && value ? (
+                  <span className="ex-profile-kpi__value" title={value.reportedRequests === 0 ? '未上报' : undefined}>
+                    {formatReportedTokens(value)}
+                  </span>
+                ) : (
+                  <span className="ex-profile-kpi__empty">{unavailable ? '暂不可读' : read.ledger ? '暂无记录' : '读取中'}</span>
+                )}
+                {read.ledger && read.ledger.completeness !== 'complete' && (
+                  <span className="ex-meta-text">统计不完整</span>
+                )}
+              </div>
+            )
+          })}
           <div className="ex-profile-kpi__cell">
-            <span className="ex-profile-kpi__label">累计 Token</span>
-            {isMock ? (
-              <span className="ex-profile-kpi__value">{formatTokenCount(MOCK_OVERVIEW_KPIS.totalTokens)}</span>
+            <span className="ex-profile-kpi__label">有请求记录的活跃 Bot</span>
+            {total.ledger && total.ledger.totals.requestCount > 0 ? (
+              <span className="ex-profile-kpi__value">{activeWithUsage}<span className="ex-profile-kpi__suffix"> / {activeBots.length}</span></span>
             ) : (
-              <span className="ex-profile-kpi__empty">暂无记录</span>
+              <span className="ex-profile-kpi__empty">
+                {total.error || total.ledger?.completeness === 'unavailable' ? '暂不可读' : total.ledger ? '暂无记录' : '读取中'}
+              </span>
             )}
-          </div>
-          <div className="ex-profile-kpi__cell">
-            <span className="ex-profile-kpi__label">本周</span>
-            {isMock ? (
-              <span className="ex-profile-kpi__value">{formatTokenCount(MOCK_OVERVIEW_KPIS.weekTokens)}</span>
-            ) : (
-              <span className="ex-profile-kpi__empty">暂无记录</span>
-            )}
-          </div>
-          <div className="ex-profile-kpi__cell">
-            <span className="ex-profile-kpi__label">本月</span>
-            {isMock ? (
-              <span className="ex-profile-kpi__value">{formatTokenCount(MOCK_OVERVIEW_KPIS.monthTokens)}</span>
-            ) : (
-              <span className="ex-profile-kpi__empty">暂无记录</span>
-            )}
-          </div>
-          <div className="ex-profile-kpi__cell">
-            <span className="ex-profile-kpi__label">活跃 Bot</span>
-            <span className="ex-profile-kpi__value">
-              <span>{readyBotsCount}</span>
-              <span className="ex-profile-kpi__suffix"> / {activeBots.length}</span>
-            </span>
           </div>
         </div>
       </section>
@@ -138,39 +133,12 @@ export function ProfileOverview({
       <section className="ex-profile-section" aria-label="活动热力图">
         <div className="ex-profile-section__head">
           <h3 className="ex-profile-section__title">活动热力图</h3>
-          <div className="ex-profile-section__head-right">
-            {isMock && <ProvenanceRibbon dataSource="mock_unwired" label="热力图预览" />}
-            {isMock && (
-              <div className="ex-heatmap-legend" aria-hidden="true">
-                <span>少</span>
-                <span className="ex-heatmap-cell" data-level="0" />
-                <span className="ex-heatmap-cell" data-level="1" />
-                <span className="ex-heatmap-cell" data-level="2" />
-                <span className="ex-heatmap-cell" data-level="3" />
-                <span className="ex-heatmap-cell" data-level="4" />
-                <span>多</span>
-              </div>
-            )}
-          </div>
+          <ProvenanceRibbon dataSource={hostPort.dataSource} label="热力图预览" />
         </div>
-
-        {isMock ? (
-          <div className="ex-profile-heatmap-wrap">
-            <div className="ex-profile-heatmap" role="img" aria-label="近 53 周活动热力图预览">
-              {heatmapCells.map(cell => (
-                <span
-                  key={cell.key}
-                  className="ex-heatmap-cell"
-                  data-level={String(cell.level)}
-                  title={`${cell.dateLabel} · ${cell.requestCount} 次请求`}
-                />
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="ex-profile-heatmap-empty" role="status">
-            暂无活动记录 · 用量事件接通后按真实请求绘制
-          </div>
+        {total.error || total.ledger?.completeness === 'unavailable' ? (
+          <p className="ex-profile-heatmap-empty" role="status">活动记录暂不可读</p>
+        ) : total.ledger ? <UsageHeatmap activity={total.ledger.activity} /> : (
+          <p className="ex-profile-heatmap-empty" role="status">正在读取活动记录</p>
         )}
       </section>
 
@@ -248,6 +216,7 @@ export function ProfileOverview({
                       previewBotId={bot.botId}
                       onChange={setDraftAvatar}
                     />
+                    <BotSkillFilter bot={bot} hostPort={hostPort} onRefreshHost={onRefreshHost} />
                     <div className="ex-profile-editor__foot">
                       {profileError && <p className="ex-profile-editor__error" role="alert">{profileError}</p>}
                       <div className="ex-profile-editor__btns">

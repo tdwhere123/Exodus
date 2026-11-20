@@ -313,6 +313,22 @@ UI (`import/`).
   Room Context Ring (`native-rich-ui-security.spec.ts`, `workspace-rich-ui.spec.ts`,
   `workspace-context-memory.spec.ts`, `binding-context-usage.spec.ts`).
 
+## Personal Center, bounded memory graph & Bot lifecycle management (E08)
+
+- Host exposes read-only `usageLedger` (folding real DSH request/retry events with Fork
+  `cutSeq` deduplication, preserving unreported `null` tokens without zero-normalization),
+  `providerDirectory` (DSH provider registrations + observed success timestamps, env names
+  only), `botSkills` + pre-transaction `updateBotProfile` validation (ephemeral Workers
+  continue to discover project Skills from their own `cwd`), and `lifecycleImpact` /
+  `lifecycleOp`.
+- Client ships static-route `returnContext` (`返回会话`), live Overview/Usage/Connections
+  views, 5-step Archive Pre-Handover Wizard, restore non-reclaim notice, two-step Permanent
+  Delete dialog with per-layer cleanup progress & idempotent retry (`native-workspace-profile.spec.ts`),
+  and deterministic bounded 1-hop Memory Graph Canvas + Detail Drawer + read-only Source
+  Viewer + idempotent Correction Form + `(principal, scope, grantVersion, viewGeneration)`
+  race guard (`workspace-profile-memory.spec.ts`). Remaining unwired Alaya/DSH seams are
+  catalogued in `.do-it/plans/E04-late-wiring-handover.md`.
+
 ## NOT_VERIFIED / outside this baseline
 
 - Native Client reconnect (the required alternative Host lifecycle test passes)
@@ -322,9 +338,9 @@ UI (`import/`).
   this future concurrency boundary.
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
 - PTC nested `run_code` parity for `exec.callId` / `output.presentationMeta`, live streaming
-  `Preparing` row for `tool-call-delta`, DSH `ContextMeter` slot, and production restricted-grant
-  provisioning
+  `Preparing` row for `tool-call-delta`, DSH `ContextMeter` slot, production restricted-grant
+  provisioning, DSH API-key writes / OAuth sign-in verification, and runtime enforcement of
+  per-Bot `skillFilterPolicy`
 - Alaya runtime, E03 3.4 live Alaya joint acceptance (candidate metadata and fail-closed
-  `ContextAuthorizationPort` seam verified only; live E04 deferred after frontend
-  E05–E08), live DSH process-folding / workspace file-tree / Diff RPCs, and final
-  frontend management closeout (`E08`)
+  `ContextAuthorizationPort` seam verified only; live E04 & full-product Mock removal remain
+  the final milestone), and live DSH process-folding / workspace file-tree / Diff RPCs

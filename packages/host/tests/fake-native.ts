@@ -33,6 +33,9 @@ export class FakeNative implements NativeRuntime {
   readonly approvalDecisions: { sessionId: string, approvalId: string, decision: 'allow' | 'deny' }[] = []
   readonly answeredQuestions: { sessionId: string, callId: string, answers: Record<string, unknown> }[] = []
   readonly modelContextWindows = new Map<string, number | null>([['exodus-fake/fake-model', 1024], ['exodus-fake/fake-model-alt', 1024]])
+  providers: ReturnType<NativeRuntime['listProviders']> = []
+  configurableProviders: ReturnType<NativeRuntime['listConfigurableProviders']> = []
+  skillsByCwd = new Map<string | null, Awaited<ReturnType<NativeRuntime['listSkills']>>>()
   private readonly streamListeners = new Set<(sessionId: string, frame: NativeAssistantStreamFrame) => void>()
   private readonly removedQueueItems = new Set<string>()
   failNextPrompt = false
@@ -87,7 +90,7 @@ export class FakeNative implements NativeRuntime {
     const source = this.require(input.sourceSessionId)
     input.admit(source.events)
     const prefix = source.events.slice(0, input.cutSeq + 1).map(event => structuredClone(event))
-    const marker: NativeSessionEvent = { seq: prefix.length, type: 'session/end-seed', data: { inherited: true } }
+    const marker: NativeSessionEvent = { seq: prefix.length, time: Date.now(), type: 'session/end-seed', data: { inherited: true } }
     const child = freshSession(input.cwd, source.presetId, source.permissionMode, [...input.writableRoots])
     child.events.push(...prefix, marker)
     child.seq = child.events.length
@@ -101,6 +104,16 @@ export class FakeNative implements NativeRuntime {
   }
 
   async listModelCatalog() { return [] }
+
+  listProviders() { return this.providers }
+
+  listConfigurableProviders() { return this.configurableProviders }
+
+  async listSkills(cwd: string | null) { return this.skillsByCwd.get(cwd) ?? [] }
+
+  async isSkillLoadable(cwd: string | null, name: string) {
+    return (await this.listSkills(cwd)).some(skill => skill.name === name)
+  }
 
   async resolveModelContextWindow(providerId: string, modelId: string): Promise<number | null> {
     const key = `${providerId}/${modelId}`
@@ -117,9 +130,9 @@ export class FakeNative implements NativeRuntime {
     for (const listener of this.streamListeners) listener(sessionId, frame)
   }
 
-  pushSessionEvent(sessionId: string, type: string, data: Record<string, unknown>): NativeSessionEvent {
+  pushSessionEvent(sessionId: string, type: string, data: Record<string, unknown>, time = Date.now()): NativeSessionEvent {
     const session = this.require(sessionId)
-    pushEvent(session, type, data)
+    pushEvent(session, type, data, time)
     return session.events.at(-1)!
   }
 
@@ -302,6 +315,6 @@ function freshSession(cwd: string | null, presetId: string | null, permissionMod
   return { queue: [], status: 'idle', turn: 0, prompts: [], messages: [], cwd, seq: 0, presetId, permissionMode, writableRoots, events: [] }
 }
 
-function pushEvent(session: FakeSession, type: string, data: Record<string, unknown>): void {
-  session.events.push({ seq: session.events.length, type, data })
+function pushEvent(session: FakeSession, type: string, data: Record<string, unknown>, time = Date.now()): void {
+  session.events.push({ seq: session.events.length, time, type, data })
 }

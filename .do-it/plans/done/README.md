@@ -70,3 +70,18 @@ end-to-end closeout criteria.
   pagination & `memoryFocus` handoff, and live `bindingContextUsage` + independent multi-recipient
   Room Context Ring. Verified across adversarial real-Host security/replay suites, Chromium suites,
   and full confined `pnpm build && TMPDIR=/tmp pnpm check`.
+- [E08 — Personal Center 4 views, bounded memory graph & governance, model connections/Skills & Bot lifecycle UI](E08-personal-center-memory-graph-and-lifecycle-closeout.md)
+  — frontend phase accepted on `2026-11-21` (**completes the entire `E05`–`E08` frontend phase;
+  Alaya runtime, DSH credential writes, OAuth verification, Bot Skill runtime enforcement, and
+  whole-product Mock removal remain handed over to late `E04 4.6 / §5` via
+  [`E04-late-wiring-handover.md`](../E04-late-wiring-handover.md)**); shipped read-only Host
+  `usageLedger` (real DSH request counts, Fork `cutSeq` deduplication, honest unreported `—` &
+  `统计不完整`), `providerDirectory` (honest 4-state readiness from real registrations + observed
+  success), `botSkills` + pre-transaction `updateBotProfile` validation (public Workers unaffected),
+  `lifecycleImpact` & `lifecycleOp` + 5-step Archive Pre-Handover Wizard + restore notice +
+  two-step Permanent Delete confirmation with per-layer cleanup progress & Room `"已删除"`
+  tombstone, static-route `returnContext` (`返回会话`), deterministic bounded 1-hop Memory Graph
+  Canvas (pan/zoom/search/3 edge classes/60-node cap/list fallback) + Detail Drawer + read-only
+  Source Viewer + idempotent Correction Form + `(principal, scope, grantVersion, viewGeneration)`
+  race guard. Verified across real `ExodusHost` + Chromium suites and full confined `pnpm build &&
+  TMPDIR=/tmp pnpm check`.

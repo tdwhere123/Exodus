@@ -38,6 +38,7 @@ export const unwiredMemorySurface: MemorySurfacePort = {
   search: () => unwiredResult<MemoryPage>(),
   getDetail: () => unwiredResult(),
   getGraph: () => unwiredResult(),
+  getSource: () => unwiredResult(),
   getContextDelivery: () => unwiredResult(),
   submitGovernance: () => rejectUnwired('submitGovernance'),
 }

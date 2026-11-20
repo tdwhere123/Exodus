@@ -59,10 +59,13 @@
   color: var(--ex-ink-tertiary);
 }
 
-.ex-profile__provenance {
+.ex-profile__header-actions {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: var(--ex-space-3);
 }
 
 /* Sliding underline tablist (36px height, 24px gap) */

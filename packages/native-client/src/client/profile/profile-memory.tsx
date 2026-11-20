@@ -1,351 +1,179 @@
-import { useEffect, useMemo, useState } from 'react'
-import { List, Minus, Network, Plus, RotateCcw } from 'lucide-react'
-import {
-  botId,
-  roomId,
-  type BotRecord,
-  type MemoryItemView,
-  type MemoryScope,
-  type MemorySurfacePort,
-} from '@exodus/protocol'
+import { useState } from 'react'
+import { Search, ShieldAlert } from 'lucide-react'
+import type { BotRecord, ExodusMessageSourceView, MemorySurfacePort, RoomRecord } from '@exodus/protocol'
 import { ProvenanceRibbon, UnwiredNotice } from '../data/provenance-ribbon.tsx'
-import { resolveAvatarSpec } from '../orb/orb-palette.ts'
-import { buildMockMemoryGraph, type MockGraphNode } from './profile-preview-fixtures.ts'
-
-type ScopeKind = 'bot' | 'room_shared' | 'user_admin'
-type CanvasViewMode = 'graph' | 'list'
-
-function formatMemoryTime(updatedAt: number | null): string {
-  if (!updatedAt) return '时间未记录'
-  const d = new Date(updatedAt)
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
+import { formatMemoryTime } from '../shell/memory-popover-query.ts'
+import type { MemoryFocus } from '../shell/route-state.ts'
+import { MemoryDetailDrawer } from './memory-detail-drawer.tsx'
+import { MemoryGraphCanvas } from './memory-graph-canvas.tsx'
+import { memoryGraphNotice } from './memory-graph-query.ts'
+import { MemoryListFallback } from './memory-list-fallback.tsx'
+import { MemorySourceViewer } from './memory-source-viewer.tsx'
+import { useMemoryGraph } from './use-memory-graph.ts'
 
 export function ProfileMemory({
-  mode,
   bots,
+  rooms,
   memoryPort,
+  focus,
+  onJumpToMessage,
 }: {
   readonly mode: 'live' | 'mock'
   readonly bots: readonly BotRecord[]
+  readonly rooms: readonly RoomRecord[]
   readonly memoryPort: MemorySurfacePort
+  readonly focus: MemoryFocus | undefined
+  readonly onJumpToMessage: (location: ExodusMessageSourceView['location'], messageId: string) => void
 }) {
-  const activeBots = useMemo(
-    () => bots.filter(b => b.lifecycleState === 'active'),
-    [bots],
-  )
-  const [scopeKind, setScopeKind] = useState<ScopeKind>('bot')
-  const [selectedBotId, setSelectedBotId] = useState<string>(() => activeBots[0]?.botId ?? '')
-  const [viewMode, setViewMode] = useState<CanvasViewMode>('graph')
-  const [zoom, setZoom] = useState(1)
-  const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null)
-  const [unavailableReason, setUnavailableReason] = useState<string | null>(null)
-  const [recentItems, setRecentItems] = useState<readonly MemoryItemView[]>([])
-
-  const effectiveBotId = activeBots.some(b => b.botId === selectedBotId)
-    ? selectedBotId
-    : (activeBots[0]?.botId ?? '')
-  const selectedBot = useMemo(
-    () => activeBots.find(b => b.botId === effectiveBotId) ?? activeBots[0] ?? null,
-    [activeBots, effectiveBotId],
-  )
-
-  const activeScope: MemoryScope = useMemo(() => {
-    if (scopeKind === 'room_shared') {
-      return { kind: 'room_shared', roomId: roomId('room-garden') }
-    }
-    if (scopeKind === 'user_admin') {
-      return { kind: 'user_admin', lens: { kind: 'all' } }
-    }
-    if (effectiveBotId) {
-      return { kind: 'bot', botId: botId(effectiveBotId) }
-    }
-    return { kind: 'user_admin', lens: { kind: 'all' } }
-  }, [scopeKind, effectiveBotId])
-
-  useEffect(() => {
-    let active = true
-    void Promise.all([
-      memoryPort.getGraph(activeScope, null),
-      memoryPort.listRecent(activeScope, 5),
-    ]).then(([graphRes, recentRes]) => {
-      if (!active) return
-      if (graphRes.status === 'unavailable') {
-        setUnavailableReason(graphRes.reason)
-      } else {
-        setUnavailableReason(null)
-      }
-      if (recentRes.status === 'ok') {
-        setRecentItems(recentRes.value.items)
-      } else {
-        setRecentItems([])
-      }
-    })
-    return () => { active = false }
-  }, [memoryPort, activeScope])
-
-  const mockCluster = useMemo(
-    () => (mode === 'mock' ? buildMockMemoryGraph(scopeKind, selectedBot, activeBots) : null),
-    [mode, scopeKind, selectedBot, activeBots],
-  )
-
-  useEffect(() => {
-    setFocusedNodeId(mockCluster?.nodes[0]?.id ?? null)
-  }, [mockCluster])
-
-  const botById = useMemo(() => new Map(bots.map(b => [b.botId, b])), [bots])
-  const nodeColorFor = (node: MockGraphNode): { fill: string; stroke: string } => {
-    const owner = node.ownerBotId ? botById.get(node.ownerBotId) : selectedBot
-    const resolved = resolveAvatarSpec(owner?.avatarSpec)
-    if (resolved.kind === 'orb') {
-      return { fill: resolved.spec.soft, stroke: resolved.spec.ink }
-    }
-    return { fill: 'var(--ex-accent-soft)', stroke: 'var(--ex-accent-strong)' }
-  }
-
-  const focusedNode = mockCluster?.nodes.find(n => n.id === focusedNodeId) ?? mockCluster?.nodes[0] ?? null
-  const isUnwired = unavailableReason !== null
+  const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph')
+  const [searchInput, setSearchInput] = useState('')
+  const mg = useMemoryGraph({ bots, rooms, memoryPort, focus })
+  const state = mg.graphState
+  const graphRes = state?.graphResult ?? null
+  const nodes = state?.nodes ?? []
+  const edges = state?.edges ?? []
+  const selectedBot = mg.activeBots.find(b => b.botId === mg.effectiveBotId) ?? mg.activeBots[0] ?? null
+  const selectedRoom = mg.activeRooms.find(r => r.roomId === mg.effectiveRoomId) ?? mg.activeRooms[0] ?? null
+  const relationsUnavailable = graphRes?.status === 'ok' && nodes.length > 0 && edges.length === 0
+  const showList = viewMode === 'list' || relationsUnavailable
+  const detailNode = state?.detailRef ? (nodes.find(n => n.memoryRef === state.detailRef) ?? null) : null
+  const recentItems = state?.recentResult?.status === 'ok' ? state.recentResult.value.items : []
+  const searchHits = state?.searchResult?.status === 'ok' ? state.searchResult.value.items : []
+  const scopeCaption = mg.scopeKind === 'room_shared'
+    ? `共享范围 · ${selectedRoom?.name ?? '无 Room'}（一跳邻域）`
+    : mg.scopeKind === 'user_admin'
+      ? '管理视角 · 跨范围只读核查（一跳邻域）'
+      : `${selectedBot?.name ?? '主 Bot'} · 个人记忆一跳邻域`
 
   return (
-    <div className="ex-profile-stack">
+    <div className="ex-profile-stack" data-profile-memory="true">
       <div className="ex-memory-bar">
         <div className="ex-memory-scopes" role="group" aria-label="记忆查看范围">
-          <div className="ex-memory-bot-scope" data-active={scopeKind === 'bot' ? 'true' : 'false'}>
-            <button
-              type="button"
-              className="ex-memory-scope-btn"
-              aria-pressed={scopeKind === 'bot'}
-              onClick={() => setScopeKind('bot')}
-            >
-              {activeBots.length > 1 ? 'Bot' : (selectedBot ? selectedBot.name : '主 Bot')}
+          <div className="ex-memory-bot-scope" data-active={mg.scopeKind === 'bot' ? 'true' : 'false'}>
+            <button type="button" className="ex-memory-scope-btn" aria-pressed={mg.scopeKind === 'bot'} onClick={() => mg.selectScopeKind('bot')}>
+              {mg.activeBots.length > 1 ? 'Bot' : (selectedBot?.name ?? '主 Bot')}
             </button>
-            {activeBots.length > 1 && (
-              <select
-                className="ex-memory-bot-select ex-select-quiet"
-                aria-label="切换查看的 Bot 记忆范围"
-                value={effectiveBotId}
-                onChange={e => {
-                  setSelectedBotId(e.target.value)
-                  setScopeKind('bot')
-                }}
-              >
-                {activeBots.map(b => (
-                  <option key={b.botId} value={b.botId}>{b.name}</option>
-                ))}
+            {mg.activeBots.length > 1 && (
+              <select className="ex-memory-bot-select ex-select-quiet" aria-label="切换查看的 Bot 记忆范围" value={mg.effectiveBotId} onChange={e => mg.selectBot(e.target.value)}>
+                {mg.activeBots.map(b => <option key={b.botId} value={b.botId}>{b.name}</option>)}
               </select>
             )}
           </div>
-
-          <button
-            type="button"
-            className="ex-memory-scope-btn"
-            aria-pressed={scopeKind === 'room_shared'}
-            onClick={() => setScopeKind('room_shared')}
-          >
-            共享范围
-          </button>
-
-          <button
-            type="button"
-            className="ex-memory-scope-btn"
-            aria-pressed={scopeKind === 'user_admin'}
-            onClick={() => setScopeKind('user_admin')}
-          >
+          <div className="ex-memory-bot-scope" data-active={mg.scopeKind === 'room_shared' ? 'true' : 'false'}>
+            <button type="button" className="ex-memory-scope-btn" aria-pressed={mg.scopeKind === 'room_shared'} disabled={mg.activeRooms.length === 0} onClick={() => mg.selectScopeKind('room_shared')}>
+              共享范围
+            </button>
+            {mg.activeRooms.length > 0 && (
+              <select className="ex-memory-bot-select ex-select-quiet" aria-label="切换查看的 Room 共享记忆范围" value={mg.effectiveRoomId} onChange={e => mg.selectRoom(e.target.value)}>
+                {mg.activeRooms.map(r => <option key={r.roomId} value={r.roomId}>{r.name}</option>)}
+              </select>
+            )}
+          </div>
+          <button type="button" className="ex-memory-scope-btn" aria-pressed={mg.scopeKind === 'user_admin'} onClick={() => mg.selectScopeKind('user_admin')}>
             管理视角
           </button>
         </div>
-
         <ProvenanceRibbon dataSource={memoryPort.dataSource} label="Alaya 记忆网络" />
       </div>
 
-      {scopeKind === 'user_admin' && (
+      {mg.scopeKind === 'user_admin' && (
         <p className="ex-memory-hint">管理视角仅用于使用者只读核查，不会扩大任一 Bot 的召回权限。</p>
       )}
 
-      <div className="ex-memory-canvas" data-view={viewMode}>
-        <div className="ex-memory-canvas__tools" role="toolbar" aria-label="图谱画布控制">
-          <button
-            type="button"
-            className="ex-memory-tool-btn"
-            aria-pressed={viewMode === 'graph'}
-            aria-label="图谱视图"
-            onClick={() => setViewMode('graph')}
-          >
-            <Network size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>图谱</span>
-          </button>
-          <button
-            type="button"
-            className="ex-memory-tool-btn"
-            aria-pressed={viewMode === 'list'}
-            aria-label="列表视图"
-            onClick={() => setViewMode('list')}
-          >
-            <List size={14} strokeWidth={1.5} aria-hidden="true" />
-            <span>列表</span>
-          </button>
-          {viewMode === 'graph' && !isUnwired && (
-            <>
-              <span className="ex-memory-tool-sep" aria-hidden="true" />
-              <button
-                type="button"
-                className="ex-memory-tool-icon"
-                aria-label="缩小图谱"
-                onClick={() => setZoom(z => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
-              >
-                <Minus size={14} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="ex-memory-tool-icon"
-                aria-label="放大图谱"
-                onClick={() => setZoom(z => Math.min(1.45, Number((z + 0.15).toFixed(2))))}
-              >
-                <Plus size={14} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="ex-memory-tool-icon"
-                aria-label="重置缩放"
-                onClick={() => setZoom(1)}
-              >
-                <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
-              </button>
-            </>
-          )}
+      <div className="ex-memory-search-bar">
+        <div className="ex-memory-search-field">
+          <Search size={14} strokeWidth={1.5} aria-hidden="true" />
+          <input
+            type="search" className="ex-memory-search-input" aria-label="搜索并定位记忆节点"
+            placeholder="搜索当前范围记忆并定位节点…" value={searchInput}
+            onChange={e => { setSearchInput(e.target.value); mg.searchMemory(e.target.value) }}
+          />
         </div>
-
-        {isUnwired ? (
-          <div className="ex-memory-canvas__empty">
-            <UnwiredNotice
-              reason={unavailableReason}
-              title="Alaya 记忆网络未接线"
-              detail="当前 Alaya 图谱与记忆治理接口处于未接线状态。接入后将按一跳邻域展示真实节点、关系与只读来源，不渲染模拟节点。"
-            />
-          </div>
-        ) : viewMode === 'list' ? (
-          <div className="ex-memory-list-fallback">
-            {(mockCluster?.nodes ?? []).length === 0 ? (
-              <p className="ex-meta-text">当前范围尚无已形成记忆节点。</p>
-            ) : (
-              mockCluster!.nodes.map(node => (
-                <div key={node.id} className="ex-memory-list-row">
-                  <div className="ex-memory-list-row__top">
-                    <span className="ex-ui-label">{node.label}</span>
-                    <span className="ex-memory-group-tag">{node.groupLabel}</span>
-                  </div>
-                  <p className="ex-meta-text ex-memory-list-row__excerpt">{node.excerpt}</p>
-                </div>
-              ))
-            )}
-          </div>
-        ) : mockCluster ? (
-          <div className="ex-memory-graph-stage">
-            <span className="ex-memory-graph-caption">{mockCluster.scopeTitle}</span>
-            <svg
-              className="ex-memory-svg"
-              viewBox="0 0 760 360"
-              role="img"
-              aria-label={mockCluster.scopeTitle}
-              style={{ transform: `scale(${zoom})` }}
-            >
-              {mockCluster.edges.map(edge => {
-                const from = mockCluster.nodes.find(n => n.id === edge.from)
-                const to = mockCluster.nodes.find(n => n.id === edge.to)
-                if (!from || !to) return null
-                const midX = (from.x + to.x) / 2
-                const midY = (from.y + to.y) / 2 - 6
-                return (
-                  <g key={edge.id}>
-                    <line
-                      x1={from.x}
-                      y1={from.y}
-                      x2={to.x}
-                      y2={to.y}
-                      className="ex-memory-edge"
-                    />
-                    <text x={midX} y={midY} textAnchor="middle" className="ex-memory-edge-label">
-                      {edge.relationLabel}
-                    </text>
-                  </g>
-                )
-              })}
-
-              {mockCluster.nodes.map(node => {
-                const palette = nodeColorFor(node)
-                const isFocused = focusedNode?.id === node.id
-                return (
-                  <g
-                    key={node.id}
-                    className="ex-memory-node"
-                    data-focused={isFocused ? 'true' : 'false'}
-                    transform={`translate(${node.x}, ${node.y})`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${node.label}：${node.groupLabel}`}
-                    onClick={() => setFocusedNodeId(node.id)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        setFocusedNodeId(node.id)
-                      }
-                    }}
+        {searchInput.trim() !== '' && (
+          <div className="ex-memory-search-results" role="region" aria-label="记忆搜索定位结果">
+            {state?.searching ? <span className="ex-meta-text">正在搜索…</span>
+              : searchHits.length === 0 ? <span className="ex-meta-text">未找到匹配的记忆节点。</span>
+                : searchHits.map(hit => (
+                  <button
+                    key={hit.memoryRef} type="button" className="ex-memory-search-hit" data-locate-ref={hit.memoryRef}
+                    onClick={() => { setViewMode('graph'); mg.locateMemory(hit.memoryRef) }}
                   >
-                    {isFocused && (
-                      <circle r={node.radius + 6} className="ex-memory-node__halo" />
-                    )}
-                    <circle
-                      r={node.radius}
-                      fill={palette.fill}
-                      stroke={palette.stroke}
-                      strokeWidth={1.5}
-                    />
-                    <text y={node.radius + 16} textAnchor="middle" className="ex-memory-node__label">
-                      {node.label}
-                    </text>
-                  </g>
-                )
-              })}
-            </svg>
-
-            {focusedNode && (
-              <div className="ex-memory-focus-card" role="status">
-                <div className="ex-memory-focus-card__head">
-                  <span className="ex-ui-label">{focusedNode.label}</span>
-                  <span className="ex-memory-group-tag">{focusedNode.groupLabel}</span>
-                </div>
-                <p className="ex-meta-text ex-memory-focus-card__excerpt">{focusedNode.excerpt}</p>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="ex-memory-canvas__empty">
-            <p className="ex-meta-text">当前范围内暂无可展开的记忆图谱节点。</p>
+                    <span className="ex-memory-search-hit__text">{hit.excerpt}</span>
+                    <span className="ex-meta-text ex-tabular">{formatMemoryTime(hit.updatedAt)}</span>
+                  </button>
+                ))}
           </div>
         )}
       </div>
+
+      <div className="ex-memory-canvas" data-view={showList ? 'list' : 'graph'}>
+        {!mg.activeScope ? (
+          <div className="ex-memory-canvas__empty"><p className="ex-meta-text">当前工作区尚无可用的共享 Room。</p></div>
+        ) : graphRes?.status === 'unavailable' ? (
+          <div className="ex-memory-canvas__empty">
+            <UnwiredNotice reason={graphRes.reason} title={memoryGraphNotice(graphRes)} detail="当前 Alaya 图谱与记忆治理接口处于不可用或未接线状态，不渲染模拟节点。" />
+          </div>
+        ) : graphRes?.status === 'denied' ? (
+          <div className="ex-memory-canvas__empty">
+            <div className="ex-status-banner ex-status-banner--failed" role="alert" data-memory-denied="true">
+              <ShieldAlert size={16} strokeWidth={1.5} aria-hidden="true" />
+              <div className="ex-status-banner__body">
+                <strong>{memoryGraphNotice(graphRes)}</strong>
+                <p className="ex-meta-text ex-status-banner__desc">已清空当前视图私密节点缓存。</p>
+              </div>
+            </div>
+          </div>
+        ) : showList ? (
+          <MemoryListFallback
+            nodes={nodes} focusedRef={state?.focus ?? null} relationsUnavailable={relationsUnavailable}
+            capped={state?.capped ?? false} canSwitchToGraph={!relationsUnavailable}
+            onSelectNode={mg.openDetail} onSwitchToGraph={() => setViewMode('graph')}
+          />
+        ) : nodes.length > 0 ? (
+          <MemoryGraphCanvas
+            scopeCaption={scopeCaption} layout={mg.layout} edges={edges} focusRef={state?.focus ?? null}
+            capped={mg.layout.capped || (state?.capped ?? false)} expandingRef={state?.expandingRef ?? null}
+            selectedBot={selectedBot} centerTargetRef={mg.centerTargetRef} centerRevision={mg.centerRevision}
+            onSelectNode={mg.expandAndInspect} onSwitchToList={() => setViewMode('list')}
+          />
+        ) : (
+          <div className="ex-memory-canvas__empty">
+            <p className="ex-meta-text">{state?.loadingGraph ? '正在加载记忆图谱…' : '当前范围内暂无可展开的记忆图谱节点。'}</p>
+          </div>
+        )}
+      </div>
+
+      <MemoryDetailDrawer
+        detailRef={state?.detailRef ?? null} node={detailNode} result={state?.detailResult ?? null}
+        loading={state?.loadingDetail ?? false} bots={bots} rooms={rooms} memoryPort={memoryPort}
+        onClose={mg.closeDetail} onRefreshDetail={mg.openDetail}
+        onJumpToMessage={onJumpToMessage} onOpenExternalSource={mg.openExternalSource}
+      />
+      <MemorySourceViewer
+        sourceRef={state?.sourceRef ?? null} result={state?.sourceResult ?? null}
+        loading={state?.loadingSource ?? false} onClose={mg.closeSource}
+      />
 
       <section className="ex-profile-section" aria-label="近期记忆">
         <div className="ex-profile-section__head">
           <h3 className="ex-profile-section__title">近期记忆</h3>
           <span className="ex-meta-text ex-tabular">{recentItems.length} 条</span>
         </div>
-
         {recentItems.length === 0 ? (
           <p className="ex-meta-text ex-profile-empty-inline">
-            {isUnwired ? 'Alaya 未连接，暂无近期记忆可展示。' : '当前范围内暂无近期记忆记录。'}
+            {graphRes?.status === 'unavailable' ? 'Alaya 未连接，暂无近期记忆可展示。' : '当前范围内暂无近期记忆记录。'}
           </p>
         ) : (
           <div className="ex-editorial-list">
             {recentItems.map(item => (
               <div key={item.memoryRef} className="ex-editorial-row">
-                <div className="ex-memory-recent-row">
-                  <p className="ex-memory-recent-row__excerpt">{item.excerpt}</p>
-                  <div className="ex-memory-recent-row__meta ex-tabular">
+                <button type="button" className="ex-memory-recent-row" data-recent-memory={item.memoryRef} onClick={() => mg.locateMemory(item.memoryRef)}>
+                  <span className="ex-memory-recent-row__excerpt">{item.excerpt}</span>
+                  <span className="ex-memory-recent-row__meta ex-tabular">
                     <span>{formatMemoryTime(item.updatedAt)}</span>
                     {item.sourceCount !== null && <span>{item.sourceCount} 处来源</span>}
-                  </div>
-                </div>
+                  </span>
+                </button>
               </div>
             ))}
           </div>

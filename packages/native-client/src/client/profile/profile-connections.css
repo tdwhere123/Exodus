@@ -108,8 +108,8 @@
   transition: transform var(--ex-dur-micro) var(--ex-ease-out);
 }
 
-.ex-conn-item[data-expanded='true'] .ex-conn-chevron,
-.ex-conn-chevron[data-open='true'] {
+.ex-conn-item[open] .ex-conn-chevron,
+.ex-conn-advanced[open] .ex-conn-chevron {
   transform: rotate(90deg);
 }
 
@@ -218,5 +218,42 @@
 @media (prefers-reduced-motion: reduce) {
   .ex-conn-chevron {
     transition: none !important;
+  }
+}
+
+.ex-conn-row::-webkit-details-marker,
+.ex-conn-advanced__link::-webkit-details-marker {
+  display: none;
+}
+
+.ex-conn-advanced__link {
+  width: fit-content;
+}
+
+.ex-conn-routes {
+  margin: var(--ex-space-2) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.ex-conn-routes dd {
+  margin: 0 0 var(--ex-space-2);
+  color: var(--ex-ink-secondary);
+}
+
+.ex-conn-quick-bind__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ex-space-2);
+  margin-top: var(--ex-space-2);
+}
+
+.ex-conn-quick-bind__controls select {
+  max-width: 100%;
+}
+
+@media (max-width: 560px) {
+  .ex-conn-row {
+    flex-wrap: wrap;
   }
 }

@@ -1,0 +1,98 @@
+.ex-lifecycle-dialog {
+  width: min(34rem, calc(100% - var(--ex-space-8)));
+  max-height: calc(100dvh - var(--ex-space-8));
+  padding: var(--ex-space-6);
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-md);
+  background: var(--ex-surface-raised);
+  color: var(--ex-ink);
+  box-shadow: var(--ex-shadow-overlay);
+  overflow: auto;
+}
+
+.ex-lifecycle-dialog::backdrop {
+  background: color-mix(in oklch, var(--ex-ink) 26%, transparent);
+}
+
+.ex-lifecycle-dialog h3 {
+  margin: 0;
+}
+
+.ex-lifecycle-dialog__body {
+  display: grid;
+  gap: var(--ex-space-3);
+  margin-block: var(--ex-space-4);
+}
+
+.ex-lifecycle-dialog__body p,
+.ex-lifecycle-impact,
+.ex-lifecycle-impact dd {
+  margin: 0;
+}
+
+.ex-lifecycle-impact {
+  display: grid;
+  gap: var(--ex-space-2);
+}
+
+.ex-lifecycle-impact dt {
+  color: var(--ex-ink-secondary);
+  font-weight: 600;
+}
+
+.ex-lifecycle-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ex-space-2);
+  padding-top: var(--ex-space-3);
+  border-top: 1px solid var(--ex-hairline);
+}
+
+.ex-lifecycle-delete,
+.ex-lifecycle-danger {
+  color: var(--ex-status-failed-text);
+}
+
+.ex-btn.ex-lifecycle-danger {
+  background: var(--ex-status-failed-bg);
+}
+
+.ex-lifecycle-row__note,
+.ex-lifecycle-progress {
+  margin: 0 var(--ex-space-3) var(--ex-space-3);
+}
+
+.ex-lifecycle-progress__items {
+  margin: 0 0 var(--ex-space-2);
+  font-size: 12px;
+}
+
+.ex-lifecycle-progress__items > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ex-space-2);
+  padding: var(--ex-space-1) 0;
+  border-bottom: 1px solid var(--ex-hairline-soft);
+}
+
+.ex-lifecycle-progress__items dd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ex-space-1);
+  margin: 0;
+  text-align: end;
+  color: var(--ex-ink-secondary);
+}
+
+.ex-lifecycle-progress__items dd svg {
+  flex: none;
+}
+
+.ex-lifecycle-progress__items [data-cleanup-state='unknown_pending_reconcile'] dd {
+  color: var(--ex-status-unknown-text);
+}
+
+.ex-lifecycle-progress__items [data-cleanup-state='failed'] dd {
+  color: var(--ex-status-failed-text);
+}

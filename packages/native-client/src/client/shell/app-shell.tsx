@@ -3,6 +3,7 @@ import {
   botId as toBotId,
   roomId as toRoomId,
   type BotRecord,
+  type ExodusMessageSourceView,
   type HostEventResyncSnapshot,
   type RoomRecord,
 } from '@exodus/protocol'
@@ -24,15 +25,12 @@ import { QuoteSinkProvider } from './quote-sink.tsx'
 import { RightPanel } from './right-panel.tsx'
 import { useRightSurfaceLayout } from './right-surface-layout.ts'
 import {
-  loadPersistedRouteState,
-  savePersistedRouteState,
-  validateRestoredRoute,
-  type PersistedRouteState,
-  type RightPanelTab,
+  enterStaticRoute, jumpToMessageRoute, loadPersistedRouteState, returnFromStaticRoute, savePersistedRouteState,
+  validateRestoredRoute, type PersistedRouteState, type RightPanelTab,
 } from './route-state.ts'
 import { SessionBranchCard } from './session-branch-card.tsx'
 import { SelectionQuoteBar } from './selection-quote-bar.tsx'
-import { useBranchNavigation } from './use-branch-navigation.ts'
+import { readCenterMessageAnchor, useBranchNavigation } from './use-branch-navigation.ts'
 import { useWorkTracks } from './use-work-tracks.ts'
 
 export type AppShellInitialExtra = {
@@ -263,13 +261,29 @@ export function AppShell({
 
   const handleSelectBot = useCallback((botId: string, anchorMessageId: string | null = null) => {
     setFallbackNotice(null)
-    setRouteState(prev => ({ ...prev, routeKind: 'bot', targetId: botId, anchorMessageId }))
+    setRouteState(prev => jumpToMessageRoute(prev, 'bot', botId, anchorMessageId))
   }, [])
 
   const handleSelectRoom = useCallback((roomId: string, anchorMessageId: string | null = null) => {
     setFallbackNotice(null)
-    setRouteState(prev => ({ ...prev, routeKind: 'room', targetId: roomId, anchorMessageId }))
+    setRouteState(prev => jumpToMessageRoute(prev, 'room', roomId, anchorMessageId))
   }, [])
+
+  const openStatic = (kind: Parameters<typeof enterStaticRoute>[1], extras?: Parameters<typeof enterStaticRoute>[2]) => {
+    const { routeKind, targetId } = routeState
+    const anchorMessageId = targetId && (routeKind === 'bot' || routeKind === 'room')
+      ? readCenterMessageAnchor(routeKind, targetId) : null
+    setRouteState(prev => enterStaticRoute(prev, kind, { anchorMessageId, rightPanelTab: activeRightPanelTab, ...extras }))
+  }
+  const openProfile = () => openStatic('profile')
+  const navigateFromStatic = (next: PersistedRouteState) => {
+    const validated = validateRestoredRoute(next, bots, rooms, settings)
+    setFallbackNotice(validated.fallbackNotice)
+    setRouteState(validated.state)
+  }
+  const returnToConversation = () => navigateFromStatic(returnFromStaticRoute(routeState))
+  const jumpToMessage = (location: ExodusMessageSourceView['location'], messageId: string) =>
+    navigateFromStatic(jumpToMessageRoute(routeState, location.kind, location.kind === 'bot' ? location.botId : location.roomId, messageId))
 
   const handleOpenBotMemory = useCallback((bot: BotRecord, anchorEl: HTMLElement | null) => {
     if (branchView.kind === 'worker') return
@@ -324,21 +338,6 @@ export function AppShell({
       setFallbackNotice(reason instanceof Error ? reason.message : String(reason))
     } finally { setMenuBusy(false) }
   }, [hostPort, refreshHost])
-
-  const handleArchiveBot = useCallback(async (bot: BotRecord) => {
-    setMenuBusy(true)
-    try {
-      const nextPrimary = bots.find(b => b.botId !== bot.botId && b.lifecycleState === 'active')?.botId ?? null
-      await hostPort.request('archive', {
-        botId: bot.botId,
-        successorPrimaryBotId: bot.botId === settings.primaryBotId ? nextPrimary : null,
-        expectedVersion: bot.version,
-      })
-      await refreshHost()
-    } catch (reason) {
-      setFallbackNotice(reason instanceof Error ? reason.message : String(reason))
-    } finally { setMenuBusy(false) }
-  }, [bots, hostPort, refreshHost, settings.primaryBotId])
 
   const handleRetryBatch = useCallback(async (requestId: string, failedIds: readonly string[]) => {
     const res = await hostPort.request('batchCreate', {
@@ -407,14 +406,12 @@ export function AppShell({
         collapsed={routeState.railCollapsed} searchOpen={searchOpen} searchFocusNonce={searchFocusNonce}
         onSearchOpenChange={setSearchOpen}
         onToggleCollapse={() => setRouteState(prev => ({ ...prev, railCollapsed: !prev.railCollapsed }))}
-        onSelectBot={(botId, msgId) => handleSelectBot(botId, msgId ?? null)}
-        onSelectRoom={(roomId, msgId) => handleSelectRoom(roomId, msgId ?? null)}
+        onSelectBot={handleSelectBot} onSelectRoom={handleSelectRoom}
         onOpenQuickCreate={(el, kind = 'bot') => {
           restoreFocusRef.current = el; setQuickCreateKind(kind); setQuickCreateOpen(true)
         }}
         onOpenImport={el => { restoreFocusRef.current = el; setImportOpen(true) }}
-        onSelectProfile={() => setRouteState(({ memoryFocus: _focus, ...prev }) => ({ ...prev, routeKind: 'profile', targetId: null }))}
-        onSelectSettings={() => setRouteState(prev => ({ ...prev, routeKind: 'settings', targetId: null }))}
+        onSelectProfile={openProfile} onSelectSettings={() => openStatic('settings')}
       />
 
       <CenterWorkspace
@@ -435,7 +432,9 @@ export function AppShell({
         originUnavailableNotice={branchNav.originUnavailableNotice}
         suppressHeaderProvenance={suppressHeaderProvenance}
         activeBranchView={branchNav.activeBranchView}
-        openProfileMemory={Boolean(routeState.memoryFocus)}
+        anchorMessageId={routeState.anchorMessageId}
+        profileRoute={{ memoryFocus: routeState.memoryFocus, rooms, returnContext: routeState.returnContext, onReturn: returnToConversation, onJumpToMessage: jumpToMessage }}
+        settingsRoute={{ lifecycleFocusBotId: routeState.lifecycleFocus ?? null, returnContext: routeState.returnContext, onReturn: returnToConversation }}
         mockImageDataUrl={initialExtra?.mockImageDataUrl}
         hostPort={hostPort} importPort={importPort} memoryPort={memoryPort}
         onChangeDraft={(key, text) => setRouteState(prev => ({ ...prev, drafts: { ...prev.drafts, [key]: text } }))}
@@ -443,7 +442,7 @@ export function AppShell({
         onToggleWenkai={enabled => setRouteState(prev => ({ ...prev, wenkaiEnabled: enabled }))}
         onSelectBot={botId => handleSelectBot(botId)}
         onOpenImport={el => { restoreFocusRef.current = el; setImportOpen(true) }}
-        onNavigateProfile={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
+        onNavigateProfile={openProfile}
         onRefreshHost={refreshHost}
         onRetryBatchFailed={(requestId, failedIds) => { void handleRetryBatch(requestId, failedIds) }}
         onSelectBranchView={branchNav.selectBranchView}
@@ -469,15 +468,15 @@ export function AppShell({
       <BotContextMenu
         state={contextMenu} activeBotCount={activeBotCount} busy={menuBusy}
         onClose={() => setContextMenu(null)}
-        onViewProfile={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
+        onViewProfile={openProfile}
         onViewMemory={branchView.kind === 'main' ? handleOpenBotMemory : undefined}
         onSetCoordinator={(bot, room) => { void handleSetCoordinator(bot, room) }}
-        onArchiveBot={bot => { void handleArchiveBot(bot) }}
+        onArchiveBot={bot => openStatic('settings', { lifecycleFocus: bot.botId })}
       />
 
       <MemoryPopover
         state={visibleMemoryPopover} memoryPort={memoryPort} onClose={closeMemoryPopover}
-        onOpenFullNetwork={memoryFocus => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null, memoryFocus }))}
+        onOpenFullNetwork={memoryFocus => openStatic('profile', { memoryFocus })}
       />
 
       <BotQuickCreateModal

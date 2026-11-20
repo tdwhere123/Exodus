@@ -6,12 +6,14 @@ import {
   type ExodusHostPort,
   type HostCommandRequests,
   type HostEventCursor,
+  type LifecycleOp,
   type RoomMember,
   type RoomRecord,
 } from '@exodus/protocol'
 import { MOCK_BOTS } from './fixtures/scenarios.ts'
 import { mockBindingContextUsage, mockRoomContextUsage } from './mock-context-usage.ts'
 import { createMockHostState, type MockHostState } from './mock-host-state.ts'
+import { mockBotSkills, mockLifecycleImpact, mockProviders, mockRetireBot, mockUpdateBotProfile, mockUsageLedger } from './mock-profile-ledger.ts'
 import { mockRichUiAction, mockRichUiDataset, mockRichUiViews } from './mock-rich-ui.ts'
 import { handleMockSessionCommand, isMockSessionCommand } from './mock-session-commands.ts'
 import { handleMockWorkCommand, isMockWorkCommand } from './mock-work-commands.ts'
@@ -59,6 +61,8 @@ function buildEventsPage(state: MockHostState, cursor: HostEventCursor) {
 
 export function createMockHostController(): MockHostController {
   const state = createMockHostState()
+  const usageAsOf = Date.now()
+  const lifecycleOps = new Map<string, LifecycleOp>()
 
   const port = hostPort('mock_unwired', async (method, rawRequest) => {
     const req = (rawRequest ?? {}) as Record<string, unknown>
@@ -75,6 +79,12 @@ export function createMockHostController(): MockHostController {
         return state.bots
       case 'settings':
         return state.settings
+      case 'usageLedger': return mockUsageLedger(state, req as HostCommandRequests['usageLedger'], usageAsOf)
+      case 'providerDirectory': return mockProviders(state)
+      case 'botSkills': return mockBotSkills(state, String(req.botId))
+      case 'lifecycleImpact': return mockLifecycleImpact(state, String(req.botId))
+      case 'lifecycleOp': return lifecycleOps.get(`${String(req.kind)}:${String(req.botId)}`) ?? null
+      case 'updateBotProfile': return mockUpdateBotProfile(state, req as HostCommandRequests['updateBotProfile'])
       case 'events':
         return buildEventsPage(state, req.cursor as HostEventCursor)
       case 'richUiViews':
@@ -167,14 +177,14 @@ export function createMockHostController(): MockHostController {
         state.bots = state.bots.map(b => (b.botId === updated.botId ? updated : b))
         return updated
       }
-      case 'archive': {
-        const target = state.bots.find(b => b.botId === req.botId)
-        if (!target) throw new Error('bot not found')
-        state.bots = state.bots.map(b => (b.botId === target.botId ? { ...b, lifecycleState: 'archived', version: b.version + 1 } : b))
-        if (state.settings.primaryBotId === target.botId && req.successorPrimaryBotId) {
-          state.settings = { ...state.settings, primaryBotId: String(req.successorPrimaryBotId), version: state.settings.version + 1 }
-        }
-        return { opId: `op-${Date.now()}`, botId: target.botId, version: target.version + 1, kind: 'archive', items: [] }
+      case 'archive':
+      case 'permanentlyDelete': {
+        const kind = method === 'archive' ? 'archive' : 'permanent_delete'
+        const key = `${kind}:${String(req.botId)}`
+        const receipt = (kind === 'permanent_delete' ? lifecycleOps.get(key) : undefined)
+          ?? mockRetireBot(state, kind, req as HostCommandRequests['archive'])
+        lifecycleOps.set(key, receipt)
+        return receipt
       }
       case 'restore': {
         const target = state.bots.find(b => b.botId === req.botId)

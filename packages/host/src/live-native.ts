@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { buildForkSeed, SessionLogOffset, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-projection'
+import type {} from '@deepseek-ai/dsh-skill'
 import type { ModelEntry } from '@exodus/protocol'
 import { denied, invalid } from './errors.ts'
 import {
@@ -116,9 +117,29 @@ export function createLiveNative(ctx: Context): NativeRuntime {
       const events = await nativeEvents(ctx, sessionIdValue)
       return events.map(event => ({
         seq: Number(event.seq),
+        time: event.time,
         type: event.type,
         data: (typeof event.data === 'object' && event.data !== null ? event.data : {}) as Record<string, unknown>,
       }))
+    },
+
+    listProviders: () => ctx.llm.listProviders(),
+
+    listConfigurableProviders: () => ctx.llm.listConfigurableProviders(),
+
+    async listSkills(cwd) {
+      const skills = ctx.get('skills')
+      if (skills === undefined) throw denied('native Skill registry is unavailable')
+      return (await skills.list({ cwd: cwd ?? undefined }))
+        .filter(skill => skill.invocation.modelInvocable)
+        .map(({ name, description, source }) => ({ name, description, source }))
+    },
+
+    async isSkillLoadable(cwd, name) {
+      const skills = ctx.get('skills')
+      if (skills === undefined) throw denied('native Skill registry is unavailable')
+      const selected = await skills.get(name, { cwd: cwd ?? undefined })
+      return selected?.invocation.modelInvocable === true
     },
 
     async listModelCatalog() {

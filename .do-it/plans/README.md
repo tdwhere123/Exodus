@@ -30,6 +30,7 @@
 | [`E05`](done/E05-visual-tokens-shell-nav-and-onboarding.md) | 前端阶段验收落 `main`（2026-11-21；Alaya 导入/记忆替真留至晚期 `E04`） | 薄荷雾 Token、离线 OFL 字体与 GFS Didot 艺术字、锁定油画微缩天象光球、三栏壳层与左栏重做、中央流/隐藏分支细轨/液态毛玻璃 Composer、伴侣卡连接器+`440px` IDE 工作台、个人中心 4 Tab 壳层与创建/导入向导 UI |
 | [`E06`](done/E06-chat-composer-right-panel-and-work-lanes.md) | 前端阶段验收落 `main`（2026-11-21；Alaya/§6.1 替真留至晚期 `E04`） | `QueueSnapshot.activeTurn` 与 `bot_fork` `executionOverride`、实时事件流与 `exodusTranscript` 投影、回执门控队列/编辑/Steer/Stop 保队列/Reconcile/IME、Worker 原路由补充与 Fork 回锚点、Room 多收件逐条取消与单成员 Stop、实时 `WorkItem`/`Attempt`/`ActionRequired` 持久化、Room 聚焦隔离与五元组 IDE 预览去重 |
 | [`E07`](done/E07-controlled-rich-ui-and-context-memory-surfaces.md) | 前端 + Host 阶段验收落 `main`（2026-11-21；Alaya/PTC/ContextMeter 留至晚期 `E04`） | `exodus_ui` 受控白名单工具与 SQLite 持久化回放、防穿越数据集分页、原作者冻结提交与 Room 私有投递防泄漏、`{{ui:key}}` 交错锚点、11 类富组件与划词引用校验、`grantVersion` 防串态记忆浮层及 `bindingContextUsage`/多收件 Room Context 环 |
+| [`E08`](done/E08-personal-center-memory-graph-and-lifecycle-closeout.md) | 前端管理与前端阶段收口验收落 `main`（2026-11-21；全部前端卡 `E05`–`E08` 完结，去 Mock 交接见 [`E04-late-wiring-handover.md`](E04-late-wiring-handover.md)） | 真实 `usageLedger`/`providerDirectory`/`botSkills`/`lifecycleImpact` 只读接口、个人中心返回上下文与四 Tab 完整功能、确定性一跳记忆图谱/来源查看/幂等纠错与防串态守卫、5 步归档交接向导与永久删除墓碑清理进度 |
 
 > **上游基线摘要：** `DSH` 锁定提交 `39163dd30f703a79079e2d2446545cff3c453738`（MIT，精确本地源码构建产物见 `pins.json` / `NOTICE`）；`Alaya` 仅作只读源码候选记录（`469e1908d1a9c6e8df101765d457c1a0dcc3a549`，AGPL-3.0-only，未安装/运行，待晚期 `E04` 重新锁定）；历史一次浏览器 401 根因仍记为 `NOT_VERIFIED`。
 
@@ -39,8 +40,7 @@
 
 | 顺位 | 卡片 | 轨道 | 权威架构与 UI 分区映射 | 前置依赖 | 当前状态与下一步 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | [`E08`](E08-personal-center-memory-graph-and-lifecycle-closeout.md) | 前端管理与阶段收口 | [`Zone 06 §2–5`](../ui-ux/zones/06-profile-memory-and-settings.md#2-个人中心用量分析与模型连接) · [`架构 §9`](../specs/core-architecture.md#9-权限归档与数据安全) · [`Alaya §5`](../specs/alaya-memory-and-source-contract.md#5-归档永久删除与恢复) | `E05`–`E07`, `E01`–`E03` | 个人中心四 Tab（总览/用量/记忆图谱/模型连接）接真、全局与 Bot Skill 设置、归档交接与永久删除墓碑 UI、前端阶段组合回归 |
-| 2（最后） | [`E04`](E04-alaya-integration-acl-and-import-pipeline.md) | 记忆与导入 + 总验收 | [`Alaya 合同全文`](../specs/alaya-memory-and-source-contract.md) · [`架构 §6.1`](../specs/core-architecture.md#61-请求上下文接口与证据) · [`Zone 02`](../ui-ux/zones/02-center-chat-and-identity.md) · [`Zone 04`](../ui-ux/zones/04-composer-and-queue.md) · [`Zone 05`](../ui-ux/zones/05-room-collaboration.md) · [`Zone 06`](../ui-ux/zones/06-profile-memory-and-settings.md) | `E01`–`E03` + `E05`–`E08` 全完 | 排在全部前端阶段完成后：重新锁版 Alaya、真实封装工具与撤权防重放、增量脱敏导入、E03 3.4 联合验收与 [`4.6 / §5 全产品去 Mock 总验收`](E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行) |
+| 1（最后） | [`E04`](E04-alaya-integration-acl-and-import-pipeline.md) | 记忆与导入 + 总验收 | [`Alaya 合同全文`](../specs/alaya-memory-and-source-contract.md) · [`架构 §6.1`](../specs/core-architecture.md#61-请求上下文接口与证据) · [`交接清单`](E04-late-wiring-handover.md) · [`Zone 02`](../ui-ux/zones/02-center-chat-and-identity.md) · [`Zone 04`](../ui-ux/zones/04-composer-and-queue.md) · [`Zone 05`](../ui-ux/zones/05-room-collaboration.md) · [`Zone 06`](../ui-ux/zones/06-profile-memory-and-settings.md) | `E01`–`E03` + `E05`–`E08` 全完 | 全部前端阶段已完成：下一步按授权推进重新锁版 Alaya、真实封装工具与撤权防重放、增量脱敏导入、E03 3.4 联合验收与 [`4.6 / §5 全产品去 Mock 总验收`](E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行) |
 
 ---
 

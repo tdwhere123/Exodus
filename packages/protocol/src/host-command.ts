@@ -5,7 +5,8 @@ import type { DeliveryState } from './delivery.ts'
 import type { AlertCounts, EventPage, HostEventCursor, MainSearchHit, MessageReadState, RoomSearchHit } from './events.ts'
 import { requestSchemas, resultParsers } from './host-command-codecs.ts'
 import type { ActionId, BindingId, BotId, DeliveryId, RoomId } from './ids.ts'
-import type { LifecycleOp } from './lifecycle.ts'
+import type { LifecycleImpact, LifecycleOp, LifecycleOpKind } from './lifecycle.ts'
+import type { BotSkillsView, ProviderDirectoryEntry } from './provider-directory.ts'
 import type {
   BindingContextUsage, QuoteRef, RichUiActionReceipt, RichUiDatasetPage, RichUiScopeRef, RichUiStateDelta, RichUiView,
 } from './rich-ui.ts'
@@ -23,6 +24,7 @@ import type {
 } from './room.ts'
 import type { RoutineRecord, RoutineSourceKind, RoutineTriggerResult } from './routine.ts'
 import type { FrozenSendSnapshot } from './snapshot.ts'
+import type { UsageLedgerQuery, UsageLedgerResult } from './usage-ledger.ts'
 import type {
   WorkAttempt,
   WorkAudienceScope,
@@ -112,6 +114,11 @@ export interface HostCommandRequests {
   catalog: Record<string, never>
   listBots: Record<string, never>
   settings: Record<string, never>
+  usageLedger: UsageLedgerQuery
+  providerDirectory: Record<string, never>
+  botSkills: { botId: string }
+  lifecycleImpact: { botId: string }
+  lifecycleOp: { botId: string, kind: LifecycleOpKind }
   createBot: BotCreation & { requestId: string, cwd?: string | null, avatarSpec?: AvatarSpec }
   batchCreate: { requestId: string, items: readonly BatchBotCreation[], retry?: boolean }
   authorizeCreation: { requestId: string, sessionId: string, delegated: boolean, items: readonly BatchBotCreation[] }
@@ -253,6 +260,11 @@ export interface HostCommandResults {
   catalog: readonly ModelEntry[]
   listBots: readonly BotRecord[]
   settings: WorkspaceSettings
+  usageLedger: UsageLedgerResult
+  providerDirectory: readonly ProviderDirectoryEntry[]
+  botSkills: BotSkillsView
+  lifecycleImpact: LifecycleImpact
+  lifecycleOp: LifecycleOp | null
   createBot: BotRecord
   batchCreate: BatchBotResult
   authorizeCreation: null

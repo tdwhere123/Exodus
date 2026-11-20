@@ -1,273 +1,182 @@
-import { useMemo, useState } from 'react'
-import { AlertCircle, ChevronRight } from 'lucide-react'
-import type { BotRecord, ExodusHostPort, ModelEntry } from '@exodus/protocol'
+import { useEffect, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
+import type { BotRecord, ExodusHostPort, ModelEntry, ProviderDirectoryEntry } from '@exodus/protocol'
+import { UnwiredNotice, ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
-import {
-  formatCatalogModelLabel,
-  formatEffortLabel,
-  formatProviderDisplayName,
-} from '../shell/model-label.ts'
+import { formatCatalogModelLabel, formatEffortLabel, formatProviderDisplayName } from '../shell/model-label.ts'
+import { compareProviders, providerAuthLabel, providerStatus } from './provider-directory-model.ts'
+import { useUsageLedger } from './use-usage-ledger.ts'
 
-type ProviderStatusTone = 'available' | 'configured' | 'unverified' | 'unavailable'
+const noSuccesses: Readonly<Record<string, number>> = {}
 
-type ProviderGroup = {
-  readonly providerId: string
-  readonly displayName: string
-  readonly monogram: string
-  readonly authLabel: string
-  readonly statusLabel: string
-  readonly statusTone: ProviderStatusTone
-  readonly models: readonly ModelEntry[]
-}
-
-const PROVIDER_ORDER: Readonly<Record<string, number>> = {
-  deepseek: 0,
-  openai: 1,
-  anthropic: 2,
-  google: 3,
-  gemini: 3,
-}
-
-const PROVIDER_MONOGRAMS: Readonly<Record<string, string>> = {
-  deepseek: 'DS',
-  openai: 'OA',
-  anthropic: 'AN',
-  google: 'GG',
-  gemini: 'GG',
-  xai: 'XA',
-  mistral: 'MS',
-  ollama: 'OL',
-  openrouter: 'OR',
-}
-
-function getProviderMonogram(providerId: string, displayName: string): string {
-  const key = providerId.trim().toLowerCase()
-  const mapped = PROVIDER_MONOGRAMS[key]
-  if (mapped) return mapped
-  const clean = displayName.replace(/[^A-Za-z0-9]/g, '')
-  return (clean.slice(0, 2) || providerId.slice(0, 2)).toUpperCase()
-}
-
-function getProviderRank(providerId: string): number {
-  const key = providerId.trim().toLowerCase()
-  return key in PROVIDER_ORDER ? PROVIDER_ORDER[key]! : 100
-}
-
-export function ProfileConnections({
-  bots,
-  catalog,
-  hostPort,
-  onRefreshHost,
-}: {
+export function ProfileConnections({ bots, catalog, hostPort, onRefreshHost }: {
+  readonly mode: 'live' | 'mock'
   readonly bots: readonly BotRecord[]
   readonly catalog: readonly ModelEntry[]
   readonly hostPort: ExodusHostPort
   readonly onRefreshHost: () => Promise<void>
 }) {
-  const [expandedProviders, setExpandedProviders] = useState<Readonly<Record<string, boolean>>>(() => {
-    const first = catalog[0]?.providerId
-    return first ? { [first]: true } : {}
-  })
-  const [connectingBotId, setConnectingBotId] = useState<string | null>(null)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [directory, setDirectory] = useState<readonly ProviderDirectoryEntry[]>()
+  const [directoryError, setDirectoryError] = useState<string>()
+  const { ledger } = useUsageLedger(hostPort, 'all')
 
-  const providerGroups = useMemo<readonly ProviderGroup[]>(() => {
-    const map = new Map<string, ModelEntry[]>()
-    for (const entry of catalog) {
-      const list = map.get(entry.providerId) ?? []
-      list.push(entry)
-      map.set(entry.providerId, list)
-    }
-    return [...map.entries()]
-      .sort(([a], [b]) => {
-        const diff = getProviderRank(a) - getProviderRank(b)
-        return diff !== 0 ? diff : a.localeCompare(b)
-      })
-      .map(([providerId, models]) => {
-        const displayName = formatProviderDisplayName(providerId)
-        return {
-          providerId,
-          displayName,
-          monogram: getProviderMonogram(providerId, displayName),
-          authLabel: '宿主托管凭据',
-          statusLabel: '模型可用',
-          statusTone: 'available' as const,
-          models,
-        }
-      })
-  }, [catalog])
+  useEffect(() => {
+    let active = true
+    void hostPort.request('providerDirectory', {}).then(providers => {
+      if (active) setDirectory([...providers].sort(compareProviders))
+    }, reason => { if (active) setDirectoryError(String(reason?.message ?? reason)) })
+    return () => { active = false }
+  }, [hostPort])
 
-  const unreadyBots = useMemo(
-    () => bots.filter(b => b.lifecycleState === 'active' && b.readinessState !== 'ready'),
-    [bots],
-  )
-  const firstCatalogModel = catalog[0] ?? null
-
-  const toggleProvider = (providerId: string) => {
-    setExpandedProviders(prev => ({ ...prev, [providerId]: !prev[providerId] }))
-  }
-
-  const handleConnectDefaultModel = async (bot: BotRecord) => {
-    if (!firstCatalogModel) return
-    setConnectingBotId(bot.botId)
-    try {
-      await hostPort.request('updateDefaults', {
-        botId: bot.botId,
-        expectedVersion: bot.version,
-        defaultProviderId: firstCatalogModel.providerId,
-        defaultModelId: firstCatalogModel.modelId,
-        defaultEffort: firstCatalogModel.defaultEffort,
-      })
-      await onRefreshHost()
-    } finally {
-      setConnectingBotId(null)
-    }
-  }
+  const unreadyBots = bots.filter(bot => bot.lifecycleState === 'active' && bot.readinessState !== 'ready')
+  const usableRoutes = new Set(directory?.filter(provider => provider.registered)
+    .map(provider => provider.providerId))
+  const availableModels = catalog.filter(entry => usableRoutes.has(entry.providerId))
+  const declaredRoutes = directory?.filter(provider => provider.declared) ?? []
 
   return (
     <div className="ex-profile-stack">
       <section className="ex-profile-section" aria-label="模型服务商目录">
         <div className="ex-profile-section__head">
-          <div className="ex-profile-section__lead">
-            <h3 className="ex-profile-section__title">已注册服务商</h3>
-            <p className="ex-profile-section__sub">
-              仅展示本地 DSH 目录中真实可用的模型服务商，不静默回退或切换其他 Provider。
-            </p>
-          </div>
+          <h3 className="ex-profile-section__title">模型服务商</h3>
+          <ProvenanceRibbon dataSource={hostPort.dataSource} label="服务商预览" />
         </div>
-
-        {providerGroups.length === 0 ? (
-          <div className="ex-status-banner ex-status-banner--unknown">
-            <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
-            <span>当前尚未检测到可用模型目录。</span>
-          </div>
-        ) : (
+        {directoryError && <p role="alert">无法读取服务商目录 · {directoryError}</p>}
+        {!directory && !directoryError && <p className="ex-meta-text" role="status">正在读取服务商目录</p>}
+        {directory?.length === 0 && <p className="ex-meta-text">暂无服务商记录</p>}
+        {directory && (
           <div className="ex-conn-list">
-            {providerGroups.map(group => {
-              const expanded = Boolean(expandedProviders[group.providerId])
+            {directory.map(provider => {
+              const status = providerStatus(provider, ledger?.lastKnownSuccessByProvider ?? noSuccesses)
+              const auth = providerAuthLabel(provider)
+              const models = catalog.filter(entry => entry.providerId === provider.providerId)
+              const monogram = provider.providerId.slice(0, 2).toUpperCase()
               return (
-                <div key={group.providerId} className="ex-conn-item" data-expanded={expanded ? 'true' : 'false'}>
-                  <button
-                    type="button"
-                    className="ex-conn-row"
-                    aria-expanded={expanded}
-                    onClick={() => toggleProvider(group.providerId)}
-                  >
-                    <span className="ex-conn-tile" aria-hidden="true">{group.monogram}</span>
+                <details key={provider.providerId} className="ex-conn-item">
+                  <summary className="ex-conn-row">
+                    <span className="ex-conn-tile" aria-hidden="true">{monogram}</span>
                     <span className="ex-conn-meta">
-                      <span className="ex-conn-name">{group.displayName}</span>
-                      <span className="ex-conn-auth">{group.authLabel}</span>
+                      <span className="ex-conn-name">{provider.displayName}</span>
+                      {auth && <span className="ex-conn-auth">{auth}</span>}
                     </span>
                     <span className="ex-conn-right">
-                      <span className="ex-conn-pill" data-tone={group.statusTone}>
-                        {group.statusLabel}
-                      </span>
-                      <ChevronRight
-                        size={16}
-                        strokeWidth={1.5}
-                        className="ex-conn-chevron"
-                        aria-hidden="true"
-                      />
+                      <span className="ex-conn-pill" data-tone={status.tone}>{status.label}</span>
+                      <ChevronRight size={16} strokeWidth={1.5} className="ex-conn-chevron" aria-hidden="true" />
                     </span>
-                  </button>
-
-                  {expanded && (
-                    <div className="ex-conn-models">
-                      {group.models.map(entry => (
-                        <div key={`${entry.providerId}:${entry.modelId}`} className="ex-conn-model-row">
-                          <div className="ex-conn-model-name">
-                            <span className="ex-ui-label">{formatCatalogModelLabel(entry)}</span>
-                            <span className="ex-mono ex-conn-model-id">{entry.modelId}</span>
-                          </div>
-                          <div className="ex-conn-efforts" aria-label="支持的推理档位">
-                            {entry.efforts.length === 0 ? (
-                              <span className="ex-conn-effort-chip">默认</span>
-                            ) : (
-                              entry.efforts.map(effort => {
-                                const isDefault = entry.defaultEffort === effort
-                                return (
-                                  <span
-                                    key={effort}
-                                    className="ex-conn-effort-chip"
-                                    data-default={isDefault ? 'true' : 'false'}
-                                  >
-                                    {formatEffortLabel(effort) ?? effort}
-                                    {isDefault ? ' · 默认' : ''}
-                                  </span>
-                                )
-                              })
-                            )}
-                          </div>
+                  </summary>
+                  <div className="ex-conn-models">
+                    {provider.configError && <p className="ex-meta-text">{provider.configError}</p>}
+                    {status.lastSuccessAt !== undefined && (
+                      <time className="ex-meta-text">{new Date(status.lastSuccessAt).toLocaleString()}</time>
+                    )}
+                    {models.length === 0 && <p className="ex-meta-text">暂无已注册模型</p>}
+                    {models.map(entry => (
+                      <div key={entry.modelId} className="ex-conn-model-row">
+                        <div className="ex-conn-model-name">
+                          <span className="ex-ui-label">{formatCatalogModelLabel(entry)}</span>
+                          <span className="ex-mono ex-conn-model-id">{entry.modelId}</span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                        <div className="ex-conn-efforts" aria-label="支持的推理档位">
+                          {entry.efforts.length === 0 ? <span className="ex-conn-effort-chip">默认</span> :
+                            entry.efforts.map(effort => (
+                              <span key={effort} className="ex-conn-effort-chip" data-default={entry.defaultEffort === effort}>
+                                {formatEffortLabel(effort) ?? effort}{entry.defaultEffort === effort ? ' · 默认' : ''}
+                              </span>
+                            ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
               )
             })}
           </div>
         )}
+        <UnwiredNotice reason="dsh_key_write_not_wired" title="API Key"
+          detail="密钥写入经 DSH 设置管理，Exodus 暂未接线。" />
       </section>
 
       {unreadyBots.length > 0 && (
         <section className="ex-profile-section" aria-label="未就绪 Bot 快速绑定">
-          <div className="ex-profile-section__head">
-            <h3 className="ex-profile-section__title">待绑定模型的 Bot</h3>
-          </div>
+          <h3 className="ex-profile-section__title">待绑定模型的 Bot</h3>
           <div className="ex-conn-unready-list">
             {unreadyBots.map(bot => (
-              <div key={bot.botId} className="ex-status-banner ex-status-banner--unknown">
-                <BotOrb
-                  botId={bot.botId}
-                  name={bot.name}
-                  avatarSpec={bot.avatarSpec}
-                  lifecycle={bot.lifecycleState}
-                  readiness={bot.readinessState}
-                  size={28}
-                />
-                <div className="ex-status-banner__body">
-                  <div className="ex-ui-label">{bot.name} 尚未就绪</div>
-                  <p className="ex-meta-text ex-status-banner__desc">
-                    需要绑定可用模型后才可发送消息，未就绪期间保持只读门禁。
-                  </p>
-                </div>
-                {firstCatalogModel && (
-                  <button
-                    type="button"
-                    className="ex-btn ex-btn--primary"
-                    disabled={connectingBotId === bot.botId}
-                    onClick={() => void handleConnectDefaultModel(bot)}
-                  >
-                    绑定 {formatCatalogModelLabel(firstCatalogModel)}
-                  </button>
-                )}
-              </div>
+              <QuickBind key={bot.botId} bot={bot} catalog={availableModels} hostPort={hostPort} onRefreshHost={onRefreshHost} />
             ))}
           </div>
         </section>
       )}
 
-      <div className="ex-conn-advanced">
-        <button
-          type="button"
-          className="ex-conn-advanced__link"
-          aria-expanded={advancedOpen}
-          onClick={() => setAdvancedOpen(prev => !prev)}
-        >
-          <span>自定义接口 / 高级连接</span>
-          <ChevronRight
-            size={14}
-            strokeWidth={1.5}
-            className="ex-conn-chevron"
-            data-open={advancedOpen ? 'true' : 'false'}
-            aria-hidden="true"
-          />
-        </button>
-        {advancedOpen && (
-          <p className="ex-conn-advanced__note">
-            自定义兼容端点与 CLIProxyAPI（CPA）由本地 DSH 宿主配置管理；API Key 仅单向写入宿主凭据仓，不在前端界面回显明文。
-          </p>
+      <details className="ex-conn-advanced">
+        <summary className="ex-conn-advanced__link">
+          自定义接口 / 高级连接
+          <ChevronRight size={14} strokeWidth={1.5} className="ex-conn-chevron" aria-hidden="true" />
+        </summary>
+        {declaredRoutes.length === 0 ? <p className="ex-conn-advanced__note">暂无已声明自定义接口。</p> : (
+          <dl className="ex-conn-routes">
+            {declaredRoutes.map(route => (
+              <div key={route.providerId}>
+                <dt>{route.displayName} · {route.providerId}</dt>
+                <dd className="ex-mono">{route.defaultBaseURL ?? '未声明默认地址'}</dd>
+              </div>
+            ))}
+          </dl>
         )}
+      </details>
+    </div>
+  )
+}
+
+function QuickBind({ bot, catalog, hostPort, onRefreshHost }: {
+  readonly bot: BotRecord
+  readonly catalog: readonly ModelEntry[]
+  readonly hostPort: ExodusHostPort
+  readonly onRefreshHost: () => Promise<void>
+}) {
+  const [choice, setChoice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const key = (entry: ModelEntry) => JSON.stringify([entry.providerId, entry.modelId])
+  const selected = catalog.find(entry => key(entry) === choice)
+
+  async function bind(entry: ModelEntry) {
+    setError(undefined)
+    setBusy(true)
+    try {
+      await hostPort.request('updateDefaults', {
+        botId: bot.botId, expectedVersion: bot.version, defaultProviderId: entry.providerId,
+        defaultModelId: entry.modelId, defaultEffort: entry.defaultEffort,
+      })
+      await onRefreshHost()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="ex-status-banner ex-status-banner--unknown ex-conn-quick-bind">
+      <BotOrb botId={bot.botId} name={bot.name} avatarSpec={bot.avatarSpec}
+        lifecycle={bot.lifecycleState} readiness={bot.readinessState} size={28} />
+      <div className="ex-status-banner__body">
+        <div className="ex-ui-label">{bot.name} 尚未就绪</div>
+        {catalog.length === 0 ? <span className="ex-meta-text">暂无可绑定模型</span> : (
+          <div className="ex-conn-quick-bind__controls">
+            <select className="ex-ghost-select" aria-label={`为 ${bot.name} 选择模型`} value={choice} disabled={busy}
+              onChange={event => setChoice(event.target.value)}>
+              <option value="">选择模型</option>
+              {catalog.map(entry => (
+                <option key={key(entry)} value={key(entry)}>
+                  {formatProviderDisplayName(entry.providerId)} · {formatCatalogModelLabel(entry)}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="ex-btn ex-btn--primary" disabled={busy || !selected}
+              onClick={() => { if (selected) void bind(selected) }}>
+              {busy ? '绑定中…' : '绑定模型'}
+            </button>
+          </div>
+        )}
+        {error && <p className="ex-profile-editor__error" role="alert">{error}</p>}
       </div>
     </div>
   )

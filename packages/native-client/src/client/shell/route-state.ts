@@ -2,16 +2,28 @@ import { memoryRef, parseMemoryScope, type BotRecord, type MemoryRef, type Memor
 import { RIGHT_PANEL_DEFAULT, RIGHT_PANEL_MIN } from './panel-resize.ts'
 
 export type RouteKind = 'bot' | 'room' | 'onboarding' | 'settings' | 'profile'
+type ConversationRouteKind = Extract<RouteKind, 'bot' | 'room'>
+type StaticRouteKind = Extract<RouteKind, 'profile' | 'settings'>
 export type IdePanelTab = 'files' | 'preview' | 'changes'
 export type RightPanelTab = IdePanelTab | null
 export type SuspendedSurface = 'session' | 'panel' | null
-type MemoryFocus = { readonly scope: MemoryScope, readonly memoryRef: MemoryRef | null }
+export type MemoryFocus = { readonly scope: MemoryScope, readonly memoryRef: MemoryRef | null }
+export type ReturnContext = {
+  readonly routeKind: ConversationRouteKind
+  readonly targetId: string
+  readonly anchorMessageId: string | null
+  readonly rightPanelOpen: boolean
+  readonly rightPanelTab: RightPanelTab
+  readonly sessionCardOpen: boolean
+}
 
 export type PersistedRouteState = {
   readonly routeKind: RouteKind
   readonly targetId: string | null
   readonly anchorMessageId: string | null
   readonly memoryFocus?: MemoryFocus
+  readonly returnContext?: ReturnContext
+  readonly lifecycleFocus?: string | null
   readonly railCollapsed: boolean
   readonly sessionCardOpen: boolean
   readonly rightPanelOpen: boolean
@@ -54,6 +66,59 @@ export const DEFAULT_ROUTE_STATE: PersistedRouteState = {
   wenkaiEnabled: true,
 }
 
+type StaticRouteOptions = {
+  readonly anchorMessageId?: string | null
+  readonly rightPanelTab?: RightPanelTab
+  readonly memoryFocus?: MemoryFocus
+  readonly lifecycleFocus?: string | null
+}
+
+export function enterStaticRoute(
+  state: PersistedRouteState, routeKind: StaticRouteKind, extras: StaticRouteOptions = {},
+): PersistedRouteState {
+  const { memoryFocus, lifecycleFocus, returnContext, ...previous } = state
+  const { routeKind: originKind, targetId, anchorMessageId, rightPanelOpen, rightPanelTab, sessionCardOpen } = previous
+  const origin = (originKind === 'bot' || originKind === 'room') && targetId
+    ? {
+        routeKind: originKind, targetId, rightPanelOpen, sessionCardOpen,
+        anchorMessageId: extras.anchorMessageId === undefined ? anchorMessageId : extras.anchorMessageId,
+        rightPanelTab: extras.rightPanelTab === undefined ? rightPanelTab : extras.rightPanelTab,
+      } satisfies ReturnContext
+    : returnContext
+  return {
+    ...previous, routeKind, targetId: null, anchorMessageId: null,
+    ...(origin ? { returnContext: origin } : {}),
+    ...(routeKind === 'profile' && extras.memoryFocus ? { memoryFocus: extras.memoryFocus } : {}),
+    ...(routeKind === 'settings' && extras.lifecycleFocus !== undefined ? { lifecycleFocus: extras.lifecycleFocus } : {}),
+  }
+}
+
+export function returnFromStaticRoute(state: PersistedRouteState): PersistedRouteState {
+  const { returnContext, memoryFocus, lifecycleFocus, ...previous } = state
+  return returnContext ? { ...previous, ...returnContext } : state
+}
+
+export function jumpToMessageRoute(
+  state: PersistedRouteState, routeKind: ConversationRouteKind, targetId: string, anchorMessageId: string | null,
+): PersistedRouteState {
+  const { returnContext, memoryFocus, lifecycleFocus, ...previous } = state
+  return { ...previous, routeKind, targetId, anchorMessageId }
+}
+
+function isIdePanelTab(value: unknown): value is IdePanelTab {
+  return value === 'files' || value === 'preview' || value === 'changes'
+}
+
+function restoreReturnContext(context: ReturnContext | undefined): ReturnContext | undefined {
+  if (!context || (context.routeKind !== 'bot' && context.routeKind !== 'room')) return
+  if (typeof context.targetId !== 'string' || !context.targetId.trim()) return
+  if (context.anchorMessageId !== null && typeof context.anchorMessageId !== 'string') return
+  if (context.rightPanelTab !== null && !isIdePanelTab(context.rightPanelTab)) return
+  if (typeof context.rightPanelOpen !== 'boolean' || typeof context.sessionCardOpen !== 'boolean') return
+  const { routeKind, targetId, anchorMessageId, rightPanelTab, rightPanelOpen, sessionCardOpen } = context
+  return { routeKind, targetId, anchorMessageId, rightPanelTab, rightPanelOpen, sessionCardOpen }
+}
+
 function restoreMemoryFocus(focus: MemoryFocus | undefined): MemoryFocus | undefined {
   if (!focus || (focus.memoryRef !== null && (typeof focus.memoryRef !== 'string' || !focus.memoryRef.trim()))) return
   try {
@@ -86,11 +151,7 @@ export function loadPersistedRouteState(): PersistedRouteState {
 
     // Cleanly migrate legacy persisted 'work' tab into the dedicated Session & Branch Card.
     const isLegacyWorkTab = parsed.rightPanelTab === 'work'
-    const validTab: RightPanelTab = parsed.rightPanelTab === 'files'
-      || parsed.rightPanelTab === 'preview'
-      || parsed.rightPanelTab === 'changes'
-      ? parsed.rightPanelTab
-      : null
+    const validTab = isIdePanelTab(parsed.rightPanelTab) ? parsed.rightPanelTab : null
 
     let rightPanelOpen = Boolean(parsed.rightPanelOpen)
     let sessionCardOpen = typeof parsed.sessionCardOpen === 'boolean'
@@ -112,11 +173,16 @@ export function loadPersistedRouteState(): PersistedRouteState {
     }
 
     const memoryFocus = validKind === 'profile' ? restoreMemoryFocus(parsed.memoryFocus) : undefined
+    const returnContext = validKind === 'profile' || validKind === 'settings' ? restoreReturnContext(parsed.returnContext) : undefined
+    const lifecycleFocus = validKind === 'settings' && typeof parsed.lifecycleFocus === 'string' && parsed.lifecycleFocus.trim()
+      ? parsed.lifecycleFocus : null
     return {
       routeKind: validKind,
       targetId: typeof parsed.targetId === 'string' ? parsed.targetId : null,
       anchorMessageId: typeof parsed.anchorMessageId === 'string' ? parsed.anchorMessageId : null,
       ...(memoryFocus ? { memoryFocus } : {}),
+      ...(returnContext ? { returnContext } : {}),
+      ...(lifecycleFocus ? { lifecycleFocus } : {}),
       railCollapsed: Boolean(parsed.railCollapsed),
       sessionCardOpen,
       rightPanelOpen,
@@ -164,8 +230,8 @@ export function validateRestoredRoute(
 
   if (activeBots.length === 0) {
     return {
-      state: { ...state, routeKind: 'onboarding', targetId: null },
-      fallbackNotice: state.routeKind === 'bot' && state.targetId ? '原对话对象已不可用，请先创建主 Bot。' : null,
+      state: { ...state, routeKind: 'onboarding', targetId: null, anchorMessageId: null },
+      fallbackNotice: state.targetId ? '原对话对象已不可用，请先创建主 Bot。' : null,
     }
   }
 

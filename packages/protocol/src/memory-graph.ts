@@ -1,4 +1,4 @@
-import type { MemoryRef, SourceRef } from './ids.ts'
+import type { BotId, MemoryRef, RoomId, SourceRef } from './ids.ts'
 import { parseSurfaceCompleteness, type SurfaceCompleteness } from './surface-result.ts'
 import {
   booleanCheck,
@@ -8,21 +8,26 @@ import {
   nonNegInt,
   nullable,
   object,
+  oneOf,
   shape,
   textString,
   typedParser,
+  variant,
 } from './validation.ts'
 
 export type GraphNodeView = {
   readonly memoryRef: MemoryRef
   readonly label: string
   readonly updatedAt: number | null
+  readonly layer: 'source' | 'cognition' | null
+  readonly group: 'user_stated' | 'bot_understanding' | 'shared_knowledge' | null
 }
 
 export type RelationEdgeView = {
   readonly from: MemoryRef
   readonly to: MemoryRef
   readonly kind: string
+  readonly edgeClass: 'assertion' | 'path_projection' | 'exploratory'
   readonly evidenceCount: number | null
 }
 
@@ -32,12 +37,14 @@ export type GraphSlice = {
   readonly focus: MemoryRef | null
   readonly continuation: string | null
   readonly completeness: SurfaceCompleteness
+  readonly grantVersion: number | null
 }
 
 export type ExodusMessageSourceView = {
   readonly kind: 'exodus_message'
   readonly sourceRef: SourceRef
   readonly messageId: string
+  readonly location: { readonly kind: 'bot'; readonly botId: BotId } | { readonly kind: 'room'; readonly roomId: RoomId }
   readonly excerpt: string
 }
 
@@ -56,12 +63,15 @@ export const parseGraphNodeView = typedParser<GraphNodeView>(shape({
   memoryRef: nonEmptyString,
   label: textString,
   updatedAt: nullable(nonNegInt),
+  layer: nullable(oneOf(['source', 'cognition'], 'graph node layer')),
+  group: nullable(oneOf(['user_stated', 'bot_understanding', 'shared_knowledge'], 'graph node group')),
 }))
 
 export const parseRelationEdgeView = typedParser<RelationEdgeView>(shape({
   from: nonEmptyString,
   to: nonEmptyString,
   kind: nonEmptyString,
+  edgeClass: oneOf(['assertion', 'path_projection', 'exploratory'], 'graph edge class'),
   evidenceCount: nullable(nonNegInt),
 }))
 
@@ -71,23 +81,28 @@ export const parseGraphSlice = typedParser<GraphSlice>(shape({
   focus: nullable(nonEmptyString),
   continuation: nullable(nonEmptyString),
   completeness: parseSurfaceCompleteness,
+  grantVersion: nullable(nonNegInt),
 }))
 
 const exodusSource = shape({
   kind: literal('exodus_message'),
   sourceRef: nonEmptyString,
   messageId: nonEmptyString,
+  location: variant('kind', {
+    bot: shape({ kind: literal('bot'), botId: nonEmptyString }),
+    room: shape({ kind: literal('room'), roomId: nonEmptyString }),
+  }, 'message source location'),
   excerpt: textString,
 })
 
-const externalSource = shape({
+export const parseExternalSourceView = typedParser<ExternalSourceView>(shape({
   kind: literal('external'),
   sourceRef: nonEmptyString,
   origin: nonEmptyString,
   originalPath: nullable(nonEmptyString),
   available: booleanCheck,
   excerpt: textString,
-})
+}))
 
 export function parseSourceView(value: unknown): SourceView {
   const item = object(value)
@@ -96,8 +111,7 @@ export function parseSourceView(value: unknown): SourceView {
     return value as SourceView
   }
   if (item.kind === 'external') {
-    externalSource(value)
-    return value as SourceView
+    return parseExternalSourceView(value)
   }
   throw new Error('source view kind must be exodus_message or external')
 }

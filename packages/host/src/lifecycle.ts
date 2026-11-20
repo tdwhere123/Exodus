@@ -259,7 +259,7 @@ export function readOp(store: HostStore, opId: string): LifecycleOp {
   const items = store.db.prepare('SELECT kind, state, detail FROM lifecycle_items WHERE op_id = ?').all(opId) as { kind: CleanupItemKind, state: CleanupItemState, detail: string | null }[]
   return { opId, kind: op.kind, botId: op.bot_id, version: op.version, items }
 }
-function latestOp(store: HostStore, botId: string, kind: LifecycleOpKind): LifecycleOp | undefined {
+export function latestOp(store: HostStore, botId: string, kind: LifecycleOpKind): LifecycleOp | undefined {
   const row = store.db.prepare('SELECT op_id FROM lifecycle_ops WHERE bot_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(botId, kind) as { op_id: string } | undefined
   return row === undefined ? undefined : readOp(store, row.op_id)
 }

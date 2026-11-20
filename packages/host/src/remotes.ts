@@ -104,6 +104,11 @@ function dispatch<K extends HostCommandMethod>(host: ExodusHost, method: K, valu
     case 'catalog': return host.catalog()
     case 'listBots': return host.listBots()
     case 'settings': return host.settings()
+    case 'usageLedger': return host.usageLedger(input('usageLedger'))
+    case 'providerDirectory': return host.providerDirectory()
+    case 'botSkills': return host.botSkills(input('botSkills').botId)
+    case 'lifecycleImpact': return host.lifecycleImpact(input('lifecycleImpact').botId)
+    case 'lifecycleOp': { const r = input('lifecycleOp'); return host.lifecycleOp(r.botId, r.kind) }
     case 'createBot': return host.createBot(input('createBot'))
     case 'batchCreate': { const r = input('batchCreate'); return host.batchCreate(r.requestId, r.items, { retry: r.retry ?? false }) }
     case 'authorizeCreation': host.authorizeCreation(input('authorizeCreation')); return null

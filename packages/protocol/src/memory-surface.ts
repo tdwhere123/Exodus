@@ -2,7 +2,7 @@ import type { DataSource } from './data-source.ts'
 import type { BotId, ContextSnapshotId, MemoryRef, NativeRequestId, RequestId, RoomId, SourceRef, WorkItemId } from './ids.ts'
 import type { GovernanceAction, GovernanceCapability, GovernanceStatusView } from './memory-governance.ts'
 import { parseGovernanceStatusView } from './memory-governance.ts'
-import type { GraphSlice, SourceView } from './memory-graph.ts'
+import type { ExternalSourceView, GraphSlice, SourceView } from './memory-graph.ts'
 import { parseGraphSlice, parseSourceView } from './memory-graph.ts'
 import type { SurfacePage, SurfaceReceipt, SurfaceResult } from './surface-result.ts'
 import { parseSurfaceCompleteness } from './surface-result.ts'
@@ -51,6 +51,7 @@ export type MemoryDetailView = {
   readonly updatedAt: number | null
   readonly sources: readonly SourceView[]
   readonly graph: GraphSlice | null
+  readonly grantVersion: number | null
   readonly governance: GovernanceStatusView
 }
 
@@ -85,12 +86,14 @@ export type MemorySurfacePort = {
   search(scope: MemoryScope, query: string, continuation: string | null): Promise<SurfaceResult<MemoryPage>>
   getDetail(memoryRef: MemoryRef): Promise<SurfaceResult<MemoryDetailView>>
   getGraph(scope: MemoryScope, focus: MemoryRef | null): Promise<SurfaceResult<GraphSlice>>
+  getSource(scope: MemoryScope, sourceRef: SourceRef): Promise<SurfaceResult<ExternalSourceView>>
   getContextDelivery(view: ConversationViewRef): Promise<SurfaceResult<ContextDeliveryView>>
   submitGovernance(request: {
     readonly requestId: RequestId
     readonly memoryRef: MemoryRef
     readonly action: GovernanceAction
     readonly note?: string
+    readonly correction?: { readonly correctedText: string }
   }): Promise<SurfaceReceipt<MemoryRef>>
 }
 
@@ -182,6 +185,7 @@ export const parseMemoryDetailView = typedParser<MemoryDetailView>(shape({
   updatedAt: nullable(nonNegInt),
   sources: list(parseSourceView),
   graph: nullable(parseGraphSlice),
+  grantVersion: nullable(nonNegInt),
   governance: parseGovernanceStatusView,
 }))
 

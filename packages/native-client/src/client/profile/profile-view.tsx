@@ -1,14 +1,23 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { User } from 'lucide-react'
-import type { BotRecord, ExodusHostPort, MemorySurfacePort, ModelEntry } from '@exodus/protocol'
+import type { BotRecord, ExodusHostPort, ExodusMessageSourceView, MemorySurfacePort, ModelEntry, RoomRecord } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { useSurfaces } from '../data/surfaces.tsx'
+import type { MemoryFocus, ReturnContext } from '../shell/route-state.ts'
 import { ProfileConnections } from './profile-connections.tsx'
 import { ProfileMemory } from './profile-memory.tsx'
 import { ProfileOverview } from './profile-overview.tsx'
 import { ProfileUsage } from './profile-usage.tsx'
 
 type ProfileTabId = 'overview' | 'usage' | 'memory' | 'connections'
+
+export type ProfileRoute = {
+  readonly memoryFocus: MemoryFocus | undefined
+  readonly rooms: readonly RoomRecord[]
+  readonly returnContext: ReturnContext | undefined
+  readonly onReturn: () => void
+  readonly onJumpToMessage: (location: ExodusMessageSourceView['location'], messageId: string) => void
+}
 
 const PROFILE_TABS: readonly { readonly id: ProfileTabId; readonly label: string }[] = [
   { id: 'overview', label: '总览' },
@@ -22,18 +31,19 @@ export function ProfileView({
   catalog,
   hostPort,
   memoryPort,
-  initialTab = 'overview',
+  profileRoute,
   onRefreshHost,
 }: {
   readonly bots: readonly BotRecord[]
   readonly catalog: readonly ModelEntry[]
   readonly hostPort: ExodusHostPort
   readonly memoryPort: MemorySurfacePort
-  readonly initialTab?: ProfileTabId
+  readonly profileRoute: ProfileRoute
   readonly onRefreshHost: () => Promise<void>
 }) {
   const { mode } = useSurfaces()
-  const [activeTab, setActiveTab] = useState<ProfileTabId>(initialTab)
+  const { memoryFocus, rooms, returnContext, onReturn, onJumpToMessage } = profileRoute
+  const [activeTab, setActiveTab] = useState<ProfileTabId>(memoryFocus ? 'memory' : 'overview')
   const tabListRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Partial<Record<ProfileTabId, HTMLButtonElement | null>>>({})
   const [indicator, setIndicator] = useState<{ readonly x: number; readonly width: number }>({
@@ -86,11 +96,12 @@ export function ProfileView({
             <p className="ex-profile__sub">本地工作区 · 数据仅存本机</p>
           </div>
         </div>
-        <div className="ex-profile__provenance">
+        <div className="ex-profile__header-actions">
           <ProvenanceRibbon
             dataSource={mode === 'mock' ? 'mock_unwired' : memoryPort.dataSource}
             {...(mode === 'mock' ? { label: '个人中心预览' } : {})}
           />
+          {returnContext && <button type="button" className="ex-btn ex-btn--secondary" onClick={onReturn}>返回会话</button>}
         </div>
       </header>
 
@@ -141,16 +152,18 @@ export function ProfileView({
           <ProfileOverview
             mode={mode}
             bots={bots}
+            rooms={rooms}
             hostPort={hostPort}
             onRefreshHost={onRefreshHost}
           />
         )}
-        {activeTab === 'usage' && <ProfileUsage mode={mode} />}
+        {activeTab === 'usage' && <ProfileUsage mode={mode} hostPort={hostPort} bots={bots} rooms={rooms} />}
         {activeTab === 'memory' && (
-          <ProfileMemory mode={mode} bots={bots} memoryPort={memoryPort} />
+          <ProfileMemory mode={mode} bots={bots} rooms={rooms} memoryPort={memoryPort} focus={memoryFocus} onJumpToMessage={onJumpToMessage} />
         )}
         {activeTab === 'connections' && (
           <ProfileConnections
+            mode={mode}
             bots={bots}
             catalog={catalog}
             hostPort={hostPort}

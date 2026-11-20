@@ -176,3 +176,22 @@
   color: var(--ex-ink-tertiary);
   padding: 24px 14px;
 }
+
+.ex-skill-filter {
+  display: grid;
+  min-width: 0;
+  gap: var(--ex-space-2);
+  margin: 0;
+  padding: var(--ex-space-3);
+  border: 1px solid var(--ex-hairline);
+  border-radius: var(--ex-radius-sm);
+}
+
+.ex-skill-filter__options {
+  display: grid;
+  gap: var(--ex-space-1);
+}
+
+.ex-skill-filter > .ex-btn {
+  justify-self: start;
+}

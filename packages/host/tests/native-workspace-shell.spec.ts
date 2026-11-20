@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Browser } from 'playwright'
-import { mountNativeBrowser } from '@exodus/native-chain'
+import { guestPrincipal, mountNativeBrowser } from '@exodus/native-chain'
+import { hostPort } from '@exodus/protocol'
 import { bootExodusHost } from '../src/boot.ts'
 
 describe('live workspace shell over real ExodusHost and production client bundle', () => {
@@ -54,10 +55,13 @@ describe('live workspace shell over real ExodusHost and production client bundle
       expect(await page.locator('[data-action="settings-open-import"]').count()).toBe(0)
 
       await page.locator('button[aria-label="个人中心"]').click()
+      await page.getByRole('tabpanel').getByText('暂无记录', { exact: true }).first().waitFor()
       await page.locator('[role="tab"]', { hasText: '用量分析' }).click()
-      await page.locator('[data-unwired-reason="usage_port_not_wired"]').waitFor()
+      await page.getByRole('tabpanel').getByText('当前筛选条件下暂无记录', { exact: true }).waitFor()
       await page.locator('[role="tab"]', { hasText: '记忆' }).click()
       await page.locator('[data-unwired-reason="alaya_not_connected"]').waitFor()
+      await page.getByRole('button', { name: '返回会话' }).click()
+      await page.locator('[data-readiness-gate="model_unavailable"]').waitFor()
 
       const res = await page.request.get(`${origin}/exodus/fonts/fonts.css`)
       expect(res.status()).toBe(200)
@@ -70,4 +74,35 @@ describe('live workspace shell over real ExodusHost and production client bundle
       }
     }
   }, 60_000)
+
+  it('reads live profile projections and validates lifecycle receipts at the owner boundary', async () => {
+    const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'exodus-profile-reads-'))
+    const fixture = await bootExodusHost(home)
+    const { ctx } = fixture.chain
+    const owner = ctx.connection.createPeer({ principal: { kind: 'owner' } })
+    const guest = ctx.connection.createPeer({ principal: guestPrincipal() })
+    const invoke = (method: string, request: unknown, peer = owner) =>
+      ctx.typertGateway.invoke({ peer, namespace: 'exodus', method, args: { request } })
+    const port = hostPort('live', invoke)
+    try {
+      const bot = await fixture.host.createBot({ name: 'Lifecycle receipt' })
+      const request = { botId: bot.botId, kind: 'archive' as const }
+      await expect(port.request('lifecycleOp', request)).resolves.toBeNull()
+      await expect(port.request('usageLedger', {
+        sinceMs: null, untilMs: 100, tzOffsetMinutes: 0, includeActivity: false, filters: {},
+      })).resolves.toMatchObject({ rows: [], completeness: 'complete' })
+      await expect(port.request('providerDirectory', {})).resolves.toContainEqual(expect.objectContaining({ registered: true }))
+      await expect(port.request('botSkills', { botId: bot.botId })).resolves.toMatchObject({ policy: { mode: 'all' }, missing: [] })
+      await expect(port.request('lifecycleImpact', { botId: bot.botId })).resolves.toMatchObject({ version: bot.version, isPrimary: true })
+      const receipt = await port.request('archive', { botId: bot.botId, expectedVersion: bot.version, successorPrimaryBotId: null })
+      await expect(port.request('lifecycleOp', request)).resolves.toEqual(receipt)
+      await expect(invoke('lifecycleOp', request, guest)).rejects.toMatchObject({ code: 'remote-access/denied' })
+      await expect(invoke('lifecycleOp', { ...request, extra: true })).rejects.toMatchObject({ code: 'gateway/input-invalid' })
+    } finally {
+      await Promise.all([owner.dispose(), guest.dispose()])
+      try { await fixture.dispose() } finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    }
+  }, 30_000)
 })

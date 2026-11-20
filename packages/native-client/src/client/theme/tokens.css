@@ -177,6 +177,9 @@
   --ex-heat-4: #3E9469;
   --ex-graph-dot: rgba(20, 38, 28, 0.07);
   --ex-graph-edge: rgba(20, 38, 28, 0.14);
+  --ex-graph-edge-projection: var(--ex-ink-tertiary);
+  --ex-graph-edge-exploratory: var(--ex-status-waiting-icon);
+  --ex-graph-node-source: var(--ex-glaze-celadon);
   --ex-provider-tile-bg: var(--ex-surface-sunken);
 
   /* Companion Card & Live Connector Dock tokens */

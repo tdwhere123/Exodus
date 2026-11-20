@@ -47,6 +47,14 @@ export {
 } from './ids.ts'
 export { parseDataSource, type DataSource } from './data-source.ts'
 export { parseUsage, type Usage } from './usage.ts'
+export {
+  parseUsageLedgerQuery, parseUsageLedgerResult, parseUsageLedgerRow, parseUsageTokenField,
+  type UsageLedgerQuery, type UsageLedgerResult, type UsageLedgerRow, type UsageTokenField,
+} from './usage-ledger.ts'
+export {
+  parseBotSkillsView, parseProviderDirectoryEntry, parseSkillFilterPolicy,
+  type BotSkillsView, type ProviderDirectoryEntry, type SkillFilterPolicy,
+} from './provider-directory.ts'
 export { parseTurnState, TURN_STATES, type TurnState } from './turn-state.ts'
 export { parseCommandEnvelope, parseEventCursor, type CommandEnvelope, type EventCursor } from './envelope.ts'
 export {
@@ -108,10 +116,13 @@ export {
   UNWIRED_LIFECYCLE_CONSUMERS,
   parseCleanupItemKind,
   parseCleanupItemState,
+  parseLifecycleImpact,
+  parseLifecycleOp,
   parseLifecycleOpKind,
   type CleanupItem,
   type CleanupItemKind,
   type CleanupItemState,
+  type LifecycleImpact,
   type LifecycleOp,
   type LifecycleOpKind,
 } from './lifecycle.ts'
@@ -341,6 +352,7 @@ export {
   type GovernanceStatusView,
 } from './memory-governance.ts'
 export {
+  parseExternalSourceView,
   parseGraphNodeView,
   parseGraphSlice,
   parseRelationEdgeView,

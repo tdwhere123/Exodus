@@ -14,12 +14,9 @@ import { getBot } from './identity.ts'
 import type { NativeRuntime, NativeSessionEvent } from './native-runtime.ts'
 import { getRoom } from './rooms.ts'
 import type { HostStore } from './store.ts'
+import { isNonNegInt, readRequestUsage } from './usage-normalize.ts'
 
 type BindingRow = { binding_id: string, dsh_session_id: string }
-type RawUsage = {
-  inputTokens?: unknown, outputTokens?: unknown, totalTokens?: unknown
-  cacheReadTokens?: unknown, cacheWriteTokens?: unknown
-}
 
 export async function readBindingUsage(store: HostStore, native: NativeRuntime, bindingId: string): Promise<BindingContextUsage> {
   const binding = getBinding(store, bindingId)
@@ -123,44 +120,18 @@ function foldLatestRequest(events: readonly NativeSessionEvent[], inheritedThrou
     } else if (event.type === 'step/start' || event.type === 'llm/retry-started') {
       usage = unavailable
     } else if (event.type === 'assistant/message' || event.type === 'assistant/attempt') {
-      usage = normalizeUsage(event.data.usage) ?? usageFromStream(event.data.stream) ?? unavailable
+      usage = contextUsage(event.data) ?? unavailable
     }
   }
   return { usage, window: usage.kind === 'unknown' && usage.reason === 'no_requests_yet' ? undefined : window }
 }
 
-function usageFromStream(stream: unknown): RoomRecipientUsageValue | undefined {
-  if (!Array.isArray(stream)) return undefined
-  for (let i = stream.length - 1; i >= 0; i -= 1) {
-    const entry = stream[i] as { type?: unknown, chunk?: { type?: unknown, usage?: unknown } } | undefined
-    if (entry?.type === 'chunk' && entry.chunk?.type === 'usage') {
-      const parsed = normalizeUsage(entry.chunk.usage)
-      if (parsed !== undefined) return parsed
-    }
-  }
-  return undefined
-}
-
-function normalizeUsage(raw: unknown): RoomRecipientUsageValue | undefined {
-  if (typeof raw !== 'object' || raw === null) return undefined
-  const u = raw as RawUsage
-  if (!isNonNegInt(u.inputTokens) || !isNonNegInt(u.outputTokens)) return undefined
-  const cacheReadTokens = isNonNegInt(u.cacheReadTokens) ? u.cacheReadTokens : null
-  const cacheWriteTokens = isNonNegInt(u.cacheWriteTokens) ? u.cacheWriteTokens : null
-  const pressureTokens = u.inputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0)
+function contextUsage(data: Record<string, unknown>): RoomRecipientUsageValue | undefined {
+  const { inputTokens, outputTokens, cacheReadTokens = null, cacheWriteTokens = null, totalTokens = null } = readRequestUsage(data)
+  if (inputTokens === undefined || outputTokens === undefined) return undefined
+  const pressureTokens = inputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0)
   if (!isNonNegInt(pressureTokens)) return undefined
-  const totalTokens = isNonNegInt(u.totalTokens) ? u.totalTokens : null
   return {
-    kind: 'known',
-    pressureTokens,
-    inputTokens: u.inputTokens,
-    outputTokens: u.outputTokens,
-    totalTokens,
-    cacheReadTokens,
-    cacheWriteTokens,
+    kind: 'known', pressureTokens, inputTokens, outputTokens, totalTokens, cacheReadTokens, cacheWriteTokens,
   }
-}
-
-function isNonNegInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }

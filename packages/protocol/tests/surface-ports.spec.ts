@@ -5,13 +5,16 @@ import {
   parseAvatarSpec,
   parseContextDeliveryView,
   parseConversationViewRef,
+  parseGraphSlice,
   parseImportBatchCounts,
   parseImportSelection,
   parseImportSessionCandidate,
   parseMemoryItemView,
+  parseMemoryDetailView,
   parseMemoryPage,
   parseMemoryProcessingState,
   parseMemoryScope,
+  parseSourceView,
   parseSurfaceInvalidation,
   parseSurfaceReceipt,
   parseSurfaceResult,
@@ -165,6 +168,29 @@ it('preserves memory grant versions and partial delivery evidence', () => {
   expect(() => parseContextDeliveryView({
     ...delivered, entries: [{ ...entry, coverage: { kind: 'partial', deliveredFragments: 2, totalFragments: 2 } }],
   })).toThrow(/partial coverage/)
+})
+
+it('requires graph and detail grant evidence, bounded graph labels, and an explicit message location', () => {
+  const node = { memoryRef: 'mem-1', label: 'Excerpt', updatedAt: null, layer: 'source', group: null }
+  const edge = { from: 'mem-1', to: 'mem-2', kind: 'citation', evidenceCount: null, edgeClass: 'path_projection' }
+  const graph = { nodes: [node], edges: [edge], focus: 'mem-1', continuation: null, completeness: 'partial', grantVersion: 3 }
+  expect(parseGraphSlice(graph)).toEqual(graph)
+  expect(() => parseGraphSlice({ ...graph, grantVersion: undefined })).toThrow()
+  expect(() => parseGraphSlice({ ...graph, edges: [{ ...edge, edgeClass: 'similarity' }] })).toThrow(/graph edge class/)
+  expect(() => parseGraphSlice({ ...graph, nodes: [{ ...node, layer: 'raw' }] })).toThrow(/graph node layer/)
+
+  const message = { kind: 'exodus_message', sourceRef: 'src-1', messageId: 'msg-1', excerpt: 'Evidence' }
+  const source = { ...message, location: { kind: 'room', roomId: 'room-1' } }
+  expect(parseSourceView(source)).toEqual(source)
+  expect(() => parseSourceView({ ...message, location: { kind: 'bot', roomId: 'room-1' } })).toThrow(/undeclared/)
+  const notWired = { state: 'not_wired' }
+  const detail = {
+    memoryRef: 'mem-1', scope: { kind: 'room_shared', roomId: 'room-1' }, body: 'Evidence', updatedAt: null,
+    graph, grantVersion: 3, sources: [source],
+    governance: { capabilities: { correct: notWired, remember: notWired, retire: notWired, manage_grants: notWired }, current: { state: 'idle' } },
+  }
+  expect(parseMemoryDetailView({ ...detail, grantVersion: null }).grantVersion).toBeNull()
+  expect(() => parseMemoryDetailView({ ...detail, grantVersion: -1 })).toThrow()
 })
 
 it('accepts orb custom colors, photo crops, and keeps hue avatars', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertCircle, Upload } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import {
   type BotRecord, type ExodusHostPort,
   type ImportBatchItemView, type ImportBatchSummary, type ImportBatchView,
@@ -7,16 +7,8 @@ import {
 } from '@exodus/protocol'
 import { UnwiredNotice } from '../data/provenance-ribbon.tsx'
 import { ImportBatchDetail } from '../import/import-batch-detail.tsx'
-import { BotOrb } from '../orb/bot-orb.tsx'
-
-const LIFECYCLE_LABELS: Record<BotRecord['lifecycleState'], string> = {
-  active: '活跃', archiving_pending: '归档中', archived: '已归档', deleted_tombstone: '已删除',
-}
-
-const READINESS_LABELS: Record<BotRecord['readinessState'], string> = {
-  ready: '已就绪', credentials_configured: '已配置凭据', identity_created: '仅建身份', model_unavailable: '模型未就绪',
-}
-
+import { BotLifecyclePanel } from '../lifecycle/bot-lifecycle-panel.tsx'
+import type { ReturnContext } from './route-state.ts'
 export function StatStrip({
   ariaLabel, items,
 }: {
@@ -38,9 +30,15 @@ export function StatStrip({
   )
 }
 
+export type SettingsRoute = {
+  readonly lifecycleFocusBotId: string | null
+  readonly returnContext: ReturnContext | undefined
+  readonly onReturn: () => void
+}
+
 export function SettingsView({
   bots, primaryBotId, wenkaiEnabled, fallbackNotice, hostPort, importPort,
-  onToggleWenkai, onOpenImport, onRefreshHost,
+  settingsRoute, onToggleWenkai, onOpenImport, onRefreshHost,
 }: {
   readonly bots: readonly BotRecord[]
   readonly primaryBotId: string | null
@@ -48,6 +46,7 @@ export function SettingsView({
   readonly fallbackNotice: string | null
   readonly hostPort: ExodusHostPort
   readonly importPort: ImportSurfacePort
+  readonly settingsRoute: SettingsRoute
   readonly onToggleWenkai: (enabled: boolean) => void
   readonly onOpenImport: (trigger: HTMLElement | null) => void
   readonly onRefreshHost: () => Promise<void>
@@ -56,8 +55,17 @@ export function SettingsView({
   const [selectedBatch, setSelectedBatch] = useState<ImportBatchView | null>(null)
   const [selectedBatchItems, setSelectedBatchItems] = useState<readonly ImportBatchItemView[]>([])
   const [importUnavailable, setImportUnavailable] = useState<string | null>(null)
-  const [busyBotId, setBusyBotId] = useState<string | null>(null)
-  const [lifecycleError, setLifecycleError] = useState<string | null>(null)
+  const [permissionPreset, setPermissionPreset] = useState<string | null>(null)
+  const [permissionError, setPermissionError] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void hostPort.request('settings', {}).then(
+      settings => { if (active) setPermissionPreset(settings.permissionPresetRef) },
+      () => { if (active) setPermissionError(true) },
+    )
+    return () => { active = false }
+  }, [hostPort])
 
   useEffect(() => {
     let active = true
@@ -82,39 +90,15 @@ export function SettingsView({
     })
     return () => { active = false }
   }, [importPort])
-
-  const runBotLifecycle = async (bot: BotRecord, action: () => Promise<unknown>) => {
-    setBusyBotId(bot.botId)
-    setLifecycleError(null)
-    try {
-      await action()
-      await onRefreshHost()
-    } catch (reason) {
-      setLifecycleError(reason instanceof Error ? reason.message : String(reason))
-    } finally {
-      setBusyBotId(null)
-    }
-  }
-
-  const handleArchiveBot = (bot: BotRecord) => {
-    const nextPrimary = bots.find(b => b.botId !== bot.botId && b.lifecycleState === 'active')?.botId ?? null
-    return runBotLifecycle(bot, () => hostPort.request('archive', {
-      botId: bot.botId,
-      successorPrimaryBotId: bot.botId === primaryBotId ? nextPrimary : null,
-      expectedVersion: bot.version,
-    }))
-  }
-
-  const handleRestoreBot = (bot: BotRecord) =>
-    runBotLifecycle(bot, () => hostPort.request('restore', { botId: bot.botId, expectedVersion: bot.version }))
-
-  const managedBots = bots.filter(b => b.lifecycleState !== 'deleted_tombstone')
-  const activeCount = managedBots.filter(b => b.lifecycleState === 'active').length
-  const archivedCount = managedBots.filter(b => b.lifecycleState === 'archived').length
+  const activeCount = bots.filter(b => b.lifecycleState === 'active').length
+  const archivedCount = bots.filter(b => b.lifecycleState === 'archived').length
 
   return (
     <div className="ex-reading-lane ex-reading-lane--view">
       {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
+      {settingsRoute.returnContext && (
+        <div><button type="button" className="ex-btn ex-btn--secondary" onClick={settingsRoute.onReturn}>返回会话</button></div>
+      )}
 
       <section className="ex-view-section">
         <div className="ex-view-section__lead">
@@ -180,46 +164,17 @@ export function SettingsView({
 
       <hr className="ex-ink-divider" />
 
-      <section className="ex-view-section">
-        <div className="ex-view-section__lead">
-          <h2 className="ex-section-title">Bot 生命周期管理</h2>
-          <p className="ex-meta-text ex-view-section__sub">归档会保留历史对话并可随时恢复，不会删除已归属用户的共享记录。</p>
-        </div>
-        {lifecycleError && (
-          <div className="ex-status-banner ex-status-banner--failed" role="alert">
-            <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
-            <span>{lifecycleError}</span>
-          </div>
-        )}
-        <div className="ex-editorial-list">
-          {managedBots.map(bot => (
-            <div key={bot.botId} className="ex-editorial-row">
-              <div className="ex-editorial-row__bar">
-                <div className="ex-editorial-row__lead">
-                  <BotOrb botId={bot.botId} name={bot.name} avatarSpec={bot.avatarSpec} lifecycle={bot.lifecycleState} readiness={bot.readinessState} size={28} />
-                  <div className="ex-editorial-row__text">
-                    <div className="ex-editorial-row__title-line">
-                      <span className="ex-ui-label">{bot.name}</span>
-                      {bot.botId === primaryBotId && <span className="ex-editorial-row__tag">主 Bot</span>}
-                      {bot.lifecycleState === 'archived' && <span className="ex-editorial-row__tag ex-editorial-row__tag--muted">已归档</span>}
-                    </div>
-                    <span className="ex-mono ex-meta-text">
-                      {LIFECYCLE_LABELS[bot.lifecycleState]} · {READINESS_LABELS[bot.readinessState]}
-                    </span>
-                  </div>
-                </div>
-                <div className="ex-editorial-row__actions">
-                  {bot.lifecycleState === 'archived' ? (
-                    <button type="button" className="ex-btn ex-btn--secondary" disabled={busyBotId === bot.botId} onClick={() => void handleRestoreBot(bot)}>恢复</button>
-                  ) : (
-                    <button type="button" className="ex-btn ex-btn--ghost" disabled={busyBotId === bot.botId} onClick={() => void handleArchiveBot(bot)}>归档</button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+      <section className="ex-view-section" aria-label="默认执行权限">
+        <h2 className="ex-section-title">默认执行权限</h2>
+        <p className="ex-meta-text" role="status">
+          {permissionPreset === 'workspace-write-ask' ? 'Workspace Write + ask' : permissionPreset ?? (permissionError ? '暂不可读' : '正在读取')}
+        </p>
       </section>
+
+      <hr className="ex-ink-divider" />
+
+      <BotLifecyclePanel bots={bots} primaryBotId={primaryBotId} hostPort={hostPort}
+        lifecycleFocusBotId={settingsRoute.lifecycleFocusBotId} onRefreshHost={onRefreshHost} />
     </div>
   )
 }

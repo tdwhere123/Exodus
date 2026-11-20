@@ -54,6 +54,7 @@ export interface CenterRoomWorkspaceProps {
   readonly sessionCardOpen: boolean
   readonly fallbackNotice: string | null
   readonly activeBranchView: ActiveBranchView
+  readonly anchorMessageId: string | null
   readonly mockImageDataUrl?: string | undefined
   readonly hostPort: ExodusHostPort
   readonly memoryPort: MemorySurfacePort
@@ -80,6 +81,7 @@ export function CenterRoomWorkspace({
   sessionCardOpen,
   fallbackNotice,
   activeBranchView,
+  anchorMessageId,
   mockImageDataUrl,
   hostPort,
   memoryPort,
@@ -149,8 +151,10 @@ export function CenterRoomWorkspace({
     [activeBranchView.kind, roomMessages, botMap],
   )
 
+  const anchorTurnId = anchorMessageId && roomMessages.some(message => message.roomMessageId === anchorMessageId)
+    ? `room:${anchorMessageId}` : null
   const hasRestoreOrFocus = Boolean(
-    (activeBranchView.kind === 'main' && activeBranchView.focusTurnId)
+    anchorTurnId || (activeBranchView.kind === 'main' && activeBranchView.focusTurnId)
     || peekPendingScrollRestore('room', activeRoom.roomId),
   )
   const growthToken = roomMessages.map(m => `${m.roomMessageId}:${m.contentVersion}:${m.body.length}`).join('|')
@@ -207,8 +211,10 @@ export function CenterRoomWorkspace({
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }
+    } else if (anchorTurnId) {
+      lane.querySelector(`[data-turn-id="${CSS.escape(anchorTurnId)}"]`)?.scrollIntoView({ block: 'start' })
     }
-  }, [activeRoom.roomId, activeBranchView, syncFollowState])
+  }, [activeRoom.roomId, activeBranchView, anchorTurnId, syncFollowState])
 
   const submitRoomMessage = useCallback(async (payload: ComposerSubmitPayload) => {
     if (sending || !payload.text.trim()) return false

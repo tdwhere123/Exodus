@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { ModelEntry, NativeDeliveryResult } from '@exodus/protocol'
+import type { LlmConfigurableProvider, LlmProviderInfo } from '@deepseek-ai/dsh-llm'
+import type { BotSkillsView, ModelEntry, NativeDeliveryResult } from '@exodus/protocol'
 
 export const trustedNativeDispatch = new AsyncLocalStorage<{ readonly requestId: string }>()
 
@@ -32,6 +33,8 @@ export type NativeCancelResult = 'cancellation_requested' | 'mismatch' | 'idle'
 
 export type NativeSessionEvent = {
   readonly seq: number
+  /** Present on native log reads. Synthetic projection inputs may omit it. */
+  readonly time?: number
   readonly type: string
   readonly data: Record<string, unknown>
 }
@@ -90,6 +93,10 @@ export type NativeRuntime = {
     readonly admit: (events: readonly { type: string, seq: number, data: unknown }[]) => void
   }): Promise<NativeForkCreated>
   readSessionEvents(sessionId: string): Promise<readonly NativeSessionEvent[]>
+  listProviders(): readonly LlmProviderInfo[]
+  listConfigurableProviders(): readonly LlmConfigurableProvider[]
+  listSkills(cwd: string | null): Promise<BotSkillsView['available']>
+  isSkillLoadable(cwd: string | null, name: string): Promise<boolean>
   listModelCatalog(): Promise<readonly ModelEntry[]>
   resolveModelContextWindow(providerId: string, modelId: string): Promise<number | null>
   onAssistantStream(listener: (sessionId: string, frame: NativeAssistantStreamFrame) => void): () => void

@@ -48,6 +48,14 @@ export function registerCenterScrollBridge(bridge: CenterScrollBridge): () => vo
   }
 }
 
+export function readCenterMessageAnchor(routeKind: 'bot' | 'room', targetId: string): string | null {
+  const routeKey = routeKind === 'bot' ? `bot:${targetId}:` : `room:${targetId}`
+  if (activeScrollBridge?.scopeKey !== routeKey) return null
+  const turnId = activeScrollBridge.readAnchor().anchorTurnId
+  const prefix = routeKind === 'bot' ? 'chat:' : 'room:'
+  return turnId?.startsWith(prefix) ? turnId.slice(prefix.length) : null
+}
+
 export function consumePendingScrollRestore(routeKind: 'bot' | 'room', targetId: string): BranchOriginSnapshot | null {
   if (
     pendingScrollRestore

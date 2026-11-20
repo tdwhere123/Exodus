@@ -58,6 +58,8 @@ it('pages scoped memory, renders independent Room context usage, and recovers a 
 
     const memory = page.locator('[data-memory-popover]')
     const anchor = page.locator(memoryTrigger)
+    const botDraft = page.getByRole('textbox', { name: '消息输入框', exact: true })
+    await botDraft.fill('返回后继续编辑')
     await anchor.click()
     await memory.locator('[data-memory-ref="mem-mock-3"]').waitFor()
     expect(await memory.locator('[data-memory-ref]').count()).toBe(3)
@@ -82,9 +84,19 @@ it('pages scoped memory, renders independent Room context usage, and recovers a 
     })
     expect(route).toMatchObject({
       routeKind: 'profile', memoryFocus: { scope: { kind: 'bot', botId: 'bot-moss' }, memoryRef: 'mem-mock-3' },
+      returnContext: { routeKind: 'bot', targetId: 'bot-moss', anchorMessageId: expect.any(String) },
     })
 
-    await page.locator('[data-rail-item="bot:bot-moss"]').click()
+    const returnButton = page.getByRole('button', { name: '返回会话', exact: true })
+    await page.reload()
+    await returnButton.click()
+    expect(await botDraft.inputValue()).toBe('返回后继续编辑')
+    await page.locator('[data-action="stage-primary-orb"], [data-action="center-bot-memory"]').click({ button: 'right' })
+    await page.locator('[data-menu-action="archive-bot"]').click()
+    const archiveRow = page.locator('.ex-editorial-row:focus').filter({ hasText: 'Moss' })
+    await archiveRow.getByRole('button', { name: '归档', exact: true }).waitFor()
+    await returnButton.click()
+    expect(await botDraft.inputValue()).toBe('返回后继续编辑')
     await page.locator('[data-stage-worker="wi-1"]').click()
     await page.locator('[data-action="supplement-worker"]').waitFor()
     expect(await page.locator(memoryTrigger).count()).toBe(0)
