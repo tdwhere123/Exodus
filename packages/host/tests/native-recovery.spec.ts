@@ -300,3 +300,46 @@ for (const window of ['queued_fifo', 'queued_emergency']) {
     expect(agent!.inbox.nextTurn).toHaveLength(0)
   }, 30_000)
 }
+
+it('reconciles multi-recipient room outbox crash by nativeRequestId without duplicating accepted B or dropping unsubmitted C', async () => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'room-multi-crash-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+  const exited = spawnSync(process.execPath, [await worker(), home, 'room_multi_recipient_crash'], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+  const { betaId, gammaId, roomId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as {
+    betaId: string, gammaId: string, roomId: string
+  }
+  const restarted = await bootExodusHost(home); entry.chain = restarted
+  const { host, chain } = restarted
+  const bSess = (host.store.db.prepare("SELECT dsh_session_id FROM session_bindings WHERE kind = 'room_member' AND room_id = ? AND bot_id = ?").get(roomId, betaId) as { dsh_session_id: string }).dsh_session_id
+  const cSess = (host.store.db.prepare("SELECT dsh_session_id FROM session_bindings WHERE kind = 'room_member' AND room_id = ? AND bot_id = ?").get(roomId, gammaId) as { dsh_session_id: string }).dsh_session_id
+  await chain.ctx.agents.get(bSess as never)?.whenIdle()
+  await chain.ctx.agents.get(cSess as never)?.whenIdle()
+  const bEvents = await nativeEvents(chain.ctx, bSess)
+  const cEvents = await nativeEvents(chain.ctx, cSess)
+  expect(bEvents.filter(e => e.type === 'turn/start')).toHaveLength(1)
+  expect(cEvents.filter(e => e.type === 'turn/start')).toHaveLength(1)
+  const deliveries = host.roomMessages({ roomId }).deliveries
+  expect(deliveries).toHaveLength(2)
+  expect(deliveries.every(d => d.deliveryState === 'native_accepted')).toBe(true)
+}, 30_000)
+
+it.each(['room_streaming_crash', 'room_streaming_empty_crash'])('converges %s monotonically on reboot with gap-free seq', async window => {
+  const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'room-stream-crash-'))
+  const entry: { home: string, chain?: ExodusHostChain } = { home }; entries.push(entry)
+  const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
+  expect(exited.status, exited.stderr + exited.stdout).toBe(73)
+  const { roomId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { roomId: string }
+  const restarted = await bootExodusHost(home); entry.chain = restarted
+  const { host } = restarted
+  const msgs = host.roomMessages({ roomId }).messages
+  expect(msgs.map(m => m.seq)).toEqual([0, 1])
+  if (window === 'room_streaming_crash') {
+    expect(msgs[1]).toMatchObject({ body: 'partial-stream-', finalityState: 'committed_interrupted' })
+  } else {
+    expect(msgs[1]).toMatchObject({ body: '', finalityState: 'failed' })
+  }
+  const follow = await host.sendRoomMessage({ requestId: 'after-stream-crash', roomId, text: 'next turn' })
+  if (follow.kind !== 'accepted') throw new Error('expected accepted')
+  expect(follow.message.seq).toBe(2)
+}, 30_000)

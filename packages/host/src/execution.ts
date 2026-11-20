@@ -3,17 +3,20 @@ import { parse } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type FrozenSendSnapshot, type SessionBinding } from '@exodus/protocol'
+import { isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type ContextAuthorizationPort, type FrozenSendSnapshot, type SessionBinding } from '@exodus/protocol'
 import { listBindings, managedBindingBySession } from './bindings.ts'
 import { denied } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import { trustedRequestId, type NativeRuntime } from './native-runtime.ts'
+import { collectRoomHistoryDependencies, prepareAuthorizedRoomContext, type PreparedRoomContext } from './room-context-sync.ts'
+import { roomTurnWasRevoked } from './room-stream-projection.ts'
+import { requireActiveRoom, requireActiveRoomMember } from './rooms.ts'
 import { bindTurnSnapshot, installResourcePolicy, latestTurnBinding, recheckClaim, recheckHistoryAccess, snapshotForNativeRequest, turnSnapshot } from './send.ts'
 import { sessionOwnership } from './session-ownership.ts'
 import type { HostStore } from './store.ts'
 import { attemptAuthority, compareAttemptAuthority, type WorkTurns } from './work-item-queries.ts'
 import { beginWorkTurn, findAttemptForSession, getWorkItem, reserveWorkRetry } from './work-items.ts'
-import { acquireWriteLease, releaseWriteLease } from './workspace-write-gate.ts'
+import { acquireWriteLease, releaseWriteLease, roomTurnLeaseOwner } from './workspace-write-gate.ts'
 import { hasDeletedWorkAttribution } from './work-privacy.ts'
 
 /** Root composition installs stable identities before the unloadable business plugin. */
@@ -24,13 +27,24 @@ export function prepareHostComposition(ctx: Context): void {
   if (ctx.get('agentTurnSelection') === undefined) ctx.provide('agentTurnSelection', { async resolve() { return undefined } })
 }
 
+export type RoomContextHook = {
+  getPort(): ContextAuthorizationPort | undefined
+  isInjectionEnabled(): boolean
+}
+
 /** Native shared mutation/Step seams, retained fail-closed across Host unload. */
-export function installExecution(ctx: Context, store: HostStore, native: NativeRuntime, currentRoot: () => string | undefined, turns: WorkTurns): () => void {
+export function installExecution(
+  ctx: Context, store: HostStore, native: NativeRuntime, currentRoot: () => string | undefined,
+  turns: WorkTurns, roomContext?: RoomContextHook,
+): () => void {
   installResourcePolicy(store, currentRoot)
   const authority = sessionOwnership(ctx)
   authority.attach(store)
   let online = true
   const owned = new Set(listBindings(store).map(binding => binding.dshSessionId))
+  const roomRequests = new WeakMap<AbortSignal, PreparedRoomContext & {
+    bindingId: string, roomVersion: number, port: ContextAuthorizationPort | undefined
+  }>()
   function binding(id: string) {
     if (!online) {
       if (owned.has(id)) throw denied('managed Session owner is offline')
@@ -40,7 +54,7 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     if (found !== undefined) owned.add(id)
     return found
   }
-  function admit(session: Session) {
+  function admit(session: Session, queueingNextTurn = false) {
     authority.assertNoCopiedHistory(session)
     const found = binding(session.id)
     if (found === undefined) {
@@ -49,6 +63,11 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     }
     if (found.status !== 'active') throw denied('managed binding is closed')
     if (readSettings(store).globalEmergencyStop) throw denied('global emergency stop is active')
+    if (found.kind === 'room_member') {
+      const turn = queueingNextTurn ? null : native.currentTurn(session.id)
+      admitRoomBinding(store, found, turn === null ? undefined : turnSnapshot(store, session.id, turn))
+      if (turn !== null && roomTurnWasRevoked(store, found.bindingId, turn)) throw denied('Room Turn publication was revoked')
+    }
     const current = admitWorkBinding(store, found)
     const admitted = turns.get(session.id)
     if (admitted !== undefined && !compareAttemptAuthority(store, admitted.authority)) throw denied('stale attempt authority')
@@ -59,10 +78,18 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     return turn === null ? undefined : turnSnapshot(store, session.id, turn)
   }
   const admission: NonNullable<Context['agentInboxAdmission']> = {
-    beforeClaim(session) { admit(session) },
+    beforeClaim(session) {
+      const admitted = admit(session)
+      if (admitted?.found.kind !== 'room_member' || active(session) !== undefined) return
+      const source = ctx.agents.get(session.id)?.inbox.nextTurn[0]?.source
+      if (source !== undefined && 'rpcId' in source && store.db.prepare(`SELECT 1 FROM outbox
+        WHERE dsh_session_id = ? AND native_request_id = ? AND room_cancel_requested = 1`).get(session.id, source.rpcId)) {
+        throw denied('Room Inbox cancellation is pending')
+      }
+    },
     check(session, target, inserted) {
       if (inserted.length === 0) return
-      const admitted = admit(session)
+      const admitted = admit(session, target === 'next-turn')
       if (admitted === undefined) return
       const { found } = admitted
       const trusted = trustedRequestId()
@@ -122,6 +149,12 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
       admit(session)
       recheckClaim(store, snapshot, responsibleBotId(found))
       recheckHistoryAccess(store, session.id, session.snapshotEvents())
+      if (found.kind === 'room_member' && snapshot.cwd !== null) {
+        const lease = acquireWriteLease(store, {
+          scopePath: snapshot.cwd, ownerKind: 'room_member', ownerId: roomTurnLeaseOwner(session.id, input.turn), leaseEpoch: 1,
+        })
+        if (!lease.acquired) throw denied(`workspace directory is locked by active writer "${lease.conflictOwnerId}"`)
+      }
       syncNullCwdSkillMask(session.id, snapshot.cwd !== null)
       return { provider: snapshot.providerId, model: snapshot.modelId,
         ...(snapshot.effort === null ? {} : { reasoningEffort: snapshot.effort }) }
@@ -140,17 +173,61 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     },
   }
   expose(ctx, 'agentWorkingDirectory', directory)
+  // DSH awaits agent/request before each synchronous context refresh, including same-Step retries.
+  const unrequest = ctx.on('agent/request', async ({ agent, turn, step, signal }, next) => {
+    const config = await next()
+    const { session } = agent
+    const admitted = admit(session)
+    if (admitted?.found.kind !== 'room_member') return config
+    const { found } = admitted
+    const port = roomContext?.getPort()
+    const historyDependencies = collectRoomHistoryDependencies(store, found.bindingId, session.snapshotEvents())
+    if (port === undefined && roomContext?.isInjectionEnabled() !== true && historyDependencies.length === 0) return config
+    const room = requireActiveRoom(store, found.roomId!)
+    const { request_id: reqId } = store.db.prepare('SELECT request_id FROM turn_bindings WHERE dsh_session_id = ? AND turn = ?')
+      .get(session.id, turn) as { request_id: string }
+    const prepared = await prepareAuthorizedRoomContext(store, {
+      binding: found, dshSessionId: session.id, reqId, turn, step, contextAuthorization: port, historyDependencies,
+    })
+    signal.throwIfAborted()
+    roomRequests.set(signal, { ...prepared, bindingId: found.bindingId, roomVersion: room.version, port })
+    return config
+  }, { prepend: true })
   const uncontext = ctx.systemPrompt.context({
-    name: 'exodus:frozen-resources', order: 500, required: true, interpolate: false,
+    name: 'exodus:request-context', order: 500, required: true, interpolate: false,
     text(context) {
       if (context.agent === undefined) return ''
-      const snapshot = active(context.agent.session)
-      if (snapshot === undefined) return ''
-      const admitted = admit(context.agent.session)
+      const { session } = context.agent
+      const admitted = admit(session)
       if (admitted === undefined) return ''
-      const resources = recheckClaim(store, snapshot, responsibleBotId(admitted.found))
-      recheckHistoryAccess(store, context.agent.session.id, context.agent.session.snapshotEvents())
-      return resources.map(ref => `File reference ${JSON.stringify(ref.path)} (sha256 ${ref.version}):\n${ref.bytes.toString('utf8')}`).join('\n\n')
+      const { found } = admitted
+      const snapshot = active(session)
+      const parts: string[] = []
+      if (snapshot !== undefined) {
+        const resources = recheckClaim(store, snapshot, responsibleBotId(found))
+        recheckHistoryAccess(store, session.id, session.snapshotEvents())
+        for (const ref of resources) {
+          parts.push(`File reference ${JSON.stringify(ref.path)} (sha256 ${ref.version}):\n${ref.bytes.toString('utf8')}`)
+        }
+      }
+      const signal = context.signal
+      const prepared = signal === undefined ? undefined : roomRequests.get(signal)
+      if (prepared !== undefined && signal !== undefined) {
+        roomRequests.delete(signal)
+        const room = requireActiveRoom(store, found.roomId!)
+        if (found.bindingId !== prepared.bindingId || room.version !== prepared.roomVersion || roomContext?.getPort() !== prepared.port) {
+          throw denied('Room context authority changed before request assembly')
+        }
+        // These dependencies guard native history replay even when delivery evidence is unavailable.
+        if (prepared.renderedText.length > 0) {
+          store.transact(() => {
+            const record = store.db.prepare('INSERT OR IGNORE INTO room_replay_dependencies VALUES (?, ?, ?, ?)')
+            for (const item of prepared.dependencies) record.run(found.bindingId, item.sourceRef, item.contentVersion, item.fragmentRef)
+          })
+          parts.push(prepared.renderedText)
+        }
+      }
+      return parts.join('\n\n')
     },
   })
   const unstep = ctx.on('agent/pre-step', async ({ agent, messages }, next) => {
@@ -212,15 +289,17 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     if (exec.name === 'skill' && cwd === null) throw denied('skill requires a workspace directory')
     if (isReadOnlyTool(exec.name)) return next()
     const scope = cwd === null || exec.name === 'run_code' ? parse(cwd ?? currentRoot() ?? '/').root : cwd
-    const work = admitted.current
-    if (work !== undefined && store.db.prepare(`SELECT 1 FROM workspace_write_leases
-      WHERE owner_id = ? AND lease_epoch = ? AND normalized_scope = ?`).get(work.attemptId, work.leaseEpoch, scope)) return next()
+    const work = admitted.current, turn = native.currentTurn(session.id)
+    const owner = work !== undefined ? { id: work.attemptId, epoch: work.leaseEpoch }
+      : admitted.found.kind === 'room_member' && turn !== null ? { id: roomTurnLeaseOwner(session.id, turn), epoch: 1 } : undefined
+    if (owner !== undefined && store.db.prepare(`SELECT 1 FROM workspace_write_leases
+      WHERE owner_id = ? AND lease_epoch = ? AND normalized_scope = ?`).get(owner.id, owner.epoch, scope)) return next()
     const key = `${session.id}:${exec.rootCallId}`
     if (activeToolLeases.has(key)) return next()
-    const ownerId = `${session.id}/${native.currentTurn(session.id) ?? ''}/${randomUUID()}`
+    const ownerId = `${session.id}/${turn ?? ''}/${randomUUID()}`
     const lease = acquireWriteLease(store, {
       scopePath: scope, ownerKind: 'native_tool', ownerId, leaseEpoch: 1,
-      ...(work === undefined ? {} : { attemptOwnerId: work.attemptId }),
+      ...(owner === undefined ? {} : { parentOwnerId: owner.id }),
     })
     if (!lease.acquired) throw denied(`workspace directory is locked by active writer "${lease.conflictOwnerId}"`)
     activeToolLeases.add(key)
@@ -235,12 +314,25 @@ export function installExecution(ctx: Context, store: HostStore, native: NativeR
     online = false
     authority.detach(store)
     uncontext()
+    unrequest()
     unstep()
     unretry()
     untools()
     for (const release of nullCwdSkillMask.values()) release()
     nullCwdSkillMask.clear()
     for (const id of owned) ctx.agents.get(id as never)?.cancel({ kind: 'disposed' }, { keepInbox: true })
+  }
+}
+
+function admitRoomBinding(store: HostStore, found: SessionBinding, snapshot: FrozenSendSnapshot | undefined): void {
+  if (found.roomId === null || found.botId === null) throw denied('room member binding is missing room or bot identity')
+  const room = requireActiveRoom(store, found.roomId)
+  requireActiveRoomMember(store, found.roomId, found.botId)
+  if (snapshot !== undefined && snapshot.coordinatorRoleVersion !== null) {
+    const roleVersion = Number(snapshot.coordinatorRoleVersion)
+    if (!Number.isSafeInteger(roleVersion) || roleVersion < 0 || roleVersion > room.coordinatorRoleVersion) {
+      throw denied('stale or invalid coordinatorRoleVersion')
+    }
   }
 }
 

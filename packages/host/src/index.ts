@@ -46,3 +46,21 @@ export { forkSession, mergeWorkResult } from './fork-session.ts'
 export { listActionRequired, respondActionRequired } from './action-required.ts'
 export { createRoutine, listRoutines, updateRoutine, evaluateRoutineTrigger } from './routines.ts'
 export { registerWorkerPreset, listWorkerVisibleTools } from './worker-preset.ts'
+export {
+  addRoomMember, archiveRoom, createRoom, getRoom, handoffCoordinator, invalidateRoomSummariesForMessages,
+  listRoomMembers, listRooms, removeRoomMember, requireActiveRoom, requireActiveRoomMember, restoreRoom,
+  retirePendingRoomDeliveries,
+} from './rooms.ts'
+export { parseRoomMentionText, resolveRoomSendTargets } from './room-mentions.ts'
+export {
+  cancelRoomDelivery, listRoomMessages, sendRoomMessage,
+} from './room-send.ts'
+export {
+  allocateNextRoomSeq, markRoomRead, projectRoomSessionEvent, projectRoomStreamFrame, recoverRoomProjections, rejectRoomMessageEdit,
+} from './room-stream-projection.ts'
+export { roomContextUsage } from './room-context-usage.ts'
+export {
+  applyRoomConsumption, createRoomConsumptionProjection, createRoomContextCandidatePort, createRoomSummary,
+  listRoomContextCandidates,
+} from './room-context-sync.ts'
+export { applyRoomBotLifecycle } from './room-lifecycle.ts'

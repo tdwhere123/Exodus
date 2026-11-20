@@ -8,6 +8,7 @@ import type { NativeDeliveryPort } from '@exodus/protocol'
 import { bootExodusHost } from '../src/boot.ts'
 import { HostNativeDelivery } from '../src/delivery-port.ts'
 import { insertBinding, mainBindingForBot } from '../src/bindings.ts'
+import { sendRoomMessage } from '../src/room-send.ts'
 import { acceptSend } from '../src/send.ts'
 import { cancelWorkItem } from '../src/work-items.ts'
 
@@ -25,6 +26,50 @@ chain.adapter.responder = async function* () {
 function crash(stage: string): never {
   writeFileSync(join(home!, 'crash-stage'), stage)
   process.exit(73) // Intentionally no disposal: real WAL rollback and OS writer release.
+}
+if (window === 'room_multi_recipient_crash') {
+  const beta = await host.createBot({ requestId: 'crash-beta', name: 'Beta', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL })
+  const gamma = await host.createBot({ requestId: 'crash-gamma', name: 'Gamma', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL })
+  const { room } = host.createRoom({ requestId: 'crash-room', name: 'CrashRoom', initialBotIds: [beta.botId, gamma.botId], coordinatorBotId: bot.botId })
+  writeFileSync(join(home, 'identity.json'), JSON.stringify({ botId: bot.botId, betaId: beta.botId, gammaId: gamma.botId, roomId: room.roomId }))
+  let markBReady!: () => void
+  const bReady = new Promise<void>(resolve => { markBReady = resolve })
+  const port: NativeDeliveryPort = {
+    async reconcile(input) { return new HostNativeDelivery(host.store, host.native).reconcile(input) },
+    async submit(input) {
+      if (input.nativeRequestId.endsWith(beta.botId)) {
+        const { runTrustedNative } = await import('../src/native-runtime.ts')
+        await runTrustedNative(input.nativeRequestId, () => chain.ctx.sessionController.prompt({
+          requestId: input.nativeRequestId as never, sessionId: input.dshSessionId as never, mode: input.mode,
+          content: [{ type: 'text', text: input.text }],
+        }, AbortSignal.timeout(10_000)))
+        await chain.ctx.sessionPersistence.flush()
+        markBReady()
+        await new Promise<void>(() => undefined)
+      }
+      await bReady
+      crash(window)
+    },
+  }
+  await sendRoomMessage(host.store, host.native, home, { requestId: 'room-multi-crash', roomId: room.roomId, text: '@Beta @Gamma' }, port)
+  throw new Error('room multi-recipient crash window was not reached')
+}
+if (window === 'room_streaming_crash' || window === 'room_streaming_empty_crash') {
+  const { room } = host.createRoom({ requestId: 'crash-room-stream', name: 'StreamRoom', coordinatorBotId: bot.botId })
+  writeFileSync(join(home, 'identity.json'), JSON.stringify({ botId: bot.botId, roomId: room.roomId }))
+  chain.adapter.responder = async function* () {
+    if (window === 'room_streaming_crash') {
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text: 'partial-stream-' }
+    }
+    await chain.ctx.sessionPersistence.flush()
+    crash(window)
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  await host.sendRoomMessage({ requestId: 'room-stream-msg', roomId: room.roomId, text: 'start streaming' })
+  const sess = (host.store.db.prepare("SELECT dsh_session_id FROM session_bindings WHERE kind = 'room_member' AND room_id = ?").get(room.roomId) as { dsh_session_id: string }).dsh_session_id
+  await chain.ctx.agents.get(sess as never)?.whenIdle()
+  throw new Error('room streaming crash window was not reached')
 }
 if (window.startsWith('worker_')) {
   const origin = mainBindingForBot(host.store, bot.botId)!

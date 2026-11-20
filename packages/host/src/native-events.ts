@@ -3,7 +3,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-persistence'
-import type { NativeRequestLookup } from './native-runtime.ts'
+import type { NativeInboxRequest, NativeRequestLookup } from './native-runtime.ts'
 
 /** Read without resuming a cold Agent or waking its pending inbox. */
 async function nativeSnapshot(ctx: Context, id: string) {
@@ -35,6 +35,35 @@ export async function lookupRpc(ctx: Context, id: string, rpcId: string): Promis
     return { kind: 'absent', evidence: `complete native log for ${id} contains no request ${rpcId}` }
   } catch {
     // Missing/corrupt/inaccessible storage never proves non-execution.
+    return { kind: 'unknown' }
+  }
+}
+
+export async function lookupInboxRpc(ctx: Context, id: string, rpcId: string): Promise<NativeInboxRequest> {
+  try {
+    const { events, inheritedEventCount, uncertifiedTail } = await nativeSnapshot(ctx, id)
+    const queues = { 'next-turn': [] as string[], 'next-step': [] as string[] }
+    const request: { state: NativeInboxRequest } = { state: { kind: 'absent' } }
+    for (const event of [...events, ...uncertifiedTail]) {
+      if (event.seq < inheritedEventCount) continue
+      const prior = request.state
+      if (event.type === 'agent/inbox/spliced') {
+        const { target, start, removedCount, inserted, outcome } = event.data
+        const removed = queues[target].splice(start, removedCount ?? 0, ...inserted.map(message => message.id))
+        const match = inserted.find(message => 'rpcId' in message.source && message.source.rpcId === rpcId)
+        if (match !== undefined) {
+          const receiptRef = 'receiptRef' in prior ? prior.receiptRef : `session:${id}:seq:${event.seq}:message:${match.id}`
+          request.state = { kind: 'queued', itemId: match.id, version: event.seq, receiptRef }
+        } else if (prior.kind === 'queued' && removed.includes(prior.itemId)) {
+          request.state = { kind: outcome === 'canceled' ? 'removed' : 'claimed', receiptRef: prior.receiptRef }
+        }
+      } else if (event.type === 'user/message' && 'rpcId' in event.data.source && event.data.source.rpcId === rpcId) {
+        request.state = { kind: 'claimed', receiptRef: 'receiptRef' in prior ? prior.receiptRef : `session:${id}:seq:${event.seq}:message:${event.data.id}` }
+      }
+      if (request.state !== prior && uncertifiedTail[0] !== undefined && event.seq >= uncertifiedTail[0].seq) return { kind: 'unknown' }
+    }
+    return request.state
+  } catch {
     return { kind: 'unknown' }
   }
 }

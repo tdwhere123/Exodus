@@ -10,7 +10,7 @@ export type AcquireWriteLeaseInput = {
   readonly ownerKind: WriteLeaseOwnerKind
   readonly ownerId: string
   readonly leaseEpoch: number
-  readonly attemptOwnerId?: string
+  readonly parentOwnerId?: string
 }
 
 export type AcquireWriteLeaseResult =
@@ -53,7 +53,7 @@ export function applyWriteLease(store: HostStore, input: AcquireWriteLeaseInput)
   ).get(input.ownerId, input.leaseEpoch, scope) as { lease_id: string } | undefined
   if (existing !== undefined) return { acquired: true, leaseId: existing.lease_id }
   for (const row of listWriteLeases(store)) {
-    if (row.owner_id === input.ownerId || (row.owner_kind === 'work_attempt' && row.owner_id === input.attemptOwnerId)) continue
+    if (row.owner_id === input.ownerId || row.owner_id === input.parentOwnerId) continue
     if (!pathsOverlap(row.normalized_scope, scope)) continue
     return { acquired: false, conflictOwnerId: row.owner_id, conflictScope: row.normalized_scope }
   }
@@ -72,11 +72,17 @@ export function releaseWriteLease(store: HostStore, ownerId: string, leaseEpoch:
   ).run(ownerId, leaseEpoch)
 }
 
+export function roomTurnLeaseOwner(sessionId: string, turn: number): string {
+  return `${sessionId}/${turn}`
+}
+
 export function settleStoppedSessionLeases(store: HostStore, sessionId: string, receiptRef: string): void {
   const released = store.db.prepare(`DELETE FROM workspace_write_leases
     WHERE (owner_kind = 'work_attempt' AND owner_id IN (SELECT attempt_id FROM work_attempts
       WHERE dsh_session_id = ? OR planned_session_id = ?))
-    OR (owner_kind = 'native_tool' AND instr(owner_id, ? || '/') = 1)`).run(sessionId, sessionId, sessionId)
+    OR (owner_kind = 'room_member' AND (instr(owner_id, ? || '/') = 1 OR owner_id IN (
+      SELECT binding_id FROM session_bindings WHERE kind = 'room_member' AND dsh_session_id = ?)))
+    OR (owner_kind = 'native_tool' AND instr(owner_id, ? || '/') = 1)`).run(sessionId, sessionId, sessionId, sessionId, sessionId)
   if (released.changes > 0) store.appendEvent('work/session-stopped', { sessionId, receiptRef })
 }
 

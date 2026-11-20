@@ -13,12 +13,15 @@ import { denied, invalid } from './errors.ts'
 import { parseForkCutPoint } from './fork-session.ts'
 import { extractMessage, nativeEvents } from './native-events.ts'
 import type { NativeRuntime } from './native-runtime.ts'
+import { listRoomProjectionSnapshot } from './rooms.ts'
+import { canPublishRoomBinding, projectRoomSessionEvent, roomTurnWasRevoked } from './room-stream-projection.ts'
 import { listRoutines } from './routines.ts'
 import type { HostStore } from './store.ts'
 import { commitAttemptOutcome, findAttemptForSession, listAttempts, listResultAnchors, listWorkItems } from './work-items.ts'
 import type { AttemptAuthority, WorkTurns } from './work-item-queries.ts'
 import { hasDeletedWorkAttribution } from './work-privacy.ts'
 import { workTurnStatus } from './work-recovery.ts'
+import { releaseWriteLease, roomTurnLeaseOwner } from './workspace-write-gate.ts'
 
 export function eventsSince(store: HostStore, cursor: HostEventCursor): EventPage {
   const bounds = store.db.prepare('SELECT COALESCE(MAX(seq), 0) AS last, COALESCE(MIN(seq), 1) AS first FROM event_log').get() as { last: number, first: number }
@@ -32,6 +35,7 @@ export function eventsSince(store: HostStore, cursor: HostEventCursor): EventPag
       workResultAnchors: listResultAnchors(store),
       actionRequired: listActionRequired(store, { includeResolved: true }),
       routines: listRoutines(store),
+      ...listRoomProjectionSnapshot(store),
     } }
   }
   const rows = store.db.prepare('SELECT seq, type, payload_json, created_at FROM event_log WHERE seq > ? ORDER BY seq').all(cursor.seq) as { seq: number, type: string, payload_json: string, created_at: number }[]
@@ -58,7 +62,17 @@ export function markRead(store: HostStore, bindingId: string, state: MessageRead
 
 export function mountNativeProjection(ctx: Context, store: HostStore, turns: WorkTurns): () => Promise<void> {
   const pending = new Set<Promise<void>>()
+  const roomWrites = new Map<string, { events: SessionEvent[], scheduled: boolean }>()
   const unmount = ctx.on('session/event', (session, event) => {
+    const queued = roomWrites.get(session.id)
+    if (queued !== undefined || ((event.type === 'assistant/message' || event.type === 'assistant/attempt' || event.type === 'turn/end')
+      && managedBindingBySession(store, session.id)?.kind === 'room_member')) {
+      const queue = queued ?? { events: [], scheduled: false }
+      roomWrites.set(session.id, queue)
+      queue.events.push(event)
+      if (!queue.scheduled) flushRoomEvents(session, queue)
+      return
+    }
     projectNativeEvent(store, session, event)
     const replies = questionReplies(event)
     if (replies.length > 0) {
@@ -72,6 +86,34 @@ export function mountNativeProjection(ctx: Context, store: HostStore, turns: Wor
     const task = settleDurably(() => projectWorkTurn(store, session, event, execution.authority))
     pending.add(task)
   })
+  function flushRoomEvents(session: Session, queue: { events: SessionEvent[], scheduled: boolean }): void {
+    queue.scheduled = true
+    let count = 0
+    let flushed = false
+    const task = Promise.resolve().then(() => {
+      // Capture the batch only after native persistence observes the append.
+      count = queue.events.length
+      return ctx.sessionPersistence.flush()
+    }).then(() => {
+      for (const event of queue.events.slice(0, count)) {
+        if (event.type === 'turn/end') releaseWriteLease(store, roomTurnLeaseOwner(session.id, event.data.turn), 1)
+        projectNativeEvent(store, session, event)
+        projectRoomSessionEvent(store, session.id, {
+          seq: Number(event.seq), type: event.type, data: event.data as Record<string, unknown>,
+        })
+        for (const callId of questionReplies(event)) settleNativeQuestion(store, session.id, callId)
+      }
+      queue.events.splice(0, count)
+      flushed = true
+    }).catch(error => ctx.logger.warn('Host durable Room projection could not settle: %o', error))
+      .finally(() => {
+        pending.delete(task)
+        queue.scheduled = false
+        if (queue.events.length === 0) roomWrites.delete(session.id)
+        else if (flushed || queue.events.length > count) flushRoomEvents(session, queue)
+      })
+    pending.add(task)
+  }
   function settleDurably(settle: () => void): Promise<void> {
     // The persistence listener must observe the append before capturing its flush target.
     const task = Promise.resolve().then(() => ctx.sessionPersistence.flush()).then(settle)
@@ -81,7 +123,7 @@ export function mountNativeProjection(ctx: Context, store: HostStore, turns: Wor
   }
   return async () => {
     unmount()
-    await Promise.all(pending)
+    while (pending.size > 0) await Promise.all(pending)
   }
 }
 
@@ -89,9 +131,16 @@ export async function recoverNativeProjection(ctx: Context, store: HostStore): P
   for (const binding of listBindings(store)) {
     const ownerId = binding.botId ?? binding.callerBotId
     if (ownerId === null || getBot(store, ownerId).lifecycleState === 'deleted_tombstone') continue
-    const stored = await ctx.sessionPersistence.stat(brandString<SessionId>(binding.dshSessionId))
-    if (stored === undefined) continue
-    const events = await nativeEvents(ctx, binding.dshSessionId)
+    let events: readonly SessionEvent[]
+    try {
+      const stored = await ctx.sessionPersistence.stat(brandString<SessionId>(binding.dshSessionId))
+      if (stored === undefined) continue
+      events = await nativeEvents(ctx, binding.dshSessionId)
+    } catch (error) {
+      if (binding.kind !== 'room_member') throw error
+      ctx.logger.warn('Cannot recover Room Session %s: %o', binding.dshSessionId, error)
+      continue
+    }
     for (const event of events) {
       projectNativeEvent(store, { id: binding.dshSessionId, snapshotEvents: () => events }, event)
       if (event.seq > (parseForkCutPoint(binding.cutPointRef)?.cutSeq ?? -1)) {
@@ -105,6 +154,9 @@ function projectNativeEvent(store: HostStore, session: Pick<Session, 'id' | 'sna
   const binding = managedBindingBySession(store, session.id)
   const ownerId = binding?.botId ?? binding?.callerBotId
   if (binding === undefined || ownerId == null || getBot(store, ownerId).lifecycleState === 'deleted_tombstone') return
+  if (binding.kind === 'room_member' && (!canPublishRoomBinding(store, binding)
+    || (typeof event.data === 'object' && event.data !== null && 'turn' in event.data && typeof event.data.turn === 'number'
+      && roomTurnWasRevoked(store, binding.bindingId, event.data.turn)))) return
   if (binding.workItemId !== null && hasDeletedWorkAttribution(store, binding.workItemId)) return
   store.transact(() => {
     const followUp = collectProjection(store, binding, session, event)

@@ -13,6 +13,11 @@ export type AttemptId = Brand<string, 'AttemptId'>
 export type ActionId = Brand<string, 'ActionId'>
 export type RoutineId = Brand<string, 'RoutineId'>
 export type WorkResultAnchorId = Brand<string, 'WorkResultAnchorId'>
+export type SessionBindingId = BindingId
+export type RoomMessageId = Brand<string, 'RoomMessageId'>
+export type RoomSummaryId = Brand<string, 'RoomSummaryId'>
+export type ContextSnapshotId = Brand<string, 'ContextSnapshotId'>
+export type DelegationChainId = Brand<string, 'DelegationChainId'>
 
 function requireNonEmpty(value: string, label: string): string {
   if (value.length === 0) throw new Error(`${label} must be a non-empty string`)
@@ -65,6 +70,22 @@ export function routineId(value: string): RoutineId {
 
 export function workResultAnchorId(value: string): WorkResultAnchorId {
   return requireNonEmpty(value, 'workResultAnchorId') as WorkResultAnchorId
+}
+
+export function roomMessageId(value: string): RoomMessageId {
+  return requireNonEmpty(value, 'roomMessageId') as RoomMessageId
+}
+
+export function roomSummaryId(value: string): RoomSummaryId {
+  return requireNonEmpty(value, 'roomSummaryId') as RoomSummaryId
+}
+
+export function contextSnapshotId(value: string): ContextSnapshotId {
+  return requireNonEmpty(value, 'contextSnapshotId') as ContextSnapshotId
+}
+
+export function delegationChainId(value: string): DelegationChainId {
+  return requireNonEmpty(value, 'delegationChainId') as DelegationChainId
 }
 
 export function eventCursorSeq(value: number): EventCursorSeq {

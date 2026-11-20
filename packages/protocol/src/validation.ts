@@ -2,6 +2,8 @@ export type Check = (value: unknown) => void
 
 export function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('expected object')
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) throw new Error('expected plain object')
   return value as Record<string, unknown>
 }
 
@@ -36,6 +38,41 @@ export const nullable = (check: Check): Check => value => {
 export const list = (check: Check): Check => value => {
   if (!Array.isArray(value)) throw new Error('expected array')
   value.forEach(check)
+}
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+export function oneOf<T extends string>(values: readonly T[], label: string): (value: unknown) => T {
+  const allowed = new Set<string>(values)
+  return value => {
+    if (typeof value !== 'string' || !allowed.has(value)) throw new Error(`invalid ${label}`)
+    return value as T
+  }
+}
+
+export function stringMap(valueCheck: Check): Check {
+  return value => {
+    const item = object(value)
+    for (const key of Object.keys(item)) {
+      if (FORBIDDEN_KEYS.has(key) || !key.trim()) throw new Error(`invalid map key ${key}`)
+      valueCheck(item[key])
+    }
+  }
+}
+
+export function literal(expected: string): Check {
+  return value => {
+    if (value !== expected) throw new Error(`expected ${expected}`)
+  }
+}
+
+export function typedParser<T>(check: Check, assert?: (value: T) => void): (value: unknown) => T {
+  return value => {
+    check(value)
+    const parsed = value as T
+    assert?.(parsed)
+    return parsed
+  }
 }
 
 export function shape(required: Record<string, Check>, optional: Record<string, Check> = {}): Check {

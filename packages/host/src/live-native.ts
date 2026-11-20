@@ -1,29 +1,34 @@
-import { lstatSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { installModelSelection, type AgentHandle, type AgentOptions } from '@deepseek-ai/dsh-agent'
+import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
-import { buildForkSeed, SessionLogOffset, SessionSeq, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SessionLogOffset, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-projection'
-import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
-import type { AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import { denied, invalid } from './errors.ts'
-import { extractMessage, lookupRpc, nativeEvents } from './native-events.ts'
-import { runTrustedNative, type NativeQueueItem, type NativeRuntime, type NativeSearchHit } from './native-runtime.ts'
+import {
+  collectAttachmentIds,
+  ensureApprovalBridge,
+  ensureForkHandles,
+  fallbackAgentOptions,
+  registerForkWritableRoots,
+  resolveSourcePreset,
+  toUserQuestionAnswer,
+} from './live-native-helpers.ts'
+import { extractMessage, lookupInboxRpc, lookupRpc, nativeEvents } from './native-events.ts'
+import {
+  runTrustedNative,
+  type NativeAssistantStreamFrame,
+  type NativeQueueItem,
+  type NativeRuntime,
+  type NativeSearchHit,
+} from './native-runtime.ts'
 import { enforceWorkerSandbox } from './worker-preset.ts'
 
 type TextPart = { type?: unknown, text?: unknown }
-type ApprovalBridge = {
-  readonly pending: Map<string, { readonly sessionId: string, resolve: (outcome: ApprovalOutcome) => void }>
-}
-
-const approvalBridges = new WeakMap<Context, ApprovalBridge>()
-const forkHandlesByCtx = new WeakMap<Context, Map<string, AgentHandle>>()
 
 async function durableQueueMutation(ctx: Context): Promise<void> {
   try { await ctx.sessionPersistence.flush() }
@@ -84,22 +89,22 @@ export function createLiveNative(ctx: Context): NativeRuntime {
       const handle = await runTrustedNative(`fork:${input.childSessionId}`, () => {
         admit()
         return ctx.agents.create({
-        sessionId: sessionId(input.childSessionId),
-        seed,
-        inheritedEventCount: SessionLogOffset(input.cutSeq + 1),
-        meta: {
-          ...(input.cwd === null ? {} : { cwd: input.cwd }),
-          parentSession: sessionId(input.sourceSessionId),
-          isSeeded: true,
-          ...(presetId === undefined ? {} : { agentPreset: presetId }),
-        },
-        ...(agentOptions === undefined ? {} : { agentOptions }),
-        setup: async (agentCtx, agent) => {
-          installModelSelection(agentCtx)
-          if (presetId !== undefined && presets !== undefined) await presets.mount(agentCtx, presetId)
-          registerForkWritableRoots(ctx, agentCtx, agent.session, input.writableRoots)
-        },
-      }).finally(unfence)
+          sessionId: sessionId(input.childSessionId),
+          seed,
+          inheritedEventCount: SessionLogOffset(input.cutSeq + 1),
+          meta: {
+            ...(input.cwd === null ? {} : { cwd: input.cwd }),
+            parentSession: sessionId(input.sourceSessionId),
+            isSeeded: true,
+            ...(presetId === undefined ? {} : { agentPreset: presetId }),
+          },
+          ...(agentOptions === undefined ? {} : { agentOptions }),
+          setup: async (agentCtx, agent) => {
+            installModelSelection(agentCtx)
+            if (presetId !== undefined && presets !== undefined) await presets.mount(agentCtx, presetId)
+            registerForkWritableRoots(ctx, agentCtx, agent.session, input.writableRoots)
+          },
+        }).finally(unfence)
       })
       forkHandles.set(input.childSessionId, handle)
       await ctx.sessionPersistence.flush()
@@ -113,6 +118,39 @@ export function createLiveNative(ctx: Context): NativeRuntime {
         type: event.type,
         data: (typeof event.data === 'object' && event.data !== null ? event.data : {}) as Record<string, unknown>,
       }))
+    },
+
+    async resolveModelContextWindow(providerId, modelId) {
+      try {
+        const info = await ctx.llm.resolveModelInfo(providerId, modelId)
+        const window = info.context?.contextWindow
+        return typeof window === 'number' && Number.isSafeInteger(window) && window > 0 ? window : null
+      } catch {
+        return null
+      }
+    },
+
+    onAssistantStream(listener) {
+      return ctx.on('agent/assistant-stream', ({ agent, frame }) => {
+        if (frame.type === 'start') {
+          listener(agent.session.id, {
+            type: 'start', attemptId: String(frame.attemptId), revision: frame.revision,
+            turn: frame.turn, step: frame.step,
+          })
+        } else if (frame.type === 'chunk') {
+          listener(agent.session.id, {
+            type: 'chunk', attemptId: String(frame.attemptId), revision: frame.revision,
+            index: frame.index, time: frame.time, chunk: frame.chunk as unknown as Record<string, unknown>,
+          })
+        } else {
+          listener(agent.session.id, {
+            type: 'end', attemptId: String(frame.attemptId), revision: frame.revision, index: frame.index,
+            outcome: frame.outcome.kind === 'committed'
+              ? { kind: 'committed', eventType: frame.outcome.eventType, seq: Number(frame.outcome.seq) }
+              : { kind: 'abandoned' },
+          })
+        }
+      })
     },
 
     async answerUserQuestion(input) {
@@ -163,6 +201,10 @@ export function createLiveNative(ctx: Context): NativeRuntime {
       return lookupRpc(ctx, sessionIdValue, nativeRequestId)
     },
 
+    lookupInboxRequest(sessionIdValue, nativeRequestId) {
+      return lookupInboxRpc(ctx, sessionIdValue, nativeRequestId)
+    },
+
     async cancelTurn(sessionIdValue, turn) {
       const id = sessionId(sessionIdValue)
       const agent = ctx.agents.get(id)
@@ -196,8 +238,6 @@ export function createLiveNative(ctx: Context): NativeRuntime {
     },
 
     async removeQueueItem(sessionIdValue, itemId, expectedVersion) {
-      const current = queueItemVersion(ctx, sessionIdValue, itemId)
-      if (current !== expectedVersion) throw new Error('queue item version conflict')
       await ctx.sessionController.updateQueue({
         sessionId: sessionId(sessionIdValue), itemId: itemId as never, ifVersion: expectedVersion,
         action: { kind: 'remove' },
@@ -228,7 +268,6 @@ export function createLiveNative(ctx: Context): NativeRuntime {
             ? count + event.data.inserted.length - (event.data.removedCount ?? 0) : count, 0)
           if (currentTurnOf(events) !== null) return { kind: 'unknown' }
           if (pending > 0) {
-            // Resolve repairs native history and leaves FIFO idle. Only resumePending wakes it.
             const resolved = await ctx.sessionController.resolveAgent(id)
             if ('error' in resolved) return { kind: 'unknown' }
             agent = resolved.agent
@@ -299,145 +338,6 @@ export function createLiveNative(ctx: Context): NativeRuntime {
       return currentTurnOf(agent.session.snapshotEvents())
     },
   }
-}
-
-function ensureForkHandles(ctx: Context): Map<string, AgentHandle> {
-  const existing = forkHandlesByCtx.get(ctx)
-  if (existing !== undefined) return existing
-  const map = new Map<string, AgentHandle>()
-  forkHandlesByCtx.set(ctx, map)
-  ctx.effect(() => async () => {
-    const handles = [...map.values()]
-    map.clear()
-    await Promise.allSettled(handles.map(handle => handle.dispose()))
-  }, 'live-native: forkHandles')
-  return map
-}
-
-function ensureApprovalBridge(ctx: Context): ApprovalBridge {
-  const existing = approvalBridges.get(ctx)
-  if (existing !== undefined) return existing
-  const bridge: ApprovalBridge = { pending: new Map() }
-  approvalBridges.set(ctx, bridge)
-  const off = ctx.on('approval/request', async (req, next) => {
-    const downstream = await next()
-    if (downstream !== 'unavailable') return downstream
-    const approvalId = latestOpenApprovalId(req.agent.session.snapshotEvents(), req.toolName, req.callId)
-    if (approvalId === undefined || req.signal?.aborted) return req.signal?.aborted ? 'cancelled' : 'unavailable'
-    return new Promise<ApprovalOutcome>((resolve) => {
-      const settle = (outcome: ApprovalOutcome) => {
-        bridge.pending.delete(approvalId)
-        req.signal?.removeEventListener('abort', onAbort)
-        resolve(outcome)
-      }
-      const onAbort = () => settle('cancelled')
-      bridge.pending.set(approvalId, { sessionId: req.agent.session.id, resolve: settle })
-      req.signal?.addEventListener('abort', onAbort, { once: true })
-    })
-  })
-  ctx.effect(() => () => {
-    off()
-    for (const entry of bridge.pending.values()) entry.resolve('cancelled')
-    bridge.pending.clear()
-  }, 'live-native: approvalBridge')
-  return bridge
-}
-
-function latestOpenApprovalId(events: readonly SessionEvent[], toolName: string, callId?: ToolCallId): string | undefined {
-  const decided = new Set<string>()
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index]
-    if (event === undefined) continue
-    if (event.type === 'approval/decided') decided.add(String(event.data.id))
-    else if (event.type === 'approval/asked' && !decided.has(String(event.data.id))) {
-      if (event.data.toolName === toolName && (callId === undefined || event.data.callId === callId)) {
-        return String(event.data.id)
-      }
-    }
-  }
-  return undefined
-}
-
-async function resolveSourcePreset(ctx: Context, sourceSessionId: string): Promise<string | undefined> {
-  const presets = ctx.get('agentPresets')
-  if (presets === undefined) return undefined
-  const live = ctx.agents.get(sessionId(sourceSessionId))
-  if (live !== undefined) return presets.presetForSession(live.session) ?? presets.defaultId
-  const handle = await ctx.sessionPersistence.open(sessionId(sourceSessionId), 'read')
-  try { return handle.header.agentPreset ?? presets.defaultId } finally { await handle.close() }
-}
-
-function fallbackAgentOptions(ctx: Context): AgentOptions | undefined {
-  const defaults = ctx.get('agentDefaultModel') as {
-    currentSelection(): { provider: string, model: string, reasoningEffort?: string }
-  } | undefined
-  if (defaults === undefined) return undefined
-  return {
-    get provider() { return defaults.currentSelection().provider },
-    get model() { return defaults.currentSelection().model },
-    get reasoningEffort() {
-      const effort = defaults.currentSelection().reasoningEffort
-      return effort === undefined ? undefined : brandString<ReasoningEffortId>(effort)
-    },
-  }
-}
-
-function registerForkWritableRoots(ctx: Context, agentCtx: Context, session: AgentHandle['agent']['session'], roots: readonly string[]): void {
-  const sandboxPolicy = ctx.get('sandboxPolicy')
-  if (sandboxPolicy === undefined) return
-  for (const root of roots) {
-    if (isVerifiedDirectoryPath(root)) {
-      agentCtx.effect(() => sandboxPolicy.registerWritableRoot(session, root), 'fork.writableRoot')
-    }
-  }
-}
-
-function isVerifiedDirectoryPath(root: string): boolean {
-  if (!isAbsolute(root) || root.includes('\0')) return false
-  try {
-    const stat = lstatSync(root)
-    return !stat.isSymbolicLink() && stat.isDirectory()
-  } catch { return false }
-}
-
-function toUserQuestionAnswer(raw: Record<string, unknown>): AskUserQuestionAnswer {
-  if (Array.isArray(raw.answers)) {
-    return {
-      answers: raw.answers.map((item) => {
-        const entry = item as { id?: unknown, selected?: unknown, custom?: unknown }
-        if (typeof entry.id !== 'string' || !Array.isArray(entry.selected)) {
-          throw invalid('user question answer item requires id and selected[]')
-        }
-        return { id: entry.id, selected: entry.selected.map(String), ...(typeof entry.custom === 'string' ? { custom: entry.custom } : {}) }
-      }),
-    }
-  }
-  return {
-    answers: Object.entries(raw).map(([id, value]) => {
-      if (Array.isArray(value)) return { id, selected: value.map(String) }
-      if (typeof value === 'string') return { id, selected: [], custom: value }
-      if (typeof value === 'object' && value !== null) {
-        const entry = value as { selected?: unknown, custom?: unknown }
-        return {
-          id,
-          selected: Array.isArray(entry.selected) ? entry.selected.map(String) : [],
-          ...(typeof entry.custom === 'string' ? { custom: entry.custom } : {}),
-        }
-      }
-      return { id, selected: [], custom: String(value) }
-    }),
-  }
-}
-
-function collectAttachmentIds(value: unknown, result: Set<string>): void {
-  if (typeof value !== 'object' || value === null) return
-  if (Array.isArray(value)) { for (const item of value) collectAttachmentIds(item, result); return }
-  const object = value as Record<string, unknown>
-  if (typeof object.attachmentId === 'string' && /^sha256:[a-f0-9]{64}$/.test(object.attachmentId)) {
-    result.add(object.attachmentId)
-    if (typeof object.name === 'string') result.add(`file:${object.attachmentId}:${object.name}`)
-  }
-  for (const item of Object.values(object)) collectAttachmentIds(item, result)
 }
 
 function sessionId(value: string): SessionId { return brandString<SessionId>(value) }

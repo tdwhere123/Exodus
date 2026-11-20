@@ -23,3 +23,14 @@ end-to-end closeout criteria.
   unified ActionRequired, abrupt-exit crash recovery, controlled Routines (Migration 7),
   and complete permanent-delete privacy scrubbing verified across 35 files / 305
   provider-free confined tests.
+- [E03 — Room multi-Bot collaboration, streaming projection & fail-closed context sync](E03-room-collaboration-and-context-sync.md)
+  — current phase accepted on `2026-11-20` (**3.4 live E04 joint acceptance remains
+  deferred to late E04**); Room membership & SQLite-enforced Coordinator invariants,
+  Room archive/restore (permanent Room delete deferred post-v1), authoritative typed
+  `@Bot`/`@file` routing & fail-closed invalid-chip refusal, atomic 1-to-K Outbox
+  delivery & native Inbox cancellation/reconciliation, trusted Coordinator delegation
+  depth/budget caps, monotonic streaming projection & coupled `(version, isFinal)` read
+  state, per-recipient Room Context usage, §6.1 candidate/summary/consumption &
+  fail-closed `ContextAuthorizationPort` boundary, and Bot lifecycle Room wiring
+  (`room_coordinator`, `room_pending_delivery`, `room_shared_tombstone`) verified across
+  41 files / 362 provider-free confined tests. **STOP reached after E03.**

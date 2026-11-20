@@ -9,6 +9,7 @@ import { drainMainCreation, ensureMainBinding } from './bot-creation.ts'
 import { denied, notFound, versionConflict } from './errors.ts'
 import { getBot, readSettings, requireActiveBot, setBotLifecycle } from './identity.ts'
 import type { NativeRuntime } from './native-runtime.ts'
+import { applyRoomBotLifecycle } from './room-lifecycle.ts'
 import type { HostStore } from './store.ts'
 import { cancelWorkItem, getWorkItem, revokeWritableGrantsForBot } from './work-items.ts'
 import { eraseBotPrivateWorkPayloads, workIdsAttributedTo } from './work-privacy.ts'
@@ -73,6 +74,7 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
       kind === 'permanent_delete' ? { name: 'Deleted', avatar: { kind: 'hue', hueIndex: 0 } } : {})
     closeBindingsForBot(store, botId)
     store.db.prepare('UPDATE creation_intents SET revoked=1 WHERE session_id IN (SELECT dsh_session_id FROM session_bindings WHERE bot_id=? OR caller_bot_id=?)').run(botId, botId)
+    const roomItems = applyRoomBotLifecycle(store, botId, kind)
     const items: CleanupItem[] = [
       item('dispatch_barrier', 'completed', 'new acceptance blocked'),
       item('claim_barrier', 'completed', 'native shared Inbox/Step blocked'),
@@ -81,6 +83,7 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
       item('exodus_private_snapshot', kind === 'archive' ? 'completed' : 'pending', kind === 'archive' ? 'retained for archive' : null),
       item('exodus_event_redaction', 'completed', 'event log contains identities, not private bodies'),
       item('running_work', 'pending', null),
+      ...roomItems,
       ...unwired(),
     ]
     writeOp(store, id, kind, botId, items)

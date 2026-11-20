@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { accessSync, closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort, NativeDeliveryResult } from '@exodus/protocol'
+import { MAX_DISPATCH_ATTEMPTS } from '@exodus/protocol'
 import {
-  acquireDispatchLease, dispatchableStates, HostNativeDelivery, MAX_DISPATCH_ATTEMPTS,
-  mirrorDelivery, readDelivery, sendDeliveryMatch, type DeliveryRow,
+  acquireDispatchLease, beginSubmit, dispatchableStates, HostNativeDelivery,
+  mirrorDelivery, readDelivery, sendDeliveryMatch, settleRoomDeliveryCancellation, type DeliveryRow,
 } from './delivery-port.ts'
 import { digestStableJson } from './digest.ts'
 import { denied, invalid, payloadConflict } from './errors.ts'
@@ -11,6 +12,7 @@ import { bindingBySession, getBinding, mainBindingForBot, managedBindingBySessio
 import { assertForkAudience, parseForkCutPoint } from './fork-session.ts'
 import { getBot, readSettings, requireActiveBot } from './identity.ts'
 import { resolveFileRefPath, resolveSendCwd } from './path.ts'
+import { requireActiveRoom, requireActiveRoomMember } from './rooms.ts'
 import {
   assertWorkDeliveryAuthority, recheckInheritedEventPaths, responsibleDeliveryBotId, settleRejectedWorkDelivery,
 } from './send-authority.ts'
@@ -127,14 +129,21 @@ export function dispatchOrReconcile(
   return pending
 }
 
-export async function drainDispatches(store: HostStore): Promise<void> {
-  await Promise.allSettled([...(dispatches.get(store)?.values() ?? [])])
+export async function drainDispatches(store: HostStore, ids?: readonly string[]): Promise<void> {
+  const active = dispatches.get(store)
+  if (active === undefined) return
+  await Promise.allSettled(ids === undefined ? [...active.values()] : ids.map(id => active.get(id)))
 }
 
 export async function recoverPendingRequests(store: HostStore, native: NativeRuntime): Promise<void> {
   const port = new HostNativeDelivery(store, native)
-  const rows = store.db.prepare(`SELECT delivery_id FROM outbox WHERE delivery_state IN ${dispatchableStates} ORDER BY created_at`).all() as { delivery_id: string }[]
+  const rows = store.db.prepare(`SELECT delivery_id, room_cancel_requested FROM outbox WHERE delivery_state IN ${dispatchableStates}
+    ORDER BY created_at`).all() as { delivery_id: string, room_cancel_requested: number }[]
   for (const row of rows) {
+    if (row.room_cancel_requested === 1) {
+      await settleRoomDeliveryCancellation(store, native, row.delivery_id)
+      continue
+    }
     if (workBlocksDispatch(store, row.delivery_id)) continue
     try { await dispatchOrReconcile(store, port, row.delivery_id) }
     catch { /* The persisted unknown/rejected state is authoritative; never reset to queued. */ }
@@ -146,6 +155,8 @@ export async function recoverPendingRequests(store: HostStore, native: NativeRun
     LEFT JOIN work_items w ON w.work_item_id = b.work_item_id
     JOIN outbox o ON o.binding_id = b.binding_id
     WHERE b.status = 'active' AND bots.lifecycle_state = 'active' AND o.delivery_state = 'native_accepted'
+      AND (b.room_id IS NULL OR (EXISTS (SELECT 1 FROM rooms r WHERE r.room_id = b.room_id AND r.lifecycle_state = 'active')
+        AND EXISTS (SELECT 1 FROM room_members rm WHERE rm.room_id = b.room_id AND rm.bot_id = b.bot_id AND rm.status = 'active')))
       AND (b.work_item_id IS NULL OR (w.cancel_requested = 0 AND w.status IN ('running', 'waiting_user')
         AND EXISTS (SELECT 1 FROM work_attempts a WHERE a.attempt_id = w.active_attempt_id
           AND a.dsh_session_id = b.dsh_session_id)))
@@ -185,6 +196,11 @@ async function dispatchOwned(
   const snapshot = JSON.parse(delivery.snapshot_json) as FrozenSendSnapshot
   try {
     const binding = getBinding(store, delivery.binding_id)
+    if (binding.roomId !== null) {
+      requireActiveRoom(store, binding.roomId)
+      requireActiveRoomMember(store, binding.roomId, binding.botId!)
+      if (binding.status !== 'active') throw denied('Room binding is closed')
+    }
     assertWorkDeliveryAuthority(store, binding, delivery.dsh_session_id)
     recheckClaim(store, snapshot, responsibleDeliveryBotId(store, binding))
   } catch (error) {
@@ -203,19 +219,6 @@ async function dispatchOwned(
     mode: delivery.mode,
   })
   return recordOutcome(store, delivery, submitted)
-}
-
-function beginSubmit(store: HostStore, delivery: DeliveryRow): boolean {
-  return store.transact(() => {
-    const now = Date.now()
-    const updated = store.db.prepare(`
-      UPDATE outbox SET retry_count = retry_count + 1, next_attempt_at = ?, updated_at = ?
-      WHERE delivery_id = ? AND lease_version = ? AND delivery_state IN ${dispatchableStates}
-    `).run(now + 100 * (delivery.retry_count + 1) ** 2, now, delivery.delivery_id, delivery.lease_version)
-    if (updated.changes === 0) return false
-    mirrorDelivery(store, delivery.delivery_id, delivery.lease_version)
-    return true
-  })
 }
 
 export function turnSnapshot(
@@ -259,7 +262,7 @@ export function snapshotForNativeRequest(
 ): { requestId: string, snapshot: FrozenSendSnapshot } | undefined {
   const row = store.db.prepare(
     `SELECT request_id, snapshot_json FROM outbox WHERE dsh_session_id = ? AND native_request_id = ?
-      AND delivery_state IN ('pending_dispatch', 'unknown_pending_reconcile', 'native_accepted')`,
+      AND room_cancel_requested = 0 AND delivery_state IN ('pending_dispatch', 'unknown_pending_reconcile', 'native_accepted')`,
   ).get(sessionId, nativeRequestId) as { request_id: string, snapshot_json: string } | undefined
   if (row === undefined) return undefined
   return { requestId: row.request_id, snapshot: JSON.parse(row.snapshot_json) as FrozenSendSnapshot }
@@ -436,7 +439,8 @@ function recordOutcome(store: HostStore, delivery: DeliveryRow, result: NativeDe
     if (receiptRef !== null) {
       const retained = store.db.prepare(`
         UPDATE outbox SET receipt_ref = ?, updated_at = ?
-        WHERE delivery_id = ? AND lease_version = ? AND delivery_state = 'cancelled' AND receipt_ref IS NULL
+        WHERE delivery_id = ? AND lease_version = ? AND receipt_ref IS NULL
+          AND (delivery_state = 'cancelled' OR room_cancel_requested = 1)
       `).run(receiptRef, Date.now(), deliveryId, version + 1)
       if (retained.changes !== 0) mirrorDelivery(store, deliveryId, version + 1)
       // The event retains receipt evidence even when permanent deletion has purged the private rows.
@@ -460,7 +464,7 @@ function deliveryView(row: DeliveryRow): AcceptedSend {
   }
 }
 
-function readResource(path: string): Buffer {
+export function readResource(path: string): Buffer {
   try {
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {

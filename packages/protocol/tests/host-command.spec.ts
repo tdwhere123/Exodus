@@ -187,4 +187,23 @@ it('validates work, action-required, and routine RPC requests, results, and resy
       workItems: [{ ...workItem, maxRetries: 9 }],
     },
   })).toThrow(/maxRetries/)
+
+  expect(() => parseHostResult('events', {
+    kind: 'seq',
+    instanceId: 'inst-1',
+    nextSeq: 2,
+    events: [{
+      seq: 1,
+      createdAt: 10,
+      type: 'room/delivery_updated',
+      payload: {
+        roomId: 'room-1',
+        roomMessageId: 'rmsg-1',
+        deliveryId: 'del-1',
+        recipientBotId: 'bot-1',
+        deliveryState: 'native_accepted',
+        receiptRef: null,
+      },
+    }],
+  })).toThrow(/receipt evidence/)
 })

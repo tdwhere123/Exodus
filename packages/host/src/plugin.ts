@@ -2,7 +2,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-llm'
-import { refuseUnconnectedMemory, type HostEventCursor } from '@exodus/protocol'
+import type { Session } from '@deepseek-ai/dsh-session'
+import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostEventCursor } from '@exodus/protocol'
 import { listActionRequired, respondActionRequired } from './action-required.ts'
 import { insertBinding, bindingBySession, managedBindingBySession, mainBindingForBot } from './bindings.ts'
 import { authorizeCreation, mountCreationTool } from './creation-admission.ts'
@@ -24,10 +25,18 @@ import { archiveBot, lifecycleBarrierActive, permanentlyDeleteBot, restoreBot, r
 import { installExecution, prepareHostComposition } from './execution.ts'
 import { createLiveNative } from './live-native.ts'
 import { HostNativeDelivery } from './delivery-port.ts'
+import { denied } from './errors.ts'
 import { type NativeRuntime } from './native-runtime.ts'
 import { eventsSince, markRead, readAlerts, refuseMemorySearch, refuseRoomSearch, searchMain, mountNativeProjection, recoverNativeProjection } from './projection.ts'
 import { cancelWorkItemAndStop, editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
 import { mountExodusRemote } from './remotes.ts'
+import { roomContextUsage } from './room-context-usage.ts'
+import { createRoomSummary } from './room-context-sync.ts'
+import { cancelRoomDelivery, deleteRoomSessionOrphans, listRoomMessages, reconcileRoomCancellations, sendRoomMessage } from './room-send.ts'
+import { markRoomRead, projectRoomStreamFrame, recoverRoomProjections } from './room-stream-projection.ts'
+import {
+  addRoomMember, archiveRoom, createRoom, getRoom, handoffCoordinator, listRooms, pendingRoomCancellationIds, removeRoomMember, restoreRoom,
+} from './rooms.ts'
 import { createRoutine, evaluateRoutineTrigger, listRoutines, updateRoutine } from './routines.ts'
 import { acceptSend, dispatchOrReconcile, reconcileSend, recoverPendingRequests, drainDispatches, type AcceptSendInput } from './send.ts'
 import { resolveSendCwd } from './path.ts'
@@ -43,6 +52,8 @@ import { registerWorkerPreset } from './worker-preset.ts'
 export type HostPluginConfig = {
   readonly databasePath: string
   readonly workspaceRoot?: string
+  readonly contextAuthorization?: ContextAuthorizationPort
+  readonly roomContextInjection?: boolean
 }
 
 export class ExodusHost {
@@ -51,6 +62,8 @@ export class ExodusHost {
   private readonly uninstall: () => Promise<void>
   readonly ready: Promise<void>
   private readonly creations = new Set<Promise<unknown>>()
+  private contextAuthorization: ContextAuthorizationPort | undefined
+  private roomContextInjection: boolean
   private closed = false
   private disposal: Promise<void> | undefined
 
@@ -61,25 +74,34 @@ export class ExodusHost {
   ) {
     this.store = new HostStore(config.databasePath)
     this.native = native
+    this.contextAuthorization = config.contextAuthorization
+    this.roomContextInjection = config.roomContextInjection === true
     const turns: WorkTurns = new Map()
-    const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot, turns)
+    const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot, turns, {
+      getPort: () => this.contextAuthorization,
+      isInjectionEnabled: () => this.roomContextInjection,
+    })
     const unpreset = registerWorkerPreset(ctx)
     const unremote = mountExodusRemote(ctx, this)
     const untool = mountCreationTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
+    const unstream = native.onAssistantStream((sessionId, frame) => projectRoomStreamFrame(this.store, sessionId, frame))
     this.uninstall = async () => {
       const remoteDisposal = unremote.dispose()
       untool()
       await remoteDisposal
       await Promise.allSettled([...this.creations])
       stopExecution()
+      unstream()
       await unprojection()
       unpreset()
     }
     this.ready = Promise.resolve(unremote).then(() => recoverLifecycle(this.store, native))
+      .then(() => deleteRoomSessionOrphans(this.store, native))
       .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))
       .then(() => recoverWorkItems(this.store, native))
+      .then(() => recoverRoomProjections(this.store, native))
       .then(() => recoverPendingRequests(this.store, native))
     ctx.effect(() => () => this.dispose(), 'exodus-host: close business owner')
   }
@@ -305,6 +327,77 @@ export class ExodusHost {
   }
   updateRoutine(input: { readonly routineId: string, readonly expectedVersion: number, readonly enabled: boolean }) {
     return updateRoutine(this.store, input.routineId, input.expectedVersion, input.enabled)
+  }
+  setContextAuthorization(port: ContextAuthorizationPort | undefined) {
+    this.contextAuthorization = port
+  }
+  setRoomContextInjection(enabled: boolean) {
+    this.roomContextInjection = enabled
+  }
+  createRoom(input: Parameters<typeof createRoom>[1]) {
+    return createRoom(this.store, input)
+  }
+  getRoom(roomId: string) {
+    return getRoom(this.store, roomId)
+  }
+  listRooms(input: Parameters<typeof listRooms>[1] = {}) {
+    return listRooms(this.store, input)
+  }
+  addRoomMember(input: { readonly roomId: string, readonly botId: string, readonly expectedVersion: number }) {
+    return addRoomMember(this.store, input.roomId, input.botId, input.expectedVersion)
+  }
+  removeRoomMember(input: Parameters<typeof removeRoomMember>[1]) {
+    return this.creating(async () => {
+      const removed = removeRoomMember(this.store, input)
+      await reconcileRoomCancellations(this.store, this.native, pendingRoomCancellationIds(this.store, input.roomId, input.botId))
+      return removed
+    })
+  }
+  handoffCoordinator(input: { readonly roomId: string, readonly nextCoordinatorBotId: string, readonly expectedVersion: number }) {
+    return handoffCoordinator(this.store, input.roomId, input.nextCoordinatorBotId, input.expectedVersion)
+  }
+  archiveRoom(input: { readonly roomId: string, readonly expectedVersion: number }) {
+    return this.creating(async () => {
+      const archived = archiveRoom(this.store, input.roomId, input.expectedVersion)
+      await reconcileRoomCancellations(this.store, this.native, pendingRoomCancellationIds(this.store, input.roomId))
+      return archived
+    })
+  }
+  restoreRoom(input: { readonly roomId: string, readonly expectedVersion: number }) {
+    return this.creating(async () => {
+      await reconcileRoomCancellations(this.store, this.native, pendingRoomCancellationIds(this.store, input.roomId))
+      return restoreRoom(this.store, input.roomId, input.expectedVersion)
+    })
+  }
+  sendRoomMessage(input: Parameters<typeof sendRoomMessage>[3]) {
+    return this.creating(async () => {
+      await this.ready
+      return sendRoomMessage(this.store, this.native, this.config.workspaceRoot, input)
+    })
+  }
+  /** Host-only admission for a native caller. This command is absent from the client RPC surface. */
+  async delegateRoomMessage(caller: Session, input: Parameters<typeof sendRoomMessage>[3]) {
+    const turn = this.native.currentTurn(caller.id)
+    if (turn === null || this.ctx.agents.get(caller.id)?.session !== caller) throw denied('Room delegation requires a live native caller')
+    return this.creating(async () => {
+      await this.ready
+      return sendRoomMessage(this.store, this.native, this.config.workspaceRoot, input, undefined, { sessionId: caller.id, turn })
+    })
+  }
+  cancelRoomDelivery(input: Parameters<typeof cancelRoomDelivery>[2]) {
+    return this.creating(() => cancelRoomDelivery(this.store, this.native, input))
+  }
+  markRoomRead(input: Parameters<typeof markRoomRead>[1]) {
+    return markRoomRead(this.store, input)
+  }
+  roomMessages(input: Parameters<typeof listRoomMessages>[1]) {
+    return listRoomMessages(this.store, input)
+  }
+  roomContextUsage(input: Parameters<typeof roomContextUsage>[2]) {
+    return roomContextUsage(this.store, this.native, input)
+  }
+  createRoomSummary(input: Parameters<typeof createRoomSummary>[1]) {
+    return createRoomSummary(this.store, input)
   }
 }
 

@@ -2,20 +2,24 @@ import { parseActionRequiredItem } from './action-required.ts'
 import { parseSessionBindingKind, parseSessionBindingStatus } from './binding.ts'
 import { parseAvatarSpec, parseBotLifecycleState, parseModelReadiness } from './bot.ts'
 import { parseDeliveryState } from './delivery.ts'
-import { parseAlertCounts, parseMessageReadState } from './events.ts'
+import { isRoomEventType, parseAlertCounts, parseMessageReadState, parseRoomEventPayload } from './events.ts'
 import type { HostCommandMethod } from './host-command.ts'
 import { parseCleanupItemKind, parseCleanupItemState, parseLifecycleOpKind } from './lifecycle.ts'
+import { parseRoomDelivery, parseRoomMember, parseRoomMessage, parseRoomReadState, parseRoomRecord } from './room.ts'
+import { roomRequestSchemas, roomResultParsers } from './room-command-codecs.ts'
 import { parseRoutineRecord, parseRoutineSourceKind, parseRoutineTriggerResult } from './routine.ts'
 import { parseFrozenSendSnapshot } from './snapshot.ts'
 import {
   booleanCheck,
   list,
+  literal,
   nonEmptyString,
   nonNegInt,
   nullable,
   object,
   posInt,
   shape,
+  stringMap,
   textString,
   type Check,
 } from './validation.ts'
@@ -144,6 +148,7 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
   listRoutines: shape({}, { ownerBotId: nonEmptyString }),
   triggerRoutine: shape({ routineId: nonEmptyString, dedupeKey: nonEmptyString, hasNewEvent: booleanCheck }, { eventPayload: plainObject, occurrenceAt: nonNegInt }),
   updateRoutine: shape({ routineId: nonEmptyString, expectedVersion: nonNegInt, enabled: booleanCheck }),
+  ...roomRequestSchemas,
 }
 
 export const resultParsers: Record<HostCommandMethod, Check> = {
@@ -185,6 +190,7 @@ export const resultParsers: Record<HostCommandMethod, Check> = {
   listRoutines: list(parseRoutineRecord),
   triggerRoutine: parseRoutineTriggerResult,
   updateRoutine: parseRoutineRecord,
+  ...roomResultParsers,
 }
 
 function validateCursor(value: unknown): void {
@@ -328,37 +334,33 @@ function binding(value: unknown): void {
 function eventPage(value: unknown): void {
   const page = object(value)
   if (page.kind === 'seq') {
-    nonEmptyString(page.instanceId)
-    nonNegInt(page.nextSeq)
-    list(entry => {
-      const event = object(entry)
-      nonNegInt(event.seq)
-      nonNegInt(event.createdAt)
-      nonEmptyString(event.type)
-      object(event.payload)
-    })(page.events)
+    seqEventPage(page)
     return
   }
-  if (page.kind !== 'resync') throw new Error('invalid event page')
-  validateResyncSnapshot(page.snapshot)
+  resyncEventPage(page)
 }
 
-function validateResyncSnapshot(value: unknown): void {
-  const snapshot = object(value)
-  nonEmptyString(snapshot.instanceId)
-  nonNegInt(snapshot.nextSeq)
-  list(validateBot)(snapshot.bots)
-  settings(snapshot.settings)
-  list(binding)(snapshot.bindings)
-  for (const counts of Object.values(object(snapshot.alerts))) parseAlertCounts(counts)
-  list(validateMessageVersion)(snapshot.messages)
-  list(validateDeliveryProjection)(snapshot.deliveries)
-  if (snapshot.workItems !== undefined) list(parseWorkItem)(snapshot.workItems)
-  if (snapshot.attempts !== undefined) list(parseWorkAttempt)(snapshot.attempts)
-  if (snapshot.workResultAnchors !== undefined) list(parseWorkResultAnchor)(snapshot.workResultAnchors)
-  if (snapshot.actionRequired !== undefined) list(parseActionRequiredItem)(snapshot.actionRequired)
-  if (snapshot.routines !== undefined) list(parseRoutineRecord)(snapshot.routines)
-}
+const hostEvent = shape({ seq: nonNegInt, createdAt: nonNegInt, type: nonEmptyString, payload: stringMap(() => {}) })
+const seqEventPage = shape({
+  kind: literal('seq'), instanceId: nonEmptyString, nextSeq: nonNegInt,
+  events: list(entry => {
+    hostEvent(entry)
+    const event = entry as { type: string, payload: unknown }
+    if (isRoomEventType(event.type)) parseRoomEventPayload(event.type, event.payload)
+  }),
+})
+const resyncEventPage = shape({ kind: literal('resync'), snapshot: shape({
+  instanceId: nonEmptyString, nextSeq: nonNegInt, bots: list(validateBot), settings,
+  bindings: list(binding), alerts: stringMap(shape({
+    unreadMessageState: nonNegInt, workPendingReview: nonNegInt, actionRequiredCount: nonNegInt,
+  })),
+  messages: list(validateMessageVersion), deliveries: list(validateDeliveryProjection),
+}, {
+  workItems: list(parseWorkItem), attempts: list(parseWorkAttempt), workResultAnchors: list(parseWorkResultAnchor),
+  actionRequired: list(parseActionRequiredItem), routines: list(parseRoutineRecord),
+  rooms: list(parseRoomRecord), roomMembers: list(parseRoomMember), roomMessages: list(parseRoomMessage),
+  roomDeliveries: list(parseRoomDelivery), roomReadStates: list(parseRoomReadState),
+}) })
 
 function validateMessageVersion(entry: unknown): void {
   shape({ bindingId: nonEmptyString, messageId: nonEmptyString, contentVersion: nonNegInt, readContentVersion: nullable(nonNegInt) })(entry)
@@ -369,11 +371,8 @@ function validateMessageVersion(entry: unknown): void {
 }
 
 function validateDeliveryProjection(entry: unknown): void {
+  shape({ requestId: nonEmptyString, bindingId: nonEmptyString, deliveryState: parseDeliveryState, receiptRef: nullable(nonEmptyString) })(entry)
   const delivery = object(entry)
-  nonEmptyString(delivery.requestId)
-  nonEmptyString(delivery.bindingId)
-  parseDeliveryState(delivery.deliveryState)
-  nullable(nonEmptyString)(delivery.receiptRef)
   if (delivery.deliveryState === 'native_accepted' && delivery.receiptRef === null) {
     throw new Error('native acceptance requires receipt evidence')
   }

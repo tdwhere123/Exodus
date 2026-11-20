@@ -76,6 +76,20 @@ function dispatch<K extends HostCommandMethod>(host: ExodusHost, method: K, valu
     case 'listRoutines': return host.listRoutines(input('listRoutines'))
     case 'triggerRoutine': return host.triggerRoutine(input('triggerRoutine'))
     case 'updateRoutine': return host.updateRoutine(input('updateRoutine'))
+    case 'createRoom': return host.createRoom(input('createRoom'))
+    case 'getRoom': return host.getRoom(input('getRoom').roomId)
+    case 'listRooms': return host.listRooms(input('listRooms'))
+    case 'addRoomMember': return host.addRoomMember(input('addRoomMember'))
+    case 'removeRoomMember': return host.removeRoomMember(input('removeRoomMember'))
+    case 'handoffCoordinator': return host.handoffCoordinator(input('handoffCoordinator'))
+    case 'archiveRoom': return host.archiveRoom(input('archiveRoom'))
+    case 'restoreRoom': return host.restoreRoom(input('restoreRoom'))
+    case 'sendRoomMessage': return host.sendRoomMessage(input('sendRoomMessage'))
+    case 'cancelRoomDelivery': return host.cancelRoomDelivery(input('cancelRoomDelivery'))
+    case 'markRoomRead': return host.markRoomRead(input('markRoomRead'))
+    case 'roomMessages': return host.roomMessages(input('roomMessages'))
+    case 'roomContextUsage': return host.roomContextUsage(input('roomContextUsage'))
+    case 'createRoomSummary': return host.createRoomSummary(input('createRoomSummary'))
   }
 }
 declare module '@deepseek-ai/cordis' { interface Context { exodusRemote: ExodusRemote } }

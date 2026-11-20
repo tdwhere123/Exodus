@@ -27,6 +27,7 @@ export class SessionOwnership {
     const planned = store.db.prepare(`
       SELECT dsh_session_id FROM bot_creations WHERE dsh_session_id IS NOT NULL
       UNION SELECT session_id AS dsh_session_id FROM lifecycle_targets
+      UNION SELECT session_id FROM room_session_intents
       UNION SELECT planned_session_id AS dsh_session_id FROM work_attempts WHERE planned_session_id IS NOT NULL
       UNION SELECT dsh_session_id FROM work_attempts WHERE dsh_session_id IS NOT NULL
     `).all() as { dsh_session_id: string }[]
@@ -60,7 +61,8 @@ export class SessionOwnership {
     if (this.store !== undefined && (managedBindingBySession(this.store, id) !== undefined
       || this.store.db.prepare(`SELECT 1 FROM bot_creations WHERE dsh_session_id=?
           UNION SELECT 1 FROM lifecycle_targets WHERE session_id=?
-          UNION SELECT 1 FROM work_attempts WHERE planned_session_id=? OR dsh_session_id=?`).get(id, id, id, id) !== undefined)) this.sessions.add(id)
+          UNION SELECT 1 FROM room_session_intents WHERE session_id=?
+          UNION SELECT 1 FROM work_attempts WHERE planned_session_id=? OR dsh_session_id=?`).get(id, id, id, id, id) !== undefined)) this.sessions.add(id)
     return this.sessions.has(id)
   }
   assertNoCopiedHistory(session: Session): void {
@@ -83,6 +85,13 @@ export class SessionOwnership {
 }
 
 function admittedCreate(store: HostStore, sessionId: string): boolean {
+  const room = store.db.prepare(`SELECT 1 FROM room_session_intents i
+    JOIN rooms r ON r.room_id = i.room_id AND r.version = i.room_version AND r.lifecycle_state = 'active'
+    JOIN room_members m ON m.room_id = i.room_id AND m.bot_id = i.bot_id
+      AND m.role_version = i.member_role_version AND m.status = 'active'
+    JOIN bots b ON b.bot_id = i.bot_id AND b.lifecycle_state = 'active'
+    WHERE i.session_id = ?`).get(sessionId)
+  if (room !== undefined) return true
   const creation = store.db.prepare(`SELECT c.bot_id, b.lifecycle_state FROM bot_creations c
       LEFT JOIN bots b ON b.bot_id=c.bot_id WHERE c.dsh_session_id=?`).get(sessionId) as { bot_id: string | null, lifecycle_state: string | null } | undefined
   if (creation !== undefined && (creation.bot_id === null || creation.lifecycle_state === 'active')) return true

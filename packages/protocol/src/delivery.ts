@@ -1,5 +1,8 @@
 import { parseFrozenSendSnapshot, type FrozenSendSnapshot } from './snapshot.ts'
 
+/** Initial submission plus three retries. */
+export const MAX_DISPATCH_ATTEMPTS = 4
+
 export const DELIVERY_STATES = [
   'pending_dispatch',
   'native_accepted',

@@ -4,7 +4,20 @@ import type { BotRecord, WorkspaceSettings } from './bot.ts'
 import type { DeliveryState } from './delivery.ts'
 import type { AlertCounts, EventPage, HostEventCursor, MainSearchHit, MessageReadState } from './events.ts'
 import { requestSchemas, resultParsers } from './host-command-codecs.ts'
+import type { BotId, DeliveryId, RoomId } from './ids.ts'
 import type { LifecycleOp } from './lifecycle.ts'
+import type {
+  RoomBoundedSummary,
+  RoomDelivery,
+  RoomMember,
+  RoomMentionTarget,
+  RoomMessage,
+  RoomReadState,
+  RoomRecipientContextUsage,
+  RoomRecord,
+  RoomSummaryModelContract,
+  RoomTargetError,
+} from './room.ts'
 import type { RoutineRecord, RoutineSourceKind, RoutineTriggerResult } from './routine.ts'
 import type { FrozenSendSnapshot } from './snapshot.ts'
 import type {
@@ -32,6 +45,39 @@ export type WorkDispatchReceipt = {
   readonly deliveryState: DeliveryState
   readonly receiptRef: string | null
 }
+export type RoomDetail = { readonly room: RoomRecord; readonly members: readonly RoomMember[] }
+export type RoomMemberMutationResult = { readonly room: RoomRecord; readonly member: RoomMember }
+export type SendRoomMessageResult =
+  | { readonly kind: 'accepted'; readonly message: RoomMessage; readonly deliveries: readonly RoomDelivery[] }
+  | { readonly kind: 'rejected_targets'; readonly error: RoomTargetError }
+export type CancelRoomDeliveryResult = {
+  readonly cancelledDeliveryIds: readonly DeliveryId[]
+  readonly alreadyClaimedDeliveryIds: readonly DeliveryId[]
+  readonly deliveries: readonly RoomDelivery[]
+}
+export type RoomMessagesPage = {
+  readonly messages: readonly RoomMessage[]
+  readonly deliveries: readonly RoomDelivery[]
+  readonly readStates: readonly RoomReadState[]
+  readonly hasMore: boolean
+}
+export type RoomContextUsageResult = { readonly roomId: RoomId; readonly recipients: readonly RoomRecipientContextUsage[] }
+
+export type RoomCommandMethod =
+  | 'createRoom'
+  | 'getRoom'
+  | 'listRooms'
+  | 'addRoomMember'
+  | 'removeRoomMember'
+  | 'handoffCoordinator'
+  | 'archiveRoom'
+  | 'restoreRoom'
+  | 'sendRoomMessage'
+  | 'cancelRoomDelivery'
+  | 'markRoomRead'
+  | 'roomMessages'
+  | 'roomContextUsage'
+  | 'createRoomSummary'
 
 export interface HostCommandRequests {
   catalog: Record<string, never>
@@ -122,6 +168,40 @@ export interface HostCommandRequests {
   listRoutines: { ownerBotId?: string }
   triggerRoutine: { routineId: string, dedupeKey: string, hasNewEvent: boolean, eventPayload?: Record<string, unknown>, occurrenceAt?: number }
   updateRoutine: { routineId: string, expectedVersion: number, enabled: boolean }
+  createRoom: { requestId: string, name: string, initialBotIds?: readonly string[], coordinatorBotId?: string }
+  getRoom: { roomId: string }
+  listRooms: { includeArchived?: boolean }
+  addRoomMember: { roomId: string, botId: string, expectedVersion: number }
+  removeRoomMember: { roomId: string, botId: string, expectedVersion: number, nextCoordinatorBotId?: BotId | null }
+  handoffCoordinator: { roomId: string, nextCoordinatorBotId: string, expectedVersion: number }
+  archiveRoom: { roomId: string, expectedVersion: number }
+  restoreRoom: { roomId: string, expectedVersion: number }
+  sendRoomMessage: {
+    requestId: string
+    roomId: string
+    text: string
+    mentions?: readonly RoomMentionTarget[]
+    replyToMessageId?: string | null
+    cwd?: string | null
+    fileRefs?: readonly { path: string }[]
+  }
+  cancelRoomDelivery: { roomId: string, roomMessageId: string, deliveryId?: string | null }
+  markRoomRead: { roomId: string, roomMessageId: string, seenContentVersion: number, seenIsFinal: boolean }
+  roomMessages: { roomId: string, afterSeq?: number | null, beforeSeq?: number | null, limit?: number }
+  roomContextUsage: { roomId: string, mentionedBotIds?: readonly string[] }
+  createRoomSummary: {
+    requestId: string
+    roomId: string
+    generatorBotId: string
+    fromSeq: number
+    toSeq: number
+    sourceMessageIds: readonly string[]
+    sourceVersions: Readonly<Record<string, number>>
+    correctionMessageIds?: readonly string[]
+    authorityVersion: number
+    modelContract: RoomSummaryModelContract
+    summaryText: string
+  }
 }
 
 export interface HostCommandResults {
@@ -163,6 +243,20 @@ export interface HostCommandResults {
   listRoutines: readonly RoutineRecord[]
   triggerRoutine: RoutineTriggerResult
   updateRoutine: RoutineRecord
+  createRoom: RoomDetail
+  getRoom: RoomDetail
+  listRooms: readonly RoomRecord[]
+  addRoomMember: RoomMemberMutationResult
+  removeRoomMember: RoomMemberMutationResult
+  handoffCoordinator: RoomRecord
+  archiveRoom: RoomRecord
+  restoreRoom: RoomRecord
+  sendRoomMessage: SendRoomMessageResult
+  cancelRoomDelivery: CancelRoomDeliveryResult
+  markRoomRead: RoomReadState
+  roomMessages: RoomMessagesPage
+  roomContextUsage: RoomContextUsageResult
+  createRoomSummary: RoomBoundedSummary
 }
 
 export type HostCommandMethod = keyof HostCommandRequests

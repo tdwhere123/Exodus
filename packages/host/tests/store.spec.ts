@@ -30,7 +30,7 @@ describe('host store', () => {
     expect(settings.global_emergency_stop).toBe(0)
     expect(settings.version).toBe(0)
     const migrations = store.db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]
-    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
     store.close()
   })
 
@@ -72,6 +72,40 @@ describe('host store', () => {
     expect(table).toBeUndefined()
     check.close()
     first.close()
+  })
+
+  it('applies room collaboration tables and indexes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'exodus-store-room-'))
+    dirs.push(dir)
+    const store = new HostStore(join(dir, 'exodus.sqlite'))
+    const tables = (store.db.prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'room%' ORDER BY name`,
+    ).all() as { name: string }[]).map(row => row.name)
+    expect(tables).toEqual([
+      'room_bounded_summaries',
+      'room_consumption_ledger',
+      'room_delegation_chains',
+      'room_deliveries',
+      'room_members',
+      'room_message_read_state',
+      'room_messages',
+      'room_publication_cutoffs',
+      'room_replay_dependencies',
+      'room_send_requests',
+      'room_session_intents',
+      'rooms',
+    ])
+    const indexes = (store.db.prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (
+        'room_messages_binding_turn_step', 'room_messages_native_message', 'room_deliveries_request'
+      ) ORDER BY name`,
+    ).all() as { name: string }[]).map(row => row.name)
+    expect(indexes).toEqual([
+      'room_deliveries_request',
+      'room_messages_binding_turn_step',
+      'room_messages_native_message',
+    ])
+    store.close()
   })
 
   it.each(['routine_occurrences', 'routine_dispatches'])('upgrades the previous %s schema and preserves its receipts', table => {

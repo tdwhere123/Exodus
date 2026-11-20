@@ -155,8 +155,11 @@ not current requirements.
   unchecked upstream seams `NOT_VERIFIED` with what remains missing.
 - Local verification is the default. Independent parallel write streams use
   isolated `.worktrees/` checkouts and deliver verified commits integrated by
-  the coordinator. Remote push, PR creation, release, and paid provider runs
-  follow explicit user authorization within scope.
+  the coordinator. Delegate full-suite verification (`pnpm build` and confined
+  `TMPDIR=/tmp pnpm check`) to a verification/test subagent once changes are
+  integrated and targeted checks pass, rather than running repeated full-suite
+  checks directly in the coordinator turn. Remote push, PR creation, release,
+  and paid provider runs follow explicit user authorization within scope.
 
 ## Architecture
 

@@ -66,7 +66,4 @@ export function parseCleanupItemState(value: unknown): CleanupItemState {
 export const UNWIRED_LIFECYCLE_CONSUMERS = [
   'alaya_grants',
   'alaya_private_memory',
-  'room_coordinator',
-  'room_pending_delivery',
-  'room_shared_tombstone',
 ] as const satisfies readonly CleanupItemKind[]

@@ -23,6 +23,11 @@ export type NativeRequestLookup =
   | { readonly kind: 'absent', readonly evidence: string }
   | { readonly kind: 'unknown' }
 
+export type NativeInboxRequest =
+  | { readonly kind: 'queued', readonly itemId: string, readonly version: number, readonly receiptRef: string }
+  | { readonly kind: 'claimed' | 'removed', readonly receiptRef: string }
+  | { readonly kind: 'absent' | 'unknown' }
+
 export type NativeCancelResult = 'cancellation_requested' | 'mismatch' | 'idle'
 
 export type NativeSessionEvent = {
@@ -30,6 +35,32 @@ export type NativeSessionEvent = {
   readonly type: string
   readonly data: Record<string, unknown>
 }
+
+export type NativeAssistantStreamFrame =
+  | {
+    readonly type: 'start'
+    readonly attemptId: string
+    readonly revision: number
+    readonly turn: number
+    readonly step: number
+  }
+  | {
+    readonly type: 'chunk'
+    readonly attemptId: string
+    readonly revision: number
+    readonly index: number
+    readonly time: number
+    readonly chunk: Record<string, unknown>
+  }
+  | {
+    readonly type: 'end'
+    readonly attemptId: string
+    readonly revision: number
+    readonly index: number
+    readonly outcome:
+      | { readonly kind: 'committed', readonly eventType: 'assistant/message' | 'assistant/attempt', readonly seq: number }
+      | { readonly kind: 'abandoned' }
+  }
 
 export type NativeWorkerCreated = {
   readonly sessionId: string
@@ -59,6 +90,8 @@ export type NativeRuntime = {
     readonly admit: (events: readonly { type: string, seq: number, data: unknown }[]) => void
   }): Promise<NativeForkCreated>
   readSessionEvents(sessionId: string): Promise<readonly NativeSessionEvent[]>
+  resolveModelContextWindow(providerId: string, modelId: string): Promise<number | null>
+  onAssistantStream(listener: (sessionId: string, frame: NativeAssistantStreamFrame) => void): () => void
   answerUserQuestion(input: {
     readonly sessionId: string
     readonly callId: string
@@ -78,6 +111,7 @@ export type NativeRuntime = {
   }): Promise<{ readonly accepted: true, readonly receiptRef: string }>
   resumePendingSession(sessionId: string): Promise<void>
   lookupRequest(sessionId: string, nativeRequestId: string): Promise<NativeRequestLookup>
+  lookupInboxRequest(sessionId: string, nativeRequestId: string): Promise<NativeInboxRequest>
   cancelTurn(sessionId: string, turn: number): Promise<NativeCancelResult>
   listQueue(sessionId: string): NativeQueueItem[]
   editQueueItem(sessionId: string, itemId: string, expectedVersion: number, text: string): Promise<number>

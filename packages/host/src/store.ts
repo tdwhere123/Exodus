@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { ROOM_AUTHORITY_MIGRATION_SQL, ROOM_MIGRATION_SQL } from './room-schema.ts'
 
 const MIGRATIONS: readonly string[] = [
   `
@@ -336,6 +337,8 @@ const MIGRATIONS: readonly string[] = [
   DROP TABLE routine_dispatches;
   ALTER TABLE routine_occurrences_upgrade RENAME TO routine_occurrences;
   `,
+  ROOM_MIGRATION_SQL,
+  ROOM_AUTHORITY_MIGRATION_SQL,
 ]
 
 function processStart(pid: number): string {

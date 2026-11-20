@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type {
+  NativeAssistantStreamFrame,
   NativeForkCreated,
+  NativeInboxRequest,
   NativeQueueItem,
   NativeRequestLookup,
   NativeRuntime,
@@ -30,6 +32,9 @@ export class FakeNative implements NativeRuntime {
   readonly liveApprovals = new Map<string, { readonly sessionId: string }>()
   readonly approvalDecisions: { sessionId: string, approvalId: string, decision: 'allow' | 'deny' }[] = []
   readonly answeredQuestions: { sessionId: string, callId: string, answers: Record<string, unknown> }[] = []
+  readonly modelContextWindows = new Map<string, number | null>([['exodus-fake/fake-model', 1024], ['exodus-fake/fake-model-alt', 1024]])
+  private readonly streamListeners = new Set<(sessionId: string, frame: NativeAssistantStreamFrame) => void>()
+  private readonly removedQueueItems = new Set<string>()
   failNextPrompt = false
   failNextWorkerCreate = false
   failNextForkCreate = false
@@ -95,6 +100,27 @@ export class FakeNative implements NativeRuntime {
     return [...this.require(sessionId).events]
   }
 
+  async resolveModelContextWindow(providerId: string, modelId: string): Promise<number | null> {
+    const key = `${providerId}/${modelId}`
+    if (this.modelContextWindows.has(key)) return this.modelContextWindows.get(key) ?? null
+    return null
+  }
+
+  onAssistantStream(listener: (sessionId: string, frame: NativeAssistantStreamFrame) => void): () => void {
+    this.streamListeners.add(listener)
+    return () => { this.streamListeners.delete(listener) }
+  }
+
+  emitAssistantStream(sessionId: string, frame: NativeAssistantStreamFrame): void {
+    for (const listener of this.streamListeners) listener(sessionId, frame)
+  }
+
+  pushSessionEvent(sessionId: string, type: string, data: Record<string, unknown>): NativeSessionEvent {
+    const session = this.require(sessionId)
+    pushEvent(session, type, data)
+    return session.events.at(-1)!
+  }
+
   async answerUserQuestion(input: { readonly sessionId: string, readonly callId: string, readonly answers: Record<string, unknown> }): Promise<void> {
     this.require(input.sessionId)
     this.answeredQuestions.push({ sessionId: input.sessionId, callId: input.callId, answers: { ...input.answers } })
@@ -148,6 +174,14 @@ export class FakeNative implements NativeRuntime {
     return { kind: 'absent', evidence: `session log has no rpcId ${nativeRequestId}` }
   }
 
+  async lookupInboxRequest(sessionId: string, nativeRequestId: string): Promise<NativeInboxRequest> {
+    const receipt = await this.lookupRequest(sessionId, nativeRequestId)
+    if (receipt.kind !== 'accepted') return { kind: receipt.kind }
+    const item = this.listQueue(sessionId).find(entry => entry.itemId === nativeRequestId)
+    if (item !== undefined) return { kind: 'queued', itemId: item.itemId, version: item.version, receiptRef: receipt.receiptRef }
+    return { kind: this.removedQueueItems.has(nativeRequestId) ? 'removed' : 'claimed', receiptRef: receipt.receiptRef }
+  }
+
   async cancelTurn(sessionId: string, turn: number) {
     const session = this.sessions.get(sessionId)
     if (session === undefined || session.status !== 'running') return 'idle' as const
@@ -176,6 +210,7 @@ export class FakeNative implements NativeRuntime {
     if (item === undefined) throw new Error('queued item is no longer pending')
     if (item.version !== expectedVersion) throw new Error('queue item version conflict')
     session.queue = session.queue.filter(entry => entry.itemId !== itemId)
+    this.removedQueueItems.add(itemId)
     pushEvent(session, 'agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
   }
 

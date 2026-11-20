@@ -2,16 +2,33 @@ import type {
   ActionId,
   AttemptId,
   BotId,
+  ContextSnapshotId,
   DataSource,
+  DelegationChainId,
   ExodusHostPort,
   RequestId,
+  RoomId,
+  RoomMessageId,
+  RoomSummaryId,
   RoutineId,
   TurnState,
   WorkAttemptStatus,
   WorkItemStatus,
   WorkResultAnchorId,
 } from '../src/index.ts'
-import { actionId, attemptId, botId, requestId, routineId, workResultAnchorId } from '../src/index.ts'
+import {
+  actionId,
+  attemptId,
+  botId,
+  contextSnapshotId,
+  delegationChainId,
+  requestId,
+  roomId,
+  roomMessageId,
+  roomSummaryId,
+  routineId,
+  workResultAnchorId,
+} from '../src/index.ts'
 
 const bot: BotId = botId('bot-1')
 const req: RequestId = requestId('req-1')
@@ -19,6 +36,11 @@ const att: AttemptId = attemptId('att-1')
 const act: ActionId = actionId('act-1')
 const rtn: RoutineId = routineId('rtn-1')
 const anc: WorkResultAnchorId = workResultAnchorId('anc-1')
+const rm: RoomId = roomId('room-1')
+const rmsg: RoomMessageId = roomMessageId('rmsg-1')
+const rsum: RoomSummaryId = roomSummaryId('rsum-1')
+const csnap: ContextSnapshotId = contextSnapshotId('csnap-1')
+const dchain: DelegationChainId = delegationChainId('dchain-1')
 
 // @ts-expect-error BotId is not assignable to RequestId
 export const mixedId: RequestId = bot
@@ -26,9 +48,20 @@ export const mixedId: RequestId = bot
 export const mixedAttemptAction: ActionId = att
 // @ts-expect-error RoutineId is not assignable to WorkResultAnchorId
 export const mixedRoutineAnchor: WorkResultAnchorId = rtn
+// @ts-expect-error plain string is not assignable to RoomMessageId
+export const rawRoomMessageId: RoomMessageId = 'rmsg-raw'
+// @ts-expect-error RoomMessageId is not assignable to RoomSummaryId
+export const mixedRoomMessageSummary: RoomSummaryId = rmsg
+// @ts-expect-error RoomSummaryId is not assignable to ContextSnapshotId
+export const mixedSummarySnapshot: ContextSnapshotId = rsum
+// @ts-expect-error ContextSnapshotId is not assignable to DelegationChainId
+export const mixedSnapshotChain: DelegationChainId = csnap
+// @ts-expect-error DelegationChainId is not assignable to RoomId
+export const mixedChainRoom: RoomId = dchain
 void req
 void act
 void anc
+void rm
 
 // @ts-expect-error planned is an Attempt status, not a WorkItemStatus
 export const invalidWorkItemStatus: WorkItemStatus = 'planned'

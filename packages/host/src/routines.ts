@@ -12,6 +12,7 @@ import { digestStableJson } from './digest.ts'
 import { denied, invalid, notFound, payloadConflict, versionConflict } from './errors.ts'
 import { getBot, readSettings, requireActiveBot } from './identity.ts'
 import type { HostStore } from './store.ts'
+import { requireActiveRoom } from './rooms.ts'
 
 const DEFAULT_GRACE_WINDOW_MS = 300_000
 
@@ -95,6 +96,7 @@ export function createRoutine(store: HostStore, input: CreateRoutineInput): Rout
     requireActiveBot(store, input.ownerBotId)
     const origin = getBinding(store, input.originBindingId)
     if (origin.status !== 'active') throw denied('origin binding is not active')
+    if (origin.roomId !== null) requireActiveRoom(store, origin.roomId)
     if (origin.botId !== input.ownerBotId) throw denied('routine origin binding must belong to ownerBotId')
     const now = Date.now()
     const routineId = randomUUID()
@@ -138,6 +140,10 @@ export function updateRoutine(
   return store.transact(() => {
     const row = requireRoutineRow(store, routineId)
     if (row.version !== expectedVersion) throw versionConflict('routine', expectedVersion, row.version)
+    if (enabled) {
+      const origin = getBinding(store, row.origin_binding_id)
+      if (origin.roomId !== null) requireActiveRoom(store, origin.roomId)
+    }
     store.db.prepare(
       'UPDATE routines SET enabled = ?, version = version + 1, updated_at = ? WHERE routine_id = ?',
     ).run(enabled ? 1 : 0, Date.now(), routineId)
@@ -160,8 +166,12 @@ export function evaluateRoutineTrigger(store: HostStore, input: EvaluateRoutineT
     if (readSettings(store).globalEmergencyStop) {
       return triggerResult('policy_denied', input, null, 'global emergency stop is active')
     }
-    if (getBinding(store, row.origin_binding_id).status !== 'active') {
+    const origin = getBinding(store, row.origin_binding_id)
+    if (origin.status !== 'active') {
       return triggerResult('policy_denied', input, null, 'origin binding is not active')
+    }
+    if (origin.roomId !== null && store.db.prepare("SELECT 1 FROM rooms WHERE room_id = ? AND lifecycle_state = 'active'").get(origin.roomId) === undefined) {
+      return triggerResult('policy_denied', input, null, 'origin Room is not active')
     }
     const mismatch = matchStoredContract(row, input.eventPayload)
     if (mismatch !== null) return triggerResult('policy_denied', input, null, mismatch)
