@@ -10,7 +10,10 @@ import {
 } from '@exodus/protocol'
 import { denied, invalid, notFound, payloadConflict, versionConflict } from './errors.ts'
 import { digestStableJson } from './digest.ts'
+import { readBotRow, requireAvatarSpec, serializeAvatar, type BotRow } from './bot-profile.ts'
 import type { HostStore } from './store.ts'
+
+export { updateBotProfile, type UpdateBotProfileInput } from './bot-profile.ts'
 
 export type ModelCatalogEntry = {
   readonly providerId: string
@@ -42,34 +45,17 @@ export type BatchCreateResult = {
   readonly failures: readonly { readonly itemId: string, readonly reason: string }[]
 }
 
-type BotRow = {
-  bot_id: string
-  name: string
-  avatar_kind: string
-  avatar_hue_index: number | null
-  avatar_resource_ref: string | null
-  default_provider_id: string | null
-  default_model_id: string | null
-  default_effort: string | null
-  skill_filter_policy: string | null
-  readiness_state: string
-  lifecycle_state: string
-  version: number
-  created_at: number
-  updated_at: number
-}
-
 export function listBots(store: HostStore): BotRecord[] {
   const rows = store.db.prepare(
     'SELECT * FROM bots ORDER BY created_at ASC, bot_id ASC',
   ).all() as BotRow[]
-  return rows.map(readBot)
+  return rows.map(readBotRow)
 }
 
 export function getBot(store: HostStore, botId: string): BotRecord {
   const row = store.db.prepare('SELECT * FROM bots WHERE bot_id = ?').get(botId) as BotRow | undefined
   if (row === undefined) throw notFound('bot', botId)
-  return readBot(row)
+  return readBotRow(row)
 }
 
 export function readSettings(store: HostStore): WorkspaceSettings {
@@ -94,7 +80,9 @@ export function createBot(store: HostStore, input: CreateBotInput): BotRecord {
   return store.transact(() => {
     const now = Date.now()
     const botId = randomUUID()
-    const avatar = input.avatarSpec ?? { kind: 'hue' as const, hueIndex: nextHue(store) }
+    const avatar = input.avatarSpec === undefined
+      ? { kind: 'hue' as const, hueIndex: nextHue(store) }
+      : requireAvatarSpec(input.avatarSpec)
     const defaults = resolveDefaults(input, input.catalog ?? [])
     insertBot(store, {
       botId,
@@ -282,17 +270,18 @@ export function setBotLifecycle(
 ): BotRecord {
   const bot = getBot(store, botId)
   const name = extra.name ?? bot.name
-  const avatar = extra.avatar ?? bot.avatarSpec
+  const avatar = serializeAvatar(extra.avatar ?? bot.avatarSpec)
   store.db.prepare(`
     UPDATE bots SET
-      name = ?, avatar_kind = ?, avatar_hue_index = ?, avatar_resource_ref = ?,
+      name = ?, avatar_kind = ?, avatar_hue_index = ?, avatar_resource_ref = ?, avatar_spec_json = ?,
       lifecycle_state = ?, version = version + 1, updated_at = ?
     WHERE bot_id = ?
   `).run(
     name,
     avatar.kind,
-    avatar.kind === 'hue' ? avatar.hueIndex : null,
-    avatar.kind === 'image' ? avatar.resourceRef : null,
+    avatar.hueIndex,
+    avatar.resourceRef,
+    avatar.json,
     lifecycleState,
     Date.now(),
     botId,
@@ -304,7 +293,9 @@ export function createBotUnlocked(store: HostStore, input: CreateBotInput): BotR
   const name = requireName(input.name)
   const now = Date.now()
   const botId = randomUUID()
-  const avatar = input.avatarSpec ?? { kind: 'hue' as const, hueIndex: nextHue(store) }
+  const avatar = input.avatarSpec === undefined
+    ? { kind: 'hue' as const, hueIndex: nextHue(store) }
+    : requireAvatarSpec(input.avatarSpec)
   const defaults = resolveDefaults(input, input.catalog ?? [])
   insertBot(store, { botId, name, avatar, defaults, now })
   const settings = readSettings(store)
@@ -328,18 +319,20 @@ function insertBot(
     now: number
   },
 ): void {
+  const avatar = serializeAvatar(input.avatar)
   store.db.prepare(`
     INSERT INTO bots (
-      bot_id, name, avatar_kind, avatar_hue_index, avatar_resource_ref,
+      bot_id, name, avatar_kind, avatar_hue_index, avatar_resource_ref, avatar_spec_json,
       default_provider_id, default_model_id, default_effort, skill_filter_policy,
       readiness_state, lifecycle_state, version, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'active', 0, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'active', 0, ?, ?)
   `).run(
     input.botId,
     input.name,
-    input.avatar.kind,
-    input.avatar.kind === 'hue' ? input.avatar.hueIndex : null,
-    input.avatar.kind === 'image' ? input.avatar.resourceRef : null,
+    avatar.kind,
+    avatar.hueIndex,
+    avatar.resourceRef,
+    avatar.json,
     input.defaults.providerId,
     input.defaults.modelId,
     input.defaults.effort,
@@ -414,25 +407,6 @@ function requireName(name: string): string {
 function emptyToNull(value: string | null | undefined): string | null {
   if (value === undefined || value === null || value.length === 0) return null
   return value
-}
-
-function readBot(row: BotRow): BotRecord {
-  return {
-    botId: row.bot_id,
-    name: row.name,
-    avatarSpec: row.avatar_kind === 'image'
-      ? { kind: 'image', resourceRef: row.avatar_resource_ref ?? '' }
-      : { kind: 'hue', hueIndex: row.avatar_hue_index ?? 0 },
-    defaultProviderId: row.default_provider_id,
-    defaultModelId: row.default_model_id,
-    defaultEffort: row.default_effort,
-    skillFilterPolicy: row.skill_filter_policy === null ? null : JSON.parse(row.skill_filter_policy),
-    readinessState: row.readiness_state as ModelReadiness,
-    lifecycleState: row.lifecycle_state as BotLifecycleState,
-    version: row.version,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  }
 }
 
 export { DEFAULT_PERMISSION_PRESET_REF }

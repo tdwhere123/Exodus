@@ -17,6 +17,7 @@ import {
   retryBatchCreateFailures,
   setPrimaryBot,
   updateBotDefaults,
+  updateBotProfile,
   type BatchCreateItem,
   type CreateBotInput,
   type ModelCatalogEntry,
@@ -27,7 +28,7 @@ import { createLiveNative } from './live-native.ts'
 import { HostNativeDelivery } from './delivery-port.ts'
 import { denied } from './errors.ts'
 import { type NativeRuntime } from './native-runtime.ts'
-import { eventsSince, markRead, readAlerts, refuseMemorySearch, refuseRoomSearch, searchMain, mountNativeProjection, recoverNativeProjection } from './projection.ts'
+import { eventsSince, markRead, readAlerts, readRoomAlerts, refuseMemorySearch, searchMain, searchRoom, mountNativeProjection, recoverNativeProjection } from './projection.ts'
 import { cancelWorkItemAndStop, editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
 import { mountExodusRemote } from './remotes.ts'
 import { roomContextUsage } from './room-context-usage.ts'
@@ -180,6 +181,10 @@ export class ExodusHost {
     })
   }
 
+  updateBotProfile(input: Parameters<typeof updateBotProfile>[1]) {
+    return updateBotProfile(this.store, input)
+  }
+
   batchCreate(
     requestId: string,
     items: readonly BatchCreateItem[],
@@ -265,15 +270,15 @@ export class ExodusHost {
   }
 
   alerts(scopeKind: 'binding' | 'room', scopeId: string) {
-    return readAlerts(this.store, scopeKind, scopeId)
+    return scopeKind === 'room' ? readRoomAlerts(this.store, scopeId) : readAlerts(this.store, scopeKind, scopeId)
   }
 
   searchMain(query: string, authorizedBotIds: readonly string[]) {
     return searchMain(this.store, this.native, query, authorizedBotIds)
   }
 
-  searchRoom(): never {
-    return refuseRoomSearch()
+  searchRoom(input: Parameters<typeof searchRoom>[1]) {
+    return searchRoom(this.store, input)
   }
 
   searchMemory(): never {

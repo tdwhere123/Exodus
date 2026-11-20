@@ -1,0 +1,352 @@
+/* Live Active-Left Connector Dock & Configuration Popover */
+.ex-connector-dock {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 -2px;
+  padding: 1px 0 2px;
+}
+
+.ex-connector-active-pill {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px 0 6.5px;
+  border-radius: 9px;
+  background: var(--ex-surface-raised);
+  border: 1px solid var(--ex-connector-pill-border);
+  box-shadow: var(--ex-connector-pill-shadow);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    border-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-connector-active-pill:hover,
+.ex-connector-active-pill:focus-visible {
+  border-color: var(--ex-accent);
+}
+
+.ex-connector-active-pill__icon {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ex-connector-active-pill__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.ex-connector-active-pill__name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ex-ink);
+  letter-spacing: -0.015em;
+}
+
+.ex-connector-active-pill__sep {
+  font-size: 10.5px;
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-connector-active-pill__status {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ex-accent-strong);
+  letter-spacing: -0.01em;
+}
+
+.ex-connector-active-pill__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-accent);
+  box-shadow: var(--ex-connector-live-glow);
+  margin-left: auto;
+  flex-shrink: 0;
+  animation: ex-connector-breathe 2.4s ease-in-out infinite;
+}
+
+.ex-connector-tile {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 9px;
+  background: var(--ex-connector-tile-bg);
+  border: 1px solid var(--ex-hairline);
+  color: var(--ex-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    border-color var(--ex-dur-micro) var(--ex-ease-out),
+    transform var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-connector-tile:hover,
+.ex-connector-tile:focus-visible {
+  background: var(--ex-connector-tile-bg-hover);
+  border-color: var(--ex-border);
+  transform: translateY(-1px);
+}
+
+.ex-connector-add {
+  width: 22px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--ex-radius-sm);
+  background: var(--ex-connector-add-bg);
+  border: 1px dashed var(--ex-connector-add-border);
+  color: var(--ex-ink-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    color var(--ex-dur-micro) var(--ex-ease-out),
+    border-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-connector-add:hover,
+.ex-connector-add:focus-visible {
+  background: var(--ex-selected);
+  border-color: var(--ex-accent);
+  color: var(--ex-ink);
+}
+
+.ex-connector-empty {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--ex-ink-tertiary);
+}
+
+/* Mint Mist Connector Configuration Popover */
+.ex-connector-popover {
+  position: fixed;
+  z-index: 58;
+  width: min(304px, calc(100vw - 24px));
+  border-radius: var(--ex-radius-md);
+  border: 1px solid var(--ex-border);
+  background: var(--ex-surface-raised);
+  box-shadow: var(--ex-shadow-overlay);
+  overflow: hidden;
+  animation: ex-pop-in var(--ex-dur-component) var(--ex-ease-out);
+}
+
+.ex-connector-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ex-space-2);
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--ex-hairline-soft);
+}
+
+.ex-connector-popover__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ex-connector-popover__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ex-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ex-connector-popover__badge {
+  font-size: 10.5px;
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-connector-popover__close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-sm);
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ex-connector-popover__close:hover,
+.ex-connector-popover__close:focus-visible {
+  background: var(--ex-selected);
+  color: var(--ex-ink);
+}
+
+.ex-connector-popover__list {
+  padding: 6px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ex-connector-popover__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px;
+  border-radius: var(--ex-radius-sm);
+}
+
+.ex-connector-popover__row:hover {
+  background: var(--ex-surface-hover);
+}
+
+.ex-connector-popover__glyph {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--ex-hairline);
+  background: var(--ex-surface-sunken-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ex-connector-popover__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ex-connector-popover__name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ex-ink);
+  line-height: 1.3;
+}
+
+.ex-connector-popover__summary {
+  font-size: 10.5px;
+  color: var(--ex-ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ex-connector-popover__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ex-connector-popover__sim-btn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--ex-radius-full);
+  border: 1px solid var(--ex-border);
+  background: var(--ex-surface-sunken);
+  color: var(--ex-ink-secondary);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    color var(--ex-dur-micro) var(--ex-ease-out),
+    border-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-connector-popover__sim-btn:hover,
+.ex-connector-popover__sim-btn:focus-visible {
+  background: var(--ex-selected);
+  color: var(--ex-ink);
+}
+
+.ex-connector-popover__sim-btn[data-active='true'] {
+  background: var(--ex-accent-soft);
+  border-color: var(--ex-connector-pill-border);
+  color: var(--ex-accent-strong);
+}
+
+.ex-connector-switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-surface-sunken);
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    border-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-connector-switch[data-checked='true'] {
+  background: var(--ex-accent);
+  border-color: var(--ex-accent-strong);
+}
+
+.ex-connector-switch__thumb {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-surface-raised);
+  transition: transform var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-connector-switch[data-checked='true'] .ex-connector-switch__thumb {
+  transform: translateX(12px);
+}
+
+.ex-connector-popover__unwired-copy {
+  margin: 0;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ex-ink-secondary);
+}
+
+@keyframes ex-connector-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-connector-active-pill__dot,
+  .ex-connector-popover {
+    animation: none !important;
+  }
+
+  .ex-connector-tile:hover,
+  .ex-connector-tile:focus-visible {
+    transform: none !important;
+  }
+}

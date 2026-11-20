@@ -12,12 +12,13 @@ import {
   type RoomMember,
   type RoomMemberStatus,
   type RoomMessage,
+  type RoomMessageAuthorKind,
   type RoomMessageFinality,
   type RoomReadState,
   type RoomRecord,
 } from './room.ts'
 import type { RoutineRecord } from './routine.ts'
-import { booleanCheck, nonEmptyString, nonNegInt, nullable, object, shape, type Check } from './validation.ts'
+import { booleanCheck, nonEmptyString, nonNegInt, nullable, object, oneOf, shape, textString, type Check } from './validation.ts'
 import type { WorkAttempt, WorkItem, WorkResultAnchor } from './work-item.ts'
 
 export type AlertCounts = {
@@ -144,6 +145,7 @@ export type HostEventResyncSnapshot = {
   readonly roomMessages?: readonly RoomMessage[]
   readonly roomDeliveries?: readonly RoomDelivery[]
   readonly roomReadStates?: readonly RoomReadState[]
+  readonly latestPreviews?: readonly LatestPreview[]
 }
 
 export type MainSearchHit = {
@@ -152,6 +154,23 @@ export type MainSearchHit = {
   readonly dshSessionId: string
   readonly messageId: string
   readonly excerpt: string
+}
+
+export type RoomSearchHit = {
+  readonly roomId: RoomId
+  readonly roomMessageId: RoomMessageId
+  readonly seq: number
+  readonly authorKind: RoomMessageAuthorKind
+  readonly authorId: string
+  readonly excerpt: string
+  readonly createdAt: number
+}
+
+export type LatestPreview = {
+  readonly scopeKind: 'binding' | 'room'
+  readonly scopeId: string
+  readonly excerpt: string
+  readonly updatedAt: number
 }
 
 export type SearchRefusal = {
@@ -198,6 +217,16 @@ export function parseAlertCounts(value: unknown): AlertCounts {
     workPendingReview: nonNegIntCount(record.workPendingReview, 'workPendingReview'),
     actionRequiredCount: nonNegIntCount(record.actionRequiredCount, 'actionRequiredCount'),
   }
+}
+
+export function parseLatestPreview(value: unknown): LatestPreview {
+  shape({
+    scopeKind: oneOf(['binding', 'room'] as const, 'preview scope'),
+    scopeId: nonEmptyString,
+    excerpt: textString,
+    updatedAt: nonNegInt,
+  })(value)
+  return value as LatestPreview
 }
 
 export function parseMessageReadState(value: unknown): MessageReadState {

@@ -261,6 +261,26 @@ timeout remains unexplained; three additional isolated browser starts and the
 combined suites passed unchanged assertions. Root cause remains `NOT_VERIFIED`;
 failure diagnostics deliberately omit token and cookie values.
 
+## Native client workspace shell (E05)
+
+`@exodus/native-client` ships the Mint Mist visual system, offline OFL font assets
+(`Inter`, `JetBrains Mono`, `Noto Sans SC`, `LXGW WenKai`) plus GFS Didot wordmark
+outlines (`NOTICE`), matte oil-painting micro-weather orbs (`orb/`), responsive
+3-column shell (`48px` unified chrome baseline), left rail navigation (`rail/`),
+center `640px` reading stream with left hidden-branch frosted spine rail and Liquid
+Glass floating composer (`shell/`), zero-redundancy `272px` Companion Card with
+active-left Connector Dock and `440px` Right IDE Workbench, 4-tab Personal Center
+shell (`profile/`), onboarding/batch creation card (`onboarding/`), and import wizard
+UI (`import/`).
+
+- Live mode (`#mode=live`) binds `ExodusHostPort` over real DSH Connection RPC,
+  renders zero `mock_unwired` provenance, enforces `model_unavailable` send gating,
+  and surfaces fail-closed `UnwiredNotice` badges for unimplemented Alaya/usage
+  surfaces (`packages/host/tests/native-workspace-shell.spec.ts`).
+- Preview mode (`#mode=mock`, `client-preview.js`) verifies Mint Mist tokens, offline
+  fonts, zero external requests, orb states, responsive `1440`/`860`/`390` layouts,
+  rail FLIP freeze, `AvatarPicker`, and Import Wizard (`packages/native-chain/tests/workspace-shell.spec.ts`).
+
 ## NOT_VERIFIED / outside this baseline
 
 - Native Client reconnect (the required alternative Host lifecycle test passes)
@@ -271,4 +291,4 @@ failure diagnostics deliberately omit token and cookie values.
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
 - Alaya runtime, E03 3.4 live Alaya joint acceptance (candidate metadata and fail-closed
   `ContextAuthorizationPort` seam verified only; live E04 deferred after frontend
-  E05–E08), and product Bot/Room UI (pending frontend phase)
+  E05–E08), and remaining live frontend wiring (`E06`–`E08`)

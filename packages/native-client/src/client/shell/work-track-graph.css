@@ -1,0 +1,329 @@
+/* Co-axial non-crossing topology canvas with node-height borderless frosted-glass typography */
+.ex-topo {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: transparent;
+}
+
+.ex-topo__scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0px,
+    var(--ex-ink) 12px,
+    var(--ex-ink) calc(100% - 12px),
+    transparent 100%
+  );
+}
+
+.ex-topo__canvas {
+  position: relative;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.ex-topo__svg {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Two-layer depth separation: frosted-glass dimmed non-focused branches vs razor-sharp focused path */
+.ex-topo__layer {
+  transition:
+    opacity var(--ex-dur-component) var(--ex-ease-out),
+    filter var(--ex-dur-component) var(--ex-ease-out);
+}
+
+.ex-topo__layer--dimmed[data-frosted='true'] {
+  opacity: 0.28;
+  filter: blur(1.2px);
+}
+
+.ex-topo__layer--sharp {
+  opacity: 1;
+  filter: none;
+}
+
+.ex-topo__edge {
+  fill: none;
+  stroke-linecap: round;
+  transition:
+    stroke var(--ex-dur-component) var(--ex-ease-out),
+    stroke-width var(--ex-dur-component) var(--ex-ease-out),
+    opacity var(--ex-dur-component) var(--ex-ease-out);
+}
+
+.ex-topo__edge--inactive {
+  stroke: var(--ex-topo-bot-ink, var(--ex-glaze-sage));
+  opacity: 0.72;
+}
+
+.ex-topo__edge--active {
+  stroke: var(--ex-accent-strong);
+  opacity: 1;
+}
+
+.ex-topo__edge--worker.ex-topo__edge--inactive {
+  stroke: var(--ex-topo-bot-ink, var(--ex-glaze-moss));
+  opacity: 0.66;
+}
+
+.ex-topo__edge--worker.ex-topo__edge--active {
+  stroke: var(--ex-accent-strong);
+}
+
+.ex-topo__dot-wrap,
+.ex-topo__worker-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--ex-dur-micro) var(--ex-ease-spring);
+}
+
+.ex-topo__dot-wrap[data-focused='true'] {
+  transform: scale(1.14);
+}
+
+.ex-topo__worker-node[data-focused='true'] {
+  transform: scale(1.1);
+}
+
+.ex-topo__dot {
+  transition:
+    fill var(--ex-dur-component) var(--ex-ease-out),
+    stroke var(--ex-dur-component) var(--ex-ease-out);
+}
+
+.ex-topo__dot--main {
+  fill: var(--ex-surface-chrome);
+  stroke: var(--ex-glaze-sage);
+}
+
+.ex-topo__dot--main[data-active='true'] {
+  fill: var(--ex-accent-strong);
+  stroke: var(--ex-accent-strong);
+}
+
+.ex-topo__dot--main.ex-topo__dot--user[data-active='true'] {
+  fill: var(--ex-surface-chrome);
+  stroke: var(--ex-accent-strong);
+}
+
+.ex-topo__dot--fork {
+  fill: var(--ex-surface-chrome);
+  stroke: var(--ex-topo-bot-ink, var(--ex-glaze-moss));
+}
+
+.ex-topo__dot--fork[data-active='true'],
+.ex-topo__dot--fork[data-selected='true'] {
+  fill: var(--ex-accent-strong);
+  stroke: var(--ex-accent-strong);
+}
+
+.ex-topo__focus-halo {
+  fill: color-mix(in srgb, var(--ex-accent) 14%, transparent);
+  stroke: none;
+}
+
+.ex-topo__focus-halo--waiting {
+  fill: color-mix(in srgb, var(--ex-status-waiting-icon) 16%, transparent);
+}
+
+.ex-topo__focus-halo--failed {
+  fill: color-mix(in srgb, var(--ex-status-failed-icon) 16%, transparent);
+}
+
+.ex-topo__focus-halo--completed {
+  fill: color-mix(in srgb, var(--ex-ink-tertiary) 14%, transparent);
+}
+
+/* 18px miniature dashed WorkerOrb SVG rings */
+.ex-topo__worker-ring {
+  fill: var(--ex-surface-chrome);
+  stroke: var(--ex-topo-bot-ink, var(--ex-glaze-moss));
+  transition: stroke var(--ex-dur-component) var(--ex-ease-out), fill var(--ex-dur-component) var(--ex-ease-out);
+}
+
+.ex-topo__worker-ring--running {
+  stroke: var(--ex-status-running-icon);
+  fill: color-mix(in srgb, var(--ex-status-running-bg) 72%, var(--ex-surface-chrome));
+  animation: ex-topo-breathe 2.6s ease-in-out infinite;
+}
+
+.ex-topo__worker-ring--waiting {
+  stroke: var(--ex-status-waiting-icon);
+  fill: color-mix(in srgb, var(--ex-status-waiting-bg) 78%, var(--ex-surface-chrome));
+}
+
+.ex-topo__worker-ring--failed {
+  stroke: var(--ex-status-failed-icon);
+  fill: color-mix(in srgb, var(--ex-status-failed-bg) 78%, var(--ex-surface-chrome));
+}
+
+.ex-topo__worker-ring--completed {
+  stroke: var(--ex-ink-tertiary);
+  fill: var(--ex-sidebar);
+}
+
+.ex-topo__worker-ring--unknown {
+  stroke: var(--ex-status-unknown-icon);
+  fill: var(--ex-status-unknown-bg);
+}
+
+.ex-topo__worker-ring[data-selected='true'] {
+  stroke: var(--ex-accent-strong);
+  fill: var(--ex-accent-soft);
+}
+
+.ex-topo__worker-core--running { fill: var(--ex-status-running-icon); }
+.ex-topo__worker-core--waiting { fill: var(--ex-status-waiting-icon); }
+.ex-topo__worker-core--failed { fill: var(--ex-status-failed-icon); }
+.ex-topo__worker-core--completed { fill: var(--ex-ink-tertiary); }
+.ex-topo__worker-core--unknown { fill: var(--ex-status-unknown-icon); }
+
+/* Quiet "此刻" writable-tail anchor */
+.ex-topo__now-stem {
+  stroke: color-mix(in srgb, var(--ex-accent-strong) 42%, var(--ex-glaze-sage));
+  stroke-linecap: round;
+}
+
+.ex-topo__now-ring {
+  fill: var(--ex-surface-chrome);
+  stroke: color-mix(in srgb, var(--ex-accent-strong) 64%, var(--ex-glaze-moss));
+}
+
+.ex-topo__now-label {
+  position: absolute;
+  transform: translateY(-50%);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ex-ink-tertiary);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-topo__now-label[data-dimmed='true'] {
+  opacity: 0.28;
+}
+
+.ex-topo__now-label[data-hidden='true'] {
+  opacity: 0;
+}
+
+@keyframes ex-topo-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.56; }
+}
+
+/* Invisible generous hit targets over SVG nodes */
+.ex-topo__hit {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-full);
+  background: transparent;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  z-index: 4;
+}
+
+.ex-topo__hit:focus-visible {
+  outline: none;
+  box-shadow: var(--ex-focus-ring);
+}
+
+/* Node-height direct borderless typography in the clear stageX right column (ZERO box/border/shadow) */
+.ex-topo__direct-text {
+  position: absolute;
+  right: 14px;
+  transform: translateY(-50%);
+  z-index: 8;
+  pointer-events: none;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: ex-fade-in var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-topo__direct-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ex-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ex-topo__direct-meta {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--ex-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ex-topo__direct-sep {
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-topo__direct-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 500;
+}
+
+.ex-topo__direct-status--running { color: var(--ex-status-running-text); }
+.ex-topo__direct-status--waiting { color: var(--ex-status-waiting-text); }
+.ex-topo__direct-status--failed { color: var(--ex-status-failed-text); }
+.ex-topo__direct-status--completed { color: var(--ex-ink-secondary); }
+.ex-topo__direct-status--unknown { color: var(--ex-status-unknown-text); }
+
+.ex-topo__glyph-spin {
+  animation: ex-spin-slow 2.2s linear infinite;
+}
+
+.ex-topo__empty {
+  display: flex;
+  align-items: center;
+  gap: var(--ex-space-2);
+  padding: var(--ex-space-4);
+  color: var(--ex-ink-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-topo__worker-ring--running,
+  .ex-topo__glyph-spin,
+  .ex-topo__direct-text {
+    animation: none !important;
+  }
+
+  .ex-topo__layer {
+    transition: opacity var(--ex-dur-micro) var(--ex-ease-out) !important;
+  }
+}

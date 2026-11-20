@@ -139,7 +139,7 @@ describe('real Cordis host boundary', () => {
     await chain.host.restore(alpha.botId)
     const restored = await chain.host.send({ requestId: 'after-restore', botId: alpha.botId, text: 'restored' })
     expect(restored.deliveryState).toBe('native_accepted')
-    expect(() => chain.host.searchRoom()).toThrow(/future consumer/)
+    expect(chain.host.searchRoom({ query: 'no-such-room-text' })).toEqual([])
   }, 30_000)
 })
 

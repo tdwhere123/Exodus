@@ -6,11 +6,14 @@ import { HostError } from '../src/errors.ts'
 import {
   batchCreateBots,
   createBot,
+  getBot,
   listBots,
   readSettings,
   retryBatchCreateFailures,
+  setBotLifecycle,
   setPrimaryBot,
   updateBotDefaults,
+  updateBotProfile,
   type ModelCatalogEntry,
 } from '../src/identity.ts'
 import { HostStore } from '../src/store.ts'
@@ -99,6 +102,43 @@ describe('bot identity', () => {
       defaultModelId: 'fake-model-alt',
       catalog,
     })).toThrow(/version/)
+    db.close()
+  })
+
+  it('persists a custom orb hue and updates a photo crop under CAS', () => {
+    const db = store()
+    const created = createBot(db, { name: 'Ada', avatarSpec: { kind: 'orb', hue: '#4A9DF0' } })
+    expect(created.avatarSpec).toEqual({ kind: 'orb', hue: '#4A9DF0' })
+    expect(getBot(db, created.botId).avatarSpec).toEqual({ kind: 'orb', hue: '#4A9DF0' })
+    const updated = updateBotProfile(db, {
+      botId: created.botId,
+      expectedVersion: created.version,
+      name: 'Ada Prime',
+      avatarSpec: { kind: 'photo', resourceRef: 'photo-1', crop: { x: 0.1, y: 0.2, scale: 1.5 } },
+      skillFilterPolicy: null,
+    })
+    expect(updated.name).toBe('Ada Prime')
+    expect(updated.avatarSpec).toEqual({
+      kind: 'photo', resourceRef: 'photo-1', crop: { x: 0.1, y: 0.2, scale: 1.5 },
+    })
+    expect(updated.version).toBe(created.version + 1)
+    expect(() => updateBotProfile(db, {
+      botId: created.botId,
+      expectedVersion: created.version,
+      name: 'Stale',
+    })).toThrow(/version/)
+    db.close()
+  })
+
+  it('refuses profile updates on a permanently deleted bot', () => {
+    const db = store()
+    const bot = createBot(db, { name: 'Gone' })
+    const tombstone = setBotLifecycle(db, bot.botId, 'deleted_tombstone')
+    expect(() => updateBotProfile(db, {
+      botId: bot.botId,
+      expectedVersion: tombstone.version,
+      name: 'Still here',
+    })).toThrow(/deleted/)
     db.close()
   })
 })

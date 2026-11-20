@@ -6,43 +6,107 @@ import type { GlobalStandardProps, PropsRenderSlots, SessionStandardProps } from
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-session-projection/types'
-import { mockUnwiredPort, type ExodusDataPort, type SessionTranscriptView } from '@exodus/protocol'
+import { mockUnwiredPort, type ExodusDataPort } from '@exodus/protocol'
+import { createLiveHostPort, type NativeRpcCaller } from './data/host-rpc.ts'
+import { SurfacesProvider } from './data/surfaces.tsx'
+import { unwiredImportSurface, unwiredMemorySurface } from './data/unwired-surfaces.ts'
+import { StateGallery } from './preview/state-gallery.tsx'
+import { AppShell } from './shell/app-shell.tsx'
+import { installTheme } from './theme/install-theme.ts'
 import { TranscriptPanel } from './transcript-panel.tsx'
 
-declare module '@deepseek-ai/dsh-session-projection/types' {
-  interface SessionProjectionMap { exodusTranscript: SessionTranscriptView }
-}
-declare module '@deepseek-ai/dsh-client-ui-slots' {
-  interface SlotMap { 'native.proof': { kind: 'single', scope: 'session' } }
-}
-
-export const inject = ['slots', 'sessions', 'uiSession']
+export const inject = ['slots', 'sessions', 'uiSession', 'connection']
 
 type RootProps = PropsRenderSlots<'native.proof'> & Pick<GlobalStandardProps, 'useSessions'> & {
   retain(id: SessionId): SessionReference
   refresh(): Promise<void>
+  rpc: NativeRpcCaller
 }
 
-function NativeRoot({ useSessions, retain, refresh, SessionProvider, renderSlot }: RootProps) {
+function readRequestedMode(): 'live' | 'mock' | null {
+  if (typeof window === 'undefined') return null
+  const searchMode = new URLSearchParams(window.location.search).get('mode')
+  if (searchMode === 'live' || searchMode === 'mock') return searchMode
+  const hash = window.location.hash.replace(/^#/, '')
+  const hashMode = new URLSearchParams(hash).get('mode')
+  if (hashMode === 'live' || hashMode === 'mock') return hashMode
+  return null
+}
+
+function LiveWorkspaceRoot({ rpc }: { readonly rpc: NativeRpcCaller }) {
+  const surfaces = useMemo(() => ({
+    mode: 'live' as const,
+    hostPort: createLiveHostPort(rpc),
+    importPort: unwiredImportSurface,
+    memoryPort: unwiredMemorySurface,
+  }), [rpc])
+
+  return (
+    <SurfacesProvider surfaces={surfaces}>
+      <AppShell />
+    </SurfacesProvider>
+  )
+}
+
+function NativeRoot({ useSessions, retain, refresh, rpc, SessionProvider, renderSlot }: RootProps) {
   const id = useSessions(state => state.ids[0])
+  const [refreshed, setRefreshed] = useState(false)
   const [reference, setReference] = useState<SessionReference>()
   const [error, setError] = useState<string>()
-  useEffect(() => { void refresh().catch(reason => { setError(String(reason)) }) }, [refresh])
+  const [requestedMode, setRequestedMode] = useState<'live' | 'mock' | null>(() => readRequestedMode())
+
   useEffect(() => {
+    installTheme()
+    const onHash = () => setRequestedMode(readRequestedMode())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  useEffect(() => {
+    if (requestedMode === 'mock' || requestedMode === 'live') return
+    void refresh().then(
+      () => { setRefreshed(true) },
+      reason => { setError(String(reason)); setRefreshed(true) },
+    )
+  }, [refresh, requestedMode])
+
+  useEffect(() => {
+    if (requestedMode === 'mock' || requestedMode === 'live') return
     if (id === undefined) return
     let active = true
     const next = retain(id)
-    void next.ready.then(() => { if (active) setReference(next) }, reason => {
-      if (active) setError(String(reason))
-    })
+    void next.ready.then(
+      () => { if (active) setReference(next) },
+      reason => { if (active) setError(String(reason)) },
+    )
     return () => { active = false; next.release(); setReference(undefined) }
-  }, [id, retain])
+  }, [id, retain, requestedMode])
+
+  if (__EXODUS_PREVIEW__ && requestedMode === 'mock') {
+    return <StateGallery />
+  }
+
+  if (requestedMode === 'live') {
+    return <LiveWorkspaceRoot rpc={rpc} />
+  }
+
   if (error) return <p role="alert">{error}</p>
-  return <main aria-label="Native chain proof">
-    <h1>Exodus native boundary</h1>
-    {reference === undefined ? <p>Waiting for native Session</p> :
-      <SessionProvider session={reference}>{renderSlot('native.proof', {})}</SessionProvider>}
-  </main>
+
+  if (!refreshed || id === undefined || reference === undefined) {
+    return (
+      <main aria-label="Native chain proof" style={{ padding: 24, maxWidth: 760, margin: '0 auto' }}>
+        <h1 className="ex-page-title">Exodus native boundary</h1>
+        <p className="ex-meta-text">{refreshed ? 'Waiting for native Session' : '正在初始化…'}</p>
+      </main>
+    )
+  }
+
+  return (
+    <main aria-label="Native chain proof" style={{ padding: 24, maxWidth: 760, margin: '0 auto' }}>
+      <h1 className="ex-page-title">Exodus native boundary</h1>
+      <SessionProvider session={reference}>{renderSlot('native.proof', {})}</SessionProvider>
+    </main>
+  )
 }
 
 const mock = mockUnwiredPort()
@@ -68,14 +132,15 @@ function NativeProof({ useProjection }: Pick<SessionStandardProps, 'useProjectio
 }
 
 export function apply(ctx: Context): void {
-  // This minimal roster deliberately omits ui-layout: it owns this root, rather
-  // than shadowing the shipped AppFrame. Product layout remains out of scope.
+  installTheme()
+  const connection = (ctx as unknown as { readonly connection: { readonly rpc: NativeRpcCaller } }).connection
   ctx.slots.register({
     name: 'root',
     children: { 'native.proof': { kind: 'single', scope: 'session' } },
     inject: () => ({
       retain: (id: SessionId) => ctx.sessions.retain(id, { source: 'mainView' }),
       refresh: () => ctx.sessions.refresh(),
+      rpc: connection.rpc,
     }),
   }, NativeRoot)
   ctx.slots.register({ name: 'native.proof' }, NativeProof)

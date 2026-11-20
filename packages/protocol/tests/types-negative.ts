@@ -6,11 +6,16 @@ import type {
   DataSource,
   DelegationChainId,
   ExodusHostPort,
+  ImportBatchId,
+  ImportScanId,
+  MemoryProcessingState,
+  MemoryRef,
   RequestId,
   RoomId,
   RoomMessageId,
   RoomSummaryId,
   RoutineId,
+  SourceRef,
   TurnState,
   WorkAttemptStatus,
   WorkItemStatus,
@@ -22,11 +27,15 @@ import {
   botId,
   contextSnapshotId,
   delegationChainId,
+  importBatchId,
+  importScanId,
+  memoryRef,
   requestId,
   roomId,
   roomMessageId,
   roomSummaryId,
   routineId,
+  sourceRef,
   workResultAnchorId,
 } from '../src/index.ts'
 
@@ -41,6 +50,10 @@ const rmsg: RoomMessageId = roomMessageId('rmsg-1')
 const rsum: RoomSummaryId = roomSummaryId('rsum-1')
 const csnap: ContextSnapshotId = contextSnapshotId('csnap-1')
 const dchain: DelegationChainId = delegationChainId('dchain-1')
+const scan: ImportScanId = importScanId('scan-1')
+const batch: ImportBatchId = importBatchId('batch-1')
+const mem: MemoryRef = memoryRef('mem-1')
+const src: SourceRef = sourceRef('src-1')
 
 // @ts-expect-error BotId is not assignable to RequestId
 export const mixedId: RequestId = bot
@@ -62,6 +75,15 @@ void req
 void act
 void anc
 void rm
+void batch
+void src
+
+// @ts-expect-error ImportScanId is not assignable to ImportBatchId
+export const mixedScanBatch: ImportBatchId = scan
+// @ts-expect-error MemoryRef is not assignable to SourceRef
+export const mixedMemorySource: SourceRef = mem
+// @ts-expect-error zero_memory_formed cannot attach outside completed processing
+export const processingZeroMemory: MemoryProcessingState = { state: 'processing', formation: { kind: 'zero_memory_formed' } }
 
 // @ts-expect-error planned is an Attempt status, not a WorkItemStatus
 export const invalidWorkItemStatus: WorkItemStatus = 'planned'
@@ -99,4 +121,8 @@ export function hostContractTypes(port: ExodusHostPort) {
   void port.request('updateRoutine', { routineId: 'rtn-1', enabled: false })
   // @ts-expect-error dispatchWorker does not accept caller-supplied principal
   void port.request('dispatchWorker', { requestId: 'r1', workItemId: 'wi-1', callerBotId: 'b', taskBrief: 'go', principal: 'owner' })
+  // @ts-expect-error searchRoom requires a query
+  void port.request('searchRoom', {})
+  // @ts-expect-error updateBotProfile requires expectedVersion
+  void port.request('updateBotProfile', { botId: 'b' })
 }

@@ -31,6 +31,16 @@ export const booleanCheck: Check = value => {
   if (typeof value !== 'boolean') throw new Error('expected boolean')
 }
 
+export const finiteNumber: Check = value => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('expected finite number')
+}
+
+export const posFinite: Check = value => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new Error('expected positive finite number')
+  }
+}
+
 export const nullable = (check: Check): Check => value => {
   if (value !== null) check(value)
 }
@@ -72,6 +82,19 @@ export function typedParser<T>(check: Check, assert?: (value: T) => void): (valu
     const parsed = value as T
     assert?.(parsed)
     return parsed
+  }
+}
+
+export function variant<T extends string>(
+  key: string,
+  variants: { readonly [K in T]: Check },
+  label: string,
+): Check {
+  return value => {
+    const item = object(value)
+    const tag = item[key]
+    if (typeof tag !== 'string' || !Object.hasOwn(variants, tag)) throw new Error(`invalid ${label}`)
+    variants[tag as T](value)
   }
 }
 

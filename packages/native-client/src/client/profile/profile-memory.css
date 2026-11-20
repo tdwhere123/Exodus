@@ -1,0 +1,324 @@
+/* Personal center Memory tab: scope bar, 420px dotted graph canvas, list fallback, and recent records */
+.ex-memory-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ex-space-3);
+  flex-wrap: wrap;
+}
+
+.ex-memory-scopes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ex-memory-bot-scope {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: var(--ex-radius-sm);
+  border: 1px solid var(--ex-hairline);
+  background: var(--ex-surface-raised);
+  overflow: hidden;
+}
+
+.ex-memory-bot-scope[data-active='true'] {
+  border-color: var(--ex-border);
+  background: var(--ex-selected);
+}
+
+.ex-memory-scope-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ex-hairline);
+  border-radius: var(--ex-radius-sm);
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-memory-bot-scope .ex-memory-scope-btn {
+  border: 0;
+  border-radius: 0;
+  height: 26px;
+}
+
+.ex-memory-scope-btn:hover {
+  background: var(--ex-surface-hover);
+  color: var(--ex-ink);
+}
+
+.ex-memory-scope-btn[aria-pressed='true'] {
+  background: var(--ex-selected);
+  border-color: var(--ex-border);
+  color: var(--ex-ink);
+}
+
+.ex-memory-bot-select {
+  height: 26px;
+  padding: 0 22px 0 8px;
+  border: 0;
+  border-left: 1px solid var(--ex-hairline-soft);
+  background-color: transparent;
+  background-image: var(--ex-chevron-down);
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 12px 12px;
+  -webkit-appearance: none;
+  appearance: none;
+  color: var(--ex-ink-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ex-memory-hint {
+  margin: -16px 0 0;
+  font-size: 12px;
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-memory-canvas {
+  position: relative;
+  height: 420px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card, 14px);
+  background-color: var(--ex-surface-sunken-subtle);
+  background-image: radial-gradient(var(--ex-graph-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.ex-memory-canvas__tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--ex-radius-sm);
+  border: 1px solid var(--ex-border);
+  background: var(--ex-popover-surface);
+  box-shadow: var(--ex-shadow-dock);
+}
+
+.ex-memory-tool-btn,
+.ex-memory-tool-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-memory-tool-btn {
+  padding: 0 8px;
+}
+
+.ex-memory-tool-icon {
+  width: 24px;
+  padding: 0;
+}
+
+.ex-memory-tool-btn:hover,
+.ex-memory-tool-icon:hover,
+.ex-memory-tool-btn[aria-pressed='true'] {
+  background: var(--ex-selected);
+  color: var(--ex-ink);
+}
+
+.ex-memory-tool-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--ex-hairline);
+  margin: 0 2px;
+}
+
+.ex-memory-canvas__empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.ex-memory-canvas__empty .ex-unwired-notice {
+  max-width: 460px;
+  background: var(--ex-surface-raised);
+}
+
+.ex-memory-graph-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.ex-memory-graph-caption {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ex-ink-tertiary);
+  z-index: 2;
+}
+
+.ex-memory-svg {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  transform-origin: center center;
+  transition: transform 180ms var(--ex-ease-out);
+}
+
+.ex-memory-edge {
+  stroke: var(--ex-graph-edge);
+  stroke-width: 1;
+}
+
+.ex-memory-edge-label {
+  fill: var(--ex-ink-tertiary);
+  font-size: 10.5px;
+}
+
+.ex-memory-node {
+  cursor: pointer;
+}
+
+.ex-memory-node__halo {
+  fill: var(--ex-selected);
+  opacity: 0.72;
+}
+
+.ex-memory-node__label {
+  fill: var(--ex-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ex-memory-focus-card {
+  position: static;
+  margin: 0 14px 14px;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ex-border);
+  background: var(--ex-popover-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ex-memory-focus-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ex-space-2);
+}
+
+.ex-memory-focus-card__excerpt {
+  margin: 0;
+}
+
+.ex-memory-group-tag {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-pill-surface);
+  color: var(--ex-ink-secondary);
+}
+
+.ex-memory-list-fallback {
+  flex: 1;
+  overflow-y: auto;
+  padding: 52px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ex-memory-list-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ex-hairline-soft);
+  background: var(--ex-surface-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ex-memory-list-row__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ex-memory-list-row__excerpt {
+  margin: 0;
+}
+
+.ex-memory-recent-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ex-space-4);
+  padding: 12px var(--ex-space-2);
+}
+
+.ex-memory-recent-row__excerpt {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ex-ink);
+  flex: 1;
+  min-width: 0;
+}
+
+.ex-memory-recent-row__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ex-ink-tertiary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .ex-memory-recent-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-memory-svg {
+    transition: none !important;
+  }
+}

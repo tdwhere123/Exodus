@@ -1,0 +1,178 @@
+/* Personal center Usage Analytics tab: timeframe segmented control, filters, and tabular usage breakdown */
+.ex-usage-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ex-space-3);
+  flex-wrap: wrap;
+}
+
+.ex-usage-toolbar__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ex-space-3);
+  flex-wrap: wrap;
+}
+
+.ex-segmented {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 2px;
+  border-radius: var(--ex-radius-sm);
+  background: var(--ex-pill-surface);
+  gap: 2px;
+}
+
+.ex-segmented__btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    color var(--ex-dur-micro) var(--ex-ease-out),
+    box-shadow var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-segmented__btn:hover {
+  color: var(--ex-ink);
+}
+
+.ex-segmented__btn[aria-pressed='true'] {
+  background: var(--ex-surface-raised);
+  color: var(--ex-ink);
+  box-shadow: var(--ex-btn-secondary-shadow);
+}
+
+.ex-usage-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--ex-space-2);
+  flex-wrap: wrap;
+}
+
+.ex-select-quiet,
+.ex-ghost-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 22px;
+  background-image: var(--ex-chevron-down);
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 12px 12px;
+}
+
+.ex-ghost-select {
+  height: 28px;
+  padding-left: 10px;
+  border-radius: var(--ex-radius-sm);
+  border: 1px solid var(--ex-hairline);
+  background-color: transparent;
+  color: var(--ex-ink-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    color var(--ex-dur-micro) var(--ex-ease-out),
+    border-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-ghost-select:hover {
+  background-color: var(--ex-surface-hover);
+  color: var(--ex-ink);
+  border-color: var(--ex-border);
+}
+
+.ex-usage-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--ex-radius-full);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.ex-usage-pill--partial {
+  background: var(--ex-status-waiting-bg);
+  color: var(--ex-status-waiting-text);
+}
+
+.ex-usage-table-wrap {
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-md);
+  background: var(--ex-surface-raised);
+  overflow-x: auto;
+}
+
+.ex-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.ex-usage-table th {
+  text-align: left;
+  padding: 10px 14px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ex-ink-tertiary);
+  border-bottom: 1px solid var(--ex-hairline-soft);
+  white-space: nowrap;
+}
+
+.ex-usage-table td {
+  height: 40px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ex-hairline-soft);
+  color: var(--ex-ink);
+  vertical-align: middle;
+}
+
+.ex-usage-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ex-usage-table th.ex-usage-num,
+.ex-usage-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ex-usage-total {
+  font-weight: 600;
+}
+
+.ex-usage__unreported {
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-usage-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ex-usage-row-name {
+  font-weight: 500;
+  color: var(--ex-ink);
+}
+
+.ex-usage-row-sub {
+  font-size: 11.5px;
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-usage-empty {
+  text-align: center;
+  color: var(--ex-ink-tertiary);
+  padding: 24px 14px;
+}

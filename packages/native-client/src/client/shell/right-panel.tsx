@@ -1,0 +1,389 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
+import { Eye, Folder, GitCompare, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
+import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
+import {
+  MOCK_IDE_DIFFS,
+  MOCK_IDE_TREE,
+  MOCK_IDE_WORKSPACE,
+  type IdeTreeNode,
+} from './ide-preview-fixtures.ts'
+import {
+  IdeChangesView,
+  IdeContextBar,
+  IdeFilesView,
+  IdePreviewView,
+} from './ide-workbench-views.tsx'
+import {
+  getDefaultRightPanelWidth,
+  getRightPanelMaxWidth,
+  RIGHT_PANEL_DEFAULT,
+  RIGHT_PANEL_MIN,
+  useElasticOvershoot,
+} from './panel-resize.ts'
+import type { IdePanelTab, RightPanelTab } from './route-state.ts'
+
+const IDE_TABS: readonly {
+  readonly id: IdePanelTab
+  readonly label: string
+  readonly shortcut: string
+  readonly icon: typeof Folder
+}[] = [
+  { id: 'files', label: '文件', shortcut: 'F', icon: Folder },
+  { id: 'preview', label: '预览', shortcut: 'V', icon: Eye },
+  { id: 'changes', label: '更改', shortcut: 'D', icon: GitCompare },
+]
+
+function collectDefaultOpenDirs(nodes: readonly IdeTreeNode[], out: Set<string>): Set<string> {
+  for (const node of nodes) {
+    if (node.kind === 'dir' && node.defaultOpen) out.add(node.path)
+    if (node.children) collectDefaultOpenDirs(node.children, out)
+  }
+  return out
+}
+
+export interface RightPanelProps {
+  readonly open: boolean
+  readonly width: number
+  readonly activeTab: RightPanelTab
+  readonly dragging: boolean
+  readonly hasOverlayOpen?: boolean | undefined
+  readonly dataSource: DataSource
+  readonly workspaceCwd?: string | null | undefined
+  readonly activeBot?: BotRecord | null | undefined
+  readonly activeRoom?: RoomRecord | null | undefined
+  readonly onResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void
+  readonly onResizeWidth?: ((width: number) => void) | undefined
+  readonly onSelectTab: (tab: RightPanelTab) => void
+  readonly onClose: () => void
+}
+
+export function RightPanel({
+  open,
+  width,
+  activeTab,
+  dragging,
+  hasOverlayOpen = false,
+  dataSource,
+  workspaceCwd,
+  activeBot,
+  activeRoom,
+  onResizeStart,
+  onResizeWidth,
+  onSelectTab,
+  onClose,
+}: RightPanelProps) {
+  const { overshootPx, boundary, trackOvershoot } = useElasticOvershoot(width)
+  const [savedWidth, setSavedWidth] = useState<number | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [fileFilter, setFileFilter] = useState('')
+  const [expandedDiffs, setExpandedDiffs] = useState<ReadonlySet<string>>(
+    () => new Set(MOCK_IDE_DIFFS.filter(f => f.defaultExpanded).map(f => f.path)),
+  )
+  const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(
+    () => collectDefaultOpenDirs(MOCK_IDE_TREE, new Set()),
+  )
+  const [openPreviewPaths, setOpenPreviewPaths] = useState<readonly string[]>(() => [
+    MOCK_IDE_DIFFS[0]!.path,
+  ])
+  const [activePreviewPath, setActivePreviewPath] = useState<string | null>(
+    () => MOCK_IDE_DIFFS[0]!.path,
+  )
+  const launcherItemRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  const isMock = dataSource === 'mock_unwired'
+  const changeCount = isMock ? MOCK_IDE_DIFFS.length : 0
+  const allDiffsExpanded = isMock && expandedDiffs.size >= MOCK_IDE_DIFFS.length
+
+  const totalDiffStats = useMemo(() => ({
+    added: MOCK_IDE_DIFFS.reduce((sum, f) => sum + f.added, 0),
+    deleted: MOCK_IDE_DIFFS.reduce((sum, f) => sum + f.deleted, 0),
+  }), [])
+
+  useEffect(() => {
+    if (!open || hasOverlayOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, hasOverlayOpen, onClose])
+
+  if (!open) return null
+
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1440
+  const maxW = getRightPanelMaxWidth(viewportW)
+  const isMaximized = width >= maxW - 4
+  const panelStyle = { '--ex-right-width': `${width}px` } as CSSProperties
+  const resizerStyle = { '--ex-resizer-overshoot': `${overshootPx}px` } as CSSProperties
+  const subjectName = activeRoom?.name ?? activeBot?.name ?? '当前会话'
+  const workspaceLabel = isMock ? MOCK_IDE_WORKSPACE.rootLabel : (workspaceCwd ?? '未绑定工作区')
+
+  const handleToggleMaximize = () => {
+    if (!onResizeWidth) return
+    if (isMaximized) {
+      onResizeWidth(savedWidth ?? getDefaultRightPanelWidth(viewportW))
+      setSavedWidth(null)
+    } else {
+      setSavedWidth(width)
+      onResizeWidth(maxW)
+    }
+  }
+
+  const handleResetWidth = () => {
+    if (!onResizeWidth) return
+    setSavedWidth(null)
+    onResizeWidth(getDefaultRightPanelWidth(viewportW))
+  }
+
+  const handleRefresh = () => {
+    setRefreshing(true)
+    window.setTimeout(() => setRefreshing(false), 360)
+  }
+
+  const handleToggleDiffFile = (path: string) => {
+    setExpandedDiffs(prev => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }
+
+  const handleToggleAllDiffs = () => {
+    setExpandedDiffs(allDiffsExpanded ? new Set() : new Set(MOCK_IDE_DIFFS.map(f => f.path)))
+  }
+
+  const handleToggleDir = (path: string) => {
+    setOpenDirs(prev => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }
+
+  const handleOpenFileInPreview = (path: string) => {
+    setOpenPreviewPaths(prev => (prev.includes(path) ? prev : [...prev, path]))
+    setActivePreviewPath(path)
+    onSelectTab('preview')
+  }
+
+  const handleClosePreviewTab = (path: string) => {
+    setOpenPreviewPaths(prev => {
+      const next = prev.filter(item => item !== path)
+      if (activePreviewPath === path) setActivePreviewPath(next[next.length - 1] ?? null)
+      return next
+    })
+  }
+
+  const handleResizerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!onResizeWidth) return
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      onResizeWidth(Math.min(maxW, width + 24))
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      onResizeWidth(Math.max(RIGHT_PANEL_MIN, width - 24))
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      onResizeWidth(RIGHT_PANEL_MIN)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      onResizeWidth(RIGHT_PANEL_DEFAULT)
+    }
+  }
+
+  const handleLauncherKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    const key = event.key.toLowerCase()
+    if (key === 'f' || key === 'v' || key === 'd') {
+      event.preventDefault()
+      onSelectTab(key === 'f' ? 'files' : key === 'v' ? 'preview' : 'changes')
+      return
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const currentIdx = launcherItemRefs.current.findIndex(el => el === document.activeElement)
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      const nextIdx = currentIdx < 0 ? 0 : (currentIdx + delta + IDE_TABS.length) % IDE_TABS.length
+      launcherItemRefs.current[nextIdx]?.focus()
+    }
+  }
+
+  return (
+    <>
+      <div className="ex-right-overlay-backdrop" aria-hidden="true" onClick={onClose} />
+      <div
+        className="ex-right-resizer"
+        role="separator"
+        tabIndex={0}
+        aria-orientation="vertical"
+        aria-label="调整右栏宽度（双击恢复默认）"
+        aria-valuemin={RIGHT_PANEL_MIN}
+        aria-valuemax={maxW}
+        aria-valuenow={Math.round(width)}
+        data-dragging={dragging ? 'true' : 'false'}
+        data-overshoot={boundary ?? 'none'}
+        style={resizerStyle}
+        onPointerDown={event => {
+          trackOvershoot(event)
+          onResizeStart(event)
+        }}
+        onDoubleClick={handleResetWidth}
+        onKeyDown={handleResizerKeyDown}
+      >
+        <span className="ex-right-resizer__tension" aria-hidden="true" />
+        <span className="ex-right-resizer__line" aria-hidden="true" />
+        <span className="ex-right-resizer__grip" aria-hidden="true" />
+      </div>
+      <aside
+        className="ex-right-panel"
+        style={panelStyle}
+        data-overlay="true"
+        data-right-panel="true"
+        data-panel-view={activeTab ?? 'launcher'}
+        aria-label="右侧工作区面板"
+      >
+        <header className="ex-right-panel__head">
+          <div className="ex-right-panel__tabs" role="tablist" aria-label="工作区视图">
+            {IDE_TABS.map(tab => {
+              const Icon = tab.icon
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  className="ex-right-panel__tab"
+                  data-right-tab={tab.id}
+                  onClick={() => onSelectTab(tab.id)}
+                >
+                  <span className="ex-right-panel__tab-icon" aria-hidden="true">
+                    <Icon size={14} strokeWidth={1.5} />
+                  </span>
+                  <span>{tab.label}</span>
+                  {tab.id === 'changes' && changeCount > 0 && (
+                    <span className="ex-right-panel__tab-count ex-tabular">{changeCount}</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="ex-right-panel__head-right">
+            {activeTab !== null && (
+              <button
+                type="button"
+                className="ex-right-panel__head-btn"
+                aria-label="刷新工作区视图"
+                title="刷新"
+                data-action="refresh-right-panel"
+                data-refreshing={refreshing ? 'true' : 'false'}
+                onClick={handleRefresh}
+              >
+                <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="ex-right-panel__head-btn"
+              aria-label={isMaximized ? '恢复默认宽度' : '最大化右侧面板'}
+              aria-pressed={isMaximized}
+              title={isMaximized ? '恢复默认宽度' : '展开至最大宽度'}
+              data-action="toggle-right-panel-maximize"
+              onClick={handleToggleMaximize}
+            >
+              {isMaximized
+                ? <Minimize2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                : <Maximize2 size={14} strokeWidth={1.5} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="ex-right-panel__head-btn"
+              aria-label="关闭右侧工作区面板"
+              title="关闭右侧面板"
+              data-action="close-right-panel"
+              onClick={onClose}
+            >
+              <X size={14} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        {activeTab !== null && (
+          <IdeContextBar
+            activeTab={activeTab}
+            isMock={isMock}
+            subjectName={subjectName}
+            workspaceLabel={workspaceLabel}
+            totalAdded={totalDiffStats.added}
+            totalDeleted={totalDiffStats.deleted}
+            allDiffsExpanded={allDiffsExpanded}
+            fileFilter={fileFilter}
+            openPreviewPaths={openPreviewPaths}
+            activePreviewPath={activePreviewPath}
+            onToggleAllDiffs={handleToggleAllDiffs}
+            onChangeFilter={setFileFilter}
+            onSelectPreviewPath={setActivePreviewPath}
+            onClosePreviewTab={handleClosePreviewTab}
+          />
+        )}
+
+        <div className="ex-right-panel__body">
+          {activeTab === null ? (
+            <div className="ex-ide-launcher" data-ide-launcher="true" onKeyDown={handleLauncherKeyDown}>
+              <p className="ex-ide-launcher__heading">打开面板</p>
+              <div className="ex-ide-launcher__list" role="menu" aria-label="工作区面板启动器">
+                {IDE_TABS.map((tab, idx) => {
+                  const Icon = tab.icon
+                  return (
+                    <button
+                      key={tab.id}
+                      ref={el => { launcherItemRefs.current[idx] = el }}
+                      type="button"
+                      role="menuitem"
+                      className="ex-ide-launcher__item"
+                      data-launcher-item={tab.id}
+                      onClick={() => onSelectTab(tab.id)}
+                    >
+                      <span className="ex-ide-launcher__lead">
+                        <Icon size={16} strokeWidth={1.5} className="ex-ide-launcher__icon" aria-hidden="true" />
+                        <span className="ex-ide-launcher__label">{tab.label}</span>
+                      </span>
+                      <kbd className="ex-ide-launcher__key ex-mono">{tab.shortcut}</kbd>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : activeTab === 'changes' ? (
+            <IdeChangesView
+              dataSource={dataSource}
+              expandedPaths={expandedDiffs}
+              onToggleFile={handleToggleDiffFile}
+              onOpenPreview={handleOpenFileInPreview}
+            />
+          ) : activeTab === 'files' ? (
+            <IdeFilesView
+              dataSource={dataSource}
+              filterQuery={fileFilter}
+              openDirs={openDirs}
+              selectedFilePath={activePreviewPath ?? ''}
+              onToggleDir={handleToggleDir}
+              onSelectFile={handleOpenFileInPreview}
+            />
+          ) : (
+            <IdePreviewView dataSource={dataSource} activeFilePath={activePreviewPath} />
+          )}
+        </div>
+      </aside>
+    </>
+  )
+}

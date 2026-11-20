@@ -18,6 +18,11 @@ export type RoomMessageId = Brand<string, 'RoomMessageId'>
 export type RoomSummaryId = Brand<string, 'RoomSummaryId'>
 export type ContextSnapshotId = Brand<string, 'ContextSnapshotId'>
 export type DelegationChainId = Brand<string, 'DelegationChainId'>
+export type ImportScanId = Brand<string, 'ImportScanId'>
+export type ImportBatchId = Brand<string, 'ImportBatchId'>
+export type ImportSessionKey = Brand<string, 'ImportSessionKey'>
+export type MemoryRef = Brand<string, 'MemoryRef'>
+export type SourceRef = Brand<string, 'SourceRef'>
 
 function requireNonEmpty(value: string, label: string): string {
   if (value.length === 0) throw new Error(`${label} must be a non-empty string`)
@@ -91,4 +96,24 @@ export function delegationChainId(value: string): DelegationChainId {
 export function eventCursorSeq(value: number): EventCursorSeq {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('event cursor seq must be a non-negative integer')
   return value as EventCursorSeq
+}
+
+export function importScanId(value: string): ImportScanId {
+  return requireNonEmpty(value, 'importScanId') as ImportScanId
+}
+
+export function importBatchId(value: string): ImportBatchId {
+  return requireNonEmpty(value, 'importBatchId') as ImportBatchId
+}
+
+export function importSessionKey(value: string): ImportSessionKey {
+  return requireNonEmpty(value, 'importSessionKey') as ImportSessionKey
+}
+
+export function memoryRef(value: string): MemoryRef {
+  return requireNonEmpty(value, 'memoryRef') as MemoryRef
+}
+
+export function sourceRef(value: string): SourceRef {
+  return requireNonEmpty(value, 'sourceRef') as SourceRef
 }

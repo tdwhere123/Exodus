@@ -207,3 +207,92 @@ it('validates work, action-required, and routine RPC requests, results, and resy
     }],
   })).toThrow(/receipt evidence/)
 })
+
+it('validates profile updates, room-scoped alerts, room search, createBot avatars, and latest previews', () => {
+  expect(HOST_COMMAND_METHODS).toContain('updateBotProfile')
+  expect(parseHostRequest('createBot', {
+    requestId: 'r1',
+    name: 'Ada',
+    avatarSpec: { kind: 'orb', hue: '#4A9DF0' },
+  }).avatarSpec).toEqual({ kind: 'orb', hue: '#4A9DF0' })
+  expect(parseHostRequest('updateBotProfile', {
+    botId: 'bot-1',
+    expectedVersion: 3,
+    name: 'Ada',
+    avatarSpec: { kind: 'photo', resourceRef: 'photo-1', crop: { x: 0, y: 0, scale: 1 } },
+    skillFilterPolicy: null,
+  }).expectedVersion).toBe(3)
+  expect(() => parseHostRequest('updateBotProfile', { botId: 'bot-1' })).toThrow()
+
+  expect(parseHostRequest('alerts', { bindingId: 'bind-1' })).toEqual({ bindingId: 'bind-1' })
+  expect(parseHostRequest('alerts', { scopeKind: 'binding', bindingId: 'bind-1' })).toEqual({
+    scopeKind: 'binding',
+    bindingId: 'bind-1',
+  })
+  expect(parseHostRequest('alerts', { scopeKind: 'room', roomId: 'room-1' })).toEqual({
+    scopeKind: 'room',
+    roomId: 'room-1',
+  })
+  expect(() => parseHostRequest('alerts', { scopeKind: 'room', bindingId: 'bind-1' })).toThrow()
+  expect(() => parseHostRequest('alerts', { bindingId: 'bind-1', roomId: 'room-1' })).toThrow(/undeclared/)
+
+  expect(parseHostRequest('searchRoom', { query: 'hello', roomId: 'room-1', limit: 8 }).limit).toBe(8)
+  expect(() => parseHostRequest('searchRoom', {})).toThrow()
+  expect(parseHostResult('searchRoom', [{
+    roomId: 'room-1',
+    roomMessageId: 'rmsg-1',
+    seq: 4,
+    authorKind: 'user',
+    authorId: 'user',
+    excerpt: 'hello',
+    createdAt: 20,
+  }])).toHaveLength(1)
+
+  const bot = {
+    botId: 'bot-1',
+    name: 'Ada',
+    avatarSpec: { kind: 'hue', hueIndex: 0 },
+    defaultProviderId: null,
+    defaultModelId: null,
+    defaultEffort: null,
+    readinessState: 'identity_created',
+    lifecycleState: 'active',
+    version: 3,
+    createdAt: 1,
+    updatedAt: 2,
+  }
+  expect(parseHostResult('updateBotProfile', bot).name).toBe('Ada')
+
+  const snapshot = {
+    instanceId: 'inst-1',
+    nextSeq: 0,
+    bots: [],
+    settings: { primaryBotId: null, permissionPresetRef: 'default', globalEmergencyStop: false, version: 0 },
+    bindings: [],
+    alerts: {},
+    messages: [],
+    deliveries: [],
+    latestPreviews: [
+      { scopeKind: 'binding', scopeId: 'bind-1', excerpt: 'hi', updatedAt: 9 },
+      { scopeKind: 'room', scopeId: 'room-1', excerpt: '', updatedAt: 10 },
+    ],
+  }
+  const page = parseHostResult('events', { kind: 'resync', snapshot })
+  expect(page.kind).toBe('resync')
+  if (page.kind !== 'resync') throw new Error('expected resync page')
+  expect(page.snapshot.latestPreviews).toHaveLength(2)
+  expect(() => parseHostResult('events', {
+    kind: 'resync',
+    snapshot: {
+      ...snapshot,
+      latestPreviews: [{ scopeKind: 'worker', scopeId: 'wi-1', excerpt: 'x', updatedAt: 1 }],
+    },
+  })).toThrow(/preview scope/)
+  expect(() => parseHostResult('events', {
+    kind: 'resync',
+    snapshot: {
+      ...snapshot,
+      latestPreviews: [{ scopeKind: 'binding', scopeId: 'bind-1', excerpt: 'hi', updatedAt: 9, title: 'leak' }],
+    },
+  })).toThrow(/undeclared/)
+})

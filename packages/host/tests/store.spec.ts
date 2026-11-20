@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { streamHostEvents } from '../src/event-stream.ts'
 import { HostStore } from '../src/store.ts'
 
 const dirs: string[] = []
@@ -30,7 +31,46 @@ describe('host store', () => {
     expect(settings.global_emergency_stop).toBe(0)
     expect(settings.version).toBe(0)
     const migrations = store.db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]
-    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    store.close()
+  })
+
+  it('notifies event listeners only after a committed append', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'exodus-store-events-'))
+    dirs.push(dir)
+    const store = new HostStore(join(dir, 'exodus.sqlite'))
+    const seen: string[] = []
+    const stop = store.onEvent(event => { seen.push(event.type) })
+    expect(() => store.transact(() => {
+      store.appendEvent('probe', { ok: true })
+      throw new Error('boom')
+    })).toThrow('boom')
+    expect(seen).toEqual([])
+    store.transact(() => { store.appendEvent('committed', { ok: true }) })
+    expect(seen).toEqual(['committed'])
+    stop()
+    store.transact(() => { store.appendEvent('after-unlisten', { ok: true }) })
+    expect(seen).toEqual(['committed'])
+    store.close()
+  })
+
+  it('streams committed events and unlistens when aborted', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'exodus-store-stream-'))
+    dirs.push(dir)
+    const store = new HostStore(join(dir, 'exodus.sqlite'))
+    store.transact(() => { store.appendEvent('past', { ok: true }) })
+    const ac = new AbortController()
+    const seen: string[] = []
+    const consume = (async () => {
+      for await (const event of streamHostEvents(store, 0, ac.signal)) {
+        seen.push(event.type)
+        if (event.type === 'past') ac.abort()
+      }
+    })()
+    await consume
+    expect(seen).toContain('past')
+    store.transact(() => { store.appendEvent('after-abort', { ok: true }) })
+    expect(seen).not.toContain('after-abort')
     store.close()
   })
 

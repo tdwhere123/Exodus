@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { hostPort } from '@exodus/protocol'
+import { bindingId, hostPort } from '@exodus/protocol'
 import { mountExodusHost } from '../src/plugin.ts'
 import { nativeFixture } from './native-fixture.ts'
 
@@ -29,7 +29,7 @@ it('projects canonical message/terminal versions, monotonic per-message reads an
   const privatePeer = ctx.connection.createPeer({ principal: { kind: 'owner' } })
   const live = hostPort('live', (method, request) => ctx.typertGateway.invoke({ peer: privatePeer, namespace: 'exodus', method, args: { request } }))
   const mock = hostPort('mock_unwired', async method => method === 'alerts' ? { unreadMessageState: 1, workPendingReview: 0, actionRequiredCount: 0 } : null)
-  expect(await live.request('alerts', { bindingId: binding.bindingId })).toEqual(await mock.request('alerts', { bindingId: binding.bindingId }))
+  expect(await live.request('alerts', { bindingId: bindingId(binding.bindingId) })).toEqual(await mock.request('alerts', { bindingId: bindingId(binding.bindingId) }))
   expect(mock.dataSource).toBe('mock_unwired')
   await privatePeer.dispose()
   await ctx.sessionController.disposeSession(agent.id)

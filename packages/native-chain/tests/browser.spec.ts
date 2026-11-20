@@ -15,6 +15,7 @@ describe('production native browser chain', () => {
     const deniedPaths: string[] = []
     page.on('response', response => {
       if (response.status() === 401) deniedPaths.push(new URL(response.url()).pathname)
+      if (response.status() === 404) errors.push(`404 ${response.url()}`)
     })
     page.on('pageerror', error => { errors.push(error.message) })
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })

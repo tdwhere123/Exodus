@@ -1,0 +1,403 @@
+/* Companion Card Section 1: Centered Identity Stage with Magnetically Tucked Workers */
+.ex-stage {
+  --ex-stage-cut: var(--ex-surface-chrome);
+  flex-shrink: 0;
+  padding: 16px 14px 13px;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.ex-stage--room {
+  padding: 15px 14px 12px;
+}
+
+.ex-stage__unified-track {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  min-height: 54px;
+}
+
+.ex-stage__unified-track--room {
+  min-height: 48px;
+  gap: 10px;
+}
+
+.ex-stage__hero {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ex-stage__primary-slot {
+  position: relative;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ex-stage__orb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-full);
+  background: transparent;
+  cursor: pointer;
+  transition: transform var(--ex-dur-component) var(--ex-ease-spring);
+}
+
+.ex-stage__orb-btn--primary {
+  box-shadow: 0 0 0 2px var(--ex-stage-cut);
+}
+
+.ex-stage__orb-btn:hover {
+  transform: scale(1.03);
+}
+
+.ex-stage__orb-btn:active {
+  transform: scale(0.97);
+}
+
+.ex-stage__orb-shell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ex-radius-full);
+}
+
+.ex-stage__coord-badge {
+  position: absolute;
+  left: -2px;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-surface-raised);
+  border: 1.5px solid var(--ex-stage-cut);
+  box-shadow: var(--ex-coord-badge-shadow);
+  color: var(--ex-accent-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 4;
+}
+
+.ex-stage__coord-badge--sm {
+  width: 14px;
+  height: 14px;
+}
+
+/* Attached Worker cluster: clean ~45deg orbit off right shoulder of primary orb with cutout ring */
+.ex-stage__worker-cluster {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  margin-left: -3px;
+  padding-bottom: 3px;
+  z-index: 7;
+  transition: margin-left var(--ex-dur-spatial) var(--ex-ease-spring);
+}
+
+.ex-stage__worker-cluster:hover,
+.ex-stage__worker-cluster:focus-within,
+.ex-stage__worker-cluster[data-overflow-open='true'] {
+  margin-left: 6px;
+  z-index: 10;
+}
+
+.ex-stage__worker-item {
+  position: relative;
+  z-index: var(--ex-stack-z, 2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-full);
+  background: transparent;
+  box-shadow: 0 0 0 1.5px var(--ex-surface-raised);
+  cursor: pointer;
+  margin-left: -6px;
+  transition:
+    margin-left var(--ex-dur-spatial) var(--ex-ease-spring),
+    transform var(--ex-dur-component) var(--ex-ease-spring),
+    opacity var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-stage__worker-item:first-child {
+  margin-left: 0;
+}
+
+.ex-stage__worker-item:nth-child(2) {
+  transform: translate(-2px, -18px);
+}
+
+.ex-stage__worker-cluster:hover .ex-stage__worker-item + .ex-stage__worker-item,
+.ex-stage__worker-cluster:focus-within .ex-stage__worker-item + .ex-stage__worker-item,
+.ex-stage__worker-cluster[data-overflow-open='true'] .ex-stage__worker-item + .ex-stage__worker-item {
+  margin-left: 10px;
+  transform: translateY(0);
+}
+
+.ex-stage__worker-item:hover,
+.ex-stage__worker-item:focus-visible,
+.ex-stage__worker-item[data-sync-hovered='true'] {
+  z-index: 12;
+  transform: translateY(-2px) scale(1.1);
+}
+
+.ex-stage__worker-item:active {
+  transform: scale(0.95);
+}
+
+.ex-stage__worker-item[data-done='true'] .ex-stage__cut-ring--worker {
+  opacity: 0.72;
+}
+
+.ex-stage__worker-item[data-done='true']:hover .ex-stage__cut-ring--worker,
+.ex-stage__worker-item[data-selected='true'] .ex-stage__cut-ring--worker,
+.ex-stage__worker-item[data-sync-hovered='true'] .ex-stage__cut-ring--worker {
+  opacity: 1;
+}
+
+/* 2px cut-ring matching --ex-surface-chrome separates overlapping orbs cleanly */
+.ex-stage__cut-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-stage-cut);
+  box-shadow: 0 0 0 2px var(--ex-stage-cut);
+  transition: box-shadow var(--ex-dur-micro) var(--ex-ease-out), opacity var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-stage__worker-item[data-selected='true'] .ex-stage__cut-ring--worker,
+.ex-stage__worker-item[data-sync-hovered='true'] .ex-stage__cut-ring--worker {
+  box-shadow: 0 0 0 2px var(--ex-stage-cut), 0 0 0 3.5px var(--ex-accent);
+}
+
+.ex-stage__worker-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ex-radius-full);
+  border: 1.5px solid var(--ex-stage-cut);
+}
+
+.ex-stage__worker-dot--waiting { background: var(--ex-status-waiting-icon); }
+.ex-stage__worker-dot--failed { background: var(--ex-status-failed-icon); }
+
+.ex-stage__overflow-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ex-radius-full);
+  border: 1px dashed var(--ex-glaze-sage);
+  background: var(--ex-sidebar);
+  color: var(--ex-ink-secondary);
+  box-shadow: 0 0 0 2px var(--ex-stage-cut);
+  font-family: var(--ex-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Room member cluster: magnetically overlapped 30px orbs with 10px gap from Coordinator */
+.ex-stage__member-cluster {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  z-index: 4;
+}
+
+.ex-stage__member-item {
+  position: relative;
+  z-index: var(--ex-stack-z, 2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-full);
+  background: transparent;
+  cursor: pointer;
+  margin-left: -8px;
+  transition:
+    margin-left var(--ex-dur-spatial) var(--ex-ease-spring),
+    transform var(--ex-dur-component) var(--ex-ease-spring);
+}
+
+.ex-stage__member-item:first-child {
+  margin-left: 0;
+}
+
+.ex-stage__member-cluster:hover .ex-stage__member-item + .ex-stage__member-item,
+.ex-stage__member-cluster:focus-within .ex-stage__member-item + .ex-stage__member-item {
+  margin-left: 5px;
+}
+
+.ex-stage__member-item:hover,
+.ex-stage__member-item:focus-visible {
+  z-index: 12;
+  transform: translateY(-2px) scale(1.06);
+}
+
+.ex-stage__member-item:active {
+  transform: scale(0.95);
+}
+
+/* Hover-only short labels tucked cleanly beneath fanned orbs */
+.ex-stage__hover-label {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  max-width: 56px;
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ex-ink-secondary);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--ex-dur-micro) var(--ex-ease-out),
+    transform var(--ex-dur-component) var(--ex-ease-spring);
+}
+
+.ex-stage__worker-cluster:hover .ex-stage__hover-label--worker,
+.ex-stage__worker-cluster:focus-within .ex-stage__hover-label--worker,
+.ex-stage__worker-cluster[data-overflow-open='true'] .ex-stage__hover-label--worker,
+.ex-stage__member-cluster:hover .ex-stage__hover-label--member,
+.ex-stage__member-cluster:focus-within .ex-stage__hover-label--member {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.ex-stage__worker-item:hover .ex-stage__hover-label--worker,
+.ex-stage__worker-item:focus-visible .ex-stage__hover-label--worker,
+.ex-stage__worker-item[data-selected='true'] .ex-stage__hover-label--worker,
+.ex-stage__member-item:hover .ex-stage__hover-label--member,
+.ex-stage__member-item:focus-visible .ex-stage__hover-label--member {
+  color: var(--ex-ink);
+  font-weight: 500;
+}
+
+/* Centered 13.5px/600 name; hover/focus crossfades cleanly to 记忆 */
+.ex-stage__caption-row {
+  margin-top: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 20px;
+}
+
+.ex-stage__memory-morph {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  max-width: 224px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-stage__memory-morph:hover,
+.ex-stage__memory-morph:focus-visible {
+  background: var(--ex-selected);
+}
+
+.ex-stage__morph-layer {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+  transition:
+    opacity var(--ex-dur-micro) var(--ex-ease-out),
+    transform var(--ex-dur-component) var(--ex-ease-out);
+}
+
+.ex-stage__morph-layer--name {
+  font-weight: 600;
+  color: var(--ex-ink);
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.ex-stage__morph-layer--memory {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ex-accent-strong);
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.ex-stage__memory-morph:hover .ex-stage__morph-layer--name,
+.ex-stage__memory-morph:focus-visible .ex-stage__morph-layer--name {
+  opacity: 0;
+  transform: translateY(-5px);
+}
+
+.ex-stage__memory-morph:hover .ex-stage__morph-layer--memory,
+.ex-stage__memory-morph:focus-visible .ex-stage__morph-layer--memory {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.ex-stage__reset-btn {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--ex-radius-full);
+  border: 1px solid var(--ex-border);
+  background: var(--ex-sidebar);
+  color: var(--ex-accent-strong);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-stage__reset-btn:hover,
+.ex-stage__reset-btn:focus-visible {
+  background: var(--ex-selected);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-stage__hover-label {
+    transform: translateX(-50%) !important;
+  }
+
+  .ex-stage__worker-item:nth-child(2),
+  .ex-stage__morph-layer--name,
+  .ex-stage__morph-layer--memory {
+    transform: none !important;
+  }
+}

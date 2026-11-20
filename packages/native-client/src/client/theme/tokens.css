@@ -1,0 +1,229 @@
+:root {
+  color-scheme: light;
+
+  /* Mint Mist semantic surface and ink tokens */
+  --ex-canvas: #FAFCFB;
+  --ex-sidebar: #F1F6F3;
+  --ex-surface-sunken: #F4F8F5;
+  --ex-surface-raised: #FFFFFF;
+  --ex-selected: #E4EFE8;
+  --ex-bubble-user: #E2F0E7;
+  --ex-border: #E1EAE4;
+  --ex-ink: #26302B;
+  --ex-ink-secondary: #5F6C65;
+  --ex-ink-tertiary: #7C8A82;
+  --ex-accent: #3E9469;
+  --ex-accent-strong: #2F7A55;
+  --ex-accent-soft: #E2F0E7;
+
+  /* Derived Giverny oil-green glaze tokens */
+  --ex-glaze-celadon: #CFE3D6;
+  --ex-glaze-sage: #A9C4B0;
+  --ex-glaze-moss: #5E7F62;
+  --ex-glaze-sun: #FFF8EC;
+
+  /* Ink-on-accent & mineral glazing utility tokens (zero raw hex in components) */
+  --ex-ink-on-accent: #FFFFFF;
+  --ex-backdrop: rgba(38, 48, 43, 0.16);
+  --ex-orb-mineral-base: color-mix(in oklch, var(--ex-surface-raised) 96.5%, var(--ex-glaze-celadon));
+  --ex-orb-rim-color: rgba(38, 48, 43, 0.08);
+  --ex-orb-tombstone-light: #D5DBD8;
+  --ex-orb-tombstone-mid: #BCC4C0;
+  --ex-orb-tombstone-deep: #A5AEAA;
+  --ex-divider-mist: linear-gradient(90deg, transparent, var(--ex-border) 14%, var(--ex-border) 86%, transparent);
+  --ex-sheen-top: inset 0 1px 0 rgb(255 255 255 / 0.2);
+  --ex-btn-primary-shadow: 0 1px 2px rgba(30, 50, 40, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --ex-btn-secondary-shadow: 0 1px 1.5px rgba(30, 50, 40, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --ex-composer-hover-border: color-mix(in srgb, var(--ex-glaze-sage) 72%, var(--ex-border));
+  --ex-composer-focus-border: color-mix(in srgb, var(--ex-accent) 40%, transparent);
+  --ex-composer-focus-glow: 0 0 0 3px color-mix(in srgb, var(--ex-accent) 12%, transparent), inset 0 1px 0 color-mix(in srgb, var(--ex-glaze-celadon) 32%, transparent);
+  --ex-composer-focus-bg: color-mix(in srgb, var(--ex-surface-raised) 97%, var(--ex-glaze-celadon));
+  --ex-input-focus-border: color-mix(in srgb, var(--ex-accent) 46%, transparent);
+  --ex-input-focus-glow: 0 0 0 3px color-mix(in srgb, var(--ex-accent) 11%, transparent);
+
+  /* Tonal surface steps & editorial hairlines */
+  --ex-surface-chrome: color-mix(in srgb, var(--ex-sidebar) 76%, var(--ex-glaze-celadon));
+  --ex-surface-hover: color-mix(in srgb, var(--ex-selected) 44%, var(--ex-canvas));
+  --ex-surface-sunken-subtle: color-mix(in srgb, var(--ex-surface-sunken) 70%, var(--ex-canvas));
+  --ex-pill-surface: color-mix(in srgb, var(--ex-surface-sunken) 84%, var(--ex-canvas));
+  --ex-hairline: color-mix(in srgb, var(--ex-border) 78%, transparent);
+  --ex-hairline-soft: color-mix(in srgb, var(--ex-border) 56%, transparent);
+  --ex-bubble-user-rim: color-mix(in srgb, var(--ex-glaze-celadon) 52%, transparent);
+  --ex-bubble-user-wash: linear-gradient(155deg, color-mix(in srgb, var(--ex-bubble-user) 93%, var(--ex-glaze-sun)) 0%, var(--ex-bubble-user) 100%);
+  --ex-quote-wash: linear-gradient(90deg, color-mix(in srgb, var(--ex-accent-soft) 52%, var(--ex-canvas)) 0%, color-mix(in srgb, var(--ex-glaze-sun) 26%, var(--ex-canvas)) 100%);
+  --ex-unwired-border: color-mix(in srgb, var(--ex-status-unknown-icon) 36%, var(--ex-border));
+
+  /* Serene translucent mineral scrollbars */
+  --ex-scrollbar-track: transparent;
+  --ex-scrollbar-thumb: color-mix(in srgb, var(--ex-ink-secondary) 16%, transparent);
+  --ex-scrollbar-thumb-hover: color-mix(in srgb, var(--ex-ink-secondary) 32%, transparent);
+
+  /* Semantic state tokens (icon + label always accompany color) */
+  --ex-status-running-icon: #3E9469;
+  --ex-status-running-text: #2F7A55;
+  --ex-status-running-bg: #E2F0E7;
+  --ex-status-running-rim: color-mix(in srgb, var(--ex-status-running-icon) 22%, transparent);
+
+  --ex-status-waiting-icon: #B7791F;
+  --ex-status-waiting-text: #9A6412;
+  --ex-status-waiting-bg: #FBF1DE;
+  --ex-status-waiting-rim: color-mix(in srgb, var(--ex-status-waiting-icon) 24%, transparent);
+
+  --ex-status-failed-icon: #C8473B;
+  --ex-status-failed-text: #B23A2F;
+  --ex-status-failed-bg: #FBE9E6;
+  --ex-status-failed-rim: color-mix(in srgb, var(--ex-status-failed-icon) 24%, transparent);
+
+  --ex-status-unknown-icon: #64707A;
+  --ex-status-unknown-text: #64707A;
+  --ex-status-unknown-bg: #EEF1F2;
+  --ex-status-unknown-rim: color-mix(in srgb, var(--ex-status-unknown-icon) 20%, transparent);
+
+  /* Spacing scale (strict multiples of 4px) */
+  --ex-space-1: 4px;
+  --ex-space-2: 8px;
+  --ex-space-3: 12px;
+  --ex-space-4: 16px;
+  --ex-space-6: 24px;
+  --ex-space-8: 32px;
+  --ex-space-12: 48px;
+
+  /* Radius hierarchy */
+  --ex-radius-xs: 4px;
+  --ex-radius-sm: 8px;
+  --ex-radius-md: 12px;
+  --ex-radius-lg: 16px;
+  --ex-radius-bubble-tail: 6px;
+  --ex-radius-full: 9999px;
+
+  /* Elevation: overlays, floating composer, and active dragged elements */
+  --ex-shadow-overlay: 0 1px 2px rgba(30, 50, 40, 0.05), 0 8px 24px rgba(30, 50, 40, 0.08);
+  --ex-shadow-dock: 0 1px 2px rgba(30, 50, 40, 0.03), 0 4px 16px rgba(30, 50, 40, 0.05);
+  --ex-popover-surface: color-mix(in srgb, var(--ex-surface-raised) 96%, var(--ex-sidebar));
+  --ex-tick-rail: color-mix(in srgb, var(--ex-ink-secondary) 28%, transparent);
+  --ex-tick-rail-hover: color-mix(in srgb, var(--ex-ink-secondary) 54%, transparent);
+  --ex-tick-rail-active: color-mix(in srgb, var(--ex-accent) 78%, var(--ex-ink));
+
+  /* Layout metrics */
+  --ex-chrome-height: 48px;
+  --ex-rail-width: 248px;
+  --ex-rail-collapsed-width: 64px;
+  --ex-reading-max-width: 640px;
+  --ex-lane-gutter: 48px;
+  --ex-session-card-width: 272px;
+  --ex-right-panel-default: 440px;
+  --ex-right-panel-min: 320px;
+
+  /* Center Reading Stream, Hidden Branch Spine Rail & Liquid Glass Composer tokens */
+  --ex-z-stage-scroll: 0;
+  --ex-z-stage-spine: 10;
+  --ex-z-stage-composer: 20;
+  --ex-radius-composer: 22px;
+  --ex-composer-fade-h: 64px;
+  --ex-center-surface: #FFFFFF;
+  --ex-ink-prose: #18211D;
+  --ex-spine-line: rgba(20, 38, 28, 0.10);
+  --ex-spine-branch-line: rgba(93, 140, 168, 0.42);
+  --ex-spine-dim-opacity: 0.24;
+  --ex-process-ink: #8A968F;
+  --ex-delegation-hover: color-mix(in srgb, var(--ex-selected) 36%, var(--ex-center-surface));
+  --ex-glass-blur: blur(20px) saturate(1.45);
+  --ex-glass-blur-strip: blur(14px) saturate(1.3);
+  --ex-glass-fill: rgba(243, 247, 245, 0.72);
+  --ex-glass-fill-focus: rgba(246, 250, 248, 0.84);
+  --ex-glass-fill-solid: #F6FAF7;
+  --ex-glass-drop-fill: rgba(226, 240, 231, 0.62);
+  --ex-glass-strip-fill: rgba(250, 252, 251, 0.72);
+  --ex-glass-mist: radial-gradient(38% 62% at 64% 46%, rgba(212, 224, 218, 0.42) 0%, transparent 72%);
+  --ex-glass-tint: radial-gradient(120% 90% at 78% -10%, rgba(207, 227, 214, 0.30) 0%, transparent 62%);
+  --ex-glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 38%);
+  --ex-glass-border: rgba(20, 38, 28, 0.085);
+  --ex-glass-border-hover: rgba(20, 38, 28, 0.12);
+  --ex-glass-border-focus: rgba(47, 122, 85, 0.30);
+  --ex-glass-border-drop: rgba(47, 122, 85, 0.46);
+  --ex-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(20, 38, 28, 0.025), 0 0 0 0.5px rgba(20, 38, 28, 0.04), 0 1px 2px rgba(20, 38, 28, 0.035), 0 18px 40px -20px rgba(20, 38, 28, 0.18);
+  --ex-glass-shadow-focus: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 0 0 3px rgba(62, 148, 105, 0.10), 0 18px 42px -20px rgba(20, 38, 28, 0.20);
+  --ex-chip-bg: rgba(20, 38, 28, 0.05);
+  --ex-chip-bg-hover: rgba(20, 38, 28, 0.08);
+  --ex-send-idle-bg: rgba(20, 38, 28, 0.07);
+  --ex-ring-track: rgba(20, 38, 28, 0.11);
+  --ex-ring-track-strong: color-mix(in srgb, var(--ex-ink-tertiary) 34%, transparent);
+  --ex-composer-fade: linear-gradient(to top, var(--ex-center-surface) 0%, var(--ex-center-surface) 58%, transparent 100%);
+  --ex-mask-fade-top: linear-gradient(to bottom, transparent 0, black 18px);
+  --ex-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237C8A82' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  /* Left Rail Wordmark, Frameless Hero & Personal Center tokens */
+  --ex-wordmark-ink-top: #34503F;
+  --ex-wordmark-ink-bottom: #14231C;
+  --ex-wordmark-emboss: drop-shadow(0 0.5px 0 rgba(255, 255, 255, 0.7));
+  --ex-hero-halo: color-mix(in srgb, var(--ex-selected) 82%, transparent);
+  --ex-hero-halo-hover: color-mix(in srgb, var(--ex-selected) 46%, transparent);
+  --ex-hero-halo-rim: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 2px rgba(20, 38, 28, 0.04);
+  --ex-hero-star-bg: var(--ex-surface-raised);
+  --ex-hero-star-ink: var(--ex-glaze-moss);
+  --ex-badge-unread-bg: rgba(62, 148, 105, 0.14);
+  --ex-badge-unread-bg-selected: rgba(62, 148, 105, 0.22);
+  --ex-badge-unread-ink: var(--ex-accent-strong);
+  --ex-rail-row-height: 46px;
+  --ex-rail-footer-height: 46px;
+  --ex-user-avatar-bg: var(--ex-glaze-celadon);
+  --ex-user-avatar-ink: var(--ex-glaze-moss);
+  --ex-profile-max-width: 880px;
+  --ex-tab-underline: var(--ex-accent-strong);
+  --ex-heat-0: rgba(20, 38, 28, 0.05);
+  --ex-heat-1: #DCEDE2;
+  --ex-heat-2: #B5D7C1;
+  --ex-heat-3: #7FB896;
+  --ex-heat-4: #3E9469;
+  --ex-graph-dot: rgba(20, 38, 28, 0.07);
+  --ex-graph-edge: rgba(20, 38, 28, 0.14);
+  --ex-provider-tile-bg: var(--ex-surface-sunken);
+
+  /* Companion Card & Live Connector Dock tokens */
+  --ex-radius-card: 14px;
+  --ex-card-shadow-subtle: 0 2px 14px rgba(20, 38, 28, 0.032);
+  --ex-coord-badge-shadow: 0 1px 2.5px rgba(20, 38, 28, 0.12);
+  --ex-connector-pill-border: rgba(47, 122, 85, 0.26);
+  --ex-connector-pill-shadow: 0 1px 2.5px rgba(20, 44, 32, 0.055), 0 0 0 2px rgba(62, 148, 105, 0.055);
+  --ex-connector-live-glow: 0 0 0 2.5px rgba(62, 148, 105, 0.18);
+  --ex-connector-tile-bg: rgba(255, 255, 255, 0.64);
+  --ex-connector-tile-bg-hover: rgba(255, 255, 255, 0.94);
+  --ex-connector-add-bg: rgba(255, 255, 255, 0.28);
+  --ex-connector-add-border: rgba(20, 38, 28, 0.15);
+  --ex-connector-gmail-bg: #FDF5F4;
+  --ex-connector-gmail-ink: #C85549;
+  --ex-connector-github-ink: #32433B;
+  --ex-connector-notion-ink: #364840;
+  --ex-connector-calendar-ink: #3A5D50;
+  --ex-fork-icon-ink: #5D8CA8;
+
+  /* Right IDE Workbench, Diff & File Tree tokens */
+  --ex-ide-surface: #FAFDFB;
+  --ex-ide-subbar: #F6FAF7;
+  --ex-ide-pill-bg: rgba(20, 38, 28, 0.052);
+  --ex-ide-card-shadow: 0 1px 2px rgba(20, 38, 28, 0.022);
+  --ex-diff-add-ink: #1E7A4A;
+  --ex-diff-add-code: #16482D;
+  --ex-diff-add-bg: rgba(47, 122, 85, 0.08);
+  --ex-diff-add-bar: rgba(47, 122, 85, 0.36);
+  --ex-diff-add-gutter: rgba(30, 122, 74, 0.58);
+  --ex-diff-add-divider: rgba(47, 122, 85, 0.12);
+  --ex-diff-del-ink: #C0463C;
+  --ex-diff-del-code: #782A24;
+  --ex-diff-del-bg: rgba(200, 71, 59, 0.07);
+  --ex-diff-del-bar: rgba(200, 71, 59, 0.34);
+  --ex-diff-del-gutter: rgba(184, 64, 55, 0.56);
+  --ex-diff-del-divider: rgba(200, 71, 59, 0.12);
+  --ex-git-mod-bg: rgba(183, 131, 47, 0.13);
+  --ex-git-mod-ink: #9A6B1D;
+  --ex-git-mod-dot: #C28C33;
+  --ex-git-add-bg: rgba(47, 122, 85, 0.13);
+  --ex-git-add-ink: #1F7448;
+  --ex-tree-folder: #547A67;
+  --ex-tree-css: #4A7A96;
+  --ex-tree-tsx: #2F7A55;
+  --ex-tree-json: #9A7434;
+
+  /* Focus ring */
+  --ex-focus-ring: 0 0 0 2px var(--ex-canvas), 0 0 0 4px var(--ex-accent);
+}

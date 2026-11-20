@@ -2,10 +2,10 @@ import { parseActionRequiredItem } from './action-required.ts'
 import { parseSessionBindingKind, parseSessionBindingStatus } from './binding.ts'
 import { parseAvatarSpec, parseBotLifecycleState, parseModelReadiness } from './bot.ts'
 import { parseDeliveryState } from './delivery.ts'
-import { isRoomEventType, parseAlertCounts, parseMessageReadState, parseRoomEventPayload } from './events.ts'
+import { isRoomEventType, parseAlertCounts, parseLatestPreview, parseMessageReadState, parseRoomEventPayload } from './events.ts'
 import type { HostCommandMethod } from './host-command.ts'
 import { parseCleanupItemKind, parseCleanupItemState, parseLifecycleOpKind } from './lifecycle.ts'
-import { parseRoomDelivery, parseRoomMember, parseRoomMessage, parseRoomReadState, parseRoomRecord } from './room.ts'
+import { parseRoomDelivery, parseRoomMember, parseRoomMessage, parseRoomMessageAuthorKind, parseRoomReadState, parseRoomRecord } from './room.ts'
 import { roomRequestSchemas, roomResultParsers } from './room-command-codecs.ts'
 import { parseRoutineRecord, parseRoutineSourceKind, parseRoutineTriggerResult } from './routine.ts'
 import { parseFrozenSendSnapshot } from './snapshot.ts'
@@ -52,10 +52,15 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
   catalog: shape({}),
   listBots: shape({}),
   settings: shape({}),
-  createBot: shape({ requestId: nonEmptyString, name: nonEmptyString }, { ...defaults, cwd: nullable(nonEmptyString) }),
+  createBot: shape({ requestId: nonEmptyString, name: nonEmptyString }, { ...defaults, cwd: nullable(nonEmptyString), avatarSpec: parseAvatarSpec }),
   batchCreate: shape({ requestId: nonEmptyString, items: list(batchItem) }, { retry: booleanCheck }),
   authorizeCreation: shape({ requestId: nonEmptyString, sessionId: nonEmptyString, delegated: booleanCheck, items: list(batchItem) }),
   updateDefaults: shape({ botId: nonEmptyString, expectedVersion: nonNegInt }, defaults),
+  updateBotProfile: shape({ botId: nonEmptyString, expectedVersion: nonNegInt }, {
+    name: nonEmptyString,
+    avatarSpec: parseAvatarSpec,
+    skillFilterPolicy: nullable(textString),
+  }),
   setPrimary: shape({ botId: nonEmptyString, expectedVersion: nonNegInt }),
   send: shape({ requestId: nonEmptyString, botId: nonEmptyString, text: nonEmptyString }, {
     bindingId: nonEmptyString,
@@ -80,9 +85,9 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
   }),
   events: shape({ cursor: validateCursor }),
   markRead: shape({ bindingId: nonEmptyString, state: parseMessageReadState }),
-  alerts: shape({ bindingId: nonEmptyString }),
+  alerts: parseAlertsRequest,
   searchMain: shape({ query: nonEmptyString }),
-  searchRoom: shape({}),
+  searchRoom: shape({ query: nonEmptyString }, { roomId: nonEmptyString, limit: posInt }),
   searchMemory: shape({}),
   createWorkItem: shape({
     requestId: nonEmptyString,
@@ -159,6 +164,7 @@ export const resultParsers: Record<HostCommandMethod, Check> = {
   batchCreate: validateBatchResult,
   authorizeCreation: nullResult,
   updateDefaults: validateBot,
+  updateBotProfile: validateBot,
   setPrimary: settings,
   send: sendReceipt,
   reconcile: sendReceipt,
@@ -174,7 +180,7 @@ export const resultParsers: Record<HostCommandMethod, Check> = {
   markRead: nullResult,
   alerts: parseAlertCounts,
   searchMain: list(searchHit),
-  searchRoom: unavailableResult,
+  searchRoom: list(roomSearchHit),
   searchMemory: unavailableResult,
   createWorkItem: parseWorkItem,
   listWorkItems: list(parseWorkItem),
@@ -310,6 +316,32 @@ function searchHit(value: unknown): void {
   textString(item.excerpt)
 }
 
+function roomSearchHit(value: unknown): void {
+  shape({
+    roomId: nonEmptyString,
+    roomMessageId: nonEmptyString,
+    seq: nonNegInt,
+    authorKind: parseRoomMessageAuthorKind,
+    authorId: nonEmptyString,
+    excerpt: textString,
+    createdAt: nonNegInt,
+  })(value)
+}
+
+function parseAlertsRequest(value: unknown): void {
+  const item = object(value)
+  if (item.scopeKind === 'room') {
+    shape({ scopeKind: literal('room'), roomId: nonEmptyString })(value)
+    return
+  }
+  if (item.scopeKind === 'binding') {
+    shape({ scopeKind: literal('binding'), bindingId: nonEmptyString })(value)
+    return
+  }
+  if (item.scopeKind !== undefined) throw new Error('invalid alerts scope')
+  shape({ bindingId: nonEmptyString })(value)
+}
+
 function binding(value: unknown): void {
   const item = object(value)
   parseSessionBindingKind(item.kind)
@@ -360,6 +392,7 @@ const resyncEventPage = shape({ kind: literal('resync'), snapshot: shape({
   actionRequired: list(parseActionRequiredItem), routines: list(parseRoutineRecord),
   rooms: list(parseRoomRecord), roomMembers: list(parseRoomMember), roomMessages: list(parseRoomMessage),
   roomDeliveries: list(parseRoomDelivery), roomReadStates: list(parseRoomReadState),
+  latestPreviews: list(parseLatestPreview),
 }) })
 
 function validateMessageVersion(entry: unknown): void {

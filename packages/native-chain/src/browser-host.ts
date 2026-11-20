@@ -1,11 +1,21 @@
+import type { Context } from '@deepseek-ai/cordis'
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-client-modules'
 import type { NativeChain } from './boot.ts'
+import { registerFontsRoute } from './fonts-route.ts'
+import type { HostChain } from './host-boot.ts'
+
+export type NativeBrowserOptions = {
+  readonly port?: number
+}
 
 /** Assemble only the native production web transport and our proof contribution. */
-export async function mountNativeBrowser(chain: NativeChain): Promise<{ origin: string, entryUrl: string }> {
-  const { ctx } = chain.host
-  await ctx.loader.create({ name: '@deepseek-ai/dsh-host-webserver', config: { host: '127.0.0.1', port: 0 } })
+export async function mountNativeBrowser(
+  chain: NativeChain | HostChain | { readonly ctx: Context },
+  options: NativeBrowserOptions = {},
+): Promise<{ origin: string, entryUrl: string }> {
+  const ctx = 'ctx' in chain ? chain.ctx : chain.host.ctx
+  await ctx.loader.create({ name: '@deepseek-ai/dsh-host-webserver', config: { host: '127.0.0.1', port: options.port ?? 0 } })
   await ctx.loader.create({ name: '@deepseek-ai/dsh-host-authentication-token', config: { cookieMaxAgeDays: 1 } })
   for (const name of [
     '@deepseek-ai/dsh-api-remotes',
@@ -21,6 +31,7 @@ export async function mountNativeBrowser(chain: NativeChain): Promise<{ origin: 
   if (ctx.get('webServer') === undefined || ctx.get('clientModules') === undefined) {
     throw new Error('native browser Host failed to activate')
   }
+  registerFontsRoute(ctx)
   const origin = ctx.webServer.getOrigin()
   const entries: WebEntryUrl[] = []
   ctx.emit('webserver/entry-url', origin, entries)

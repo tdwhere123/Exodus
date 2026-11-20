@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { insertBinding, mainBindingForBot } from '../src/bindings.ts'
 import { createBot, getBot, readSettings, setPrimaryBot } from '../src/identity.ts'
 import { archiveBot, permanentlyDeleteBot, readOp, recoverLifecycle, restoreBot } from '../src/lifecycle.ts'
-import { eventsSince, markRead, readAlerts, refuseRoomSearch, searchMain } from '../src/projection.ts'
+import { eventsSince, markRead, readAlerts, searchMain, searchRoom } from '../src/projection.ts'
 import { acceptSend } from '../src/send.ts'
 import { HostStore } from '../src/store.ts'
 import { FakeNative } from './fake-native.ts'
@@ -127,7 +127,8 @@ describe('lifecycle, events, and search', () => {
     })
     const hits = await searchMain(store, native, 'unique hello', [alpha.botId])
     expect(hits.map(hit => hit.botId)).toEqual([alpha.botId])
-    expect(() => refuseRoomSearch()).toThrow(/future consumer/)
+    expect(searchRoom(store, { query: 'unique hello' })).toEqual([])
+    expect(() => searchRoom(store, { query: '   ' })).toThrow(/empty/)
     const resync = eventsSince(store, { kind: 'resync' })
     expect(resync.kind).toBe('resync')
     store.close()

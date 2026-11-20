@@ -5,13 +5,21 @@
 当前授权不含 Alaya 构建、安装、启动、真实工具注册或记忆/导入/grants 实现；也不授权前端开工。保留本卡编号/文件，晚期真实实现依赖 E00–E02、E03 当前阶段（不含 3.4 联合验收）的已就绪边界与 E05–E08 前端阶段产物，不依赖全产品 live 验收（该门禁由本卡 4.6 最后关闭）。
 本卡拥有 Exodus 与独立 `Alaya` 记忆层之间的全部可信宿主边界：专用封装 Alaya 工具（绝不挂为所有执行者自动继承的普通全局工具）、`HostOccurrence` 多作者/观察者与稳定 `sourceRef` 捕获幂等、服务端 `(Bot 当前可读) ∩ (目标受众当前可交付)` 强制门禁、正常 `A → B` 任务内受限摘录委派与结果发布受众继承、撤权贯穿缓存与旧 `Session` 历史重放拦截、请求 `ContextSnapshot` 真实注入账本、`Codex CLI` / `Claude Code` 只读增量扫描 + 本地敏感信息遮盖 + 批次项级恢复（含合法 0 记忆完成态）、记忆核对与纠错闭环、三项治理能力的锁定版成本评估，以及参与 E01 生命周期协调的 grants/Alaya 所有权清理（共享墓碑由 E03 落地）。
 
-全局硬约束归 [`README.md`](README.md)；**本领域唯一细节合同归 [`../specs/alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md) §1–6**；导入、记忆浮层、图谱与生命周期交互归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §3、§6、§13–14。
+全局硬约束归 [`README.md`](README.md)；**本领域唯一细节合同归 [`../specs/alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md) §1–6**；对应前端替真与交互面分布于 [`Zone 02`](../ui-ux/zones/02-center-chat-and-identity.md)、[`Zone 04`](../ui-ux/zones/04-composer-and-queue.md)、[`Zone 05`](../ui-ux/zones/05-room-collaboration.md) 与 [`Zone 06`](../ui-ux/zones/06-profile-memory-and-settings.md)。
+
+## 权威规范与 UI 区域索引
+
+| 职责域 | 权威文档与精确章节 | 对接说明 |
+| --- | --- | --- |
+| Alaya 合同与所有权 | [`alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md)（[`§2 访问边界`](../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界) · [`§3 请求与交付证据`](../specs/alaya-memory-and-source-contract.md#3-实时状态按需摘要与请求上下文) · [`§4 最小映射`](../specs/alaya-memory-and-source-contract.md#最小-host--alaya-映射) · [`§5 删除与恢复`](../specs/alaya-memory-and-source-contract.md#5-归档永久删除与恢复)） | 记忆/来源所有权、多作者 `HostOccurrence`、撤权防重放与清理最高权威 |
+| 通用上下文授权与分域状态 | [`core-architecture.md §3.1`](../specs/core-architecture.md#31-分域状态合同) · [`§6.1 请求上下文接口与证据`](../specs/core-architecture.md#61-请求上下文接口与证据) | `ContextAuthorizationPort.authorize`、`ContextDeliveryEvidence`、`MemoryProcessing`/`MemoryFormationResult` |
+| 前端替真目标 UI 分区（4.6） | [`Zone 02 §2`](../ui-ux/zones/02-center-chat-and-identity.md#2-身份块迁移与-记忆-浮层)（记忆浮层） · [`Zone 04 §1`](../ui-ux/zones/04-composer-and-queue.md#1-context-用量环与真实快照明细)（Context 环） · [`Zone 05 §5`](../ui-ux/zones/05-room-collaboration.md#5-room-共享记忆与撤权边界)（Room 共享记忆与撤权） · [`Zone 06 §1, §3–§4`](../ui-ux/zones/06-profile-memory-and-settings.md#1-历史会话导入与来源管理)（历史导入、图谱治理与生命周期清理） | 晚期 `4.6` 替换 `E05 5.5`、`E07 7.4/7.5`、`E08 8.3/8.4` 的同端口 `mock_unwired` 适配器 |
 
 ## 按需阅读与接口定位
 
 - [架构 §6.1 请求接口](../specs/core-architecture.md#61-请求上下文接口与证据)：本卡拥有通用 `ContextAuthorizationPort.authorize` / 实际 `ContextDeliveryEvidence`（不只 Alaya 项）；E03 提供 Room 候选并登记消费，DSH 最终装配，E01 处理干净 Session 续接。当前只共同固定接口目标与后续测试分工；E01/E03 先交付正常接纳/路径/成员/生命周期检查与路由/新共享消息，不替代本卡通用最终授权/证据。E03 3.4 联合验收整体留至晚期本卡；最终授权未安装时增强候选/历史注入失败关闭，不由 E03 另设鉴权器、证据出口或 Prompt Builder。
 - [Alaya §2 访问边界](../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界)、[§3 请求与交付证据](../specs/alaya-memory-and-source-contract.md#3-实时状态按需摘要与请求上下文)、[§4 最小映射](../specs/alaya-memory-and-source-contract.md#最小-host--alaya-映射)、[§5 删除与恢复](../specs/alaya-memory-and-source-contract.md#5-归档永久删除与恢复)。接口：`HostOccurrence`、Recall、治理与真实 delivery 回执，固定版方法由 4.1 记录。
-- [架构 §3.1 分域状态](../specs/core-architecture.md#31-分域状态合同)用于 `MemoryProcessing` / `MemoryFormationResult`；[UX §3 导入](../ui-ux/ux-ui-design.md#3-历史会话导入与来源管理)。按标题定位局部读取，不整读大于 30 KB 文件。
+- [架构 §3.1 分域状态](../specs/core-architecture.md#31-分域状态合同)用于 `MemoryProcessing` / `MemoryFormationResult`；[Zone 06 §1 历史导入](../ui-ux/zones/06-profile-memory-and-settings.md#1-历史会话导入与来源管理)。按标题定位局部读取，不整读大于 30 KB 文件。
 
 ## 1. 职责边界与防走偏红线
 

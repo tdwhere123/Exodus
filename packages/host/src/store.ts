@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import type { HostEvent } from '@exodus/protocol'
 import { ROOM_AUTHORITY_MIGRATION_SQL, ROOM_MIGRATION_SQL } from './room-schema.ts'
 
 const MIGRATIONS: readonly string[] = [
@@ -339,6 +340,14 @@ const MIGRATIONS: readonly string[] = [
   `,
   ROOM_MIGRATION_SQL,
   ROOM_AUTHORITY_MIGRATION_SQL,
+  `
+  ALTER TABLE bots ADD COLUMN avatar_spec_json TEXT;
+  UPDATE bots SET avatar_spec_json = CASE
+    WHEN avatar_kind = 'image' THEN json_object('kind', 'image', 'resourceRef', coalesce(avatar_resource_ref, ''))
+    ELSE json_object('kind', 'hue', 'hueIndex', coalesce(avatar_hue_index, 0))
+  END
+  WHERE avatar_spec_json IS NULL;
+  `,
 ]
 
 function processStart(pid: number): string {
@@ -356,6 +365,8 @@ export type SqlValue = null | number | bigint | string | Uint8Array
 export class HostStore {
   readonly db: DatabaseSync
   readonly ownerToken = randomUUID()
+  private readonly eventListeners = new Set<(event: HostEvent) => void>()
+  private pendingEvents: HostEvent[] | undefined
 
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
@@ -395,23 +406,37 @@ export class HostStore {
     return mode.toLowerCase()
   }
 
+  onEvent(listener: (event: HostEvent) => void): () => void {
+    this.eventListeners.add(listener)
+    return () => { this.eventListeners.delete(listener) }
+  }
+
   transact<T>(fn: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
+    const batch: HostEvent[] = []
+    this.pendingEvents = batch
     try {
       const result = fn()
       this.db.exec('COMMIT')
+      this.pendingEvents = undefined
+      this.notifyEvents(batch)
       return result
     } catch (error) {
+      this.pendingEvents = undefined
       this.db.exec('ROLLBACK')
       throw error
     }
   }
 
   appendEvent(type: string, payload: Readonly<Record<string, unknown>>): number {
+    const createdAt = Date.now()
     const result = this.db.prepare(
       'INSERT INTO event_log (type, payload_json, created_at) VALUES (?, ?, ?)',
-    ).run(type, JSON.stringify(payload), Date.now())
-    return Number(result.lastInsertRowid)
+    ).run(type, JSON.stringify(payload), createdAt)
+    const event: HostEvent = { seq: Number(result.lastInsertRowid), type, createdAt, payload }
+    if (this.pendingEvents !== undefined) this.pendingEvents.push(event)
+    else this.notifyEvents([event])
+    return event.seq
   }
 
   private closed = false
@@ -419,8 +444,19 @@ export class HostStore {
   close(): void {
     if (this.closed) return
     this.closed = true
+    this.eventListeners.clear()
+    this.pendingEvents = undefined
     this.db.prepare('DELETE FROM host_owner WHERE id = 1 AND token = ?').run(this.ownerToken)
     this.db.close()
+  }
+
+  private notifyEvents(events: readonly HostEvent[]): void {
+    if (events.length === 0 || this.eventListeners.size === 0) return
+    for (const event of events) {
+      for (const listener of [...this.eventListeners]) {
+        try { listener(event) } catch { /* live listeners must not fail the writer */ }
+      }
+    }
   }
 
   private migrate(): void {

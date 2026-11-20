@@ -15,8 +15,8 @@ coverage/
 !.env.example
 
 # Local runtime data
-var/
-data/
+/var/
+/data/
 *.db
 *.db-journal
 *.db-wal

@@ -9,7 +9,8 @@ import {
 import { applyUpsertActionRequired, listActionRequired, refreshActionAlertCount, settleNativeQuestion } from './action-required.ts'
 import { getBinding, listBindings, managedBindingBySession } from './bindings.ts'
 import { getBot, listBots, readSettings } from './identity.ts'
-import { denied, invalid } from './errors.ts'
+import { invalid } from './errors.ts'
+import { listLatestPreviews, readRoomAlerts, searchRoom } from './room-projection.ts'
 import { parseForkCutPoint } from './fork-session.ts'
 import { extractMessage, nativeEvents } from './native-events.ts'
 import type { NativeRuntime } from './native-runtime.ts'
@@ -36,6 +37,7 @@ export function eventsSince(store: HostStore, cursor: HostEventCursor): EventPag
       actionRequired: listActionRequired(store, { includeResolved: true }),
       routines: listRoutines(store),
       ...listRoomProjectionSnapshot(store),
+      latestPreviews: listLatestPreviews(store),
     } }
   }
   const rows = store.db.prepare('SELECT seq, type, payload_json, created_at FROM event_log WHERE seq > ? ORDER BY seq').all(cursor.seq) as { seq: number, type: string, payload_json: string, created_at: number }[]
@@ -284,6 +286,8 @@ export function setAlerts(store: HostStore, scopeKind: 'binding' | 'room', scope
     work_pending_review = excluded.work_pending_review, action_required_count = excluded.action_required_count`)
     .run(scopeKind, scopeId, counts.unreadMessageState, counts.workPendingReview, counts.actionRequiredCount)
 }
+export { searchRoom, readRoomAlerts } from './room-projection.ts'
+
 export async function searchMain(store: HostStore, native: NativeRuntime, query: string, authorizedBotIds: readonly string[]): Promise<readonly MainSearchHit[]> {
   const trimmed = query.trim()
   if (!trimmed) throw invalid('search query must not be empty')
@@ -302,7 +306,6 @@ export async function searchMain(store: HostStore, native: NativeRuntime, query:
     }]
   })
 }
-export function refuseRoomSearch(): never { throw denied('Room search is a future consumer and is not implemented', { kind: 'room_search_unavailable' }) }
 export function refuseMemorySearch(): never { refuseUnconnectedMemory('search memory') }
 function deliveryViews(store: HostStore) {
   const rows = store.db.prepare('SELECT request_id,binding_id,delivery_state,native_receipt_ref FROM accepted_requests').all() as { request_id: string, binding_id: string, delivery_state: import('@exodus/protocol').DeliveryState, native_receipt_ref: string | null }[]
@@ -316,6 +319,11 @@ function messageViews(store: HostStore): readonly MessageVersionProjection[] {
     ORDER BY m.binding_id, m.content_version, m.message_id`).all() as MessageVersionProjection[]
 }
 function readAllAlerts(store: HostStore): Record<string, AlertCounts> {
-  const rows = store.db.prepare('SELECT scope_kind, scope_id FROM alert_state').all() as { scope_kind: 'binding' | 'room', scope_id: string }[]
-  return Object.fromEntries(rows.map(row => [`${row.scope_kind}:${row.scope_id}`, readAlerts(store, row.scope_kind, row.scope_id)]))
+  const rows = store.db.prepare(
+    "SELECT scope_kind, scope_id FROM alert_state WHERE scope_kind = 'binding'",
+  ).all() as { scope_kind: 'binding', scope_id: string }[]
+  const alerts = Object.fromEntries(rows.map(row => [`binding:${row.scope_id}`, readAlerts(store, 'binding', row.scope_id)]))
+  const rooms = store.db.prepare('SELECT room_id FROM rooms').all() as { room_id: string }[]
+  for (const room of rooms) alerts[`room:${room.room_id}`] = readRoomAlerts(store, room.room_id)
+  return alerts
 }

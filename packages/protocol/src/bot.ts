@@ -1,4 +1,21 @@
+import { finiteNumber, literal, nonEmptyString, object, posFinite, shape } from './validation.ts'
+
 export const IDENTITY_HUE_COUNT = 10
+
+export const IDENTITY_HUE_KEYS = [
+  'blue-violet',
+  'sea-blue',
+  'sky-blue',
+  'teal',
+  'violet',
+  'coral',
+  'orange',
+  'amber',
+  'rose',
+  'peach',
+] as const
+
+export type IdentityHueKey = (typeof IDENTITY_HUE_KEYS)[number]
 
 export const MODEL_READINESS = [
   'identity_created',
@@ -18,9 +35,13 @@ export const BOT_LIFECYCLE_STATES = [
 
 export type BotLifecycleState = (typeof BOT_LIFECYCLE_STATES)[number]
 
+export type AvatarCrop = { readonly x: number, readonly y: number, readonly scale: number }
+
 export type AvatarSpec =
   | { readonly kind: 'hue', readonly hueIndex: number }
   | { readonly kind: 'image', readonly resourceRef: string }
+  | { readonly kind: 'orb', readonly hue: string }
+  | { readonly kind: 'photo', readonly resourceRef: string, readonly crop?: AvatarCrop }
 
 export type BotRecord = {
   readonly botId: string
@@ -37,6 +58,8 @@ export type BotRecord = {
   readonly createdAt: number
   readonly updatedAt: number
 }
+
+export type BotProfile = BotRecord
 
 export const DEFAULT_PERMISSION_PRESET_REF = 'workspace-write-ask'
 
@@ -60,23 +83,42 @@ export function parseBotLifecycleState(value: unknown): BotLifecycleState {
   return value as BotLifecycleState
 }
 
+const IDENTITY_HUE_KEY_SET = new Set<string>(IDENTITY_HUE_KEYS)
+const HEX_HUE = /^#[0-9A-Fa-f]{6}$/
+
+function parseHueIndex(value: unknown): void {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= IDENTITY_HUE_COUNT) {
+    throw new Error('hue avatar requires hueIndex in 0..9')
+  }
+}
+
+function parseOrbHue(value: unknown): void {
+  if (typeof value !== 'string' || !(HEX_HUE.test(value) || IDENTITY_HUE_KEY_SET.has(value))) {
+    throw new Error('orb hue must be a palette key or #RRGGBB')
+  }
+}
+
+const parseAvatarCrop = shape({ x: finiteNumber, y: finiteNumber, scale: posFinite })
+
 export function parseAvatarSpec(value: unknown): AvatarSpec {
-  if (typeof value !== 'object' || value === null) throw new Error('avatarSpec must be an object')
-  const record = value as { kind?: unknown, hueIndex?: unknown, resourceRef?: unknown }
-  if (record.kind === 'hue') {
-    if (typeof record.hueIndex !== 'number' || !Number.isInteger(record.hueIndex)
-      || record.hueIndex < 0 || record.hueIndex >= IDENTITY_HUE_COUNT) {
-      throw new Error('hue avatar requires hueIndex in 0..9')
-    }
-    return { kind: 'hue', hueIndex: record.hueIndex }
+  const item = object(value)
+  if (item.kind === 'hue') {
+    shape({ kind: literal('hue'), hueIndex: parseHueIndex })(value)
+    return value as AvatarSpec
   }
-  if (record.kind === 'image') {
-    if (typeof record.resourceRef !== 'string' || record.resourceRef.length === 0) {
-      throw new Error('image avatar requires resourceRef')
-    }
-    return { kind: 'image', resourceRef: record.resourceRef }
+  if (item.kind === 'image') {
+    shape({ kind: literal('image'), resourceRef: nonEmptyString })(value)
+    return value as AvatarSpec
   }
-  throw new Error('avatarSpec kind must be hue or image')
+  if (item.kind === 'orb') {
+    shape({ kind: literal('orb'), hue: parseOrbHue })(value)
+    return value as AvatarSpec
+  }
+  if (item.kind === 'photo') {
+    shape({ kind: literal('photo'), resourceRef: nonEmptyString }, { crop: parseAvatarCrop })(value)
+    return value as AvatarSpec
+  }
+  throw new Error('avatarSpec kind must be hue, image, orb, or photo')
 }
 
 /** Circular hue distance on the 10-stop identity ring. */

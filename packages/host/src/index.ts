@@ -9,10 +9,12 @@ export {
   retryBatchCreateFailures,
   setPrimaryBot,
   updateBotDefaults,
+  updateBotProfile,
   type BatchCreateItem,
   type BatchCreateResult,
   type CreateBotInput,
   type ModelCatalogEntry,
+  type UpdateBotProfileInput,
 } from './identity.ts'
 export { insertBinding, getBinding, listBindings, mainBindingForBot, bindingBySession } from './bindings.ts'
 export { HostNativeDelivery } from './delivery-port.ts'
@@ -28,7 +30,8 @@ export {
   stopCurrentTurn,
 } from './queue.ts'
 export { archiveBot, permanentlyDeleteBot, restoreBot, readOp } from './lifecycle.ts'
-export { eventsSince, markRead, readAlerts, searchMain, refuseRoomSearch } from './projection.ts'
+export { eventsSince, markRead, readAlerts, readRoomAlerts, searchMain, searchRoom } from './projection.ts'
+export { streamHostEvents } from './event-stream.ts'
 export { applyExodusHost, mountExodusHost, ExodusHostPlugin, ExodusHost, type HostPluginConfig } from './plugin.ts'
 export { bootExodusHost, type ExodusHostChain } from './boot.ts'
 export { createLiveNative } from './live-native.ts'

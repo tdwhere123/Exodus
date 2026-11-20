@@ -1,10 +1,10 @@
 import type { ActionRequiredItem } from './action-required.ts'
 import type { SessionBinding } from './binding.ts'
-import type { BotRecord, WorkspaceSettings } from './bot.ts'
+import type { AvatarSpec, BotProfile, BotRecord, WorkspaceSettings } from './bot.ts'
 import type { DeliveryState } from './delivery.ts'
-import type { AlertCounts, EventPage, HostEventCursor, MainSearchHit, MessageReadState } from './events.ts'
+import type { AlertCounts, EventPage, HostEventCursor, MainSearchHit, MessageReadState, RoomSearchHit } from './events.ts'
 import { requestSchemas, resultParsers } from './host-command-codecs.ts'
-import type { BotId, DeliveryId, RoomId } from './ids.ts'
+import type { BindingId, BotId, DeliveryId, RoomId } from './ids.ts'
 import type { LifecycleOp } from './lifecycle.ts'
 import type {
   RoomBoundedSummary,
@@ -29,7 +29,16 @@ import type {
   WorkResultDeliveryMode,
 } from './work-item.ts'
 
-export type BotCreation = { name: string, defaultProviderId?: string | null, defaultModelId?: string | null, defaultEffort?: string | null }
+export type BotCreation = {
+  name: string
+  defaultProviderId?: string | null
+  defaultModelId?: string | null
+  defaultEffort?: string | null
+}
+export type AlertsRequest =
+  | { readonly bindingId: BindingId }
+  | { readonly scopeKind: 'binding', readonly bindingId: BindingId }
+  | { readonly scopeKind: 'room', readonly roomId: RoomId }
 export type BatchBotCreation = BotCreation & { itemId: string }
 export type BatchBotResult = { requestId: string, bots: readonly BotRecord[], failures: readonly { itemId: string, reason: string }[] }
 export type SendCommand = { requestId: string, botId: string, bindingId?: string, text: string, cwd?: string | null, fileRefs?: readonly { path: string }[], mode?: 'queue' | 'steer', targetTurn?: number }
@@ -83,10 +92,17 @@ export interface HostCommandRequests {
   catalog: Record<string, never>
   listBots: Record<string, never>
   settings: Record<string, never>
-  createBot: BotCreation & { requestId: string, cwd?: string | null }
+  createBot: BotCreation & { requestId: string, cwd?: string | null, avatarSpec?: AvatarSpec }
   batchCreate: { requestId: string, items: readonly BatchBotCreation[], retry?: boolean }
   authorizeCreation: { requestId: string, sessionId: string, delegated: boolean, items: readonly BatchBotCreation[] }
   updateDefaults: { botId: string, expectedVersion: number, defaultProviderId?: string | null, defaultModelId?: string | null, defaultEffort?: string | null }
+  updateBotProfile: {
+    botId: BotId
+    expectedVersion: number
+    name?: string
+    avatarSpec?: AvatarSpec
+    skillFilterPolicy?: string | null
+  }
   setPrimary: { botId: string, expectedVersion: number }
   send: SendCommand
   reconcile: { requestId: string }
@@ -100,9 +116,9 @@ export interface HostCommandRequests {
   permanentlyDelete: { botId: string, successorPrimaryBotId: string | null, expectedVersion: number, confirmed: true }
   events: { cursor: HostEventCursor }
   markRead: { bindingId: string, state: MessageReadState }
-  alerts: { bindingId: string }
+  alerts: AlertsRequest
   searchMain: { query: string }
-  searchRoom: Record<string, never>
+  searchRoom: { query: string, roomId?: RoomId, limit?: number }
   searchMemory: Record<string, never>
   createWorkItem: {
     requestId: string
@@ -212,6 +228,7 @@ export interface HostCommandResults {
   batchCreate: BatchBotResult
   authorizeCreation: null
   updateDefaults: BotRecord
+  updateBotProfile: BotProfile
   setPrimary: WorkspaceSettings
   send: SendReceipt
   reconcile: SendReceipt
@@ -227,7 +244,7 @@ export interface HostCommandResults {
   markRead: null
   alerts: AlertCounts
   searchMain: readonly MainSearchHit[]
-  searchRoom: never
+  searchRoom: readonly RoomSearchHit[]
   searchMemory: never
   createWorkItem: WorkItem
   listWorkItems: readonly WorkItem[]

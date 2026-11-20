@@ -34,3 +34,15 @@ end-to-end closeout criteria.
   fail-closed `ContextAuthorizationPort` boundary, and Bot lifecycle Room wiring
   (`room_coordinator`, `room_pending_delivery`, `room_shared_tombstone`) verified across
   41 files / 362 provider-free confined tests. **STOP reached after E03.**
+- [E05 — Mint Mist visual tokens, micro-weather orbs, 3-column shell, left rail & onboarding/import UI](E05-visual-tokens-shell-nav-and-onboarding.md)
+  — frontend phase accepted on `2026-11-21` (**Alaya import/memory real wiring remains
+  deferred to late E04**); Mint Mist semantic tokens (zero raw colors outside `tokens.css`),
+  offline OFL fonts + GFS Didot wordmark attribution in `NOTICE`, diagonal matte oil-painting
+  micro-weather Bot/Worker/Room orbs, 3-column responsive shell (`48px` unified chrome baseline),
+  GFS Didot `Exodus` art wordmark + frameless `48px` primary hero + soft unread pills + minimal
+  2-item footer, Center `640px` reading stream + left hidden-branch frosted spine rail + Liquid
+  Glass floating Composer (`22px` radius, attached run strip, `16px` Context Ring, IME safety),
+  zero-redundancy `272px` Companion Card with live active-left Connector Dock + `440px` Right
+  IDE Workbench (`文件`/`预览`/`更改`), 4-tab Personal Center shell, onboarding/batch creation
+  card, and import wizard UI verified via confined `pnpm build && TMPDIR=/tmp pnpm check` and
+  post-build Opus 5.5 visual critique + polish pass.
