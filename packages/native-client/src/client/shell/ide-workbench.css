@@ -228,3 +228,10 @@
 
 .ex-ide-footer__left { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ex-ide-footer__right { font-size: 10.5px; color: var(--ex-ink-tertiary); white-space: nowrap; flex-shrink: 0; }
+
+.ex-ide-resource-origin {
+  flex: none;
+  color: var(--ex-ink-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}

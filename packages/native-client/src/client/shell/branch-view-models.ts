@@ -1,48 +1,15 @@
 import type {
-  BotRecord, DataSource, RoomMember, RoomMessage, RoomRecord,
-  SessionBinding, WorkItem, WorkItemStatus,
+  BotRecord, DataSource, FrozenSendSnapshot, RoomMember, RoomMessage, RoomRecord,
+  SessionBinding, WorkAttempt, WorkItem, WorkItemStatus,
 } from '@exodus/protocol'
 import { buildFallbackMockFork, MOCK_BOT_FORKS, MOCK_WORKER_DETAILS } from './branch-preview-fixtures.ts'
+import type { ActiveBranchView, StatusTone, WorkerStepView } from './branch-view-types.ts'
+import { buildForkTargetView, projectWorkTrack } from './work-track-model.ts'
 import type { ChatMessageView } from './center-stream-model.ts'
-import { computeTopologyLayout, type TopologyLayout, type TopologyNodeKind } from './topology-layout.ts'
+import { computeTopologyLayout, focusRoomTrackNodes, type TopologyLayout, type TopologyNodeKind } from './topology-layout.ts'
 
 export { computeTopologyLayout, type TopologyLayout, type TopologyNodeKind }
-
-export type StatusTone = 'running' | 'waiting' | 'failed' | 'completed' | 'unknown'
-
-export interface WorkerStepView {
-  readonly id: string
-  readonly kind: 'tool' | 'progress' | 'result' | 'waiting' | 'error'
-  readonly title: string
-  readonly detail: string
-  readonly meta?: string | undefined
-}
-
-export type ActiveBranchView =
-  | { readonly kind: 'main'; readonly focusTurnId?: string | undefined }
-  | {
-      readonly kind: 'fork'
-      readonly branchId: string
-      readonly title: string
-      readonly cutPointTitle: string
-      readonly cutPointTurnId?: string | null | undefined
-      readonly ownerBotId: string
-      readonly messages: readonly ChatMessageView[]
-    }
-  | {
-      readonly kind: 'worker'
-      readonly workItemId: string
-      readonly branchId: string
-      readonly title: string
-      readonly callerBotId: string
-      readonly status: WorkItemStatus
-      readonly goal: string
-      readonly acceptanceCriteria: string
-      readonly delegationMessage: string
-      readonly steps: readonly WorkerStepView[]
-      readonly resultSummary?: string | undefined
-      readonly retryMeta: string
-    }
+export type { ActiveBranchView, StatusTone, WorkerStepView }
 
 export interface TopologyNode {
   readonly id: string
@@ -57,6 +24,7 @@ export interface TopologyNode {
   readonly statusTone?: StatusTone | undefined
   readonly statusLabel?: string | undefined
   readonly workItemId?: string | undefined
+  readonly forkWorkItem?: WorkItem | undefined
   readonly targetView: ActiveBranchView
 }
 
@@ -84,12 +52,14 @@ export interface TopologyGraphModel {
   readonly workers: readonly StageWorkerItem[]
   readonly forkCount: number
   readonly workerCount: number
+  readonly actionBindingIds?: readonly string[] | undefined
 }
 
 export interface DeriveTopologyInput {
   readonly bots: readonly BotRecord[]
   readonly bindings: readonly SessionBinding[]
   readonly workItems: readonly WorkItem[]
+  readonly attemptsByWorkItem?: Readonly<Record<string, readonly WorkAttempt[]>> | undefined
   readonly activeBot?: BotRecord | null | undefined
   readonly activeRoom?: RoomRecord | null | undefined
   readonly roomMembers?: readonly RoomMember[] | undefined
@@ -109,7 +79,7 @@ export function describeWorkStatus(status: WorkItemStatus): {
     case 'waiting_user': return { label: '等待你处理', tone: 'waiting' }
     case 'completed': return { label: '已完成', tone: 'completed' }
     case 'failed': return { label: '执行失败', tone: 'failed' }
-    case 'cancelled': return { label: '已停止', tone: 'unknown' }
+    case 'cancelled': return { label: '已取消', tone: 'unknown' }
     case 'unknown_pending_reconcile': return { label: '结果未知，核实中', tone: 'unknown' }
   }
 }
@@ -142,14 +112,15 @@ function buildWorkerTargetView(
   item: WorkItem,
   callerName: string,
   dataSource: DataSource,
+  attempts: readonly WorkAttempt[],
 ): Extract<ActiveBranchView, { kind: 'worker' }> {
-  const statusInfo = describeWorkStatus(item.status)
   const retryMeta = `重试 ${item.retryBudgetUsed}/${item.maxRetries}`
   const preset = dataSource === 'mock_unwired' ? MOCK_WORKER_DETAILS[item.workItemId] : undefined
   const base = {
     kind: 'worker' as const,
     workItemId: item.workItemId,
     branchId: `worker:${item.workItemId}`,
+    originBindingId: item.originBindingId,
     title: item.title,
     callerBotId: item.ownerBotId,
     status: item.status,
@@ -157,7 +128,7 @@ function buildWorkerTargetView(
     acceptanceCriteria: item.acceptanceCriteria || '按 Host 任务验收标准执行',
     retryMeta,
   }
-  if (preset) {
+  if (preset && attempts.length === 0) {
     return {
       ...base,
       delegationMessage: preset.delegationMessage,
@@ -165,26 +136,19 @@ function buildWorkerTargetView(
       resultSummary: preset.resultSummary,
     }
   }
+  const { steps, resultSummary } = projectWorkTrack(item, attempts)
   return {
     ...base,
     delegationMessage: `由 ${callerName} 发起的独立临时 Worker，仅接收显式任务简报与当前授权工作目录。`,
-    steps: [{
-      id: `${item.workItemId}-state`,
-      kind: item.status === 'failed' ? 'error'
-        : item.status === 'waiting_user' ? 'waiting'
-          : item.status === 'completed' ? 'result' : 'progress',
-      title: `当前状态 · ${statusInfo.label}`,
-      detail: item.activeAttemptId
-        ? `活动尝试 ${item.activeAttemptId}（${retryMeta}）`
-        : `工作项已登记（${retryMeta}）`,
-      meta: statusInfo.label,
-    }],
-    resultSummary: item.status === 'completed' ? '工作项已完成，请核查关联产物与回执。' : undefined,
+    steps,
+    resultSummary,
   }
 }
 
 function appendWorkerNodes(params: {
   readonly items: readonly WorkItem[]
+  readonly attemptsByWorkItem: DeriveTopologyInput['attemptsByWorkItem']
+  readonly forkWorkItemIds: ReadonlySet<string>
   readonly anchorForItem: (item: WorkItem) => string
   readonly botMap: ReadonlyMap<string, BotRecord>
   readonly dataSource: DataSource
@@ -192,13 +156,16 @@ function appendWorkerNodes(params: {
   readonly edges: TopologyEdge[]
   readonly workers: StageWorkerItem[]
 }) {
-  const { items, anchorForItem, botMap, dataSource, nodes, edges, workers } = params
+  const { items, attemptsByWorkItem, forkWorkItemIds, anchorForItem, botMap, dataSource, nodes, edges, workers } = params
   const added = new Map<string, string>()
 
   for (const item of items) {
+    const attempts = attemptsByWorkItem?.[item.workItemId] ?? []
+    if (forkWorkItemIds.has(item.workItemId)
+      || (attempts.length > 0 && !attempts.some(attempt => attempt.executorKind === 'ephemeral_worker'))) continue
     const caller = botMap.get(item.ownerBotId)
     const statusInfo = describeWorkStatus(item.status)
-    const targetView = buildWorkerTargetView(item, caller?.name ?? item.ownerBotId, dataSource)
+    const targetView = buildWorkerTargetView(item, caller?.name ?? item.ownerBotId, dataSource, attempts)
     workers.push({
       workItem: item,
       callerBot: caller,
@@ -235,10 +202,14 @@ function appendForkNodes(
   parentId: string,
   spec: {
     readonly branchId: string
+    readonly workItem?: WorkItem | undefined
     readonly title: string
+    readonly sessionLabel?: string | undefined
+    readonly parentBindingId?: string | null | undefined
     readonly cutPointTitle: string
     readonly cutPointTurnId?: string | null | undefined
     readonly ownerBotId: string
+    readonly frozenConfig?: FrozenSendSnapshot | null | undefined
     readonly summary: string
     readonly messages: readonly ChatMessageView[]
   },
@@ -249,9 +220,12 @@ function appendForkNodes(
     kind: 'fork',
     branchId: spec.branchId,
     title: spec.title,
+    ...(spec.sessionLabel !== undefined ? { sessionLabel: spec.sessionLabel } : {}),
+    ...(spec.parentBindingId !== undefined ? { parentBindingId: spec.parentBindingId } : {}),
     cutPointTitle: spec.cutPointTitle,
     cutPointTurnId: spec.cutPointTurnId ?? null,
     ownerBotId: spec.ownerBotId,
+    ...(spec.frozenConfig !== undefined ? { frozenConfig: spec.frozenConfig } : {}),
     messages: spec.messages,
   }
   nodes.push({
@@ -259,6 +233,8 @@ function appendForkNodes(
     parentId,
     kind: 'fork',
     branchId: spec.branchId,
+    workItemId: spec.workItem?.workItemId,
+    forkWorkItem: spec.workItem,
     speakerKind: 'bot',
     title: spec.title,
     summary: spec.summary,
@@ -309,12 +285,11 @@ function deriveRoomTopology(
       .map(m => m.botId),
   )
   const coordId = activeRoom.coordinatorBotId ?? [...memberIds][0] ?? ''
-  const roomItems = input.workItems.filter(w =>
-    w.audienceScope.roomId === activeRoom.roomId || memberIds.has(w.ownerBotId),
-  )
-  const visibleItems = input.focusedRoomBotId
-    ? roomItems.filter(w => w.ownerBotId === input.focusedRoomBotId)
-    : roomItems
+  const roomItems = input.workItems.filter(item => item.audienceScope.roomId === activeRoom.roomId
+    && item.audienceScope.kind === 'room_shared' && memberIds.has(item.ownerBotId))
+  const roomBindings = input.bindings.filter(binding => binding.roomId === activeRoom.roomId
+    && memberIds.has(binding.botId ?? binding.callerBotId ?? ''))
+  const forks = roomBindings.filter(binding => binding.kind === 'bot_fork')
 
   const rootId = `room-root:${activeRoom.roomId}`
   nodes.push({
@@ -330,9 +305,7 @@ function deriveRoomTopology(
   })
 
   const mainTurnIds: string[] = [rootId]
-  const relevantMsgs = (input.roomMessages ?? []).filter(m =>
-    !input.focusedRoomBotId || m.authorKind === 'user' || (m.authorKind === 'bot' && m.authorId === input.focusedRoomBotId),
-  )
+  const relevantMsgs = input.roomMessages ?? []
 
   for (const msg of relevantMsgs.slice(0, 3)) {
     const parentId = mainTurnIds[mainTurnIds.length - 1]!
@@ -360,33 +333,15 @@ function deriveRoomTopology(
   const earlyAnchor = mainTurnIds[Math.min(1, mainTurnIds.length - 1)] ?? rootId
 
   if (input.dataSource === 'mock_unwired') {
-    const candidates = input.focusedRoomBotId ? [input.focusedRoomBotId] : [coordId, 'bot-linus']
-    for (const bid of candidates) {
-      const firstFork = MOCK_BOT_FORKS[bid]?.[0]
-      if (firstFork) {
-        appendForkNodes(nodes, edges, primaryAnchor, firstFork)
-        if (!input.focusedRoomBotId) break
-      }
-    }
-  } else {
-    const liveForks = input.bindings.filter(
-      b => b.kind === 'bot_fork' && b.roomId === activeRoom.roomId && (!input.focusedRoomBotId || b.botId === input.focusedRoomBotId),
-    )
-    for (const fb of liveForks) {
-      appendForkNodes(nodes, edges, primaryAnchor, {
-        branchId: fb.bindingId,
-        title: `分支 ${fb.bindingId.slice(-6)}`,
-        cutPointTitle: fb.cutPointRef ?? 'Room 主线',
-        cutPointTurnId: fb.cutPointRef ?? null,
-        ownerBotId: fb.botId ?? coordId,
-        summary: `同身份 Fork 会话（切点：${fb.cutPointRef ?? '最新切点'}）`,
-        messages: [],
-      })
-    }
+    const firstFork = MOCK_BOT_FORKS[coordId]?.[0]
+    if (firstFork) appendForkNodes(nodes, edges, primaryAnchor, firstFork)
   }
+  appendBoundForks(input, roomItems, forks, nodes, edges, primaryAnchor, 'Room 主线')
 
   appendWorkerNodes({
-    items: visibleItems,
+    items: roomItems,
+    attemptsByWorkItem: input.attemptsByWorkItem,
+    forkWorkItemIds: new Set(forks.map(binding => binding.workItemId ?? '')),
     anchorForItem: item => (item.ownerBotId === coordId ? primaryAnchor : earlyAnchor),
     botMap,
     dataSource: input.dataSource,
@@ -398,6 +353,8 @@ function deriveRoomTopology(
   return {
     nodes, edges, layout: computeTopologyLayout(nodes), workers,
     forkCount: countUniqueForks(nodes), workerCount: workers.length,
+    actionBindingIds: roomBindings.filter(binding => binding.kind === 'room_member')
+      .map(binding => binding.bindingId),
   }
 }
 
@@ -453,25 +410,19 @@ export function deriveTopologyGraph(input: DeriveTopologyInput): TopologyGraphMo
 
   const anchorId = mainIds[Math.min(1, mainIds.length - 1)] ?? rootId
 
+  const botItems = input.workItems.filter(item => item.ownerBotId === activeBot.botId && item.audienceScope.roomId === null)
+  const botBindings = input.bindings.filter(binding => binding.botId === activeBot.botId && binding.roomId === null)
+  const forks = botBindings.filter(binding => binding.kind === 'bot_fork')
   if (input.dataSource === 'mock_unwired') {
     const mockForks = MOCK_BOT_FORKS[activeBot.botId] ?? [buildFallbackMockFork(activeBot.botId, activeBot.name, firstTitle)]
     for (const fork of mockForks) appendForkNodes(nodes, edges, anchorId, fork)
-  } else {
-    for (const fb of input.bindings.filter(b => b.kind === 'bot_fork' && b.botId === activeBot.botId)) {
-      appendForkNodes(nodes, edges, anchorId, {
-        branchId: fb.bindingId,
-        title: `Fork · ${fb.bindingId.slice(-6)}`,
-        cutPointTitle: fb.cutPointRef ?? firstTitle,
-        cutPointTurnId: fb.cutPointRef ?? null,
-        ownerBotId: activeBot.botId,
-        summary: `同身份分支会话（切点：${fb.cutPointRef ?? '主线最新回合'}）`,
-        messages: [],
-      })
-    }
   }
+  appendBoundForks(input, botItems, forks, nodes, edges, anchorId, '主线对话')
 
   appendWorkerNodes({
-    items: input.workItems.filter(w => w.ownerBotId === activeBot.botId),
+    items: botItems,
+    attemptsByWorkItem: input.attemptsByWorkItem,
+    forkWorkItemIds: new Set(forks.map(binding => binding.workItemId ?? '')),
     anchorForItem: () => anchorId,
     botMap,
     dataSource: input.dataSource,
@@ -482,6 +433,43 @@ export function deriveTopologyGraph(input: DeriveTopologyInput): TopologyGraphMo
 
   return {
     nodes, edges, layout: computeTopologyLayout(nodes), workers,
+    forkCount: countUniqueForks(nodes), workerCount: workers.length,
+    actionBindingIds: botBindings.filter(binding => binding.kind === 'bot_main').map(binding => binding.bindingId),
+  }
+}
+
+function appendBoundForks(
+  input: DeriveTopologyInput,
+  items: readonly WorkItem[],
+  bindings: readonly SessionBinding[],
+  nodes: TopologyNode[],
+  edges: TopologyEdge[],
+  parentId: string,
+  origin: string,
+) {
+  for (const binding of bindings) {
+    const item = items.find(candidate => candidate.workItemId === binding.workItemId)
+    if (binding.roomId && !item) continue
+    const attempts = item ? input.attemptsByWorkItem?.[item.workItemId] ?? [] : []
+    const target = buildForkTargetView(binding, item, attempts, origin)
+    appendForkNodes(nodes, edges, parentId, {
+      ...target,
+      workItem: item,
+      summary: target.sessionLabel ?? target.cutPointTitle,
+    })
+  }
+}
+
+export function focusCompanionTracks(graph: TopologyGraphModel, botId: string | null): TopologyGraphModel {
+  if (!botId) return graph
+  const nodes = focusRoomTrackNodes(graph.nodes, botId)
+  const edges = nodes.flatMap(node => node.parentId === null ? [] : [{
+    id: `${node.parentId}->${node.id}`, fromId: node.parentId, toId: node.id,
+    kind: node.kind, ownerBotId: node.ownerBotId,
+  }])
+  const workers = graph.workers.filter(worker => worker.workItem.ownerBotId === botId)
+  return {
+    ...graph, nodes, edges, workers, layout: computeTopologyLayout(nodes),
     forkCount: countUniqueForks(nodes), workerCount: workers.length,
   }
 }

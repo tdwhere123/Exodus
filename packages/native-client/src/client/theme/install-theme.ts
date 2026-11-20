@@ -15,6 +15,9 @@ import connectorDockCss from '../shell/connector-dock.css'
 import identityStageCss from '../shell/identity-stage.css'
 import identityOverlaysCss from '../shell/identity-overlays.css'
 import centerBranchCss from '../shell/center-branch.css'
+import queueStripCss from '../shell/queue-strip.css'
+import roomDeliveryCss from '../shell/room-delivery.css'
+import actionRequiredCss from '../shell/action-required.css'
 import onboardingCss from '../onboarding/onboarding.css'
 import railCss from '../rail/rail.css'
 import railHeroCss from '../rail/rail-hero.css'
@@ -64,6 +67,9 @@ export function installTheme(): void {
     identityStageCss,
     identityOverlaysCss,
     centerBranchCss,
+    queueStripCss,
+    roomDeliveryCss,
+    actionRequiredCss,
     onboardingCss,
     railCss,
     railHeroCss,

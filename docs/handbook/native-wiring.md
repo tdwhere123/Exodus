@@ -281,6 +281,24 @@ UI (`import/`).
   fonts, zero external requests, orb states, responsive `1440`/`860`/`390` layouts,
   rail FLIP freeze, `AvatarPicker`, and Import Wizard (`packages/native-chain/tests/workspace-shell.spec.ts`).
 
+## Live session controls, work tracks & Room collaboration UI (E06)
+
+- Protocol & Host add `QueueSnapshot.activeTurn` (so `stop` and `steer` target the
+  real native turn beyond Turn 1) and `bot_fork`-only `SendCommand.executionOverride`
+  (catalog-validated and frozen per request without mutating Bot defaults; zero DSH
+  core patches).
+- `useHostSnapshot` polls visibility-gated `events { seq }` with automatic `instanceId`
+  resync; `LiveWorkspaceRoot` binds DSH `retain` + `useProjection('exodusTranscript')`
+  without mock fallback.
+- Real `ExodusHost` + `DSH Connection RPC` + Chromium suites (`native-workspace-queue.spec.ts`,
+  `native-workspace-branch.spec.ts`, `native-workspace-room.spec.ts`,
+  `native-workspace-work-tracks.spec.ts`, `workspace-ide-preview.spec.ts`) prove
+  receipt-gated queuing/edit/conflict/remove/Stop-keepInbox/reconcile, CJK IME Enter
+  safety, read-only Worker supplement routing by `originBindingId`, Fork override
+  isolation and scroll+draft anchor restoration, Room per-`deliveryId` cancellation
+  and per-member Stop, persistent `ActionRequired` recovery across reload, Room focus
+  right-side isolation, and 5-part IDE preview deduplication without mutating Composer `cwd`.
+
 ## NOT_VERIFIED / outside this baseline
 
 - Native Client reconnect (the required alternative Host lifecycle test passes)
@@ -291,4 +309,5 @@ UI (`import/`).
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
 - Alaya runtime, E03 3.4 live Alaya joint acceptance (candidate metadata and fail-closed
   `ContextAuthorizationPort` seam verified only; live E04 deferred after frontend
-  E05–E08), and remaining live frontend wiring (`E06`–`E08`)
+  E05–E08), live DSH process-folding / workspace file-tree / Diff RPCs, and remaining
+  frontend cards (`E07`–`E08`)

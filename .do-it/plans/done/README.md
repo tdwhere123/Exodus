@@ -46,3 +46,15 @@ end-to-end closeout criteria.
   IDE Workbench (`文件`/`预览`/`更改`), 4-tab Personal Center shell, onboarding/batch creation
   card, and import wizard UI verified via confined `pnpm build && TMPDIR=/tmp pnpm check` and
   post-build Opus 5.5 visual critique + polish pass.
+- [E06 — center 4 views, Composer queue/steer/reconcile, Room multi-delivery, live work tracks & IDE dedup](E06-chat-composer-right-panel-and-work-lanes.md)
+  — frontend phase accepted on `2026-11-21` (**Alaya memory/context real wiring and E03 3.4
+  joint acceptance remain deferred to late E04**); exposed Exodus-owned `QueueSnapshot.activeTurn`
+  and `bot_fork` `SendCommand.executionOverride` (zero DSH core patches), wired live `useHostSnapshot`
+  event feed, DSH `exodusTranscript` live projection, receipt-gated `session-send-controller`
+  (queue/edit/stale-conflict/remove/Steer/Stop-keepInbox/lost-receipt reconcile/CJK IME guard),
+  exact `branch-origin` scroll+draft restoration, read-only Worker supplement routing by
+  `originBindingId`, Room per-`deliveryId` cancel & per-member Stop with bottom-pin follow scroll,
+  live `WorkItem`/`Attempt`/`ActionRequired` persistence across reload, Room focus right-side
+  isolation, and 5-part IDE preview deduplication without mutating Composer `cwd`. Verified across
+  real `ExodusHost` + `DSH Connection RPC` + Chromium E2E suites and full confined `pnpm build &&
+  TMPDIR=/tmp pnpm check`.

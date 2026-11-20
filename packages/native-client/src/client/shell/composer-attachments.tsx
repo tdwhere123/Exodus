@@ -204,7 +204,9 @@ export function ComposerInsertMenu({
 
       <div className="ex-pick__header">引用工作区文件</div>
       {files.length === 0 ? (
-        <div className="ex-composer-menu__empty">当前目录暂无可引用文件</div>
+        <div className="ex-composer-menu__empty">
+          {dataSource === 'live' ? '实时目录文件候选暂未接通' : '当前目录暂无可引用文件'}
+        </div>
       ) : files.map(file => (
         <button
           key={file.path}

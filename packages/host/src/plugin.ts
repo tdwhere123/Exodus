@@ -121,24 +121,8 @@ export class ExodusHost {
     return this.disposal
   }
 
-  async catalog(): Promise<ModelCatalogEntry[]> {
-    const entries: ModelCatalogEntry[] = []
-    for (const provider of this.ctx.llm.listProviders()) {
-      const models = await this.ctx.llm.listModels(provider.id)
-      for (const model of models) {
-        const resolved = await this.ctx.llm.resolveModelInfo(provider.id, model.id)
-        const efforts = resolved.reasoning?.efforts.map((effort: { id: string }) => String(effort.id)) ?? []
-        entries.push({
-          providerId: provider.id,
-          modelId: model.id,
-          efforts,
-          defaultEffort: resolved.reasoning?.defaultEffort === undefined
-            ? null
-            : String(resolved.reasoning.defaultEffort),
-        })
-      }
-    }
-    return entries
+  catalog() {
+    return this.native.listModelCatalog()
   }
 
   private creating<T>(action: () => Promise<T>): Promise<T> {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -12,12 +12,13 @@ import { SurfacesProvider } from './data/surfaces.tsx'
 import { unwiredImportSurface, unwiredMemorySurface } from './data/unwired-surfaces.ts'
 import { StateGallery } from './preview/state-gallery.tsx'
 import { AppShell } from './shell/app-shell.tsx'
+import { LiveTranscriptSlot, LiveTranscriptSourceProvider } from './shell/live-transcript-source.tsx'
 import { installTheme } from './theme/install-theme.ts'
 import { TranscriptPanel } from './transcript-panel.tsx'
 
 export const inject = ['slots', 'sessions', 'uiSession', 'connection']
 
-type RootProps = PropsRenderSlots<'native.proof'> & Pick<GlobalStandardProps, 'useSessions'> & {
+type RootProps = PropsRenderSlots<'native.proof' | 'exodus.live-transcript'> & Pick<GlobalStandardProps, 'useSessions'> & {
   retain(id: SessionId): SessionReference
   refresh(): Promise<void>
   rpc: NativeRpcCaller
@@ -33,7 +34,19 @@ function readRequestedMode(): 'live' | 'mock' | null {
   return null
 }
 
-function LiveWorkspaceRoot({ rpc }: { readonly rpc: NativeRpcCaller }) {
+function LiveWorkspaceRoot({
+  rpc,
+  retain,
+  refresh,
+  SessionProvider,
+  renderLiveTranscriptSlot,
+}: {
+  readonly rpc: NativeRpcCaller
+  readonly retain: (id: SessionId) => SessionReference
+  readonly refresh: () => Promise<void>
+  readonly SessionProvider: ComponentType<{ readonly session: SessionReference; readonly children: ReactNode }>
+  readonly renderLiveTranscriptSlot: () => ReactNode
+}) {
   const surfaces = useMemo(() => ({
     mode: 'live' as const,
     hostPort: createLiveHostPort(rpc),
@@ -43,7 +56,14 @@ function LiveWorkspaceRoot({ rpc }: { readonly rpc: NativeRpcCaller }) {
 
   return (
     <SurfacesProvider surfaces={surfaces}>
-      <AppShell />
+      <LiveTranscriptSourceProvider
+        retain={retain}
+        refresh={refresh}
+        SessionProvider={SessionProvider}
+        renderLiveTranscriptSlot={renderLiveTranscriptSlot}
+      >
+        <AppShell />
+      </LiveTranscriptSourceProvider>
     </SurfacesProvider>
   )
 }
@@ -87,7 +107,15 @@ function NativeRoot({ useSessions, retain, refresh, rpc, SessionProvider, render
   }
 
   if (requestedMode === 'live') {
-    return <LiveWorkspaceRoot rpc={rpc} />
+    return (
+      <LiveWorkspaceRoot
+        rpc={rpc}
+        retain={retain}
+        refresh={refresh}
+        SessionProvider={SessionProvider}
+        renderLiveTranscriptSlot={() => renderSlot('exodus.live-transcript', {})}
+      />
+    )
   }
 
   if (error) return <p role="alert">{error}</p>
@@ -136,7 +164,10 @@ export function apply(ctx: Context): void {
   const connection = (ctx as unknown as { readonly connection: { readonly rpc: NativeRpcCaller } }).connection
   ctx.slots.register({
     name: 'root',
-    children: { 'native.proof': { kind: 'single', scope: 'session' } },
+    children: {
+      'native.proof': { kind: 'single', scope: 'session' },
+      'exodus.live-transcript': { kind: 'single', scope: 'session' },
+    },
     inject: () => ({
       retain: (id: SessionId) => ctx.sessions.retain(id, { source: 'mainView' }),
       refresh: () => ctx.sessions.refresh(),
@@ -144,4 +175,5 @@ export function apply(ctx: Context): void {
     }),
   }, NativeRoot)
   ctx.slots.register({ name: 'native.proof' }, NativeProof)
+  ctx.slots.register({ name: 'exodus.live-transcript' }, LiveTranscriptSlot)
 }

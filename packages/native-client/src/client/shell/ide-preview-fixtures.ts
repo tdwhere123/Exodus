@@ -1,3 +1,6 @@
+import type { ActiveBranchView } from './branch-view-types.ts'
+import type { PreviewResource } from './preview-resource-key.ts'
+
 export interface IdeDiffLine {
   readonly oldLn: string
   readonly newLn: string
@@ -374,5 +377,21 @@ export function getPreviewDocument(path: string): IdePreviewDocument {
       '// 模拟预览只读内容，不执行本地脚本也不发起外部网络请求。',
       `export const previewSource = '${filename}'`,
     ],
+  }
+}
+
+export function mockPreviewResource(
+  path: string,
+  workspace: string,
+  origin: PreviewResource['origin'],
+  branch: ActiveBranchView | undefined,
+): PreviewResource {
+  return {
+    executionTarget: branch && branch.kind !== 'main' && origin === 'branch' ? branch.branchId : 'mock-local',
+    workspace,
+    resourceId: path,
+    viewKind: 'document',
+    version: origin === 'branch' ? 'mock-snapshot' : 'mock-current',
+    origin,
   }
 }

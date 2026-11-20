@@ -5,7 +5,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
-import { ArrowUp, AtSign, Check, ChevronDown, Plus, Square } from 'lucide-react'
+import { AtSign, Check, ChevronDown, Plus } from 'lucide-react'
 import type {
   ContextDeliveryView,
   ConversationViewRef,
@@ -14,6 +14,7 @@ import type {
 } from '@exodus/protocol'
 import { UnwiredNotice } from '../data/provenance-ribbon.tsx'
 import type { ContextUsageEstimate } from './center-stream-model.ts'
+import { ComposerSendButton } from './composer-send-button.tsx'
 import { formatEffortLabel } from './model-label.ts'
 
 export type ComposerEffort = 'low' | 'medium' | 'high'
@@ -344,33 +345,12 @@ export function ContextUsageRing({
   )
 }
 
-export function ComposerControlStrip({
-  mode,
-  disabled,
-  sending,
-  sessionRunning,
-  canSend,
-  canStopPrimary,
-  modelValue,
-  modelShown,
-  modelOptions,
-  effort,
-  effortChoices,
-  roomCoordinatorLabel,
-  contextUsage,
-  memoryPort,
-  contextViewRef,
-  dataSource,
-  activeMenu,
-  onToggleMenu,
-  onModelChange,
-  onEffortChange,
-  onStop,
-}: {
+export interface ComposerControlStripProps {
   readonly mode: 'bot' | 'room'
   readonly disabled: boolean
   readonly sending: boolean
   readonly sessionRunning: boolean
+  readonly hasDraft: boolean
   readonly canSend: boolean
   readonly canStopPrimary: boolean
   readonly modelValue: string | null
@@ -379,6 +359,8 @@ export function ComposerControlStrip({
   readonly effort: ComposerEffort | null
   readonly effortChoices: readonly string[]
   readonly roomCoordinatorLabel?: string | undefined
+  readonly forkExecutionMode?: 'override' | 'frozen-readonly' | undefined
+  readonly frozenExecutionSummary?: string | undefined
   readonly contextUsage?: ContextUsageEstimate | null | undefined
   readonly memoryPort?: MemorySurfacePort | undefined
   readonly contextViewRef?: ConversationViewRef | null | undefined
@@ -387,18 +369,27 @@ export function ComposerControlStrip({
   readonly onToggleMenu: (kind: 'attach' | 'mention') => void
   readonly onModelChange?: ((value: string) => void) | undefined
   readonly onEffortChange?: ((effort: ComposerEffort) => void) | undefined
+  readonly onSteer?: (() => void) | undefined
   readonly onStop?: (() => void) | undefined
-}) {
-  const modelCanSwitch = mode === 'bot' && Boolean(onModelChange) && modelOptions.some(opt => !opt.disabled)
+}
+
+export function ComposerControlStrip({
+  mode, disabled, sending, sessionRunning, hasDraft, canSend, canStopPrimary,
+  modelValue, modelShown, modelOptions, effort, effortChoices,
+  roomCoordinatorLabel, forkExecutionMode, frozenExecutionSummary,
+  contextUsage, memoryPort, contextViewRef, dataSource, activeMenu,
+  onToggleMenu, onModelChange, onEffortChange, onSteer, onStop,
+}: ComposerControlStripProps) {
+  const isForkReadonly = forkExecutionMode === 'frozen-readonly'
+  const modelCanSwitch = mode === 'bot' && !isForkReadonly && Boolean(onModelChange) && modelOptions.some(opt => !opt.disabled)
   const effortOptions: readonly PickOption[] = effortChoices
     .map(item => {
       const label = formatEffortLabel(item)
       return label ? { value: item, label } : null
     })
     .filter((item): item is PickOption => item !== null)
-  const showEffort = mode === 'bot' && effortOptions.length > 0
+  const showEffort = mode === 'bot' && !isForkReadonly && effortOptions.length > 0
   const effortShown = formatEffortLabel(effort) ?? effortOptions[0]?.label ?? '中'
-  const isQueueing = (sending || sessionRunning) && canSend
 
   return (
     <div className="ex-composer__bar">
@@ -439,55 +430,60 @@ export function ComposerControlStrip({
           <span className="ex-composer__room-readonly" title="Room 对话遵循目标成员的默认配置">
             {roomCoordinatorLabel ?? '协调 · 默认配置'}
           </span>
+        ) : isForkReadonly ? (
+          <span
+            className="ex-composer__room-readonly"
+            data-fork-execution="frozen-readonly"
+            title="当前目录不可用，沿用该 Fork 冻结执行配置（只读）"
+          >
+            {frozenExecutionSummary ?? modelShown}
+          </span>
         ) : (
-          <ComposerPick
-            label="模型"
-            headerLabel={modelCanSwitch ? '模型' : '当前模型'}
-            value={modelValue}
-            shown={modelShown}
-            options={modelOptions}
-            disabled={disabled}
-            readOnly={!modelCanSwitch}
-            dataPicker="model"
-            onValueChange={onModelChange}
-          />
+          <span
+            className="ex-composer__exec-group"
+            {...(forkExecutionMode ? { 'data-fork-execution': forkExecutionMode } : {})}
+          >
+            <ComposerPick
+              label="模型"
+              headerLabel={forkExecutionMode === 'override' ? '仅本分支后续请求' : (modelCanSwitch ? '模型' : '当前模型')}
+              value={modelValue}
+              shown={modelShown}
+              options={modelOptions}
+              disabled={disabled}
+              readOnly={!modelCanSwitch}
+              dataPicker="model"
+              onValueChange={onModelChange}
+            />
+
+            {showEffort && (
+              <ComposerPick
+                label="思考强度"
+                headerLabel={forkExecutionMode === 'override' ? '分支思考强度' : '思考强度'}
+                value={effort}
+                shown={effortShown}
+                options={effortOptions}
+                disabled={disabled}
+                readOnly={!onEffortChange}
+                dataPicker="effort"
+                onValueChange={next => {
+                  const normalized = normalizeComposerEffort(next)
+                  if (normalized) onEffortChange?.(normalized)
+                }}
+              />
+            )}
+          </span>
         )}
 
-        {showEffort && (
-          <ComposerPick
-            label="思考强度"
-            headerLabel="思考强度"
-            value={effort}
-            shown={effortShown}
-            options={effortOptions}
-            disabled={disabled}
-            readOnly={!onEffortChange}
-            dataPicker="effort"
-            onValueChange={next => {
-              const normalized = normalizeComposerEffort(next)
-              if (normalized) onEffortChange?.(normalized)
-            }}
-          />
-        )}
-
-        <button
-          type={canStopPrimary ? 'button' : 'submit'}
-          className="ex-send-btn"
-          disabled={!canStopPrimary && !canSend}
-          onClick={canStopPrimary ? onStop : undefined}
-          aria-label={canStopPrimary ? '停止' : isQueueing ? '加入队列' : '发送消息'}
-          title={canStopPrimary ? '停止当前回复（保留等待队列）' : isQueueing ? '加入队列' : '发送消息'}
-          data-action="send-message"
-          data-stopping={canStopPrimary ? 'true' : 'false'}
-          data-ready={canSend ? 'true' : 'false'}
-        >
-          <span className="ex-send-btn__icon ex-send-btn__icon--send" aria-hidden="true">
-            <ArrowUp size={16} strokeWidth={1.5} />
-          </span>
-          <span className="ex-send-btn__icon ex-send-btn__icon--stop" aria-hidden="true">
-            <Square size={10} strokeWidth={1.5} />
-          </span>
-        </button>
+        <ComposerSendButton
+          mode={mode}
+          canSend={canSend}
+          canStopPrimary={canStopPrimary}
+          sending={sending}
+          sessionRunning={sessionRunning}
+          hasDraft={hasDraft}
+          onSteer={onSteer}
+          onStop={onStop}
+        />
       </div>
     </div>
   )

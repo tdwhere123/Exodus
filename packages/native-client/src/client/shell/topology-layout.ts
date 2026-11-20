@@ -74,3 +74,18 @@ export function computeTopologyLayout(nodes: readonly TopologyLayoutNode[]): Top
 
   return { coords, lanes: Math.max(1, nextLane), rows: maxRow + 1 }
 }
+
+
+export function focusRoomTrackNodes<T extends TopologyLayoutNode & {
+  readonly ownerBotId: string
+  readonly speakerKind?: string | undefined
+}>(nodes: readonly T[], botId: string): readonly T[] {
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const visible = new Set(nodes.filter(node => node.parentId === null || node.ownerBotId === botId
+    || (node.kind === 'main' && node.speakerKind === 'user')).map(node => node.id))
+  return nodes.filter(node => visible.has(node.id)).map(node => {
+    let parentId = node.parentId
+    while (parentId && !visible.has(parentId)) parentId = byId.get(parentId)?.parentId ?? null
+    return parentId === node.parentId ? node : { ...node, parentId }
+  })
+}

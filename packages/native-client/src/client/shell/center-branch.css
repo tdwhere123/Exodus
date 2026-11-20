@@ -15,6 +15,11 @@
   background: color-mix(in srgb, var(--ex-surface-sunken) 82%, var(--ex-canvas));
 }
 
+.ex-origin-notice {
+  margin: 8px var(--ex-space-4) 0;
+  flex-shrink: 0;
+}
+
 .ex-branch-banner__lead {
   display: flex;
   align-items: center;

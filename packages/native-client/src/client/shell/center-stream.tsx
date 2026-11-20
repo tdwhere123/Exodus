@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Check, Copy, GitBranch } from 'lucide-react'
 import type { BotRecord, RoomMessage } from '@exodus/protocol'
 import { CreationResultCard } from '../onboarding/creation-result-card.tsx'
@@ -175,12 +175,14 @@ export function RoomChatStream({
   messages,
   botMap,
   delegationsByMessage = {},
+  renderMessageDeliveries,
   onSelectBot,
   onSelectBranchView,
 }: {
   readonly messages: readonly RoomMessage[]
   readonly botMap: ReadonlyMap<string, BotRecord>
   readonly delegationsByMessage?: Readonly<Record<string, readonly InlineDelegationItem[]>> | undefined
+  readonly renderMessageDeliveries?: ((message: RoomMessage) => ReactNode) | undefined
   readonly onSelectBot?: ((botId: string) => void) | undefined
   readonly onSelectBranchView?: ((view: ActiveBranchView) => void) | undefined
 }) {
@@ -206,6 +208,7 @@ export function RoomChatStream({
                 <div className="ex-msg-user">
                   <ProseParagraphs text={msg.body} />
                 </div>
+                {renderMessageDeliveries?.(msg)}
               </div>
             </div>
           )

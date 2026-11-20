@@ -100,6 +100,8 @@ export class FakeNative implements NativeRuntime {
     return [...this.require(sessionId).events]
   }
 
+  async listModelCatalog() { return [] }
+
   async resolveModelContextWindow(providerId: string, modelId: string): Promise<number | null> {
     const key = `${providerId}/${modelId}`
     if (this.modelContextWindows.has(key)) return this.modelContextWindows.get(key) ?? null

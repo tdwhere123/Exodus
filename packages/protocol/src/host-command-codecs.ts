@@ -68,6 +68,7 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
     fileRefs: fileRefsCheck,
     targetTurn: nonNegInt,
     mode: value => { if (value !== 'queue' && value !== 'steer') throw new Error('invalid mode') },
+    executionOverride: shape({ providerId: nonEmptyString, modelId: nonEmptyString }, { effort: nullable(nonEmptyString) }),
   }),
   reconcile: shape({ requestId: nonEmptyString }),
   queue: shape({ bindingId: nonEmptyString }),
@@ -245,7 +246,9 @@ function validateQueue(value: unknown): void {
   const item = object(value)
   nonEmptyString(item.sessionId)
   nonEmptyString(item.bindingId)
-  if (!['idle', 'running', 'missing'].includes(String(item.agentStatus))) throw new Error('invalid Agent status')
+  if (item.agentStatus !== 'idle' && item.agentStatus !== 'running' && item.agentStatus !== 'missing') throw new Error('invalid Agent status')
+  nullable(posInt)(item.activeTurn)
+  if (item.agentStatus !== 'running' && item.activeTurn !== null) throw new Error('active Turn requires a running Agent')
   list(shape({
     itemId: nonEmptyString,
     text: textString,

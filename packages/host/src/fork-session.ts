@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   parseWorkResultDeliveryMode,
   type FrozenSendSnapshot,
+  type SendCommand,
   type SessionBinding,
   type WorkDispatchReceipt,
   type WorkItem,
@@ -55,6 +56,30 @@ export type MergeWorkResultInput = {
   readonly workItemId: string
   readonly attemptId: string
   readonly deliveryMode?: WorkResultDeliveryMode
+}
+
+export async function validateForkExecutionOverride(
+  native: NativeRuntime,
+  { providerId, modelId, effort }: NonNullable<SendCommand['executionOverride']>,
+): Promise<void> {
+  const catalog = await native.listModelCatalog()
+  const model = catalog.find(entry => entry.providerId === providerId && entry.modelId === modelId)
+  if (model === undefined) throw denied('executionOverride model is not in the native catalog')
+  if (effort != null && !model.efforts.includes(effort)) throw denied('executionOverride effort is unsupported by the model')
+}
+
+export function forkExecutionConfig(store: HostStore, binding: SessionBinding): FrozenSendSnapshot | undefined {
+  // Fork creation is the baseline. Only explicit next-Turn overrides supersede it,
+  // including queued overrides whose Turns have yet to be claimed.
+  const row = store.db.prepare(`
+    SELECT snapshot_json FROM accepted_requests
+    WHERE binding_id = ? AND execution_overridden = 1 ORDER BY rowid DESC LIMIT 1
+  `).get(binding.bindingId) ?? store.db.prepare(`
+    SELECT frozen_config_json AS snapshot_json FROM work_attempts
+    WHERE work_item_id = ? AND executor_kind = 'bot_fork' AND (binding_id = ? OR planned_session_id = ?)
+    ORDER BY attempt_no DESC LIMIT 1
+  `).get(binding.workItemId, binding.bindingId, binding.dshSessionId)
+  return row === undefined ? undefined : JSON.parse(row.snapshot_json as string) as FrozenSendSnapshot
 }
 
 export function parseForkCutPoint(ref: string | null): { cutSeq: number, cutTurn: number } | undefined {

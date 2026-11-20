@@ -8,6 +8,7 @@ import {
   type DragEvent,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react'
 import { AlertCircle, Folder, GitBranch } from 'lucide-react'
 import type {
@@ -55,6 +56,8 @@ export type ComposerProps = {
   readonly effort?: ComposerEffort | null | undefined
   readonly effortChoices?: readonly string[] | undefined
   readonly roomCoordinatorLabel?: string | undefined
+  readonly forkExecutionMode?: 'override' | 'frozen-readonly' | undefined
+  readonly frozenExecutionSummary?: string | undefined
   readonly cwd?: string | null | undefined
   readonly gitBranch?: string | null | undefined
   readonly dataSource?: DataSource | undefined
@@ -62,12 +65,14 @@ export type ComposerProps = {
   readonly contextViewRef?: ConversationViewRef | null | undefined
   readonly contextUsage?: ContextUsageEstimate | null | undefined
   readonly runStripState?: ComposerRunStripState | null | undefined
+  readonly queueStripNode?: ReactNode
   readonly workspaceFiles?: readonly WorkspaceFileCandidate[] | undefined
   readonly mentionBots?: readonly BotRecord[] | undefined
   readonly initialAttachments?: readonly ComposerAttachment[] | undefined
   readonly mockImageDataUrl?: string | undefined
   readonly onChange: (value: string) => void
-  readonly onSubmit: (payload: ComposerSubmitPayload) => void
+  readonly onSubmit: (payload: ComposerSubmitPayload) => void | Promise<boolean>
+  readonly onSteer?: ((text: string) => void) | undefined
   readonly onStop?: (() => void) | undefined
   readonly onOpenRunDetails?: ((view: Extract<ActiveBranchView, { kind: 'worker' }>) => void) | undefined
   readonly onModelChange?: ((modelSpec: string) => void) | undefined
@@ -97,6 +102,8 @@ export function Composer({
   effort = null,
   effortChoices = [],
   roomCoordinatorLabel,
+  forkExecutionMode,
+  frozenExecutionSummary,
   cwd = null,
   gitBranch = null,
   dataSource = 'live',
@@ -104,12 +111,14 @@ export function Composer({
   contextViewRef = null,
   contextUsage = null,
   runStripState = null,
+  queueStripNode,
   workspaceFiles = [],
   mentionBots = [],
   initialAttachments = [],
   mockImageDataUrl,
   onChange,
   onSubmit,
+  onSteer,
   onStop,
   onOpenRunDetails,
   onModelChange,
@@ -203,7 +212,7 @@ export function Composer({
     return () => observer.disconnect()
   }, [])
 
-  const submitPayload = useCallback(() => {
+  const submitPayload = useCallback(async () => {
     if (!canSend) return
     if (hasUnwiredImage) {
       setLocalError('当前协议暂未接入图片附件传输（mock_unwired），请先移除模拟图片缩略图后再发送。')
@@ -216,12 +225,14 @@ export function Composer({
     const mentionedBotIds = attachments
       .filter((att): att is Extract<ComposerAttachment, { kind: 'bot' }> => att.kind === 'bot')
       .map(att => att.bot.botId)
-    onSubmit({ fileRefs, mentionedBotIds })
+    if (await onSubmit({ fileRefs, mentionedBotIds })) {
+      setAttachments(current => current.filter(item => !attachments.includes(item)))
+    }
   }, [canSend, hasUnwiredImage, attachments, onSubmit])
 
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    submitPayload()
+    void submitPayload()
   }
 
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -234,7 +245,7 @@ export function Composer({
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault()
-      submitPayload()
+      void submitPayload()
     }
   }
 
@@ -299,6 +310,7 @@ export function Composer({
 
   return (
     <div ref={wrapRef} className="ex-composer-wrap" data-composer-floating="true">
+      {queueStripNode}
       <ComposerRunStrip
         state={runStripState}
         onOpenDetails={onOpenRunDetails}
@@ -374,6 +386,7 @@ export function Composer({
             disabled={disabled}
             sending={sending}
             sessionRunning={sessionRunning}
+            hasDraft={hasDraft}
             canSend={canSend}
             canStopPrimary={canStopPrimary}
             modelValue={modelValue}
@@ -382,6 +395,8 @@ export function Composer({
             effort={effort}
             effortChoices={effortChoices}
             roomCoordinatorLabel={roomCoordinatorLabel}
+            forkExecutionMode={forkExecutionMode}
+            frozenExecutionSummary={frozenExecutionSummary}
             contextUsage={contextUsage}
             memoryPort={memoryPort}
             contextViewRef={contextViewRef}
@@ -390,6 +405,7 @@ export function Composer({
             onToggleMenu={kind => setActiveMenu(prev => (prev === kind ? null : kind))}
             onModelChange={onModelChange}
             onEffortChange={onEffortChange}
+            onSteer={onSteer && hasDraft ? () => { onSteer(value) } : undefined}
             onStop={onStop}
           />
         </div>

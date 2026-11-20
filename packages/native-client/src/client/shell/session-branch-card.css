@@ -358,3 +358,57 @@
     animation: none !important;
   }
 }
+
+.ex-companion-work__controls {
+  display: flex;
+  align-items: center;
+}
+
+.ex-companion-work__controls .ex-companion-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.ex-companion-work__cancel {
+  flex: 0 0 24px;
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ex-radius-sm);
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  cursor: pointer;
+}
+
+.ex-companion-work__cancel:hover,
+.ex-companion-work__cancel:focus-visible {
+  background: var(--ex-selected);
+  color: var(--ex-ink);
+}
+
+.ex-companion-work__cancel:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.ex-companion-work__attempt,
+.ex-companion-work__notice,
+.ex-companion-work__pending {
+  color: var(--ex-ink-secondary);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.ex-companion-work__attempt,
+.ex-companion-work__notice {
+  display: grid;
+  gap: 2px;
+  margin: 0 4px 4px 24px;
+}
+
+.ex-companion-work__pending summary {
+  padding: 5px 8px;
+  cursor: pointer;
+}

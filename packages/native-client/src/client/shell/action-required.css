@@ -1,0 +1,86 @@
+.ex-action-required-list {
+  display: grid;
+  gap: 2px;
+}
+
+.ex-action-required-row {
+  display: grid;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  color: var(--ex-ink);
+  font-size: 12px;
+}
+
+.ex-action-required-row:hover,
+.ex-action-required-row:focus-within {
+  background: var(--ex-action-row-hover);
+}
+
+.ex-action-required-row__summary {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+
+.ex-action-required-row__dot {
+  flex: 0 0 6px;
+  height: 6px;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--ex-status-waiting-icon);
+}
+
+.ex-action-required-row[data-action-status="interrupted"] .ex-action-required-row__dot {
+  background: var(--ex-ink-tertiary);
+}
+
+.ex-action-required-row__processing {
+  margin-inline-start: auto;
+  color: var(--ex-ink-secondary);
+  white-space: nowrap;
+}
+
+.ex-action-required-row__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-inline-start: 13px;
+}
+
+.ex-action-required-row__controls button {
+  padding: 3px 8px;
+  border: 1px solid var(--ex-border);
+  border-radius: 5px;
+  background: var(--ex-surface-raised);
+  color: var(--ex-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ex-action-required-row__controls button:hover {
+  background: var(--ex-selected);
+}
+
+.ex-action-required-row__question,
+.ex-action-required-row__question label {
+  display: grid;
+  gap: 4px;
+}
+
+.ex-action-required-row__question input,
+.ex-action-required-row__question select {
+  width: 100%;
+  border: 1px solid var(--ex-border);
+  border-radius: 5px;
+  background: var(--ex-surface-raised);
+  color: var(--ex-ink);
+  font: inherit;
+}
+
+.ex-action-required-row__feedback {
+  margin: 0 0 0 13px;
+  color: var(--ex-ink-secondary);
+  overflow-wrap: anywhere;
+}

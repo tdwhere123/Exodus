@@ -8,10 +8,12 @@ import {
 } from 'react'
 import { Eye, Folder, GitCompare, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
 import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
+import type { ActiveBranchView } from './branch-view-types.ts'
 import {
   MOCK_IDE_DIFFS,
   MOCK_IDE_TREE,
   MOCK_IDE_WORKSPACE,
+  mockPreviewResource,
   type IdeTreeNode,
 } from './ide-preview-fixtures.ts'
 import {
@@ -27,6 +29,9 @@ import {
   RIGHT_PANEL_MIN,
   useElasticOvershoot,
 } from './panel-resize.ts'
+import {
+  closePreview, emptyPreviewTabs, openPreview, previewResourceKey, type PreviewRegistry, type PreviewTabs,
+} from './preview-resource-key.ts'
 import type { IdePanelTab, RightPanelTab } from './route-state.ts'
 
 const IDE_TABS: readonly {
@@ -55,9 +60,12 @@ export interface RightPanelProps {
   readonly dragging: boolean
   readonly hasOverlayOpen?: boolean | undefined
   readonly dataSource: DataSource
+  readonly subjectKey?: string | undefined
+  readonly resourceOrigin?: 'composer' | 'branch' | undefined
   readonly workspaceCwd?: string | null | undefined
   readonly activeBot?: BotRecord | null | undefined
   readonly activeRoom?: RoomRecord | null | undefined
+  readonly activeBranchView?: ActiveBranchView | undefined
   readonly onResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void
   readonly onResizeWidth?: ((width: number) => void) | undefined
   readonly onSelectTab: (tab: RightPanelTab) => void
@@ -71,9 +79,12 @@ export function RightPanel({
   dragging,
   hasOverlayOpen = false,
   dataSource,
+  subjectKey = '',
+  resourceOrigin = 'composer',
   workspaceCwd,
   activeBot,
   activeRoom,
+  activeBranchView,
   onResizeStart,
   onResizeWidth,
   onSelectTab,
@@ -89,12 +100,9 @@ export function RightPanel({
   const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(
     () => collectDefaultOpenDirs(MOCK_IDE_TREE, new Set()),
   )
-  const [openPreviewPaths, setOpenPreviewPaths] = useState<readonly string[]>(() => [
-    MOCK_IDE_DIFFS[0]!.path,
-  ])
-  const [activePreviewPath, setActivePreviewPath] = useState<string | null>(
-    () => MOCK_IDE_DIFFS[0]!.path,
-  )
+  const [previewRegistry, setPreviewRegistry] = useState<PreviewRegistry>(() => new Map())
+  const previewTabs = previewRegistry.get(subjectKey) ?? emptyPreviewTabs
+  const activeResource = previewTabs.activeKey ? previewTabs.resources.get(previewTabs.activeKey) : undefined
   const launcherItemRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   const isMock = dataSource === 'mock_unwired'
@@ -123,7 +131,12 @@ export function RightPanel({
   const panelStyle = { '--ex-right-width': `${width}px` } as CSSProperties
   const resizerStyle = { '--ex-resizer-overshoot': `${overshootPx}px` } as CSSProperties
   const subjectName = activeRoom?.name ?? activeBot?.name ?? '当前会话'
-  const workspaceLabel = isMock ? MOCK_IDE_WORKSPACE.rootLabel : (workspaceCwd ?? '未绑定工作区')
+  const workspaceLabel = workspaceCwd ?? (isMock ? MOCK_IDE_WORKSPACE.rootLabel : '未绑定工作区')
+  const fileFromCurrentScope = isMock && activeResource && previewTabs.activeKey === previewResourceKey(
+    mockPreviewResource(activeResource.resourceId, workspaceLabel, resourceOrigin, activeBranchView),
+  ) ? activeResource.resourceId : null
+  const contextOrigin = activeTab === 'preview' ? activeResource?.origin ?? resourceOrigin : resourceOrigin
+  const contextWorkspace = activeTab === 'preview' ? activeResource?.workspace ?? workspaceLabel : workspaceLabel
 
   const handleToggleMaximize = () => {
     if (!onResizeWidth) return
@@ -169,18 +182,14 @@ export function RightPanel({
     })
   }
 
-  const handleOpenFileInPreview = (path: string) => {
-    setOpenPreviewPaths(prev => (prev.includes(path) ? prev : [...prev, path]))
-    setActivePreviewPath(path)
-    onSelectTab('preview')
+  const updatePreview = (update: (tabs: PreviewTabs) => PreviewTabs) => {
+    setPreviewRegistry(previous => new Map(previous).set(subjectKey, update(previous.get(subjectKey) ?? emptyPreviewTabs)))
   }
 
-  const handleClosePreviewTab = (path: string) => {
-    setOpenPreviewPaths(prev => {
-      const next = prev.filter(item => item !== path)
-      if (activePreviewPath === path) setActivePreviewPath(next[next.length - 1] ?? null)
-      return next
-    })
+  const handleOpenFileInPreview = (path: string) => {
+    const resource = mockPreviewResource(path, workspaceLabel, resourceOrigin, activeBranchView)
+    updatePreview(tabs => openPreview(tabs, resource))
+    onSelectTab('preview')
   }
 
   const handleResizerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -248,6 +257,7 @@ export function RightPanel({
         style={panelStyle}
         data-overlay="true"
         data-right-panel="true"
+        data-resource-origin={contextOrigin}
         data-panel-view={activeTab ?? 'launcher'}
         aria-label="右侧工作区面板"
       >
@@ -322,17 +332,18 @@ export function RightPanel({
             activeTab={activeTab}
             isMock={isMock}
             subjectName={subjectName}
-            workspaceLabel={workspaceLabel}
+            workspaceLabel={contextWorkspace}
+            resourceOrigin={contextOrigin}
             totalAdded={totalDiffStats.added}
             totalDeleted={totalDiffStats.deleted}
             allDiffsExpanded={allDiffsExpanded}
             fileFilter={fileFilter}
-            openPreviewPaths={openPreviewPaths}
-            activePreviewPath={activePreviewPath}
+            previewTabs={previewTabs}
+            activePreviewPath={activeTab === 'files' ? fileFromCurrentScope : activeResource?.resourceId ?? null}
             onToggleAllDiffs={handleToggleAllDiffs}
             onChangeFilter={setFileFilter}
-            onSelectPreviewPath={setActivePreviewPath}
-            onClosePreviewTab={handleClosePreviewTab}
+            onSelectPreviewKey={key => updatePreview(tabs => ({ ...tabs, activeKey: key }))}
+            onClosePreviewTab={key => updatePreview(tabs => closePreview(tabs, key))}
           />
         )}
 
@@ -375,12 +386,12 @@ export function RightPanel({
               dataSource={dataSource}
               filterQuery={fileFilter}
               openDirs={openDirs}
-              selectedFilePath={activePreviewPath ?? ''}
+              selectedFilePath={fileFromCurrentScope ?? ''}
               onToggleDir={handleToggleDir}
               onSelectFile={handleOpenFileInPreview}
             />
           ) : (
-            <IdePreviewView dataSource={dataSource} activeFilePath={activePreviewPath} />
+            <IdePreviewView dataSource={dataSource} activeFilePath={activeResource?.resourceId ?? null} />
           )}
         </div>
       </aside>

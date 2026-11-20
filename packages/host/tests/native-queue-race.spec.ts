@@ -1,6 +1,47 @@
 import { expect, it } from 'vitest'
+import { hostPort } from '@exodus/protocol'
 import { nativeFixture } from './native-fixture.ts'
 const fixture = nativeFixture()
+
+it('reports the current Turn through the queue RPC for Steer and Stop after the first Turn', async () => {
+  const { ctx, chain, bot, binding, agent } = await fixture()
+  const peer = ctx.connection.createPeer({ principal: { kind: 'owner' } })
+  const port = hostPort('live', (method, request) => ctx.typertGateway.invoke({
+    peer, namespace: 'exodus', method, args: { request },
+  }))
+  const target = { bindingId: binding.bindingId }
+  const entered = latch(), release = latch()
+  try {
+    await expect(port.request('queue', target)).resolves.toMatchObject({ agentStatus: 'idle', activeTurn: null })
+    await port.request('send', { requestId: 'first-turn', botId: bot.botId, text: 'complete first Turn' })
+    await agent.whenIdle()
+    chain.adapter.responder = async function* (options) {
+      entered.resolve()
+      await Promise.race([release.promise, new Promise<void>(resolve => options.signal!.addEventListener('abort', () => resolve(), { once: true }))])
+      options.signal!.throwIfAborted()
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+
+    await port.request('send', { requestId: 'second-turn', botId: bot.botId, text: 'hold second Turn' })
+    await entered.promise
+    const snapshot = await port.request('queue', target)
+    expect(snapshot).toMatchObject({ agentStatus: 'running', activeTurn: 2 })
+    await expect(port.request('stop', { ...target, turn: 1 })).rejects.toThrow(/no longer current/)
+    const steer = await port.request('send', {
+      ...target, requestId: 'steer-second', botId: bot.botId, text: 'steer second Turn',
+      mode: 'steer', targetTurn: snapshot.activeTurn!,
+    })
+    expect(steer).toMatchObject({ deliveryState: 'native_accepted', snapshot: { steerTargetTurn: 2 } })
+    await expect(port.request('stop', { ...target, turn: snapshot.activeTurn! })).resolves.toMatchObject({
+      result: 'cancellation_requested', stoppedTurn: null,
+    })
+    await agent.whenIdle()
+    await expect(port.request('queue', target)).resolves.toMatchObject({ agentStatus: 'idle', activeTurn: null })
+  } finally {
+    release.resolve()
+    await peer.dispose()
+  }
+}, 30_000)
 
 it('does not acknowledge a queue splice whose persistence barrier fails, and preserves native mutation evidence', async () => {
   const { host, ctx, chain, bot, binding, agent } = await fixture()

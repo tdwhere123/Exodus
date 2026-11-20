@@ -348,6 +348,10 @@ const MIGRATIONS: readonly string[] = [
   END
   WHERE avatar_spec_json IS NULL;
   `,
+  `
+  ALTER TABLE accepted_requests ADD COLUMN execution_overridden INTEGER NOT NULL DEFAULT 0 CHECK (execution_overridden IN (0, 1));
+  CREATE INDEX accepted_fork_execution_overrides ON accepted_requests (binding_id) WHERE execution_overridden = 1;
+  `,
 ]
 
 function processStart(pid: number): string {

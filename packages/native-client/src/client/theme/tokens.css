@@ -224,6 +224,17 @@
   --ex-tree-tsx: #2F7A55;
   --ex-tree-json: #9A7434;
 
+  /* Queue strip, Room delivery chips, Jump-to-latest & ActionRequired aliases */
+  --ex-queue-item-bg: color-mix(in srgb, var(--ex-surface-raised) 86%, var(--ex-surface-sunken));
+  --ex-queue-item-hover: color-mix(in srgb, var(--ex-selected) 56%, var(--ex-surface-raised));
+  --ex-delivery-chip-bg: color-mix(in srgb, var(--ex-surface-sunken) 82%, var(--ex-canvas));
+  --ex-delivery-chip-border: color-mix(in srgb, var(--ex-border) 88%, transparent);
+  --ex-delivery-chip-ink: var(--ex-ink-secondary);
+  --ex-jump-latest-bg: color-mix(in srgb, var(--ex-surface-raised) 92%, var(--ex-glaze-celadon));
+  --ex-jump-latest-shadow: var(--ex-shadow-dock);
+  --ex-action-row-hover: color-mix(in srgb, var(--ex-status-waiting-bg) 52%, var(--ex-surface-raised));
+  --ex-reconcile-ink: var(--ex-status-unknown-text);
+
   /* Focus ring */
   --ex-focus-ring: 0 0 0 2px var(--ex-canvas), 0 0 0 4px var(--ex-accent);
 }

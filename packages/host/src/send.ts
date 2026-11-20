@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { accessSync, closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
-import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort, NativeDeliveryResult } from '@exodus/protocol'
+import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort, NativeDeliveryResult, SendCommand } from '@exodus/protocol'
 import { MAX_DISPATCH_ATTEMPTS } from '@exodus/protocol'
 import {
   acquireDispatchLease, beginSubmit, dispatchableStates, HostNativeDelivery,
@@ -9,7 +9,7 @@ import {
 import { digestStableJson } from './digest.ts'
 import { denied, invalid, payloadConflict } from './errors.ts'
 import { bindingBySession, getBinding, mainBindingForBot, managedBindingBySession } from './bindings.ts'
-import { assertForkAudience, parseForkCutPoint } from './fork-session.ts'
+import { assertForkAudience, forkExecutionConfig, parseForkCutPoint, validateForkExecutionOverride } from './fork-session.ts'
 import { getBot, readSettings, requireActiveBot } from './identity.ts'
 import { resolveFileRefPath, resolveSendCwd } from './path.ts'
 import { requireActiveRoom, requireActiveRoomMember } from './rooms.ts'
@@ -18,6 +18,7 @@ import {
 } from './send-authority.ts'
 import type { NativeRuntime } from './native-runtime.ts'
 import type { HostStore } from './store.ts'
+import { turnSnapshot } from './turn-bindings.ts'
 import { getWorkItem } from './work-items.ts'
 
 export type AcceptSendInput = {
@@ -29,6 +30,7 @@ export type AcceptSendInput = {
   readonly cwd?: string | null
   readonly fileRefs?: readonly { readonly path: string }[]
   readonly mode?: 'queue' | 'steer'
+  readonly executionOverride?: SendCommand['executionOverride']
 }
 
 export type AcceptedSend = {
@@ -65,6 +67,7 @@ export function getAcceptedRequest(store: HostStore, requestId: string): Accepte
 }
 
 export function callerPayloadDigest(input: AcceptSendInput): string {
+  const override = input.executionOverride
   return digestStableJson({
     botId: input.botId,
     bindingId: input.bindingId ?? null,
@@ -73,6 +76,9 @@ export function callerPayloadDigest(input: AcceptSendInput): string {
     cwd: input.cwd === undefined ? null : input.cwd,
     fileRefs: (input.fileRefs ?? []).map(ref => ref.path),
     mode: input.mode ?? 'queue',
+    ...(override === undefined ? {} : { executionOverride: {
+      providerId: override.providerId, modelId: override.modelId, effort: override.effort ?? null,
+    } }),
   })
 }
 
@@ -91,6 +97,10 @@ export async function acceptSend(
   port: NativeDeliveryPort = new HostNativeDelivery(store, native),
 ): Promise<AcceptedSend> {
   if (!resourcePolicies.has(store)) installResourcePolicy(store, () => workspaceRoot)
+  if (input.executionOverride !== undefined && getAcceptedRequest(store, input.requestId) === undefined) {
+    requireSendBinding(store, input)
+    await validateForkExecutionOverride(native, input.executionOverride)
+  }
   const accepted = store.transact(() => prepareSend(store, native, workspaceRoot, input))
   return reconcileAccepted(store, port, accepted)
 }
@@ -221,40 +231,6 @@ async function dispatchOwned(
   return recordOutcome(store, delivery, submitted)
 }
 
-export function turnSnapshot(
-  store: HostStore,
-  dshSessionId: string,
-  turn: number,
-): FrozenSendSnapshot | undefined {
-  const row = store.db.prepare(
-    'SELECT snapshot_json FROM turn_bindings WHERE dsh_session_id = ? AND turn = ?',
-  ).get(dshSessionId, turn) as { snapshot_json: string } | undefined
-  if (row === undefined) return undefined
-  return JSON.parse(row.snapshot_json) as FrozenSendSnapshot
-}
-
-export function latestTurnBinding(store: HostStore, dshSessionId: string): { requestId: string, snapshot: FrozenSendSnapshot } | undefined {
-  const row = store.db.prepare(
-    'SELECT request_id, snapshot_json FROM turn_bindings WHERE dsh_session_id = ? ORDER BY turn DESC LIMIT 1',
-  ).get(dshSessionId) as { request_id: string, snapshot_json: string } | undefined
-  return row === undefined ? undefined : { requestId: row.request_id, snapshot: JSON.parse(row.snapshot_json) as FrozenSendSnapshot }
-}
-
-export function bindTurnSnapshot(
-  store: HostStore,
-  dshSessionId: string,
-  turn: number,
-  requestId: string,
-  snapshot: FrozenSendSnapshot,
-): FrozenSendSnapshot {
-  const existing = turnSnapshot(store, dshSessionId, turn)
-  if (existing !== undefined) return existing
-  store.db.prepare(
-    'INSERT INTO turn_bindings (dsh_session_id, turn, request_id, snapshot_json) VALUES (?, ?, ?, ?)',
-  ).run(dshSessionId, turn, requestId, JSON.stringify(snapshot))
-  return snapshot
-}
-
 export function snapshotForNativeRequest(
   store: HostStore,
   sessionId: string,
@@ -287,9 +263,7 @@ function prepareSend(
   const bot = requireActiveBot(store, input.botId)
   const text = input.text.trim()
   if (text.length === 0) throw invalid('send text is required')
-  const binding = input.bindingId === undefined ? requireMainBinding(store, input.botId) : getBinding(store, input.bindingId)
-  if (binding.botId !== input.botId || binding.status !== 'active') throw denied('binding is not active for this Bot')
-  if (binding.kind !== 'bot_main' && binding.kind !== 'bot_fork') throw denied('this binding accepts work only through its causal owner')
+  const binding = requireSendBinding(store, input)
   const mode = input.mode ?? 'queue'
   const snapshot = freezeSnapshot(store, native, workspaceRoot, input, bot, binding, mode)
   const nativeRequestId = input.requestId
@@ -298,11 +272,11 @@ function prepareSend(
     INSERT INTO accepted_requests (
       request_id, payload_digest, binding_id, snapshot_json, text, mode,
       admission_state, delivery_state, native_request_id, native_receipt_ref,
-      retry_count, lease_version, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'accepted', 'pending_dispatch', ?, NULL, 0, 0, ?, ?)
+      retry_count, lease_version, created_at, updated_at, execution_overridden
+    ) VALUES (?, ?, ?, ?, ?, ?, 'accepted', 'pending_dispatch', ?, NULL, 0, 0, ?, ?, ?)
   `).run(
     input.requestId, digest, binding.bindingId, JSON.stringify(snapshot), text, mode,
-    nativeRequestId, now, now,
+    nativeRequestId, now, now, Number(mode === 'queue' && input.executionOverride !== undefined),
   )
   store.db.prepare(`
     INSERT INTO outbox (
@@ -327,39 +301,48 @@ function freezeSnapshot(
   workspaceRoot: string | undefined,
   input: AcceptSendInput,
   bot: ReturnType<typeof requireActiveBot>,
-  binding: ReturnType<typeof requireMainBinding>,
+  binding: ReturnType<typeof requireSendBinding>,
   mode: 'queue' | 'steer',
 ): FrozenSendSnapshot {
+  const override = input.executionOverride
   if (mode === 'steer') {
     const turn = native.currentTurn(binding.dshSessionId)
     if (turn === null || input.targetTurn !== turn) throw denied('Steer target Turn is no longer current')
     const active = turnSnapshot(store, binding.dshSessionId, turn)
     if (active === undefined) throw denied('explicit Steer requires an active Turn freeze')
     if (input.cwd !== undefined || (input.fileRefs?.length ?? 0) > 0) throw denied('Steer cannot change execution resources')
+    if (override !== undefined && (override.providerId !== active.providerId || override.modelId !== active.modelId
+      || (override.effort ?? null) !== active.effort)) throw denied('Steer cannot change the active Turn execution config')
     return {
       ...active,
       bindingId: binding.bindingId,
       steerTargetTurn: turn,
     }
   }
-  if (bot.readinessState !== 'ready' || bot.defaultProviderId === null || bot.defaultModelId === null) {
-    throw denied('bot model is unavailable')
-  }
+  const execution = override
+    ?? (binding.kind === 'bot_fork' ? forkExecutionConfig(store, binding) : undefined)
+    ?? botExecutionConfig(bot)
   const cwd = resolveSendCwd(workspaceRoot, input.cwd === undefined ? null : input.cwd)
   const fileRefs = (input.fileRefs ?? []).map(ref => {
     const path = resolveFileRefPath(workspaceRoot, cwd, ref.path)
     return { path, version: fileDigest(readResource(path)) }
   })
   return {
-    providerId: bot.defaultProviderId,
-    modelId: bot.defaultModelId,
-    effort: bot.defaultEffort,
+    providerId: execution.providerId,
+    modelId: execution.modelId,
+    effort: execution.effort ?? null,
     cwd,
     fileRefs,
     bindingId: binding.bindingId,
     coordinatorRoleVersion: null,
     workspaceRoot: workspaceRoot ?? null,
   }
+}
+
+function botExecutionConfig(bot: ReturnType<typeof requireActiveBot>) {
+  const { readinessState, defaultProviderId: providerId, defaultModelId: modelId, defaultEffort: effort } = bot
+  if (readinessState !== 'ready' || providerId === null || modelId === null) throw denied('bot model is unavailable')
+  return { providerId, modelId, effort }
 }
 
 /** Old native context remains replayable only while its resource paths stay authorized. */
@@ -411,6 +394,14 @@ export function recheckClaim(
     if (fileDigest(bytes) !== ref.version) throw denied('frozen file reference version no longer matches')
     return { ...ref, bytes }
   })
+}
+
+function requireSendBinding(store: HostStore, input: AcceptSendInput) {
+  const binding = input.bindingId === undefined ? requireMainBinding(store, input.botId) : getBinding(store, input.bindingId)
+  if (input.executionOverride !== undefined && binding.kind !== 'bot_fork') throw denied('executionOverride is only permitted on bot_fork bindings')
+  if (binding.botId !== input.botId || binding.status !== 'active') throw denied('binding is not active for this Bot')
+  if (binding.kind !== 'bot_main' && binding.kind !== 'bot_fork') throw denied('this binding accepts work only through its causal owner')
+  return binding
 }
 
 function requireMainBinding(store: HostStore, botId: string) {

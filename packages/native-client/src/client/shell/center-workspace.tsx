@@ -1,63 +1,46 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { AlertCircle, ArrowDown } from 'lucide-react'
 import {
-  botId as toBotId,
-  roomId as toRoomId,
-  type BotRecord,
-  type ExodusHostPort,
-  type ImportSurfacePort,
-  type MemorySurfacePort,
-  type ModelEntry,
-  type RoomMember,
-  type RoomMessage,
-  type RoomRecord,
-  type SessionBinding,
-  type WorkItem,
+  botId as toBotId, type ActionRequiredItem, type BotRecord, type ExodusHostPort,
+  type ImportSurfacePort, type MemorySurfacePort, type ModelEntry, type RoomDelivery,
+  type RoomMember, type RoomMessage, type RoomRecord, type SessionBinding, type WorkAttempt, type WorkItem,
 } from '@exodus/protocol'
+import type { DeliveryProjection } from '../data/host-event-feed.ts'
 import { FirstBotFlow } from '../onboarding/first-bot-flow.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
-import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
+import type { ClusterMember } from '../orb/room-orb-cluster.tsx'
 import { ProfileView } from '../profile/profile-view.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
+import type { RespondActionInput } from './action-required-list.tsx'
+import { computeRestoredScrollTop } from './branch-origin.ts'
 import { MOCK_CONTEXT_USAGE_BY_TARGET, MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.ts'
 import { CenterSubViewWorkspace } from './center-branch-view.tsx'
+import { CenterRoomWorkspace } from './center-room-workspace.tsx'
 import {
-  buildComposerModelOptions,
-  buildMainSpineItems,
-  deriveRunStripState,
-  extractSpineForks,
-  formatModelSpec,
-  projectDelegationsByMessage,
-  type BatchCardState,
-  type ChatMessageView,
+  buildComposerModelOptions, buildMainSpineItems, deriveRunStripState, extractSpineForks,
+  formatModelSpec, projectDelegationsByMessage, type BatchCardState, type ChatMessageView,
 } from './center-stream-model.ts'
-import { BotChatStream, RoomChatStream } from './center-stream.tsx'
+import { BotChatStream } from './center-stream.tsx'
 import { BotTopbarIdentity, CenterTopbarShell, RoomTopbarIdentity } from './center-topbar.tsx'
-import {
-  Composer,
-  normalizeComposerEffort,
-  type ComposerEffort,
-  type ComposerSubmitPayload,
-} from './composer.tsx'
+import { Composer, normalizeComposerEffort, type ComposerEffort, type ComposerSubmitPayload } from './composer.tsx'
+import { useLiveSessionTranscript } from './live-transcript-source.tsx'
 import { formatEffortLabel, formatModelDisplayName } from './model-label.ts'
 import type { RouteKind } from './route-state.ts'
+import { SessionQueueStrip } from './session-queue-strip.tsx'
+import {
+  consumePendingScrollRestore, peekPendingScrollRestore,
+  readFirstVisibleTurnAnchor, registerCenterScrollBridge,
+} from './use-branch-navigation.ts'
+import { useSessionSend } from './use-session-send.ts'
+import { useStreamFollow } from './use-stream-follow.ts'
+import type { CancelWorkItemInput, ForkFromMessageInput } from './use-work-tracks.ts'
 import { SettingsView } from './workspace-views.tsx'
 
 export type { BatchCardState, ChatMessageView }
 
-export function CenterWorkspace({
-  routeKind, activeBot, activeRoom, bots, primaryBotId, bindings, roomMembers, roomMessages,
-  chatMessages, workItems, topologyGraph, catalog, botActivity, batchCards, draft, activeBindingCwd,
-  sessionCardOpen, sessionCardOverlay, sessionCardNode, workerCount, rightPanelOpen, wenkaiEnabled,
-  fallbackNotice, suppressHeaderProvenance = false, activeBranchView, mockImageDataUrl,
-  hostPort, importPort, memoryPort,
-  onChangeDraft, onToggleSessionCard, onToggleRightPanel, onToggleWenkai, onSelectBot, onOpenImport,
-  onNavigateProfile, onRefreshHost, onRetryBatchFailed,
-  onSelectBranchView, onReturnToOrigin, onSupplementWorker,
-  onOpenBotMemory, onOpenRoomMemory, onBotContextMenu,
-}: {
+export interface CenterWorkspaceProps {
   readonly routeKind: RouteKind
   readonly activeBot: BotRecord | null
   readonly activeRoom: RoomRecord | null
@@ -66,13 +49,19 @@ export function CenterWorkspace({
   readonly bindings: readonly SessionBinding[]
   readonly roomMembers: readonly RoomMember[]
   readonly roomMessages: readonly RoomMessage[]
+  readonly roomDeliveries?: readonly RoomDelivery[] | undefined
+  readonly deliveries?: readonly DeliveryProjection[] | undefined
   readonly chatMessages: readonly ChatMessageView[]
   readonly workItems: readonly WorkItem[]
+  readonly attemptsByWorkItem?: Readonly<Record<string, readonly WorkAttempt[]>> | undefined
+  readonly actionRequired?: readonly ActionRequiredItem[] | undefined
+  readonly pendingActionIds?: ReadonlySet<string> | undefined
   readonly topologyGraph: TopologyGraphModel
   readonly catalog: readonly ModelEntry[]
   readonly botActivity?: Readonly<Record<string, RailRuntimeStatus>> | undefined
   readonly batchCards: readonly BatchCardState[]
   readonly draft: string
+  readonly drafts?: Readonly<Record<string, string>> | undefined
   readonly activeBindingCwd?: string | null | undefined
   readonly sessionCardOpen: boolean
   readonly sessionCardOverlay: boolean
@@ -81,6 +70,7 @@ export function CenterWorkspace({
   readonly rightPanelOpen: boolean
   readonly wenkaiEnabled: boolean
   readonly fallbackNotice: string | null
+  readonly originUnavailableNotice?: string | null | undefined
   readonly suppressHeaderProvenance?: boolean
   readonly activeBranchView: ActiveBranchView
   readonly mockImageDataUrl?: string | undefined
@@ -98,140 +88,210 @@ export function CenterWorkspace({
   readonly onRetryBatchFailed?: ((requestId: string, failedIds: readonly string[]) => void) | undefined
   readonly onSelectBranchView: (view: ActiveBranchView) => void
   readonly onReturnToOrigin: () => void
-  readonly onSupplementWorker: (workItemId: string, title: string) => void
+  readonly onSupplementWorker: (workItemId: string, title?: string) => void
+  readonly onRespondAction?: ((input: RespondActionInput) => Promise<void>) | undefined
+  readonly onCancelWorkItem?: ((input: CancelWorkItemInput) => Promise<void>) | undefined
+  readonly onForkFromMessage?: ((input: ForkFromMessageInput) => Promise<void>) | undefined
   readonly onOpenBotMemory: (bot: BotRecord, anchorEl: HTMLElement | null) => void
   readonly onOpenRoomMemory: (room: RoomRecord, anchorEl: HTMLElement | null) => void
-  readonly onBotContextMenu: (
-    event: ReactMouseEvent<HTMLElement>,
-    bot: BotRecord,
-    room: RoomRecord | null,
-  ) => void
-}) {
-  const [sending, setSending] = useState(false)
-  const [sendError, setSendError] = useState<string | null>(null)
-  const [modelByBot, setModelByBot] = useState<Readonly<Record<string, string>>>({})
-  const [effortByBot, setEffortByBot] = useState<Readonly<Record<string, ComposerEffort>>>({})
+  readonly onBotContextMenu: (event: ReactMouseEvent<HTMLElement>, bot: BotRecord, room: RoomRecord | null) => void
+}
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+const EMPTY_DELIVERIES: readonly RoomDelivery[] = []
+
+export function CenterWorkspace({
+  routeKind, activeBot, activeRoom, bots, primaryBotId, bindings, roomMembers, roomMessages,
+  roomDeliveries = EMPTY_DELIVERIES, chatMessages, workItems, attemptsByWorkItem,
+  actionRequired, pendingActionIds, topologyGraph, catalog, botActivity, batchCards, draft, drafts,
+  activeBindingCwd, sessionCardOpen, sessionCardOverlay, sessionCardNode, workerCount, rightPanelOpen,
+  wenkaiEnabled, fallbackNotice, originUnavailableNotice = null, suppressHeaderProvenance = false,
+  activeBranchView, mockImageDataUrl, hostPort, importPort, memoryPort,
+  onChangeDraft, onToggleSessionCard, onToggleRightPanel, onToggleWenkai, onSelectBot, onOpenImport,
+  onNavigateProfile, onRefreshHost, onRetryBatchFailed, onSelectBranchView, onReturnToOrigin,
+  onSupplementWorker, onRespondAction, onForkFromMessage, onOpenBotMemory, onOpenRoomMemory, onBotContextMenu,
+}: CenterWorkspaceProps) {
   const [firstCreatedBot, setFirstCreatedBot] = useState<BotRecord | null>(null)
+  const [receiptBot, setReceiptBot] = useState<BotRecord | null>(null)
+  const [defaultsError, setDefaultsError] = useState<string | null>(null)
+  const [updatingDefaults, setUpdatingDefaults] = useState(false)
 
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const laneRef = useRef<HTMLDivElement | null>(null)
   const botMap = useMemo(() => new Map(bots.map(b => [b.botId, b])), [bots])
   const isMock = hostPort.dataSource === 'mock_unwired'
 
+  const authoritativeBot = activeBot && receiptBot && receiptBot.botId === activeBot.botId && receiptBot.version >= activeBot.version
+    ? receiptBot
+    : activeBot
+  const botReady = authoritativeBot?.readinessState === 'ready'
+  const activeBinding = authoritativeBot
+    ? bindings.find(b => b.botId === authoritativeBot.botId && b.kind === 'bot_main' && b.status === 'active') ?? null
+    : null
+
+  const liveMainTranscript = useLiveSessionTranscript(
+    activeBinding?.dshSessionId ?? null,
+    routeKind === 'bot' && activeBranchView.kind === 'main' && !isMock && Boolean(botReady),
+  )
+  const displayMessages = useMemo(
+    () => (isMock ? chatMessages : liveMainTranscript.messages),
+    [isMock, chatMessages, liveMainTranscript.messages],
+  )
   const catalogOptions = useMemo(() => buildComposerModelOptions(catalog), [catalog])
+  const mainDraftKey = authoritativeBot ? `bot:${authoritativeBot.botId}` : ''
+
+  const sessionSend = useSessionSend({
+    hostPort, draftKey: mainDraftKey,
+    botId: routeKind === 'bot' ? (authoritativeBot?.botId ?? null) : null,
+    bindingId: routeKind === 'bot' ? (activeBinding?.bindingId ?? null) : null,
+    ready: routeKind === 'bot' && activeBranchView.kind === 'main' && Boolean(botReady),
+    cwd: activeBindingCwd,
+    onClearDraft: () => { if (mainDraftKey) onChangeDraft(mainDraftKey, '') },
+    onRefreshHost,
+  })
 
   const spineItems = useMemo(
     () => buildMainSpineItems({
-      routeKind,
-      activeBranchKind: activeBranchView.kind,
-      hasActiveRoom: Boolean(activeRoom),
-      activeBotName: activeBot?.name,
-      roomMessages,
-      chatMessages,
-      batchCards,
-      botMap,
+      routeKind, activeBranchKind: activeBranchView.kind, hasActiveRoom: Boolean(activeRoom),
+      activeBotName: authoritativeBot?.name, roomMessages, chatMessages: displayMessages, batchCards, botMap,
     }),
-    [activeBranchView.kind, routeKind, activeRoom, activeBot?.name, roomMessages, chatMessages, batchCards, botMap],
+    [activeBranchView.kind, routeKind, activeRoom, authoritativeBot?.name, roomMessages, displayMessages, batchCards, botMap],
+  )
+  const spineForks = useMemo(() => extractSpineForks(topologyGraph), [topologyGraph])
+  const scopeKey = `${routeKind}:${authoritativeBot?.botId ?? ''}:${activeRoom?.roomId ?? ''}`
+  const isBotMainActive = routeKind === 'bot' && activeBranchView.kind === 'main' && Boolean(authoritativeBot)
+  const hasRestoreOrFocus = Boolean(
+    isBotMainActive && authoritativeBot
+    && ((activeBranchView.kind === 'main' && activeBranchView.focusTurnId)
+      || peekPendingScrollRestore('bot', authoritativeBot.botId)),
+  )
+  const mainGrowthToken = displayMessages.map(m => `${m.id}:${m.text.length}`).join('|')
+  const { followState, unseenCount, jumpToLatest, syncFollowState } = useStreamFollow({
+    scrollRef, contentRef: laneRef, scopeKey: `${scopeKey}:${activeBranchView.kind}`, itemCount: displayMessages.length,
+    growthToken: mainGrowthToken, skipInitialBottom: hasRestoreOrFocus,
+  })
+
+  useEffect(() => { setDefaultsError(null) }, [scopeKey])
+
+  useEffect(() => {
+    if (!isBotMainActive) return
+    return registerCenterScrollBridge({
+      scopeKey,
+      readAnchor: () => (scrollRef.current && laneRef.current
+        ? readFirstVisibleTurnAnchor(scrollRef.current, laneRef.current)
+        : { scrollTop: 0, anchorTurnId: null, anchorOffset: 0 }),
+    })
+  }, [isBotMainActive, scopeKey])
+
+  useIsomorphicLayoutEffect(() => {
+    if (!isBotMainActive || !authoritativeBot || !scrollRef.current || !laneRef.current) return
+    if (!isMock && botReady && liveMainTranscript.status !== 'ready') return
+    const scroller = scrollRef.current
+    const lane = laneRef.current
+    const restore = consumePendingScrollRestore('bot', authoritativeBot.botId)
+    if (restore) {
+      const anchorEl = restore.anchorTurnId
+        ? lane.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(restore.anchorTurnId)}"]`)
+        : null
+      scroller.scrollTop = computeRestoredScrollTop({
+        currentScrollTop: scroller.scrollTop,
+        anchorViewportTop: anchorEl ? anchorEl.getBoundingClientRect().top : null,
+        containerViewportTop: scroller.getBoundingClientRect().top,
+        savedAnchorOffset: restore.anchorOffset,
+        fallbackScrollTop: restore.scrollTop,
+      })
+      syncFollowState()
+      return
+    }
+    if (activeBranchView.kind === 'main' && activeBranchView.focusTurnId) {
+      lane.querySelector(`[data-turn-id="${CSS.escape(activeBranchView.focusTurnId)}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [isBotMainActive, authoritativeBot?.botId, activeBranchView, isMock, botReady, liveMainTranscript.status, syncFollowState])
+
+  const handleUpdateDefaults = useCallback(async (patch: {
+    readonly defaultProviderId: string | null
+    readonly defaultModelId: string | null
+    readonly defaultEffort: string | null
+  }) => {
+    if (!authoritativeBot || updatingDefaults) return
+    setUpdatingDefaults(true); setDefaultsError(null)
+    try {
+      const updated = await hostPort.request('updateDefaults', {
+        botId: authoritativeBot.botId, expectedVersion: authoritativeBot.version, ...patch,
+      })
+      setReceiptBot(updated)
+      await onRefreshHost()
+    } catch (reason) {
+      setDefaultsError(reason instanceof Error ? reason.message : String(reason))
+    } finally { setUpdatingDefaults(false) }
+  }, [authoritativeBot, updatingDefaults, hostPort, onRefreshHost])
+
+  const handleMainModelChange = useCallback((nextSpec: string) => {
+    if (!authoritativeBot) return
+    const matched = catalog.find(entry => formatModelSpec(entry.providerId, entry.modelId) === nextSpec)
+    if (!matched) return
+    const nextEffort = authoritativeBot.defaultEffort && matched.efforts.includes(authoritativeBot.defaultEffort)
+      ? authoritativeBot.defaultEffort
+      : (matched.defaultEffort ?? matched.efforts[0] ?? null)
+    void handleUpdateDefaults({
+      defaultProviderId: matched.providerId, defaultModelId: matched.modelId, defaultEffort: nextEffort,
+    })
+  }, [authoritativeBot, catalog, handleUpdateDefaults])
+
+  const handleMainEffortChange = useCallback((nextEffort: ComposerEffort) => {
+    if (!authoritativeBot) return
+    void handleUpdateDefaults({
+      defaultProviderId: authoritativeBot.defaultProviderId,
+      defaultModelId: authoritativeBot.defaultModelId,
+      defaultEffort: nextEffort,
+    })
+  }, [authoritativeBot, handleUpdateDefaults])
+
+  const delegationsByMessage = useMemo(
+    () => projectDelegationsByMessage({
+      workItems, stageWorkers: topologyGraph.workers, currentBindingId: activeBinding?.bindingId ?? null, botMap,
+    }),
+    [workItems, topologyGraph.workers, activeBinding?.bindingId, botMap],
+  )
+  const runStripState = useMemo(
+    () => deriveRunStripState({
+      sending: sessionSend.sending, sessionRunning: sessionSend.sessionRunning,
+      activeBotName: authoritativeBot?.name, queueCount: sessionSend.queue?.remaining.length ?? 0,
+      stageWorkers: topologyGraph.workers, currentBindingId: activeBinding?.bindingId ?? null,
+    }),
+    [sessionSend.sending, sessionSend.sessionRunning, sessionSend.queue?.remaining.length, authoritativeBot?.name, topologyGraph.workers, activeBinding?.bindingId],
   )
 
-  const spineForks = useMemo(() => extractSpineForks(topologyGraph), [topologyGraph])
-
-  const scopeKey = `${routeKind}:${activeBot?.botId ?? ''}:${activeRoom?.roomId ?? ''}`
-  useEffect(() => {
-    setSendError(null)
-    if (activeBranchView.kind === 'main' && activeBranchView.focusTurnId && laneRef.current) {
-      const target = laneRef.current.querySelector(`[data-turn-id="${activeBranchView.focusTurnId}"]`)
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        return
-      }
-    }
-    if (scrollRef.current) scrollRef.current.scrollTop = 0
-  }, [scopeKey, activeBranchView])
-
-  const runSend = async (draftKey: string, action: () => Promise<unknown>) => {
-    if (sending) return
-    setSending(true); setSendError(null)
-    try {
-      await action(); onChangeDraft(draftKey, ''); await onRefreshHost()
-    } catch (reason) {
-      setSendError(reason instanceof Error ? reason.message : String(reason))
-    } finally { setSending(false) }
-  }
-
-  const submitBotMessage = async (payload: ComposerSubmitPayload) => {
-    if (!activeBot || activeBot.readinessState !== 'ready' || !draft.trim()) return
-    const binding = bindings.find(b => b.botId === activeBot.botId && b.kind === 'bot_main' && b.status === 'active')
-    await runSend(`bot:${activeBot.botId}`, () => hostPort.request('send', {
-      requestId: `send-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      botId: activeBot.botId,
-      ...(binding ? { bindingId: binding.bindingId } : {}),
-      text: draft.trim(),
-      ...(activeBindingCwd ? { cwd: activeBindingCwd } : {}),
-      ...(payload.fileRefs.length > 0 ? { fileRefs: payload.fileRefs } : {}),
-    }))
-  }
-
-  const submitRoomMessage = async (payload: ComposerSubmitPayload) => {
-    if (!activeRoom || !draft.trim()) return
-    const mentions = payload.mentionedBotIds.map(id => ({ kind: 'bot' as const, botId: toBotId(id) }))
-    await runSend(`room:${activeRoom.roomId}`, () => hostPort.request('sendRoomMessage', {
-      requestId: `room-send-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      roomId: activeRoom.roomId,
-      text: draft.trim(),
-      ...(mentions.length > 0 ? { mentions } : {}),
-      ...(activeBindingCwd ? { cwd: activeBindingCwd } : {}),
-      ...(payload.fileRefs.length > 0 ? { fileRefs: payload.fileRefs } : {}),
-    }))
-  }
-
-  const hasSubject = (routeKind === 'bot' && Boolean(activeBot)) || (routeKind === 'room' && Boolean(activeRoom))
+  const hasSubject = (routeKind === 'bot' && Boolean(authoritativeBot)) || (routeKind === 'room' && Boolean(activeRoom))
   const cardDocked = hasSubject && sessionCardOpen && !sessionCardOverlay
-
   const renderTopbar = (identityNode: ReactNode) => (
     <CenterTopbarShell
-      identity={identityNode}
-      dataSource={hostPort.dataSource}
-      suppressProvenance={suppressHeaderProvenance}
-      hasSubject={hasSubject}
-      sessionCardOpen={sessionCardOpen}
-      rightPanelOpen={rightPanelOpen}
-      onToggleSessionCard={onToggleSessionCard}
-      onToggleRightPanel={onToggleRightPanel}
+      identity={identityNode} dataSource={hostPort.dataSource} suppressProvenance={suppressHeaderProvenance}
+      hasSubject={hasSubject} sessionCardOpen={sessionCardOpen} rightPanelOpen={rightPanelOpen}
+      onToggleSessionCard={onToggleSessionCard} onToggleRightPanel={onToggleRightPanel}
     />
   )
-
   const renderStaticPage = (ariaLabel: string, title: string, content: ReactNode) => (
     <main className="ex-center" aria-label={ariaLabel}>
       {renderTopbar(<span className="ex-center__title">{title}</span>)}
       <div className="ex-center__scroll ex-center__scroll--static">{content}</div>
     </main>
   )
-
-  const activeBinding = activeBot
-    ? bindings.find(b => b.botId === activeBot.botId && b.kind === 'bot_main' && b.status === 'active') ?? null
-    : null
-
-  const delegationsByMessage = useMemo(
-    () => projectDelegationsByMessage({
-      workItems,
-      stageWorkers: topologyGraph.workers,
-      currentBindingId: activeBinding?.bindingId ?? null,
-      botMap,
-    }),
-    [workItems, topologyGraph.workers, activeBinding?.bindingId, botMap],
-  )
-
-  const runStripState = useMemo(
-    () => deriveRunStripState({
-      sending,
-      sessionRunning: false,
-      activeBotName: activeBot?.name,
-      queueCount: 0,
-      stageWorkers: topologyGraph.workers,
-      currentBindingId: activeBinding?.bindingId ?? null,
-    }),
-    [sending, activeBot?.name, topologyGraph.workers, activeBinding?.bindingId],
+  const renderSubView = (
+    view: Extract<ActiveBranchView, { kind: 'fork' | 'worker' }>,
+    topbar: ReactNode,
+    originLabel: string,
+    fallbackBot: BotRecord | null | undefined,
+  ) => (
+    <CenterSubViewWorkspace
+      view={view} topbar={topbar} sessionCard={sessionCardNode} cardDocked={cardDocked}
+      originLabel={originLabel} fallbackBot={fallbackBot} botMap={botMap} bindings={bindings}
+      attemptsByWorkItem={attemptsByWorkItem} actionRequired={actionRequired} pendingActionIds={pendingActionIds}
+      catalog={catalog} drafts={drafts} cwd={activeBindingCwd} originUnavailableNotice={originUnavailableNotice}
+      hostPort={hostPort} memoryPort={memoryPort} onChangeDraft={onChangeDraft} onRefreshHost={onRefreshHost}
+      onReturnToOrigin={onReturnToOrigin} onSupplementWorker={onSupplementWorker} onRespondAction={onRespondAction}
+    />
   )
 
   if (routeKind === 'onboarding') {
@@ -244,7 +304,6 @@ export function CenterWorkspace({
       />
     ))
   }
-
   if (routeKind === 'settings') {
     return renderStaticPage('设置', '全局设置', (
       <SettingsView
@@ -254,7 +313,6 @@ export function CenterWorkspace({
       />
     ))
   }
-
   if (routeKind === 'profile') {
     return renderStaticPage('个人中心', '个人中心', (
       <ProfileView bots={bots} catalog={catalog} hostPort={hostPort} memoryPort={memoryPort} onRefreshHost={onRefreshHost} />
@@ -262,154 +320,76 @@ export function CenterWorkspace({
   }
 
   if (routeKind === 'room' && activeRoom) {
-    const memberBots = roomMembers
+    const members: ClusterMember[] = roomMembers
       .filter(m => m.roomId === activeRoom.roomId && m.status === 'active')
       .map(m => botMap.get(m.botId))
       .filter((b): b is BotRecord => b !== undefined)
-    const members: ClusterMember[] = memberBots.map(b => ({
-      botId: b.botId, name: b.name, avatarSpec: b.avatarSpec, lifecycle: b.lifecycleState,
-      readiness: b.readinessState, activity: botActivity?.[b.botId]?.activity, attention: botActivity?.[b.botId]?.attention,
-    }))
+      .map(b => ({
+        botId: b.botId, name: b.name, avatarSpec: b.avatarSpec, lifecycle: b.lifecycleState,
+        readiness: b.readinessState, activity: botActivity?.[b.botId]?.activity, attention: botActivity?.[b.botId]?.attention,
+      }))
     const coord = members.find(m => m.botId === activeRoom.coordinatorBotId) ?? null
-
     const roomTopbar = renderTopbar(
       <RoomTopbarIdentity
-        room={activeRoom}
-        coordinator={coord}
-        members={members}
-        botMap={botMap}
-        sessionCardOpen={sessionCardOpen}
-        workerCount={workerCount}
-        onOpenRoomMemory={onOpenRoomMemory}
-        onBotContextMenu={onBotContextMenu}
-        onOpenSessionCard={onToggleSessionCard}
+        room={activeRoom} coordinator={coord} members={members} botMap={botMap}
+        sessionCardOpen={sessionCardOpen} workerCount={workerCount}
+        onOpenRoomMemory={onOpenRoomMemory} onBotContextMenu={onBotContextMenu} onOpenSessionCard={onToggleSessionCard}
       />,
     )
-
     if (activeBranchView.kind !== 'main') {
-      return (
-        <CenterSubViewWorkspace
-          view={activeBranchView} topbar={roomTopbar} sessionCard={sessionCardNode} cardDocked={cardDocked}
-          originLabel={activeRoom.name} fallbackBot={coord ? botMap.get(coord.botId) : null} botMap={botMap}
-          catalog={catalog} cwd={activeBindingCwd} hostPort={hostPort} memoryPort={memoryPort}
-          onRefreshHost={onRefreshHost} onReturnToOrigin={onReturnToOrigin} onSupplementWorker={onSupplementWorker}
-        />
-      )
+      return renderSubView(activeBranchView, roomTopbar, activeRoom.name, coord ? botMap.get(coord.botId) : null)
     }
-
     return (
-      <main className="ex-center" aria-label={`Room ${activeRoom.name}`}>
-        {roomTopbar}
-        <div className="ex-center__stage" data-card-docked={cardDocked ? 'true' : 'false'}>
-          <div ref={scrollRef} className="ex-center__scroll">
-            <div ref={laneRef} className="ex-reading-lane">
-              {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
-              {roomMessages.length === 0 ? (
-                <div className="ex-empty-stage">
-                  {!sessionCardOpen && <RoomOrbCluster coordinator={coord} members={members} size={40} roomName={activeRoom.name} />}
-                  <p className="ex-wenkai-greeting">一室清谈，各抒所长。</p>
-                  <p className="ex-meta-text ex-empty-stage__sub">通过 @ 提及指定成员，或直接发出消息由 Coordinator 协调整理。</p>
-                </div>
-              ) : (
-                <RoomChatStream
-                  messages={roomMessages}
-                  botMap={botMap}
-                  onSelectBot={onSelectBot}
-                  onSelectBranchView={onSelectBranchView}
-                />
-              )}
-            </div>
-          </div>
-
-          <BranchSpineRail
-            scrollRef={scrollRef}
-            contentRef={laneRef}
-            items={spineItems}
-            forks={[]}
-            mode="room"
-            scopeKey={scopeKey}
-          />
-
-          <Composer
-            mode="room"
-            value={draft}
-            sending={sending}
-            placeholder={`在 ${activeRoom.name} 中发言，@ 引用成员或文件…`}
-            ariaLabel="Room 消息输入框"
-            error={sendError}
-            roomCoordinatorLabel={coord ? `协调 · ${coord.name}` : undefined}
-            cwd={activeBindingCwd}
-            gitBranch={isMock ? 'e05-staging' : null}
-            dataSource={hostPort.dataSource}
-            memoryPort={memoryPort}
-            contextViewRef={{ kind: 'room', roomId: toRoomId(activeRoom.roomId) }}
-            contextUsage={isMock ? MOCK_CONTEXT_USAGE_BY_TARGET[activeRoom.roomId] ?? null : null}
-            workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
-            mentionBots={memberBots}
-            mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
-            onChange={text => onChangeDraft(`room:${activeRoom.roomId}`, text)}
-            onSubmit={payload => { void submitRoomMessage(payload) }}
-          />
-          {sessionCardNode}
-        </div>
-      </main>
-    )
-  }
-
-  const botReady = activeBot?.readinessState === 'ready'
-  const activeStatus = activeBot ? botActivity?.[activeBot.botId] : undefined
-  const activeModelSpec = activeBot
-    ? (modelByBot[activeBot.botId] ?? formatModelSpec(activeBot.defaultProviderId, activeBot.defaultModelId))
-    : null
-  const matchedCatalog = catalogOptions.find(opt => opt.value === activeModelSpec)
-  const activeModelDisplay = matchedCatalog?.label ?? (activeModelSpec ? formatModelDisplayName(activeModelSpec) : null)
-  const activeEffort = activeBot
-    ? (effortByBot[activeBot.botId] ?? normalizeComposerEffort(activeBot.defaultEffort))
-    : null
-
-  const handleStopSession = async () => {
-    if (!activeBinding) return
-    try {
-      await hostPort.request('stop', { bindingId: activeBinding.bindingId, turn: 1 })
-      setSending(false)
-      await onRefreshHost()
-    } catch (reason) {
-      setSendError(reason instanceof Error ? reason.message : String(reason))
-    }
-  }
-
-  const botTopbar = renderTopbar(
-    <BotTopbarIdentity
-      bot={activeBot}
-      status={activeStatus}
-      activeBranchView={activeBranchView}
-      sessionCardOpen={sessionCardOpen}
-      workerCount={workerCount}
-      onOpenBotMemory={onOpenBotMemory}
-      onBotContextMenu={onBotContextMenu}
-      onOpenSessionCard={onToggleSessionCard}
-    />,
-  )
-
-  if (activeBranchView.kind !== 'main' && activeBot) {
-    return (
-      <CenterSubViewWorkspace
-        view={activeBranchView} topbar={botTopbar} sessionCard={sessionCardNode} cardDocked={cardDocked}
-        originLabel={activeBot.name} fallbackBot={activeBot} botMap={botMap} catalog={catalog}
-        cwd={activeBindingCwd} hostPort={hostPort} memoryPort={memoryPort}
-        onRefreshHost={onRefreshHost} onReturnToOrigin={onReturnToOrigin} onSupplementWorker={onSupplementWorker}
+      <CenterRoomWorkspace
+        activeRoom={activeRoom} topbar={roomTopbar} sessionCardNode={sessionCardNode} cardDocked={cardDocked}
+        botMap={botMap} roomMembers={roomMembers} roomMessages={roomMessages} roomDeliveries={roomDeliveries}
+        workItems={workItems} topologyGraph={topologyGraph} botActivity={botActivity} draft={draft}
+        activeBindingCwd={activeBindingCwd} sessionCardOpen={sessionCardOpen} fallbackNotice={fallbackNotice}
+        activeBranchView={activeBranchView} mockImageDataUrl={mockImageDataUrl}
+        hostPort={hostPort} memoryPort={memoryPort} onChangeDraft={onChangeDraft} onSelectBot={onSelectBot}
+        onSelectBranchView={onSelectBranchView} onRefreshHost={onRefreshHost}
       />
     )
   }
 
+  const activeStatus = authoritativeBot ? botActivity?.[authoritativeBot.botId] : undefined
+  const activeModelSpec = authoritativeBot
+    ? formatModelSpec(authoritativeBot.defaultProviderId, authoritativeBot.defaultModelId)
+    : null
+  const matchedCatalog = catalogOptions.find(opt => opt.value === activeModelSpec)
+  const activeModelDisplay = matchedCatalog?.label ?? (activeModelSpec ? formatModelDisplayName(activeModelSpec) : null)
+  const activeEffort = authoritativeBot ? normalizeComposerEffort(authoritativeBot.defaultEffort) : null
+  const botTopbar = renderTopbar(
+    <BotTopbarIdentity
+      bot={authoritativeBot} status={activeStatus} activeBranchView={activeBranchView}
+      sessionCardOpen={sessionCardOpen} workerCount={workerCount}
+      onOpenBotMemory={onOpenBotMemory} onBotContextMenu={onBotContextMenu} onOpenSessionCard={onToggleSessionCard}
+    />,
+  )
+  if (activeBranchView.kind !== 'main' && authoritativeBot) {
+    return renderSubView(activeBranchView, botTopbar, authoritativeBot.name, authoritativeBot)
+  }
+
+  const handleForkFromTurn = onForkFromMessage
+    ? (messageId: string) => {
+        const idx = displayMessages.findIndex(m => m.id === messageId)
+        void onForkFromMessage({ messageId, cutSeq: idx >= 0 ? idx + 1 : displayMessages.length, cwd: activeBindingCwd })
+      }
+    : undefined
+
   return (
-    <main className="ex-center" aria-label={activeBot ? `${activeBot.name} 对话` : '工作区'}>
+    <main className="ex-center" aria-label={authoritativeBot ? `${authoritativeBot.name} 对话` : '工作区'}>
       {botTopbar}
       <div className="ex-center__stage" data-card-docked={cardDocked ? 'true' : 'false'}>
-        <div ref={scrollRef} className="ex-center__scroll">
+        <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>
           <div ref={laneRef} className="ex-reading-lane">
             {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
-            {activeBot && !botReady && (
+            {originUnavailableNotice && (
+              <div className="ex-status-banner ex-status-banner--unknown" data-origin-unavailable="true" role="status">
+                {originUnavailableNotice}
+              </div>
+            )}
+            {authoritativeBot && !botReady && (
               <div className="ex-status-banner ex-status-banner--unknown" data-readiness-gate="model_unavailable">
                 <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
                 <div className="ex-status-banner__body">
@@ -419,18 +399,22 @@ export function CenterWorkspace({
                 <button type="button" className="ex-btn ex-btn--secondary" onClick={onNavigateProfile}>前往连接模型</button>
               </div>
             )}
-
-            {chatMessages.length === 0 ? (
+            {!isMock && botReady && liveMainTranscript.status === 'unavailable' && (
+              <div className="ex-status-banner ex-status-banner--unknown" data-transcript-status="unavailable" role="status">
+                <span>{liveMainTranscript.unavailableReason ?? '原生会话投影未接通'}</span>
+              </div>
+            )}
+            {displayMessages.length === 0 ? (
               <div className="ex-empty-stage">
-                {activeBot && !sessionCardOpen && (
+                {authoritativeBot && !sessionCardOpen && (
                   <BotOrb
-                    botId={activeBot.botId} name={activeBot.name} avatarSpec={activeBot.avatarSpec}
-                    lifecycle={activeBot.lifecycleState} readiness={activeBot.readinessState}
+                    botId={authoritativeBot.botId} name={authoritativeBot.name} avatarSpec={authoritativeBot.avatarSpec}
+                    lifecycle={authoritativeBot.lifecycleState} readiness={authoritativeBot.readinessState}
                     activity={activeStatus?.activity} attention={activeStatus?.attention} size={40}
                   />
                 )}
                 <h1 className="ex-wenkai-greeting">
-                  {activeBot ? `与 ${activeBot.name} 静坐清谈，从这一句开始。` : '安静地开始一段对话。'}
+                  {authoritativeBot ? `与 ${authoritativeBot.name} 静坐清谈，从这一句开始。` : '安静地开始一段对话。'}
                 </h1>
                 {activeModelDisplay && (
                   <p className="ex-meta-text ex-empty-stage__sub">
@@ -440,56 +424,53 @@ export function CenterWorkspace({
               </div>
             ) : (
               <BotChatStream
-                messages={chatMessages}
-                batchCards={batchCards}
-                delegationsByMessage={delegationsByMessage}
-                onSelectBot={onSelectBot}
-                onSelectBranchView={onSelectBranchView}
-                onRetryBatchFailed={onRetryBatchFailed}
+                messages={displayMessages} batchCards={batchCards} delegationsByMessage={delegationsByMessage}
+                onSelectBot={onSelectBot} onSelectBranchView={onSelectBranchView}
+                onRetryBatchFailed={onRetryBatchFailed} onForkFromTurn={handleForkFromTurn}
               />
             )}
           </div>
         </div>
-
+        {(followState === 'detached' || unseenCount > 0) && (
+          <button type="button" className="ex-jump-latest" data-action="jump-latest" onClick={jumpToLatest}>
+            <ArrowDown size={13} strokeWidth={1.5} aria-hidden="true" />
+            <span>{unseenCount > 0 ? `回到最新 · ${unseenCount}` : '回到最新'}</span>
+          </button>
+        )}
         <BranchSpineRail
-          scrollRef={scrollRef}
-          contentRef={laneRef}
-          items={spineItems}
-          forks={spineForks}
-          mode="main"
-          scopeKey={scopeKey}
-          onSelectBranchView={onSelectBranchView}
+          scrollRef={scrollRef} contentRef={laneRef} items={spineItems} forks={spineForks}
+          mode="main" scopeKey={scopeKey} onSelectBranchView={onSelectBranchView}
         />
-
-        {activeBot && (
+        {authoritativeBot && (
           <Composer
-            mode="bot"
-            value={draft}
-            disabled={!botReady}
-            sending={sending}
-            placeholder={botReady ? `想问 ${activeBot.name} 什么都可以，@ 引用文件…` : '模型暂不可调用，连接模型后即可输入'}
-            ariaLabel="消息输入框"
-            error={sendError}
-            modelValue={activeModelSpec}
-            modelDisplayName={activeModelDisplay}
-            modelOptions={catalogOptions}
-            effort={activeEffort}
-            effortChoices={matchedCatalog?.efforts ?? []}
-            cwd={activeBindingCwd}
-            gitBranch={isMock ? 'e05-staging' : null}
-            dataSource={hostPort.dataSource}
-            memoryPort={memoryPort}
-            contextViewRef={{ kind: 'main', botId: toBotId(activeBot.botId) }}
-            contextUsage={isMock ? MOCK_CONTEXT_USAGE_BY_TARGET[activeBot.botId] ?? null : null}
+            mode="bot" value={draft} disabled={!botReady} sending={sessionSend.sending}
+            sessionRunning={sessionSend.sessionRunning}
+            placeholder={botReady ? `想问 ${authoritativeBot.name} 什么都可以，@ 引用文件…` : '模型暂不可调用，连接模型后即可输入'}
+            ariaLabel="消息输入框" error={defaultsError ?? sessionSend.error}
+            modelValue={activeModelSpec} modelDisplayName={activeModelDisplay} modelOptions={catalogOptions}
+            effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
+            cwd={activeBindingCwd} gitBranch={isMock ? 'main' : null}
+            dataSource={hostPort.dataSource} memoryPort={memoryPort}
+            contextViewRef={{ kind: 'main', botId: toBotId(authoritativeBot.botId) }}
+            contextUsage={isMock ? MOCK_CONTEXT_USAGE_BY_TARGET[authoritativeBot.botId] ?? null : null}
             runStripState={runStripState}
-            workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
-            mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
-            onChange={text => onChangeDraft(`bot:${activeBot.botId}`, text)}
-            onSubmit={payload => { void submitBotMessage(payload) }}
-            onStop={() => { void handleStopSession() }}
+            queueStripNode={(
+              <SessionQueueStrip
+                sendStateAttr={sessionSend.sendStateAttr} isVisiblyQueued={sessionSend.isVisiblyQueued}
+                queue={sessionSend.queue} stopStatus={sessionSend.stopStatus} queueNotice={sessionSend.queueNotice}
+                onReconcile={() => { void sessionSend.reconcilePending() }}
+                onEditQueued={sessionSend.editQueueItem} onRemoveQueued={sessionSend.removeQueueItem}
+                onDismissQueueNotice={sessionSend.dismissQueueNotice} onDismissStopNotice={sessionSend.dismissStopNotice}
+              />
+            )}
+            workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []} mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
+            onChange={text => onChangeDraft(`bot:${authoritativeBot.botId}`, text)}
+            onSubmit={(payload: ComposerSubmitPayload) => { void sessionSend.submitSend(draft, payload.fileRefs) }}
+            onSteer={text => { void sessionSend.submitSteer(text) }}
+            onStop={() => { void sessionSend.stopCurrentTurn() }}
             onOpenRunDetails={view => onSelectBranchView(view)}
-            onModelChange={botReady && catalogOptions.length > 0 ? next => setModelByBot(prev => ({ ...prev, [activeBot.botId]: next })) : undefined}
-            onEffortChange={botReady && (matchedCatalog?.efforts?.length ?? 0) > 0 ? next => setEffortByBot(prev => ({ ...prev, [activeBot.botId]: next })) : undefined}
+            onModelChange={botReady && !updatingDefaults && catalogOptions.length > 0 ? handleMainModelChange : undefined}
+            onEffortChange={botReady && !updatingDefaults && (matchedCatalog?.efforts?.length ?? 0) > 0 ? handleMainEffortChange : undefined}
           />
         )}
         {sessionCardNode}

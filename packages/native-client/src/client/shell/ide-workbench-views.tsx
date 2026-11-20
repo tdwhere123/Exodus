@@ -28,6 +28,7 @@ import {
   type IdeDiffFile,
   type IdeTreeNode,
 } from './ide-preview-fixtures.ts'
+import type { PreviewTabs } from './preview-resource-key.ts'
 import type { IdePanelTab } from './route-state.ts'
 
 export function IdeContextBar({
@@ -35,32 +36,39 @@ export function IdeContextBar({
   isMock,
   subjectName,
   workspaceLabel,
+  resourceOrigin,
   totalAdded,
   totalDeleted,
   allDiffsExpanded,
   fileFilter,
-  openPreviewPaths,
+  previewTabs,
   activePreviewPath,
   onToggleAllDiffs,
   onChangeFilter,
-  onSelectPreviewPath,
+  onSelectPreviewKey,
   onClosePreviewTab,
 }: {
   readonly activeTab: IdePanelTab
   readonly isMock: boolean
   readonly subjectName: string
   readonly workspaceLabel: string
+  readonly resourceOrigin: 'composer' | 'branch'
   readonly totalAdded: number
   readonly totalDeleted: number
   readonly allDiffsExpanded: boolean
   readonly fileFilter: string
-  readonly openPreviewPaths: readonly string[]
+  readonly previewTabs: PreviewTabs
   readonly activePreviewPath: string | null
   readonly onToggleAllDiffs: () => void
   readonly onChangeFilter: (value: string) => void
-  readonly onSelectPreviewPath: (path: string) => void
-  readonly onClosePreviewTab: (path: string) => void
+  readonly onSelectPreviewKey: (key: string) => void
+  readonly onClosePreviewTab: (key: string) => void
 }) {
+  const origin = (
+    <span className="ex-ide-resource-origin" title={workspaceLabel}>
+      {resourceOrigin === 'branch' ? '历史分支' : '当前会话'}
+    </span>
+  )
   if (activeTab === 'changes') {
     return (
       <div className="ex-ide-context-bar" data-ide-context-bar="changes">
@@ -70,7 +78,8 @@ export function IdeContextBar({
           </span>
           <span className="ex-ide-scope__bot">{subjectName}</span>
           <span className="ex-ide-scope__sep" aria-hidden="true">·</span>
-          <span className="ex-ide-scope__path">{workspaceLabel}</span>
+          <span className="ex-ide-scope__path" title={workspaceLabel}>{workspaceLabel}</span>
+          {origin}
           {isMock && <span className="ex-ide-branch-pill">{MOCK_IDE_WORKSPACE.branch}</span>}
         </div>
         {isMock && (
@@ -101,7 +110,7 @@ export function IdeContextBar({
   }
 
   if (activeTab === 'files') {
-    const breadcrumbSegments = buildIdeBreadcrumb(activePreviewPath ?? MOCK_IDE_DIFFS[0]!.path, workspaceLabel)
+    const breadcrumbSegments = buildIdeBreadcrumb(activePreviewPath ?? '', workspaceLabel)
     return (
       <div className="ex-ide-context-bar" data-ide-context-bar="files">
         <label className="ex-ide-filter-box">
@@ -141,25 +150,30 @@ export function IdeContextBar({
             </span>
           ))}
         </div>
+        {origin}
       </div>
     )
   }
 
   return (
     <div className="ex-ide-context-bar" data-ide-context-bar="preview">
-      {isMock && openPreviewPaths.length > 1 ? (
+      {isMock && previewTabs.resources.size > 0 ? (
         <div className="ex-ide-preview-tabs" role="tablist" aria-label="已打开的预览文件">
-          {openPreviewPaths.map(path => {
-            const name = path.split('/').pop() ?? path
-            const isCurrent = path === activePreviewPath
+          {[...previewTabs.resources].map(([key, resource]) => {
+            const name = resource.resourceId.split('/').pop() ?? resource.resourceId
+            const isCurrent = key === previewTabs.activeKey
+            const source = `${resource.workspace}/${resource.resourceId} · ${resource.version}`
             return (
-              <span key={path} className={`ex-ide-preview-tab${isCurrent ? ' ex-ide-preview-tab--active' : ''}`}>
+              <span key={key} className={`ex-ide-preview-tab${isCurrent ? ' ex-ide-preview-tab--active' : ''}`}>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={isCurrent}
                   className="ex-ide-preview-tab__btn"
-                  onClick={() => onSelectPreviewPath(path)}
+                  data-preview-key={key}
+                  data-resource-origin={resource.origin}
+                  title={source}
+                  onClick={() => onSelectPreviewKey(key)}
                 >
                   {name}
                 </button>
@@ -167,7 +181,7 @@ export function IdeContextBar({
                   type="button"
                   className="ex-ide-preview-tab__close"
                   aria-label={`关闭 ${name}`}
-                  onClick={() => onClosePreviewTab(path)}
+                  onClick={() => onClosePreviewTab(key)}
                 >
                   <X size={10} strokeWidth={1.5} aria-hidden="true" />
                 </button>
@@ -180,6 +194,7 @@ export function IdeContextBar({
           {isMock ? (activePreviewPath ?? '未选择文件') : `${subjectName} · ${workspaceLabel}`}
         </span>
       )}
+      {origin}
       <span className="ex-ide-readonly-pill">只读快照</span>
     </div>
   )

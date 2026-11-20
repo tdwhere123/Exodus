@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { NativeDeliveryResult } from '@exodus/protocol'
+import type { ModelEntry, NativeDeliveryResult } from '@exodus/protocol'
 
 export const trustedNativeDispatch = new AsyncLocalStorage<{ readonly requestId: string }>()
 
@@ -90,6 +90,7 @@ export type NativeRuntime = {
     readonly admit: (events: readonly { type: string, seq: number, data: unknown }[]) => void
   }): Promise<NativeForkCreated>
   readSessionEvents(sessionId: string): Promise<readonly NativeSessionEvent[]>
+  listModelCatalog(): Promise<readonly ModelEntry[]>
   resolveModelContextWindow(providerId: string, modelId: string): Promise<number | null>
   onAssistantStream(listener: (sessionId: string, frame: NativeAssistantStreamFrame) => void): () => void
   answerUserQuestion(input: {

@@ -1,32 +1,27 @@
-import { snapshotsMatchForSteer, type FrozenSendSnapshot, type StopReceipt } from '@exodus/protocol'
+import { snapshotsMatchForSteer, type FrozenSendSnapshot, type QueueSnapshot, type StopReceipt } from '@exodus/protocol'
 import { bindingBySession, getBinding, listBindings, managedBindingBySession } from './bindings.ts'
 import { denied, invalid, versionConflict } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
-import { runTrustedNative, type NativeQueueItem, type NativeRuntime } from './native-runtime.ts'
+import { runTrustedNative, type NativeRuntime } from './native-runtime.ts'
 import { getAcceptedRequest } from './send.ts'
 import type { HostStore } from './store.ts'
 import { cancelWorkItem } from './work-items.ts'
 import { settleStoppedSessionLeases } from './workspace-write-gate.ts'
 import type { WorkItem } from '@exodus/protocol'
 
-export type QueueView = {
-  readonly sessionId: string
-  readonly bindingId: string
-  readonly agentStatus: 'idle' | 'running' | 'missing'
-  readonly remaining: readonly NativeQueueItem[]
-}
-
 export type StopTurnInput = {
   readonly bindingId: string
   readonly turn: number
 }
 
-export function queueView(store: HostStore, native: NativeRuntime, bindingId: string): QueueView {
+export function queueView(store: HostStore, native: NativeRuntime, bindingId: string): QueueSnapshot {
   const binding = getBinding(store, bindingId)
+  const agentStatus = native.agentStatus(binding.dshSessionId)
   return {
     sessionId: binding.dshSessionId,
     bindingId: binding.bindingId,
-    agentStatus: native.agentStatus(binding.dshSessionId),
+    agentStatus,
+    activeTurn: agentStatus === 'running' ? native.currentTurn(binding.dshSessionId) ?? null : null,
     remaining: native.listQueue(binding.dshSessionId),
   }
 }

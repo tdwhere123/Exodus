@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { buildForkSeed, SessionLogOffset, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-projection'
+import type { ModelEntry } from '@exodus/protocol'
 import { denied, invalid } from './errors.ts'
 import {
   collectAttachmentIds,
@@ -118,6 +119,23 @@ export function createLiveNative(ctx: Context): NativeRuntime {
         type: event.type,
         data: (typeof event.data === 'object' && event.data !== null ? event.data : {}) as Record<string, unknown>,
       }))
+    },
+
+    async listModelCatalog() {
+      const entries: ModelEntry[] = []
+      for (const provider of ctx.llm.listProviders()) {
+        const models = await ctx.llm.listModels(provider.id)
+        for (const model of models) {
+          const resolved = await ctx.llm.resolveModelInfo(provider.id, model.id)
+          entries.push({
+            providerId: provider.id,
+            modelId: model.id,
+            efforts: resolved.reasoning?.efforts.map(effort => String(effort.id)) ?? [],
+            defaultEffort: resolved.reasoning?.defaultEffort === undefined ? null : String(resolved.reasoning.defaultEffort),
+          })
+        }
+      }
+      return entries
     },
 
     async resolveModelContextWindow(providerId, modelId) {

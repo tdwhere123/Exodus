@@ -14,11 +14,37 @@ it('rejects authority injection, ambiguous targets, missing CAS and false native
   expect(() => parseHostRequest('send', { requestId: 'r', botId: 'b', text: 'x', targetTurn: 1 })).toThrow(/ordinary send/)
   expect(() => parseHostRequest('archive', { botId: 'b', successorPrimaryBotId: null })).toThrow()
   expect(() => parseHostRequest('permanentlyDelete', { botId: 'b', successorPrimaryBotId: null, expectedVersion: 0, confirmed: false })).toThrow(/confirmation/)
-  expect(() => parseHostResult('queue', { bindingId: 'b', sessionId: 's', agentStatus: 'idle', remaining: undefined })).toThrow(/array/)
+  expect(() => parseHostResult('queue', { bindingId: 'b', sessionId: 's', agentStatus: 'idle', activeTurn: null, remaining: undefined })).toThrow(/array/)
   expect(() => parseHostResult('stop', { remaining: 0, result: 'stopped', stoppedTurn: 1 })).toThrow(/not stopped proof/)
   expect(() => parseHostResult('events', { kind: 'seq', events: [], nextSeq: 0 })).toThrow()
   expect(() => parseHostResult('catalog', [{ providerId: 'p', modelId: 'm', efforts: [], defaultEffort: 'high' }])).toThrow(/not supported/)
   expect(() => parseHostResult('archive', { opId: 'o', botId: 'b', version: 0, kind: 'archive', items: [{ kind: 'dsh_private_session', state: 'ready', detail: null }] })).toThrow(/cleanup item state/)
+})
+
+it('requires a nullable active Turn in queue snapshots', () => {
+  const queue = { bindingId: 'b', sessionId: 's', remaining: [] }
+  expect(parseHostResult('queue', { ...queue, agentStatus: 'running', activeTurn: 2 }).activeTurn).toBe(2)
+  for (const agentStatus of ['idle', 'missing', 'running']) {
+    expect(parseHostResult('queue', { ...queue, agentStatus, activeTurn: null }).activeTurn).toBeNull()
+  }
+  for (const activeTurn of [undefined, 0, -1, 1.5, '2']) {
+    expect(() => parseHostResult('queue', { ...queue, agentStatus: 'running', activeTurn })).toThrow(/positive integer/)
+  }
+  expect(() => parseHostResult('queue', { ...queue, agentStatus: 'idle', activeTurn: 2 })).toThrow(/running Agent/)
+})
+
+it('accepts only provider, model, and optional nullable effort in a send execution override', () => {
+  const send = { requestId: 'r', botId: 'b', bindingId: 'fork', text: 'follow up' }
+  const execution = { providerId: 'p', modelId: 'm' }
+  for (const executionOverride of [execution, { ...execution, effort: null }, { ...execution, effort: 'high' }]) {
+    expect(parseHostRequest('send', { ...send, executionOverride }).executionOverride).toEqual(executionOverride)
+  }
+  for (const executionOverride of [
+    null, [], { providerId: 'p' }, { ...execution, providerId: ' ' }, { ...execution, effort: 3 },
+    { ...execution, effort: '' }, { ...execution, defaultEffort: 'high' },
+  ]) {
+    expect(() => parseHostRequest('send', { ...send, executionOverride })).toThrow()
+  }
 })
 
 it('validates work, action-required, and routine RPC requests, results, and resync collections', () => {

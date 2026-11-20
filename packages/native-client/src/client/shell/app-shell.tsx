@@ -2,22 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as R
 import {
   botId as toBotId,
   roomId as toRoomId,
-  type AlertCounts,
   type BotRecord,
   type HostEventResyncSnapshot,
-  type ModelEntry,
-  type RoomMember,
-  type RoomMessage,
   type RoomRecord,
-  type SessionBinding,
-  type WorkspaceSettings,
 } from '@exodus/protocol'
+import { useHostSnapshot } from '../data/host-event-feed.ts'
 import { useSurfaces } from '../data/surfaces.tsx'
 import { ImportWizardModal } from '../import/import-wizard.tsx'
 import { BotQuickCreateModal } from '../onboarding/bot-quick-create.tsx'
 import { LeftRail, type RailRuntimeStatus } from '../rail/left-rail.tsx'
 import { BotContextMenu, type BotContextMenuState } from './bot-context-menu.tsx'
-import { deriveTopologyGraph, type ActiveBranchView } from './branch-view-models.ts'
+import { deriveTopologyGraph } from './branch-view-models.ts'
 import {
   CenterWorkspace,
   type BatchCardState,
@@ -32,21 +27,17 @@ import {
   savePersistedRouteState,
   validateRestoredRoute,
   type PersistedRouteState,
+  type RightPanelTab,
 } from './route-state.ts'
 import { SessionBranchCard } from './session-branch-card.tsx'
+import { useBranchNavigation } from './use-branch-navigation.ts'
+import { useWorkTracks } from './use-work-tracks.ts'
 
 export type AppShellInitialExtra = {
   readonly messagesByBot?: Readonly<Record<string, readonly ChatMessageView[]>>
   readonly botActivity?: Readonly<Record<string, RailRuntimeStatus>>
   readonly batchCards?: readonly BatchCardState[]
   readonly mockImageDataUrl?: string | undefined
-}
-
-const EMPTY_SETTINGS: WorkspaceSettings = {
-  primaryBotId: null,
-  permissionPresetRef: 'workspace-write-ask',
-  globalEmergencyStop: false,
-  version: 0,
 }
 
 export function AppShell({
@@ -62,24 +53,18 @@ export function AppShell({
 }) {
   const { hostPort, importPort, memoryPort } = useSurfaces()
   const [routeState, setRouteState] = useState<PersistedRouteState>(() => loadPersistedRouteState())
-  const [snapshot, setSnapshot] = useState<HostEventResyncSnapshot | null>(null)
-  const [catalog, setCatalog] = useState<readonly ModelEntry[]>([])
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchFocusNonce, setSearchFocusNonce] = useState(0)
   const [quickCreateOpen, setQuickCreateOpen] = useState(false)
   const [quickCreateKind, setQuickCreateKind] = useState<'bot' | 'room'>('bot')
   const [importOpen, setImportOpen] = useState(false)
-  const [roomMessages, setRoomMessages] = useState<readonly RoomMessage[]>([])
   const [batchCards, setBatchCards] = useState<readonly BatchCardState[]>(() => initialExtra?.batchCards ?? [])
-
-  const [activeBranchView, setActiveBranchView] = useState<ActiveBranchView>({ kind: 'main' })
   const [focusedRoomBotId, setFocusedRoomBotId] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<BotContextMenuState | null>(null)
   const [memoryPopover, setMemoryPopover] = useState<MemoryPopoverState | null>(null)
   const [menuBusy, setMenuBusy] = useState(false)
+  const [rightPanelTabsBySubject, setRightPanelTabsBySubject] = useState<Readonly<Record<string, RightPanelTab>>>({})
 
   const restoreFocusRef = useRef<HTMLElement | null>(null)
   const {
@@ -90,39 +75,47 @@ export function AppShell({
     onCloseSessionCard: handleCloseSessionCard,
   } = useRightSurfaceLayout(routeState, setRouteState)
 
-  const refreshHost = useCallback(async () => {
-    try {
-      const [page, models] = await Promise.all([
-        hostPort.request('events', { cursor: { kind: 'resync' } }),
-        hostPort.request('catalog', {}),
-      ])
-      if (page.kind === 'resync') {
-        setSnapshot(page.snapshot)
-        setCatalog(models)
-        setLoadError(null)
-        setRouteState(prev => {
-          const validated = validateRestoredRoute(
-            prev,
-            page.snapshot.bots,
-            page.snapshot.rooms ?? [],
-            page.snapshot.settings,
-          )
-          if (validated.fallbackNotice) setFallbackNotice(validated.fallbackNotice)
-          return validated.state
-        })
-      }
-    } catch (reason) {
-      setLoadError(reason instanceof Error ? reason.message : String(reason))
-    } finally {
-      setLoading(false)
-    }
-  }, [hostPort])
+  const handleResyncSnapshot = useCallback((nextSnapshot: HostEventResyncSnapshot) => {
+    setRouteState(prev => {
+      const validated = validateRestoredRoute(
+        prev,
+        nextSnapshot.bots,
+        nextSnapshot.rooms ?? [],
+        nextSnapshot.settings,
+      )
+      if (validated.fallbackNotice) setFallbackNotice(validated.fallbackNotice)
+      return validated.state
+    })
+  }, [])
 
-  useEffect(() => { void refreshHost() }, [refreshHost, refreshEpoch])
+  const activeRoomId = routeState.routeKind === 'room' ? routeState.targetId : null
+  const host = useHostSnapshot({
+    hostPort,
+    refreshEpoch,
+    activeRoomId,
+    onResyncSnapshot: handleResyncSnapshot,
+  })
+  const {
+    snapshot,
+    loading,
+    loadError,
+    bots,
+    settings,
+    bindings,
+    rooms,
+    roomMembers,
+    alerts,
+    latestPreviews,
+    deliveries,
+    roomDeliveries,
+    roomMessages,
+    catalog,
+    refreshHost,
+  } = host
+
   useEffect(() => { savePersistedRouteState(routeState) }, [routeState])
 
   useEffect(() => {
-    setActiveBranchView({ kind: 'main' })
     setFocusedRoomBotId(null)
     setContextMenu(null)
     setMemoryPopover(null)
@@ -139,29 +132,6 @@ export function AppShell({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
-
-  const bots: readonly BotRecord[] = snapshot?.bots ?? []
-  const settings: WorkspaceSettings = snapshot?.settings ?? EMPTY_SETTINGS
-  const bindings: readonly SessionBinding[] = snapshot?.bindings ?? []
-  const rooms: readonly RoomRecord[] = snapshot?.rooms ?? []
-  const roomMembers: readonly RoomMember[] = snapshot?.roomMembers ?? []
-  const alerts: Readonly<Record<string, AlertCounts>> = snapshot?.alerts ?? {}
-  const latestPreviews = snapshot?.latestPreviews ?? []
-  const workItems = snapshot?.workItems ?? []
-
-  useEffect(() => {
-    if (routeState.routeKind !== 'room' || !routeState.targetId) {
-      setRoomMessages([])
-      return
-    }
-    let active = true
-    void hostPort.request('roomMessages', { roomId: routeState.targetId, limit: 40 })
-      .then(page => { if (active) setRoomMessages(page.messages) })
-      .catch(() => {
-        if (active) setRoomMessages(snapshot?.roomMessages?.filter(m => m.roomId === routeState.targetId) ?? [])
-      })
-    return () => { active = false }
-  }, [routeState.routeKind, routeState.targetId, hostPort, snapshot?.roomMessages])
 
   const { dragging, onPointerDown: onResizeStart } = usePanelResize(
     routeState.rightPanelWidth,
@@ -190,19 +160,98 @@ export function AppShell({
     [activeBot, initialExtra?.messagesByBot],
   )
 
-  const topologyGraph = useMemo(
-    () => deriveTopologyGraph({
-      bots, bindings, workItems, activeBot, activeRoom, roomMembers,
-      focusedRoomBotId, chatMessages, roomMessages, dataSource: memoryPort.dataSource,
-    }),
-    [bots, bindings, workItems, activeBot, activeRoom, roomMembers, focusedRoomBotId, chatMessages, roomMessages, memoryPort.dataSource],
-  )
-
   const draftKey = routeState.routeKind === 'room' && routeState.targetId
     ? `room:${routeState.targetId}`
     : routeState.routeKind === 'bot' && routeState.targetId
       ? `bot:${routeState.targetId}`
       : ''
+  const subjectKey = draftKey || routeState.routeKind
+
+  const activeBinding = useMemo(() => {
+    if (activeBot) {
+      return bindings.find(b => b.botId === activeBot.botId && b.kind === 'bot_main' && b.status === 'active') ?? null
+    }
+    if (activeRoom) {
+      return bindings.find(b => b.roomId === activeRoom.roomId && b.status === 'active') ?? null
+    }
+    return null
+  }, [activeBot, activeRoom, bindings])
+
+  const branchNav = useBranchNavigation({
+    routeState,
+    setRouteState,
+    bots,
+    rooms,
+    roomMembers,
+    bindings,
+    workItems: host.workItems,
+    draftKey,
+  })
+
+  const workTracks = useWorkTracks({
+    hostPort,
+    snapshotWorkItems: host.workItems,
+    snapshotAttempts: host.attempts,
+    snapshotActionRequired: host.actionRequired,
+    lastEvents: host.lastEvents,
+    activeBot,
+    activeRoom,
+    activeBinding,
+    activeBranchView: branchNav.activeBranchView,
+    onRefreshHost: refreshHost,
+    onSelectBranchView: branchNav.selectBranchView,
+  })
+
+  const topologyGraph = useMemo(
+    () => deriveTopologyGraph({
+      bots,
+      bindings,
+      workItems: workTracks.workItems,
+      attemptsByWorkItem: workTracks.attemptsByWorkItem,
+      activeBot,
+      activeRoom,
+      roomMembers,
+      focusedRoomBotId,
+      chatMessages,
+      roomMessages,
+      dataSource: memoryPort.dataSource,
+    }),
+    [
+      bots, bindings, workTracks.workItems, workTracks.attemptsByWorkItem,
+      activeBot, activeRoom, roomMembers, focusedRoomBotId, chatMessages, roomMessages, memoryPort.dataSource,
+    ],
+  )
+
+  const activeBindingCwd = activeBot
+    ? (bindings.find(b => b.kind === 'bot_main' && b.botId === activeBot.botId)?.cwd ?? null)
+    : activeRoom
+      ? (bindings.find(b => b.roomId === activeRoom.roomId && b.cwd)?.cwd ?? null)
+      : null
+
+  const resourceOrigin: 'composer' | 'branch' = branchNav.activeBranchView.kind === 'main' ? 'composer' : 'branch'
+  const rightPanelWorkspaceCwd = useMemo(() => {
+    const view = branchNav.activeBranchView
+    if (view.kind === 'main') return activeBindingCwd
+    if (view.kind === 'fork') {
+      return bindings.find(b => b.bindingId === view.branchId)?.cwd
+        ?? view.frozenConfig?.cwd
+        ?? activeBindingCwd
+    }
+    const workerBinding = bindings.find(b => b.workItemId === view.workItemId)
+    if (workerBinding?.cwd) return workerBinding.cwd
+    const attempts = workTracks.attemptsByWorkItem[view.workItemId] ?? []
+    const latestCwd = [...attempts].reverse().find(a => a.frozenConfig.cwd)?.frozenConfig.cwd ?? null
+    return latestCwd ?? activeBindingCwd
+  }, [branchNav.activeBranchView, activeBindingCwd, bindings, workTracks.attemptsByWorkItem])
+
+  const activeRightPanelTab: RightPanelTab = Object.hasOwn(rightPanelTabsBySubject, subjectKey)
+    ? rightPanelTabsBySubject[subjectKey]!
+    : routeState.rightPanelTab
+
+  const handleSelectRightPanelTab = useCallback((tab: RightPanelTab) => {
+    setRightPanelTabsBySubject(prev => ({ ...prev, [subjectKey]: tab }))
+    setRouteState(prev => ({ ...prev, rightPanelTab: tab }))
+  }, [subjectKey])
 
   const handleSelectBot = useCallback((botId: string, anchorMessageId: string | null = null) => {
     setFallbackNotice(null)
@@ -276,17 +325,6 @@ export function AppShell({
     } finally { setMenuBusy(false) }
   }, [bots, hostPort, refreshHost, settings.primaryBotId])
 
-  const handleSupplementWorker = useCallback((workItemId: string, title: string) => {
-    setActiveBranchView({ kind: 'main' })
-    if (!draftKey) return
-    const prefix = `关于后台任务「${title}」(${workItemId}) 的补充要求：`
-    setRouteState(prev => {
-      const existing = prev.drafts[draftKey] ?? ''
-      const nextText = existing.includes(workItemId) ? existing : (existing ? `${existing}\n${prefix}` : prefix)
-      return { ...prev, drafts: { ...prev.drafts, [draftKey]: nextText } }
-    })
-  }, [draftKey])
-
   const handleRetryBatch = useCallback(async (requestId: string, failedIds: readonly string[]) => {
     const res = await hostPort.request('batchCreate', {
       requestId, items: failedIds.map(id => ({ itemId: id, name: id })), retry: true,
@@ -321,18 +359,20 @@ export function AppShell({
   }
 
   const hasPopoverOpen = Boolean(contextMenu || memoryPopover)
-  const activeBindingCwd = activeBot
-    ? (bindings.find(b => b.kind === 'bot_main' && b.botId === activeBot.botId)?.cwd ?? null)
-    : activeRoom
-      ? (bindings.find(b => b.roomId === activeRoom.roomId && b.cwd)?.cwd ?? null)
-      : null
 
   const sessionCardNode = (
     <SessionBranchCard
       open={routeState.sessionCardOpen} isOverlay={isCardOverlay} hasOverlayOpen={hasPopoverOpen || searchOpen}
       dataSource={hostPort.dataSource} graph={topologyGraph} bots={bots} activeBot={activeBot} activeRoom={activeRoom}
       roomMembers={roomMembers} botActivity={initialExtra?.botActivity} focusedRoomBotId={focusedRoomBotId}
-      activeBranchView={activeBranchView} onFocusRoomBot={setFocusedRoomBotId} onSelectBranchView={setActiveBranchView}
+      activeBranchView={branchNav.activeBranchView}
+      attemptsByWorkItem={workTracks.attemptsByWorkItem}
+      actionRequired={workTracks.actionRequired}
+      pendingActionIds={workTracks.pendingActionIds}
+      onFocusRoomBot={setFocusedRoomBotId}
+      onSelectBranchView={branchNav.selectBranchView}
+      onRespondAction={workTracks.respondAction}
+      onCancelWorkItem={workTracks.cancelWorkItem}
       onOpenBotMemory={handleOpenBotMemory} onOpenRoomMemory={handleOpenRoomMemory} onBotContextMenu={handleBotContextMenu}
       onClose={handleCloseSessionCard}
     />
@@ -346,28 +386,16 @@ export function AppShell({
       data-mode={hostPort.dataSource}
     >
       <LeftRail
-        hostPort={hostPort}
-        bots={bots}
-        primaryBotId={settings.primaryBotId}
-        bindings={bindings}
-        rooms={rooms}
-        roomMembers={roomMembers}
-        alerts={alerts}
-        latestPreviews={latestPreviews}
-        botActivity={initialExtra?.botActivity}
-        activeRoute={routeState.routeKind}
-        activeTargetId={routeState.targetId}
-        collapsed={routeState.railCollapsed}
-        searchOpen={searchOpen}
-        searchFocusNonce={searchFocusNonce}
+        hostPort={hostPort} bots={bots} primaryBotId={settings.primaryBotId} bindings={bindings}
+        rooms={rooms} roomMembers={roomMembers} alerts={alerts} latestPreviews={latestPreviews}
+        botActivity={initialExtra?.botActivity} activeRoute={routeState.routeKind} activeTargetId={routeState.targetId}
+        collapsed={routeState.railCollapsed} searchOpen={searchOpen} searchFocusNonce={searchFocusNonce}
         onSearchOpenChange={setSearchOpen}
         onToggleCollapse={() => setRouteState(prev => ({ ...prev, railCollapsed: !prev.railCollapsed }))}
         onSelectBot={(botId, msgId) => handleSelectBot(botId, msgId ?? null)}
         onSelectRoom={(roomId, msgId) => handleSelectRoom(roomId, msgId ?? null)}
         onOpenQuickCreate={(el, kind = 'bot') => {
-          restoreFocusRef.current = el
-          setQuickCreateKind(kind)
-          setQuickCreateOpen(true)
+          restoreFocusRef.current = el; setQuickCreateKind(kind); setQuickCreateOpen(true)
         }}
         onOpenImport={el => { restoreFocusRef.current = el; setImportOpen(true) }}
         onSelectProfile={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
@@ -375,74 +403,55 @@ export function AppShell({
       />
 
       <CenterWorkspace
-        routeKind={routeState.routeKind}
-        activeBot={activeBot}
-        activeRoom={activeRoom}
-        bots={bots}
-        primaryBotId={settings.primaryBotId}
-        bindings={bindings}
-        roomMembers={roomMembers}
-        roomMessages={roomMessages}
-        chatMessages={chatMessages}
-        workItems={workItems}
-        topologyGraph={topologyGraph}
-        catalog={catalog}
+        routeKind={routeState.routeKind} activeBot={activeBot} activeRoom={activeRoom}
+        bots={bots} primaryBotId={settings.primaryBotId} bindings={bindings}
+        roomMembers={roomMembers} roomMessages={roomMessages} roomDeliveries={roomDeliveries}
+        deliveries={deliveries} chatMessages={chatMessages} workItems={workTracks.workItems}
+        attemptsByWorkItem={workTracks.attemptsByWorkItem} actionRequired={workTracks.actionRequired}
+        pendingActionIds={workTracks.pendingActionIds} topologyGraph={topologyGraph} catalog={catalog}
         botActivity={initialExtra?.botActivity}
         batchCards={activeBot && activeBot.botId === primaryBot?.botId ? batchCards : []}
         draft={draftKey ? (routeState.drafts[draftKey] ?? '') : ''}
+        drafts={routeState.drafts}
         activeBindingCwd={activeBindingCwd}
-        sessionCardOpen={routeState.sessionCardOpen}
-        sessionCardOverlay={isCardOverlay}
-        sessionCardNode={sessionCardNode}
-        workerCount={topologyGraph.workerCount}
-        rightPanelOpen={routeState.rightPanelOpen}
-        wenkaiEnabled={routeState.wenkaiEnabled}
-        fallbackNotice={fallbackNotice}
+        sessionCardOpen={routeState.sessionCardOpen} sessionCardOverlay={isCardOverlay} sessionCardNode={sessionCardNode}
+        workerCount={topologyGraph.workerCount} rightPanelOpen={routeState.rightPanelOpen}
+        wenkaiEnabled={routeState.wenkaiEnabled} fallbackNotice={fallbackNotice}
+        originUnavailableNotice={branchNav.originUnavailableNotice}
         suppressHeaderProvenance={suppressHeaderProvenance}
-        activeBranchView={activeBranchView}
+        activeBranchView={branchNav.activeBranchView}
         mockImageDataUrl={initialExtra?.mockImageDataUrl}
-        hostPort={hostPort}
-        importPort={importPort}
-        memoryPort={memoryPort}
-        onChangeDraft={(key, text) =>
-          setRouteState(prev => ({ ...prev, drafts: { ...prev.drafts, [key]: text } }))
-        }
-        onToggleSessionCard={handleToggleSessionCard}
-        onToggleRightPanel={handleToggleRightPanel}
+        hostPort={hostPort} importPort={importPort} memoryPort={memoryPort}
+        onChangeDraft={(key, text) => setRouteState(prev => ({ ...prev, drafts: { ...prev.drafts, [key]: text } }))}
+        onToggleSessionCard={handleToggleSessionCard} onToggleRightPanel={handleToggleRightPanel}
         onToggleWenkai={enabled => setRouteState(prev => ({ ...prev, wenkaiEnabled: enabled }))}
         onSelectBot={botId => handleSelectBot(botId)}
         onOpenImport={el => { restoreFocusRef.current = el; setImportOpen(true) }}
         onNavigateProfile={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
         onRefreshHost={refreshHost}
         onRetryBatchFailed={(requestId, failedIds) => { void handleRetryBatch(requestId, failedIds) }}
-        onSelectBranchView={setActiveBranchView}
-        onReturnToOrigin={() => setActiveBranchView({ kind: 'main' })}
-        onSupplementWorker={handleSupplementWorker}
-        onOpenBotMemory={handleOpenBotMemory}
-        onOpenRoomMemory={handleOpenRoomMemory}
-        onBotContextMenu={handleBotContextMenu}
+        onSelectBranchView={branchNav.selectBranchView}
+        onReturnToOrigin={branchNav.returnToOrigin}
+        onSupplementWorker={branchNav.supplementWorker}
+        onRespondAction={workTracks.respondAction}
+        onCancelWorkItem={workTracks.cancelWorkItem}
+        onForkFromMessage={workTracks.forkFromMessage}
+        onOpenBotMemory={handleOpenBotMemory} onOpenRoomMemory={handleOpenRoomMemory} onBotContextMenu={handleBotContextMenu}
       />
 
       <RightPanel
-        open={routeState.rightPanelOpen}
-        width={routeState.rightPanelWidth}
-        activeTab={routeState.rightPanelTab}
-        dragging={dragging}
-        hasOverlayOpen={hasPopoverOpen}
-        dataSource={hostPort.dataSource}
-        workspaceCwd={activeBindingCwd}
-        activeBot={activeBot}
-        activeRoom={activeRoom}
+        open={routeState.rightPanelOpen} width={routeState.rightPanelWidth} activeTab={activeRightPanelTab}
+        dragging={dragging} hasOverlayOpen={hasPopoverOpen} dataSource={hostPort.dataSource}
+        subjectKey={subjectKey} resourceOrigin={resourceOrigin} workspaceCwd={rightPanelWorkspaceCwd}
+        activeBot={activeBot} activeRoom={activeRoom} activeBranchView={branchNav.activeBranchView}
         onResizeStart={onResizeStart}
         onResizeWidth={next => setRouteState(prev => ({ ...prev, rightPanelWidth: next }))}
-        onSelectTab={tab => setRouteState(prev => ({ ...prev, rightPanelTab: tab }))}
+        onSelectTab={handleSelectRightPanelTab}
         onClose={handleCloseRightPanel}
       />
 
       <BotContextMenu
-        state={contextMenu}
-        activeBotCount={activeBotCount}
-        busy={menuBusy}
+        state={contextMenu} activeBotCount={activeBotCount} busy={menuBusy}
         onClose={() => setContextMenu(null)}
         onViewProfile={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
         onViewMemory={handleOpenBotMemory}
@@ -451,28 +460,21 @@ export function AppShell({
       />
 
       <MemoryPopover
-        state={memoryPopover}
-        memoryPort={memoryPort}
+        state={memoryPopover} memoryPort={memoryPort}
         onClose={() => setMemoryPopover(null)}
         onOpenFullNetwork={() => setRouteState(prev => ({ ...prev, routeKind: 'profile', targetId: null }))}
       />
 
       <BotQuickCreateModal
-        open={quickCreateOpen}
-        initialKind={quickCreateKind}
-        hostPort={hostPort}
-        bots={bots}
-        primaryBot={primaryBot}
-        restoreFocusTo={restoreFocusRef.current}
+        open={quickCreateOpen} initialKind={quickCreateKind} hostPort={hostPort} bots={bots}
+        primaryBot={primaryBot} restoreFocusTo={restoreFocusRef.current}
         onClose={() => setQuickCreateOpen(false)}
         onBotCreated={bot => { void refreshHost().then(() => handleSelectBot(bot.botId)) }}
         onRoomCreated={room => { void refreshHost().then(() => handleSelectRoom(room.roomId)) }}
       />
 
       <ImportWizardModal
-        open={importOpen}
-        importPort={importPort}
-        primaryBot={primaryBot}
+        open={importOpen} importPort={importPort} primaryBot={primaryBot}
         restoreFocusTo={restoreFocusRef.current}
         onClose={() => setImportOpen(false)}
       />

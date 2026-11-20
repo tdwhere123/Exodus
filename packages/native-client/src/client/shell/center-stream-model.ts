@@ -279,6 +279,18 @@ export function formatModelSpec(
   return providerId ? `${providerId}/${modelId}` : modelId
 }
 
+export function parseModelSpecParts(spec: string, catalog: readonly ModelEntry[]): {
+  readonly providerId: string
+  readonly modelId: string
+  readonly entry?: ModelEntry | undefined
+} | null {
+  const matched = catalog.find(item => formatModelSpec(item.providerId, item.modelId) === spec)
+  if (matched) return { providerId: matched.providerId, modelId: matched.modelId, entry: matched }
+  const slash = spec.indexOf('/')
+  if (slash <= 0 || slash >= spec.length - 1) return null
+  return { providerId: spec.slice(0, slash), modelId: spec.slice(slash + 1) }
+}
+
 export function buildComposerModelOptions(
   catalog: readonly ModelEntry[],
 ): readonly ComposerModelOption[] {

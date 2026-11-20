@@ -41,10 +41,26 @@ export type AlertsRequest =
   | { readonly scopeKind: 'room', readonly roomId: RoomId }
 export type BatchBotCreation = BotCreation & { itemId: string }
 export type BatchBotResult = { requestId: string, bots: readonly BotRecord[], failures: readonly { itemId: string, reason: string }[] }
-export type SendCommand = { requestId: string, botId: string, bindingId?: string, text: string, cwd?: string | null, fileRefs?: readonly { path: string }[], mode?: 'queue' | 'steer', targetTurn?: number }
+export type SendCommand = {
+  requestId: string
+  botId: string
+  bindingId?: string
+  text: string
+  cwd?: string | null
+  fileRefs?: readonly { path: string }[]
+  mode?: 'queue' | 'steer'
+  targetTurn?: number
+  executionOverride?: { readonly providerId: string, readonly modelId: string, readonly effort?: string | null }
+}
 export type SendReceipt = { requestId: string, bindingId: string, dshSessionId: string, nativeRequestId: string, snapshot: FrozenSendSnapshot, deliveryState: DeliveryState, receiptRef: string | null }
 export type QueueItemView = { itemId: string, target: 'next-turn' | 'next-step', text: string, version: number }
-export type QueueSnapshot = { sessionId: string, bindingId: string, agentStatus: 'idle' | 'running' | 'missing', remaining: readonly QueueItemView[] }
+export type QueueSnapshot = {
+  readonly sessionId: string
+  readonly bindingId: string
+  readonly agentStatus: 'idle' | 'running' | 'missing'
+  readonly activeTurn: number | null
+  readonly remaining: readonly QueueItemView[]
+}
 export type StopReceipt = { remaining: number, stoppedTurn: null, result: 'idle' | 'cancellation_requested' }
 export type ModelEntry = { providerId: string, modelId: string, efforts: readonly string[], defaultEffort: string | null }
 export type WorkDispatchReceipt = {
