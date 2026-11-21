@@ -96,3 +96,10 @@ export {
   type ImportCaptureSink,
 } from './import-service.ts'
 export { IMPORT_RPC_METHODS, mountImportRemote, type ImportRpcMethod } from './import-remote.ts'
+export { mountWorkspaceRemote } from './workspace-remote.ts'
+export {
+  readWorkspaceFile,
+  readWorkspaceGitDiffView,
+  readWorkspaceIdeContext,
+  readWorkspaceTree,
+} from './workspace-surface.ts'

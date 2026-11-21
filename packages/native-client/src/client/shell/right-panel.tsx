@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Eye, Folder, GitCompare, GitPullRequest, Maximize2, Minimize2, RefreshCw, Terminal, X } from 'lucide-react'
 import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
 import type { ActiveBranchView } from './branch-view-types.ts'
-import {
-  MOCK_IDE_DIFFS, MOCK_IDE_TREE, MOCK_IDE_WORKSPACE, mockPreviewResource, type IdeTreeNode,
-} from './ide-preview-fixtures.ts'
+import { MOCK_IDE_WORKSPACE } from './ide-preview-fixtures.ts'
 import { IdePreviewView } from './ide-preview-view.tsx'
 import {
   createInitialTerminals, createTerminalTab, IdePrView, IdeTerminalView, MAX_TERMINAL_TABS,
@@ -24,6 +22,7 @@ import {
   type RightPreviewRequest,
 } from './right-preview-channel.ts'
 import type { IdePanelTab, RightPanelTab } from './route-state.ts'
+import { collectDefaultOpenWorkspaceDirs, useWorkspaceIde } from './use-workspace-ide.ts'
 
 const IDE_TABS: readonly {
   readonly id: IdePanelTab
@@ -37,14 +36,6 @@ const IDE_TABS: readonly {
   { id: 'terminal', label: '终端', shortcut: 'T', icon: Terminal },
   { id: 'pr', label: 'PR', shortcut: 'P', icon: GitPullRequest },
 ]
-
-function collectDefaultOpenDirs(nodes: readonly IdeTreeNode[], out: Set<string>): Set<string> {
-  for (const node of nodes) {
-    if (node.kind === 'dir' && node.defaultOpen) out.add(node.path)
-    if (node.children) collectDefaultOpenDirs(node.children, out)
-  }
-  return out
-}
 
 export interface RightPanelProps {
   readonly open: boolean
@@ -71,36 +62,56 @@ export function RightPanel({
   onResizeStart, onResizeWidth, onSelectTab, onClose,
 }: RightPanelProps) {
   const isMock = dataSource === 'mock_unwired'
-  const workspaceLabel = workspaceCwd ?? (isMock ? MOCK_IDE_WORKSPACE.rootLabel : '未绑定工作区')
+  const ide = useWorkspaceIde({
+    open,
+    dataSource,
+    workspaceCwd,
+    resourceOrigin,
+    activeBotId: activeBot?.botId ?? null,
+    activeRoomId: activeRoom?.roomId ?? null,
+    activeBranchView,
+  })
+
+  const treeView = ide.treeResult?.status === 'ok' ? ide.treeResult.value : null
+  const diffView = ide.diffResult?.status === 'ok' ? ide.diffResult.value : null
+  const contextView = ide.contextResult?.status === 'ok' ? ide.contextResult.value : null
+  const contextError = ide.contextResult && ide.contextResult.status !== 'ok' ? ide.contextResult.reason : null
+  const workspaceLabel = treeView?.rootLabel ?? contextView?.cwdLabel ?? workspaceCwd ?? (isMock ? MOCK_IDE_WORKSPACE.rootLabel : '未绑定工作区')
 
   const { overshootPx, boundary, activeDetent, trackOvershoot } = useElasticOvershoot(width)
   const [maximized, setMaximized] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
   const [fileFilter, setFileFilter] = useState('')
-  const [expandedDiffs, setExpandedDiffs] = useState<ReadonlySet<string>>(
-    () => new Set(MOCK_IDE_DIFFS.filter(f => f.defaultExpanded).map(f => f.path)),
-  )
-  const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(
-    () => collectDefaultOpenDirs(MOCK_IDE_TREE, new Set()),
-  )
+  const [expandedDiffs, setExpandedDiffs] = useState<ReadonlySet<string>>(() => new Set())
+  const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(() => new Set())
   const [previewRegistry, setPreviewRegistry] = useState<PreviewRegistry>(() => new Map())
   const [externalPreviews, setExternalPreviews] = useState<ReadonlyMap<string, RightPreviewRequest>>(() => new Map())
   const [terminals, setTerminals] = useState<readonly TerminalSessionTab[]>(() => createInitialTerminals(isMock, workspaceLabel))
-  const [activeTerminalId, setActiveTerminalId] = useState<string | null>('term-1')
+  const [activeTerminalId, setActiveTerminalId] = useState<string | null>(isMock ? 'term-1' : 'session-log')
   const nextTerminalSeqRef = useRef(isMock ? 3 : 2)
   const launcherItemRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const initializedTreeScopeRef = useRef<string | null>(null)
+  const initializedDiffScopeRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!treeView || initializedTreeScopeRef.current === ide.scopeKey) return
+    initializedTreeScopeRef.current = ide.scopeKey
+    setOpenDirs(collectDefaultOpenWorkspaceDirs(treeView.nodes))
+  }, [treeView, ide.scopeKey])
+
+  useEffect(() => {
+    if (!diffView || initializedDiffScopeRef.current === ide.scopeKey) return
+    initializedDiffScopeRef.current = ide.scopeKey
+    setExpandedDiffs(new Set(diffView.files.slice(0, 2).map(f => f.path)))
+  }, [diffView, ide.scopeKey])
 
   const previewTabs = previewRegistry.get(subjectKey) ?? emptyPreviewTabs
   const activeResource = previewTabs.activeKey ? previewTabs.resources.get(previewTabs.activeKey) : undefined
   const activeExternalPreview = previewTabs.activeKey ? externalPreviews.get(previewTabs.activeKey) ?? null : null
-  const changeCount = isMock ? MOCK_IDE_DIFFS.length : 0
-  const runningTerminalCount = isMock ? terminals.filter(t => t.status === 'running').length : 0
-  const allDiffsExpanded = isMock && expandedDiffs.size >= MOCK_IDE_DIFFS.length
-
-  const totalDiffStats = useMemo(() => ({
-    added: MOCK_IDE_DIFFS.reduce((sum, f) => sum + f.added, 0),
-    deleted: MOCK_IDE_DIFFS.reduce((sum, f) => sum + f.deleted, 0),
-  }), [])
+  const changeCount = diffView?.files.length ?? 0
+  const runningTerminalCount = isMock
+    ? terminals.filter(t => t.status === 'running').length
+    : (contextView?.terminalLogs.filter(entry => entry.status === 'running').length ?? 0)
+  const allDiffsExpanded = Boolean(diffView && diffView.files.length > 0 && expandedDiffs.size >= diffView.files.length)
 
   useEffect(() => {
     if (!open && maximized) setMaximized(false)
@@ -180,9 +191,7 @@ export function RightPanel({
   const panelStyle = { '--ex-right-width': `${effectiveWidth}px` } as CSSProperties
   const resizerStyle = { '--ex-resizer-overshoot': `${overshootPx}px` } as CSSProperties
   const subjectName = activeRoom?.name ?? activeBot?.name ?? '当前会话'
-  const fileFromCurrentScope = isMock && activeResource && previewTabs.activeKey === previewResourceKey(
-    mockPreviewResource(activeResource.resourceId, workspaceLabel, resourceOrigin, activeBranchView),
-  ) ? activeResource.resourceId : null
+  const fileFromCurrentScope = activeResource && !activeExternalPreview ? activeResource.resourceId : null
   const contextOrigin = activeTab === 'preview' ? activeResource?.origin ?? resourceOrigin : resourceOrigin
   const contextWorkspace = activeTab === 'preview' ? activeResource?.workspace ?? workspaceLabel : workspaceLabel
 
@@ -191,10 +200,6 @@ export function RightPanel({
     if (!onResizeWidth) return
     setMaximized(false)
     onResizeWidth(getDefaultRightPanelWidth(viewportW, railCollapsed))
-  }
-  const handleRefresh = () => {
-    setRefreshing(true)
-    window.setTimeout(() => setRefreshing(false), 360)
   }
   const handleToggleDiffFile = (path: string) => {
     setExpandedDiffs(prev => {
@@ -205,7 +210,8 @@ export function RightPanel({
     })
   }
   const handleToggleAllDiffs = () => {
-    setExpandedDiffs(allDiffsExpanded ? new Set() : new Set(MOCK_IDE_DIFFS.map(f => f.path)))
+    const paths = diffView?.files.map(f => f.path) ?? []
+    setExpandedDiffs(allDiffsExpanded ? new Set() : new Set(paths))
   }
   const handleToggleDir = (path: string) => {
     setOpenDirs(prev => {
@@ -228,9 +234,12 @@ export function RightPanel({
     })
   }
   const handleOpenFileInPreview = (path: string) => {
-    const resource = mockPreviewResource(path, workspaceLabel, resourceOrigin, activeBranchView)
-    updatePreview(tabs => openPreview(tabs, resource))
+    ide.clearPreviewError()
     onSelectTab('preview')
+    void ide.openFile(path).then(outcome => {
+      if (!outcome.ok) return
+      updatePreview(tabs => openPreview(tabs, outcome.resource))
+    })
   }
   const handleCreateTerminal = () => {
     if (terminals.length >= MAX_TERMINAL_TABS) return
@@ -317,7 +326,7 @@ export function RightPanel({
             {activeTab !== null && (
               <button
                 type="button" className="ex-right-panel__head-btn" aria-label="刷新工作区视图" title="刷新"
-                data-action="refresh-right-panel" data-refreshing={refreshing ? 'true' : 'false'} onClick={handleRefresh}
+                data-action="refresh-right-panel" data-refreshing={ide.refreshing ? 'true' : 'false'} onClick={ide.refresh}
               >
                 <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />
               </button>
@@ -341,8 +350,11 @@ export function RightPanel({
 
         {activeTab !== null && (
           <IdeContextBar
-            activeTab={activeTab} isMock={isMock} subjectName={subjectName} workspaceLabel={contextWorkspace}
-            resourceOrigin={contextOrigin} totalAdded={totalDiffStats.added} totalDeleted={totalDiffStats.deleted}
+            activeTab={activeTab} subjectName={subjectName} workspaceLabel={contextWorkspace}
+            resourceOrigin={contextOrigin} branch={diffView?.branch ?? treeView?.branch ?? null}
+            compareRef={diffView?.compareRef ?? null} isGitRepo={diffView?.isGitRepo ?? false}
+            hasDiffFiles={(diffView?.files.length ?? 0) > 0} treeAvailable={treeView !== null}
+            totalAdded={diffView?.totalAdded ?? 0} totalDeleted={diffView?.totalDeleted ?? 0}
             allDiffsExpanded={allDiffsExpanded} fileFilter={fileFilter}
             activePreviewPath={activeTab === 'files' ? fileFromCurrentScope : activeResource?.resourceId ?? null}
             onToggleAllDiffs={handleToggleAllDiffs} onChangeFilter={setFileFilter}
@@ -373,27 +385,35 @@ export function RightPanel({
             </div>
           ) : activeTab === 'changes' ? (
             <IdeChangesView
-              dataSource={dataSource} expandedPaths={expandedDiffs}
-              onToggleFile={handleToggleDiffFile} onOpenPreview={handleOpenFileInPreview}
+              dataSource={dataSource} diffResult={ide.diffResult} loading={ide.loading}
+              expandedPaths={expandedDiffs} onToggleFile={handleToggleDiffFile}
+              onOpenPreview={handleOpenFileInPreview}
             />
           ) : activeTab === 'files' ? (
             <IdeFilesView
-              dataSource={dataSource} filterQuery={fileFilter} openDirs={openDirs}
+              dataSource={dataSource} treeResult={ide.treeResult} loading={ide.loading}
+              filterQuery={fileFilter} openDirs={openDirs}
               selectedFilePath={fileFromCurrentScope ?? ''} onToggleDir={handleToggleDir}
               onSelectFile={handleOpenFileInPreview}
             />
           ) : activeTab === 'terminal' ? (
             <IdeTerminalView
-              dataSource={dataSource} workspaceLabel={workspaceLabel} tabs={terminals}
-              activeTabId={activeTerminalId} onSelectTab={setActiveTerminalId}
+              dataSource={dataSource} workspaceLabel={workspaceLabel}
+              ideContext={contextView} loading={ide.loading} errorReason={contextError}
+              tabs={terminals} activeTabId={activeTerminalId} onSelectTab={setActiveTerminalId}
               onCreateTab={handleCreateTerminal} onCloseTab={handleCloseTerminal}
             />
           ) : activeTab === 'pr' ? (
-            <IdePrView dataSource={dataSource} workspaceLabel={workspaceLabel} />
+            <IdePrView
+              dataSource={dataSource} workspaceLabel={workspaceLabel}
+              ideContext={contextView} loading={ide.loading} errorReason={contextError}
+            />
           ) : (
             <IdePreviewView
-              dataSource={dataSource} previewTabs={previewTabs} externalPreviews={externalPreviews}
-              onSelectKey={key => updatePreview(tabs => ({ ...tabs, activeKey: key }))}
+              dataSource={dataSource} previewTabs={previewTabs}
+              documents={ide.documentsByKey} externalPreviews={externalPreviews}
+              loading={ide.previewLoading} errorMessage={ide.previewError}
+              onSelectKey={key => { ide.clearPreviewError(); updatePreview(tabs => ({ ...tabs, activeKey: key })) }}
               onCloseKey={handleClosePreviewTab}
             />
           )}

@@ -452,3 +452,21 @@ export {
   initialTranscriptState,
   type TranscriptFoldEvent,
 } from './transcript-fold.ts'
+export {
+  WORKSPACE_DIFF_LINE_TYPES, WORKSPACE_DIFF_STATUSES, WORKSPACE_NODE_KINDS,
+  WORKSPACE_SURFACE_LIMITS, WORKSPACE_SURFACE_METHODS, WORKSPACE_TERMINAL_ENTRY_STATUSES,
+  WORKSPACE_TREE_SKIP_DIRS,
+  parseWorkspaceDiffFile, parseWorkspaceDiffLineType, parseWorkspaceDiffStatus,
+  parseWorkspaceFileDocument, parseWorkspaceFileEntry, parseWorkspaceGitDiffView,
+  parseWorkspaceGitSummary, parseWorkspaceIdeContextView, parseWorkspaceNodeKind,
+  parseWorkspaceReadFileRequest, parseWorkspaceRequest, parseWorkspaceResult,
+  parseWorkspaceScopeRequest, parseWorkspaceTerminalEntry, parseWorkspaceTerminalEntryStatus,
+  parseWorkspaceTreeNode, parseWorkspaceTreeView,
+  type WorkspaceDiffFile, type WorkspaceDiffHunk, type WorkspaceDiffLine, type WorkspaceDiffLineType,
+  type WorkspaceDiffStatus, type WorkspaceFileDocument, type WorkspaceFileEntry,
+  type WorkspaceGitDiffView, type WorkspaceGitSummary, type WorkspaceIdeContextView,
+  type WorkspaceNodeKind, type WorkspaceReadFileRequest, type WorkspaceScopeRequest,
+  type WorkspaceSurfaceMethod, type WorkspaceSurfacePort, type WorkspaceSurfaceRequests,
+  type WorkspaceSurfaceResults, type WorkspaceTerminalEntry, type WorkspaceTerminalEntryStatus,
+  type WorkspaceTreeNode, type WorkspaceTreeView,
+} from './workspace-surface.ts'

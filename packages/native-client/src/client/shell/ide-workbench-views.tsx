@@ -3,20 +3,32 @@ import {
   ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink,
   FileBraces, FileCode2, FileText, Folder, FolderGit2, FolderOpen, GitCompare, Search, X,
 } from 'lucide-react'
-import type { DataSource } from '@exodus/protocol'
-import {
-  buildIdeBreadcrumb, filterIdeTreeNodes, flattenIdeTree,
-  MOCK_IDE_DIFFS, MOCK_IDE_TREE, MOCK_IDE_WORKSPACE,
-  type IdeDiffFile, type IdeTreeNode,
-} from './ide-preview-fixtures.ts'
+import type {
+  DataSource,
+  SurfaceResult,
+  WorkspaceDiffFile,
+  WorkspaceGitDiffView,
+  WorkspaceTreeNode,
+  WorkspaceTreeView,
+} from '@exodus/protocol'
+import { buildIdeBreadcrumb } from './ide-preview-fixtures.ts'
 import type { IdePanelTab } from './route-state.ts'
+import {
+  describeWorkspaceDenial,
+  filterWorkspaceTreeNodes,
+  flattenWorkspaceTree,
+} from './use-workspace-ide.ts'
 
 export interface IdeContextBarProps {
   readonly activeTab: IdePanelTab
-  readonly isMock: boolean
   readonly subjectName: string
   readonly workspaceLabel: string
   readonly resourceOrigin: 'composer' | 'branch'
+  readonly branch: string | null
+  readonly compareRef: string | null
+  readonly isGitRepo: boolean
+  readonly hasDiffFiles: boolean
+  readonly treeAvailable: boolean
   readonly totalAdded: number
   readonly totalDeleted: number
   readonly allDiffsExpanded: boolean
@@ -27,8 +39,9 @@ export interface IdeContextBarProps {
 }
 
 export function IdeContextBar({
-  activeTab, isMock, subjectName, workspaceLabel, resourceOrigin, totalAdded, totalDeleted,
-  allDiffsExpanded, fileFilter, activePreviewPath, onToggleAllDiffs, onChangeFilter,
+  activeTab, subjectName, workspaceLabel, resourceOrigin, branch, compareRef, isGitRepo,
+  hasDiffFiles, treeAvailable, totalAdded, totalDeleted, allDiffsExpanded, fileFilter,
+  activePreviewPath, onToggleAllDiffs, onChangeFilter,
 }: IdeContextBarProps) {
   // Terminal/PR own their sub-bars; Preview renders its single tab bar itself.
   if (activeTab === 'terminal' || activeTab === 'pr' || activeTab === 'preview') return null
@@ -48,13 +61,15 @@ export function IdeContextBar({
           <span className="ex-ide-scope__sep" aria-hidden="true">·</span>
           <span className="ex-ide-scope__path" title={workspaceLabel}>{workspaceLabel}</span>
           {origin}
-          {isMock && <span className="ex-ide-branch-pill">{MOCK_IDE_WORKSPACE.branch}</span>}
+          {branch && <span className="ex-ide-branch-pill">{branch}</span>}
         </div>
-        {isMock && (
+        {isGitRepo && hasDiffFiles && (
           <div className="ex-ide-ctx-right">
-            <span className="ex-ide-compare">
-              对比 <span className="ex-ide-compare__ref">{MOCK_IDE_WORKSPACE.compareRef}</span>
-            </span>
+            {compareRef && (
+              <span className="ex-ide-compare">
+                对比 <span className="ex-ide-compare__ref">{compareRef}</span>
+              </span>
+            )}
             <span className="ex-diff-counts ex-tabular">
               <span className="ex-count-add">+{totalAdded}</span>
               <span className="ex-count-del">-{totalDeleted}</span>
@@ -84,7 +99,7 @@ export function IdeContextBar({
           <input
             type="search" className="ex-ide-filter-box__input" value={fileFilter}
             placeholder="搜索文件..." aria-label="筛选工作区文件"
-            data-ide-file-filter="true" disabled={!isMock}
+            data-ide-file-filter="true" disabled={!treeAvailable}
             onChange={e => onChangeFilter(e.target.value)}
           />
           {fileFilter ? (
@@ -111,13 +126,15 @@ export function IdeContextBar({
   return null
 }
 
-function IdeUnwiredNotice({ icon: Icon, title, description }: {
+function IdeStatusNotice({ icon: Icon, title, description, pane, state }: {
   readonly icon: typeof Folder
   readonly title: string
   readonly description: string
+  readonly pane: string
+  readonly state: string
 }) {
   return (
-    <div className="ex-ide-pane" data-ide-unwired="true">
+    <div className="ex-ide-pane" data-ide-pane={pane} data-ide-state={state}>
       <div className="ex-ide-empty">
         <div className="ex-ide-empty__icon" aria-hidden="true"><Icon size={18} strokeWidth={1.5} /></div>
         <p className="ex-ui-label ex-ide-empty__title">{title}</p>
@@ -127,29 +144,80 @@ function IdeUnwiredNotice({ icon: Icon, title, description }: {
   )
 }
 
-export function IdeChangesView({ dataSource, expandedPaths, onToggleFile, onOpenPreview }: {
+export function IdeChangesView({
+  dataSource, diffResult, loading, expandedPaths, onToggleFile, onOpenPreview,
+}: {
   readonly dataSource: DataSource
+  readonly diffResult: SurfaceResult<WorkspaceGitDiffView> | null
+  readonly loading: boolean
   readonly expandedPaths: ReadonlySet<string>
   readonly onToggleFile: (path: string) => void
   readonly onOpenPreview: (path: string) => void
 }) {
-  if (dataSource !== 'mock_unwired') {
+  const isMock = dataSource === 'mock_unwired'
+
+  if (loading && diffResult === null) {
     return (
-      <IdeUnwiredNotice
+      <IdeStatusNotice
         icon={GitCompare}
-        title="当前未接入实时工作区文件/Diff 投影"
-        description="仅在接入真实 Workspace 变更投影后展示修改列表与只读 Diff，绝不伪造实时变更或假回滚按钮。"
+        pane="changes"
+        state="loading"
+        title="正在读取工作区更改…"
+        description="正在通过受控宿主只读检索 Git 差异。"
       />
     )
   }
 
-  const totalAdded = MOCK_IDE_DIFFS.reduce((sum, f) => sum + f.added, 0)
-  const totalDeleted = MOCK_IDE_DIFFS.reduce((sum, f) => sum + f.deleted, 0)
+  if (diffResult === null || diffResult.status !== 'ok') {
+    const reason = diffResult ? diffResult.reason : 'service_unavailable'
+    return (
+      <IdeStatusNotice
+        icon={GitCompare}
+        pane="changes"
+        state={diffResult?.status ?? 'unavailable'}
+        title="暂无法读取工作区更改"
+        description={describeWorkspaceDenial(reason)}
+      />
+    )
+  }
+
+  const diff = diffResult.value
+  if (!diff.isGitRepo) {
+    return (
+      <IdeStatusNotice
+        icon={GitCompare}
+        pane="changes"
+        state="not-git-repo"
+        title="当前目录不是 Git 仓库"
+        description="初始化或切换到 Git 仓库后，将在此展示只读未提交差异与行号 Hunk。"
+      />
+    )
+  }
+
+  if (diff.files.length === 0) {
+    return (
+      <div className="ex-ide-view" data-ide-pane="changes" data-ide-state="clean">
+        <div className="ex-ide-pane">
+          <div className="ex-ide-empty">
+            <div className="ex-ide-empty__icon" aria-hidden="true"><GitCompare size={18} strokeWidth={1.5} /></div>
+            <p className="ex-ui-label ex-ide-empty__title">工作区干净，暂无未提交更改</p>
+            <p className="ex-meta-text ex-ide-empty__desc">
+              {diff.branch ? `当前分支 ${diff.branch} 与基准提交一致。` : '当前工作树与基准提交一致。'}
+            </p>
+          </div>
+        </div>
+        <footer className="ex-ide-footer">
+          <span className="ex-ide-footer__left">0 个变更文件</span>
+          <span className="ex-ide-footer__right">{isMock ? '模拟预览 · 只读 Diff · 无伪回滚' : '只读 Diff · 无伪回滚'}</span>
+        </footer>
+      </div>
+    )
+  }
 
   return (
     <div className="ex-ide-view" data-ide-pane="changes">
       <div className="ex-ide-diff-scroll">
-        {MOCK_IDE_DIFFS.map((file: IdeDiffFile) => {
+        {diff.files.map((file: WorkspaceDiffFile) => {
           const expanded = expandedPaths.has(file.path)
           return (
             <section
@@ -171,19 +239,23 @@ export function IdeChangesView({ dataSource, expandedPaths, onToggleFile, onOpen
                     <span className="ex-count-add">+{file.added}</span>
                     <span className={file.deleted === 0 ? 'ex-diff-stat-zero' : 'ex-count-del'}>-{file.deleted}</span>
                   </span>
-                  <button
-                    type="button" className="ex-diff-card__open-btn"
-                    title={`在预览中打开 ${file.filename}`} aria-label={`打开预览 ${file.filename}`}
-                    data-action="diff-open-preview" onClick={() => onOpenPreview(file.path)}
-                  >
-                    <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
+                  {file.status !== 'D' && (
+                    <button
+                      type="button" className="ex-diff-card__open-btn"
+                      title={`在预览中打开 ${file.filename}`} aria-label={`打开预览 ${file.filename}`}
+                      data-action="diff-open-preview" onClick={() => onOpenPreview(file.path)}
+                    >
+                      <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
 
               {expanded && (
                 <div className="ex-diff-card__body" role="region" aria-label={`${file.filename} 差异`}>
-                  {file.hunks.map(hunk => (
+                  {file.hunks.length === 0 ? (
+                    <div className="ex-diff-hunk-bar">无可展示的文本行差异</div>
+                  ) : file.hunks.map(hunk => (
                     <div key={hunk.header}>
                       <div className="ex-diff-hunk-bar">{hunk.header}</div>
                       {hunk.lines.map((line, idx) => (
@@ -212,40 +284,64 @@ export function IdeChangesView({ dataSource, expandedPaths, onToggleFile, onOpen
 
       <footer className="ex-ide-footer">
         <span className="ex-ide-footer__left ex-tabular">
-          {MOCK_IDE_DIFFS.length} 个变更文件 · {totalAdded} 行新增 · {totalDeleted} 行删除
+          {diff.files.length} 个变更文件 · {diff.totalAdded} 行新增 · {diff.totalDeleted} 行删除
         </span>
-        <span className="ex-ide-footer__right">模拟预览 · 只读 Diff · 无伪回滚</span>
+        <span className="ex-ide-footer__right">
+          {isMock ? '模拟预览 · 只读 Diff · 无伪回滚' : '只读 Diff · 无伪回滚'}
+        </span>
       </footer>
     </div>
   )
 }
 
-function TreeKindIcon({ node, isOpen }: { readonly node: IdeTreeNode; readonly isOpen: boolean }) {
+function TreeKindIcon({ node, isOpen }: { readonly node: WorkspaceTreeNode; readonly isOpen: boolean }) {
   if (node.kind === 'dir') return isOpen ? <FolderOpen size={13.5} strokeWidth={1.5} /> : <Folder size={13.5} strokeWidth={1.5} />
   if (node.kind === 'json') return <FileBraces size={13.5} strokeWidth={1.5} />
-  if (node.kind === 'text') return <FileText size={13.5} strokeWidth={1.5} />
+  if (node.kind === 'text' || node.kind === 'markdown') return <FileText size={13.5} strokeWidth={1.5} />
   return <FileCode2 size={13.5} strokeWidth={1.5} />
 }
 
-export function IdeFilesView({ dataSource, filterQuery, openDirs, selectedFilePath, onToggleDir, onSelectFile }: {
+export function IdeFilesView({
+  dataSource, treeResult, loading, filterQuery, openDirs, selectedFilePath, onToggleDir, onSelectFile,
+}: {
   readonly dataSource: DataSource
+  readonly treeResult: SurfaceResult<WorkspaceTreeView> | null
+  readonly loading: boolean
   readonly filterQuery: string
   readonly openDirs: ReadonlySet<string>
   readonly selectedFilePath: string
   readonly onToggleDir: (path: string) => void
   readonly onSelectFile: (path: string) => void
 }) {
-  const rows = useMemo(() => {
-    if (dataSource !== 'mock_unwired') return []
-    return flattenIdeTree(filterIdeTreeNodes(MOCK_IDE_TREE, filterQuery), openDirs, filterQuery.trim().length > 0)
-  }, [dataSource, filterQuery, openDirs])
+  const isMock = dataSource === 'mock_unwired'
+  const tree = treeResult?.status === 'ok' ? treeResult.value : null
 
-  if (dataSource !== 'mock_unwired') {
+  const rows = useMemo(() => {
+    if (!tree) return []
+    return flattenWorkspaceTree(filterWorkspaceTreeNodes(tree.nodes, filterQuery), openDirs, filterQuery.trim().length > 0)
+  }, [tree, filterQuery, openDirs])
+
+  if (loading && treeResult === null) {
     return (
-      <IdeUnwiredNotice
+      <IdeStatusNotice
         icon={Folder}
-        title="当前未接入实时工作区文件/Diff 投影"
-        description="已授权 Workspace 的真实目录与只读文件树接入后将在此浏览，不影响下方输入框的工作目录。"
+        pane="files"
+        state="loading"
+        title="正在读取工作区目录…"
+        description="正在通过受控宿主扫描只读文件树。"
+      />
+    )
+  }
+
+  if (treeResult === null || treeResult.status !== 'ok') {
+    const reason = treeResult ? treeResult.reason : 'service_unavailable'
+    return (
+      <IdeStatusNotice
+        icon={Folder}
+        pane="files"
+        state={treeResult?.status ?? 'unavailable'}
+        title="工作区目录暂不可读"
+        description={describeWorkspaceDenial(reason)}
       />
     )
   }
@@ -254,7 +350,9 @@ export function IdeFilesView({ dataSource, filterQuery, openDirs, selectedFilePa
     <div className="ex-ide-view" data-ide-pane="files">
       <div className="ex-ide-tree-scroll" role="tree" aria-label="工作区文件树">
         {rows.length === 0 ? (
-          <div className="ex-ide-tree-empty">未找到匹配「{filterQuery.trim()}」的文件</div>
+          <div className="ex-ide-tree-empty">
+            {filterQuery.trim() ? `未找到匹配「${filterQuery.trim()}」的文件` : '当前工作区目录为空'}
+          </div>
         ) : (
           rows.map(({ node, depth, isOpen }) => {
             const isDir = node.kind === 'dir'
@@ -295,8 +393,11 @@ export function IdeFilesView({ dataSource, filterQuery, openDirs, selectedFilePa
       </div>
 
       <footer className="ex-ide-footer">
-        <span className="ex-ide-footer__left">只读工作区树 · 点击查看预览</span>
-        <span className="ex-ide-branch-pill">{MOCK_IDE_WORKSPACE.branch}</span>
+        <span className="ex-ide-footer__left">
+          {isMock ? '模拟预览 · 只读工作区树 · 点击查看预览' : '只读工作区树 · 点击查看预览'}
+          {treeResult.value.truncated ? '（已达 500 项上限）' : ''}
+        </span>
+        {treeResult.value.branch && <span className="ex-ide-branch-pill">{treeResult.value.branch}</span>}
       </footer>
     </div>
   )
