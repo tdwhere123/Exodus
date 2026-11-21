@@ -67,3 +67,10 @@ export {
   listRoomContextCandidates,
 } from './room-context-sync.ts'
 export { applyRoomBotLifecycle } from './room-lifecycle.ts'
+export { mountWorkspaceRemote } from './workspace-remote.ts'
+export {
+  readWorkspaceFile,
+  readWorkspaceGitDiffView,
+  readWorkspaceIdeContext,
+  readWorkspaceTree,
+} from './workspace-surface.ts'

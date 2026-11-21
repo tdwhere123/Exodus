@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-session-projection/types'
 import { mockUnwiredPort, type ExodusDataPort } from '@exodus/protocol'
 import { createLiveHostPort, type NativeRpcCaller } from './data/host-rpc.ts'
+import { createLiveWorkspaceSurface } from './data/live-workspace-surface.ts'
 import { SurfacesProvider } from './data/surfaces.tsx'
 import { unwiredImportSurface, unwiredMemorySurface } from './data/unwired-surfaces.ts'
 import { StateGallery } from './preview/state-gallery.tsx'
@@ -52,6 +53,7 @@ function LiveWorkspaceRoot({
     hostPort: createLiveHostPort(rpc),
     importPort: unwiredImportSurface,
     memoryPort: unwiredMemorySurface,
+    workspacePort: createLiveWorkspaceSurface(rpc),
   }), [rpc])
 
   return (

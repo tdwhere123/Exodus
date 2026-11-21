@@ -57,6 +57,7 @@ import {
 } from './work-items.ts'
 import { dispatchWorker } from './worker-dispatch.ts'
 import { registerWorkerPreset } from './worker-preset.ts'
+import { mountWorkspaceRemote } from './workspace-remote.ts'
 
 export type HostPluginConfig = {
   readonly databasePath: string
@@ -92,12 +93,13 @@ export class ExodusHost {
     })
     const unpreset = registerWorkerPreset(ctx)
     const unremote = mountExodusRemote(ctx, this)
+    const unworkspace = mountWorkspaceRemote(ctx, this)
     const untool = mountCreationTool(ctx, this)
     const unrichUiTool = mountRichUiTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
     const unstream = native.onAssistantStream((sessionId, frame) => projectRoomStreamFrame(this.store, sessionId, frame))
     this.uninstall = async () => {
-      const remoteDisposal = unremote.dispose()
+      const remoteDisposal = Promise.all([unremote.dispose(), unworkspace.dispose()])
       untool()
       unrichUiTool()
       await remoteDisposal
@@ -107,7 +109,7 @@ export class ExodusHost {
       await unprojection()
       unpreset()
     }
-    this.ready = Promise.resolve(unremote).then(() => recoverLifecycle(this.store, native))
+    this.ready = Promise.all([unremote, unworkspace]).then(() => recoverLifecycle(this.store, native))
       .then(() => deleteRoomSessionOrphans(this.store, native))
       .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))

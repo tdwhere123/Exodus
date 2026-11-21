@@ -135,6 +135,7 @@ export function ComposerInsertMenu({
   kind,
   dataSource,
   files,
+  filesLoading = false,
   bots,
   onPickFile,
   onPickBot,
@@ -144,6 +145,7 @@ export function ComposerInsertMenu({
   readonly kind: 'attach' | 'mention'
   readonly dataSource: DataSource
   readonly files: readonly WorkspaceFileCandidate[]
+  readonly filesLoading?: boolean | undefined
   readonly bots: readonly BotRecord[]
   readonly onPickFile: (file: WorkspaceFileCandidate) => void
   readonly onPickBot: (bot: BotRecord) => void
@@ -206,16 +208,17 @@ export function ComposerInsertMenu({
       )}
 
       <div className="ex-pick__header">引用工作区文件</div>
-      {files.length === 0 ? (
-        <div className="ex-composer-menu__empty">
-          {dataSource === 'live' ? '实时目录文件候选暂未接通' : '当前目录暂无可引用文件'}
-        </div>
-      ) : files.map(file => (
+      {filesLoading && files.length === 0 ? (
+        <div className="ex-composer-menu__empty">正在读取工作区文件…</div>
+      ) : files.length === 0 ? (
+        <div className="ex-composer-menu__empty">当前工作区暂无可引用文件</div>
+      ) : files.slice(0, 60).map(file => (
         <button
           key={file.path}
           type="button"
           role="menuitem"
           className="ex-pick__item"
+          data-composer-file-candidate={file.path}
           onClick={() => { onPickFile(file); onClose() }}
         >
           <FileText size={14} strokeWidth={1.5} className="ex-att-pill__icon" aria-hidden="true" />

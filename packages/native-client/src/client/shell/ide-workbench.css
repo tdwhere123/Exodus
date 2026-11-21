@@ -65,6 +65,9 @@
 
 .ex-git-badge--m { background: var(--ex-git-mod-bg); color: var(--ex-git-mod-ink); }
 .ex-git-badge--a { background: var(--ex-git-add-bg); color: var(--ex-git-add-ink); }
+.ex-git-badge--d { background: var(--ex-diff-del-bg); color: var(--ex-diff-del-ink); }
+.ex-git-badge--r { background: var(--ex-status-unknown-bg); color: var(--ex-status-unknown-text); }
+.ex-git-badge--u { background: var(--ex-git-add-bg); color: var(--ex-git-add-ink); }
 .ex-diff-card__filename { font-size: var(--ex-text-ui); font-weight: 600; color: var(--ex-ink); letter-spacing: -0.01em; white-space: nowrap; flex-shrink: 0; }
 .ex-diff-card__dir { font-family: var(--ex-font-mono); font-size: var(--ex-text-micro); color: var(--ex-ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ex-diff-card__right { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -185,8 +188,10 @@
 .ex-tree-icon { width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; color: var(--ex-ink-secondary); flex-shrink: 0; margin-right: 6px; }
 .ex-tree-icon--folder { color: var(--ex-tree-folder); }
 .ex-tree-icon--css { color: var(--ex-tree-css); }
-.ex-tree-icon--tsx { color: var(--ex-tree-tsx); }
+.ex-tree-icon--tsx,
+.ex-tree-icon--code { color: var(--ex-tree-tsx); }
 .ex-tree-icon--json { color: var(--ex-tree-json); }
+.ex-tree-icon--markdown { color: var(--ex-tree-css); }
 .ex-tree-name { font-size: var(--ex-text-ui); font-weight: 400; color: var(--ex-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.005em; }
 .ex-tree-row--dir .ex-tree-name { font-weight: 500; }
 .ex-tree-row--selected .ex-tree-name { font-weight: 500; }
@@ -197,8 +202,14 @@
 .ex-tree-git__dot { width: 5px; height: 5px; border-radius: var(--ex-radius-full); }
 .ex-tree-git--m { color: var(--ex-git-mod-ink); }
 .ex-tree-git--m .ex-tree-git__dot { background: var(--ex-git-mod-dot); }
-.ex-tree-git--a { color: var(--ex-git-add-ink); }
-.ex-tree-git--a .ex-tree-git__dot { background: var(--ex-accent); }
+.ex-tree-git--a,
+.ex-tree-git--u { color: var(--ex-git-add-ink); }
+.ex-tree-git--a .ex-tree-git__dot,
+.ex-tree-git--u .ex-tree-git__dot { background: var(--ex-accent); }
+.ex-tree-git--d { color: var(--ex-diff-del-ink); }
+.ex-tree-git--d .ex-tree-git__dot { background: var(--ex-diff-del-ink); }
+.ex-tree-git--r { color: var(--ex-status-unknown-text); }
+.ex-tree-git--r .ex-tree-git__dot { background: var(--ex-status-unknown-icon); }
 
 /* Multi-Instance Terminal View (calm light Mint Mist sunken paper, NOT pitch-black) */
 .ex-ide-term-strip {

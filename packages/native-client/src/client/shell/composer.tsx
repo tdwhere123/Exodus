@@ -38,6 +38,7 @@ import { appendPlainQuoteText } from './composer-quote-chips.tsx'
 import { formatModelDisplayName } from './model-label.ts'
 import { quoteAttachmentId, useQuoteSink } from './quote-sink.tsx'
 import { isQuoteAudienceDenied } from './session-send-controller.ts'
+import { useWorkspaceFileCandidates } from './use-workspace-ide.ts'
 
 export { normalizeComposerEffort, type ComposerEffort, type ComposerModelOption }
 
@@ -148,6 +149,13 @@ export function Composer({
   const [activeMenu, setActiveMenu] = useState<'attach' | 'mention' | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
+  const { files: resolvedWorkspaceFiles, loading: workspaceFilesLoading } = useWorkspaceFileCandidates({
+    dataSource,
+    cwd,
+    contextTarget,
+    fallbackFiles: workspaceFiles,
+    active: activeMenu !== null,
+  })
   const mentionedBotIds = useMemo(() => attachments.flatMap(att => att.kind === 'bot' ? [att.bot.botId] : []), [attachments])
   const resolvedContextTarget = contextTarget.kind === 'room' ? { ...contextTarget, mentionedBotIds } : contextTarget
   const recipientNames = useMemo(() => new Map(mentionBots.map(bot => [bot.botId, bot.name])), [mentionBots])
@@ -411,7 +419,8 @@ export function Composer({
             <ComposerInsertMenu
               kind={activeMenu}
               dataSource={dataSource}
-              files={workspaceFiles}
+              files={resolvedWorkspaceFiles}
+              filesLoading={workspaceFilesLoading}
               bots={mentionBots}
               onPickFile={handleAddFile}
               onPickBot={handleAddBot}
