@@ -193,9 +193,9 @@ export async function forkSession(
   const cutSeq = input.cutSeq ?? closedMessageCut(events, input.cutMessageId)
   const cut = validateClosedForkCut(events, cutSeq)
   if (!cut.valid) throw denied(cut.reason)
-  recheckInheritedEventPaths(events, cutSeq, workspaceRoot)
+  recheckInheritedEventPaths(store, events, cutSeq, workspaceRoot)
 
-  const resolved = resolveDispatchConfig(workspaceRoot, sourceBot, input)
+  const resolved = resolveDispatchConfig(store, workspaceRoot, sourceBot, input)
   const recheckAudience = (item: WorkItem) => {
     const source = getBinding(store, sourceBinding.bindingId)
     assertForkAudience(store, source, item)
@@ -224,7 +224,7 @@ export async function forkSession(
       admit(seedEvents) {
         recheckAudience(getWorkItem(store, input.workItemId))
         if (readSettings(store).globalEmergencyStop || !compareAttemptAuthority(store, authority)) throw denied('stale attempt authority')
-        recheckInheritedEventPaths(seedEvents, cutSeq, workspaceRoot)
+        recheckInheritedEventPaths(store, seedEvents, cutSeq, workspaceRoot)
         recheckHistoryAccess(store, planned.plannedSessionId, seedEvents)
       },
     })

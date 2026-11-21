@@ -23,6 +23,7 @@ function createMockDeepSeekPlatform() {
   let lastRedirectUri: string | null = null
   let lastState: string | null = null
   let logoutCount = 0
+  let cancelCount = 0
   const inferenceAuthHeaders: (string | undefined)[] = []
 
   let origin = ''
@@ -62,6 +63,7 @@ function createMockDeepSeekPlatform() {
       return
     }
     if (req.method === 'POST' && url.pathname === '/auth-api/v0/dsh/auth_cancel') {
+      cancelCount += 1
       okEnvelope({})
       return
     }
@@ -108,6 +110,7 @@ function createMockDeepSeekPlatform() {
     readonly token: string
     readonly inferenceAuthHeaders: readonly (string | undefined)[]
     getLogoutCount(): number
+    getCancelCount(): number
     getLastRedirect(): { readonly redirectUri: string | null, readonly state: string | null }
     close(): Promise<void>
   }>((resolve, reject) => {
@@ -120,6 +123,7 @@ function createMockDeepSeekPlatform() {
         token,
         inferenceAuthHeaders,
         getLogoutCount: () => logoutCount,
+        getCancelCount: () => cancelCount,
         getLastRedirect: () => ({ redirectUri: lastRedirectUri, state: lastState }),
         close: () => new Promise<void>(done => { server.close(() => done()) }),
       })
@@ -169,6 +173,7 @@ describe('DeepSeek Account OAuth and credential file import', () => {
     })
     expect(cancelled.signingIn).toBe(false)
     expect(cancelled.signedIn).toBe(false)
+    await expect.poll(() => platform.getCancelCount()).toBe(1)
 
     // 3. Start sign-in and simulate browser callback redirect to /oauth/callback on mounted webServer
     const started = await invokeModels<DeepSeekAccountStateView>('startAccountSignIn', {
@@ -222,6 +227,15 @@ describe('DeepSeek Account OAuth and credential file import', () => {
     expect(signedOut.signedIn).toBe(false)
     expect((await chain.host.catalog()).some(c => c.providerId === 'deepseek')).toBe(false)
     await expect.poll(() => platform.getLogoutCount()).toBeGreaterThanOrEqual(1)
+
+    const pending = await invokeModels<DeepSeekAccountStateView>('startAccountSignIn', { callbackOrigin: browserHost.origin })
+    expect(pending.signingIn).toBe(true)
+    const pendingCallback = new URL('/oauth/callback', browserHost.origin)
+    expect((await fetch(pendingCallback)).status).toBe(400)
+    await chain.unloadHost()
+    expect((await fetch(pendingCallback)).status).toBe(404)
+    expect(ctx.get('deepseekAccount')).toBeUndefined()
+    expect(ctx.get('authorization')).toBeUndefined()
   }, 30_000)
 
   it('imports JSON, KEY=VALUE, and raw credential files with 0600 storage and rejects symlinks and oversized files', async () => {
@@ -238,6 +252,11 @@ describe('DeepSeek Account OAuth and credential file import', () => {
 
     const invokeModels = <T>(method: string, request: unknown) =>
       ctx.typertGateway.invoke({ peer: owner, namespace: 'exodus-models', method, args: { request } }) as Promise<T>
+
+    expect(ctx.get('webServer')).toBeUndefined()
+    await expect(invokeModels('startAccountSignIn', { callbackOrigin: 'http://127.0.0.1:4567' })).resolves.toMatchObject({
+      signedIn: false, signingIn: false, signInUrl: null, error: 'protocol',
+    })
 
     // 1. JSON with tokens.access_token
     const jsonFile = join(base, 'auth.json')
@@ -265,10 +284,19 @@ describe('DeepSeek Account OAuth and credential file import', () => {
     expect(JSON.stringify(envRes)).not.toContain(envSecret)
     expect((await ctx.credentials.resolve(credentialRef('ANTHROPIC_API_KEY')))?.value).toBe(envSecret)
 
+    const rawFile = join(base, 'raw.key')
+    const rawSecret = 'test-raw-credential-42'
+    writeFileSync(rawFile, rawSecret)
+    expect(JSON.stringify(await invokeModels('importCredentialFile', { providerId: 'gemini', filePath: rawFile }))).not.toContain(rawSecret)
+    expect((await ctx.credentials.resolve(credentialRef('GEMINI_API_KEY')))?.value).toBe(rawSecret)
+
     // 3. Reject symlinks, relative paths, and >65536 byte files
     const symlinkFile = join(base, 'symlink-auth.json')
     symlinkSync(jsonFile, symlinkFile)
     await expect(invokeModels('importCredentialFile', { providerId: 'gemini', filePath: symlinkFile })).rejects.toThrow(/symbolic link/)
+    const directoryLink = join(base, 'linked-directory')
+    symlinkSync(base, directoryLink)
+    await expect(invokeModels('importCredentialFile', { providerId: 'gemini', filePath: join(directoryLink, 'auth.json') })).rejects.toThrow(/symbolic link/)
     await expect(invokeModels('importCredentialFile', { providerId: 'gemini', filePath: 'relative/auth.json' })).rejects.toThrow(/absolute/)
 
     const hugeFile = join(base, 'huge.txt')
@@ -279,5 +307,6 @@ describe('DeepSeek Account OAuth and credential file import', () => {
     const sqliteBytes = readFileSync(join(home, 'exodus.sqlite'))
     expect(sqliteBytes.includes(Buffer.from(jsonSecret, 'utf8'))).toBe(false)
     expect(sqliteBytes.includes(Buffer.from(envSecret, 'utf8'))).toBe(false)
+    expect(sqliteBytes.includes(Buffer.from(rawSecret, 'utf8'))).toBe(false)
   }, 30_000)
 })

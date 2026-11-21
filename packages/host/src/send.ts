@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { accessSync, closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
+import { accessSync, constants } from 'node:fs'
 import type { DeliveryState, FrozenSendSnapshot, NativeDeliveryPort, NativeDeliveryResult, QuoteRef, SendCommand } from '@exodus/protocol'
 import { MAX_DISPATCH_ATTEMPTS } from '@exodus/protocol'
 import {
@@ -11,7 +11,7 @@ import { denied, invalid, payloadConflict } from './errors.ts'
 import { bindingBySession, getBinding, mainBindingForBot, managedBindingBySession } from './bindings.ts'
 import { assertForkAudience, forkExecutionConfig, parseForkCutPoint, validateForkExecutionOverride } from './fork-session.ts'
 import { getBot, readSettings, requireActiveBot } from './identity.ts'
-import { resolveFileRefPath, resolveSendCwd } from './path.ts'
+import { resolveFileRefPath } from './path.ts'
 import { assertQuoteAudience, verifyQuoteMessageRefs } from './rich-ui-views.ts'
 import { requireActiveRoom, requireActiveRoomMember } from './rooms.ts'
 import {
@@ -22,6 +22,8 @@ import type { HostStore } from './store.ts'
 import { turnSnapshot } from './turn-bindings.ts'
 import { getWorkItem } from './work-items.ts'
 import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
+import { assertPublicWorkspacePath, readWorkspaceResource, resolvePublicWorkspaceCwd } from './workspace-private-paths.ts'
+import { withScopedFile } from './scoped-files.ts'
 
 export type AcceptSendInput = {
   readonly requestId: string
@@ -331,10 +333,10 @@ function freezeSnapshot(
     ?? botExecutionConfig(bot)
   const roots = effectiveWorkspaceRoots(store, workspaceRoot)
   const rawCwd = input.cwd === undefined ? (binding.cwd ?? bot.defaultCwd ?? null) : input.cwd
-  const cwd = resolveSendCwd(roots, rawCwd)
+  const cwd = resolvePublicWorkspaceCwd(store, roots, rawCwd)
   const fileRefs = (input.fileRefs ?? []).map(ref => {
     const path = resolveFileRefPath(roots, cwd, ref.path)
-    return { path, version: fileDigest(readResource(path)) }
+    return { path, version: fileDigest(readWorkspaceResource(store, cwd, path)) }
   })
   return {
     providerId: execution.providerId,
@@ -365,7 +367,7 @@ export function recheckHistoryAccess(
   assertForkAudience(store, parent, getWorkItem(store, binding.workItemId))
   const cut = parseForkCutPoint(binding.cutPointRef)
   recheckTurnBindings(store, parent.dshSessionId, cut?.cutTurn ?? null)
-  recheckInheritedEventPaths(events, cut?.cutSeq ?? -1, resourcePolicies.get(store)?.())
+  recheckInheritedEventPaths(store, events, cut?.cutSeq ?? -1, resourcePolicies.get(store)?.())
 }
 
 function recheckTurnBindings(store: HostStore, sessionId: string, maxTurn: number | null = null): void {
@@ -375,11 +377,13 @@ function recheckTurnBindings(store: HostStore, sessionId: string, maxTurn: numbe
   for (const row of rows) {
     const snapshot = JSON.parse(row.snapshot_json) as FrozenSendSnapshot
     const roots = effectiveWorkspaceRoots(store, resourcePolicies.get(store)?.())
-    if (snapshot.cwd !== null) resolveSendCwd(roots, snapshot.cwd)
+    resolvePublicWorkspaceCwd(store, roots, snapshot.cwd)
     for (const ref of snapshot.fileRefs) {
       const path = resolveFileRefPath(roots, snapshot.cwd, ref.path)
       if (path !== ref.path) throw denied('historical resource path is no longer authorized')
-      try { accessSync(path, constants.R_OK) } catch { throw denied('historical resource access cannot be verified; native replay blocked') }
+      assertPublicWorkspacePath(store, snapshot.cwd ?? path, path)
+      try { withScopedFile(path, anchored => accessSync(anchored, constants.R_OK)) }
+      catch { throw denied('historical resource access cannot be verified; native replay blocked') }
     }
   }
 }
@@ -395,11 +399,11 @@ export function recheckClaim(
   const bot = getBot(store, botId)
   if (bot.lifecycleState !== 'active') throw denied(`bot "${botId}" is not active`)
   const roots = effectiveWorkspaceRoots(store, resourcePolicies.get(store)?.())
-  if (snapshot.cwd !== null) resolveSendCwd(roots, snapshot.cwd)
+  resolvePublicWorkspaceCwd(store, roots, snapshot.cwd)
   return snapshot.fileRefs.map(ref => {
     const resolved = resolveFileRefPath(roots, snapshot.cwd, ref.path)
     if (resolved !== ref.path) throw denied('frozen resource path changed')
-    const bytes = readResource(resolved)
+    const bytes = readWorkspaceResource(store, snapshot.cwd, resolved)
     if (fileDigest(bytes) !== ref.version) throw denied('frozen file reference version no longer matches')
     return { ...ref, bytes }
   })
@@ -461,18 +465,6 @@ function deliveryView(row: DeliveryRow): AcceptedSend {
     requestId: row.request_id, bindingId: row.binding_id, dshSessionId: row.dsh_session_id,
     nativeRequestId: row.native_request_id, snapshot: JSON.parse(row.snapshot_json) as FrozenSendSnapshot,
     deliveryState: row.delivery_state, receiptRef: row.receipt_ref,
-  }
-}
-
-export function readResource(path: string): Buffer {
-  try {
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      if (!fstatSync(fd).isFile()) throw invalid('file reference is not a regular file')
-      return readFileSync(fd)
-    } finally { closeSync(fd) }
-  } catch {
-    throw invalid(`file reference "${path}" is not readable`)
   }
 }
 

@@ -3,11 +3,13 @@ import {
 } from '@exodus/protocol'
 import type { DeliveryRow } from './delivery-port.ts'
 import { denied } from './errors.ts'
-import { containPath } from './path.ts'
+import { resolveFileRefPath } from './path.ts'
 import type { HostStore } from './store.ts'
 import { commitAttemptOutcome, findAttemptForSession, getWorkItem } from './work-items.ts'
 import { attemptAuthority } from './work-item-queries.ts'
 import { hasDeletedWorkAttribution } from './work-privacy.ts'
+import { assertPublicWorkspacePath } from './workspace-private-paths.ts'
+import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
 
 const PATH_KEYS = new Set(['path', 'filePath', 'cwd', 'resource', 'filename', 'file', 'root'])
 
@@ -42,16 +44,18 @@ export function settleRejectedWorkDelivery(store: HostStore, delivery: DeliveryR
 }
 
 export function recheckInheritedEventPaths(
+  store: HostStore,
   events: readonly { type: string, seq?: number, data?: unknown }[],
   cutSeq: number, currentRoot: string | undefined,
 ): void {
+  const roots = effectiveWorkspaceRoots(store, currentRoot)
   for (const event of events) {
     if (typeof event.seq === 'number' && event.seq > cutSeq) continue
     const call = event.data as { name?: unknown } | undefined
     if (event.type === 'tool/call' && call?.name === 'skill') throw denied('inherited Skill tool output has no verifiable provenance')
     visitResourcePaths(event.data, (path) => {
-      if (currentRoot === undefined) throw denied('inherited resources have no current workspace authority')
-      containPath(currentRoot, path)
+      if (roots.length === 0) throw denied('inherited resources have no current workspace authority')
+      assertPublicWorkspacePath(store, path, resolveFileRefPath(roots, null, path))
     })
   }
 }

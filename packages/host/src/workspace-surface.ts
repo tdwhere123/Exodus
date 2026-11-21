@@ -7,9 +7,8 @@ import {
   openSync,
   readdirSync,
   readSync,
-  realpathSync,
 } from 'node:fs'
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, extname, join, relative } from 'node:path'
 import {
   WORKSPACE_SURFACE_LIMITS,
   WORKSPACE_TREE_SKIP_DIRS,
@@ -26,6 +25,7 @@ import {
   type WorkspaceTreeNode,
   type WorkspaceTreeView,
 } from '@exodus/protocol'
+import { HostError } from './errors.ts'
 import type { NativeSessionEvent } from './native-runtime.ts'
 import type { ExodusHost } from './plugin.ts'
 import {
@@ -33,12 +33,11 @@ import {
   readGitStatusMap,
   readWorkspaceGitDiff,
   readWorkspaceGitSummary,
+  type WorkspaceGitScope,
 } from './workspace-git.ts'
-import {
-  isContainedLexical,
-  resolveAuthorizedWorkspaceScope,
-  verifyNoSymlinkSegments,
-} from './workspace-scope.ts'
+import { scopedPath, within, withScopedDirectory, withScopedFile } from './scoped-files.ts'
+import { isPrivateWorkspacePath, privateWorkspacePaths } from './workspace-private-paths.ts'
+import { resolveAuthorizedWorkspaceScope } from './workspace-scope.ts'
 
 const SKIP_DIR_SET = new Set<string>(WORKSPACE_TREE_SKIP_DIRS)
 
@@ -48,6 +47,10 @@ function deniedResult<T>(reason: string): SurfaceResult<T> {
 
 function okResult<T>(value: T): SurfaceResult<T> {
   return { status: 'ok', dataSource: 'live', value }
+}
+
+function gitScope(host: ExodusHost, resolvedRoot: string): WorkspaceGitScope {
+  return { resolvedRoot, privatePaths: privateWorkspacePaths(host.store, resolvedRoot) }
 }
 
 function classifyNodeKind(filename: string): WorkspaceNodeKind {
@@ -88,8 +91,9 @@ export function readWorkspaceTree(host: ExodusHost, request: WorkspaceScopeReque
   if (!scope.ok) return deniedResult(scope.reason)
 
   const { resolvedRoot, rootLabel } = scope
-  const gitStatus = readGitStatusMap(resolvedRoot)
-  const branch = readGitBranchName(resolvedRoot)
+  const git = gitScope(host, resolvedRoot)
+  const gitStatus = readGitStatusMap(git)
+  const branch = readGitBranchName(git)
   const files: WorkspaceFileEntry[] = []
   let entryCount = 0
   let truncated = false
@@ -97,7 +101,8 @@ export function readWorkspaceTree(host: ExodusHost, request: WorkspaceScopeReque
   function walkDir(dirAbs: string, relPrefix: string, depth: number): WorkspaceTreeNode[] {
     let entries
     try {
-      entries = readdirSync(dirAbs, { withFileTypes: true })
+      entries = withScopedDirectory(dirAbs, (_fd, anchored) => readdirSync(anchored, { withFileTypes: true }))
+        .filter(entry => !git.privatePaths.some(path => within(path, join(dirAbs, entry.name))))
     } catch {
       return []
     }
@@ -115,12 +120,6 @@ export function readWorkspaceTree(host: ExodusHost, request: WorkspaceScopeReque
         break
       }
       const childAbs = join(dirAbs, dirEntry.name)
-      try {
-        const realChild = realpathSync(childAbs)
-        if (!isContainedLexical(resolvedRoot, realChild)) continue
-      } catch {
-        continue
-      }
       entryCount += 1
       const childRel = relPrefix ? `${relPrefix}/${dirEntry.name}` : dirEntry.name
       const children = walkDir(childAbs, childRel, depth + 1)
@@ -142,8 +141,8 @@ export function readWorkspaceTree(host: ExodusHost, request: WorkspaceScopeReque
       const childAbs = join(dirAbs, fileEntry.name)
       let meta: string | undefined
       try {
-        const st = lstatSync(childAbs)
-        if (st.isSymbolicLink() || !st.isFile()) continue
+        const st = withScopedFile(childAbs, anchored => lstatSync(anchored))
+        if (!st.isFile() || st.nlink !== 1) continue
         meta = formatByteSize(st.size)
       } catch {
         continue
@@ -178,30 +177,26 @@ export function readWorkspaceFile(host: ExodusHost, request: WorkspaceReadFileRe
   const scope = resolveAuthorizedWorkspaceScope(host, request)
   if (!scope.ok) return deniedResult(scope.reason)
 
-  const rawPath = request.path.trim()
-  if (!rawPath) return deniedResult('path_outside_workspace')
-  const candidateAbs = isAbsolute(rawPath) ? resolve(rawPath) : resolve(scope.resolvedRoot, rawPath)
-  const relNative = relative(scope.resolvedRoot, candidateAbs)
-  if (!relNative || relNative === '..' || relNative.startsWith(`..${sep}`) || isAbsolute(relNative)) {
-    return deniedResult('path_outside_workspace')
-  }
-
-  const segCheck = verifyNoSymlinkSegments(scope.resolvedRoot, candidateAbs)
-  if (!segCheck.ok) return deniedResult(segCheck.reason)
-
-  let fd: number
+  let candidateAbs: string
+  try { candidateAbs = scopedPath(scope.resolvedRoot, request.path.trim()) }
+  catch { return deniedResult('path_outside_workspace') }
+  if (candidateAbs === scope.resolvedRoot) return deniedResult('path_outside_workspace')
+  if (isPrivateWorkspacePath(host.store, scope.resolvedRoot, candidateAbs)) return deniedResult('host_state_private')
   try {
-    fd = openSync(candidateAbs, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    return withScopedFile(candidateAbs, path => readWorkspaceDocument(path, relative(scope.resolvedRoot, candidateAbs)))
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ELOOP') return deniedResult('symlink_denied')
+    if (code === 'ELOOP' || (error instanceof HostError && code === 'denied')) return deniedResult('symlink_denied')
     if (code === 'ENOENT') return deniedResult('file_not_found')
     return deniedResult('path_outside_workspace')
   }
+}
 
+function readWorkspaceDocument(path: string, relNative: string): SurfaceResult<WorkspaceFileDocument> {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = fstatSync(fd)
-    if (!stat.isFile()) return deniedResult('not_a_regular_file')
+    if (!stat.isFile() || stat.nlink !== 1) return deniedResult('not_a_regular_file')
     const maxBytes = WORKSPACE_SURFACE_LIMITS.maxFileBytes
     const probeLen = Math.min(stat.size, maxBytes + 1)
     const buffer = Buffer.allocUnsafe(probeLen)
@@ -240,7 +235,7 @@ export function readWorkspaceFile(host: ExodusHost, request: WorkspaceReadFileRe
 export function readWorkspaceGitDiffView(host: ExodusHost, request: WorkspaceScopeRequest): SurfaceResult<WorkspaceGitDiffView> {
   const scope = resolveAuthorizedWorkspaceScope(host, request)
   if (!scope.ok) return deniedResult(scope.reason)
-  return okResult(readWorkspaceGitDiff(scope.resolvedRoot))
+  return okResult(readWorkspaceGitDiff(gitScope(host, scope.resolvedRoot)))
 }
 
 function summarizeToolCommand(name: string, data: Record<string, unknown>): string {
@@ -341,7 +336,7 @@ export async function readWorkspaceIdeContext(
     }
   }
   const settings = host.settings()
-  const git = readWorkspaceGitSummary(scope.resolvedRoot)
+  const git = readWorkspaceGitSummary(gitScope(host, scope.resolvedRoot))
 
   return okResult({
     cwdLabel: scope.rootLabel,

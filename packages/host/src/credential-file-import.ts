@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { invalid } from './errors.ts'
+import { HostError, invalid } from './errors.ts'
+import { withScopedFile } from './scoped-files.ts'
 
 const MAX_CREDENTIAL_FILE_BYTES = 65_536
 
@@ -94,33 +95,14 @@ export function readCredentialFromFile(filePath: string, preferredRef: string | 
     throw invalid('credential filePath must be an absolute path')
   }
 
-  let fd: number
-  try {
-    fd = openSync(trimmedPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ELOOP') throw invalid('credential file must not be a symbolic link')
-    throw invalid('credential file is not readable')
-  }
-
   let content: string
   try {
-    const stat = fstatSync(fd)
-    if (!stat.isFile()) throw invalid('credential file must be a regular file')
-    if (stat.size > MAX_CREDENTIAL_FILE_BYTES) throw invalid('credential file exceeds 65536 bytes')
-    const buffer = Buffer.allocUnsafe(MAX_CREDENTIAL_FILE_BYTES + 1)
-    let offset = 0
-    while (offset < buffer.byteLength) {
-      const bytes = readSync(fd, buffer, offset, buffer.byteLength - offset, null)
-      if (bytes <= 0) break
-      offset += bytes
-    }
-    if (offset > MAX_CREDENTIAL_FILE_BYTES) throw invalid('credential file exceeds 65536 bytes')
-    const slice = buffer.subarray(0, offset)
-    if (slice.includes(0)) throw invalid('credential file must be UTF-8 text')
-    content = slice.toString('utf8').trim()
-  } finally {
-    closeSync(fd)
+    content = withScopedFile(trimmedPath, path => readCredentialText(path))
+  } catch (error) {
+    if (error instanceof HostError && error.code === 'invalid') throw error
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ELOOP' || code === 'denied') throw invalid('credential file must not traverse a symbolic link')
+    throw invalid('credential file is not readable')
   }
 
   if (!content) throw invalid('credential file is empty')
@@ -143,4 +125,27 @@ export function readCredentialFromFile(filePath: string, preferredRef: string | 
     throw invalid('no supported credential key or token found in file')
   }
   return extracted
+}
+
+function readCredentialText(path: string): string {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) throw invalid('credential file must be a regular file')
+    if (stat.size > MAX_CREDENTIAL_FILE_BYTES) throw invalid('credential file exceeds 65536 bytes')
+    const buffer = Buffer.allocUnsafe(MAX_CREDENTIAL_FILE_BYTES + 1)
+    let offset = 0
+    while (offset < buffer.byteLength) {
+      const bytes = readSync(fd, buffer, offset, buffer.byteLength - offset, null)
+      if (bytes <= 0) break
+      offset += bytes
+    }
+    if (offset > MAX_CREDENTIAL_FILE_BYTES) throw invalid('credential file exceeds 65536 bytes')
+    const slice = buffer.subarray(0, offset)
+    if (slice.includes(0)) throw invalid('credential file must be UTF-8 text')
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(slice).trim() }
+    catch { throw invalid('credential file must be UTF-8 text') }
+  } finally {
+    closeSync(fd)
+  }
 }

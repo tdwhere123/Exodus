@@ -1,4 +1,4 @@
-import fs, { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +21,7 @@ it('injects the verified bytes when an editor replaces the pathname during promp
   const access = fs.accessSync
   const duringHistoryCheck = vi.spyOn(fs, 'accessSync').mockImplementation((path, mode) => {
     access(path, mode)
-    if (refreshing && path === file && !swapped) {
+    if (refreshing && !swapped && realpathSync(path) === file) {
       renameSync(replacement, file)
       swapped = true
     }

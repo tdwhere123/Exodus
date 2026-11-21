@@ -140,7 +140,7 @@ export interface HostCommandRequests {
     defaultCwd?: string | null
     systemPrompt?: string | null
   }
-  setBindingCwd: { readonly bindingId: BindingId, readonly cwd: string | null }
+  setBindingCwd: { readonly bindingId: BindingId, readonly cwd: string | null, readonly expectedVersion?: number }
   updateUserProfile: {
     readonly expectedVersion: number | null
     readonly userDisplayName?: string | null

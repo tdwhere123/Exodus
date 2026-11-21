@@ -6,7 +6,9 @@ import { digestStableJson } from './digest.ts'
 import { denied, invalid, notFound, payloadConflict } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import type { NativeRuntime } from './native-runtime.ts'
-import { resolveFileRefPath, resolveSendCwd } from './path.ts'
+import { resolveFileRefPath } from './path.ts'
+import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
+import { readWorkspaceResource, resolvePublicWorkspaceCwd } from './workspace-private-paths.ts'
 import { assertQuoteAudience, verifyQuoteMessageRefs } from './rich-ui-views.ts'
 import { advanceRoomDelegation, delegationStopped, resolveRoomDelegationParent, type RoomDelegationCaller } from './room-delegation.ts'
 import { resolveRoomSendTargets, type RoomSendTargetResult } from './room-mentions.ts'
@@ -14,7 +16,7 @@ import {
   invalidateRoomSummariesForMessages, requireActiveRoom, requireActiveRoomMember,
 } from './rooms.ts'
 import { allocateNextRoomSeq } from './room-stream-projection.ts'
-import { dispatchOrReconcile, drainDispatches, getAcceptedRequest, installResourcePolicy, readResource, type AcceptedSend } from './send.ts'
+import { dispatchOrReconcile, drainDispatches, getAcceptedRequest, installResourcePolicy, type AcceptedSend } from './send.ts'
 import type { HostStore } from './store.ts'
 
 export type SendRoomMessageInput = {
@@ -74,7 +76,7 @@ export async function sendRoomMessage(
   assertQuoteAudience(store, input.quoteRefs, targets.botIds, room.roomId, verifiedQuotes)
   if (caller !== undefined) resolveRoomDelegationParent(store, native, room, caller)
   if (replyTo !== null) assertReplyInRoom(store, input.roomId, replyTo)
-  const cwd = resolveSendCwd(workspaceRoot, input.cwd ?? null)
+  const cwd = resolvePublicWorkspaceCwd(store, effectiveWorkspaceRoots(store, workspaceRoot), input.cwd ?? null)
   const planned: PlannedBinding[] = targets.botIds.map(botId => {
     const roleVersion = requireActiveRoomMember(store, room.roomId, botId).roleVersion
     const existing = roomBinding(store, room.roomId, botId)
@@ -142,7 +144,7 @@ export async function acceptPrivateMemberDelivery(
     if (binding.kind !== 'room_member' || binding.roomId !== room.roomId || binding.botId !== input.botId || binding.status !== 'active') {
       throw denied('Room member binding is not active')
     }
-    const cwd = resolveSendCwd(workspaceRoot, input.cwd ?? binding.cwd)
+    const cwd = resolvePublicWorkspaceCwd(store, effectiveWorkspaceRoots(store, workspaceRoot), input.cwd === undefined ? binding.cwd : input.cwd)
     const snapshot = freezeRoomSnapshot(store, workspaceRoot, binding, cwd, [], room.coordinatorRoleVersion)
     const now = Date.now(), deliveryId = randomUUID(), snapshotJson = JSON.stringify(snapshot)
     // Private Room member delivery writes ONLY accepted_requests + outbox: zero room_messages row and zero seq.
@@ -282,12 +284,14 @@ function commitRoomSend(
     roomId: room.roomId, roomMessageId, seq, contentVersion: 1, finalityState: 'committed_complete',
   })
   if (stopped) return { kind: 'stopped' }
+  const roots = effectiveWorkspaceRoots(store, workspaceRoot)
+  resolvePublicWorkspaceCwd(store, roots, cwd)
   const paths = [
-    ...(input.fileRefs ?? []).map(ref => resolveFileRefPath(workspaceRoot, cwd, ref.path)),
-    ...targets.files.map(ref => resolveFileRefPath(workspaceRoot, cwd ?? workspaceRoot ?? null, ref.path)),
+    ...(input.fileRefs ?? []).map(ref => resolveFileRefPath(roots, cwd, ref.path)),
+    ...targets.files.map(ref => resolveFileRefPath(roots, cwd ?? workspaceRoot ?? null, ref.path)),
   ]
   const fileRefs = [...new Set(paths)]
-    .map(path => ({ path, version: createHash('sha256').update(readResource(path)).digest('hex') }))
+    .map(path => ({ path, version: createHash('sha256').update(readWorkspaceResource(store, cwd, path)).digest('hex') }))
   const deliveries = planned.map((plan, index) => {
     let binding = currentBindings[index]
     if (plan.replace && binding !== undefined) {

@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process'
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs'
+import { relative } from 'node:path'
 import {
   WORKSPACE_SURFACE_LIMITS,
   WORKSPACE_TREE_SKIP_DIRS,
@@ -11,45 +10,40 @@ import {
   type WorkspaceGitDiffView,
   type WorkspaceGitSummary,
 } from '@exodus/protocol'
+import { scopedPath, within, withScopedFile } from './scoped-files.ts'
+import { runWorkspaceGit } from './workspace-shell.ts'
 
 const GIT_TIMEOUT_MS = 3000
 const GIT_MAX_BUFFER = 4 * 1024 * 1024
 const SKIP_DIR_SET = new Set<string>(WORKSPACE_TREE_SKIP_DIRS)
 
-function gitEnv(): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
-    GIT_TERMINAL_PROMPT: '0',
-    LC_ALL: 'C',
-  }
+export type WorkspaceGitScope = { readonly resolvedRoot: string, readonly privatePaths: readonly string[] }
+
+function publicPathspec({ resolvedRoot, privatePaths }: WorkspaceGitScope): string[] {
+  return ['--', '.', ...privatePaths.filter(path => within(resolvedRoot, path))
+    .map(path => `:(top,exclude,literal)${relative(resolvedRoot, path)}`)]
 }
 
-function runGit(cwd: string, args: readonly string[]): { readonly ok: true, readonly stdout: string } | { readonly ok: false } {
+function runGit(scope: WorkspaceGitScope, args: readonly string[]): { readonly ok: true, readonly stdout: string } | { readonly ok: false } {
   try {
-    const stdout = execFileSync('git', ['--no-optional-locks', ...args], {
-      cwd,
-      timeout: GIT_TIMEOUT_MS,
-      maxBuffer: GIT_MAX_BUFFER,
-      encoding: 'utf8',
-      env: gitEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    return { ok: true, stdout }
+    const stdout = runWorkspaceGit(scope.resolvedRoot, scope.privatePaths,
+      ['--no-optional-locks', '--no-pager', '-c', 'core.fsmonitor=false', ...args], GIT_TIMEOUT_MS, GIT_MAX_BUFFER)
+    return stdout === undefined ? { ok: false } : { ok: true, stdout }
   } catch {
     return { ok: false }
   }
 }
 
-export function isInsideGitRepo(cwd: string): boolean {
-  const res = runGit(cwd, ['rev-parse', '--is-inside-work-tree'])
+function isInsideGitRepo(scope: WorkspaceGitScope): boolean {
+  const res = runGit(scope, ['rev-parse', '--is-inside-work-tree'])
   return res.ok && res.stdout.trim() === 'true'
 }
 
-export function readGitBranchName(cwd: string): string | null {
-  if (!isInsideGitRepo(cwd)) return null
-  const sym = runGit(cwd, ['symbolic-ref', '--short', 'HEAD'])
+export function readGitBranchName(scope: WorkspaceGitScope): string | null {
+  if (!isInsideGitRepo(scope)) return null
+  const sym = runGit(scope, ['symbolic-ref', '--short', 'HEAD'])
   if (sym.ok && sym.stdout.trim().length > 0) return sym.stdout.trim()
-  const rev = runGit(cwd, ['rev-parse', '--short', 'HEAD'])
+  const rev = runGit(scope, ['rev-parse', '--short', 'HEAD'])
   if (rev.ok && rev.stdout.trim().length > 0) return `HEAD@${rev.stdout.trim()}`
   return null
 }
@@ -69,10 +63,9 @@ function sanitizeRemoteUrl(raw: string): string {
   return trimmed.replace(/\/\/[^/@]+@/, '//')
 }
 
-export function readGitStatusMap(cwd: string): ReadonlyMap<string, WorkspaceDiffStatus> {
+export function readGitStatusMap(scope: WorkspaceGitScope): ReadonlyMap<string, WorkspaceDiffStatus> {
   const map = new Map<string, WorkspaceDiffStatus>()
-  if (!isInsideGitRepo(cwd)) return map
-  const res = runGit(cwd, ['status', '--porcelain=v1', '-uall'])
+  const res = runGit(scope, ['status', '--porcelain=v1', '-uall', '--ignore-submodules=all', ...publicPathspec(scope)])
   if (!res.ok) return map
   for (const rawLine of res.stdout.split('\n')) {
     if (rawLine.length < 4) continue
@@ -193,29 +186,22 @@ function parseUnifiedDiff(diffText: string): WorkspaceDiffFile[] {
   return files
 }
 
-function buildUntrackedDiffFile(resolvedRoot: string, relPath: string): WorkspaceDiffFile | null {
+function buildUntrackedDiffFile({ resolvedRoot, privatePaths }: WorkspaceGitScope, relPath: string): WorkspaceDiffFile | null {
   if (isSkippedRelativePath(relPath)) return null
-  const candidate = resolve(resolvedRoot, relPath)
-  const rel = relative(resolvedRoot, candidate)
-  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
   try {
-    if (lstatSync(candidate).isSymbolicLink()) return null
-    const real = realpathSync(candidate)
-    const realRel = relative(resolvedRoot, real)
-    if (!realRel || realRel === '..' || realRel.startsWith(`..${sep}`) || isAbsolute(realRel)) return null
+    const candidate = scopedPath(resolvedRoot, relPath)
+    if (candidate === resolvedRoot || privatePaths.some(path => within(path, candidate))) return null
+    return withScopedFile(candidate, anchored => readUntrackedDiffFile(anchored, relPath))
   } catch {
     return null
   }
+}
 
-  let fd: number
-  try {
-    fd = openSync(candidate, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-  } catch {
-    return null
-  }
+function readUntrackedDiffFile(path: string, relPath: string): WorkspaceDiffFile | null {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = fstatSync(fd)
-    if (!stat.isFile()) return null
+    if (!stat.isFile() || stat.nlink !== 1) return null
     const readCap = Math.min(stat.size, 64 * 1024)
     const buf = Buffer.allocUnsafe(readCap)
     let offset = 0
@@ -253,8 +239,8 @@ function buildUntrackedDiffFile(resolvedRoot: string, relPath: string): Workspac
   }
 }
 
-export function readWorkspaceGitDiff(resolvedRoot: string): WorkspaceGitDiffView {
-  if (!isInsideGitRepo(resolvedRoot)) {
+export function readWorkspaceGitDiff(scope: WorkspaceGitScope): WorkspaceGitDiffView {
+  if (!isInsideGitRepo(scope)) {
     return {
       isGitRepo: false,
       branch: null,
@@ -264,21 +250,20 @@ export function readWorkspaceGitDiff(resolvedRoot: string): WorkspaceGitDiffView
       files: [],
     }
   }
-  const branch = readGitBranchName(resolvedRoot)
-  const upstreamRes = runGit(resolvedRoot, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
+  const branch = readGitBranchName(scope)
+  const upstreamRes = runGit(scope, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
   const upstream = upstreamRes.ok && upstreamRes.stdout.trim().length > 0 ? upstreamRes.stdout.trim() : null
-  const hasHead = runGit(resolvedRoot, ['rev-parse', '--verify', 'HEAD']).ok
-  const diffRes = hasHead
-    ? runGit(resolvedRoot, ['diff', 'HEAD', '--unified=3', '--no-color', '--no-ext-diff'])
-    : runGit(resolvedRoot, ['diff', '--cached', '--unified=3', '--no-color', '--no-ext-diff'])
+  const hasHead = runGit(scope, ['rev-parse', '--verify', 'HEAD']).ok
+  const diffRes = runGit(scope, ['diff', hasHead ? 'HEAD' : '--cached', '--unified=3', '--no-color',
+    '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', ...publicPathspec(scope)])
   const files = diffRes.ok ? parseUnifiedDiff(diffRes.stdout) : []
   const seenPaths = new Set(files.map(file => file.path))
 
-  const statusMap = readGitStatusMap(resolvedRoot)
+  const statusMap = readGitStatusMap(scope)
   for (const [relPath, status] of statusMap) {
     if (files.length >= WORKSPACE_SURFACE_LIMITS.maxDiffFiles) break
     if (status !== 'U' || seenPaths.has(relPath)) continue
-    const synth = buildUntrackedDiffFile(resolvedRoot, relPath)
+    const synth = buildUntrackedDiffFile(scope, relPath)
     if (synth !== null) {
       files.push(synth)
       seenPaths.add(relPath)
@@ -297,8 +282,8 @@ export function readWorkspaceGitDiff(resolvedRoot: string): WorkspaceGitDiffView
   }
 }
 
-export function readWorkspaceGitSummary(resolvedRoot: string): WorkspaceGitSummary {
-  const diff = readWorkspaceGitDiff(resolvedRoot)
+export function readWorkspaceGitSummary(scope: WorkspaceGitScope): WorkspaceGitSummary {
+  const diff = readWorkspaceGitDiff(scope)
   if (!diff.isGitRepo) {
     return {
       isGitRepo: false,
@@ -313,15 +298,15 @@ export function readWorkspaceGitSummary(resolvedRoot: string): WorkspaceGitSumma
       hasPullRequest: false,
     }
   }
-  const upstreamRes = runGit(resolvedRoot, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
+  const upstreamRes = runGit(scope, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
   const upstream = upstreamRes.ok && upstreamRes.stdout.trim().length > 0 ? upstreamRes.stdout.trim() : null
-  const remoteRes = runGit(resolvedRoot, ['config', '--get', 'remote.origin.url'])
+  const remoteRes = runGit(scope, ['config', '--get', 'remote.origin.url'])
   const remoteUrl = remoteRes.ok && remoteRes.stdout.trim().length > 0 ? sanitizeRemoteUrl(remoteRes.stdout) : null
 
   let ahead: number | null = null
   let behind: number | null = null
   if (upstream !== null) {
-    const counts = runGit(resolvedRoot, ['rev-list', '--left-right', '--count', `HEAD...${upstream}`])
+    const counts = runGit(scope, ['rev-list', '--left-right', '--count', `HEAD...${upstream}`])
     if (counts.ok) {
       const parts = counts.stdout.trim().split(/\s+/)
       const a = Number(parts[0])

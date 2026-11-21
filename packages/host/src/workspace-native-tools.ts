@@ -13,7 +13,8 @@ import {
   within, withScopedDirectory, withScopedFile,
 } from './scoped-files.ts'
 import { isShellWorkspace, runWorkspaceShell } from './workspace-shell.ts'
-import { bindingWorkspace, hasWorkspace, privateWorkspacePaths, requireToolWorkspace, workspacePath } from './workspace-tool-access.ts'
+import { privateWorkspacePaths } from './workspace-private-paths.ts'
+import { bindingWorkspace, hasWorkspace, requireToolWorkspace, workspacePath } from './workspace-tool-access.ts'
 
 export const WORKSPACE_NATIVE_TOOLS = ['read', 'glob', 'grep', 'write', 'edit', 'bash'] as const
 
@@ -119,7 +120,7 @@ export function mountWorkspaceNativeTools(ctx: Context, host: ExodusHost): () =>
           if (!shellAllowed(root)) throw denied('workspace directory overlaps the shell runtime or Exodus Host data root')
           return `bash: ${args.command} (cwd: ${root})`
         })
-        return runWorkspaceShell(cwd, privateWorkspacePaths(host, cwd), args.command, timeoutMs, exec.signal)
+        return runWorkspaceShell(cwd, privateWorkspacePaths(host.store, cwd), args.command, timeoutMs, exec.signal)
       },
     }), { when: ({ agent }) => {
       const binding = managedBindingBySession(host.store, agent.session.id)
@@ -205,7 +206,7 @@ function walkFiles(host: ExodusHost, cwd: string, root: string) {
   }
   const paths: string[] = []
   const pending = [root]
-  const privatePaths = privateWorkspacePaths(host, cwd)
+  const privatePaths = privateWorkspacePaths(host.store, cwd)
   let inspected = 0
   while (pending.length > 0 && inspected < MAX_WORKSPACE_ENTRIES) {
     const path = pending.pop()!

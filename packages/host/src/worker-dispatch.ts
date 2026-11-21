@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import type {
   DeliveryState,
   FrozenSendSnapshot,
@@ -15,7 +14,7 @@ import { digestStableJson } from './digest.ts'
 import { denied, invalid, payloadConflict } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import type { NativeRuntime } from './native-runtime.ts'
-import { resolveFileRefPath, resolveSendCwd } from './path.ts'
+import { resolveFileRefPath } from './path.ts'
 import type { HostStore } from './store.ts'
 import { EXODUS_WORKER_PRESET_ID } from './worker-preset.ts'
 import {
@@ -23,6 +22,8 @@ import {
 } from './work-items.ts'
 import { attemptAuthority, compareAttemptAuthority, setWorkStatus, type AttemptAuthority } from './work-item-queries.ts'
 import { applyWriteLease } from './workspace-write-gate.ts'
+import { readWorkspaceResource, resolvePublicWorkspaceCwd } from './workspace-private-paths.ts'
+import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
 import { hasDeletedWorkAttribution } from './work-privacy.ts'
 
 export function refuseWakeParent(mode: WorkResultDeliveryMode | undefined): WorkResultDeliveryMode {
@@ -70,7 +71,7 @@ export async function dispatchWorker(
   if (existing !== undefined) return existing
 
   const caller = requireActiveBot(store, input.callerBotId)
-  const resolved = resolveWorkerConfig(workspaceRoot, caller, input)
+  const resolved = resolveWorkerConfig(store, workspaceRoot, caller, input)
   const planned = store.transact(() => planWorkerTransaction(store, input, taskBrief, digest, resolved))
   if ('receipt' in planned) return planned.receipt
 
@@ -116,6 +117,7 @@ export function findExistingDispatchReceipt(store: HostStore, requestId: string,
 }
 
 export function resolveDispatchConfig(
+  store: HostStore,
   workspaceRoot: string | undefined,
   bot: ReturnType<typeof requireActiveBot>,
   input: {
@@ -126,7 +128,7 @@ export function resolveDispatchConfig(
     readonly effort?: string | null
   },
 ) {
-  return resolveWorkerConfig(workspaceRoot, bot, input as DispatchWorkerInput)
+  return resolveWorkerConfig(store, workspaceRoot, bot, input as DispatchWorkerInput)
 }
 
 function findExistingWorkerReceipt(store: HostStore, requestId: string, digest: string): WorkDispatchReceipt | undefined {
@@ -150,6 +152,7 @@ function findExistingWorkerReceipt(store: HostStore, requestId: string, digest: 
 }
 
 function resolveWorkerConfig(
+  store: HostStore,
   workspaceRoot: string | undefined,
   caller: ReturnType<typeof requireActiveBot>,
   input: DispatchWorkerInput,
@@ -164,10 +167,11 @@ function resolveWorkerConfig(
   const modelId = explicitModel ?? caller.defaultModelId
   if (providerId === null || modelId === null) throw denied('worker model is unavailable')
   const effort = input.effort === undefined ? caller.defaultEffort : emptyToNull(input.effort)
-  const cwd = resolveSendCwd(workspaceRoot, input.cwd === undefined ? null : input.cwd)
+  const roots = effectiveWorkspaceRoots(store, workspaceRoot)
+  const cwd = resolvePublicWorkspaceCwd(store, roots, input.cwd ?? null)
   const fileRefs = (input.fileRefs ?? []).map((ref) => {
-    const path = resolveFileRefPath(workspaceRoot, cwd, ref.path)
-    return { path, version: sha256File(path) }
+    const path = resolveFileRefPath(roots, cwd, ref.path)
+    return { path, version: createHash('sha256').update(readWorkspaceResource(store, cwd, path)).digest('hex') }
   })
   return { providerId, modelId, effort, cwd, fileRefs, workspaceRoot: workspaceRoot ?? null }
 }
@@ -417,14 +421,4 @@ export function nextAttemptInt(store: HostStore, column: 'attempt_no' | 'lease_e
 
 function emptyToNull(value: string | null | undefined): string | null {
   return value === undefined || value === null || value.length === 0 ? null : value
-}
-
-function sha256File(path: string): string {
-  try {
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      if (!fstatSync(fd).isFile()) throw invalid('file reference is not a regular file')
-      return createHash('sha256').update(readFileSync(fd)).digest('hex')
-    } finally { closeSync(fd) }
-  } catch { throw invalid(`file reference "${path}" is not readable`) }
 }

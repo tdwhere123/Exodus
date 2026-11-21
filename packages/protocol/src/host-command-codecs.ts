@@ -72,7 +72,7 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
     avatarSpec: parseAvatarSpec,
     skillFilterPolicy: nullable(textString),
   }),
-  setBindingCwd: shape({ bindingId: nonEmptyString, cwd: nullable(nonEmptyString) }),
+  setBindingCwd: shape({ bindingId: nonEmptyString, cwd: nullable(nonEmptyString) }, { expectedVersion: nonNegInt }),
   updateUserProfile: shape({ expectedVersion: nullable(nonNegInt) }, {
     userDisplayName: nullable(textString),
     userAvatarSpec: nullable(parseAvatarSpec),

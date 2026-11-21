@@ -37,6 +37,9 @@ it('admits nullable workspace profile updates and requires a binding cwd value',
   expect(() => parseHostRequest('updateUserProfile', profile)).toThrow()
   expect(() => parseHostResult('updateUserProfile', { ...settings, userDisplayName: 42 })).toThrow()
   expect(parseHostRequest('setBindingCwd', { bindingId: 'binding', cwd: null })).toEqual({ bindingId: 'binding', cwd: null })
+  const versioned = { bindingId: 'binding', cwd: '/workspace', expectedVersion: 2 }
+  expect(parseHostRequest('setBindingCwd', versioned)).toEqual(versioned)
+  expect(() => parseHostRequest('setBindingCwd', { ...versioned, expectedVersion: -1 })).toThrow()
   expect(() => parseHostRequest('setBindingCwd', { bindingId: 'binding' })).toThrow()
 })
 

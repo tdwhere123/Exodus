@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { HostEvent } from '@exodus/protocol'
 import { ALAYA_ACL_MIGRATION_SQL } from './alaya-acl-schema.ts'
@@ -37,13 +37,18 @@ export type SqlValue = null | number | bigint | string | Uint8Array
 
 export class HostStore {
   readonly db: DatabaseSync
+  readonly databasePath: string
   readonly ownerToken = randomUUID()
   private readonly eventListeners = new Set<(event: HostEvent) => void>()
   private pendingEvents: HostEvent[] | undefined
 
-  constructor(readonly databasePath: string) {
-    if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
-    this.db = new DatabaseSync(databasePath)
+  constructor(databasePath: string) {
+    this.databasePath = databasePath
+    if (databasePath !== ':memory:') {
+      mkdirSync(dirname(databasePath), { recursive: true })
+      this.databasePath = join(realpathSync(dirname(databasePath)), basename(databasePath))
+    }
+    this.db = new DatabaseSync(this.databasePath)
     this.db.exec('PRAGMA journal_mode = WAL')
     this.db.exec('PRAGMA busy_timeout = 5000')
     this.db.exec('PRAGMA foreign_keys = ON')

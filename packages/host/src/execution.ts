@@ -12,6 +12,7 @@ import { CHARTER_TOOLS } from './charters.ts'
 import { denied } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import { mountApprovalRecheck } from './native-owner-approval.ts'
+import { resolveSendCwd } from './path.ts'
 import { trustedRequestId, type NativeRuntime } from './native-runtime.ts'
 import { captureRoomProviderDelivery, type RoomRequestContext } from './room-context-delivery.ts'
 import { collectRoomHistoryDependencies, prepareAuthorizedRoomContext } from './room-context-sync.ts'
@@ -24,7 +25,9 @@ import type { HostStore } from './store.ts'
 import { attemptAuthority, compareAttemptAuthority, type WorkTurns } from './work-item-queries.ts'
 import { beginWorkTurn, findAttemptForSession, getWorkItem, reserveWorkRetry } from './work-items.ts'
 import { acquireWriteLease, releaseWriteLease, roomTurnLeaseOwner } from './workspace-write-gate.ts'
+import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
 import { WORKSPACE_NATIVE_TOOLS } from './workspace-native-tools.ts'
+import { isPrivateWorkspacePath } from './workspace-private-paths.ts'
 import { hasDeletedWorkAttribution } from './work-privacy.ts'
 
 /** Root composition installs stable identities before the unloadable business plugin. */
@@ -44,7 +47,7 @@ export type RoomContextHook = {
 export function installExecution(
   ctx: Context, store: HostStore, native: NativeRuntime, currentRoot: () => string | undefined,
   turns: WorkTurns, roomContext?: RoomContextHook,
-): () => void {
+) {
   installResourcePolicy(store, currentRoot)
   const authority = sessionOwnership(ctx)
   authority.attach(store)
@@ -84,6 +87,29 @@ export function installExecution(
     const turn = native.currentTurn(session.id)
     return turn === null ? undefined : turnSnapshot(store, session.id, turn)
   }
+  const writableRoots = new Map<Session, { cwd: string, release: () => void }>()
+  function releaseWritableRoot(session: Session): void {
+    writableRoots.get(session)?.release()
+    writableRoots.delete(session)
+  }
+  function syncWritableRoot(session: Session, cwd: string | null): void {
+    if (writableRoots.get(session)?.cwd === cwd) return
+    releaseWritableRoot(session)
+    if (cwd === null || isPrivateWorkspacePath(store, cwd, cwd)) return
+    const sandbox = ctx.get('sandboxPolicy')
+    if (sandbox === undefined) return
+    try { resolveSendCwd(effectiveWorkspaceRoots(store, currentRoot()), cwd) } catch { return }
+    writableRoots.set(session, { cwd, release: sandbox.registerWritableRoot(session, cwd) })
+  }
+  function syncBindingWritableRoot(session: Session): void {
+    const found = binding(session.id)
+    if (found?.status !== 'active') { releaseWritableRoot(session); return }
+    const snapshot = active(session)
+    syncWritableRoot(session, snapshot === undefined ? found.cwd : snapshot.cwd)
+  }
+  const unsessionCreated = ctx.on('session/created', syncBindingWritableRoot, { global: true })
+  const unsessionDisposed = ctx.on('session/disposed', releaseWritableRoot, { global: true })
+  for (const agent of ctx.agents.list()) syncBindingWritableRoot(agent.session)
   const unapproval = mountApprovalRecheck(ctx, session => {
     if (admit(session) === undefined) throw denied('managed tool approval requires an active binding')
   })
@@ -172,6 +198,7 @@ export function installExecution(
         })
         if (!lease.acquired) throw denied(`workspace directory is locked by active writer "${lease.conflictOwnerId}"`)
       }
+      syncWritableRoot(session, snapshot.cwd)
       syncToolMasks(session, found, snapshot.cwd)
       return { provider: snapshot.providerId, model: snapshot.modelId,
         ...(snapshot.effort === null ? {} : { reasoningEffort: snapshot.effort }) }
@@ -185,6 +212,7 @@ export function installExecution(
       const snapshot = active(session)
       if (snapshot !== undefined) recheckClaim(store, snapshot, responsibleBotId(current))
       const cwd = snapshot === undefined ? current.cwd : snapshot.cwd
+      syncWritableRoot(session, cwd)
       syncToolMasks(session, current, cwd)
       return { cwd }
     },
@@ -352,7 +380,7 @@ export function installExecution(
     }
   }, { prepend: true })
   const activeToolLeases = new Set<string>()
-  return () => {
+  function dispose() {
     for (const entry of listBindings(store)) owned.add(entry.dshSessionId)
     online = false
     authority.detach(store)
@@ -363,10 +391,14 @@ export function installExecution(
     unretry()
     untools()
     unapproval()
+    unsessionCreated()
+    unsessionDisposed()
+    for (const session of writableRoots.keys()) releaseWritableRoot(session)
     for (const entry of toolMasks.values()) entry.release()
     toolMasks.clear()
     for (const id of owned) ctx.agents.get(id as never)?.cancel({ kind: 'disposed' }, { keepInbox: true })
   }
+  return { dispose, syncBindingWritableRoot }
 }
 
 function admitRoomBinding(store: HostStore, found: SessionBinding, snapshot: FrozenSendSnapshot | undefined): void {

@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { roomTurnLeaseOwner } from '../src/workspace-write-gate.ts'
+import { releaseWriteLease, roomTurnLeaseOwner } from '../src/workspace-write-gate.ts'
 import { nativeFixture } from './native-fixture.ts'
 import { approvalCard, scheduleTool } from './native-tool-turn.ts'
 
@@ -142,4 +142,57 @@ it('requires the live Room write lease and terminates the Bash namespace on Turn
   await expect.poll(() => host.store.db.prepare('SELECT 1 FROM workspace_write_leases WHERE owner_id = ?')
     .get(roomTurnLeaseOwner(agent.session.id, turn))).toBeUndefined()
   expect(JSON.stringify(chain.adapter.requests[0]?.messages)).toContain('You are the Room Coordinator')
+}, 30_000)
+
+it('hides the entire Host data directory when an attached workspace encloses it', async () => {
+  const { home, host, chain, bot, binding, agent } = await fixture()
+  const cwd = dirname(home)
+  const privateDir = basename(home)
+  const marker = `note-${privateDir}.txt`
+  const path = join(cwd, marker)
+  try {
+    host.setBindingCwd({ bindingId: binding.bindingId, cwd })
+    await expect(host.send({ requestId: 'private-file-ref', botId: bot.botId, text: 'Attach file',
+      fileRefs: [{ path: join(home, 'exodus.sqlite') }] })).rejects.toThrow(/Host state is private/)
+
+    const command = `test -z "$(ls -A ${JSON.stringify(privateDir)})" && printf scoped > ${JSON.stringify(marker)}`
+    scheduleTool(chain, 'bash', { command }, 'private-shell')
+    await host.send({ requestId: 'private-shell', botId: bot.botId, text: 'Write a note' })
+    const card = await approvalCard(host, binding.bindingId, 'private-shell')
+    expect(existsSync(path)).toBe(false)
+    await host.respondActionRequired({ actionId: card.actionId, expectedVersion: card.version, decision: 'allow' })
+    await agent.whenIdle()
+    expect(readFileSync(path, 'utf8')).toBe('scoped')
+  } finally {
+    if (existsSync(path)) rmSync(path)
+  }
+}, 30_000)
+
+it('checks room write authority again after approval and cancels pending writes on emergency stop', async () => {
+  const { home, host, chain, bot, binding, agent, ctx } = await fixture()
+  const cwd = join(home, 'project')
+  mkdirSync(cwd)
+  const path = join(cwd, 'note.txt')
+  const { room } = host.createRoom({ requestId: 'lease-room', name: 'Room', coordinatorBotId: bot.botId })
+  scheduleTool(chain, 'write', { path: 'note.txt', content: 'room' }, 'lease-lost')
+  const sent = await host.sendRoomMessage({ requestId: 'lease-lost', roomId: room.roomId, cwd, text: 'Write a note' })
+  if (sent.kind !== 'accepted') throw new Error('Room delivery rejected')
+  const delivery = sent.deliveries[0]!
+  const roomAgent = ctx.agents.get(delivery.dshSessionId as never)!
+  const approval = await approvalCard(host, delivery.bindingId, 'lease-lost')
+  const turn = host.native.currentTurn(roomAgent.session.id)!
+  releaseWriteLease(host.store, roomTurnLeaseOwner(roomAgent.session.id, turn), 1)
+  await host.respondActionRequired({ actionId: approval.actionId, expectedVersion: approval.version, decision: 'allow' })
+  await roomAgent.whenIdle()
+  expect(existsSync(path)).toBe(false)
+  expect(JSON.stringify(roomAgent.session.snapshotEvents().filter(event => event.type === 'tool/result')))
+    .toContain('Room workspace write lease is unavailable')
+
+  scheduleTool(chain, 'write', { path: 'note.txt', content: 'main' }, 'stop-write')
+  await host.send({ requestId: 'stop-write', botId: bot.botId, cwd, text: 'Write a note' })
+  await approvalCard(host, binding.bindingId, 'stop-write')
+  await host.setEmergencyStop(true)
+  await agent.whenIdle()
+  expect(existsSync(path)).toBe(false)
+  expect(host.listActionRequired({ bindingId: binding.bindingId })).toEqual([])
 }, 30_000)

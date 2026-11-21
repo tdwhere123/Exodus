@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { denied, invalid } from './errors.ts'
+import { within } from './scoped-files.ts'
 
 export type WorkspaceRootsInput = string | readonly string[] | undefined
 
@@ -8,6 +9,12 @@ function normalizeWorkspaceRoots(workspaceRoots: WorkspaceRootsInput): string[] 
   if (workspaceRoots === undefined) return []
   const list = typeof workspaceRoots === 'string' ? [workspaceRoots] : workspaceRoots
   return list.filter(item => item.length > 0)
+}
+
+function requireWorkspacePath(roots: WorkspaceRootsInput, path: string): void {
+  if (!normalizeWorkspaceRoots(roots).some(root => within(resolve(root), path))) {
+    throw denied('path is outside the workspace root', { path })
+  }
 }
 
 export function containPath(workspaceRoots: WorkspaceRootsInput, target: string): string {
@@ -30,15 +37,26 @@ export function resolveSendCwd(
   cwd: string | null,
 ): string | null {
   if (cwd === null || cwd.length === 0) return null
-  const contained = containPath(workspaceRoots, cwd)
+  const directory = resolve(cwd)
+  requireWorkspacePath(workspaceRoots, directory)
+  return requireRealWorkspaceDirectory(directory)
+}
+
+export function requireRealWorkspaceDirectory(path: string): string {
+  if (!isAbsolute(path) || path.includes('\0')) {
+    throw invalid('cwd must be an absolute directory path')
+  }
+  const directory = resolve(path)
   let stat
   try {
-    stat = lstatSync(contained)
+    stat = lstatSync(directory)
   } catch {
-    throw invalid(`workspace directory "${cwd}" is not readable`)
+    throw invalid(`workspace directory "${path}" is not readable`)
   }
-  if (!stat.isDirectory()) throw invalid(`workspace directory "${cwd}" is not a directory`)
-  return contained
+  if (stat.isSymbolicLink()) throw denied(`workspace directory "${path}" cannot traverse symbolic links`)
+  if (!stat.isDirectory()) throw invalid(`workspace directory "${path}" is not a directory`)
+  if (realpathSync(directory) !== directory) throw denied(`workspace directory "${path}" cannot traverse symbolic links`)
+  return directory
 }
 
 export function resolveFileRefPath(
@@ -46,11 +64,15 @@ export function resolveFileRefPath(
   cwd: string | null,
   filePath: string,
 ): string {
-  if (!isAbsolute(filePath)) {
-    if (cwd === null) throw invalid('relative file references require a workspace directory')
-    return containPath(workspaceRoots, resolve(cwd, filePath))
+  if (!isAbsolute(filePath) && cwd === null) throw invalid('relative file references require a workspace directory')
+  const path = resolve(cwd ?? '/', filePath)
+  requireWorkspacePath(workspaceRoots, path)
+  const real = realExisting(path)
+  if (real !== undefined && real !== path) {
+    requireWorkspacePath(workspaceRoots, real)
+    throw denied('file reference cannot traverse symbolic links')
   }
-  return containPath(workspaceRoots, filePath)
+  return path
 }
 
 function realExisting(path: string): string | undefined {

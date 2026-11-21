@@ -74,11 +74,12 @@ async function bootTempWorkspaceHost(homeDir: string, workspaceDir: string) {
 describe('authorized WorkspaceSurfacePort (exodus-workspace/*) and live IDE workbench', () => {
   it('reads tree, file, gitDiff, ideContext and denies traversal, symlink escapes, binaries, and guest access', async () => {
     const tempBase = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'exodus-ws-rpc-'))
-    const homeDir = join(tempBase, 'home')
     const nonGitDir = join(tempBase, 'plain-dir')
-    mkdirSync(homeDir, { recursive: true })
     mkdirSync(nonGitDir, { recursive: true })
     const { workspaceDir } = createTempGitWorkspace(tempBase)
+    const homeDir = join(workspaceDir, 'host-data')
+    mkdirSync(homeDir)
+    writeFileSync(join(homeDir, 'local-state.txt'), 'private Host test data')
 
     const fixture = await bootTempWorkspaceHost(homeDir, workspaceDir)
     const { ctx } = fixture.chain
@@ -104,6 +105,7 @@ describe('authorized WorkspaceSurfacePort (exodus-workspace/*) and live IDE work
       expect(paths.some(p => p.includes('node_modules') || p.includes('.local') || p.includes('.git'))).toBe(false)
       expect(paths).not.toContain('link-escape.txt')
       expect(paths).not.toContain('link-hosts')
+      expect(paths).not.toContain('host-data/local-state.txt')
 
       // 2. readFile: real UTF-8 + sha256 version fingerprint
       const mdRes = await invoke('readFile', { path: 'src/notes.md' })
@@ -130,6 +132,9 @@ describe('authorized WorkspaceSurfacePort (exodus-workspace/*) and live IDE work
       await expect(invoke('readFile', { path: 'assets/bin.dat' })).resolves.toEqual({
         status: 'denied', dataSource: 'live', reason: 'binary_not_supported',
       })
+      await expect(invoke('readFile', { path: 'host-data/local-state.txt' })).resolves.toMatchObject({
+        status: 'denied', reason: 'host_state_private',
+      })
       await expect(invoke('tree', { cwd: '../' })).resolves.toEqual({
         status: 'denied', dataSource: 'live', reason: 'path_outside_workspace',
       })
@@ -146,6 +151,7 @@ describe('authorized WorkspaceSurfacePort (exodus-workspace/*) and live IDE work
       expect(appDiff?.status).toBe('M')
       expect(appDiff?.hunks[0]?.lines.some(l => l.type === 'add' && l.code.includes('live = true'))).toBe(true)
       expect(diffRes.value.files.some(f => f.path === 'src/new-feature.ts' && f.status === 'A')).toBe(true)
+      expect(diffRes.value.files.some(f => f.path.startsWith('host-data/'))).toBe(false)
 
       // 5. ideContext: honest read-only git summary, never faking a PR
       const ctxRes = await invoke('ideContext', {})

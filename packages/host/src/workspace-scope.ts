@@ -1,8 +1,11 @@
-import { lstatSync, realpathSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import type { WorkspaceScopeRequest } from '@exodus/protocol'
+import { HostError } from './errors.ts'
+import { requireRealWorkspaceDirectory } from './path.ts'
 import type { ExodusHost } from './plugin.ts'
-import { listAuthorizedWorkspaceRoots } from './workspace-roots-schema.ts'
+import { within } from './scoped-files.ts'
+import { isPrivateWorkspacePath } from './workspace-private-paths.ts'
+import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
 
 export type AuthorizedWorkspaceScope =
   | {
@@ -20,42 +23,6 @@ export function formatWorkspaceRootLabel(absPath: string): string {
     return `~${normalized.slice(home.length)}`
   }
   return normalized
-}
-
-export function isContainedLexical(root: string, target: string): boolean {
-  const rel = relative(root, target)
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
-}
-
-export function verifyNoSymlinkSegments(
-  baseRoot: string,
-  target: string,
-): { readonly ok: true } | { readonly ok: false, readonly reason: string } {
-  const rel = relative(baseRoot, target)
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    return { ok: false, reason: 'path_outside_workspace' }
-  }
-  if (rel === '') return { ok: true }
-  let current = baseRoot
-  for (const segment of rel.split(sep)) {
-    if (!segment || segment === '.') continue
-    current = join(current, segment)
-    try {
-      const st = lstatSync(current)
-      if (st.isSymbolicLink()) return { ok: false, reason: 'symlink_denied' }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      return { ok: false, reason: code === 'ENOENT' ? 'file_not_found' : 'path_outside_workspace' }
-    }
-  }
-  try {
-    const realTarget = realpathSync(target)
-    if (!isContainedLexical(baseRoot, realTarget)) return { ok: false, reason: 'symlink_denied' }
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    return { ok: false, reason: code === 'ENOENT' ? 'file_not_found' : 'path_outside_workspace' }
-  }
-  return { ok: true }
 }
 
 function resolveBindingScope(host: ExodusHost, bindingId: string): {
@@ -125,15 +92,9 @@ export function resolveAuthorizedWorkspaceScope(
   host: ExodusHost,
   request: WorkspaceScopeRequest,
 ): AuthorizedWorkspaceScope {
-  const configuredRoot = host.config.workspaceRoot
-  if (!configuredRoot) return { ok: false, reason: 'workspace_not_configured' }
-  let baseRoot: string
-  try {
-    baseRoot = realpathSync(resolve(configuredRoot))
-    if (!lstatSync(baseRoot).isDirectory()) return { ok: false, reason: 'workspace_root_missing' }
-  } catch {
-    return { ok: false, reason: 'workspace_root_missing' }
-  }
+  const allowedRoots = effectiveWorkspaceRoots(host.store, host.config.workspaceRoot).map(root => resolve(root))
+  const baseRoot = allowedRoots[0]
+  if (baseRoot === undefined) return { ok: false, reason: 'workspace_not_configured' }
 
   let bindingCwd: string | null = null
   let dshSessionId: string | null = null
@@ -153,38 +114,19 @@ export function resolveAuthorizedWorkspaceScope(
   const candidateRaw = rawRequestedCwd ?? bindingCwd ?? baseRoot
   const candidateAbs = isAbsolute(candidateRaw) ? resolve(candidateRaw) : resolve(baseRoot, candidateRaw)
 
-  const allowedRoots = [baseRoot]
-  for (const extra of listAuthorizedWorkspaceRoots(host.store)) {
-    try {
-      const realExtra = realpathSync(resolve(extra))
-      if (lstatSync(realExtra).isDirectory() && !allowedRoots.includes(realExtra)) {
-        allowedRoots.push(realExtra)
-      }
-    } catch {
-      continue
-    }
-  }
-  const containingRoot = allowedRoots
-    .filter(root => isContainedLexical(root, candidateAbs))
-    .sort((a, b) => b.length - a.length)[0]
-  if (containingRoot === undefined) {
+  if (!allowedRoots.some(root => within(root, candidateAbs))) {
     return { ok: false, reason: 'path_outside_workspace' }
   }
-  const segCheck = verifyNoSymlinkSegments(containingRoot, candidateAbs)
-  if (!segCheck.ok) {
-    return { ok: false, reason: segCheck.reason === 'file_not_found' ? 'workspace_root_missing' : segCheck.reason }
-  }
   try {
-    const realDir = realpathSync(candidateAbs)
-    if (!isContainedLexical(containingRoot, realDir)) return { ok: false, reason: 'symlink_denied' }
-    if (!lstatSync(realDir).isDirectory()) return { ok: false, reason: 'workspace_root_missing' }
+    const realDir = requireRealWorkspaceDirectory(candidateAbs)
+    if (isPrivateWorkspacePath(host.store, realDir, realDir)) return { ok: false, reason: 'host_state_private' }
     return {
       ok: true,
       resolvedRoot: realDir,
       rootLabel: formatWorkspaceRootLabel(realDir),
       dshSessionId,
     }
-  } catch {
-    return { ok: false, reason: 'workspace_root_missing' }
+  } catch (error) {
+    return { ok: false, reason: error instanceof HostError && error.code === 'denied' ? 'symlink_denied' : 'workspace_root_missing' }
   }
 }

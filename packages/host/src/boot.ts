@@ -26,6 +26,8 @@ export async function bootExodusHost(
     host,
     unloadHost: plugin.dispose,
     async dispose() {
+      // A Host unloaded and replaced on the shared native chain has its own SQLite owner.
+      await chain.ctx.exodusHost?.dispose()
       await plugin.dispose()
       await chain.dispose()
     },

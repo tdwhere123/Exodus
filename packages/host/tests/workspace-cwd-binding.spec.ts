@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -6,6 +6,7 @@ import { FAKE_MODEL, FAKE_PROVIDER, guestPrincipal } from '@exodus/native-chain'
 import { parseHostResult, parseWorkspaceResult, type WorkspaceSurfaceMethod } from '@exodus/protocol'
 import { mainBindingForBot } from '../src/bindings.ts'
 import { bootExodusHost, type ExodusHostChain } from '../src/boot.ts'
+import { approvalCard, scheduleTool } from './native-tool-turn.ts'
 
 const cleanups: Array<() => Promise<void>> = []
 
@@ -57,6 +58,7 @@ describe('interactive directory browsing and live setBindingCwd', () => {
     expect(listed.value.entries.map(e => e.name)).toEqual(['alpha-dir', 'external-project', 'home'])
     expect(listed.value.ancestors.at(-1)?.path).toBe(base)
     expect(await invokeWorkspace('listDirectories', { path: linkDir })).toMatchObject({ status: 'denied', reason: 'symlink_denied' })
+    expect(await invokeWorkspace('listDirectories', { path: join(linkDir, 'src') })).toMatchObject({ status: 'denied', reason: 'symlink_denied' })
     expect(await invokeWorkspace('listDirectories', { path: 'relative/path' })).toMatchObject({ status: 'denied', reason: 'path_not_absolute' })
     await expect(invokeWorkspace('listDirectories', { path: base }, guest)).rejects.toMatchObject({ code: 'remote-access/denied' })
 
@@ -75,13 +77,18 @@ describe('interactive directory browsing and live setBindingCwd', () => {
     await expect(invokeHost('setBindingCwd', { bindingId: initialBinding.bindingId, cwd: linkDir })).rejects.toThrow(/symbolic link/)
     await expect(invokeHost('setBindingCwd', { bindingId: initialBinding.bindingId, cwd: externalDir }, guest)).rejects.toMatchObject({ code: 'remote-access/denied' })
 
-    const updated = await invokeHost('setBindingCwd', { bindingId: initialBinding.bindingId, cwd: externalDir }) as {
+    const updated = await invokeHost('setBindingCwd', {
+      bindingId: initialBinding.bindingId, cwd: externalDir, expectedVersion: initialBinding.version,
+    }) as {
       bindingId: string
       cwd: string | null
       version: number
     }
     expect(updated.cwd).toBe(externalDir)
     expect(updated.version).toBe(initialBinding.version + 1)
+    await expect(invokeHost('setBindingCwd', {
+      bindingId: initialBinding.bindingId, cwd: subA, expectedVersion: initialBinding.version,
+    })).rejects.toThrow(/version .* does not match/)
 
     // 3. External root is authorized in workspace-surface RPCs
     const treeRes = await invokeWorkspace('tree', { bindingId: initialBinding.bindingId })
@@ -125,5 +132,76 @@ describe('interactive directory browsing and live setBindingCwd', () => {
       text: 'After clearing cwd',
     })
     expect(afterClearSend.snapshot.cwd).toBeNull()
+  }, 30_000)
+
+  it('restores the exact DSH writable root for a cold Session and requires approval before writing', async () => {
+    const base = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'exodus-cwd-restart-'))
+    const home = join(base, 'home')
+    const cwd = join(base, 'external')
+    mkdirSync(cwd)
+    let chain = await bootExodusHost(home, { testFakeProvider: true })
+    cleanups.push(async () => {
+      await chain.dispose()
+      rmSync(base, { recursive: true, force: true })
+    })
+    const bot = await chain.host.createBot({ name: 'Recovered', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL })
+    const binding = mainBindingForBot(chain.host.store, bot.botId)!
+    chain.host.setBindingCwd({ bindingId: binding.bindingId, cwd })
+    await chain.dispose()
+    chain = await bootExodusHost(home, { testFakeProvider: true })
+    const { host, chain: { ctx } } = chain
+    expect(ctx.agents.get(binding.dshSessionId as never)).toBeUndefined()
+    const resolved = await ctx.sessionController.resolveAgent(binding.dshSessionId as never)
+    if ('error' in resolved) throw resolved.error
+    const { agent } = resolved
+    const roots = () => ctx.sandboxPolicy.resolve({ session: agent.session }).additionalWritableRoots
+    expect(roots()).toEqual([cwd])
+    const path = join(cwd, 'note.txt')
+    for (const decision of ['deny', 'allow'] as const) {
+      const id = `restart-${decision}`
+      scheduleTool(chain.chain, 'write', { path: 'note.txt', content: 'recovered' }, id)
+      await host.send({ requestId: id, botId: bot.botId, text: 'write a note' })
+      const item = await approvalCard(host, binding.bindingId, id)
+      expect(existsSync(path)).toBe(false)
+      await host.respondActionRequired({ actionId: item.actionId, expectedVersion: item.version, decision })
+      await agent.whenIdle()
+    }
+    expect(readFileSync(path, 'utf8')).toBe('recovered')
+
+    const { room } = host.createRoom({ requestId: 'external-room', name: 'External Room', coordinatorBotId: bot.botId })
+    const sent = await host.sendRoomMessage({ requestId: 'external-room-send', roomId: room.roomId, cwd, text: 'Use the project' })
+    expect(sent.kind).toBe('accepted')
+    if (sent.kind !== 'accepted') throw new Error('Room delivery rejected')
+    await ctx.agents.get(sent.deliveries[0]!.dshSessionId as never)?.whenIdle()
+
+    host.setBindingCwd({ bindingId: binding.bindingId, cwd: null })
+    expect(roots() ?? []).toEqual([])
+  }, 30_000)
+
+  it('keeps a saved root identity when its directory is replaced by a symlink', async () => {
+    const base = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'exodus-cwd-root-'))
+    const cwd = join(base, 'project')
+    const renamed = join(base, 'renamed')
+    mkdirSync(cwd)
+    const chain = await bootExodusHost(join(base, 'home'), { testFakeProvider: true })
+    cleanups.push(async () => {
+      await chain.dispose()
+      rmSync(base, { recursive: true, force: true })
+    })
+    const bot = await chain.host.createBot({ name: 'Root', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL })
+    const binding = mainBindingForBot(chain.host.store, bot.botId)!
+    chain.host.setBindingCwd({ bindingId: binding.bindingId, cwd })
+    renameSync(cwd, renamed)
+    symlinkSync(renamed, cwd)
+    const { ctx } = chain.chain
+    const owner = ctx.connection.createPeer({ principal: { kind: 'owner' } })
+    try {
+      for (const method of ['tree', 'gitDiff', 'ideContext', 'readFile'] as const) {
+        const request = method === 'readFile' ? { bindingId: binding.bindingId, path: 'note.txt' } : { bindingId: binding.bindingId }
+        const raw = await ctx.typertGateway.invoke({ peer: owner, namespace: 'exodus-workspace', method, args: { request } })
+        expect(parseWorkspaceResult(method, raw)).toMatchObject({ status: 'denied', reason: 'symlink_denied' })
+      }
+      await expect(chain.host.send({ requestId: 'missing-root', botId: bot.botId, text: 'Use the project' })).rejects.toThrow(/symbolic links/)
+    } finally { await owner.dispose() }
   }, 30_000)
 })

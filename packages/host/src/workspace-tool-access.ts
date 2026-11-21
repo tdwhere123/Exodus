@@ -1,4 +1,3 @@
-import { dirname, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionBinding } from '@exodus/protocol'
@@ -14,6 +13,7 @@ import { recheckClaim } from './send.ts'
 import { turnSnapshot } from './turn-bindings.ts'
 import { roomTurnLeaseOwner } from './workspace-write-gate.ts'
 import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
+import { assertPublicWorkspacePath } from './workspace-private-paths.ts'
 
 export function bindingWorkspace(host: ExodusHost, binding: SessionBinding) {
   const turn = host.native.currentTurn(binding.dshSessionId)
@@ -26,24 +26,9 @@ export function hasWorkspace(host: ExodusHost, sessionId: string): boolean {
   return binding?.status === 'active' && bindingWorkspace(host, binding).cwd !== null
 }
 
-/** Prevent a workspace attachment from exposing Exodus' own private state. */
-export function privateWorkspacePaths(host: ExodusHost, cwd: string): readonly string[] {
-  if (host.store.databasePath === ':memory:') return []
-  const database = resolve(host.store.databasePath)
-  const home = dirname(database)
-  if (cwd !== home && within(cwd, home)) return [home]
-  return [
-    ...['charters', 'sessions', 'storage', '.dsh', '.agents', 'attachments']
-      .map(name => join(home, name)),
-    ...[database, join(home, 'session-query.sqlite')].flatMap(path => ['', '-wal', '-shm', '-journal'].map(suffix => path + suffix)),
-  ]
-}
-
 export function workspacePath(host: ExodusHost, cwd: string, input: string): string {
   const path = scopedPath(cwd, input)
-  if (privateWorkspacePaths(host, cwd).some(root => within(root, path))) {
-    throw denied('Exodus Host state is private')
-  }
+  assertPublicWorkspacePath(host.store, cwd, path)
   return path
 }
 
@@ -71,7 +56,10 @@ export function requireToolWorkspace(ctx: Context, host: ExodusHost, session: Se
   withScopedDirectory(cwd, () => undefined)
   if (writing) {
     const policy = ctx.get('sandboxPolicy')?.resolve({ session })
-    if (policy === undefined || policy.mode === 'read-only') throw denied('DSH sandbox does not permit workspace writes')
+    if (policy === undefined || policy.mode === 'read-only' || (policy.mode === 'workspace-write'
+      && ![policy.workspaceRoot, ...(policy.additionalWritableRoots ?? [])].some(root => within(root, cwd)))) {
+      throw denied('DSH sandbox does not permit workspace writes')
+    }
   }
   return { cwd, turn }
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   closeSync, constants, fchmodSync, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync,
-  readSync, renameSync, unlinkSync, writeFileSync, type Stats,
+  readFileSync, readSync, renameSync, unlinkSync, writeFileSync, type Stats,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { denied, invalid } from './errors.ts'
@@ -68,6 +68,7 @@ export function fileState(path: string): Stats | undefined {
   try {
     const stat = lstatSync(path)
     if (!stat.isFile()) throw denied('path must be a regular file and cannot be a symlink')
+    if (stat.nlink !== 1) throw denied('path must be a regular file without hard links')
     return stat
   } catch (error) {
     if (isMissing(error)) return undefined
@@ -77,6 +78,17 @@ export function fileState(path: string): Stats | undefined {
 
 export function readScopedText(path: string, limit = DEFAULT_TEXT_LIMIT): string {
   return withScopedFile(path, anchored => readAnchoredText(anchored, limit))
+}
+
+export function readScopedBytes(path: string): Buffer {
+  return withScopedFile(path, anchored => {
+    const fd = openSync(anchored, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      const stat = fstatSync(fd)
+      if (!stat.isFile() || stat.nlink !== 1) throw denied('path must be a regular file without hard links')
+      return readFileSync(fd)
+    } finally { closeSync(fd) }
+  })
 }
 
 export function readAnchoredText(path: string, limit: number): string {

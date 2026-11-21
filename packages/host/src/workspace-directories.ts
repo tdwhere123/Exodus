@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
   SessionBinding,
   SurfaceResult,
@@ -9,9 +9,12 @@ import type {
   WorkspaceListDirectoriesRequest,
 } from '@exodus/protocol'
 import { getBinding } from './bindings.ts'
-import { denied, invalid, versionConflict } from './errors.ts'
+import { denied, HostError, versionConflict } from './errors.ts'
+import { requireRealWorkspaceDirectory } from './path.ts'
 import type { ExodusHost } from './plugin.ts'
+import { withScopedDirectory } from './scoped-files.ts'
 import { addAuthorizedWorkspaceRoot } from './workspace-roots-schema.ts'
+import { assertPublicWorkspacePath } from './workspace-private-paths.ts'
 
 const MAX_DIRECTORY_ENTRIES = 200
 
@@ -45,40 +48,6 @@ function defaultBrowseRoot(host: ExodusHost): string {
   return '/'
 }
 
-function verifyExactRealDirectory(rawPath: string): string {
-  if (!isAbsolute(rawPath) || rawPath.includes('\0')) {
-    throw invalid('cwd must be an absolute directory path')
-  }
-  const normalized = resolve(rawPath)
-  const root = dirname(normalized) === normalized ? normalized : resolve('/')
-  const relParts = normalized.slice(root.length).split(sep).filter(Boolean)
-  let cursor = root
-  for (const segment of relParts) {
-    cursor = join(cursor, segment)
-    let st
-    try {
-      st = lstatSync(cursor)
-    } catch {
-      throw invalid(`workspace directory "${rawPath}" does not exist`)
-    }
-    if (st.isSymbolicLink()) {
-      throw denied(`workspace directory "${rawPath}" cannot traverse symbolic links`)
-    }
-  }
-  let finalStat
-  let real
-  try {
-    finalStat = lstatSync(normalized)
-    real = realpathSync(normalized)
-  } catch {
-    throw invalid(`workspace directory "${rawPath}" is not readable`)
-  }
-  if (!finalStat.isDirectory() || real !== normalized) {
-    throw invalid(`workspace directory "${rawPath}" must be a real non-symlink directory`)
-  }
-  return real
-}
-
 export function listDirectories(
   host: ExodusHost,
   request: WorkspaceListDirectoriesRequest,
@@ -88,25 +57,17 @@ export function listDirectories(
   if (!isAbsolute(requested) || requested.includes('\0')) {
     return { status: 'denied', dataSource: 'live', reason: 'path_not_absolute' }
   }
-  const normalized = resolve(requested)
-  let targetStat
   let realPath: string
   try {
-    targetStat = lstatSync(normalized)
-    if (targetStat.isSymbolicLink()) {
-      return { status: 'denied', dataSource: 'live', reason: 'symlink_denied' }
-    }
-    realPath = realpathSync(normalized)
-    if (!lstatSync(realPath).isDirectory()) {
-      return { status: 'denied', dataSource: 'live', reason: 'workspace_root_missing' }
-    }
-  } catch {
-    return { status: 'denied', dataSource: 'live', reason: 'workspace_root_missing' }
+    realPath = requireRealWorkspaceDirectory(requested)
+  } catch (error) {
+    const reason = error instanceof HostError && error.code === 'denied' ? 'symlink_denied' : 'workspace_root_missing'
+    return { status: 'denied', dataSource: 'live', reason }
   }
 
   let dirEntries
   try {
-    dirEntries = readdirSync(realPath, { withFileTypes: true })
+    dirEntries = withScopedDirectory(realPath, (_fd, anchored) => readdirSync(anchored, { withFileTypes: true }))
   } catch {
     return { status: 'denied', dataSource: 'live', reason: 'directory_unreadable' }
   }
@@ -138,20 +99,18 @@ export function setBindingCwd(
   host: ExodusHost,
   input: { readonly bindingId: string, readonly cwd: string | null, readonly expectedVersion?: number },
 ): SessionBinding {
-  const binding = getBinding(host.store, input.bindingId)
-  if (binding.status !== 'active') {
-    throw denied(`binding "${input.bindingId}" is not active`)
-  }
-  if (binding.kind !== 'bot_main' && binding.kind !== 'room_member') {
-    throw denied(`binding "${input.bindingId}" does not allow direct cwd updates`)
-  }
-  if (input.expectedVersion !== undefined && binding.version !== input.expectedVersion) {
-    throw versionConflict('session_binding', input.expectedVersion, binding.version)
-  }
-
-  const nextCwd = input.cwd === null ? null : verifyExactRealDirectory(input.cwd)
   return host.store.transact(() => {
+    const binding = getBinding(host.store, input.bindingId)
+    if (binding.status !== 'active') throw denied(`binding "${input.bindingId}" is not active`)
+    if (binding.kind !== 'bot_main' && binding.kind !== 'room_member') {
+      throw denied(`binding "${input.bindingId}" does not allow direct cwd updates`)
+    }
+    if (input.expectedVersion !== undefined && binding.version !== input.expectedVersion) {
+      throw versionConflict('session_binding', input.expectedVersion, binding.version)
+    }
+    const nextCwd = input.cwd === null ? null : requireRealWorkspaceDirectory(input.cwd)
     if (nextCwd !== null) {
+      assertPublicWorkspacePath(host.store, nextCwd, nextCwd)
       addAuthorizedWorkspaceRoot(host.store, nextCwd)
     }
     host.store.db.prepare(

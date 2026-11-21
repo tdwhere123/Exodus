@@ -42,7 +42,6 @@ import {
 } from './rooms.ts'
 import { createRoutine, evaluateRoutineTrigger, listRoutines, updateRoutine } from './routines.ts'
 import { acceptSend, dispatchOrReconcile, reconcileSend, recoverPendingRequests, drainDispatches, type AcceptSendInput } from './send.ts'
-import { resolveSendCwd } from './path.ts'
 import { HostStore } from './store.ts'
 import { readUsageLedger } from './usage-ledger.ts'
 import { recoverWorkItems } from './work-recovery.ts'
@@ -52,6 +51,7 @@ import { dispatchWorker } from './worker-dispatch.ts'
 import { registerWorkerPreset } from './worker-preset.ts'
 import { mountWorkspaceRemote } from './workspace-remote.ts'
 import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
+import { resolvePublicWorkspaceCwd } from './workspace-private-paths.ts'
 import { mountWorkspaceNativeTools } from './workspace-native-tools.ts'
 import { mountHostMemoryRuntime } from './host-memory-runtime.ts'
 import type { DeepSeekAccountBridgeConfig } from './deepseek-account-bridge.ts'
@@ -74,7 +74,7 @@ export class ExodusHost {
   readonly memory: ReturnType<typeof mountHostMemoryRuntime>
   readonly importCaptureSink: ImportCaptureSink
   private readonly creations = new Set<Promise<unknown>>()
-  private readonly bindingWritableRoots = new Map<string, () => void>()
+  private readonly syncBindingWritableRoot: (session: Session) => void
   private contextAuthorization: ContextAuthorizationPort | undefined
   private roomContextInjection: boolean
   private closed = false
@@ -94,10 +94,11 @@ export class ExodusHost {
       : this.memory.acl.contextAuthorizationPort
     this.roomContextInjection = config.roomContextInjection === true
     const turns: WorkTurns = new Map()
-    const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot, turns, {
+    const execution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot, turns, {
       getPort: () => this.contextAuthorization,
       isInjectionEnabled: () => this.roomContextInjection,
     })
+    this.syncBindingWritableRoot = execution.syncBindingWritableRoot
     const unpreset = registerWorkerPreset(ctx)
     const unremote = mountExodusRemote(ctx, this)
     const unimport = mountImportRemote(ctx, this)
@@ -124,9 +125,7 @@ export class ExodusHost {
       uncharter()
       await remoteDisposal
       await Promise.allSettled([...this.creations])
-      stopExecution()
-      for (const release of this.bindingWritableRoots.values()) release()
-      this.bindingWritableRoots.clear()
+      execution.dispose()
       unstream()
       await unprojection()
       unpreset()
@@ -176,8 +175,8 @@ export class ExodusHost {
     return this.creating(async () => {
       const catalog = input.catalog ?? await this.catalog()
       const roots = effectiveWorkspaceRoots(this.store, this.config.workspaceRoot)
-      const defaultCwd = resolveSendCwd(roots, input.defaultCwd ?? null)
-      const cwd = input.cwd === undefined ? defaultCwd : resolveSendCwd(roots, input.cwd)
+      const defaultCwd = resolvePublicWorkspaceCwd(this.store, roots, input.defaultCwd ?? null)
+      const cwd = input.cwd === undefined ? defaultCwd : resolvePublicWorkspaceCwd(this.store, roots, input.cwd)
       return createBotWithMainBinding(this.store, this.native, { ...input, defaultCwd, cwd, catalog })
     })
   }
@@ -200,7 +199,7 @@ export class ExodusHost {
   updateBotProfile(input: Parameters<typeof updateBotProfile>[1]) {
     if (input.defaultCwd !== undefined) {
       const roots = effectiveWorkspaceRoots(this.store, this.config.workspaceRoot)
-      input = { ...input, defaultCwd: resolveSendCwd(roots, input.defaultCwd) }
+      input = { ...input, defaultCwd: resolvePublicWorkspaceCwd(this.store, roots, input.defaultCwd) }
     }
     const policy = input.skillFilterPolicy
     if (policy == null) return updateBotProfile(this.store, input)
@@ -212,13 +211,8 @@ export class ExodusHost {
 
   setBindingCwd(input: { readonly bindingId: string, readonly cwd: string | null, readonly expectedVersion?: number }) {
     const updated = setBindingCwd(this, input)
-    this.bindingWritableRoots.get(updated.bindingId)?.()
-    this.bindingWritableRoots.delete(updated.bindingId)
-    const sandboxPolicy = this.ctx.get('sandboxPolicy')
-    const agent = updated.cwd !== null ? this.ctx.agents.get(updated.dshSessionId as never) : undefined
-    if (sandboxPolicy !== undefined && agent !== undefined && updated.cwd !== null) {
-      this.bindingWritableRoots.set(updated.bindingId, sandboxPolicy.registerWritableRoot(agent.session, updated.cwd))
-    }
+    const session = this.ctx.agents.get(updated.dshSessionId as never)?.session
+    if (session !== undefined) this.syncBindingWritableRoot(session)
     return updated
   }
 
@@ -232,7 +226,7 @@ export class ExodusHost {
       options.admit?.()
       const roots = effectiveWorkspaceRoots(this.store, this.config.workspaceRoot)
       const resolved = items.map(item => item.defaultCwd === undefined ? item
-        : { ...item, defaultCwd: resolveSendCwd(roots, item.defaultCwd) })
+        : { ...item, defaultCwd: resolvePublicWorkspaceCwd(this.store, roots, item.defaultCwd) })
       const result = options.retry === true
         ? retryBatchCreateFailures(this.store, requestId, resolved, catalog)
         : batchCreateBots(this.store, requestId, resolved, catalog, options)
@@ -374,7 +368,13 @@ export async function mountExodusHost(ctx: Context, config: HostPluginConfig) {
   await fiber
   const host = ctx.exodusHost
   if (host === undefined) throw new Error('Exodus Host did not activate')
-  return { host, dispose: () => fiber.dispose() }
+  return {
+    host,
+    async dispose() {
+      await host.dispose()
+      await fiber.dispose()
+    },
+  }
 }
 
 declare module '@deepseek-ai/cordis' {
