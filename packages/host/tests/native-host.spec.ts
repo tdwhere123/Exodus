@@ -21,7 +21,7 @@ afterEach(async () => {
 describe('real Cordis host boundary', () => {
   it('creates a ready bot, sends through native Session Controller, and denies Gateway bypass', async () => {
     const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'exodus-host-'))
-    const chain = await bootExodusHost(home)
+    const chain = await bootExodusHost(home, { testFakeProvider: true })
     chains.push({ chain, home })
     const bot = await chain.host.createBot({
       name: 'Live',
@@ -69,7 +69,7 @@ describe('real Cordis host boundary', () => {
 
   it('batch-creates with partial retry, switches primary without merging, and runs two Mains independently', async () => {
     const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'exodus-host-'))
-    const chain = await bootExodusHost(home)
+    const chain = await bootExodusHost(home, { testFakeProvider: true })
     chains.push({ chain, home })
     const items = [
       { itemId: 'a', name: 'A' },

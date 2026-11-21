@@ -104,7 +104,7 @@ function dispatch<K extends HostCommandMethod>(host: ExodusHost, method: K, valu
     case 'catalog': return host.catalog()
     case 'listBots': return host.listBots()
     case 'settings': return host.settings()
-    case 'setBindingCwd':
+    case 'setBindingCwd': return host.setBindingCwd(input('setBindingCwd'))
     case 'updateUserProfile':
     case 'readCharter':
     case 'saveCharter':

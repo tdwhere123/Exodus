@@ -31,6 +31,10 @@ import { apply as applyFakeLlm, FAKE_MODEL, FAKE_PROVIDER, FakeLlmAdapter } from
 import { mountHostPlugin, type HostPluginHandle } from './host-plugin.ts'
 import * as TranscriptProjection from './transcript-projection.ts'
 
+export type BootHostOptions = {
+  readonly testFakeProvider?: boolean
+}
+
 export type HostChain = {
   readonly ctx: Context
   readonly adapter: FakeLlmAdapter
@@ -67,10 +71,11 @@ async function mountRuntimeCapabilities(ctx: Context, home: string): Promise<voi
   ctx.effect(() => unregisterDefault, 'host-boot: default agent preset')
 }
 
-export async function bootHost(home: string): Promise<HostChain> {
+export async function bootHost(home: string, options: BootHostOptions = {}): Promise<HostChain> {
   const dirs = dataDirs(home)
   const ctx = new Context()
   const adapter = new FakeLlmAdapter()
+  const testFakeProvider = options.testFakeProvider === true
   await ctx.plugin(Loader, { baseUrl: import.meta.url })
   await ctx.loader.create({ name: '@deepseek-ai/dsh-typert-registry' })
   await ctx.loader.create({ name: '@deepseek-ai/dsh-typert-loader', config: {
@@ -81,8 +86,12 @@ export async function bootHost(home: string): Promise<HostChain> {
   await ctx.loader.create({ name: '@deepseek-ai/dsh-client-connection', config: {} })
   await ctx.plugin(LocalFileSystem)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  applyFakeLlm(ctx, adapter)
-  await ctx.plugin(AgentDefaultModel, { provider: FAKE_PROVIDER, model: FAKE_MODEL })
+  if (testFakeProvider) {
+    applyFakeLlm(ctx, adapter)
+    await ctx.plugin(AgentDefaultModel, { provider: FAKE_PROVIDER, model: FAKE_MODEL })
+  } else {
+    await ctx.plugin(AgentDefaultModel, { provider: '', model: '' })
+  }
   await ctx.plugin(LocalAttachmentStore, { dshHome: home })
   await ctx.plugin(CommandRuntime)
   await mountAgentLoopTestHarness(ctx)

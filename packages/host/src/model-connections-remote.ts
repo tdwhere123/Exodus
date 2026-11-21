@@ -9,6 +9,7 @@ import {
   type ModelConnectionRequests,
 } from '@exodus/protocol'
 import { ModelConnectionsController } from './configurable-llm-adapter.ts'
+import type { DeepSeekAccountBridgeConfig } from './deepseek-account-bridge.ts'
 import type { NativeRuntime } from './native-runtime.ts'
 import type { HostStore } from './store.ts'
 
@@ -23,8 +24,9 @@ export function mountModelConnections(
   ctx: Context,
   store: HostStore,
   native: NativeRuntime,
+  accountConfig?: DeepSeekAccountBridgeConfig,
 ): MountedModelConnections {
-  const controller = new ModelConnectionsController(ctx, store, native)
+  const controller = new ModelConnectionsController(ctx, store, native, accountConfig)
   const fiber = ctx.plugin({
     name: 'exodus-models-remote',
     inject: ['typert'],
@@ -111,12 +113,11 @@ function dispatch<K extends ModelConnectionMethod>(
     case 'saveRoute': return controller.saveRoute(input('saveRoute'))
     case 'deleteCustomRoute': return controller.deleteCustomRoute(input('deleteCustomRoute'))
     case 'testConnection': return controller.testConnection(input('testConnection'))
-    case 'importCredentialFile':
-    case 'getAccountState':
-    case 'startAccountSignIn':
-    case 'cancelAccountSignIn':
-    case 'signOutAccount':
-      throw new RemoteError('gateway/bad-request', `${method} is not implemented yet`, {})
+    case 'importCredentialFile': return controller.importCredentialFile(input('importCredentialFile'))
+    case 'getAccountState': return controller.getAccountState()
+    case 'startAccountSignIn': return controller.startAccountSignIn(input('startAccountSignIn'))
+    case 'cancelAccountSignIn': return controller.cancelAccountSignIn(input('cancelAccountSignIn'))
+    case 'signOutAccount': return controller.signOutAccount()
   }
 }
 

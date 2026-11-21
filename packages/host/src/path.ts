@@ -2,24 +2,35 @@ import { lstatSync, realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { denied, invalid } from './errors.ts'
 
-export function containPath(workspaceRoot: string | undefined, target: string): string {
+export type WorkspaceRootsInput = string | readonly string[] | undefined
+
+function normalizeWorkspaceRoots(workspaceRoots: WorkspaceRootsInput): string[] {
+  if (workspaceRoots === undefined) return []
+  const list = typeof workspaceRoots === 'string' ? [workspaceRoots] : workspaceRoots
+  return list.filter(item => item.length > 0)
+}
+
+export function containPath(workspaceRoots: WorkspaceRootsInput, target: string): string {
   const resolved = resolve(target)
-  if (workspaceRoot === undefined) throw denied('no authorized workspace root is configured')
-  const rootReal = realExisting(resolve(workspaceRoot)) ?? resolve(workspaceRoot)
+  const roots = normalizeWorkspaceRoots(workspaceRoots)
+  if (roots.length === 0) throw denied('no authorized workspace root is configured')
   const targetReal = realExisting(resolved) ?? resolved
-  const rel = relative(rootReal, targetReal)
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    throw denied('path is outside the workspace root', { path: target })
+  for (const root of roots) {
+    const rootReal = realExisting(resolve(root)) ?? resolve(root)
+    const rel = relative(rootReal, targetReal)
+    if (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) {
+      return targetReal
+    }
   }
-  return targetReal
+  throw denied('path is outside the workspace root', { path: target })
 }
 
 export function resolveSendCwd(
-  workspaceRoot: string | undefined,
+  workspaceRoots: WorkspaceRootsInput,
   cwd: string | null,
 ): string | null {
   if (cwd === null || cwd.length === 0) return null
-  const contained = containPath(workspaceRoot, cwd)
+  const contained = containPath(workspaceRoots, cwd)
   let stat
   try {
     stat = lstatSync(contained)
@@ -31,15 +42,15 @@ export function resolveSendCwd(
 }
 
 export function resolveFileRefPath(
-  workspaceRoot: string | undefined,
+  workspaceRoots: WorkspaceRootsInput,
   cwd: string | null,
   filePath: string,
 ): string {
   if (!isAbsolute(filePath)) {
     if (cwd === null) throw invalid('relative file references require a workspace directory')
-    return containPath(workspaceRoot, resolve(cwd, filePath))
+    return containPath(workspaceRoots, resolve(cwd, filePath))
   }
-  return containPath(workspaceRoot, filePath)
+  return containPath(workspaceRoots, filePath)
 }
 
 function realExisting(path: string): string | undefined {

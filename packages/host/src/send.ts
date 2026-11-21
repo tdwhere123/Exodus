@@ -21,6 +21,7 @@ import type { NativeRuntime } from './native-runtime.ts'
 import type { HostStore } from './store.ts'
 import { turnSnapshot } from './turn-bindings.ts'
 import { getWorkItem } from './work-items.ts'
+import { listAuthorizedWorkspaceRoots } from './workspace-roots-schema.ts'
 
 export type AcceptSendInput = {
   readonly requestId: string
@@ -75,7 +76,7 @@ export function callerPayloadDigest(input: AcceptSendInput): string {
     bindingId: input.bindingId ?? null,
     targetTurn: input.targetTurn ?? null,
     text: input.text.trim(),
-    cwd: input.cwd === undefined ? null : input.cwd,
+    cwd: input.cwd === undefined ? '__inherit__' : input.cwd,
     fileRefs: (input.fileRefs ?? []).map(ref => ref.path),
     mode: input.mode ?? 'queue',
     ...(override === undefined ? {} : { executionOverride: {
@@ -83,6 +84,18 @@ export function callerPayloadDigest(input: AcceptSendInput): string {
     } }),
     ...(input.quoteRefs?.length ? { quoteRefs: input.quoteRefs } : {}),
   })
+}
+
+function authorizedRoots(store: HostStore, baseRoot: string | undefined): string[] {
+  const extra = listAuthorizedWorkspaceRoots(store)
+  return baseRoot === undefined ? extra : [baseRoot, ...extra]
+}
+
+function readBotDefaultCwd(store: HostStore, botId: string): string | null {
+  const cols = store.db.prepare('PRAGMA table_info(bots)').all() as { name: string }[]
+  if (!cols.some(col => col.name === 'default_cwd')) return null
+  const row = store.db.prepare('SELECT default_cwd FROM bots WHERE bot_id = ?').get(botId) as { default_cwd: string | null } | undefined
+  return row?.default_cwd ?? null
 }
 
 const resourcePolicies = new WeakMap<HostStore, () => string | undefined>()
@@ -328,9 +341,11 @@ function freezeSnapshot(
   const execution = override
     ?? (binding.kind === 'bot_fork' ? forkExecutionConfig(store, binding) : undefined)
     ?? botExecutionConfig(bot)
-  const cwd = resolveSendCwd(workspaceRoot, input.cwd === undefined ? null : input.cwd)
+  const roots = authorizedRoots(store, workspaceRoot)
+  const rawCwd = input.cwd === undefined ? (binding.cwd ?? readBotDefaultCwd(store, bot.botId)) : input.cwd
+  const cwd = resolveSendCwd(roots, rawCwd)
   const fileRefs = (input.fileRefs ?? []).map(ref => {
-    const path = resolveFileRefPath(workspaceRoot, cwd, ref.path)
+    const path = resolveFileRefPath(roots, cwd, ref.path)
     return { path, version: fileDigest(readResource(path)) }
   })
   return {
@@ -371,10 +386,10 @@ function recheckTurnBindings(store: HostStore, sessionId: string, maxTurn: numbe
     : store.db.prepare('SELECT snapshot_json FROM turn_bindings WHERE dsh_session_id=? AND turn<=?').all(sessionId, maxTurn) as { snapshot_json: string }[]
   for (const row of rows) {
     const snapshot = JSON.parse(row.snapshot_json) as FrozenSendSnapshot
-    const currentRoot = resourcePolicies.get(store)?.()
-    if (snapshot.cwd !== null) resolveSendCwd(currentRoot, snapshot.cwd)
+    const roots = authorizedRoots(store, resourcePolicies.get(store)?.())
+    if (snapshot.cwd !== null) resolveSendCwd(roots, snapshot.cwd)
     for (const ref of snapshot.fileRefs) {
-      const path = resolveFileRefPath(currentRoot, snapshot.cwd, ref.path)
+      const path = resolveFileRefPath(roots, snapshot.cwd, ref.path)
       if (path !== ref.path) throw denied('historical resource path is no longer authorized')
       try { accessSync(path, constants.R_OK) } catch { throw denied('historical resource access cannot be verified; native replay blocked') }
     }
@@ -391,10 +406,10 @@ export function recheckClaim(
   if (botId === null) throw denied('managed binding is missing botId')
   const bot = getBot(store, botId)
   if (bot.lifecycleState !== 'active') throw denied(`bot "${botId}" is not active`)
-  const currentRoot = resourcePolicies.get(store)?.()
-  if (snapshot.cwd !== null) resolveSendCwd(currentRoot, snapshot.cwd)
+  const roots = authorizedRoots(store, resourcePolicies.get(store)?.())
+  if (snapshot.cwd !== null) resolveSendCwd(roots, snapshot.cwd)
   return snapshot.fileRefs.map(ref => {
-    const resolved = resolveFileRefPath(currentRoot, snapshot.cwd, ref.path)
+    const resolved = resolveFileRefPath(roots, snapshot.cwd, ref.path)
     if (resolved !== ref.path) throw denied('frozen resource path changed')
     const bytes = readResource(resolved)
     if (fileDigest(bytes) !== ref.version) throw denied('frozen file reference version no longer matches')

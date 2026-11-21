@@ -57,7 +57,7 @@ let plugin
 let chain
 
 try {
-  chain = await bootHost(tempHome)
+  chain = await bootHost(tempHome, { testFakeProvider: true })
   plugin = await mountExodusHost(chain.ctx, {
     databasePath: join(tempHome, 'exodus.sqlite'),
     workspaceRoot: tempHome,

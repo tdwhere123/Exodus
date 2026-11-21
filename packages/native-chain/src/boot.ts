@@ -22,7 +22,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 export async function bootNativeChain(): Promise<NativeChain> {
   const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'native-chain-'))
-  const host = await bootHost(home)
+  const host = await bootHost(home, { testFakeProvider: true })
   return {
     host,
     adapter: host.adapter,

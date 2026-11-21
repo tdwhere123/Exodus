@@ -35,7 +35,7 @@ for (const window of ['before_commit', 'after_business_commit', 'after_native_ac
     expect(exited.status, exited.stderr + exited.stdout).toBe(73)
     expect(readFileSync(join(home, 'crash-stage'), 'utf8')).toBe(window)
     const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
-    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
     const host = restarted.host
     const binding = mainBindingForBot(host.store, botId)!
     if (window === 'before_commit') expect(getAcceptedRequest(host.store, 'crash-request')).toBeUndefined()
@@ -66,7 +66,7 @@ it('does not dispatch a committed request cancelled by an archive before the cra
   const exited = spawnSync(process.execPath, [await worker(), home, 'archived_before_dispatch'], { encoding: 'utf8', timeout: 20_000 })
   expect(exited.status, exited.stderr).toBe(73)
   const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
-  const restarted = await bootExodusHost(home); entry.chain = restarted
+  const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
   expect(getAcceptedRequest(restarted.host.store, 'crash-request')?.deliveryState).toBe('cancelled')
   expect(restarted.chain.adapter.requests).toHaveLength(0)
   expect((await restarted.host.send({ requestId: 'crash-request', botId, text: 'one durable native message' })).deliveryState).toBe('cancelled')
@@ -75,7 +75,7 @@ it('does not dispatch a committed request cancelled by an archive before the cra
 
 it('returns typed unknown delivery without blind submission and coalesces concurrent recovery behind one dispatch lease', async () => {
   const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'unknown-delivery-'))
-  const restarted = await bootExodusHost(home); entries.push({ home, chain: restarted })
+  const restarted = await bootExodusHost(home, { testFakeProvider: true }); entries.push({ home, chain: restarted })
   const host = restarted.host
   const bot = await host.createBot({ requestId: 'unknown-bot', name: 'Unknown', defaultProviderId: 'exodus-fake', defaultModelId: 'fake-model' })
   const lookup = host.native.lookupRequest.bind(host.native)
@@ -111,7 +111,7 @@ it('resumes per-session permanent deletion after a process dies after actual unl
   expect(exited.status, exited.stderr).toBe(73)
   const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
   const { privatePath } = JSON.parse(readFileSync(join(home, 'cleanup-identity.json'), 'utf8')) as { privatePath: string }
-  const restarted = await bootExodusHost(home); entry.chain = restarted
+  const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
   expect(restarted.host.listBots().find(bot => bot.botId === botId)).toMatchObject({ lifecycleState: 'deleted_tombstone', name: 'Deleted', defaultProviderId: null })
   const targets = restarted.host.store.db.prepare('SELECT state FROM lifecycle_targets').all() as { state: string }[]
   expect(targets).toHaveLength(4)
@@ -129,7 +129,7 @@ for (const window of ['queue_edit', 'queue_remove']) {
     const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
     expect(exited.status, exited.stderr + exited.stdout).toBe(73)
     const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
-    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
     const id = mainBindingForBot(restarted.host.store, botId)!.dshSessionId
     const resolved = await restarted.chain.ctx.sessionController.resolveAgent(id as never)
     if ('error' in resolved) throw resolved.error
@@ -146,7 +146,7 @@ for (const window of ['steer_only', 'steer_only_emergency']) {
     const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
     expect(exited.status, exited.stderr + exited.stdout).toBe(73)
     const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
-    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
     expect(restarted.chain.adapter.requests).toHaveLength(0)
     if (window.endsWith('emergency')) {
       await expect(restarted.host.send({ requestId: 'emergency-denied', botId, text: 'still blocked' })).rejects.toThrow(/emergency/)
@@ -171,7 +171,7 @@ for (const window of ['worker_accepted_before_writeback', 'worker_turn_complete_
     const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
     expect(exited.status, exited.stderr + exited.stdout).toBe(73)
     const identity = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string, workItemId: string, sessionId?: string }
-    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
     const item = getWorkItem(restarted.host.store, identity.workItemId)
     expect(['completed', 'running']).toContain(item.status)
     if (window === 'worker_turn_complete_before_writeback') expect(item.status).toBe('completed')
@@ -194,7 +194,7 @@ it('does not re-execute after a crash that started a tool write', async () => {
   const exited = spawnSync(process.execPath, [await worker(), home, 'worker_tool_started'], { encoding: 'utf8', timeout: 20_000 })
   expect(exited.status, exited.stderr + exited.stdout).toBe(73)
   const identity = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { workItemId: string }
-  const restarted = await bootExodusHost(home); entry.chain = restarted
+  const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
   expect(getWorkItem(restarted.host.store, identity.workItemId).status).toBe('unknown_pending_reconcile')
   expect(listActionRequired(restarted.host.store, { workItemId: identity.workItemId }).some(action => action.kind === 'reconcile_required')).toBe(true)
   expect(restarted.chain.adapter.requests).toHaveLength(0)
@@ -210,7 +210,7 @@ it('retains a cancelled writer lease across restart when its native log has no s
   const exited = spawnSync(process.execPath, [await worker(), home, 'worker_cancelled_without_receipt'], { encoding: 'utf8', timeout: 20_000 })
   expect(exited.status, exited.stderr + exited.stdout).toBe(73)
   const { botId, workItemId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))
-  const restarted = await bootExodusHost(home)
+  const restarted = await bootExodusHost(home, { testFakeProvider: true })
   entry.chain = restarted
   const { host } = restarted
   expect(host.getWorkItem(workItemId).status).toBe('cancelled')
@@ -236,7 +236,7 @@ it.each(['worker', 'fork'])('retires an unsubmitted %s brief after a real pre-cr
   expect(exited.status, exited.stderr + exited.stdout).toBe(73)
   expect(readFileSync(join(home, 'crash-stage'), 'utf8')).toBe(window)
   const { workItemId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))
-  const restarted = await bootExodusHost(home)
+  const restarted = await bootExodusHost(home, { testFakeProvider: true })
   entry.chain = restarted
   const { store } = restarted.host
   expect(getWorkItem(store, workItemId)).toMatchObject({ status: 'failed', retryBudgetUsed: 0 })
@@ -255,7 +255,7 @@ it('fences a second Fork Turn that started after a durably completed first Turn'
   const exited = spawnSync(process.execPath, [await worker(), home, 'fork_second_turn_started'], { encoding: 'utf8', timeout: 20_000 })
   expect(exited.status, exited.stderr + exited.stdout).toBe(73)
   const { workItemId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8'))
-  const restarted = await bootExodusHost(home)
+  const restarted = await bootExodusHost(home, { testFakeProvider: true })
   entry.chain = restarted
   const { store } = restarted.host
   const [attempt] = listAttempts(store, workItemId)
@@ -276,7 +276,7 @@ for (const window of ['queued_fifo', 'queued_emergency']) {
     const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
     expect(exited.status, exited.stderr + exited.stdout).toBe(73)
     const { botId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { botId: string }
-    const restarted = await bootExodusHost(home); entry.chain = restarted
+    const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
     const id = mainBindingForBot(restarted.host.store, botId)!.dshSessionId
     expect(getAcceptedRequest(restarted.host.store, 'queued-one')?.deliveryState).toBe('native_accepted')
     if (window === 'queued_emergency') {
@@ -309,7 +309,7 @@ it('reconciles multi-recipient room outbox crash by nativeRequestId without dupl
   const { betaId, gammaId, roomId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as {
     betaId: string, gammaId: string, roomId: string
   }
-  const restarted = await bootExodusHost(home); entry.chain = restarted
+  const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
   const { host, chain } = restarted
   const bSess = (host.store.db.prepare("SELECT dsh_session_id FROM session_bindings WHERE kind = 'room_member' AND room_id = ? AND bot_id = ?").get(roomId, betaId) as { dsh_session_id: string }).dsh_session_id
   const cSess = (host.store.db.prepare("SELECT dsh_session_id FROM session_bindings WHERE kind = 'room_member' AND room_id = ? AND bot_id = ?").get(roomId, gammaId) as { dsh_session_id: string }).dsh_session_id
@@ -330,7 +330,7 @@ it.each(['room_streaming_crash', 'room_streaming_empty_crash'])('converges %s mo
   const exited = spawnSync(process.execPath, [await worker(), home, window], { encoding: 'utf8', timeout: 20_000 })
   expect(exited.status, exited.stderr + exited.stdout).toBe(73)
   const { roomId } = JSON.parse(readFileSync(join(home, 'identity.json'), 'utf8')) as { roomId: string }
-  const restarted = await bootExodusHost(home); entry.chain = restarted
+  const restarted = await bootExodusHost(home, { testFakeProvider: true }); entry.chain = restarted
   const { host } = restarted
   const msgs = host.roomMessages({ roomId }).messages
   expect(msgs.map(m => m.seq)).toEqual([0, 1])

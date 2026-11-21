@@ -14,7 +14,7 @@ import { cancelWorkItem } from '../src/work-items.ts'
 
 const [home, window] = process.argv.slice(2)
 if (!home || !window) throw new Error('crash fixture requires home and window')
-const { host, chain } = await bootExodusHost(home)
+const { host, chain } = await bootExodusHost(home, { testFakeProvider: true })
 const bot = await host.createBot({ requestId: 'crash-bot', name: 'Crash fixture', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL })
 writeFileSync(join(home, 'identity.json'), JSON.stringify({ botId: bot.botId }))
 chain.adapter.responder = async function* () {

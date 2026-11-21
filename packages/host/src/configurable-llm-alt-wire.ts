@@ -53,6 +53,22 @@ function toAnthropicMessages(messages: readonly RequestMessage[]): Record<string
   return out
 }
 
+const ANTHROPIC_THINKING_BUDGETS: Readonly<Record<string, number>> = {
+  low: 2048,
+  medium: 6144,
+  high: 16384,
+  xhigh: 32768,
+  max: 32768,
+}
+
+const GEMINI_THINKING_BUDGETS: Readonly<Record<string, number>> = {
+  low: 1024,
+  medium: 8192,
+  high: 24576,
+  xhigh: 32768,
+  max: 32768,
+}
+
 export async function* streamAnthropicMessages(
   route: WireRoute,
   apiKey: string | null,
@@ -73,6 +89,18 @@ export async function* streamAnthropicMessages(
     ...(systemText ? { system: systemText } : {}),
     ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     ...(options.stop && options.stop.length > 0 ? { stop_sequences: options.stop } : {}),
+  }
+  if (options.reasoningEffort !== undefined) {
+    const effort = String(options.reasoningEffort).trim().toLowerCase()
+    if (effort === 'off') {
+      body.thinking = { type: 'disabled' }
+    } else if (effort in ANTHROPIC_THINKING_BUDGETS) {
+      const budget = ANTHROPIC_THINKING_BUDGETS[effort]!
+      body.thinking = { type: 'enabled', budget_tokens: budget }
+      const currentMax = typeof body.max_tokens === 'number' ? body.max_tokens : 4096
+      body.max_tokens = Math.max(currentMax, budget + 4096)
+      delete body.temperature
+    }
   }
   if (options.tools && options.tools.length > 0) {
     body.tools = options.tools.map(tool => ({
@@ -194,14 +222,23 @@ export async function* streamGeminiGenerateContent(
       })
     }
   }
+  const generationConfig: Record<string, unknown> = {
+    ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+    ...(options.maxTokens !== undefined ? { maxOutputTokens: options.maxTokens } : {}),
+    ...(options.stop && options.stop.length > 0 ? { stopSequences: options.stop } : {}),
+  }
+  if (options.reasoningEffort !== undefined) {
+    const effort = String(options.reasoningEffort).trim().toLowerCase()
+    if (effort === 'off') {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 }
+    } else if (effort in GEMINI_THINKING_BUDGETS) {
+      generationConfig.thinkingConfig = { thinkingBudget: GEMINI_THINKING_BUDGETS[effort]!, includeThoughts: true }
+    }
+  }
   const body: Record<string, unknown> = {
     contents,
     ...(systemText ? { systemInstruction: { parts: [{ text: systemText }] } } : {}),
-    generationConfig: {
-      ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
-      ...(options.maxTokens !== undefined ? { maxOutputTokens: options.maxTokens } : {}),
-      ...(options.stop && options.stop.length > 0 ? { stopSequences: options.stop } : {}),
-    },
+    generationConfig,
   }
   if (options.tools && options.tools.length > 0) {
     body.tools = [{ functionDeclarations: options.tools.map(t => ({ name: t.name, description: t.description, parameters: t.parameters })) }]
@@ -219,6 +256,8 @@ export async function* streamGeminiGenerateContent(
   }
 
   let nextIdx = 0
+  let reasoningIdx: number | null = null
+  let reasoningAcc = ''
   let textIdx: number | null = null
   let textAcc = ''
   let hadToolCalls = false
@@ -245,15 +284,44 @@ export async function* streamGeminiGenerateContent(
     if (!Array.isArray(parts)) continue
     for (const part of parts) {
       if (typeof part.text === 'string' && part.text.length > 0) {
-        if (textIdx === null) {
-          textIdx = nextIdx++
-          yield { type: 'block-start', index: textIdx, blockType: 'text' }
+        if (part.thought === true) {
+          if (textIdx !== null) {
+            yield { type: 'block-end', index: textIdx, block: { type: 'text', text: textAcc } }
+            textIdx = null
+            textAcc = ''
+          }
+          if (reasoningIdx === null) {
+            reasoningIdx = nextIdx++
+            yield { type: 'block-start', index: reasoningIdx, blockType: 'reasoning' }
+          }
+          reasoningAcc += part.text
+          yield { type: 'reasoning-delta', index: reasoningIdx, text: part.text }
+        } else {
+          if (reasoningIdx !== null) {
+            yield { type: 'block-end', index: reasoningIdx, block: { type: 'reasoning', text: reasoningAcc } }
+            reasoningIdx = null
+            reasoningAcc = ''
+          }
+          if (textIdx === null) {
+            textIdx = nextIdx++
+            yield { type: 'block-start', index: textIdx, blockType: 'text' }
+          }
+          textAcc += part.text
+          yield { type: 'text-delta', index: textIdx, text: part.text }
         }
-        textAcc += part.text
-        yield { type: 'text-delta', index: textIdx, text: part.text }
       }
       const fc = part.functionCall as Record<string, unknown> | undefined
       if (fc && typeof fc.name === 'string') {
+        if (reasoningIdx !== null) {
+          yield { type: 'block-end', index: reasoningIdx, block: { type: 'reasoning', text: reasoningAcc } }
+          reasoningIdx = null
+          reasoningAcc = ''
+        }
+        if (textIdx !== null) {
+          yield { type: 'block-end', index: textIdx, block: { type: 'text', text: textAcc } }
+          textIdx = null
+          textAcc = ''
+        }
         hadToolCalls = true
         const idx = nextIdx++
         const id = brandString<ToolCallId>(`gemini_call_${idx}`)
@@ -264,6 +332,7 @@ export async function* streamGeminiGenerateContent(
       }
     }
   }
+  if (reasoningIdx !== null) yield { type: 'block-end', index: reasoningIdx, block: { type: 'reasoning', text: reasoningAcc } }
   if (textIdx !== null) yield { type: 'block-end', index: textIdx, block: { type: 'text', text: textAcc } }
   if (usage) yield { type: 'usage', usage }
   const finish: FinishReason = hadToolCalls ? { kind: 'tool-calls' } : finishReason === 'MAX_TOKENS' ? { kind: 'max-tokens' } : { kind: 'stop' }

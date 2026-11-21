@@ -36,7 +36,7 @@ it('clears durable cold FIFO on archive before restore can wake it', async () =>
   await ctx.sessionPersistence.flush()
   await dispose()
 
-  const restarted = await bootExodusHost(home)
+  const restarted = await bootExodusHost(home, { testFakeProvider: true })
   try {
     const owner = restarted.host, native = restarted.chain.ctx
     expect(native.agents.get(agent.id)).toBeUndefined()

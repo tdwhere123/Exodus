@@ -47,6 +47,7 @@ describe('exodus-import RPC boundary', () => {
 
     const seenPayloads: ImportCapturePayload[] = []
     const hostChain = await bootExodusHost(home, {
+      testFakeProvider: true,
       importCaptureSink: {
         async capture(payload) {
           seenPayloads.push(payload)

@@ -9,6 +9,7 @@ import { CORE_MIGRATIONS } from './core-migrations.ts'
 import { IMPORT_MIGRATION_SQL } from './import-schema.ts'
 import { MODEL_CONNECTIONS_MIGRATION_SQL } from './model-connections-schema.ts'
 import { RICH_UI_MIGRATION_SQL } from './rich-ui-schema.ts'
+import { WORKSPACE_ROOTS_MIGRATION_SQL } from './workspace-roots-schema.ts'
 
 const MIGRATIONS: readonly string[] = [
   ...CORE_MIGRATIONS,
@@ -17,6 +18,7 @@ const MIGRATIONS: readonly string[] = [
   MODEL_CONNECTIONS_MIGRATION_SQL,
   ALAYA_ACL_MIGRATION_SQL,
   ALAYA_ENGINE_MIGRATION_SQL,
+  WORKSPACE_ROOTS_MIGRATION_SQL,
 ]
 
 function processStart(pid: number): string {

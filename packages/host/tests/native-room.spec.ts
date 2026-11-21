@@ -23,7 +23,7 @@ afterEach(async () => {
 
 async function setupRoom(options?: Parameters<typeof bootExodusHost>[1]) {
   const home = mkdtempSync(join(tmpdir(), 'native-room-'))
-  const chain = await bootExodusHost(home, options)
+  const chain = await bootExodusHost(home, { testFakeProvider: true, ...options })
   live.push({ chain, home })
   const { host } = chain
   const a = await host.createBot({ requestId: 'bot-a', name: 'Alpha', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })

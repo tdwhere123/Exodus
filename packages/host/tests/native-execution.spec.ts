@@ -23,7 +23,7 @@ afterEach(async () => {
 })
 async function setup() {
   const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'execution-'))
-  const host = await bootExodusHost(home)
+  const host = await bootExodusHost(home, { testFakeProvider: true })
   live.push({ host, home })
   const bot = await host.host.createBot({ name: 'A', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })
   const binding = mainBindingForBot(host.host.store, bot.botId)!

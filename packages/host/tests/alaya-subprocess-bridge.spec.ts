@@ -78,7 +78,7 @@ describe('Alaya Codec v2, graph edge mapping, and governance capabilities', () =
 
 async function setupMemoryHarness(prefix: string) {
   const home = makeTempDir(prefix)
-  const hostChain = await bootExodusHost(home)
+  const hostChain = await bootExodusHost(home, { testFakeProvider: true })
   chains.push(hostChain)
   const controller = hostChain.host.memory.engine
   const alayaDataDir = controller.getDataDir()
@@ -312,7 +312,7 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
 
   it('physically excludes exodus_memory_* tools from ephemeral_worker sessions and enforces ACL in Main sessions', async () => {
     const home = makeTempDir('exodus-alaya-tools-')
-    const hostChain = await bootExodusHost(home)
+    const hostChain = await bootExodusHost(home, { testFakeProvider: true })
     chains.push(hostChain)
     const allowedSource = sourceRef('src-allowed')
     const deniedSource = sourceRef('src-secret')

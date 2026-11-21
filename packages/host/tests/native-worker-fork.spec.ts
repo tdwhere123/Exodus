@@ -26,7 +26,7 @@ afterEach(async () => {
 
 async function setup() {
   const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'worker-fork-'))
-  const chain = await bootExodusHost(home)
+  const chain = await bootExodusHost(home, { testFakeProvider: true })
   live.push({ host: chain, home })
   const bot = await chain.host.createBot({
     requestId: 'owner', name: 'Owner', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low',

@@ -11,13 +11,14 @@ export type ExodusHostChain = {
 
 export async function bootExodusHost(
   home: string,
-  options: Pick<HostPluginConfig, 'importCaptureSink' | 'contextAuthorization'> = {},
+  options: Pick<HostPluginConfig, 'importCaptureSink' | 'contextAuthorization' | 'accountConfig'> & { readonly testFakeProvider?: boolean } = {},
 ): Promise<ExodusHostChain> {
-  const chain = await bootHost(home)
+  const { testFakeProvider = false, ...pluginOptions } = options
+  const chain = await bootHost(home, { testFakeProvider })
   const plugin = await mountExodusHost(chain.ctx, {
     databasePath: join(home, 'exodus.sqlite'),
     workspaceRoot: home,
-    ...options,
+    ...pluginOptions,
   })
   const host = plugin.host
   return {

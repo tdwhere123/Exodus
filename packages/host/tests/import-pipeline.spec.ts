@@ -253,6 +253,7 @@ describe('external redacted import pipeline', () => {
     const captured: ImportCapturePayload[] = []
     let activeSink: ImportCaptureSink | undefined
     const hostChain = await bootExodusHost(home, {
+      testFakeProvider: true,
       importCaptureSink: {
         capture: payload => {
           if (activeSink === undefined) return Promise.resolve({ kind: 'submitted', reason: 'alaya_capture_pending' })
