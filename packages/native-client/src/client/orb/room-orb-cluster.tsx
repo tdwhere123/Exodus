@@ -35,7 +35,8 @@ export function RoomOrbCluster({
   const primary = ordered[0]
   const secondary = compact ? ordered.slice(1, 2) : ordered.slice(1, 3)
   const overflowCount = compact ? Math.max(0, ordered.length - 2) : Math.max(0, ordered.length - 3)
-  const secondarySize = Math.max(14, Math.round(size * (compact ? 0.68 : 0.72)))
+  /* 0.6875 maps 32px -> 22px, 48px -> 33px, 56px -> 38px cleanly. */
+  const secondarySize = Math.max(14, Math.round(size * (compact ? 0.6875 : 0.72)))
 
   const style = {
     '--ex-cluster-size': `${size}px`,

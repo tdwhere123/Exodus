@@ -15,7 +15,7 @@ type GlContext = WebGLRenderingContext | WebGL2RenderingContext
 
 type UniformName =
   | 'u_res' | 'u_time' | 'u_seed' | 'u_skyTop' | 'u_skyMid' | 'u_skyWarm'
-  | 'u_skyHorizon' | 'u_mist' | 'u_fog' | 'u_fx' | 'u_tone' | 'u_motion'
+  | 'u_skyHorizon' | 'u_mist' | 'u_fog' | 'u_fx' | 'u_tone' | 'u_motion' | 'u_think'
 
 type ShaderRenderer = {
   readonly canvas: HTMLCanvasElement
@@ -31,20 +31,23 @@ type ShaderMoodParams = {
   readonly fx: Vec4
   readonly tone: Vec4
   readonly fog: Vec3
+  readonly think: number
 }
 
 const LINEN_FOG: Vec3 = [0.953, 0.937, 0.908]
 
 // fx = [breeze wind ribbons, sunbreak rays, rain threads, overcast];
-// tone = [desaturate, parchment veil, warm crests, cloud lift].
+// tone = [desaturate, parchment veil, warm crests, cloud lift];
+// think = inward pearl-mist vortex + warm-celadon inner luminescence pulse.
 const MOOD_PARAMS: Readonly<Record<OrbWeatherMood, ShaderMoodParams>> = {
-  clear: { flow: 0.24, fx: [0, 0, 0, 0], tone: [0, 0, 0.85, 0], fog: LINEN_FOG },
-  breeze: { flow: 0.42, fx: [1, 0, 0, 0], tone: [0, 0, 1.3, 0.02], fog: LINEN_FOG },
-  sunbreak: { flow: 0.16, fx: [0, 1, 0, 0], tone: [0, 0, 1.8, -0.04], fog: LINEN_FOG },
-  rain: { flow: 0.2, fx: [0, 0, 1, 1], tone: [0.14, 0, 0, 0.08], fog: LINEN_FOG },
-  mist: { flow: 0, fx: [0, 0, 0, 0], tone: [0.44, 0.36, 0.25, 0.06], fog: [0.938, 0.924, 0.902] },
-  still: { flow: 0, fx: [0, 0, 0, 0], tone: [0.54, 0.40, 0.1, 0.02], fog: [0.922, 0.908, 0.906] },
-  tombstone: { flow: 0, fx: [0, 0, 0, 0], tone: [1, 0.55, 0, 0], fog: [0.86, 0.855, 0.85] },
+  clear: { flow: 0.24, fx: [0, 0, 0, 0], tone: [0, 0, 0.85, 0], fog: LINEN_FOG, think: 0 },
+  thinking: { flow: 0.30, fx: [0, 0, 0, 0], tone: [0, 0, 1.45, 0.04], fog: LINEN_FOG, think: 1 },
+  breeze: { flow: 0.50, fx: [1, 0, 0, 0], tone: [0, 0, 1.42, 0.03], fog: LINEN_FOG, think: 0 },
+  sunbreak: { flow: 0.16, fx: [0, 1, 0, 0], tone: [0, 0, 1.8, -0.04], fog: LINEN_FOG, think: 0 },
+  rain: { flow: 0.2, fx: [0, 0, 1, 1], tone: [0.14, 0, 0, 0.08], fog: LINEN_FOG, think: 0 },
+  mist: { flow: 0, fx: [0, 0, 0, 0], tone: [0.44, 0.36, 0.25, 0.06], fog: [0.938, 0.924, 0.902], think: 0 },
+  still: { flow: 0, fx: [0, 0, 0, 0], tone: [0.54, 0.40, 0.1, 0.02], fog: [0.922, 0.908, 0.906], think: 0 },
+  tombstone: { flow: 0, fx: [0, 0, 0, 0], tone: [1, 0.55, 0, 0], fog: [0.86, 0.855, 0.85], think: 0 },
 }
 
 let renderer: ShaderRenderer | null = null
@@ -119,7 +122,7 @@ function createRenderer(): ShaderRenderer | null {
 
   const names: UniformName[] = [
     'u_res', 'u_time', 'u_seed', 'u_skyTop', 'u_skyMid', 'u_skyWarm',
-    'u_skyHorizon', 'u_mist', 'u_fog', 'u_fx', 'u_tone', 'u_motion',
+    'u_skyHorizon', 'u_mist', 'u_fog', 'u_fx', 'u_tone', 'u_motion', 'u_think',
   ]
   const uniforms = Object.fromEntries(
     names.map(name => [name, gl.getUniformLocation(program, name)]),
@@ -197,6 +200,7 @@ export function renderShaderOrbFrame(
   set4(u.u_fx, fx)
   set4(u.u_tone, params.tone)
   gl.uniform2f(u.u_motion, params.flow, rich ? 1 : 0)
+  gl.uniform1f(u.u_think, rich ? params.think : params.think * 0.58)
   gl.drawArrays(gl.TRIANGLES, 0, 3)
 
   const { ctx, backingPx } = prepared

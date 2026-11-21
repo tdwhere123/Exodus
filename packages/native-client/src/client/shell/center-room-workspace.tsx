@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { ArrowDown } from 'lucide-react'
 import {
   botId as toBotId,
@@ -18,8 +18,9 @@ import { computeRestoredScrollTop } from './branch-origin.ts'
 import { MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.ts'
-import { buildMainSpineItems } from './center-stream-model.ts'
+import { buildMainSpineItems, extractSpineLanes } from './center-stream-model.ts'
 import { RoomChatStream } from './center-stream.tsx'
+import { CenterFloatingRoomHeader } from './center-topbar.tsx'
 import { Composer, type ComposerSubmitPayload } from './composer.tsx'
 import { formatModelDisplayName } from './model-label.ts'
 import {
@@ -52,6 +53,7 @@ export interface CenterRoomWorkspaceProps {
   readonly draft: string
   readonly activeBindingCwd?: string | null | undefined
   readonly sessionCardOpen: boolean
+  readonly workerCount: number
   readonly fallbackNotice: string | null
   readonly activeBranchView: ActiveBranchView
   readonly anchorMessageId: string | null
@@ -61,6 +63,9 @@ export interface CenterRoomWorkspaceProps {
   readonly onChangeDraft: (key: string, text: string) => void
   readonly onSelectBot: (botId: string) => void
   readonly onSelectBranchView: (view: ActiveBranchView) => void
+  readonly onOpenRoomMemory: (room: RoomRecord, anchorEl: HTMLElement | null) => void
+  readonly onBotContextMenu: (event: ReactMouseEvent<HTMLElement>, bot: BotRecord, room: RoomRecord | null) => void
+  readonly onOpenSessionCard: () => void
   readonly onRefreshHost: () => Promise<void>
 }
 
@@ -75,10 +80,12 @@ export function CenterRoomWorkspace({
   roomMembers,
   roomMessages,
   roomDeliveries,
+  topologyGraph,
   botActivity,
   draft,
   activeBindingCwd,
   sessionCardOpen,
+  workerCount,
   fallbackNotice,
   activeBranchView,
   anchorMessageId,
@@ -88,6 +95,9 @@ export function CenterRoomWorkspace({
   onChangeDraft,
   onSelectBot,
   onSelectBranchView,
+  onOpenRoomMemory,
+  onBotContextMenu,
+  onOpenSessionCard,
   onRefreshHost,
 }: CenterRoomWorkspaceProps) {
   const [sending, setSending] = useState(false)
@@ -136,6 +146,11 @@ export function CenterRoomWorkspace({
   const deliveriesByMessage = useMemo(
     () => projectRoomDeliveriesByMessage({ messages: roomMessages, deliveries: mergedDeliveries, botMap }),
     [roomMessages, mergedDeliveries, botMap],
+  )
+
+  const spineLanes = useMemo(
+    () => extractSpineLanes(topologyGraph, { turnIdPrefix: 'room' }),
+    [topologyGraph],
   )
 
   const spineItems = useMemo(
@@ -328,80 +343,98 @@ export function CenterRoomWorkspace({
     ? `协调 · ${coord.name}${coordModelName ? ` · ${coordModelName}` : ''}`
     : '未指定 Coordinator（仅 @ 提及可投递）'
 
+  const showFloatingHeader = !sessionCardOpen
+
   return (
     <main className="ex-center" aria-label={`Room ${activeRoom.name}`}>
       {topbar}
       <div className="ex-center__stage" data-card-docked={cardDocked ? 'true' : 'false'}>
-        <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>
-          <div ref={laneRef} className="ex-reading-lane">
-            {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
-            {roomMessages.length === 0 ? (
-              <div className="ex-empty-stage">
-                {!sessionCardOpen && <RoomOrbCluster coordinator={coord} members={members} size={40} roomName={activeRoom.name} />}
-                <p className="ex-wenkai-greeting">一室清谈，各抒所长。</p>
-                <p className="ex-meta-text ex-empty-stage__sub">通过 @ 提及指定成员，或直接发出消息由 Coordinator 协调整理。</p>
-              </div>
-            ) : (
-              <>
-                <RoomChatStream
-                  messages={roomMessages}
-                  richUiScope={{ kind: 'room', roomId: toRoomId(activeRoom.roomId) }}
-                  botMap={botMap}
-                  renderMessageDeliveries={renderMessageDeliveries}
-                  onSelectBot={onSelectBot}
-                  onSelectBranchView={onSelectBranchView}
-                />
-                <p className="ex-room-correction-hint" data-room-correction-hint="true">
-                  Room 共享消息提交后保留原文不做原位改写；如需更正，请直接 @ 相关成员追加说明。
-                </p>
-              </>
-            )}
+        <div className="ex-center__canvas" data-floating-header={showFloatingHeader ? 'true' : 'false'}>
+          {showFloatingHeader && (
+            <CenterFloatingRoomHeader
+              room={activeRoom}
+              coordinator={coord}
+              members={members}
+              botMap={botMap}
+              workerCount={workerCount}
+              onOpenRoomMemory={onOpenRoomMemory}
+              onBotContextMenu={onBotContextMenu}
+              onOpenSessionCard={onOpenSessionCard}
+            />
+          )}
+          <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>
+            <div ref={laneRef} className="ex-reading-lane">
+              {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
+              {roomMessages.length === 0 ? (
+                <div className="ex-empty-stage">
+                  {sessionCardOpen && <RoomOrbCluster coordinator={coord} members={members} size={48} roomName={activeRoom.name} />}
+                  <p className="ex-wenkai-greeting">一室清谈，各抒所长。</p>
+                  <p className="ex-meta-text ex-empty-stage__sub">通过 @ 提及指定成员，或直接发出消息由 Coordinator 协调整理。</p>
+                </div>
+              ) : (
+                <>
+                  <RoomChatStream
+                    messages={roomMessages}
+                    richUiScope={{ kind: 'room', roomId: toRoomId(activeRoom.roomId) }}
+                    botMap={botMap}
+                    renderMessageDeliveries={renderMessageDeliveries}
+                    onSelectBot={onSelectBot}
+                    onSelectBranchView={onSelectBranchView}
+                  />
+                  <p className="ex-room-correction-hint" data-room-correction-hint="true">
+                    Room 共享消息提交后保留原文不做原位改写；如需更正，请直接 @ 相关成员追加说明。
+                  </p>
+                </>
+              )}
+            </div>
           </div>
+
+          {(followState === 'detached' || unseenCount > 0) && (
+            <button
+              type="button"
+              className="ex-jump-latest"
+              data-action="jump-latest"
+              onClick={jumpToLatest}
+            >
+              <ArrowDown size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span>{unseenCount > 0 ? `回到最新 · ${unseenCount}` : '回到最新'}</span>
+            </button>
+          )}
+
+          <BranchSpineRail
+            scrollRef={scrollRef}
+            contentRef={laneRef}
+            items={spineItems}
+            forks={spineLanes.forks}
+            workers={spineLanes.workers}
+            mode="room"
+            scopeKey={scopeKey}
+            onSelectBranchView={onSelectBranchView}
+          />
+
+          <Composer
+            mode="room"
+            value={draft}
+            sending={sending}
+            placeholder={`在 ${activeRoom.name} 中发言，@ 引用成员或文件…`}
+            ariaLabel="Room 消息输入框"
+            error={sendError}
+            roomCoordinatorLabel={roomReadonlyLabel}
+            cwd={activeBindingCwd}
+            gitBranch={isMock ? 'main' : null}
+            dataSource={hostPort.dataSource}
+            hostPort={hostPort}
+            memoryPort={memoryPort}
+            contextRefreshKey={JSON.stringify([activeRoom.version, roomMessages.filter(message =>
+              message.authorKind === 'bot' && message.finalityState !== 'streaming').map(message => [message.seq, message.contentVersion])])}
+            contextTarget={{ kind: 'room', roomId: toRoomId(activeRoom.roomId), mentionedBotIds: [] }}
+            workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
+            mentionBots={memberBots}
+            mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
+            onChange={text => onChangeDraft(`room:${activeRoom.roomId}`, text)}
+            onSubmit={submitRoomMessage}
+          />
         </div>
-
-        {(followState === 'detached' || unseenCount > 0) && (
-          <button
-            type="button"
-            className="ex-jump-latest"
-            data-action="jump-latest"
-            onClick={jumpToLatest}
-          >
-            <ArrowDown size={13} strokeWidth={1.5} aria-hidden="true" />
-            <span>{unseenCount > 0 ? `回到最新 · ${unseenCount}` : '回到最新'}</span>
-          </button>
-        )}
-
-        <BranchSpineRail
-          scrollRef={scrollRef}
-          contentRef={laneRef}
-          items={spineItems}
-          forks={[]}
-          mode="room"
-          scopeKey={scopeKey}
-        />
-
-        <Composer
-          mode="room"
-          value={draft}
-          sending={sending}
-          placeholder={`在 ${activeRoom.name} 中发言，@ 引用成员或文件…`}
-          ariaLabel="Room 消息输入框"
-          error={sendError}
-          roomCoordinatorLabel={roomReadonlyLabel}
-          cwd={activeBindingCwd}
-          gitBranch={isMock ? 'main' : null}
-          dataSource={hostPort.dataSource}
-          hostPort={hostPort}
-          memoryPort={memoryPort}
-          contextRefreshKey={JSON.stringify([activeRoom.version, roomMessages.filter(message =>
-            message.authorKind === 'bot' && message.finalityState !== 'streaming').map(message => [message.seq, message.contentVersion])])}
-          contextTarget={{ kind: 'room', roomId: toRoomId(activeRoom.roomId), mentionedBotIds: [] }}
-          workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
-          mentionBots={memberBots}
-          mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
-          onChange={text => onChangeDraft(`room:${activeRoom.roomId}`, text)}
-          onSubmit={submitRoomMessage}
-        />
         {sessionCardNode}
       </div>
     </main>

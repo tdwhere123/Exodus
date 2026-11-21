@@ -19,6 +19,7 @@ export type BotOrbProps = {
   readonly className?: string | undefined
   readonly staticPreview?: boolean | undefined
   readonly decorative?: boolean | undefined
+  readonly hidePip?: boolean | undefined
 }
 
 export function BotOrb({
@@ -33,6 +34,7 @@ export function BotOrb({
   className = '',
   staticPreview = false,
   decorative = false,
+  hidePip = false,
 }: BotOrbProps) {
   const orbRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -46,7 +48,7 @@ export function BotOrb({
   const isPhoto = avatar.kind === 'photo' && !appearance.stripHue
   const isPaintOrb = avatar.kind === 'orb' && !appearance.stripHue
   const effectiveTempo = staticPreview ? 'paused' : appearance.motionTempo
-  const showPip = size >= 28 && appearance.pip !== 'none'
+  const showPip = !hidePip && size >= 28 && appearance.pip !== 'none'
 
   useIsomorphicLayoutEffect(() => {
     const el = orbRef.current

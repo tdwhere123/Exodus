@@ -50,7 +50,7 @@ export function RailHero({
             readiness={bot.readinessState}
             activity={status?.activity}
             attention={status?.attention}
-            size={collapsed ? 36 : 48}
+            size={collapsed ? 40 : 64}
           />
           <span className="ex-rail-hero__star" aria-hidden="true">
             <Star size={collapsed ? 7 : 8} strokeWidth={1.5} fill="currentColor" />

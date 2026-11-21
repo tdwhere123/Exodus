@@ -1,5 +1,7 @@
 /* Floating Bot Avatar Right-Click Context Menu & Level-1 Memory Popover */
 .ex-bot-menu {
+  --ex-morph-origin: top left;
+  --ex-morph-radius: var(--ex-radius-md);
   position: fixed;
   z-index: 60;
   min-width: 204px;
@@ -12,7 +14,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  animation: ex-pop-in var(--ex-dur-micro) var(--ex-ease-out);
+  transform-origin: var(--ex-morph-origin);
+  animation: ex-morph-in 260ms var(--ex-ease-spring) both;
 }
 
 .ex-bot-menu__head {
@@ -98,6 +101,8 @@
 span.ex-center__identity-trigger { cursor: default; }
 
 .ex-memory-popover {
+  --ex-morph-origin: top center;
+  --ex-morph-radius: var(--ex-radius-md);
   position: fixed;
   z-index: 55;
   width: min(360px, calc(100vw - 24px));
@@ -109,7 +114,8 @@ span.ex-center__identity-trigger { cursor: default; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: ex-pop-in var(--ex-dur-component) var(--ex-ease-out);
+  transform-origin: var(--ex-morph-origin);
+  animation: ex-morph-in 320ms var(--ex-ease-spring) both;
 }
 
 .ex-memory-popover__head {
@@ -293,5 +299,6 @@ span.ex-center__identity-trigger { cursor: default; }
   .ex-bot-menu,
   .ex-memory-popover {
     animation: none !important;
+    clip-path: none !important;
   }
 }

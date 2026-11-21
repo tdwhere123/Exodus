@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertCircle, Check, Copy, Maximize2, Minimize2, MoreHorizontal, Quote, RefreshCw } from 'lucide-react'
+import { AlertCircle, Check, Copy, Maximize2, Minimize2, MoreHorizontal, PanelRight, Quote, RefreshCw } from 'lucide-react'
 import {
   RICH_UI_LIMITS,
   type QuoteRef,
@@ -10,6 +10,23 @@ import {
 import { QUOTE_ANCHOR_ATTRS } from '../shell/quote-anchor-attrs.ts'
 import { useQuoteSink } from '../shell/quote-sink.tsx'
 import { ACTION_REJECT_LABELS, type RichUiActionPhase } from './use-rich-ui-action.ts'
+
+export interface RightPreviewEventDetail {
+  readonly key: string
+  readonly title: string
+  readonly subtitle: string | null
+  readonly kind: 'rich_ui'
+  readonly content: string
+}
+
+export const RIGHT_PREVIEW_EVENT = 'exodus:open-right-preview'
+
+const RIGHT_PREVIEW_TYPES = new Set(['table', 'chart', 'document_preview', 'compare', 'excerpt'])
+
+export function dispatchRightPreview(detail: RightPreviewEventDetail): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent<RightPreviewEventDetail>(RIGHT_PREVIEW_EVENT, { detail }))
+}
 
 export const DEGRADE_REASON_LABELS: Readonly<Record<RichUiDegradeReason, string>> = {
   path_denied: '文件路径超出工作区授权范围',
@@ -42,12 +59,14 @@ export function RichUiCardFrame({
   item,
   degradedReason,
   quoteSummary,
+  previewContent,
   children,
 }: {
   readonly view: RichUiView
   readonly item: RichUiItemView
   readonly degradedReason?: RichUiDegradeReason | null | undefined
   readonly quoteSummary?: (() => string) | undefined
+  readonly previewContent?: (() => string) | undefined
   readonly children?: ReactNode | undefined
 }) {
   const quoteSink = useQuoteSink()
@@ -60,6 +79,7 @@ export function RichUiCardFrame({
 
   const title = item.title ?? TYPE_LABELS[item.type] ?? item.type
   const effectiveDegrade = degradedReason ?? (item.status === 'degraded' ? item.degradedReason : null)
+  const canRightPreview = !effectiveDegrade && (Boolean(previewContent) || RIGHT_PREVIEW_TYPES.has(item.type))
 
   useEffect(() => {
     if (!expanded) return
@@ -116,6 +136,20 @@ export function RichUiCardFrame({
     window.setTimeout(() => setCopiedRef(false), 1600)
   }, [item.dataset, item.itemId, view.viewId])
 
+  const handleRightPreview = useCallback(() => {
+    const subtitle = item.dataset
+      ? `${item.dataset.displayName}${item.dataset.rowCount !== null ? ` · ${item.dataset.rowCount} 行` : ''}`
+      : (TYPE_LABELS[item.type] ?? item.type)
+    const content = (previewContent ? previewContent() : (quoteSummary ? quoteSummary() : title)).trim()
+    dispatchRightPreview({
+      key: `${view.viewId}:${item.itemId}`,
+      title,
+      subtitle,
+      kind: 'rich_ui',
+      content: content || title,
+    })
+  }, [item.dataset, item.itemId, item.type, previewContent, quoteSummary, title, view.viewId])
+
   const quoteAttrs = {
     [QUOTE_ANCHOR_ATTRS.source]: 'rich_ui',
     [QUOTE_ANCHOR_ATTRS.viewId]: view.viewId,
@@ -156,6 +190,19 @@ export function RichUiCardFrame({
             )}
           </div>
           <div className="ex-rui-toolbar" role="toolbar" aria-label="组件操作">
+            {canRightPreview && (
+              <button
+                type="button"
+                className="ex-rui-tool-btn"
+                data-rich-ui-action="right-preview"
+                aria-label="在右侧预览"
+                title="右侧预览"
+                onClick={handleRightPreview}
+              >
+                <PanelRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                <span className="ex-rui-tool-btn__label">右侧预览</span>
+              </button>
+            )}
             <button
               ref={expandBtnRef}
               type="button"
@@ -197,7 +244,7 @@ export function RichUiCardFrame({
                 <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden="true" />
               </button>
               {menuOpen && (
-                <div className="ex-rui-more__menu" role="menu">
+                <div className="ex-rui-more__menu ex-morph" role="menu">
                   <button
                     type="button"
                     role="menuitem"

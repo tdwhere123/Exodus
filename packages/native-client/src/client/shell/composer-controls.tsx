@@ -126,7 +126,7 @@ export function ComposerPick({
       </button>
 
       {open && !disabled && (
-        <div role="menu" aria-label={label} className="ex-pick__menu ex-pick__menu--end" onKeyDown={handleMenuKeyDown}>
+        <div role="menu" aria-label={label} className="ex-pick__menu ex-pick__menu--end ex-morph" onKeyDown={handleMenuKeyDown}>
           <div className="ex-pick__header">{headerLabel ?? label}</div>
           {options.map((option, index) => {
             const selected = value !== null && option.value === value

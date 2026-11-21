@@ -261,35 +261,37 @@ export function CenterSubViewWorkspace({
       <main className="ex-center" aria-label={`临时 Worker ${view.title}`}>
         {topbar}
         <div className="ex-center__stage" data-card-docked={cardDocked ? 'true' : 'false'}>
-          <BranchContextBanner view={view} callerBot={callerBot} originLabel={originLabel} onReturnToOrigin={onReturnToOrigin} />
-          {originUnavailableNotice && (
-            <div className="ex-status-banner ex-status-banner--unknown ex-origin-notice" data-origin-unavailable="true" role="status">
-              <AlertCircle size={15} strokeWidth={1.5} aria-hidden="true" />
-              <span>{originUnavailableNotice}</span>
+          <div className="ex-center__canvas" data-floating-header="false">
+            <BranchContextBanner view={view} callerBot={callerBot} originLabel={originLabel} onReturnToOrigin={onReturnToOrigin} />
+            {originUnavailableNotice && (
+              <div className="ex-status-banner ex-status-banner--unknown ex-origin-notice" data-origin-unavailable="true" role="status">
+                <AlertCircle size={15} strokeWidth={1.5} aria-hidden="true" />
+                <span>{originUnavailableNotice}</span>
+              </div>
+            )}
+            <div className="ex-center__scroll ex-center__scroll--static">
+              <WorkerReadonlyLane
+                view={view} callerBot={callerBot} actionRequired={actionRequired}
+                pendingActionIds={pendingActionIds} onRespondAction={onRespondAction}
+              />
             </div>
-          )}
-          <div className="ex-center__scroll ex-center__scroll--static">
-            <WorkerReadonlyLane
-              view={view} callerBot={callerBot} actionRequired={actionRequired}
-              pendingActionIds={pendingActionIds} onRespondAction={onRespondAction}
-            />
+            <footer className="ex-worker-foot" data-worker-readonly-footer="true">
+              <div className="ex-worker-foot__inner">
+                <span className="ex-worker-foot__notice">
+                  <Eye size={14} strokeWidth={1.5} aria-hidden="true" />
+                  <span>临时 Worker 会话为只读视图，补充要求请回原发起对话处理</span>
+                </span>
+                <button
+                  type="button" className="ex-btn ex-btn--secondary ex-worker-foot__action"
+                  data-action="supplement-worker" title={`回到 ${originLabel} 补充要求`}
+                  onClick={() => onSupplementWorker(view.workItemId, view.title)}
+                >
+                  <MessageSquarePlus size={14} strokeWidth={1.5} aria-hidden="true" />
+                  <span>回原对话补充要求</span>
+                </button>
+              </div>
+            </footer>
           </div>
-          <footer className="ex-worker-foot" data-worker-readonly-footer="true">
-            <div className="ex-worker-foot__inner">
-              <span className="ex-worker-foot__notice">
-                <Eye size={14} strokeWidth={1.5} aria-hidden="true" />
-                <span>临时 Worker 会话为只读视图，补充要求请回原发起对话处理</span>
-              </span>
-              <button
-                type="button" className="ex-btn ex-btn--secondary ex-worker-foot__action"
-                data-action="supplement-worker" title={`回到 ${originLabel} 补充要求`}
-                onClick={() => onSupplementWorker(view.workItemId, view.title)}
-              >
-                <MessageSquarePlus size={14} strokeWidth={1.5} aria-hidden="true" />
-                <span>回原对话补充要求</span>
-              </button>
-            </div>
-          </footer>
           {sessionCard}
         </div>
       </main>
@@ -351,73 +353,75 @@ export function CenterSubViewWorkspace({
     <main className="ex-center" aria-label={`Fork 分支 ${view.title}`}>
       {topbar}
       <div className="ex-center__stage" data-card-docked={cardDocked ? 'true' : 'false'}>
-        <BranchContextBanner view={view} sessionLabel={sessionLabel} callerBot={forkOwnerBot} originLabel={originLabel} onReturnToOrigin={onReturnToOrigin} />
-        {originUnavailableNotice && (
-          <div className="ex-status-banner ex-status-banner--unknown ex-origin-notice" data-origin-unavailable="true" role="status">
-            <AlertCircle size={15} strokeWidth={1.5} aria-hidden="true" />
-            <span>{originUnavailableNotice}</span>
-          </div>
-        )}
-        <div ref={scrollRef} className="ex-center__scroll">
-          <div ref={laneRef} className="ex-reading-lane" data-fork-stream={view.branchId}>
-            <div className="ex-fork-cut-note" role="note">
-              <GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
-              <span>自「{view.cutPointTitle}」切出的同身份 Fork 分支 · 延续 {forkOwnerBot?.name ?? 'Bot'} 身份，不改写主线记录与默认配置</span>
+        <div className="ex-center__canvas" data-floating-header="false">
+          <BranchContextBanner view={view} sessionLabel={sessionLabel} callerBot={forkOwnerBot} originLabel={originLabel} onReturnToOrigin={onReturnToOrigin} />
+          {originUnavailableNotice && (
+            <div className="ex-status-banner ex-status-banner--unknown ex-origin-notice" data-origin-unavailable="true" role="status">
+              <AlertCircle size={15} strokeWidth={1.5} aria-hidden="true" />
+              <span>{originUnavailableNotice}</span>
             </div>
-            {!isMock && liveForkTranscript.status === 'unavailable' && (
-              <div className="ex-status-banner ex-status-banner--unknown" data-transcript-status="unavailable" role="status">
-                <span>{liveForkTranscript.unavailableReason ?? '原生会话投影未接通'}</span>
+          )}
+          <div ref={scrollRef} className="ex-center__scroll">
+            <div ref={laneRef} className="ex-reading-lane" data-fork-stream={view.branchId}>
+              <div className="ex-fork-cut-note" role="note">
+                <GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
+                <span>自「{view.cutPointTitle}」切出的同身份 Fork 分支 · 延续 {forkOwnerBot?.name ?? 'Bot'} 身份，不改写主线记录与默认配置</span>
               </div>
-            )}
-            {forkMessages.length === 0 ? (
-              <div className="ex-empty-stage">
-                <p className="ex-meta-text ex-empty-stage__sub">此分支尚无消息，可在下方输入框继续围绕分支主题展开。</p>
-              </div>
-            ) : (
-              <BotChatStream messages={forkMessages} turnIdPrefix="fork"
-                richUiScope={{ kind: 'binding', bindingId: view.branchId }} authorBotId={toBotId(view.ownerBotId)}
-              />
-            )}
+              {!isMock && liveForkTranscript.status === 'unavailable' && (
+                <div className="ex-status-banner ex-status-banner--unknown" data-transcript-status="unavailable" role="status">
+                  <span>{liveForkTranscript.unavailableReason ?? '原生会话投影未接通'}</span>
+                </div>
+              )}
+              {forkMessages.length === 0 ? (
+                <div className="ex-empty-stage">
+                  <p className="ex-meta-text ex-empty-stage__sub">此分支尚无消息，可在下方输入框继续围绕分支主题展开。</p>
+                </div>
+              ) : (
+                <BotChatStream messages={forkMessages} turnIdPrefix="fork"
+                  richUiScope={{ kind: 'binding', bindingId: view.branchId }} authorBotId={toBotId(view.ownerBotId)}
+                />
+              )}
+            </div>
           </div>
-        </div>
-        <BranchSpineRail
-          scrollRef={scrollRef} contentRef={laneRef} items={forkSpineItems} forks={[]}
-          mode="fork" originLabel={originLabel} scopeKey={`fork:${view.branchId}`} onReturnToOrigin={onReturnToOrigin}
-        />
-        {forkOwnerBot && (
-          <Composer
-            mode="bot" value={forkDraftText} disabled={!forkOwnerReady} sending={forkSessionSend.sending}
-            sessionRunning={forkSessionSend.sessionRunning}
-            placeholder={forkOwnerReady ? `在 Fork「${view.title}」中继续对话（不改写默认配置）…` : '模型暂不可调用'}
-            ariaLabel="Fork 分支消息输入框" error={forkSessionSend.error}
-            modelValue={activeModelSpec} modelDisplayName={shownModelName} modelOptions={catalogOptions}
-            effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
-            forkExecutionMode={forkExecutionMode} frozenExecutionSummary={frozenExecutionSummary}
-            cwd={forkCwd} gitBranch={isMock ? 'main' : null}
-            dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
-            contextRefreshKey={forkMessages.findLast(message => message.role === 'bot')?.id}
-            contextTarget={forkBinding
-              ? { kind: 'binding', bindingId: forkBinding.bindingId, botId: toBotId(forkOwnerBot.botId), viewKind: 'fork' }
-              : { kind: 'none' }}
-            runStripState={forkRunStrip}
-            queueStripNode={(
-              <SessionQueueStrip
-                sendStateAttr={forkSessionSend.sendStateAttr} isVisiblyQueued={forkSessionSend.isVisiblyQueued}
-                queue={forkSessionSend.queue} stopStatus={forkSessionSend.stopStatus} queueNotice={forkSessionSend.queueNotice}
-                onReconcile={() => { void forkSessionSend.reconcilePending() }}
-                onEditQueued={forkSessionSend.editQueueItem} onRemoveQueued={forkSessionSend.removeQueueItem}
-                onDismissQueueNotice={forkSessionSend.dismissQueueNotice} onDismissStopNotice={forkSessionSend.dismissStopNotice}
-              />
-            )}
-            workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
-            onChange={text => onChangeDraft(forkDraftKey, text)}
-            onSubmit={handleSubmitFork}
-            onSteer={text => { void forkSessionSend.submitSteer(text) }}
-            onStop={() => { void forkSessionSend.stopCurrentTurn() }}
-            onModelChange={canOverrideFork ? handleForkModelChange : undefined}
-            onEffortChange={canOverrideFork && (matchedCatalog?.efforts?.length ?? 0) > 0 ? handleForkEffortChange : undefined}
+          <BranchSpineRail
+            scrollRef={scrollRef} contentRef={laneRef} items={forkSpineItems} forks={[]} workers={[]}
+            mode="fork" originLabel={originLabel} scopeKey={`fork:${view.branchId}`} onReturnToOrigin={onReturnToOrigin}
           />
-        )}
+          {forkOwnerBot && (
+            <Composer
+              mode="bot" value={forkDraftText} disabled={!forkOwnerReady} sending={forkSessionSend.sending}
+              sessionRunning={forkSessionSend.sessionRunning}
+              placeholder={forkOwnerReady ? `在 Fork「${view.title}」中继续对话（不改写默认配置）…` : '模型暂不可调用'}
+              ariaLabel="Fork 分支消息输入框" error={forkSessionSend.error}
+              modelValue={activeModelSpec} modelDisplayName={shownModelName} modelOptions={catalogOptions}
+              effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
+              forkExecutionMode={forkExecutionMode} frozenExecutionSummary={frozenExecutionSummary}
+              cwd={forkCwd} gitBranch={isMock ? 'main' : null}
+              dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
+              contextRefreshKey={forkMessages.findLast(message => message.role === 'bot')?.id}
+              contextTarget={forkBinding
+                ? { kind: 'binding', bindingId: forkBinding.bindingId, botId: toBotId(forkOwnerBot.botId), viewKind: 'fork' }
+                : { kind: 'none' }}
+              runStripState={forkRunStrip}
+              queueStripNode={(
+                <SessionQueueStrip
+                  sendStateAttr={forkSessionSend.sendStateAttr} isVisiblyQueued={forkSessionSend.isVisiblyQueued}
+                  queue={forkSessionSend.queue} stopStatus={forkSessionSend.stopStatus} queueNotice={forkSessionSend.queueNotice}
+                  onReconcile={() => { void forkSessionSend.reconcilePending() }}
+                  onEditQueued={forkSessionSend.editQueueItem} onRemoveQueued={forkSessionSend.removeQueueItem}
+                  onDismissQueueNotice={forkSessionSend.dismissQueueNotice} onDismissStopNotice={forkSessionSend.dismissStopNotice}
+                />
+              )}
+              workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []}
+              onChange={text => onChangeDraft(forkDraftKey, text)}
+              onSubmit={handleSubmitFork}
+              onSteer={text => { void forkSessionSend.submitSteer(text) }}
+              onStop={() => { void forkSessionSend.stopCurrentTurn() }}
+              onModelChange={canOverrideFork ? handleForkModelChange : undefined}
+              onEffortChange={canOverrideFork && (matchedCatalog?.efforts?.length ?? 0) > 0 ? handleForkEffortChange : undefined}
+            />
+          )}
+        </div>
         {sessionCard}
       </div>
     </main>

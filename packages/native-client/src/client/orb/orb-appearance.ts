@@ -1,6 +1,6 @@
 import type { BotLifecycleState, ModelReadiness } from '@exodus/protocol'
 
-export type OrbActivityState = 'idle' | 'running' | 'failed'
+export type OrbActivityState = 'idle' | 'thinking' | 'running' | 'failed'
 export type OrbAttentionState = 'none' | 'waiting_user'
 
 export type OrbStatusInput = {
@@ -16,11 +16,13 @@ export type OrbVisualState =
   | 'model_unavailable'
   | 'failed'
   | 'waiting_user'
+  | 'thinking'
   | 'running'
   | 'idle'
 
 export type OrbWeatherMood =
   | 'clear'
+  | 'thinking'
   | 'breeze'
   | 'sunbreak'
   | 'rain'
@@ -96,6 +98,17 @@ export function projectOrbAppearance(input: OrbStatusInput): OrbAppearance {
       stripHue: false,
       pip: 'amber',
       stateLabel: '等待你处理',
+    }
+  }
+  if (input.activity === 'thinking') {
+    return {
+      visualState: 'thinking',
+      weatherMood: 'thinking',
+      motionTempo: 'active',
+      desaturated: false,
+      stripHue: false,
+      pip: 'none',
+      stateLabel: '思考中',
     }
   }
   if (input.activity === 'running') {

@@ -10,6 +10,7 @@ const DIAGONAL_RAD = -0.39 // ~-22.5 deg upward-right Impressionist sweep
 const LINEN: RgbTuple = [249, 241, 229]
 const WARM_CREAM: RgbTuple = [245, 227, 202]
 const HONEY_GOLD: RgbTuple = [249, 224, 176]
+const PEARL_CELADON: RgbTuple = [216, 233, 222]
 
 export type PreparedOrbCanvas = {
   readonly ctx: CanvasRenderingContext2D
@@ -39,7 +40,8 @@ type MoodMotion = {
 
 const MOOD_MOTION: Readonly<Record<OrbWeatherMood, MoodMotion>> = {
   clear: { drift: 0.055, lift: 0, warm: 0.35 },
-  breeze: { drift: 0.095, lift: 0.02, warm: 0.5 },
+  thinking: { drift: 0.068, lift: 0.025, warm: 0.65 },
+  breeze: { drift: 0.11, lift: 0.03, warm: 0.58 },
   sunbreak: { drift: 0.04, lift: 0.03, warm: 1 },
   rain: { drift: 0.05, lift: -0.04, warm: 0 },
   mist: { drift: 0, lift: -0.02, warm: 0.15 },
@@ -201,21 +203,54 @@ function drawBreezeRibbons(ctx: CanvasRenderingContext2D, size: number, seed: Or
   ctx.rotate(DIAGONAL_RAD)
   ctx.translate(-size / 2, -size / 2)
   ctx.lineCap = 'round'
-  for (const [idx, yRatio] of [0.36, 0.54].entries()) {
-    const glide = ((t * 0.36) + seed.phaseA / (Math.PI * 2) + idx * 0.45) % 1
+  for (const [idx, yRatio] of [0.34, 0.50, 0.64].entries()) {
+    const glide = ((t * (0.40 + idx * 0.06)) + seed.phaseA / (Math.PI * 2) + idx * 0.34) % 1
     const gx = size * (-0.6 + glide * 2.2)
+    const tint = idx === 1 ? mix(WARM_CREAM, HONEY_GOLD, 0.44) : WARM_CREAM
     const grad = ctx.createLinearGradient(gx - size * 0.65, 0, gx + size * 0.65, 0)
-    grad.addColorStop(0, rgba(WARM_CREAM, 0))
-    grad.addColorStop(0.5, rgba(WARM_CREAM, idx === 0 ? 0.48 : 0.34))
-    grad.addColorStop(1, rgba(WARM_CREAM, 0))
+    grad.addColorStop(0, rgba(tint, 0))
+    grad.addColorStop(0.5, rgba(tint, idx === 0 ? 0.52 : idx === 1 ? 0.42 : 0.30))
+    grad.addColorStop(1, rgba(tint, 0))
     ctx.strokeStyle = grad
-    ctx.lineWidth = size * (idx === 0 ? 0.095 : 0.065)
+    ctx.lineWidth = size * (idx === 0 ? 0.095 : idx === 1 ? 0.075 : 0.055)
     ctx.beginPath()
     for (let i = 0; i <= 14; i += 1) {
       const u = i / 14
-      const y = size * yRatio + Math.sin(u * 3.2 - t * 1.1 + seed.phaseB + idx) * size * 0.05
+      const y = size * yRatio + Math.sin(u * 3.4 - t * 1.25 + seed.phaseB + idx) * size * 0.05
       if (i === 0) ctx.moveTo(-size * 0.1, y)
       else ctx.lineTo(u * size * 1.2 - size * 0.1, y)
+    }
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawThinkingVortex(ctx: CanvasRenderingContext2D, size: number, seed: OrbSeed, t: number): void {
+  const cx = size * 0.48
+  const cy = size * 0.47
+  const pulse = 0.62 + 0.38 * Math.sin(t * 1.68 + seed.phaseB)
+  const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, size * 0.44)
+  core.addColorStop(0, rgba(mix(PEARL_CELADON, LINEN, 0.56), 0.52 * pulse))
+  core.addColorStop(0.55, rgba(PEARL_CELADON, 0.22 * pulse))
+  core.addColorStop(1, rgba(PEARL_CELADON, 0))
+  ctx.fillStyle = core
+  ctx.fillRect(0, 0, size, size)
+
+  ctx.save()
+  ctx.lineCap = 'round'
+  for (let arm = 0; arm < 3; arm += 1) {
+    const baseAngle = seed.phaseA + arm * ((Math.PI * 2) / 3) - t * 0.68
+    ctx.strokeStyle = rgba(mix(LINEN, PEARL_CELADON, 0.45), 0.34 * pulse)
+    ctx.lineWidth = Math.max(1.2, size * 0.055)
+    ctx.beginPath()
+    for (let s = 0; s <= 12; s += 1) {
+      const u = s / 12
+      const rad = size * (0.42 - u * 0.30)
+      const ang = baseAngle + u * 1.85
+      const px = cx + Math.cos(ang) * rad
+      const py = cy + Math.sin(ang) * rad
+      if (s === 0) ctx.moveTo(px, py)
+      else ctx.lineTo(px, py)
     }
     ctx.stroke()
   }
@@ -398,6 +433,7 @@ export function renderWeatherOrbFrame(
   if (rich && mood === 'breeze') drawBreezeRibbons(ctx, size, seed, t)
   if (rich && mood === 'sunbreak') drawSunRays(ctx, size, seed, t)
   drawCloudCluster(ctx, size, spec, seed, mood, t)
+  if (mood === 'thinking') drawThinkingVortex(ctx, size, seed, t)
   if (rich && mood === 'rain') drawRain(ctx, size, seed, t)
   drawVeil(ctx, size, mood)
   drawMatteShading(ctx, size, rich)

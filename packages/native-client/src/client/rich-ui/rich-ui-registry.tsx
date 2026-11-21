@@ -91,6 +91,18 @@ export const RICH_UI_REGISTRY: Readonly<Record<RichUiComponentType, RegistryEntr
 }
 
 export { isRichUiComponentSupported }
+export {
+  applyA2uiMessage,
+  applyA2uiMessages,
+  createA2uiCatalogStore,
+  mapA2uiComponentToRichUiItem,
+  resolveA2uiSurfaceItems,
+  sanitizeA2uiText,
+  type A2uiCatalogStore,
+  type A2uiComponentDescriptor,
+  type A2uiSurfaceMessage,
+  type A2uiSurfaceState,
+} from './a2ui-catalog-adapter.ts'
 
 export function RichUiItemRenderer({
   view,

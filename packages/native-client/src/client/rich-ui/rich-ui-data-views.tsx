@@ -1,7 +1,7 @@
 import { useMemo, useReducer, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ExternalLink, FileText, Search } from 'lucide-react'
-import type { RichUiItemView, RichUiScalar, RichUiView } from '@exodus/protocol'
-import { RichUiActionStatus, RichUiCardFrame } from './rich-ui-card-frame.tsx'
+import type { RichUiColumnSpec, RichUiItemView, RichUiScalar, RichUiView } from '@exodus/protocol'
+import { dispatchRightPreview, RichUiActionStatus, RichUiCardFrame } from './rich-ui-card-frame.tsx'
 import { useRichUiAction } from './use-rich-ui-action.ts'
 import { useRichUiDataset } from './use-rich-ui-dataset.ts'
 
@@ -26,6 +26,19 @@ function formatCell(cell: RichUiScalar | undefined): string {
   if (cell === null || cell === undefined) return '—'
   if (typeof cell === 'boolean') return cell ? '是' : '否'
   return String(cell)
+}
+
+function formatMarkdownTable(
+  columns: readonly RichUiColumnSpec[],
+  rows: readonly (readonly RichUiScalar[])[],
+): string {
+  if (columns.length === 0) return '暂无列定义'
+  const header = `| ${columns.map(c => c.name.replace(/\|/g, '\\|')).join(' | ')} |`
+  const divider = `| ${columns.map(c => (c.kind === 'number' ? '---:' : '---')).join(' | ')} |`
+  const body = rows.slice(0, 50).map(row =>
+    `| ${columns.map((_, idx) => formatCell(row[idx]).replace(/\|/g, '\\|')).join(' | ')} |`,
+  )
+  return [header, divider, ...body].join('\n')
 }
 
 function compareCells(a: RichUiScalar | undefined, b: RichUiScalar | undefined): number {
@@ -84,8 +97,10 @@ export function RichUiTableView({
     return parts.join(' · ')
   }
 
+  const previewContent = () => formatMarkdownTable(columns, displayedRows)
+
   return (
-    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary}>
+    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary} previewContent={previewContent}>
       <div className="ex-rui-table-wrap">
         <div className="ex-rui-table-toolbar">
           <label className="ex-rui-filter-box">
@@ -274,8 +289,10 @@ export function RichUiCompareView({
     return `${title}｜${focused}`
   }
 
+  const previewContent = () => formatMarkdownTable(cols, ds.rows)
+
   return (
-    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary}>
+    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary} previewContent={previewContent}>
       {cols.length === 0 || ds.rows.length === 0 ? (
         <div className="ex-rui-empty">{ds.status === 'loading' ? '正在加载对比项…' : '暂无对比数据'}</div>
       ) : (
@@ -341,9 +358,10 @@ export function RichUiExcerptView({
 }) {
   const text = typeof item.params.text === 'string' ? item.params.text : ''
   const quoteSummary = () => `${item.title ?? '来源摘录'}：${text.slice(0, 280)}`
+  const previewContent = () => text.split(/\r\n?|\n/).map(line => `> ${line}`).join('\n')
 
   return (
-    <RichUiCardFrame view={view} item={item} quoteSummary={quoteSummary}>
+    <RichUiCardFrame view={view} item={item} quoteSummary={quoteSummary} previewContent={previewContent}>
       <blockquote className="ex-rui-excerpt">
         <p className="ex-rui-excerpt__text">{text}</p>
       </blockquote>
@@ -367,22 +385,27 @@ export function RichUiDocumentPreviewView({
   const { state: ds } = useRichUiDataset(view.viewId, item.itemId, item.dataset, 8)
   const degradedReason = ds.status === 'stale' ? 'source_stale' : ds.status === 'denied' ? ds.reason : null
 
-  const openInRightPanel = () => {
-    const toggle = document.querySelector<HTMLButtonElement>('[data-action="open-right-panel"]')
-    if (toggle && toggle.getAttribute('aria-pressed') !== 'true') {
-      toggle.click()
-    }
-    window.setTimeout(() => {
-      const previewTab = document.querySelector<HTMLButtonElement>('[data-right-tab="preview"], [data-right-tab="files"]')
-      previewTab?.click()
-    }, 0)
-  }
-
   const rangeLabel = endLine !== null ? `L${startLine}–L${endLine}` : (item.dataset?.rowCount ? `共 ${item.dataset.rowCount} 行` : '只读预览')
   const quoteSummary = () => `${displayName} (${rangeLabel})`
+  const previewContent = () => {
+    const lines = ds.status === 'ok' && ds.rows.length > 0
+      ? ds.rows.map(row => `${formatCell(row[0])}  ${formatCell(row[1])}`).join('\n')
+      : `${displayName} (${rangeLabel})`
+    return `### ${displayName} (${rangeLabel})\n\n\`\`\`\n${lines}\n\`\`\``
+  }
+
+  const openInRightPanel = () => {
+    dispatchRightPreview({
+      key: `${view.viewId}:${item.itemId}`,
+      title: item.title ?? displayName,
+      subtitle: rangeLabel,
+      kind: 'rich_ui',
+      content: previewContent(),
+    })
+  }
 
   return (
-    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary}>
+    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary} previewContent={previewContent}>
       <div className="ex-rui-doc">
         <div className="ex-rui-doc__head">
           <div className="ex-rui-doc__file">

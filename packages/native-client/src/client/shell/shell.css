@@ -15,7 +15,6 @@
 }
 
 .ex-center {
-  --ex-lane-gutter: 48px;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -35,15 +34,42 @@
   justify-content: space-between;
   gap: var(--ex-space-3);
   padding: 0 var(--ex-space-4);
+  border: 0;
 }
 
 .ex-center__stage {
   position: relative;
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+/* Stack legacy stages that do not yet wrap stream + composer inside .ex-center__canvas */
+.ex-center__stage:not(:has(> .ex-center__canvas)) {
+  flex-direction: column;
+}
+
+.ex-center__canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  container-type: inline-size;
+}
+
+/* Container-responsive reading gutters declared on container descendants so @container matches */
+.ex-center__canvas > *,
+.ex-center__scroll,
+.ex-composer-wrap,
+.ex-worker-foot,
+.ex-branch-banner {
+  --ex-lane-gutter: clamp(56px, 7cqi, 112px);
 }
 
 .ex-center__identity {
@@ -51,13 +77,14 @@
   align-items: center;
   gap: var(--ex-space-2);
   min-width: 0;
+  overflow: hidden;
 }
 
 .ex-center__title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--ex-text-body);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: var(--ex-leading-title);
   letter-spacing: -0.01em;
   color: var(--ex-ink);
   overflow: hidden;
@@ -233,8 +260,14 @@
   overscroll-behavior: contain;
   -webkit-mask-image: var(--ex-mask-fade-top);
   mask-image: var(--ex-mask-fade-top);
-  padding: var(--ex-space-6) var(--ex-lane-gutter) calc(var(--ex-composer-h, 120px) + 16px);
+  padding: var(--ex-space-10) var(--ex-lane-gutter) calc(var(--ex-composer-h, 120px) + 16px);
   scroll-padding-bottom: calc(var(--ex-composer-h, 120px) + 16px);
+}
+
+/* Generous top clearance so first message clears the centered floating 56px Bot orb + name */
+.ex-center__canvas[data-floating-header='true'] .ex-center__scroll {
+  padding-top: var(--ex-space-24);
+  scroll-padding-top: var(--ex-space-24);
 }
 
 .ex-center__scroll--static {
@@ -283,15 +316,33 @@
   color: var(--ex-ink-secondary);
 }
 
-@container (max-width: 720px) {
-  .ex-center {
-    --ex-lane-gutter: 20px;
+@container (max-width: 560px) {
+  .ex-center__canvas > *,
+  .ex-center__scroll,
+  .ex-composer-wrap,
+  .ex-worker-foot,
+  .ex-branch-banner {
+    --ex-lane-gutter: var(--ex-space-6);
+  }
+}
+
+@container (max-width: 420px) {
+  .ex-center__canvas > *,
+  .ex-center__scroll,
+  .ex-composer-wrap,
+  .ex-worker-foot,
+  .ex-branch-banner {
+    --ex-lane-gutter: var(--ex-space-4);
   }
 }
 
 @media (max-width: 640px) {
-  .ex-center {
-    --ex-lane-gutter: 20px;
+  .ex-center__canvas > *,
+  .ex-center__scroll,
+  .ex-composer-wrap,
+  .ex-worker-foot,
+  .ex-branch-banner {
+    --ex-lane-gutter: var(--ex-space-5);
   }
 
   .ex-center__switch-btn {

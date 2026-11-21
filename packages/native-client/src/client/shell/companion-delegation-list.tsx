@@ -17,6 +17,7 @@ interface DelegationProps {
   readonly graph: TopologyGraphModel
   readonly actionScopeGraph: TopologyGraphModel
   readonly activeBranchView: ActiveBranchView
+  readonly stageWorkersExpanded?: boolean | undefined
   readonly attemptsByWorkItem?: Readonly<Record<string, readonly WorkAttempt[]>> | undefined
   readonly actionRequired?: readonly ActionRequiredItem[] | undefined
   readonly pendingActionIds?: ReadonlySet<string> | undefined
@@ -27,7 +28,8 @@ interface DelegationProps {
 }
 
 export function CompanionDelegationList({
-  graph, actionScopeGraph, activeBranchView, attemptsByWorkItem, actionRequired = [], pendingActionIds = EMPTY_PENDING,
+  graph, actionScopeGraph, activeBranchView, stageWorkersExpanded = false,
+  attemptsByWorkItem, actionRequired = [], pendingActionIds = EMPTY_PENDING,
   onRespondAction, onCancelWorkItem, onHoverWorker, onSelectBranch,
 }: DelegationProps) {
   const [cancelPending, setCancelPending] = useState<ReadonlySet<string>>(new Set())
@@ -63,10 +65,16 @@ export function CompanionDelegationList({
   }
 
   const cancelButton = (item: WorkItem) => canCancelWorkItem(item) && onCancelWorkItem && (
-    <button type="button" className="ex-companion-work__cancel" data-action="cancel-work-item"
-      data-work-item-id={item.workItemId} aria-label={`取消工作：${item.title}`} title="取消此工作项"
+    <button
+      type="button"
+      className="ex-companion-work__cancel"
+      data-action="cancel-work-item"
+      data-work-item-id={item.workItemId}
+      aria-label={`取消工作：${item.title}`}
+      title="取消此工作项"
       disabled={cancelPending.has(item.workItemId)}
-      onClick={() => { void cancel({ workItemId: item.workItemId, expectedVersion: item.version }) }}>
+      onClick={() => { void cancel({ workItemId: item.workItemId, expectedVersion: item.version }) }}
+    >
       <X size={13} strokeWidth={1.5} aria-hidden="true" />
     </button>
   )
@@ -74,10 +82,15 @@ export function CompanionDelegationList({
     && <p className="ex-companion-work__notice" role="status">{cancelNotices[workItemId]}</p>
 
   return (
-    <section className="ex-companion-section ex-companion-section--delegation"
-      aria-label="工作与委派" data-delegation-section="true">
-      <div className="ex-companion-section__label">工作与委派</div>
-      {!workers.length && !forks.size && <div className="ex-companion-empty">当前无进行中的委派或分支</div>}
+    <section
+      className="ex-companion-section ex-companion-section--delegation"
+      aria-label="近期活动"
+      data-delegation-section="true"
+    >
+      <div className="ex-companion-section__label">近期活动</div>
+      {!workers.length && !forks.size && scopedActions.length === 0 && (
+        <div className="ex-companion-empty">当前无进行中的活动</div>
+      )}
       <div className="ex-companion-list">
         {workers.map(worker => {
           const { workItem, targetView, statusTone } = worker
@@ -90,29 +103,47 @@ export function CompanionDelegationList({
           return (
             <div key={workItemId} className="ex-companion-work">
               <div className="ex-companion-work__controls">
-                <button type="button" className="ex-companion-row" data-delegation-kind="worker" data-work-item-id={workItemId}
-                  data-work-status={status} data-selected={selected ? 'true' : 'false'}
-                  onPointerEnter={() => onHoverWorker(workItemId)} onPointerLeave={() => onHoverWorker(null)}
-                  onFocus={() => onHoverWorker(workItemId)} onBlur={() => onHoverWorker(null)}
-                  onClick={() => onSelectBranch(targetView)}>
-                  <span className="ex-companion-row__left">
-                    <span className="ex-companion-row__icon" aria-hidden="true">
-                      {attention ? <span className={`ex-companion-row__dot ex-companion-row__dot--${statusTone}`} />
-                        : <CircleDashed size={13.5} strokeWidth={1.5}
-                          className={status === 'running' ? 'ex-companion-row__worker-spin' : 'ex-companion-row__worker-muted'} />}
-                    </span>
+                <button
+                  type="button"
+                  className="ex-companion-row ex-companion-row--activity"
+                  data-delegation-kind="worker"
+                  data-work-item-id={workItemId}
+                  data-stage-worker={!stageWorkersExpanded ? workItemId : undefined}
+                  data-work-status={status}
+                  data-selected={selected ? 'true' : 'false'}
+                  onPointerEnter={() => onHoverWorker(workItemId)}
+                  onPointerLeave={() => onHoverWorker(null)}
+                  onFocus={() => onHoverWorker(workItemId)}
+                  onBlur={() => onHoverWorker(null)}
+                  onClick={() => onSelectBranch(targetView)}
+                >
+                  <span className="ex-companion-row__icon" aria-hidden="true">
+                    {attention ? (
+                      <span className={`ex-companion-row__dot ex-companion-row__dot--${statusTone}`} />
+                    ) : (
+                      <CircleDashed
+                        size={14}
+                        strokeWidth={1.5}
+                        className={status === 'running' ? 'ex-companion-row__worker-spin' : 'ex-companion-row__worker-muted'}
+                      />
+                    )}
+                  </span>
+                  <span className="ex-companion-row__body">
                     <span className="ex-companion-row__label">{title}</span>
+                    <span className={`ex-companion-row__sub ex-companion-row__sub--${statusTone}`}>{label}</span>
                   </span>
-                  <span className="ex-companion-row__right">
-                    <span className="ex-companion-row__val">{label}</span>
-                    {attention && <ChevronRight size={12} strokeWidth={1.5} className="ex-companion-row__chevron" aria-hidden="true" />}
-                  </span>
+                  {attention && <ChevronRight size={13} strokeWidth={1.5} className="ex-companion-row__chevron" aria-hidden="true" />}
                 </button>
                 {cancelButton(workItem)}
               </div>
               {(selected ? steps : steps.slice(-1)).map(step => (
-                <div key={step.id} className="ex-companion-work__attempt" data-work-attempt={step.id}
-                  data-attempt-kind={step.kind} title={step.detail}>
+                <div
+                  key={step.id}
+                  className="ex-companion-work__attempt"
+                  data-work-attempt={step.id}
+                  data-attempt-kind={step.kind}
+                  title={step.detail}
+                >
                   <span>{step.title}</span>
                   {selected && <span>{step.detail}</span>}
                 </div>
@@ -122,10 +153,15 @@ export function CompanionDelegationList({
           )
         })}
         {[...forks.values()].map(fork => (
-          <ForkRow key={fork.id} fork={fork} selected={isBranchViewActive(fork, activeBranchView)} onSelectBranch={onSelectBranch}
+          <ForkRow
+            key={fork.id}
+            fork={fork}
+            selected={isBranchViewActive(fork, activeBranchView)}
+            onSelectBranch={onSelectBranch}
             attempts={fork.workItemId ? attemptsByWorkItem?.[fork.workItemId] : undefined}
             cancel={fork.forkWorkItem ? cancelButton(fork.forkWorkItem) : null}
-            notice={fork.workItemId ? cancelNotice(fork.workItemId) : null} />
+            notice={fork.workItemId ? cancelNotice(fork.workItemId) : null}
+          />
         ))}
       </div>
       {onRespondAction && <ActionRequiredList scope={{}} items={scopedActions} pendingIds={pendingActionIds} onRespond={onRespondAction} />}
@@ -152,15 +188,21 @@ function ForkRow({ fork, attempts, selected, onSelectBranch, cancel, notice }: {
   return (
     <div className="ex-companion-work">
       <div className="ex-companion-work__controls">
-        <button type="button" className="ex-companion-row" data-delegation-kind="fork" data-fork-branch-id={fork.branchId}
-          data-selected={selected ? 'true' : 'false'} onClick={() => onSelectBranch(fork.targetView)}>
-          <span className="ex-companion-row__left">
-            <span className="ex-companion-row__icon ex-companion-row__icon--fork" aria-hidden="true">
-              <GitBranch size={13.5} strokeWidth={1.5} />
-            </span>
-            <span className="ex-companion-row__label">{fork.title}</span>
+        <button
+          type="button"
+          className="ex-companion-row ex-companion-row--activity"
+          data-delegation-kind="fork"
+          data-fork-branch-id={fork.branchId}
+          data-selected={selected ? 'true' : 'false'}
+          onClick={() => onSelectBranch(fork.targetView)}
+        >
+          <span className="ex-companion-row__icon ex-companion-row__icon--fork" aria-hidden="true">
+            <GitBranch size={14} strokeWidth={1.5} />
           </span>
-          <span className="ex-companion-row__right"><span className="ex-companion-row__val">Fork</span></span>
+          <span className="ex-companion-row__body">
+            <span className="ex-companion-row__label">{fork.title}</span>
+            <span className="ex-companion-row__sub">Fork</span>
+          </span>
         </button>
         {cancel}
       </div>

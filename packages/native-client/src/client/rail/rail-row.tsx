@@ -30,13 +30,12 @@ function formatRelativeTime(timestampMs: number | null | undefined): string {
 function resolveRowMeta(
   updatedAt: number | null | undefined,
   runtimeStatus: RailRuntimeStatus | undefined,
-  alerts: AlertCounts,
-): { readonly label: string; readonly tone: 'default' | 'running' | 'waiting' } {
+): { readonly label: string; readonly tone: 'default' | 'running' | 'thinking' } {
+  if (runtimeStatus?.activity === 'thinking') {
+    return { label: '思考中', tone: 'thinking' }
+  }
   if (runtimeStatus?.activity === 'running') {
     return { label: '运行中', tone: 'running' }
-  }
-  if (runtimeStatus?.attention === 'waiting_user' || alerts.actionRequiredCount > 0) {
-    return { label: '待确认', tone: 'waiting' }
   }
   return { label: formatRelativeTime(updatedAt), tone: 'default' }
 }
@@ -81,7 +80,7 @@ export function RailRow({
 }) {
   const tipMeta = summarizeAlerts(alerts)
   const hasUnread = alerts.unreadMessageState > 0
-  const meta = resolveRowMeta(updatedAt, runtimeStatus, alerts)
+  const meta = resolveRowMeta(updatedAt, runtimeStatus)
 
   return (
     <button

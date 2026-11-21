@@ -49,8 +49,8 @@ export function RailBadges({
           className="ex-badge-action"
           data-badge="action-required"
           role="img"
-          aria-label={`待你处理 ${alerts.actionRequiredCount} 项`}
-          title={`待你处理 ${alerts.actionRequiredCount} 项`}
+          aria-label="待确认"
+          title="待确认"
         />
       )}
       {alerts.workPendingReview > 0 && (

@@ -16,13 +16,14 @@ import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import { clamp, useMagneticLean, useSpring } from './spring.ts'
 
 /* Single-object inline expanding search faithful to bencho:seek:
-   closed 30px hit target with 17px lens pinned at (30 - 17) / 2 = 6.5px inset,
+   closed 32px hit target with 16px lens pinned at (32 - 16) / 2 = 8px inset,
    spring-driven width (tune 20), 90ms press beat, magnetic pull (R=74, max=3). */
-const SEEK_SHUT = 30
-const SEEK_LENS = 17
+const SEEK_SHUT = 32
+const SEEK_LENS = 16
 const SEEK_INSET = (SEEK_SHUT - SEEK_LENS) / 2
+const SEEK_HEADER_INSET_X = 16
 const SEEK_COLLAPSED_OPEN = 240
-const SEEK_EXPANDED_DEFAULT = 222
+const SEEK_EXPANDED_DEFAULT = 232
 const SEEK_SPRING_TUNE = 20
 
 type SearchEntry =
@@ -190,11 +191,34 @@ export function RailSeek({
   const [roomNote, setRoomNote] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
+  const [rightShift, setRightShift] = useState(74)
 
-  const resolvedOpenWidth = collapsed ? SEEK_COLLAPSED_OPEN : Math.max(160, openWidth)
+  const resolvedOpenWidth = collapsed ? SEEK_COLLAPSED_OPEN : Math.max(120, openWidth)
   const width = useSpring(open ? resolvedOpenWidth : SEEK_SHUT, SEEK_SPRING_TUNE, reducedMotion)
   const progress = clamp((width - SEEK_SHUT) / Math.max(1, resolvedOpenWidth - SEEK_SHUT), 0, 1)
   const sayOpacity = open || progress > 0 ? clamp((progress - 0.55) / 0.45, 0, 1) : 0
+
+  useLayoutEffect(() => {
+    if (collapsed) {
+      setRightShift(0)
+      return
+    }
+    const frame = frameRef.current
+    const header = frame?.closest<HTMLElement>('.ex-rail__top-actions')
+    if (!frame || !header) return
+    const measure = () => {
+      const headerRect = header.getBoundingClientRect()
+      const frameRect = frame.getBoundingClientRect()
+      if (headerRect.width <= 0 || frameRect.width <= 0) return
+      const shift = Math.max(0, Math.round((headerRect.right - SEEK_HEADER_INSET_X) - frameRect.right))
+      setRightShift(shift)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [collapsed, open, openWidth])
 
   useMagneticLean(frameRef, skinRef, { disabled: open || reducedMotion, radius: 74, maxPull: 3 })
 
@@ -375,6 +399,7 @@ export function RailSeek({
         '--ex-seek-shut': `${SEEK_SHUT}px`,
         '--ex-seek-lens': `${SEEK_LENS}px`,
         '--ex-seek-inset': `${SEEK_INSET}px`,
+        '--ex-seek-shift': `${rightShift}px`,
         '--ex-seek-p': progress.toFixed(3),
         '--ex-seek-say': sayOpacity.toFixed(3),
       } as CSSProperties}

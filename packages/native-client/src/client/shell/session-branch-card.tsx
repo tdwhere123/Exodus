@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { BookOpen, FileCheck2, FileText } from 'lucide-react'
 import type { ActionRequiredItem, BotRecord, DataSource, RoomMember, RoomRecord, WorkAttempt } from '@exodus/protocol'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { RespondActionInput } from './action-required-list.tsx'
@@ -35,6 +36,14 @@ export interface SessionBranchCardProps {
   readonly onClose: () => void
 }
 
+interface CompanionOutputItem {
+  readonly id: string
+  readonly kind: 'worker_result' | 'branch_doc'
+  readonly title: string
+  readonly meta: string
+  readonly targetView: ActiveBranchView
+}
+
 export function SessionBranchCard({
   open, isOverlay, hasOverlayOpen = false, dataSource, graph, bots, activeBot, activeRoom,
   roomMembers, botActivity, focusedRoomBotId, activeBranchView, onFocusRoomBot, onSelectBranchView,
@@ -44,10 +53,43 @@ export function SessionBranchCard({
   const [hoveredWorkItemId, setHoveredWorkItemId] = useState<string | null>(null)
   const [connectorPopoverOpen, setConnectorPopoverOpen] = useState(false)
   const [detailPopoverOpen, setDetailPopoverOpen] = useState(false)
+  const [stageWorkersExpanded, setStageWorkersExpanded] = useState(false)
   const cardRef = useRef<HTMLElement | null>(null)
-  const internalOverlayOpen = connectorPopoverOpen || detailPopoverOpen
-  const focusedGraph = useMemo(() => focusCompanionTracks(graph, activeRoom ? focusedRoomBotId : null),
-    [graph, activeRoom, focusedRoomBotId])
+  const internalOverlayOpen = connectorPopoverOpen || detailPopoverOpen || stageWorkersExpanded
+  const focusedGraph = useMemo(
+    () => focusCompanionTracks(graph, activeRoom ? focusedRoomBotId : null),
+    [graph, activeRoom, focusedRoomBotId],
+  )
+
+  const recentOutputs = useMemo<readonly CompanionOutputItem[]>(() => {
+    const outputs: CompanionOutputItem[] = []
+    for (const worker of focusedGraph.workers) {
+      if (worker.workItem.status !== 'completed') continue
+      outputs.push({
+        id: `out-worker:${worker.workItem.workItemId}`,
+        kind: 'worker_result',
+        title: worker.workItem.title,
+        meta: worker.targetView.resultSummary ? '产出结论' : '已完成',
+        targetView: worker.targetView,
+      })
+    }
+    if (dataSource === 'mock_unwired') {
+      const seenForks = new Set<string>()
+      for (const node of focusedGraph.nodes) {
+        if (node.kind !== 'fork' || node.targetView.kind !== 'fork') continue
+        if (seenForks.has(node.targetView.branchId)) continue
+        seenForks.add(node.targetView.branchId)
+        outputs.push({
+          id: `out-fork:${node.targetView.branchId}`,
+          kind: 'branch_doc',
+          title: node.targetView.title,
+          meta: '分支记录',
+          targetView: node.targetView,
+        })
+      }
+    }
+    return outputs.slice(0, 4)
+  }, [focusedGraph, dataSource])
 
   useEffect(() => {
     if (!open || !isOverlay || hasOverlayOpen || internalOverlayOpen) return
@@ -77,6 +119,11 @@ export function SessionBranchCard({
   const isMock = dataSource === 'mock_unwired'
   const subjectKey = activeRoom ? `room:${activeRoom.roomId}` : `bot:${activeBot!.botId}`
   const subjectName = activeRoom ? activeRoom.name : activeBot!.name
+  const forkOwner = activeBranchView.kind === 'fork'
+    ? bots.find(b => b.botId === activeBranchView.ownerBotId)
+    : undefined
+  const canOpenMemory = activeBranchView.kind === 'main' || Boolean(forkOwner)
+  const memoryBot = forkOwner ?? activeBot ?? null
 
   const handleSelectBranch = (view: ActiveBranchView) => {
     onSelectBranchView(view)
@@ -91,6 +138,7 @@ export function SessionBranchCard({
       data-card-overlay={isOverlay ? 'true' : 'false'}
       aria-label="伴侣信息卡"
     >
+      {/* Block 1: Centered Identity & Liquid Rightward Worker Stage */}
       <IdentityStage
         activeBot={activeBot}
         activeRoom={activeRoom}
@@ -102,6 +150,7 @@ export function SessionBranchCard({
         activeBranchView={activeBranchView}
         hoveredWorkItemId={hoveredWorkItemId}
         onHoverWorkItem={setHoveredWorkItemId}
+        onWorkersExpandedChange={setStageWorkersExpanded}
         onFocusRoomBot={onFocusRoomBot}
         onSelectWorker={handleSelectBranch}
         onOpenBotMemory={onOpenBotMemory}
@@ -109,22 +158,47 @@ export function SessionBranchCard({
         onBotContextMenu={onBotContextMenu}
       />
 
-      <div className="ex-companion-divider" aria-hidden="true" />
+      {/* Block 2: Compact Action Bar (Memory + Live Connector trigger) */}
+      <div className="ex-companion-actions" role="group" aria-label="快捷入口">
+        {canOpenMemory && (activeRoom ? (
+          <button
+            type="button"
+            className="ex-companion-pill"
+            data-action="open-room-memory"
+            aria-label={forkOwner ? `${forkOwner.name}，点击查看记忆` : `${activeRoom.name}，点击查看共享记忆`}
+            onClick={e => onOpenRoomMemory(activeRoom, e.currentTarget)}
+          >
+            <BookOpen size={13.5} strokeWidth={1.5} aria-hidden="true" />
+            <span>记忆</span>
+          </button>
+        ) : memoryBot ? (
+          <button
+            type="button"
+            className="ex-companion-pill"
+            data-action="open-bot-memory"
+            aria-label={`${memoryBot.name}，点击查看记忆`}
+            onClick={e => onOpenBotMemory(memoryBot, e.currentTarget)}
+          >
+            <BookOpen size={13.5} strokeWidth={1.5} aria-hidden="true" />
+            <span>记忆</span>
+          </button>
+        ) : null)}
 
-      <ConnectorDock
-        subjectKey={subjectKey}
-        subjectName={subjectName}
-        dataSource={dataSource}
-        onPopoverOpenChange={setConnectorPopoverOpen}
-      />
+        <ConnectorDock
+          subjectKey={subjectKey}
+          subjectName={subjectName}
+          dataSource={dataSource}
+          onPopoverOpenChange={setConnectorPopoverOpen}
+        />
+      </div>
 
-      <div className="ex-companion-divider" aria-hidden="true" />
-
+      {/* Block 3: Recent Activity (Workers, Forks, Pending Actions) */}
       <CompanionDelegationList
         key={`delegation:${subjectKey}`}
         graph={focusedGraph}
         actionScopeGraph={graph}
         activeBranchView={activeBranchView}
+        stageWorkersExpanded={stageWorkersExpanded}
         attemptsByWorkItem={attemptsByWorkItem}
         actionRequired={actionRequired}
         pendingActionIds={pendingActionIds}
@@ -134,19 +208,49 @@ export function SessionBranchCard({
         onSelectBranch={handleSelectBranch}
       />
 
-      <div className="ex-companion-divider" aria-hidden="true" />
+      {/* Block 4: Outputs / Artifacts (and Room Coordinator/Members when in Room mode) */}
+      <section className="ex-companion-section ex-companion-section--outputs" aria-label="输出内容">
+        <div className="ex-companion-section__label">输出内容</div>
+        {recentOutputs.length > 0 ? (
+          <div className="ex-companion-list">
+            {recentOutputs.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className="ex-companion-row ex-companion-row--output"
+                data-companion-output={item.id}
+                onClick={() => handleSelectBranch(item.targetView)}
+              >
+                <span className="ex-companion-row__icon" aria-hidden="true">
+                  {item.kind === 'worker_result'
+                    ? <FileCheck2 size={14} strokeWidth={1.5} />
+                    : <FileText size={14} strokeWidth={1.5} />}
+                </span>
+                <span className="ex-companion-row__body">
+                  <span className="ex-companion-row__label">{item.title}</span>
+                  <span className="ex-companion-row__sub">{item.meta}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="ex-companion-empty">本次对话尚无归档输出</div>
+        )}
 
-      <CompanionDetailPopovers
-        key={`details:${subjectKey}`}
-        activeRoom={activeRoom ?? null}
-        bots={bots}
-        roomMembers={roomMembers}
-        focusedRoomBotId={focusedRoomBotId}
-        onFocusRoomBot={onFocusRoomBot}
-        onPopoverOpenChange={setDetailPopoverOpen}
-        isMock={isMock}
-        subjectName={subjectName}
-      />
+        {activeRoom && (
+          <CompanionDetailPopovers
+            key={`details:${subjectKey}`}
+            activeRoom={activeRoom}
+            bots={bots}
+            roomMembers={roomMembers}
+            focusedRoomBotId={focusedRoomBotId}
+            onFocusRoomBot={onFocusRoomBot}
+            onPopoverOpenChange={setDetailPopoverOpen}
+            isMock={isMock}
+            subjectName={subjectName}
+          />
+        )}
+      </section>
     </aside>
   )
 }

@@ -241,7 +241,7 @@ export function RoomChatStream({
                       avatarSpec={author?.avatarSpec}
                       lifecycle={isDeleted ? 'deleted_tombstone' : (author?.lifecycleState ?? 'active')}
                       readiness={author?.readinessState ?? 'ready'}
-                      size={24}
+                      size={28}
                     />
                     <span
                       className={

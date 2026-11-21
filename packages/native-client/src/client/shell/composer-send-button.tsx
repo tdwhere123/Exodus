@@ -1,4 +1,4 @@
-import { ArrowUp, CornerDownRight, Square } from 'lucide-react'
+import { ArrowUp, CornerDownRight } from 'lucide-react'
 
 export interface ComposerSendButtonProps {
   readonly mode: 'bot' | 'room'
@@ -49,7 +49,7 @@ export function ComposerSendButton({
           title="停止当前回复（保留等待队列）"
           onClick={onStop}
         >
-          <Square size={10} strokeWidth={1.5} aria-hidden="true" />
+          <span className="ex-send-btn__stop-mark" aria-hidden="true" />
         </button>
       )}
 
@@ -68,7 +68,7 @@ export function ComposerSendButton({
           <ArrowUp size={16} strokeWidth={1.5} />
         </span>
         <span className="ex-send-btn__icon ex-send-btn__icon--stop" aria-hidden="true">
-          <Square size={10} strokeWidth={1.5} />
+          <span className="ex-send-btn__stop-mark" />
         </span>
       </button>
     </div>

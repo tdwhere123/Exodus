@@ -26,7 +26,7 @@ export function ExodusWordmark({ hidden = false }: { readonly hidden?: boolean }
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0.35" y2="1">
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" style={{ stopColor: 'var(--ex-wordmark-ink-top)' }} />
             <stop offset="100%" style={{ stopColor: 'var(--ex-wordmark-ink-bottom)' }} />
           </linearGradient>

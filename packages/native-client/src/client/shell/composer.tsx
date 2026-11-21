@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { AlertCircle, Folder, GitBranch } from 'lucide-react'
+import { AlertCircle, Folder, GitBranch, Upload } from 'lucide-react'
 import type {
   BotRecord,
   DataSource,
@@ -341,11 +341,6 @@ export function Composer({
   return (
     <div ref={wrapRef} className="ex-composer-wrap" data-composer-floating="true">
       {queueStripNode}
-      <ComposerRunStrip
-        state={runStripState}
-        onOpenDetails={onOpenRunDetails}
-        onStopSession={onStop}
-      />
 
       <form
         className="ex-composer"
@@ -364,9 +359,18 @@ export function Composer({
       >
         {dragOver && (
           <div className="ex-composer__drop-overlay" aria-live="polite">
-            <span>松开以添加附件</span>
+            <span className="ex-composer__drop-inner">
+              <Upload size={15} strokeWidth={1.5} aria-hidden="true" />
+              <span>松开以添加引用或文件</span>
+            </span>
           </div>
         )}
+
+        <ComposerRunStrip
+          state={runStripState}
+          onOpenDetails={onOpenRunDetails}
+          onStopSession={onStop}
+        />
 
         <ComposerAttachmentTray
           attachments={draftAttachments}

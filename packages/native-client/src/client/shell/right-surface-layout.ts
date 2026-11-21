@@ -17,9 +17,9 @@ export interface RightSurfaceLayoutResult {
 }
 
 /**
- * Coordinates the two-surface right side (Surface A: floating Session & Branch Card;
- * Surface B: full-height Right IDE Workbench Panel) across coexistence (>=1128px mainW),
- * last-opened-wins mutual exclusion with auto-restore, and <1280px overlay degradation.
+ * Coordinates the two-surface right side (Surface A: Companion Column / Session & Branch Card;
+ * Surface B: full-height Right IDE Workbench Panel) across coexistence (>=1040px mainW),
+ * last-opened-wins mutual exclusion with auto-restore, and <960px overlay degradation.
  */
 export function useRightSurfaceLayout(
   routeState: PersistedRouteState,

@@ -27,12 +27,54 @@
 }
 
 .ex-orb-wrap[data-orb-size='40'] .ex-orb--paint,
+.ex-orb-wrap[data-orb-size='48'] .ex-orb--paint,
 .ex-orb-wrap[data-orb-size='52'] .ex-orb--paint,
 .ex-orb-wrap[data-orb-size='56'] .ex-orb--paint,
 .ex-orb-wrap[data-orb-size='64'] .ex-orb--paint {
   box-shadow:
     0 1px 2px color-mix(in srgb, var(--ex-glaze-moss) 14%, transparent),
     0 4px 12px color-mix(in srgb, var(--ex-orb-sky-mid, var(--ex-glaze-moss)) 18%, transparent);
+}
+
+/* Subtle breathing halo ring for living thinking state, plus softer whisper pulse on large active orbs */
+.ex-orb-wrap[data-visual-state='thinking']::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: var(--ex-radius-full);
+  border: 1.5px solid var(--ex-orb-thinking-ring);
+  box-shadow: 0 0 12px var(--ex-orb-thinking-halo);
+  pointer-events: none;
+  animation: ex-thinking-pulse 2.6s var(--ex-ease-out) infinite;
+}
+
+.ex-orb-wrap[data-visual-state='thinking'][data-orb-size='20']::after,
+.ex-orb-wrap[data-visual-state='thinking'][data-orb-size='24']::after,
+.ex-orb-wrap[data-visual-state='thinking'][data-orb-size='28']::after,
+.ex-orb-wrap[data-visual-state='thinking'][data-orb-size='32']::after {
+  inset: -2.5px;
+  border-width: 1px;
+  box-shadow: 0 0 6px var(--ex-orb-thinking-halo);
+}
+
+.ex-orb-wrap[data-visual-state='running'][data-orb-size='40']::after,
+.ex-orb-wrap[data-visual-state='running'][data-orb-size='48']::after,
+.ex-orb-wrap[data-visual-state='running'][data-orb-size='52']::after,
+.ex-orb-wrap[data-visual-state='running'][data-orb-size='56']::after,
+.ex-orb-wrap[data-visual-state='running'][data-orb-size='64']::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: var(--ex-radius-full);
+  border: 1px solid color-mix(in oklch, var(--ex-accent) 18%, transparent);
+  box-shadow: 0 0 10px color-mix(in oklch, var(--ex-glaze-celadon) 38%, transparent);
+  pointer-events: none;
+  animation: ex-thinking-pulse 3.2s var(--ex-ease-out) infinite;
+}
+
+html[data-ex-window-hidden='true'] .ex-orb-wrap[data-visual-state='thinking']::after,
+html[data-ex-window-hidden='true'] .ex-orb-wrap[data-visual-state='running']::after {
+  animation-play-state: paused;
 }
 
 .ex-orb--tombstone {
@@ -60,9 +102,15 @@
 }
 
 /* Whisper 1px mineral contour so the linen-cream cloud base never dissolves on Mint Mist canvas;
-   deliberately no inner highlight, which would read as a glossy lip on the matte sphere. */
+   larger painterly orbs layer warm-sun upper varnish + cool-moss underglaze depth. */
 .ex-orb__rim {
   box-shadow: inset 0 0 0 1px var(--ex-orb-rim-color);
+}
+
+.ex-orb-wrap[data-orb-size='48'] .ex-orb--paint .ex-orb__rim,
+.ex-orb-wrap[data-orb-size='56'] .ex-orb--paint .ex-orb__rim,
+.ex-orb-wrap[data-orb-size='64'] .ex-orb--paint .ex-orb__rim {
+  box-shadow: inset 0 0 0 1px var(--ex-orb-rim-color), var(--ex-orb-glaze-rim);
 }
 
 /* Cluster orbs drop the contact shadow so the 1.5px cut-ring overlaps stay crisp */
@@ -83,6 +131,7 @@
   transform-origin: center center;
 }
 
+.ex-orb-wrap[data-photo='true'][data-visual-state='thinking'] .ex-orb--photo,
 .ex-orb-wrap[data-photo='true'][data-visual-state='running'] .ex-orb--photo {
   box-shadow: 0 0 0 1.5px var(--ex-canvas), 0 0 0 3px var(--ex-accent);
 }
@@ -235,27 +284,27 @@ html[data-ex-window-hidden='true'] .ex-worker-orb[data-running='true'] .ex-worke
   font-variant-numeric: tabular-nums;
 }
 
-/* Compact rail cluster: fits neatly inside the 36px left-rail avatar gutter so every row title aligns cleanly */
+/* Compact rail & stage cluster: scales proportionally at 32px / 48px / 56px with 16px overflow badge */
 .ex-room-cluster--compact {
-  width: 34px;
-  height: 26px;
+  width: var(--ex-cluster-size, 32px);
+  height: var(--ex-cluster-size, 32px);
   justify-content: flex-start;
 }
 
 .ex-room-cluster--compact .ex-room-cluster__secondary {
-  margin-left: -8px;
-  margin-top: -5px;
+  margin-left: calc(var(--ex-cluster-size, 32px) * -0.34);
+  margin-top: calc(var(--ex-cluster-size, 32px) * -0.26);
 }
 
 .ex-room-cluster--compact .ex-room-cluster__overflow {
   position: absolute;
   right: -4px;
-  bottom: -3px;
+  bottom: -2px;
   margin-left: 0;
-  padding: 0 3px;
-  height: 14px;
-  min-width: 14px;
-  line-height: 14px;
+  padding: 0 4px;
+  height: 16px;
+  min-width: 16px;
+  line-height: 16px;
   font-size: 10px;
   font-weight: 500;
   text-align: center;
@@ -330,7 +379,15 @@ html[data-ex-window-hidden='true'] .ex-worker-orb[data-running='true'] .ex-worke
 
 @media (prefers-reduced-motion: reduce) {
   .ex-worker-orb__ring,
-  .ex-worker-orb__fill {
+  .ex-worker-orb__fill,
+  .ex-orb-wrap[data-visual-state='thinking']::after,
+  .ex-orb-wrap[data-visual-state='running']::after {
     animation: none !important;
+  }
+
+  .ex-orb-wrap[data-visual-state='thinking']::after,
+  .ex-orb-wrap[data-visual-state='running']::after {
+    opacity: 0.45;
+    transform: none !important;
   }
 }

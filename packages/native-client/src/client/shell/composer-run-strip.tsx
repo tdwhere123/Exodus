@@ -22,7 +22,7 @@ export function ComposerRunStrip({
 
   return (
     <div
-      className="ex-run-strip"
+      className="ex-run-strip ex-run-strip--integrated"
       data-run-strip={state.kind}
       role="status"
       aria-live="polite"
@@ -34,8 +34,8 @@ export function ComposerRunStrip({
           <svg
             className="ex-run-strip__ring"
             viewBox="0 0 16 16"
-            width={12}
-            height={12}
+            width={11}
+            height={11}
             fill="none"
             aria-hidden="true"
           >
@@ -44,7 +44,7 @@ export function ComposerRunStrip({
               cy="8"
               r="6.25"
               stroke="currentColor"
-              strokeWidth="1.4"
+              strokeWidth="1.5"
               strokeLinecap="round"
               strokeDasharray="2.2 2.2"
             />

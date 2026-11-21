@@ -44,7 +44,7 @@ export function DelegationRow({
             <WorkerOrb
               {...(item.callerBot ? { callerAvatarSpec: item.callerBot.avatarSpec } : {})}
               running={item.status === 'running'}
-              size={20}
+              size={22}
               decorative
             />
           )}

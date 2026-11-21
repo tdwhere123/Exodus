@@ -80,16 +80,14 @@ export function LeftRail({
   const tipMeasureRef = useRef<HTMLSpanElement>(null)
 
   const reducedMotion = useReducedMotion()
-  const [seekExpandedWidth, setSeekExpandedWidth] = useState(222)
+  const [seekExpandedWidth, setSeekExpandedWidth] = useState(232)
 
   useLayoutEffect(() => {
     const header = topActionsRef.current
     if (!header || collapsed) return
     const measure = () => {
-      const style = window.getComputedStyle(header)
-      const padLeft = parseFloat(style.paddingLeft) || 16
-      const padRight = parseFloat(style.paddingRight) || 10
-      const inner = Math.round(header.clientWidth - padLeft - padRight)
+      /* Expand strictly inside the rail header bounds: left 16px to right 16px. */
+      const inner = Math.round(header.clientWidth - 32)
       if (inner >= 120) setSeekExpandedWidth(inner)
     }
     measure()
@@ -198,7 +196,7 @@ export function LeftRail({
     ? (alerts[primaryBinding?.bindingId ?? primaryBot.botId] ?? alerts[primaryBot.botId] ?? EMPTY_ALERT_COUNTS)
     : EMPTY_ALERT_COUNTS
   const primaryStatus = primaryBot ? botActivity?.[primaryBot.botId] : undefined
-  const rowAvatarSize = collapsed ? 28 : 26
+  const rowAvatarSize = 32
 
   return (
     <aside
@@ -255,8 +253,8 @@ export function LeftRail({
               onBlur={collapsed ? hideFluidTip : undefined}
             >
               {collapsed
-                ? <PanelLeftOpen size={17} strokeWidth={1.5} />
-                : <PanelLeftClose size={17} strokeWidth={1.5} />}
+                ? <PanelLeftOpen size={16} strokeWidth={1.5} />
+                : <PanelLeftClose size={16} strokeWidth={1.5} />}
             </button>
           </div>
         </div>

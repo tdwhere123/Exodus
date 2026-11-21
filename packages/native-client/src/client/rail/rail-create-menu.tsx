@@ -3,15 +3,15 @@ import { Plus, Sparkles, Upload, Users } from 'lucide-react'
 import { clamp, LIQUID_STILL, usePhysicsSpring } from './spring.ts'
 
 /* Single-body concentric create menu faithful to bencho:liq-create:
-   closed 30px hit target (r=8) morphs via LIQUID_STILL (no overshoot, ~180ms)
-   into a 212px wide panel (r=20, pad=10, concentric row r=10, 34px rows)
-   after a 60ms handoff from a 120ms press yield. */
-const CRT_SHUT = 30
+   closed 32px hit target (r=8) morphs via LIQUID_STILL (no overshoot, ~180ms)
+   into a 216px wide panel (r=18, pad=8, concentric row r=10, 40px airy rows)
+   after a 60ms handoff from a gentle press yield. */
+const CRT_SHUT = 32
 const CRT_SHUT_R = 8
-const CRT_OPEN_W = 212
-const CRT_OPEN_H = 128
-const CRT_PANEL_R = 20
-const CRT_PAD = 10
+const CRT_OPEN_W = 216
+const CRT_OPEN_H = 140
+const CRT_PANEL_R = 18
+const CRT_PAD = 8
 const CRT_ROW_R = CRT_PANEL_R - CRT_PAD
 
 type CreateAction = {
@@ -201,7 +201,7 @@ export function RailCreateMenu({
           onFocus={collapsed && !open ? e => onTipEnter(e.currentTarget, '新建或导入') : undefined}
           onBlur={collapsed ? onTipLeave : undefined}
         >
-          <Plus size={17} strokeWidth={1.5} aria-hidden="true" />
+          <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
         </button>
 
         {panelMounted && (

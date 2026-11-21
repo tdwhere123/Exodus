@@ -63,23 +63,28 @@ export function TurnProcessRow({ process }: { readonly process: TurnProcessView 
         <ChevronRight size={12} strokeWidth={1.5} className="ex-process__chevron" aria-hidden="true" />
       </button>
 
-      {expanded && collapsibleSteps.length > 0 && (
-        <ol className="ex-process__panel" aria-label="执行步骤详情">
-          {collapsibleSteps.map(step => (
-            <li key={step.id} className={`ex-process__step ex-process__step--${step.status}`}>
-              <span className="ex-process__step-icon">
-                <StepGlyph step={step} />
-              </span>
-              <span className="ex-process__step-body">
-                <span className="ex-process__step-title">{step.title}</span>
-                {step.detail && <span className="ex-process__step-detail">{step.detail}</span>}
-              </span>
-              {step.durationLabel && (
-                <span className="ex-process__step-dur ex-tabular">{step.durationLabel}</span>
-              )}
-            </li>
-          ))}
-        </ol>
+      {collapsibleSteps.length > 0 && (
+        <div className="ex-process__fold" aria-hidden={!expanded}>
+          <div className="ex-process__fold-inner">
+            <ol className="ex-process__panel" aria-label="执行步骤详情">
+              {collapsibleSteps.map(step => (
+                <li key={step.id} className={`ex-process__step ex-process__step--${step.status}`}>
+                  <span className="ex-process__step-node" aria-hidden="true" />
+                  <span className="ex-process__step-icon">
+                    <StepGlyph step={step} />
+                  </span>
+                  <span className="ex-process__step-body">
+                    <span className="ex-process__step-title">{step.title}</span>
+                    {step.detail && <span className="ex-process__step-detail">{step.detail}</span>}
+                  </span>
+                  {step.durationLabel && (
+                    <span className="ex-process__step-dur ex-tabular">{step.durationLabel}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
       )}
 
       {/* Waiting-approval and failed steps never hide inside the collapsed summary. */}

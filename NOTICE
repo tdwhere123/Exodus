@@ -72,13 +72,13 @@ Adapted MIT frontend interaction & layout components (`packages/native-client`)
 -------------------------------------------------------------------------------
 Solid Glass (`composer`, `agent-workspace` background tasks): MIT License,
 Copyright (c) 2026 DeepLethe (source via UI-Vault `batches/solidglass-01/LICENSE`).
-Kokonut UI (`scroll-index`, `ai-branches` reference): MIT License,
+Kokonut UI (`scroll-index` mechanics, `ai-branches`, `ai-agent-lanes`, `detent-dial` physics): MIT License,
 Copyright (c) 2025 kokonutUI (https://github.com/kokonut-labs/kokonutui,
 upstream rev `a16d64c0d99ab5c6304ebcb88860d8d8bf201fd0`).
 Motion Primitives (`morphing-popover` semantics): MIT License,
 Copyright (c) 2024 ibelick (source via UI-Vault `batches/motion-source/LICENSE.md`).
-Bencho (`seek`, `liq-create` spring & single-body geometry): MIT License
-(recorded in UI-Vault `apps/atlas-sample/LICENSES.md`).
+Bencho (`seek`, `liq-create` spring & single-body geometry): MIT License,
+Copyright (c) Bencho contributors (recorded in UI-Vault `apps/atlas-sample/LICENSES.md`).
 No Leibox code, stylesheets, or assets are copied or redistributed.
 
 Alaya (Do-SOUL Alaya)

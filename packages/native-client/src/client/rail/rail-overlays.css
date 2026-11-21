@@ -87,8 +87,8 @@
 /* ── bencho:seek single-object inline expanding search ─────────────────── */
 .ex-seek {
   position: relative;
-  width: var(--ex-seek-shut, 30px);
-  height: var(--ex-seek-shut, 30px);
+  width: var(--ex-seek-shut, 32px);
+  height: var(--ex-seek-shut, 32px);
   flex-shrink: 0;
   z-index: 30;
 }
@@ -102,13 +102,14 @@
   box-sizing: border-box;
   position: absolute;
   top: 0;
-  right: calc(-64px * var(--ex-seek-p, 0));
-  width: var(--ex-seek-w, 30px);
-  height: var(--ex-seek-shut, 30px);
+  right: calc(var(--ex-seek-shift, 0px) * -1 * var(--ex-seek-p, 0));
+  width: var(--ex-seek-w, 32px);
+  max-width: calc(var(--ex-rail-width) - 32px);
+  height: var(--ex-seek-shut, 32px);
   border-radius: var(--ex-radius-sm);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--ex-ink-secondary);
+  color: var(--ex-ink-tertiary);
   overflow: hidden;
   transform: translate3d(var(--ex-lx, 0px), var(--ex-ly, 0px), 0) scale(1);
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out), border-color var(--ex-dur-micro) var(--ex-ease-out), border-radius var(--ex-dur-micro) var(--ex-ease-out), box-shadow var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out), transform 120ms var(--ex-ease-out);
@@ -117,6 +118,7 @@
 .ex-seek[data-collapsed='true'] .ex-seek__skin {
   left: 0;
   right: auto;
+  max-width: none;
 }
 
 .ex-seek[data-open='false'] .ex-seek__skin:hover {
@@ -240,9 +242,10 @@
   --ex-drop-pad: 6px;
   --ex-drop-hit-r: calc(var(--ex-radius-md) - var(--ex-drop-pad));
   position: absolute;
-  top: calc(var(--ex-seek-shut, 30px) + 6px);
-  right: -64px;
-  width: var(--ex-seek-open-w, 222px);
+  top: calc(var(--ex-seek-shut, 32px) + 6px);
+  right: calc(var(--ex-seek-shift, 0px) * -1);
+  width: var(--ex-seek-open-w, 232px);
+  max-width: calc(var(--ex-rail-width) - 32px);
   background: var(--ex-popover-surface);
   border: 1px solid var(--ex-border);
   border-radius: var(--ex-radius-md);
@@ -255,6 +258,7 @@
 .ex-seek[data-collapsed='true'] .ex-seek__dropdown {
   left: 0;
   right: auto;
+  max-width: none;
 }
 
 @keyframes ex-seek-drop-in {
@@ -288,7 +292,8 @@
   align-items: center;
   gap: var(--ex-space-2);
   width: 100%;
-  padding: 6px var(--ex-space-2);
+  min-height: 42px;
+  padding: 6px var(--ex-space-3);
   border: 0;
   border-radius: var(--ex-drop-hit-r);
   background: transparent;
@@ -342,8 +347,8 @@
 /* ── bencho:liq-create single-body concentric create menu ─────────────── */
 .ex-crt {
   position: relative;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   z-index: 26;
 }
@@ -357,12 +362,12 @@
   border: 1px solid transparent;
   box-shadow: none;
   transform-origin: top right;
-  transition: background-color 140ms var(--ex-ease-out), border-color 140ms var(--ex-ease-out), box-shadow 180ms var(--ex-ease-out), transform 120ms var(--ex-ease-out);
+  transition: background-color 140ms var(--ex-ease-out), border-color 140ms var(--ex-ease-out), box-shadow 180ms var(--ex-ease-out), transform 140ms var(--ex-ease-spring);
 }
 
 .ex-crt[data-side='right'] .ex-crt__body { transform-origin: top left; }
 .ex-crt[data-open='false'] .ex-crt__body:hover { background: var(--ex-surface-hover); }
-.ex-crt[data-sink='true'] .ex-crt__body { transform: scale(0.9); }
+.ex-crt[data-sink='true'] .ex-crt__body { transform: scale(0.92); }
 
 .ex-crt__body[data-morphed='true'],
 .ex-crt[data-open='true'] .ex-crt__body {
@@ -375,13 +380,13 @@
   position: absolute;
   top: 0;
   right: 0;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 0;
   border-radius: var(--ex-radius-sm);
   background: transparent;
-  color: var(--ex-ink-secondary);
+  color: var(--ex-ink-tertiary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -395,9 +400,9 @@
 .ex-crt[data-open='true'] .ex-crt__trigger { opacity: 0; pointer-events: none; }
 
 .ex-crt__panel {
-  width: 210px;
+  width: 214px;
   box-sizing: border-box;
-  padding: var(--ex-crt-pad, 10px);
+  padding: var(--ex-crt-pad, 8px);
   pointer-events: none;
 }
 
@@ -415,7 +420,7 @@
 .ex-crt__item {
   opacity: 0;
   transform: translateY(4px);
-  transition: opacity 140ms var(--ex-ease-out), transform 160ms var(--ex-ease-out);
+  transition: opacity 160ms var(--ex-ease-out), transform 200ms var(--ex-ease-spring);
 }
 
 .ex-crt[data-open='true'] .ex-crt__item {
@@ -429,13 +434,14 @@
   justify-content: space-between;
   gap: var(--ex-space-3);
   width: 100%;
-  height: 34px;
-  padding: 0 10px;
+  height: 40px;
+  padding: 10px 14px;
   border: 0;
   border-radius: var(--ex-crt-row-r, 10px);
   background: transparent;
   color: var(--ex-ink);
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
   cursor: pointer;
   text-align: left;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out);

@@ -1,9 +1,37 @@
 :root {
   --ex-ease-spring: linear(0, .18 7%, .52 16%, .82 27%, .98 38%, 1.035 48%, 1.03 58%, 1.01 70%, 1);
   --ex-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ex-ease-track: cubic-bezier(0.23, 1, 0.32, 1);
   --ex-dur-micro: 150ms;
   --ex-dur-component: 240ms;
   --ex-dur-spatial: 400ms;
+}
+
+@keyframes ex-morph-in {
+  from {
+    opacity: 0;
+    clip-path: var(--ex-morph-from, inset(0 round var(--ex-radius-sm)));
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 round var(--ex-morph-radius, var(--ex-radius-card)));
+  }
+}
+
+.ex-morph {
+  transform-origin: var(--ex-morph-origin, top center);
+  animation: ex-morph-in 320ms var(--ex-ease-spring) both;
+}
+
+@keyframes ex-thinking-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.08);
+  }
 }
 
 @keyframes ex-fade-in {
@@ -65,6 +93,12 @@
     --ex-dur-micro: 120ms;
     --ex-dur-component: 150ms;
     --ex-dur-spatial: 150ms;
+  }
+
+  .ex-morph {
+    animation-name: ex-fade-in;
+    animation-duration: 120ms !important;
+    clip-path: none !important;
   }
 
   *,

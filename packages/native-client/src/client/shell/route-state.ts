@@ -4,7 +4,7 @@ import { RIGHT_PANEL_DEFAULT, RIGHT_PANEL_MIN } from './panel-resize.ts'
 export type RouteKind = 'bot' | 'room' | 'onboarding' | 'settings' | 'profile'
 type ConversationRouteKind = Extract<RouteKind, 'bot' | 'room'>
 type StaticRouteKind = Extract<RouteKind, 'profile' | 'settings'>
-export type IdePanelTab = 'files' | 'preview' | 'changes'
+export type IdePanelTab = 'files' | 'preview' | 'changes' | 'terminal' | 'pr'
 export type RightPanelTab = IdePanelTab | null
 export type SuspendedSurface = 'session' | 'panel' | null
 export type MemoryFocus = { readonly scope: MemoryScope, readonly memoryRef: MemoryRef | null }
@@ -34,9 +34,10 @@ export type PersistedRouteState = {
 }
 
 const STORAGE_KEY = 'exodus.workspace.routeState.v1'
+export const RAIL_WIDTH_PX = 264
 export const DEFAULT_RIGHT_PANEL_WIDTH = RIGHT_PANEL_DEFAULT
-export const CARD_DOCK_MIN_VIEWPORT = 1280
-export const COEXIST_MAIN_MIN_WIDTH = 1128
+export const CARD_DOCK_MIN_VIEWPORT = 960
+export const COEXIST_MAIN_MIN_WIDTH = 1040
 
 export function defaultSessionCardOpen(): boolean {
   if (typeof window === 'undefined') return true
@@ -48,7 +49,7 @@ export function canRightSurfacesCoexist(
   railCollapsed: boolean,
   rightPanelWidth: number,
 ): boolean {
-  const railW = railCollapsed ? 64 : 248
+  const railW = railCollapsed ? 64 : RAIL_WIDTH_PX
   const mainW = viewportWidth - railW - rightPanelWidth
   return mainW >= COEXIST_MAIN_MIN_WIDTH
 }
@@ -106,7 +107,11 @@ export function jumpToMessageRoute(
 }
 
 function isIdePanelTab(value: unknown): value is IdePanelTab {
-  return value === 'files' || value === 'preview' || value === 'changes'
+  return value === 'files'
+    || value === 'preview'
+    || value === 'changes'
+    || value === 'terminal'
+    || value === 'pr'
 }
 
 function restoreReturnContext(context: ReturnContext | undefined): ReturnContext | undefined {

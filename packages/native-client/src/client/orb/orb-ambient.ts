@@ -22,7 +22,11 @@ export type WeatherOrbRegistration = {
 
 type TrackedEntry = WeatherOrbRegistration & {
   offscreen: boolean
+  lastPaintedMs: number
 }
+
+const ACTIVE_INTERVAL_MS = 16
+const SLOW_INTERVAL_MS = 33
 
 const entries = new Map<HTMLElement, TrackedEntry>()
 let observer: IntersectionObserver | null = null
@@ -77,19 +81,24 @@ function tick(now: number): void {
   rafId = null
   if (documentHidden || reducedMotion) return
 
-  const minIntervalMs = hasAnyActiveTempo() ? 16 : 33
+  const minIntervalMs = hasAnyActiveTempo() ? ACTIVE_INTERVAL_MS : SLOW_INTERVAL_MS
   if (now - lastFrameTs >= minIntervalMs) {
     lastFrameTs = now
     const usingShader = isOrbShaderActive()
     const startedAt = nowMs()
-    let activeCount = 0
+    let animatableCount = 0
+    let paintedCount = 0
     for (const entry of entries.values()) {
       if (!isEntryAnimatable(entry)) continue
-      activeCount += 1
+      animatableCount += 1
+      const entryInterval = entry.tempo === 'active' ? ACTIVE_INTERVAL_MS : SLOW_INTERVAL_MS
+      if (now - entry.lastPaintedMs < entryInterval) continue
+      entry.lastPaintedMs = now
+      paintedCount += 1
       paintEntry(entry, now)
     }
-    if (activeCount === 0) return
-    if (usingShader) noteShaderTickCost(nowMs() - startedAt)
+    if (animatableCount === 0) return
+    if (usingShader && paintedCount > 0) noteShaderTickCost(nowMs() - startedAt)
   } else {
     let anyAnimatable = false
     for (const entry of entries.values()) {
@@ -196,13 +205,15 @@ export function registerWeatherOrb(reg: WeatherOrbRegistration): () => void {
     reg.element.dataset.offscreen = 'false'
   }
 
-  const tracked: TrackedEntry = { ...reg, offscreen }
+  const tracked: TrackedEntry = { ...reg, offscreen, lastPaintedMs: 0 }
   entries.set(reg.element, tracked)
   observer?.observe(reg.element)
 
   // Paint synchronously on mount/update so screenshots never flash blank; paused orbs use the
   // deterministic t=0 frame, animated ones start at the live clock to avoid a first-tick jump.
-  paintEntry(tracked, isEntryAnimatable(tracked) ? nowMs() : 0)
+  const initialTime = isEntryAnimatable(tracked) ? nowMs() : 0
+  tracked.lastPaintedMs = initialTime
+  paintEntry(tracked, initialTime)
   syncScheduler()
 
   return () => {

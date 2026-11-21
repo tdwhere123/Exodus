@@ -29,10 +29,12 @@ uniform vec3 u_fog;
 uniform vec4 u_fx;        // breeze wind ribbons, sunbreak rays, rain threads, overcast
 uniform vec4 u_tone;      // desaturate, parchment veil, warm crests, cloud lift
 uniform vec2 u_motion;    // cloud flow speed, detail (0 compact .. 1 rich)
+uniform float u_think;    // thinking inward pearl-mist vortex + inner luminescence pulse
 
 const vec3 LINEN = vec3(0.980, 0.949, 0.902);
 const vec3 WARM_CREAM = vec3(0.965, 0.892, 0.790);
 const vec3 HONEY_GOLD = vec3(0.984, 0.882, 0.678);
+const vec3 PEARL_CELADON = vec3(0.847, 0.914, 0.871);
 const vec3 RAIN_THREAD = vec3(0.962, 0.955, 0.938);
 
 float hash(vec2 p) {
@@ -206,14 +208,44 @@ void main() {
   col = mix(col, foldCol, foldCover * (1.0 - mainCover * 0.48));
   col = mix(col, mainCloud, mainCover);
 
-  // Breeze mood: silky warm apricot-cream wind ribbons gliding smoothly along the diagonal.
+  // Breeze mood: layered diagonal painterly brushstrokes + luminous warm-sun sweep across the deck.
   if (u_fx.x > 0.0) {
-    float waveA = exp(-pow((c.y - 0.16 - 0.10 * sin(c.x * 1.8 - t * 1.15 + u_seed.x)) * 2.7, 2.0));
-    float waveB = exp(-pow((c.y + 0.16 - 0.08 * cos(c.x * 1.6 - t * 0.92 + u_seed.y)) * 3.1, 2.0));
-    float windGrain = brushField(c + vec2(-t * 0.56, 0.0) + u_seed.zw * 0.6, 0.72, 6.0, octaves);
-    float breath = 0.74 + 0.26 * sin(t * 2.3 + u_seed.y);
-    float ribbon = smoothstep(0.40, 0.75, windGrain) * (waveA + waveB * 0.68) * breath * u_fx.x;
-    col = mix(col, WARM_CREAM, clamp(ribbon * 0.60, 0.0, 0.64));
+    float waveA = exp(-pow((c.y - 0.20 - 0.11 * sin(c.x * 1.9 - t * 1.32 + u_seed.x)) * 2.6, 2.0));
+    float waveB = exp(-pow((c.y + 0.14 - 0.09 * cos(c.x * 1.65 - t * 1.04 + u_seed.y)) * 3.0, 2.0));
+    float waveC = exp(-pow((c.y - 0.02 - 0.07 * sin(c.x * 2.4 - t * 1.58 + u_seed.x * 1.7)) * 3.6, 2.0));
+    float windGrain = brushField(c + vec2(-t * 0.68, 0.0) + u_seed.zw * 0.6, 0.72, 6.2, octaves);
+    float fineStroke = brushField(sc + vec2(-t * 0.84, 0.12) + u_seed.wz * 0.5, 1.15, 7.4, max(2.0, octaves - 1.0));
+    float breath = 0.74 + 0.26 * sin(t * 2.4 + u_seed.y);
+    float ribbon = (smoothstep(0.38, 0.74, windGrain) * (waveA + waveB * 0.72)
+      + smoothstep(0.46, 0.82, fineStroke) * waveC * 0.58) * breath * u_fx.x;
+    col = mix(col, WARM_CREAM, clamp(ribbon * 0.64, 0.0, 0.68));
+
+    // Luminous warm-sun band sweeping organically along the diagonal across the cloud crests.
+    float sweepPos = fract(t * 0.24 + u_seed.x * 0.15) * 2.8 - 1.4;
+    float sunBand = exp(-pow((c.x - sweepPos) * 1.65, 2.0)) * (0.48 + 0.52 * smoothstep(-0.35, 0.45, c.y));
+    float sunBrush = smoothstep(0.32, 0.78, broad) * sunBand * (0.62 + 0.38 * mainCover) * u_fx.x;
+    col = mix(col, mix(WARM_CREAM, HONEY_GOLD, 0.45), clamp(sunBrush * 0.48, 0.0, 0.46));
+  }
+
+  // Thinking mood: inward-gathering luminous pearl mist vortex + warm-celadon inner luminescence pulse.
+  if (u_think > 0.0) {
+    vec2 vp = p - vec2(-0.04, 0.05);
+    float vRad = length(vp);
+    float vAng = atan(vp.y, vp.x);
+    float spiral = vAng + (1.0 - clamp(vRad, 0.0, 1.0)) * 2.25 - t * 0.72 + u_seed.x;
+    vec2 swirlUv = vec2(cos(spiral), sin(spiral)) * (vRad * 2.15) + vec2(0.0, t * 0.38) + u_seed.zw * 0.5;
+    float mistArm = fbm(swirlUv * vec2(1.45, 2.15), max(2.0, octaves));
+    float inwardBand = sin(spiral * 3.0 + vRad * 5.2 + t * 1.15) * 0.5 + 0.5;
+    float vortexEnv = smoothstep(0.96, 0.20, vRad) * smoothstep(0.03, 0.26, vRad);
+    float pearlWhorl = smoothstep(0.36, 0.78, mistArm) * (0.42 + 0.58 * inwardBand) * vortexEnv;
+
+    float pulse = 0.62 + 0.38 * sin(t * 1.68 + u_seed.y);
+    float coreGlow = exp(-vRad * vRad * 3.35) * pulse;
+    vec3 heartLight = mix(PEARL_CELADON, LINEN, 0.56);
+    vec3 mistTint = mix(LINEN, PEARL_CELADON, 0.44);
+
+    col = mix(col, mistTint, clamp(pearlWhorl * 0.56 * u_think, 0.0, 0.58));
+    col = mix(col, mix(heartLight, WARM_CREAM, 0.24), clamp(coreGlow * 0.52 * u_think, 0.0, 0.54));
   }
 
   // Sunbreak mood: luminous painterly golden rays fanning from upper-left-center across the domes.

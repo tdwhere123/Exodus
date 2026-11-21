@@ -1,29 +1,34 @@
-/* Unified left hidden-branch slim spine rail */
+/* Sole left-edge conversation & branch track (ai-branches + ai-agent-lanes) */
 
 .ex-spine-rail {
   position: absolute;
-  left: 16px;
+  left: 12px;
   top: 72px;
   bottom: calc(var(--ex-composer-h, 120px) + 24px);
-  width: 18px;
+  width: 28px;
   z-index: var(--ex-z-stage-spine);
   isolation: isolate;
   background: transparent;
   pointer-events: auto;
-  transition: width 240ms var(--ex-ease-out);
+  transition: width 240ms var(--ex-ease-track);
 }
 
-/* 28px resting hover hit zone extending softly right of the 18px spine */
+.ex-center__canvas[data-floating-header='true'] .ex-spine-rail {
+  top: 112px;
+}
+
+/* Soft resting hover hit zone */
 .ex-spine-rail::before {
   content: '';
   position: absolute;
-  left: -4px;
+  left: -6px;
   top: 0;
   bottom: 0;
-  width: 28px;
+  width: 36px;
   pointer-events: auto;
 }
 
+/* Frosted glass expansion backing */
 .ex-spine-rail::after {
   content: '';
   position: absolute;
@@ -36,12 +41,12 @@
   border: 1px solid var(--ex-glass-border);
   box-shadow: var(--ex-shadow-overlay);
   opacity: 0;
-  transition: opacity 180ms var(--ex-ease-out);
+  transition: opacity 180ms var(--ex-ease-track);
   pointer-events: none;
 }
 
 .ex-spine-rail[data-expanded='true'] {
-  width: 232px;
+  width: 248px;
 }
 
 .ex-spine-rail[data-expanded='true']::after {
@@ -54,143 +59,218 @@
   height: 100%;
 }
 
-.ex-spine-rail__line {
+.ex-spine-rail__canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  -webkit-mask-image: var(--ex-track-fade-mask);
+  mask-image: var(--ex-track-fade-mask);
+  pointer-events: none;
+}
+
+.ex-spine-rail__svg {
+  display: block;
+  overflow: visible;
+}
+
+/* Main vertical track line */
+.ex-spine-rail__main-line {
+  stroke: var(--ex-track-line);
+}
+
+/* Spring-animated lit viewport bar (GPU transform only) */
+.ex-spine-rail__lit-bar {
   position: absolute;
-  left: 8.5px;
+  left: 11.125px;
   top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--ex-spine-line);
+  width: 1.75px;
+  height: 1px;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-track-lit);
+  transform-origin: top center;
+  transition: transform 320ms var(--ex-ease-spring);
   pointer-events: none;
+  z-index: 1;
 }
 
-.ex-spine-rail__origin-hook {
-  position: absolute;
-  left: 0;
-  top: -12px;
-  color: var(--ex-spine-branch-line);
-  pointer-events: none;
+/* Turn nodes: hollow user, filled bot, active halo */
+.ex-spine-rail__node-halo {
+  fill: var(--ex-track-halo);
 }
 
-/* Proportional turn ticks */
-.ex-spine-rail__tick {
+.ex-spine-rail__node-user {
+  fill: var(--ex-center-surface);
+  stroke: var(--ex-track-node);
+  transition: stroke var(--ex-dur-micro) var(--ex-ease-track);
+}
+
+.ex-spine-rail__node-user--in-view {
+  stroke: var(--ex-ink-secondary);
+}
+
+.ex-spine-rail__node-user--active {
+  stroke: var(--ex-track-lit);
+}
+
+.ex-spine-rail__node-bot {
+  fill: var(--ex-track-node);
+  transition: fill var(--ex-dur-micro) var(--ex-ease-track);
+}
+
+.ex-spine-rail__node-bot--in-view {
+  fill: var(--ex-ink-secondary);
+}
+
+.ex-spine-rail__node-bot--active {
+  fill: var(--ex-track-lit);
+}
+
+/* Fork cubic bezier stub */
+.ex-spine-rail__fork-path {
+  stroke: var(--ex-track-fork);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition:
+    stroke var(--ex-dur-micro) var(--ex-ease-track),
+    stroke-dashoffset 280ms var(--ex-ease-track);
+}
+
+.ex-spine-rail[data-expanded='true'] .ex-spine-rail__fork-path {
+  animation: ex-track-draw-in 320ms var(--ex-ease-track) both;
+}
+
+.ex-spine-rail__fork-tip {
+  fill: var(--ex-fork-icon-ink);
+}
+
+/* Worker dashed stub + running flow + completed join-back */
+.ex-spine-rail__worker-path {
+  stroke: var(--ex-track-worker);
+  transition: stroke var(--ex-dur-micro) var(--ex-ease-track);
+}
+
+.ex-spine-rail__worker-path--running {
+  stroke: var(--ex-status-running-icon);
+  animation: ex-track-dash-flow 1.4s linear infinite;
+}
+
+.ex-spine-rail__worker-join {
+  stroke: var(--ex-accent);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  opacity: 0.72;
+}
+
+.ex-spine-rail[data-expanded='true'] .ex-spine-rail__worker-join {
+  animation: ex-track-draw-in 360ms var(--ex-ease-track) both;
+}
+
+.ex-spine-rail__worker-pulse {
+  fill: var(--ex-track-halo);
+  animation: ex-thinking-pulse 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ex-spine-rail__worker-glyph--running {
+  fill: var(--ex-status-running-icon);
+}
+
+.ex-spine-rail__worker-glyph--waiting {
+  fill: var(--ex-status-waiting-icon);
+}
+
+.ex-spine-rail__worker-glyph--failed {
+  fill: var(--ex-center-surface);
+  stroke: var(--ex-status-failed-icon);
+}
+
+.ex-spine-rail__worker-glyph--reconcile {
+  fill: var(--ex-center-surface);
+  stroke: var(--ex-status-unknown-icon);
+}
+
+.ex-spine-rail__worker-glyph--completed {
+  fill: var(--ex-accent);
+}
+
+.ex-spine-rail__worker-glyph--inactive {
+  fill: var(--ex-center-surface);
+  stroke: var(--ex-track-worker);
+}
+
+/* Accessible hit buttons over each turn node */
+.ex-spine-rail__node-btn {
   position: absolute;
+  top: 0;
   left: 0;
   width: 24px;
-  height: 14px;
+  height: 16px;
   padding: 0;
   border: 0;
+  border-radius: var(--ex-radius-full);
   background: transparent;
-  transform: translateY(-50%);
   cursor: pointer;
-  z-index: 2;
+  z-index: 3;
 }
 
-.ex-spine-rail__bar {
-  position: absolute;
-  left: 5px;
-  top: 50%;
-  width: 8px;
-  height: 1.5px;
-  border-radius: var(--ex-radius-full);
-  background: var(--ex-tick-rail);
-  transform: translateY(-50%);
-  transition:
-    width var(--ex-dur-micro) var(--ex-ease-out),
-    background-color var(--ex-dur-micro) var(--ex-ease-out);
+.ex-spine-rail__node-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ex-focus-ring);
 }
 
-.ex-spine-rail__tick[data-state='in-view'] .ex-spine-rail__bar {
-  width: 10px;
-  background: var(--ex-tick-rail-hover);
-}
-
-.ex-spine-rail__tick[data-state='active'] .ex-spine-rail__bar,
-.ex-spine-rail__tick:hover .ex-spine-rail__bar,
-.ex-spine-rail__tick:focus-visible .ex-spine-rail__bar {
-  width: 12px;
-  background: var(--ex-tick-rail-active);
-}
-
-/* Tiny 2.5px fork hint dot visible at rest only on fork cut-point ticks */
-.ex-spine-rail__fork-dot {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  width: 2.5px;
-  height: 2.5px;
-  border-radius: var(--ex-radius-full);
-  background: var(--ex-fork-icon-ink);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-/* Fluid single-line preview when hovering a tick */
+/* Hovered turn snippet preview */
 .ex-spine-rail__preview {
   position: absolute;
-  left: 26px;
-  max-width: 196px;
-  padding: 2px 7px;
+  top: 0;
+  left: 60px;
+  max-width: 180px;
+  padding: 3px 8px;
   border-radius: var(--ex-radius-xs);
   background: var(--ex-popover-surface);
   border: 1px solid var(--ex-hairline);
   color: var(--ex-ink-secondary);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--ex-text-meta);
+  line-height: var(--ex-leading-meta);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transform: translateY(-50%);
   pointer-events: none;
-  z-index: 4;
+  z-index: 5;
 }
 
-/* Hidden sibling Fork branches — revealed only when spine rail expands */
-.ex-spine-rail__branches {
+/* Staggered branch & worker labels aligned at x=60 when expanded */
+.ex-spine-rail__lanes {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-.ex-spine-rail__branch {
+.ex-spine-rail__lane-item {
   position: absolute;
-  left: 14px;
+  top: 0;
+  left: 60px;
   right: 0;
-  display: flex;
-  align-items: flex-start;
   opacity: 0;
-  transform: translateX(-6px);
   pointer-events: none;
-  transition:
-    opacity 180ms var(--ex-ease-out) var(--ex-branch-delay, 0ms),
-    transform 200ms var(--ex-ease-out) var(--ex-branch-delay, 0ms);
+  transition: opacity 180ms var(--ex-ease-track) var(--ex-branch-delay, 0ms);
 }
 
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__branch {
-  opacity: var(--ex-spine-dim-opacity);
-  transform: translateX(0);
+.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item {
+  opacity: 0.72;
   pointer-events: auto;
 }
 
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__branch[data-highlighted='true'],
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__branch:hover,
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__branch:focus-within {
+.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item[data-highlighted='true'],
+.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item:hover,
+.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item:focus-within {
   opacity: 1;
 }
 
-.ex-spine-rail__arc {
-  flex-shrink: 0;
-  color: var(--ex-spine-branch-line);
-  margin-top: -1px;
-  pointer-events: none;
-}
-
-.ex-spine-rail__branch-btn {
-  flex: 1;
+.ex-spine-rail__lane-btn {
+  width: 100%;
   min-width: 0;
-  margin-top: 8px;
-  margin-left: 2px;
-  padding: 2px 4px;
+  padding: 3px 6px;
   border: 0;
   border-radius: var(--ex-radius-xs);
   background: transparent;
@@ -199,14 +279,16 @@
   gap: 1px;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-track);
 }
 
-.ex-spine-rail__branch-btn:hover {
+.ex-spine-rail__lane-btn:hover,
+.ex-spine-rail__lane-btn:focus-visible {
   background: var(--ex-surface-hover);
 }
 
-.ex-spine-rail__branch-title {
-  font-size: 12px;
+.ex-spine-rail__lane-title {
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   line-height: 1.35;
   color: var(--ex-ink);
@@ -215,10 +297,28 @@
   white-space: nowrap;
 }
 
-.ex-spine-rail__branch-meta {
+.ex-spine-rail__lane-meta {
   font-size: 11px;
   line-height: 1.3;
   color: var(--ex-ink-tertiary);
+}
+
+.ex-spine-rail__lane-item[data-worker-state='waiting_user'] .ex-spine-rail__lane-meta {
+  color: var(--ex-status-waiting-text);
+}
+
+.ex-spine-rail__lane-item[data-worker-state='failed'] .ex-spine-rail__lane-meta {
+  color: var(--ex-status-failed-text);
+}
+
+@keyframes ex-track-draw-in {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes ex-track-dash-flow {
+  from { stroke-dashoffset: 8; }
+  to { stroke-dashoffset: 0; }
 }
 
 @container (max-width: 560px) {
@@ -229,16 +329,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ex-spine-rail,
-  .ex-spine-rail::after {
-    transition: none;
-  }
-
-  .ex-spine-rail__branch {
-    transform: none;
+  .ex-spine-rail::after,
+  .ex-spine-rail__lit-bar,
+  .ex-spine-rail__lane-item {
     transition: opacity 120ms var(--ex-ease-out);
   }
 
-  .ex-spine-rail__bar {
-    transition: opacity 120ms var(--ex-ease-out);
+  .ex-spine-rail__fork-path,
+  .ex-spine-rail__worker-path--running,
+  .ex-spine-rail__worker-join,
+  .ex-spine-rail__worker-pulse {
+    animation: none !important;
   }
 }

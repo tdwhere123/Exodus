@@ -206,7 +206,7 @@ export function ContextUsageRing({ contextTarget, hostPort, memoryPort, refreshK
         {count > 1 && <span className="ex-ctx-ring__count ex-tabular" aria-hidden="true">{count}</span>}
       </button>
       {open && (
-        <div className="ex-ctx-popover" role="dialog" aria-label="上下文用量与记忆注入明细" data-context-popover="true">
+        <div className="ex-ctx-popover ex-morph" role="dialog" aria-label="上下文用量与记忆注入明细" data-context-popover="true">
           <div className="ex-ctx-popover__head">
             <span>上下文用量</span>
             {hostPort && <ProvenanceRibbon dataSource={hostPort.dataSource} />}

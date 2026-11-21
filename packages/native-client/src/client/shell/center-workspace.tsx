@@ -19,11 +19,13 @@ import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.
 import { CenterSubViewWorkspace } from './center-branch-view.tsx'
 import { CenterRoomWorkspace } from './center-room-workspace.tsx'
 import {
-  buildComposerModelOptions, buildMainSpineItems, deriveRunStripState, extractSpineForks,
+  buildComposerModelOptions, buildMainSpineItems, deriveRunStripState, extractSpineLanes,
   formatModelSpec, projectDelegationsByMessage, type BatchCardState, type ChatMessageView,
 } from './center-stream-model.ts'
 import { BotChatStream } from './center-stream.tsx'
-import { BotTopbarIdentity, CenterTopbarShell, RoomTopbarIdentity } from './center-topbar.tsx'
+import {
+  BotTopbarIdentity, CenterFloatingBotHeader, CenterTopbarShell, RoomTopbarIdentity,
+} from './center-topbar.tsx'
 import { Composer, normalizeComposerEffort, type ComposerEffort, type ComposerSubmitPayload } from './composer.tsx'
 import { useLiveSessionTranscript } from './live-transcript-source.tsx'
 import { formatEffortLabel, formatModelDisplayName } from './model-label.ts'
@@ -160,7 +162,7 @@ export function CenterWorkspace({
     }),
     [activeBranchView.kind, routeKind, activeRoom, authoritativeBot?.name, roomMessages, displayMessages, batchCards, botMap],
   )
-  const spineForks = useMemo(() => extractSpineForks(topologyGraph), [topologyGraph])
+  const spineLanes = useMemo(() => extractSpineLanes(topologyGraph, { turnIdPrefix: routeKind === 'room' ? 'room' : 'chat' }), [topologyGraph, routeKind])
   const scopeKey = `${routeKind}:${authoritativeBot?.botId ?? ''}:${activeRoom?.roomId ?? ''}`
   const isBotMainActive = routeKind === 'bot' && activeBranchView.kind === 'main' && Boolean(authoritativeBot)
   const anchorTurnId = anchorMessageId && displayMessages.some(message => message.id === anchorMessageId)
@@ -217,50 +219,36 @@ export function CenterWorkspace({
   }, [isBotMainActive, authoritativeBot?.botId, activeBranchView, anchorTurnId, isMock, botReady, liveMainTranscript.status, syncFollowState])
 
   const handleUpdateDefaults = useCallback(async (patch: {
-    readonly defaultProviderId: string | null
-    readonly defaultModelId: string | null
-    readonly defaultEffort: string | null
+    readonly defaultProviderId: string | null; readonly defaultModelId: string | null; readonly defaultEffort: string | null
   }) => {
     if (!authoritativeBot || updatingDefaults) return
     setUpdatingDefaults(true); setDefaultsError(null)
     try {
-      const updated = await hostPort.request('updateDefaults', {
-        botId: authoritativeBot.botId, expectedVersion: authoritativeBot.version, ...patch,
-      })
-      setReceiptBot(updated)
-      await onRefreshHost()
+      const updated = await hostPort.request('updateDefaults', { botId: authoritativeBot.botId, expectedVersion: authoritativeBot.version, ...patch })
+      setReceiptBot(updated); await onRefreshHost()
     } catch (reason) {
       setDefaultsError(reason instanceof Error ? reason.message : String(reason))
     } finally { setUpdatingDefaults(false) }
   }, [authoritativeBot, updatingDefaults, hostPort, onRefreshHost])
 
   const handleMainModelChange = useCallback((nextSpec: string) => {
-    if (!authoritativeBot) return
-    const matched = catalog.find(entry => formatModelSpec(entry.providerId, entry.modelId) === nextSpec)
-    if (!matched) return
+    const matched = authoritativeBot && catalog.find(entry => formatModelSpec(entry.providerId, entry.modelId) === nextSpec)
+    if (!authoritativeBot || !matched) return
     const nextEffort = authoritativeBot.defaultEffort && matched.efforts.includes(authoritativeBot.defaultEffort)
-      ? authoritativeBot.defaultEffort
-      : (matched.defaultEffort ?? matched.efforts[0] ?? null)
-    void handleUpdateDefaults({
-      defaultProviderId: matched.providerId, defaultModelId: matched.modelId, defaultEffort: nextEffort,
-    })
+      ? authoritativeBot.defaultEffort : (matched.defaultEffort ?? matched.efforts[0] ?? null)
+    void handleUpdateDefaults({ defaultProviderId: matched.providerId, defaultModelId: matched.modelId, defaultEffort: nextEffort })
   }, [authoritativeBot, catalog, handleUpdateDefaults])
 
   const handleMainEffortChange = useCallback((nextEffort: ComposerEffort) => {
     if (!authoritativeBot) return
     void handleUpdateDefaults({
-      defaultProviderId: authoritativeBot.defaultProviderId,
-      defaultModelId: authoritativeBot.defaultModelId,
-      defaultEffort: nextEffort,
+      defaultProviderId: authoritativeBot.defaultProviderId, defaultModelId: authoritativeBot.defaultModelId, defaultEffort: nextEffort,
     })
   }, [authoritativeBot, handleUpdateDefaults])
 
-  const delegationsByMessage = useMemo(
-    () => projectDelegationsByMessage({
-      workItems, stageWorkers: topologyGraph.workers, currentBindingId: activeBinding?.bindingId ?? null, botMap,
-    }),
-    [workItems, topologyGraph.workers, activeBinding?.bindingId, botMap],
-  )
+  const delegationsByMessage = useMemo(() => projectDelegationsByMessage({
+    workItems, stageWorkers: topologyGraph.workers, currentBindingId: activeBinding?.bindingId ?? null, botMap,
+  }), [workItems, topologyGraph.workers, activeBinding?.bindingId, botMap])
   const runStripState = useMemo(
     () => deriveRunStripState({
       sending: sessionSend.sending, sessionRunning: sessionSend.sessionRunning,
@@ -352,10 +340,12 @@ export function CenterWorkspace({
         activeRoom={activeRoom} topbar={roomTopbar} sessionCardNode={sessionCardNode} cardDocked={cardDocked}
         botMap={botMap} roomMembers={roomMembers} roomMessages={roomMessages} roomDeliveries={roomDeliveries}
         workItems={workItems} topologyGraph={topologyGraph} botActivity={botActivity} draft={draft}
-        activeBindingCwd={activeBindingCwd} sessionCardOpen={sessionCardOpen} fallbackNotice={fallbackNotice}
-        activeBranchView={activeBranchView} anchorMessageId={anchorMessageId} mockImageDataUrl={mockImageDataUrl}
-        hostPort={hostPort} memoryPort={memoryPort} onChangeDraft={onChangeDraft} onSelectBot={onSelectBot}
-        onSelectBranchView={onSelectBranchView} onRefreshHost={onRefreshHost}
+        activeBindingCwd={activeBindingCwd} sessionCardOpen={sessionCardOpen} workerCount={workerCount}
+        fallbackNotice={fallbackNotice} activeBranchView={activeBranchView} anchorMessageId={anchorMessageId}
+        mockImageDataUrl={mockImageDataUrl} hostPort={hostPort} memoryPort={memoryPort}
+        onChangeDraft={onChangeDraft} onSelectBot={onSelectBot} onSelectBranchView={onSelectBranchView}
+        onOpenRoomMemory={onOpenRoomMemory} onBotContextMenu={onBotContextMenu}
+        onOpenSessionCard={onToggleSessionCard} onRefreshHost={onRefreshHost}
       />
     )
   }
@@ -386,106 +376,110 @@ export function CenterWorkspace({
       }
     : undefined
 
+  const showFloatingHeader = !sessionCardOpen && Boolean(authoritativeBot)
+
   return (
     <main className="ex-center" aria-label={authoritativeBot ? `${authoritativeBot.name} 对话` : '工作区'}>
       {botTopbar}
       <div className="ex-center__stage" data-card-docked={cardDocked ? 'true' : 'false'}>
-        <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>
-          <div ref={laneRef} className="ex-reading-lane">
-            {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
-            {originUnavailableNotice && (
-              <div className="ex-status-banner ex-status-banner--unknown" data-origin-unavailable="true" role="status">
-                {originUnavailableNotice}
-              </div>
-            )}
-            {authoritativeBot && !botReady && (
-              <div className="ex-status-banner ex-status-banner--unknown" data-readiness-gate="model_unavailable">
-                <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
-                <div className="ex-status-banner__body">
-                  <div className="ex-ui-label">模型暂不可调用</div>
-                  <p className="ex-meta-text ex-status-banner__desc">当前 Bot 尚未连接可用模型，不可发送对话消息。请先前往个人中心完成模型配置。</p>
+        <div className="ex-center__canvas" data-floating-header={showFloatingHeader ? 'true' : 'false'}>
+          {showFloatingHeader && authoritativeBot && (
+            <CenterFloatingBotHeader
+              bot={authoritativeBot} status={activeStatus} workerCount={workerCount}
+              onOpenBotMemory={onOpenBotMemory} onBotContextMenu={onBotContextMenu} onOpenSessionCard={onToggleSessionCard}
+            />
+          )}
+          <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>
+            <div ref={laneRef} className="ex-reading-lane">
+              {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
+              {originUnavailableNotice && (
+                <div className="ex-status-banner ex-status-banner--unknown" data-origin-unavailable="true" role="status">{originUnavailableNotice}</div>
+              )}
+              {authoritativeBot && !botReady && (
+                <div className="ex-status-banner ex-status-banner--unknown" data-readiness-gate="model_unavailable">
+                  <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
+                  <div className="ex-status-banner__body">
+                    <div className="ex-ui-label">模型暂不可调用</div>
+                    <p className="ex-meta-text ex-status-banner__desc">当前 Bot 尚未连接可用模型，不可发送对话消息。请先前往个人中心完成模型配置。</p>
+                  </div>
+                  <button type="button" className="ex-btn ex-btn--secondary" onClick={onNavigateProfile}>前往连接模型</button>
                 </div>
-                <button type="button" className="ex-btn ex-btn--secondary" onClick={onNavigateProfile}>前往连接模型</button>
-              </div>
-            )}
-            {!isMock && botReady && liveMainTranscript.status === 'unavailable' && (
-              <div className="ex-status-banner ex-status-banner--unknown" data-transcript-status="unavailable" role="status">
-                <span>{liveMainTranscript.unavailableReason ?? '原生会话投影未接通'}</span>
-              </div>
-            )}
-            {displayMessages.length === 0 ? (
-              <div className="ex-empty-stage">
-                {authoritativeBot && !sessionCardOpen && (
-                  <BotOrb
-                    botId={authoritativeBot.botId} name={authoritativeBot.name} avatarSpec={authoritativeBot.avatarSpec}
-                    lifecycle={authoritativeBot.lifecycleState} readiness={authoritativeBot.readinessState}
-                    activity={activeStatus?.activity} attention={activeStatus?.attention} size={40}
-                  />
-                )}
-                <h1 className="ex-wenkai-greeting">
-                  {authoritativeBot ? `与 ${authoritativeBot.name} 静坐清谈，从这一句开始。` : '安静地开始一段对话。'}
-                </h1>
-                {activeModelDisplay && (
-                  <p className="ex-meta-text ex-empty-stage__sub">
-                    {activeModelDisplay}{formatEffortLabel(activeEffort) ? ` · ${formatEffortLabel(activeEffort)}` : ''}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <BotChatStream
-                messages={displayMessages} batchCards={batchCards} delegationsByMessage={delegationsByMessage}
-                richUiScope={activeBinding ? { kind: 'binding', bindingId: activeBinding.bindingId } : null}
-                authorBotId={authoritativeBot ? toBotId(authoritativeBot.botId) : undefined}
-                onSelectBot={onSelectBot} onSelectBranchView={onSelectBranchView}
-                onRetryBatchFailed={onRetryBatchFailed} onForkFromTurn={handleForkFromTurn}
-              />
-            )}
+              )}
+              {!isMock && botReady && liveMainTranscript.status === 'unavailable' && (
+                <div className="ex-status-banner ex-status-banner--unknown" data-transcript-status="unavailable" role="status">
+                  <span>{liveMainTranscript.unavailableReason ?? '原生会话投影未接通'}</span>
+                </div>
+              )}
+              {displayMessages.length === 0 ? (
+                <div className="ex-empty-stage">
+                  {authoritativeBot && sessionCardOpen && (
+                    <BotOrb
+                      botId={authoritativeBot.botId} name={authoritativeBot.name} avatarSpec={authoritativeBot.avatarSpec}
+                      lifecycle={authoritativeBot.lifecycleState} readiness={authoritativeBot.readinessState}
+                      activity={activeStatus?.activity} attention={activeStatus?.attention} size={48}
+                    />
+                  )}
+                  <h1 className="ex-wenkai-greeting">{authoritativeBot ? `与 ${authoritativeBot.name} 静坐清谈，从这一句开始。` : '安静地开始一段对话。'}</h1>
+                  {activeModelDisplay && (
+                    <p className="ex-meta-text ex-empty-stage__sub">
+                      {activeModelDisplay}{formatEffortLabel(activeEffort) ? ` · ${formatEffortLabel(activeEffort)}` : ''}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <BotChatStream
+                  messages={displayMessages} batchCards={batchCards} delegationsByMessage={delegationsByMessage}
+                  richUiScope={activeBinding ? { kind: 'binding', bindingId: activeBinding.bindingId } : null}
+                  authorBotId={authoritativeBot ? toBotId(authoritativeBot.botId) : undefined}
+                  onSelectBot={onSelectBot} onSelectBranchView={onSelectBranchView}
+                  onRetryBatchFailed={onRetryBatchFailed} onForkFromTurn={handleForkFromTurn}
+                />
+              )}
+            </div>
           </div>
-        </div>
-        {(followState === 'detached' || unseenCount > 0) && (
-          <button type="button" className="ex-jump-latest" data-action="jump-latest" onClick={jumpToLatest}>
-            <ArrowDown size={13} strokeWidth={1.5} aria-hidden="true" />
-            <span>{unseenCount > 0 ? `回到最新 · ${unseenCount}` : '回到最新'}</span>
-          </button>
-        )}
-        <BranchSpineRail
-          scrollRef={scrollRef} contentRef={laneRef} items={spineItems} forks={spineForks}
-          mode="main" scopeKey={scopeKey} onSelectBranchView={onSelectBranchView}
-        />
-        {authoritativeBot && (
-          <Composer
-            mode="bot" value={draft} disabled={!botReady} sending={sessionSend.sending}
-            sessionRunning={sessionSend.sessionRunning}
-            placeholder={botReady ? `想问 ${authoritativeBot.name} 什么都可以，@ 引用文件…` : '模型暂不可调用，连接模型后即可输入'}
-            ariaLabel="消息输入框" error={defaultsError ?? sessionSend.error}
-            modelValue={activeModelSpec} modelDisplayName={activeModelDisplay} modelOptions={catalogOptions}
-            effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
-            cwd={activeBindingCwd} gitBranch={isMock ? 'main' : null}
-            dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
-            contextRefreshKey={displayMessages.findLast(message => message.role === 'bot')?.id}
-            contextTarget={activeBinding
-              ? { kind: 'binding', bindingId: activeBinding.bindingId, botId: toBotId(authoritativeBot.botId), viewKind: 'main' }
-              : { kind: 'none' }}
-            runStripState={runStripState}
-            queueStripNode={(
-              <SessionQueueStrip
-                sendStateAttr={sessionSend.sendStateAttr} isVisiblyQueued={sessionSend.isVisiblyQueued}
-                queue={sessionSend.queue} stopStatus={sessionSend.stopStatus} queueNotice={sessionSend.queueNotice}
-                onReconcile={() => { void sessionSend.reconcilePending() }}
-                onEditQueued={sessionSend.editQueueItem} onRemoveQueued={sessionSend.removeQueueItem}
-                onDismissQueueNotice={sessionSend.dismissQueueNotice} onDismissStopNotice={sessionSend.dismissStopNotice}
-              />
-            )}
-            workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []} mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
-            onChange={text => onChangeDraft(`bot:${authoritativeBot.botId}`, text)}
-            onSubmit={(payload: ComposerSubmitPayload) => sessionSend.submitSend(payload.text, payload.fileRefs, payload.quoteRefs)}
-            onSteer={text => { void sessionSend.submitSteer(text) }}
-            onStop={() => { void sessionSend.stopCurrentTurn() }}
-            onOpenRunDetails={view => onSelectBranchView(view)}
-            onModelChange={botReady && !updatingDefaults && catalogOptions.length > 0 ? handleMainModelChange : undefined}
-            onEffortChange={botReady && !updatingDefaults && (matchedCatalog?.efforts?.length ?? 0) > 0 ? handleMainEffortChange : undefined}
+          {(followState === 'detached' || unseenCount > 0) && (
+            <button type="button" className="ex-jump-latest" data-action="jump-latest" onClick={jumpToLatest}>
+              <ArrowDown size={13} strokeWidth={1.5} aria-hidden="true" />
+              <span>{unseenCount > 0 ? `回到最新 · ${unseenCount}` : '回到最新'}</span>
+            </button>
+          )}
+          <BranchSpineRail
+            scrollRef={scrollRef} contentRef={laneRef} items={spineItems} forks={spineLanes.forks}
+            workers={spineLanes.workers} mode="main" scopeKey={scopeKey} onSelectBranchView={onSelectBranchView}
           />
-        )}
+          {authoritativeBot && (
+            <Composer
+              mode="bot" value={draft} disabled={!botReady} sending={sessionSend.sending} sessionRunning={sessionSend.sessionRunning}
+              placeholder={botReady ? `想问 ${authoritativeBot.name} 什么都可以，@ 引用文件…` : '模型暂不可调用，连接模型后即可输入'}
+              ariaLabel="消息输入框" error={defaultsError ?? sessionSend.error}
+              modelValue={activeModelSpec} modelDisplayName={activeModelDisplay} modelOptions={catalogOptions}
+              effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
+              cwd={activeBindingCwd} gitBranch={isMock ? 'main' : null}
+              dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
+              contextRefreshKey={displayMessages.findLast(message => message.role === 'bot')?.id}
+              contextTarget={activeBinding
+                ? { kind: 'binding', bindingId: activeBinding.bindingId, botId: toBotId(authoritativeBot.botId), viewKind: 'main' }
+                : { kind: 'none' }}
+              runStripState={runStripState}
+              queueStripNode={(
+                <SessionQueueStrip
+                  sendStateAttr={sessionSend.sendStateAttr} isVisiblyQueued={sessionSend.isVisiblyQueued}
+                  queue={sessionSend.queue} stopStatus={sessionSend.stopStatus} queueNotice={sessionSend.queueNotice}
+                  onReconcile={() => { void sessionSend.reconcilePending() }}
+                  onEditQueued={sessionSend.editQueueItem} onRemoveQueued={sessionSend.removeQueueItem}
+                  onDismissQueueNotice={sessionSend.dismissQueueNotice} onDismissStopNotice={sessionSend.dismissStopNotice}
+                />
+              )}
+              workspaceFiles={isMock ? MOCK_WORKSPACE_FILES : []} mockImageDataUrl={isMock ? mockImageDataUrl : undefined}
+              onChange={text => onChangeDraft(`bot:${authoritativeBot.botId}`, text)}
+              onSubmit={(payload: ComposerSubmitPayload) => sessionSend.submitSend(payload.text, payload.fileRefs, payload.quoteRefs)}
+              onSteer={text => { void sessionSend.submitSteer(text) }} onStop={() => { void sessionSend.stopCurrentTurn() }}
+              onOpenRunDetails={view => onSelectBranchView(view)}
+              onModelChange={botReady && !updatingDefaults && catalogOptions.length > 0 ? handleMainModelChange : undefined}
+              onEffortChange={botReady && !updatingDefaults && (matchedCatalog?.efforts?.length ?? 0) > 0 ? handleMainEffortChange : undefined}
+            />
+          )}
+        </div>
         {sessionCardNode}
       </div>
     </main>

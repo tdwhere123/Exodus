@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Check } from 'lucide-react'
 import type { RichUiItemView, RichUiScalar, RichUiStateDelta, RichUiView } from '@exodus/protocol'
 import { RichUiActionStatus, RichUiCardFrame } from './rich-ui-card-frame.tsx'
 import { useRichUiAction } from './use-rich-ui-action.ts'
@@ -59,8 +60,10 @@ export function RichUiChoiceView({
                 className={active ? 'ex-rui-choice-btn ex-rui-choice-btn--active' : 'ex-rui-choice-btn'}
                 onClick={() => setSelected(opt.value)}
               >
-                <span className="ex-rui-choice-dot" aria-hidden="true" />
-                <span>{opt.label}</span>
+                <span className="ex-rui-choice-label">{opt.label}</span>
+                <span className="ex-rui-choice-indicator" aria-hidden="true">
+                  {active && <Check size={14} strokeWidth={1.5} />}
+                </span>
               </button>
             )
           })}
@@ -121,7 +124,7 @@ export function RichUiChecklistView({
           {options.map(opt => {
             const isChecked = checked.includes(opt.value)
             return (
-              <label key={opt.value} className="ex-rui-check-row">
+              <label key={opt.value} className="ex-rui-check-row" data-checked={isChecked ? 'true' : 'false'}>
                 <input
                   type="checkbox"
                   checked={isChecked}

@@ -1,6 +1,6 @@
 import type { BotRecord, RoomRecord, SessionBinding, WorkItem } from '@exodus/protocol'
 
-export type OriginRightPanelTab = 'files' | 'preview' | 'changes' | null
+export type OriginRightPanelTab = 'files' | 'preview' | 'changes' | 'terminal' | 'pr' | null
 
 export interface OriginRouteInput {
   readonly routeKind: 'bot' | 'room' | 'onboarding' | 'settings' | 'profile'

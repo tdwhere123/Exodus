@@ -1,36 +1,23 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from 'react'
-import { Eye, Folder, GitCompare, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Eye, Folder, GitCompare, GitPullRequest, Maximize2, Minimize2, RefreshCw, Terminal, X } from 'lucide-react'
 import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
 import type { ActiveBranchView } from './branch-view-types.ts'
 import {
-  MOCK_IDE_DIFFS,
-  MOCK_IDE_TREE,
-  MOCK_IDE_WORKSPACE,
-  mockPreviewResource,
-  type IdeTreeNode,
+  isExternalPreviewPayload, MOCK_IDE_DIFFS, MOCK_IDE_TREE, MOCK_IDE_WORKSPACE, mockPreviewResource,
+  type ExternalPreviewPayload, type IdeTreeNode,
 } from './ide-preview-fixtures.ts'
 import {
-  IdeChangesView,
-  IdeContextBar,
-  IdeFilesView,
-  IdePreviewView,
-} from './ide-workbench-views.tsx'
+  createInitialTerminals, createTerminalTab, IdePrView, IdeTerminalView, MAX_TERMINAL_TABS,
+  type TerminalSessionTab,
+} from './ide-terminal-pr-views.tsx'
+import { IdeChangesView, IdeContextBar, IdeFilesView, IdePreviewView } from './ide-workbench-views.tsx'
 import {
-  getDefaultRightPanelWidth,
-  getRightPanelMaxWidth,
-  RIGHT_PANEL_DEFAULT,
-  RIGHT_PANEL_MIN,
-  useElasticOvershoot,
+  clampRightPanelWidth, getDefaultRightPanelWidth, getRightPanelMaxWidth, readRailCollapsedFromDom,
+  RIGHT_PANEL_DEFAULT, RIGHT_PANEL_MIN, useElasticOvershoot,
 } from './panel-resize.ts'
 import {
-  closePreview, emptyPreviewTabs, openPreview, previewResourceKey, type PreviewRegistry, type PreviewTabs,
+  closePreview, emptyPreviewTabs, openPreview, previewResourceKey,
+  type PreviewRegistry, type PreviewResource, type PreviewTabs,
 } from './preview-resource-key.ts'
 import type { IdePanelTab, RightPanelTab } from './route-state.ts'
 
@@ -43,6 +30,8 @@ const IDE_TABS: readonly {
   { id: 'files', label: '文件', shortcut: 'F', icon: Folder },
   { id: 'preview', label: '预览', shortcut: 'V', icon: Eye },
   { id: 'changes', label: '更改', shortcut: 'D', icon: GitCompare },
+  { id: 'terminal', label: '终端', shortcut: 'T', icon: Terminal },
+  { id: 'pr', label: 'PR', shortcut: 'P', icon: GitPullRequest },
 ]
 
 function collectDefaultOpenDirs(nodes: readonly IdeTreeNode[], out: Set<string>): Set<string> {
@@ -73,25 +62,15 @@ export interface RightPanelProps {
 }
 
 export function RightPanel({
-  open,
-  width,
-  activeTab,
-  dragging,
-  hasOverlayOpen = false,
-  dataSource,
-  subjectKey = '',
-  resourceOrigin = 'composer',
-  workspaceCwd,
-  activeBot,
-  activeRoom,
-  activeBranchView,
-  onResizeStart,
-  onResizeWidth,
-  onSelectTab,
-  onClose,
+  open, width, activeTab, dragging, hasOverlayOpen = false, dataSource,
+  subjectKey = '', resourceOrigin = 'composer', workspaceCwd, activeBot, activeRoom, activeBranchView,
+  onResizeStart, onResizeWidth, onSelectTab, onClose,
 }: RightPanelProps) {
-  const { overshootPx, boundary, trackOvershoot } = useElasticOvershoot(width)
-  const [savedWidth, setSavedWidth] = useState<number | null>(null)
+  const isMock = dataSource === 'mock_unwired'
+  const workspaceLabel = workspaceCwd ?? (isMock ? MOCK_IDE_WORKSPACE.rootLabel : '未绑定工作区')
+
+  const { overshootPx, boundary, activeDetent, trackOvershoot } = useElasticOvershoot(width)
+  const [maximized, setMaximized] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [fileFilter, setFileFilter] = useState('')
   const [expandedDiffs, setExpandedDiffs] = useState<ReadonlySet<string>>(
@@ -101,12 +80,17 @@ export function RightPanel({
     () => collectDefaultOpenDirs(MOCK_IDE_TREE, new Set()),
   )
   const [previewRegistry, setPreviewRegistry] = useState<PreviewRegistry>(() => new Map())
-  const previewTabs = previewRegistry.get(subjectKey) ?? emptyPreviewTabs
-  const activeResource = previewTabs.activeKey ? previewTabs.resources.get(previewTabs.activeKey) : undefined
+  const [externalPreviews, setExternalPreviews] = useState<ReadonlyMap<string, ExternalPreviewPayload>>(() => new Map())
+  const [terminals, setTerminals] = useState<readonly TerminalSessionTab[]>(() => createInitialTerminals(isMock, workspaceLabel))
+  const [activeTerminalId, setActiveTerminalId] = useState<string | null>('term-1')
+  const nextTerminalSeqRef = useRef(isMock ? 3 : 2)
   const launcherItemRefs = useRef<(HTMLButtonElement | null)[]>([])
 
-  const isMock = dataSource === 'mock_unwired'
+  const previewTabs = previewRegistry.get(subjectKey) ?? emptyPreviewTabs
+  const activeResource = previewTabs.activeKey ? previewTabs.resources.get(previewTabs.activeKey) : undefined
+  const activeExternalPreview = previewTabs.activeKey ? externalPreviews.get(previewTabs.activeKey) ?? null : null
   const changeCount = isMock ? MOCK_IDE_DIFFS.length : 0
+  const runningTerminalCount = isMock ? terminals.filter(t => t.status === 'running').length : 0
   const allDiffsExpanded = isMock && expandedDiffs.size >= MOCK_IDE_DIFFS.length
 
   const totalDiffStats = useMemo(() => ({
@@ -115,51 +99,74 @@ export function RightPanel({
   }), [])
 
   useEffect(() => {
+    if (!open && maximized) setMaximized(false)
+  }, [open, maximized])
+
+  // Subscribe even while closed so ChatGPT/Cursor-style preview triggers can open and focus immediately.
+  useEffect(() => {
+    const onOpenRightPreview = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail
+      if (!isExternalPreviewPayload(detail)) return
+      const resource: PreviewResource = {
+        executionTarget: detail.kind,
+        workspace: workspaceLabel,
+        resourceId: detail.key,
+        viewKind: detail.kind,
+        version: 'preview-inline',
+        origin: resourceOrigin,
+      }
+      const key = previewResourceKey(resource)
+      setExternalPreviews(prev => new Map(prev).set(key, detail))
+      setPreviewRegistry(prev => new Map(prev).set(
+        subjectKey,
+        openPreview(prev.get(subjectKey) ?? emptyPreviewTabs, resource),
+      ))
+      onSelectTab('preview')
+      if (!open) {
+        const toggle = document.querySelector<HTMLButtonElement>('[data-action="open-right-panel"]')
+        if (toggle && toggle.getAttribute('aria-pressed') !== 'true') toggle.click()
+      }
+    }
+    window.addEventListener('exodus:open-right-preview', onOpenRightPreview)
+    return () => window.removeEventListener('exodus:open-right-preview', onOpenRightPreview)
+  }, [open, subjectKey, workspaceLabel, resourceOrigin, onSelectTab])
+
+  useEffect(() => {
     if (!open || hasOverlayOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Escape') return
+      if (maximized) setMaximized(false)
+      else onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, hasOverlayOpen, onClose])
+  }, [open, hasOverlayOpen, maximized, onClose])
 
   if (!open) return null
 
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1440
-  const maxW = getRightPanelMaxWidth(viewportW)
-  const isMaximized = width >= maxW - 4
-  const panelStyle = { '--ex-right-width': `${width}px` } as CSSProperties
+  const railCollapsed = readRailCollapsedFromDom()
+  const maxW = getRightPanelMaxWidth(viewportW, railCollapsed)
+  const effectiveWidth = clampRightPanelWidth(width, viewportW, railCollapsed)
+  const panelStyle = { '--ex-right-width': `${effectiveWidth}px` } as CSSProperties
   const resizerStyle = { '--ex-resizer-overshoot': `${overshootPx}px` } as CSSProperties
   const subjectName = activeRoom?.name ?? activeBot?.name ?? '当前会话'
-  const workspaceLabel = workspaceCwd ?? (isMock ? MOCK_IDE_WORKSPACE.rootLabel : '未绑定工作区')
   const fileFromCurrentScope = isMock && activeResource && previewTabs.activeKey === previewResourceKey(
     mockPreviewResource(activeResource.resourceId, workspaceLabel, resourceOrigin, activeBranchView),
   ) ? activeResource.resourceId : null
   const contextOrigin = activeTab === 'preview' ? activeResource?.origin ?? resourceOrigin : resourceOrigin
   const contextWorkspace = activeTab === 'preview' ? activeResource?.workspace ?? workspaceLabel : workspaceLabel
 
-  const handleToggleMaximize = () => {
-    if (!onResizeWidth) return
-    if (isMaximized) {
-      onResizeWidth(savedWidth ?? getDefaultRightPanelWidth(viewportW))
-      setSavedWidth(null)
-    } else {
-      setSavedWidth(width)
-      onResizeWidth(maxW)
-    }
-  }
-
+  const handleToggleMaximize = () => setMaximized(prev => !prev)
   const handleResetWidth = () => {
     if (!onResizeWidth) return
-    setSavedWidth(null)
-    onResizeWidth(getDefaultRightPanelWidth(viewportW))
+    setMaximized(false)
+    onResizeWidth(getDefaultRightPanelWidth(viewportW, railCollapsed))
   }
-
   const handleRefresh = () => {
     setRefreshing(true)
     window.setTimeout(() => setRefreshing(false), 360)
   }
-
   const handleToggleDiffFile = (path: string) => {
     setExpandedDiffs(prev => {
       const next = new Set(prev)
@@ -168,11 +175,9 @@ export function RightPanel({
       return next
     })
   }
-
   const handleToggleAllDiffs = () => {
     setExpandedDiffs(allDiffsExpanded ? new Set() : new Set(MOCK_IDE_DIFFS.map(f => f.path)))
   }
-
   const handleToggleDir = (path: string) => {
     setOpenDirs(prev => {
       const next = new Set(prev)
@@ -181,42 +186,50 @@ export function RightPanel({
       return next
     })
   }
-
   const updatePreview = (update: (tabs: PreviewTabs) => PreviewTabs) => {
     setPreviewRegistry(previous => new Map(previous).set(subjectKey, update(previous.get(subjectKey) ?? emptyPreviewTabs)))
   }
-
+  const handleClosePreviewTab = (key: string) => {
+    updatePreview(tabs => closePreview(tabs, key))
+    setExternalPreviews(prev => {
+      if (!prev.has(key)) return prev
+      const next = new Map(prev)
+      next.delete(key)
+      return next
+    })
+  }
   const handleOpenFileInPreview = (path: string) => {
     const resource = mockPreviewResource(path, workspaceLabel, resourceOrigin, activeBranchView)
     updatePreview(tabs => openPreview(tabs, resource))
     onSelectTab('preview')
   }
+  const handleCreateTerminal = () => {
+    if (terminals.length >= MAX_TERMINAL_TABS) return
+    const created = createTerminalTab(nextTerminalSeqRef.current++, isMock, workspaceLabel)
+    setTerminals(prev => [...prev, created])
+    setActiveTerminalId(created.id)
+  }
+  const handleCloseTerminal = (id: string) => {
+    setTerminals(prev => {
+      const next = prev.filter(tab => tab.id !== id)
+      setActiveTerminalId(curr => (curr === id ? (next.at(-1)?.id ?? null) : curr))
+      return next
+    })
+  }
 
   const handleResizerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!onResizeWidth) return
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault()
-      onResizeWidth(Math.min(maxW, width + 24))
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault()
-      onResizeWidth(Math.max(RIGHT_PANEL_MIN, width - 24))
-    } else if (event.key === 'Home') {
-      event.preventDefault()
-      onResizeWidth(RIGHT_PANEL_MIN)
-    } else if (event.key === 'End') {
-      event.preventDefault()
-      onResizeWidth(RIGHT_PANEL_DEFAULT)
-    }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); onResizeWidth(Math.min(maxW, effectiveWidth + 24)) }
+    else if (event.key === 'ArrowRight') { event.preventDefault(); onResizeWidth(Math.max(RIGHT_PANEL_MIN, effectiveWidth - 24)) }
+    else if (event.key === 'Home') { event.preventDefault(); onResizeWidth(RIGHT_PANEL_MIN) }
+    else if (event.key === 'End') { event.preventDefault(); onResizeWidth(clampRightPanelWidth(RIGHT_PANEL_DEFAULT, viewportW, railCollapsed)) }
   }
 
   const handleLauncherKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const key = event.key.toLowerCase()
-    if (key === 'f' || key === 'v' || key === 'd') {
-      event.preventDefault()
-      onSelectTab(key === 'f' ? 'files' : key === 'v' ? 'preview' : 'changes')
-      return
-    }
+    const matched = IDE_TABS.find(tab => tab.shortcut.toLowerCase() === key)
+    if (matched) { event.preventDefault(); onSelectTab(matched.id); return }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const currentIdx = launcherItemRefs.current.findIndex(el => el === document.activeElement)
@@ -228,60 +241,44 @@ export function RightPanel({
 
   return (
     <>
-      <div className="ex-right-overlay-backdrop" aria-hidden="true" onClick={onClose} />
       <div
-        className="ex-right-resizer"
-        role="separator"
-        tabIndex={0}
-        aria-orientation="vertical"
-        aria-label="调整右栏宽度（双击恢复默认）"
-        aria-valuemin={RIGHT_PANEL_MIN}
-        aria-valuemax={maxW}
-        aria-valuenow={Math.round(width)}
-        data-dragging={dragging ? 'true' : 'false'}
-        data-overshoot={boundary ?? 'none'}
-        style={resizerStyle}
-        onPointerDown={event => {
-          trackOvershoot(event)
-          onResizeStart(event)
-        }}
-        onDoubleClick={handleResetWidth}
-        onKeyDown={handleResizerKeyDown}
-      >
-        <span className="ex-right-resizer__tension" aria-hidden="true" />
-        <span className="ex-right-resizer__line" aria-hidden="true" />
-        <span className="ex-right-resizer__grip" aria-hidden="true" />
-      </div>
+        className="ex-right-overlay-backdrop" data-maximized={maximized ? 'true' : 'false'}
+        aria-hidden="true" onClick={maximized ? () => setMaximized(false) : onClose}
+      />
+      {!maximized && (
+        <div
+          className="ex-right-resizer" role="separator" tabIndex={0} aria-orientation="vertical"
+          aria-label="调整右栏宽度（双击恢复默认）" aria-valuemin={RIGHT_PANEL_MIN} aria-valuemax={maxW}
+          aria-valuenow={Math.round(effectiveWidth)} data-dragging={dragging ? 'true' : 'false'}
+          data-overshoot={boundary ?? 'none'} data-detent={activeDetent !== null ? 'true' : 'false'}
+          style={resizerStyle}
+          onPointerDown={event => { trackOvershoot(event); onResizeStart(event) }}
+          onDoubleClick={handleResetWidth} onKeyDown={handleResizerKeyDown}
+        >
+          <span className="ex-right-resizer__tension" aria-hidden="true" />
+          <span className="ex-right-resizer__line" aria-hidden="true" />
+          <span className="ex-right-resizer__grip" aria-hidden="true" />
+        </div>
+      )}
       <aside
-        className="ex-right-panel"
-        style={panelStyle}
-        data-overlay="true"
-        data-right-panel="true"
-        data-resource-origin={contextOrigin}
-        data-panel-view={activeTab ?? 'launcher'}
-        aria-label="右侧工作区面板"
+        className="ex-right-panel" style={panelStyle} data-overlay="true" data-right-panel="true"
+        data-maximized={maximized ? 'true' : 'false'} data-resource-origin={contextOrigin}
+        data-panel-view={activeTab ?? 'launcher'} aria-label="右侧工作区面板"
       >
         <header className="ex-right-panel__head">
           <div className="ex-right-panel__tabs" role="tablist" aria-label="工作区视图">
             {IDE_TABS.map(tab => {
               const Icon = tab.icon
+              const count = tab.id === 'changes' ? changeCount : tab.id === 'terminal' ? runningTerminalCount : 0
               return (
                 <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === tab.id}
-                  className="ex-right-panel__tab"
-                  data-right-tab={tab.id}
+                  key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id}
+                  className="ex-right-panel__tab" data-right-tab={tab.id}
                   onClick={() => onSelectTab(tab.id)}
                 >
-                  <span className="ex-right-panel__tab-icon" aria-hidden="true">
-                    <Icon size={14} strokeWidth={1.5} />
-                  </span>
+                  <span className="ex-right-panel__tab-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.5} /></span>
                   <span>{tab.label}</span>
-                  {tab.id === 'changes' && changeCount > 0 && (
-                    <span className="ex-right-panel__tab-count ex-tabular">{changeCount}</span>
-                  )}
+                  {count > 0 && <span className="ex-right-panel__tab-count ex-tabular">{count}</span>}
                 </button>
               )
             })}
@@ -290,37 +287,23 @@ export function RightPanel({
           <div className="ex-right-panel__head-right">
             {activeTab !== null && (
               <button
-                type="button"
-                className="ex-right-panel__head-btn"
-                aria-label="刷新工作区视图"
-                title="刷新"
-                data-action="refresh-right-panel"
-                data-refreshing={refreshing ? 'true' : 'false'}
-                onClick={handleRefresh}
+                type="button" className="ex-right-panel__head-btn" aria-label="刷新工作区视图" title="刷新"
+                data-action="refresh-right-panel" data-refreshing={refreshing ? 'true' : 'false'} onClick={handleRefresh}
               >
                 <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />
               </button>
             )}
             <button
-              type="button"
-              className="ex-right-panel__head-btn"
-              aria-label={isMaximized ? '恢复默认宽度' : '最大化右侧面板'}
-              aria-pressed={isMaximized}
-              title={isMaximized ? '恢复默认宽度' : '展开至最大宽度'}
-              data-action="toggle-right-panel-maximize"
-              onClick={handleToggleMaximize}
+              type="button" className="ex-right-panel__head-btn"
+              aria-label={maximized ? '恢复分栏宽度' : '最大化右侧面板'} aria-pressed={maximized}
+              title={maximized ? '退出最大化（Esc）' : '展开覆盖主工作区'}
+              data-action="toggle-right-panel-maximize" onClick={handleToggleMaximize}
             >
-              {isMaximized
-                ? <Minimize2 size={14} strokeWidth={1.5} aria-hidden="true" />
-                : <Maximize2 size={14} strokeWidth={1.5} aria-hidden="true" />}
+              {maximized ? <Minimize2 size={14} strokeWidth={1.5} aria-hidden="true" /> : <Maximize2 size={14} strokeWidth={1.5} aria-hidden="true" />}
             </button>
             <button
-              type="button"
-              className="ex-right-panel__head-btn"
-              aria-label="关闭右侧工作区面板"
-              title="关闭右侧面板"
-              data-action="close-right-panel"
-              onClick={onClose}
+              type="button" className="ex-right-panel__head-btn" aria-label="关闭右侧工作区面板"
+              title="关闭右侧面板" data-action="close-right-panel" onClick={onClose}
             >
               <X size={14} strokeWidth={1.5} aria-hidden="true" />
             </button>
@@ -329,21 +312,14 @@ export function RightPanel({
 
         {activeTab !== null && (
           <IdeContextBar
-            activeTab={activeTab}
-            isMock={isMock}
-            subjectName={subjectName}
-            workspaceLabel={contextWorkspace}
-            resourceOrigin={contextOrigin}
-            totalAdded={totalDiffStats.added}
-            totalDeleted={totalDiffStats.deleted}
-            allDiffsExpanded={allDiffsExpanded}
-            fileFilter={fileFilter}
-            previewTabs={previewTabs}
+            activeTab={activeTab} isMock={isMock} subjectName={subjectName} workspaceLabel={contextWorkspace}
+            resourceOrigin={contextOrigin} totalAdded={totalDiffStats.added} totalDeleted={totalDiffStats.deleted}
+            allDiffsExpanded={allDiffsExpanded} fileFilter={fileFilter} previewTabs={previewTabs}
+            externalPreviews={externalPreviews}
             activePreviewPath={activeTab === 'files' ? fileFromCurrentScope : activeResource?.resourceId ?? null}
-            onToggleAllDiffs={handleToggleAllDiffs}
-            onChangeFilter={setFileFilter}
+            onToggleAllDiffs={handleToggleAllDiffs} onChangeFilter={setFileFilter}
             onSelectPreviewKey={key => updatePreview(tabs => ({ ...tabs, activeKey: key }))}
-            onClosePreviewTab={key => updatePreview(tabs => closePreview(tabs, key))}
+            onClosePreviewTab={handleClosePreviewTab}
           />
         )}
 
@@ -356,13 +332,8 @@ export function RightPanel({
                   const Icon = tab.icon
                   return (
                     <button
-                      key={tab.id}
-                      ref={el => { launcherItemRefs.current[idx] = el }}
-                      type="button"
-                      role="menuitem"
-                      className="ex-ide-launcher__item"
-                      data-launcher-item={tab.id}
-                      onClick={() => onSelectTab(tab.id)}
+                      key={tab.id} ref={el => { launcherItemRefs.current[idx] = el }} type="button" role="menuitem"
+                      className="ex-ide-launcher__item" data-launcher-item={tab.id} onClick={() => onSelectTab(tab.id)}
                     >
                       <span className="ex-ide-launcher__lead">
                         <Icon size={16} strokeWidth={1.5} className="ex-ide-launcher__icon" aria-hidden="true" />
@@ -376,22 +347,28 @@ export function RightPanel({
             </div>
           ) : activeTab === 'changes' ? (
             <IdeChangesView
-              dataSource={dataSource}
-              expandedPaths={expandedDiffs}
-              onToggleFile={handleToggleDiffFile}
-              onOpenPreview={handleOpenFileInPreview}
+              dataSource={dataSource} expandedPaths={expandedDiffs}
+              onToggleFile={handleToggleDiffFile} onOpenPreview={handleOpenFileInPreview}
             />
           ) : activeTab === 'files' ? (
             <IdeFilesView
-              dataSource={dataSource}
-              filterQuery={fileFilter}
-              openDirs={openDirs}
-              selectedFilePath={fileFromCurrentScope ?? ''}
-              onToggleDir={handleToggleDir}
+              dataSource={dataSource} filterQuery={fileFilter} openDirs={openDirs}
+              selectedFilePath={fileFromCurrentScope ?? ''} onToggleDir={handleToggleDir}
               onSelectFile={handleOpenFileInPreview}
             />
+          ) : activeTab === 'terminal' ? (
+            <IdeTerminalView
+              dataSource={dataSource} workspaceLabel={workspaceLabel} tabs={terminals}
+              activeTabId={activeTerminalId} onSelectTab={setActiveTerminalId}
+              onCreateTab={handleCreateTerminal} onCloseTab={handleCloseTerminal}
+            />
+          ) : activeTab === 'pr' ? (
+            <IdePrView dataSource={dataSource} workspaceLabel={workspaceLabel} />
           ) : (
-            <IdePreviewView dataSource={dataSource} activeFilePath={activeResource?.resourceId ?? null} />
+            <IdePreviewView
+              dataSource={dataSource} activeFilePath={activeResource?.resourceId ?? null}
+              externalPreview={activeExternalPreview}
+            />
           )}
         </div>
       </aside>

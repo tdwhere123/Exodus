@@ -175,7 +175,7 @@ export function ComposerInsertMenu({
     <div
       ref={menuRef}
       role="menu"
-      className="ex-pick__menu ex-composer-menu"
+      className="ex-pick__menu ex-composer-menu ex-morph"
       aria-label={kind === 'attach' ? '添加引用或附件' : '快速引用'}
       data-composer-menu={kind}
     >

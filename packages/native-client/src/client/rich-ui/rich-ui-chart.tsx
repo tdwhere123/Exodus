@@ -129,8 +129,15 @@ export function RichUiChartView({
     return `${title}｜类型: ${kind}｜序列: ${visibleNames}｜数据点: ${categories.length}｜缩放: ${local.zoom}x`
   }
 
+  const previewContent = () => {
+    const header = `| 分类 | ${visibleSeries.map(s => s.name).join(' | ')} |`
+    const sep = `| --- | ${visibleSeries.map(() => '---:').join(' | ')} |`
+    const rows = categories.slice(0, 40).map((cat, idx) => `| ${cat} | ${visibleSeries.map(s => s.values[idx] ?? '—').join(' | ')} |`)
+    return [`### ${item.title ?? `图表 (${kind})`}`, '', header, sep, ...rows].join('\n')
+  }
+
   return (
-    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary}>
+    <RichUiCardFrame view={view} item={item} degradedReason={degradedReason} quoteSummary={quoteSummary} previewContent={previewContent}>
       <div className="ex-rui-chart">
         <div className="ex-rui-chart__controls">
           <div className="ex-rui-chart__legend" role="group" aria-label="图例切换">
@@ -189,7 +196,7 @@ export function RichUiChartView({
           )}
         </div>
 
-        <div className="ex-rui-chart__hover ex-tabular" aria-live="polite">
+        <div className="ex-rui-chart__hover ex-tabular" data-active={hoverInfo ? 'true' : 'false'} aria-live="polite">
           {hoverInfo ?? '悬停或聚焦数据点查看精确数值'}
         </div>
 
@@ -312,7 +319,7 @@ function CartesianSvg({
                 y={top}
                 width={barW}
                 height={h}
-                rx={2}
+                rx={4}
                 fill={s.color}
                 className="ex-rui-svg__bar"
                 onMouseEnter={() => onHover(`${categories[idx]} · ${s.name}: ${val}`)}

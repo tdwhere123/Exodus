@@ -1,5 +1,6 @@
 import type { BotRecord, ModelEntry, RoomMessage, WorkItem, WorkItemStatus } from '@exodus/protocol'
 import type { BatchFailureEntry } from '../onboarding/creation-result-card.tsx'
+import { resolveAvatarSpec } from '../orb/orb-palette.ts'
 import type {
   ActiveBranchView,
   StageWorkerItem,
@@ -56,6 +57,7 @@ export interface SpineTurnItem {
   readonly turnId: string
   readonly label: string
   readonly kind: 'user' | 'bot'
+  readonly speakerColor?: string | undefined
 }
 
 export interface SpineForkItem {
@@ -65,6 +67,20 @@ export interface SpineForkItem {
   readonly turnCount: number
   readonly updatedAtLabel: string
   readonly targetView: Extract<ActiveBranchView, { kind: 'fork' }>
+}
+
+export interface SpineWorkerItem {
+  readonly workItemId: string
+  readonly title: string
+  readonly originTurnId: string | null
+  readonly status: WorkItemStatus
+  readonly statusLabel: string
+  readonly targetView: Extract<ActiveBranchView, { kind: 'worker' }>
+}
+
+export interface SpineLanesModel {
+  readonly forks: readonly SpineForkItem[]
+  readonly workers: readonly SpineWorkerItem[]
 }
 
 export interface ComposerRunStripState {
@@ -175,17 +191,20 @@ export function projectDelegationsByMessage(params: {
   return grouped
 }
 
-export function extractSpineForks(graph: TopologyGraphModel): readonly SpineForkItem[] {
-  const seen = new Set<string>()
-  const result: SpineForkItem[] = []
+export function extractSpineLanes(
+  graph: TopologyGraphModel,
+  options?: { readonly turnIdPrefix?: 'chat' | 'room' },
+): SpineLanesModel {
+  const seenForks = new Set<string>()
+  const forks: SpineForkItem[] = []
 
   for (const node of graph.nodes) {
     if (node.kind !== 'fork' || node.targetView.kind !== 'fork') continue
     const view = node.targetView
-    if (seen.has(view.branchId)) continue
-    seen.add(view.branchId)
+    if (seenForks.has(view.branchId)) continue
+    seenForks.add(view.branchId)
     const lastMsg = view.messages[view.messages.length - 1]
-    result.push({
+    forks.push({
       branchId: view.branchId,
       title: view.title,
       cutPointTurnId: view.cutPointTurnId ?? null,
@@ -195,7 +214,25 @@ export function extractSpineForks(graph: TopologyGraphModel): readonly SpineFork
     })
   }
 
-  return result
+  const prefix = options?.turnIdPrefix ?? 'chat'
+  const seenWorkers = new Set<string>()
+  const workers: SpineWorkerItem[] = []
+  for (const item of graph.workers) {
+    const id = item.workItem.workItemId
+    if (seenWorkers.has(id)) continue
+    seenWorkers.add(id)
+    const originId = item.workItem.originMessageId
+    workers.push({
+      workItemId: id,
+      title: item.workItem.title,
+      originTurnId: originId ? `${prefix}:${originId}` : null,
+      status: item.workItem.status,
+      statusLabel: item.statusLabel,
+      targetView: item.targetView,
+    })
+  }
+
+  return { forks, workers }
 }
 
 export function deriveRunStripState(params: {
@@ -321,13 +358,17 @@ export function buildMainSpineItems(params: {
   if (activeBranchKind !== 'main') return []
   if (routeKind === 'room' && hasActiveRoom) {
     return roomMessages.map(msg => {
+      const bot = msg.authorKind === 'bot' ? botMap.get(msg.authorId) : undefined
+      const avatar = bot ? resolveAvatarSpec(bot.avatarSpec) : null
+      const speakerColor = avatar?.kind === 'orb' ? avatar.spec.ink : undefined
       const speaker = msg.authorKind === 'user' ? '你'
         : msg.authorKind === 'deleted_bot_tombstone' ? '已删除'
-          : (botMap.get(msg.authorId)?.name ?? msg.authorId)
+          : (bot?.name ?? msg.authorId)
       return {
         turnId: `room:${msg.roomMessageId}`,
         label: truncateTurnSnippet(speaker, msg.body),
         kind: msg.authorKind === 'user' ? 'user' : 'bot',
+        speakerColor,
       }
     })
   }
