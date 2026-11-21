@@ -1,8 +1,10 @@
 # E10 — 前沿主流对标精修、共享元素物理与全量有机动效编排
 
-**状态：已授权激活（Phase 2 核心体验与动效卡；与 `E09`、`E04` 并行推进，最终汇入 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 实机体验签收）。**
+**状态：已验收归档（2026-11-21；Wave 1 `c1e10ea` 落盘，全栈收口整合于 `main` `0e6fadd`，并入 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 签收）。**
 
-本卡针对首轮静态精修后仍存在的**“静态截图好看、动态操作生硬、关键规范动效缺失”**痛点，全面对标 **Linear、Apple macOS/iPadOS、Dots、Cursor、T3 Code、Heptabase、Kokonut UI、SmoothUI、Leibox** 的交互手感与空间连续性，逐项落地 [`visual-spec.md §7`](../ui-ux/visual-spec.md#7-动效系统) 全部动效清单与精细视觉反馈。
+> **已验证边界：** `identity-shared-flight.ts` WAAPI FLIP、定宽 `名称 ⇅ 记忆`、`scroll-index-ruler` 高斯波浪刻度条与拖拽吸附、Composer 三态形变、队列弹簧抽屉与等宽数字翻滚、`TurnProcessRow` CSS Grid 展开与 SVG 描边、滑动页签指示器、`rail-fluid-tooltip.tsx`、`usePresence` 双向退场以及 `prefers-reduced-motion` 降级均已在单测与真实 Chromium 中验证；外部付费 LLM 云端联调与未种子化 Garden 自动成忆同属 [`E09`](E09-live-session-streaming-workspace-and-ide-wiring.md) / [`E04`](E04-alaya-integration-acl-and-import-pipeline.md) 标明的 `NOT_VERIFIED` 外界边界。
+
+本卡针对首轮静态精修后仍存在的**“静态截图好看、动态操作生硬、关键规范动效缺失”**痛点，全面对标 **Linear、Apple macOS/iPadOS、Dots、Cursor、T3 Code、Heptabase、Kokonut UI、SmoothUI、Leibox** 的交互手感与空间连续性，逐项落地 [`visual-spec.md §7`](../../ui-ux/visual-spec.md#7-动效系统) 全部动效清单与精细视觉反馈。
 
 ## 核心工程与性能铁律
 

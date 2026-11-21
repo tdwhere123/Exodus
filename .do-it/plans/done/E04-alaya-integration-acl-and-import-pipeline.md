@@ -1,6 +1,12 @@
 # E04 — Alaya 可信接线、主体/受众 ACL、撤权防重放与外部历史脱敏导入
 
-**状态：已授权激活（Phase 2 核心全栈卡；与 `E09`、`E10` 并行推进，最终汇入 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 全产品零 Mock 总验收）。**
+**状态：已验收归档（2026-11-21；Wave 1 `c1e10ea` 落盘脱敏导入与渐进开关契约，全栈 Alaya 桥接、ACL/撤权、图谱治理与生命周期清理整合于 `main` `0e6fadd`，并入 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 签收）。**
+
+> **已验证边界与诚实 `NOT_VERIFIED` 声明：**
+> - 已针对本地同级 `Do-SOUL-Alaya` 锁定构建（提交 `15a435d17c88aad38b681d22e695a3ae09c137e7`，daemon `0.3.11` / `@do-soul/alaya-protocol` `44.0.0`，AGPL-3.0-only 独立子进程边界）完成真实端到端验证：Memory-Optional（`not_configured` → `connected` → `degraded`）渐进体验、`exodus-import/*`（Codex CLI / Claude Code 只读增量扫描与本地脱敏）、`exodus-memory/*`、`alaya-process-client` / `alaya-mcp-session` 进程隔离桥、`Codec v2` 增量解码、`exodus_memory_recall` / `exodus_memory_open_source` DSH 专用工具（公共 `Worker` 物理不装载）、`(Bot 可读 ∩ Room 可交付)` 主体/受众 ACL 与撤权后旧 `Session` 拦截、`correct` + `retire` 治理、以及清空 `UNWIRED_LIFECYCLE_CONSUMERS` 后的三层清理与崩溃恢复。
+> - **`NOT_VERIFIED` 外部运行边界：**
+>   1. 未种子化的 LLM 驱动 Alaya Garden 后台自动成忆（capture、recall、图谱探索、`Codec v2` 增量解码、`correct` + `retire` 治理与 Host ACL/撤权均已通过 `Do-SOUL-Alaya` `15a435d17` / `0.3.11` / protocol `44.0.0` 真实子进程验证）；
+>   2. 付费外部云端 LLM 端点（按仓库隔离策略仅使用本机回环 SSE 与模拟适配器）。
 
 前端阶段（`E05`–`E08` 及首轮视觉基线）已全部归档，本地同级仓库 `Do-SOUL-Alaya` 已锁定精确构建基线（提交 `15a435d17c88aad38b681d22e695a3ae09c137e7`，daemon `0.3.11` / `@do-soul/alaya-protocol` **`44.0.0`**，隔离环境变量 `XDG_CONFIG_HOME` + `DATA_DIR` + `ALAYA_DAEMON_SOCKET` + `mcp stdio`，AGPL-3.0-only 独立子进程边界，绝不静态打包进 Client/Host MIT 产物）。
 
@@ -9,21 +15,21 @@
 > 2. **启用并连接 Alaya 后（`memoryState: 'connected'`）**：本卡按独立 `TypertRemoteService` 命名空间（`exodus-import/*` 与 `exodus-memory/*`）无缝点亮多作者捕获、`(Bot 可读 ∩ Room 可交付)` ACL、撤权防重放、`ContextDeliveryView`、一跳记忆图谱与 `correct` + `retire` 治理闭环。
 本卡拥有 Exodus 与独立 `Alaya` 记忆层之间的全部可信宿主边界：专用封装 Alaya 工具（绝不挂为所有执行者自动继承的普通全局工具）、`HostOccurrence` 多作者/观察者与稳定 `sourceRef` 捕获幂等、服务端 `(Bot 当前可读) ∩ (目标受众当前可交付)` 强制门禁、正常 `A → B` 任务内受限摘录委派与结果发布受众继承、撤权贯穿缓存与旧 `Session` 历史重放拦截、请求 `ContextSnapshot` 真实注入账本、`Codex CLI` / `Claude Code` 只读增量扫描 + 本地敏感信息遮盖 + 批次项级恢复（含合法 0 记忆完成态）、记忆核对与纠错闭环、三项治理能力的锁定版成本评估，以及参与 E01 生命周期协调的 grants/Alaya 所有权清理（共享墓碑由 E03 落地）。
 
-全局硬约束归 [`README.md`](README.md)；**本领域唯一细节合同归 [`../specs/alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md) §1–6**；对应前端替真与交互面分布于 [`Zone 02`](../ui-ux/zones/02-center-chat-and-identity.md)、[`Zone 04`](../ui-ux/zones/04-composer-and-queue.md)、[`Zone 05`](../ui-ux/zones/05-room-collaboration.md) 与 [`Zone 06`](../ui-ux/zones/06-profile-memory-and-settings.md)。
+全局硬约束归 [`../README.md`](../README.md)；**本领域唯一细节合同归 [`../../specs/alaya-memory-and-source-contract.md`](../../specs/alaya-memory-and-source-contract.md) §1–6**；对应前端替真与交互面分布于 [`Zone 02`](../../ui-ux/zones/02-center-chat-and-identity.md)、[`Zone 04`](../../ui-ux/zones/04-composer-and-queue.md)、[`Zone 05`](../../ui-ux/zones/05-room-collaboration.md) 与 [`Zone 06`](../../ui-ux/zones/06-profile-memory-and-settings.md)。
 
 ## 权威规范与 UI 区域索引
 
 | 职责域 | 权威文档与精确章节 | 对接说明 |
 | --- | --- | --- |
-| Alaya 合同与所有权 | [`alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md)（[`§2 访问边界`](../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界) · [`§3 请求与交付证据`](../specs/alaya-memory-and-source-contract.md#3-实时状态按需摘要与请求上下文) · [`§4 最小映射`](../specs/alaya-memory-and-source-contract.md#最小-host--alaya-映射) · [`§5 删除与恢复`](../specs/alaya-memory-and-source-contract.md#5-归档永久删除与恢复)） | 记忆/来源所有权、多作者 `HostOccurrence`、撤权防重放与清理最高权威 |
-| 通用上下文授权与分域状态 | [`core-architecture.md §3.1`](../specs/core-architecture.md#31-分域状态合同) · [`§6.1 请求上下文接口与证据`](../specs/core-architecture.md#61-请求上下文接口与证据) | `ContextAuthorizationPort.authorize`、`ContextDeliveryEvidence`、`MemoryProcessing`/`MemoryFormationResult` |
-| 前端替真目标 UI 分区（4.6） | [`Zone 02 §2`](../ui-ux/zones/02-center-chat-and-identity.md#2-身份块迁移与-记忆-浮层)（记忆浮层） · [`Zone 04 §1`](../ui-ux/zones/04-composer-and-queue.md#1-context-用量环与真实快照明细)（Context 环） · [`Zone 05 §5`](../ui-ux/zones/05-room-collaboration.md#5-room-共享记忆与撤权边界)（Room 共享记忆与撤权） · [`Zone 06 §1, §3–§4`](../ui-ux/zones/06-profile-memory-and-settings.md#1-历史会话导入与来源管理)（历史导入、图谱治理与生命周期清理） | 晚期 `4.6` 替换 `E05 5.5`、`E07 7.4/7.5`、`E08 8.3/8.4` 的同端口 `mock_unwired` 适配器 |
+| Alaya 合同与所有权 | [`alaya-memory-and-source-contract.md`](../../specs/alaya-memory-and-source-contract.md)（[`§2 访问边界`](../../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界) · [`§3 请求与交付证据`](../../specs/alaya-memory-and-source-contract.md#3-实时状态按需摘要与请求上下文) · [`§4 最小映射`](../../specs/alaya-memory-and-source-contract.md#最小-host--alaya-映射) · [`§5 删除与恢复`](../../specs/alaya-memory-and-source-contract.md#5-归档永久删除与恢复)） | 记忆/来源所有权、多作者 `HostOccurrence`、撤权防重放与清理最高权威 |
+| 通用上下文授权与分域状态 | [`core-architecture.md §3.1`](../../specs/core-architecture.md#31-分域状态合同) · [`§6.1 请求上下文接口与证据`](../../specs/core-architecture.md#61-请求上下文接口与证据) | `ContextAuthorizationPort.authorize`、`ContextDeliveryEvidence`、`MemoryProcessing`/`MemoryFormationResult` |
+| 前端替真目标 UI 分区（4.6） | [`Zone 02 §2`](../../ui-ux/zones/02-center-chat-and-identity.md#2-身份块迁移与-记忆-浮层)（记忆浮层） · [`Zone 04 §1`](../../ui-ux/zones/04-composer-and-queue.md#1-context-用量环与真实快照明细)（Context 环） · [`Zone 05 §5`](../../ui-ux/zones/05-room-collaboration.md#5-room-共享记忆与撤权边界)（Room 共享记忆与撤权） · [`Zone 06 §1, §3–§4`](../../ui-ux/zones/06-profile-memory-and-settings.md#1-历史会话导入与来源管理)（历史导入、图谱治理与生命周期清理） | 晚期 `4.6` 替换 `E05 5.5`、`E07 7.4/7.5`、`E08 8.3/8.4` 的同端口 `mock_unwired` 适配器 |
 
 ## 按需阅读与接口定位
 
-- [架构 §6.1 请求接口](../specs/core-architecture.md#61-请求上下文接口与证据)：本卡拥有通用 `ContextAuthorizationPort.authorize` / 实际 `ContextDeliveryEvidence`（不只 Alaya 项）；E03 提供 Room 候选并登记消费，DSH 最终装配，E01 处理干净 Session 续接。当前只共同固定接口目标与后续测试分工；E01/E03 先交付正常接纳/路径/成员/生命周期检查与路由/新共享消息，不替代本卡通用最终授权/证据。E03 3.4 联合验收整体留至晚期本卡；最终授权未安装时增强候选/历史注入失败关闭，不由 E03 另设鉴权器、证据出口或 Prompt Builder。
-- [Alaya §2 访问边界](../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界)、[§3 请求与交付证据](../specs/alaya-memory-and-source-contract.md#3-实时状态按需摘要与请求上下文)、[§4 最小映射](../specs/alaya-memory-and-source-contract.md#最小-host--alaya-映射)、[§5 删除与恢复](../specs/alaya-memory-and-source-contract.md#5-归档永久删除与恢复)。接口：`HostOccurrence`、Recall、治理与真实 delivery 回执，固定版方法由 4.1 记录。
-- [架构 §3.1 分域状态](../specs/core-architecture.md#31-分域状态合同)用于 `MemoryProcessing` / `MemoryFormationResult`；[Zone 06 §1 历史导入](../ui-ux/zones/06-profile-memory-and-settings.md#1-历史会话导入与来源管理)。按标题定位局部读取，不整读大于 30 KB 文件。
+- [架构 §6.1 请求接口](../../specs/core-architecture.md#61-请求上下文接口与证据)：本卡拥有通用 `ContextAuthorizationPort.authorize` / 实际 `ContextDeliveryEvidence`（不只 Alaya 项）；E03 提供 Room 候选并登记消费，DSH 最终装配，E01 处理干净 Session 续接。当前只共同固定接口目标与后续测试分工；E01/E03 先交付正常接纳/路径/成员/生命周期检查与路由/新共享消息，不替代本卡通用最终授权/证据。E03 3.4 联合验收整体留至晚期本卡；最终授权未安装时增强候选/历史注入失败关闭，不由 E03 另设鉴权器、证据出口或 Prompt Builder。
+- [Alaya §2 访问边界](../../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界)、[§3 请求与交付证据](../../specs/alaya-memory-and-source-contract.md#3-实时状态按需摘要与请求上下文)、[§4 最小映射](../../specs/alaya-memory-and-source-contract.md#最小-host--alaya-映射)、[§5 删除与恢复](../../specs/alaya-memory-and-source-contract.md#5-归档永久删除与恢复)。接口：`HostOccurrence`、Recall、治理与真实 delivery 回执，固定版方法由 4.1 记录。
+- [架构 §3.1 分域状态](../../specs/core-architecture.md#31-分域状态合同)用于 `MemoryProcessing` / `MemoryFormationResult`；[Zone 06 §1 历史导入](../../ui-ux/zones/06-profile-memory-and-settings.md#1-历史会话导入与来源管理)。按标题定位局部读取，不整读大于 30 KB 文件。
 
 ## 1. 职责边界与防走偏红线
 
@@ -103,7 +109,7 @@
 
 - **全链路真实闭环（零 Mock）：** 从干净 Profile 启动 → 首次引导连接真实本地模拟/测试受控模型目录并创建主 `Bot` → 增量脱敏导入合成 `Codex`/`Claude Code` 历史（含合法 0 记忆与有效记忆）→ 主 `Bot` 批量增建 `Bot B`、`Bot C` → `Main` 私聊、忙时排队编辑与 `Stop` → 派发只读无 Alaya 公共 `Worker` 与同身份 `Fork` → 建立多人 `Room` 完成无 `@` 协调、多 `@` 并行流式、按需去重跨成员同步与受限 `A→B` 委派拦截 → 渲染受控富组件并完成块级引用与原作者表单回投 → 在个人中心核对真实 Usage、浏览有界记忆图谱、提交纠错并安全查看外部来源 → 执行成员撤权、归档交接与单个 `Bot` 永久删除（验证「已删除」墓碑、其他 `Bot` 认知完好、用户导入源与原文件未删）→ 模拟 Host 异常重启验证唯一执行租约对账恢复。
 - **生命周期与对账组合回归：** 归档/删除与 claim、恢复接管、迟到回交竞态不复活执行；跨层清理中断后 UI 显示部分成功/未知并可安全续查，旧备份不复活授权。Usage 按原生请求/Attempt 去重，回执补录不重复计费；记录 E01–E04 已通过的边界证据，只补本次组合路径缺口。
-- **质量与合规门禁：** `pnpm build`、`pnpm typecheck`、结构大小预算与卫生检查、`NOTICE` 许可证核验以及全部 Provider-free / User-data-free 单元与真实边界测试 100% 通过；维护文档与 [`README.md`](README.md) 状态同步更新。
+- **质量与合规门禁：** `pnpm build`、`pnpm typecheck`、结构大小预算与卫生检查、`NOTICE` 许可证核验以及全部 Provider-free / User-data-free 单元与真实边界测试 100% 通过；维护文档与 [`../README.md`](../README.md) 状态同步更新。
 
 ### 已确认后置盲区清单（2026-11-19，晚期激活本卡时必须覆盖）
 

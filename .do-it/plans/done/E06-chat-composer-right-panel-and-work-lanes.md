@@ -49,7 +49,7 @@
 
 ## 4. 验证门禁与完成判据（Done means）
 
-**前端阶段完成（frontend phase complete）：** `6.1`–`6.5` 视图/交互、刷新/失败/恢复与下方已就绪 DSH/Host 真边界检查全过；记忆跳转与通用 `§6.1` Context 缺口走同端口 `mock_unwired`，未接线操作不可用。当前验正常接纳/成员门禁下 Room 路由与新共享消息，不依赖真实 `E04`；`3.4` 候选/最终授权/证据消费与通用撤权留至 [`E04 4.6`](../E04-alaya-integration-acl-and-import-pipeline.md#3-分步可执行切片) 关闭。
+**前端阶段完成（frontend phase complete）：** `6.1`–`6.5` 视图/交互、刷新/失败/恢复与下方已就绪 DSH/Host 真边界检查全过；记忆跳转与通用 `§6.1` Context 缺口走同端口 `mock_unwired`，未接线操作不可用。当前验正常接纳/成员门禁下 Room 路由与新共享消息，不依赖真实 `E04`；`3.4` 候选/最终授权/证据消费与通用撤权留至 [`E04 4.6`](E04-alaya-integration-acl-and-import-pipeline.md#3-分步可执行切片) 关闭。
 
 - **真实 Host 端到端（接入 `E01`–`E03`）：** `Main` 流式与过程折叠 → 忙时入队编辑未 `claim` 文本与 `Stop` 保队列 → 派发只读 `Worker`（无聊天框、补充回原会话带 `workItemId`）与可对话 `Fork`（改分支模型不改默认、返回精确回锚点）→ `Room` 多 `@` 并行流式与头像聚焦仅筛右栏轨道。
 - **冻结与投递证据联调：** 工具执行中改模型/Effort/下一 `cwd`，后续 Step 仍用旧冻结快照、新 Turn 用新默认；丢回执刷新不假报 `queued`、不重复提交；Room 候选被过滤/裁剪不标已消费。

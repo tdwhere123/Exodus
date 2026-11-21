@@ -1,7 +1,7 @@
 # E04 晚期接线与去 Mock 交接清单（E08 前端阶段收口输出）
 
-> **历史归档说明**：本文件为 `E08` 前端阶段收口快照（已由 Phase 2 活动卡 [`../E09`](../E09-live-session-streaming-workspace-and-ide-wiring.md)、[`../E04`](../E04-alaya-integration-acl-and-import-pipeline.md)、[`../E10`](../E10-organic-motion-choreography-and-spatial-craft.md) 与 [`../E11`](../E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 接管并扩展覆盖全量前后端真接线）。
-> **原交接目标**：[`E04 4.6 / §5`](../E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行)
+> **历史归档说明**：本文件为 `E08` 前端阶段收口快照（已由 Phase 2 归档卡 [`E09`](E09-live-session-streaming-workspace-and-ide-wiring.md)、[`E04`](E04-alaya-integration-acl-and-import-pipeline.md)、[`E10`](E10-organic-motion-choreography-and-spatial-craft.md) 与 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 接管并收口全量前后端真接线）。
+> **原交接目标**：[`E04 4.6 / §5`](E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行)
 > **状态**：本清单记录截至 `E08` 前端阶段收口仍处于 `mock_unwired`、`unwired` 或 `NOT_VERIFIED` 的全部消费端、临时适配器与上游接线缺口。每一项均绑定明确的移除/替真门禁，前端阶段完成不代表首版 v1 关闭。
 
 ---

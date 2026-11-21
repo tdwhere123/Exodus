@@ -12,13 +12,13 @@
 
 本轮基线主要解决了静态版式、字体与 `#mode=mock` 预览态视觉一致性；以下决定真实产品成色的两大核心维度移交 Phase 2 活动卡并行攻坚：
 
-1. **前后端全链路真接线缺口（移交 [`E09`](../E09-live-session-streaming-workspace-and-ide-wiring.md) 与 [`E04`](../E04-alaya-integration-acl-and-import-pipeline.md)）**：
+1. **前后端全链路真接线缺口（移交 [`E09`](E09-live-session-streaming-workspace-and-ide-wiring.md) 与 [`E04`](E04-alaya-integration-acl-and-import-pipeline.md)）**：
    - 根路径 `/` 自动进入正式工作台与本地持久化运行入口（`pnpm dev`）；
    - `#mode=live` 下 `exodusTranscript` 的实时流式文本增量、`TurnProcessRow` 真实工具/审批折叠过程、Worker/Fork 实时步骤与伴侣栏 `ConnectorDock` 活跃遥测；
    - `#mode=live` 下右侧五页签工作台（`文件 / 预览 / 更改 / 终端 / PR`）与 Composer `@file` 候选的真实受控路径工作区 RPC；
    - `skillFilterPolicy` 会话运行时过滤生效；
    - `Do-SOUL-Alaya` 真实进程边界桥接、主体/受众交集 ACL、撤权防重放、`Codex CLI` / `Claude Code` 增量脱敏导入以及 `memoryPort` / `importPort` / `UNWIRED_LIFECYCLE_CONSUMERS` 彻底去 Mock。
-2. **动态交互物理与有机动效系统缺口（移交 [`E10`](../E10-organic-motion-choreography-and-spatial-craft.md)）**：
+2. **动态交互物理与有机动效系统缺口（移交 [`E10`](E10-organic-motion-choreography-and-spatial-craft.md)）**：
    - 伴侣栏开合时的 Bot 光球与身份跨容器 WAAPI FLIP 共享元素飞行，以及定宽 `名称 ⇅ 记忆` 垂直交叉淡换；
    - 长对话右侧比例刻度条（高斯波浪靠近放大 + 拖拽吸附定位）；
    - Composer 发送/空闲/停止同槽弹性形变、等待队列向上弹簧抽屉与数字翻滚、未读角标翻滚、`TurnProcessRow` 弹簧高度折叠与完成勾号描边绘制；

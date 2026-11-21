@@ -3,13 +3,13 @@
 **状态：后端阶段已验收归档（2026-11-20；41 文件 / 362 测试通过落入 `main` `3061b4e`；3.4 与 Alaya 的联合上下文授权验收移交 Phase 2 `E04` / `E11`）。**
 本卡拥有 Exodus 最核心的多 `Bot` 协作差异化语义：`Room` 实体、成员与 `Coordinator` 角色原子交接、无 `@` 与明确多 `@` 的精确投递路由、基于业务 `seq` 的共享正式消息流与多 `Bot` 并行流式原位更新、下次被指派时的 Room Context 候选供给与实际消费投影（含长讨论有界临时摘要）、各成员独立忙闲/排队/取消竞态控制、按消息内容版本的精确已读状态，以及追加式自然更正规则。
 
-全局硬约束归 [`README.md`](README.md)；`Room` 架构权威归 [`../specs/core-architecture.md`](../specs/core-architecture.md) §3、§5–8；`Room` 交互细节归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §4、§6–7、§11；`Room` 受众权限交集与撤权配合 [`E04`](E04-alaya-integration-acl-and-import-pipeline.md)（[`../specs/alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md) §1–3）。
+全局硬约束归 [`../README.md`](../README.md)；`Room` 架构权威归 [`../../specs/core-architecture.md`](../../specs/core-architecture.md) §3、§5–8；`Room` 交互细节归 [`../../ui-ux/ux-ui-design.md`](../../ui-ux/ux-ui-design.md) §4、§6–7、§11；`Room` 受众权限交集与撤权配合 [`E04`](E04-alaya-integration-acl-and-import-pipeline.md)（[`../../specs/alaya-memory-and-source-contract.md`](../../specs/alaya-memory-and-source-contract.md) §1–3）。
 
 ## 按需阅读与接口定位
 
-- [架构 §3.2 跨存储投递](../specs/core-architecture.md#32-跨存储投递合同)：E01 拥有 `NativeDeliveryPort.submit/reconcile`；本卡拥有 Room 消息/Delivery/Outbox 同事务写入，不另造投递器。
-- [架构 §5 Room](../specs/core-architecture.md#5-room-协作消息与协调职责)、[§6.1 Context 接口](../specs/core-architecture.md#61-请求上下文接口与证据)：本卡拥有 `RoomContextCandidatePort.list` / `RoomConsumptionProjection.apply`，E04 拥有授权和交付证据，DSH 最终装配。
-- [UX §11 Room](../ui-ux/ux-ui-design.md#11-room-协作)、[Alaya §2 访问边界](../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界)。按标题定位后局部读取，大于 30 KB 不整读。
+- [架构 §3.2 跨存储投递](../../specs/core-architecture.md#32-跨存储投递合同)：E01 拥有 `NativeDeliveryPort.submit/reconcile`；本卡拥有 Room 消息/Delivery/Outbox 同事务写入，不另造投递器。
+- [架构 §5 Room](../../specs/core-architecture.md#5-room-协作消息与协调职责)、[§6.1 Context 接口](../../specs/core-architecture.md#61-请求上下文接口与证据)：本卡拥有 `RoomContextCandidatePort.list` / `RoomConsumptionProjection.apply`，E04 拥有授权和交付证据，DSH 最终装配。
+- [UX §11 Room](../../ui-ux/ux-ui-design.md#11-room-协作)、[Alaya §2 访问边界](../../specs/alaya-memory-and-source-contract.md#2-botroom-与委派的访问边界)。按标题定位后局部读取，大于 30 KB 不整读。
 - **当前与后续验收边界：**与 E04 逻辑评估先固定 §6.1 输入/输出及拒绝/换 Session/证据未知目标；重新开放后的当前阶段不依赖 Alaya 构建、安装或运行。可信 Host 的正常接纳、路径、成员与生命周期检查仍须交付，路由/新共享消息可验；这些检查不替代 E04 拥有的通用最终授权与实际交付证据。3.4 候选→最终授权→DSH 提交证据/消费联合验收整体待晚期 E04（不只含记忆项）；最终授权未安装时增强候选/历史注入不可用、失败关闭，不返回成功空集、不另设鉴权器或 Prompt Builder。未接线记忆操作同样不可用，零 Alaya 工具/记忆候选，不伪造 `zero_memory_formed`；Mock 不算真实验收。
 
 ## 1. 职责边界与防走偏红线

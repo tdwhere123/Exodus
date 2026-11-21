@@ -3,12 +3,12 @@
 **状态：后端阶段已验收归档（2026-11-20；148 精确产物、35 文件 / 305 测试通过落入 `main` `4271d19`）。**
 本卡拥有 Exodus 的后台执行与可靠性闭环：`WorkItem`（持续目标）与 `Attempt`（单次执行）状态机、公共临时 `Worker` 与同身份 `Fork` 的创建与严格隔离、UI-only 结果归并与原任务锚点投递、全局/会话级「待处理」收件箱投影、唯一执行权租约与异常重启对账恢复（含最多 3 次不叠乘有界重试与外部副作用未知核查），以及受显式授权约束的最小 `Routine/Subscription` 事件触发边界。
 
-全局硬约束归 [`README.md`](README.md)；运行与恢复权威归 [`../specs/core-architecture.md`](../specs/core-architecture.md) §3–4、§6–8；工作轨道、Worker 只读与待处理交互归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §5、§7、§10、§14–15。
+全局硬约束归 [`../README.md`](../README.md)；运行与恢复权威归 [`../../specs/core-architecture.md`](../../specs/core-architecture.md) §3–4、§6–8；工作轨道、Worker 只读与待处理交互归 [`../../ui-ux/ux-ui-design.md`](../../ui-ux/ux-ui-design.md) §5、§7、§10、§14–15。
 
 ## 按需阅读与接口定位
 
-- [架构 §3.2 投递](../specs/core-architecture.md#32-跨存储投递合同)、[§3.3 整 Turn 配置](../specs/core-architecture.md#33-整-turn-配置合同)、[§4 Worker/Fork](../specs/core-architecture.md#4-连续私聊后台工作与执行并发)、[§8 恢复](../specs/core-architecture.md#8-恢复停止与业务完成)。消费 E01 `NativeDeliveryPort.submit/reconcile` / `FrozenSendSnapshot`；本卡拥有 `WorkItem`、`Attempt`、租约和结果回交投影。
-- [UX §10 工作轨道](../ui-ux/ux-ui-design.md#10-工作轨道结果与待处理)；原生 Subagent `delivery`、Fork/Skill 入口见[架构 §6 固定历史线索](../specs/core-architecture.md#6-上下文记忆与-token-成本)，实际符号按 E00 固定版重新定位。按标题局部读取，不整读大于 30 KB 文件。
+- [架构 §3.2 投递](../../specs/core-architecture.md#32-跨存储投递合同)、[§3.3 整 Turn 配置](../../specs/core-architecture.md#33-整-turn-配置合同)、[§4 Worker/Fork](../../specs/core-architecture.md#4-连续私聊后台工作与执行并发)、[§8 恢复](../../specs/core-architecture.md#8-恢复停止与业务完成)。消费 E01 `NativeDeliveryPort.submit/reconcile` / `FrozenSendSnapshot`；本卡拥有 `WorkItem`、`Attempt`、租约和结果回交投影。
+- [UX §10 工作轨道](../../ui-ux/ux-ui-design.md#10-工作轨道结果与待处理)；原生 Subagent `delivery`、Fork/Skill 入口见[架构 §6 固定历史线索](../../specs/core-architecture.md#6-上下文记忆与-token-成本)，实际符号按 E00 固定版重新定位。按标题局部读取，不整读大于 30 KB 文件。
 
 ## 1. 职责边界与防走偏红线
 
@@ -26,7 +26,7 @@
 
 ## 2. 上游 `DSH` 待核接线点（初始 `NOT_VERIFIED`）
 
-对照 [`../specs/core-architecture.md`](../specs/core-architecture.md) §4、§6、§8 的历史线索，实机核验锁定版 `DSH`：
+对照 [`../../specs/core-architecture.md`](../../specs/core-architecture.md) §4、§6、§8 的历史线索，实机核验锁定版 `DSH`：
 
 1. **两类 Fork 与公共 `Worker` 创建路线核验：**
    - 历史读码显示 `subagent_fork` 使用最后完成 `Turn` 历史但**不支持独立 Preset**，且普通 `Session Fork` 按源 Preset ID 创建时如 `session writable directories` 等动态临时沙箱策略未必自动继承。

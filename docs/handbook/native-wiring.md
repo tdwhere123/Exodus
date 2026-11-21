@@ -341,9 +341,70 @@ UI (`import/`).
   Delete dialog with per-layer cleanup progress & idempotent retry (`native-workspace-profile.spec.ts`),
   and deterministic bounded 1-hop Memory Graph Canvas + Detail Drawer + read-only Source
   Viewer + idempotent Correction Form + `(principal, scope, grantVersion, viewGeneration)`
-  race guard (`workspace-profile-memory.spec.ts`). Historical Phase-1 unwired seams are
-  archived in `.do-it/plans/done/E08-frontend-closeout-handover.md` and actively tracked
-  in `.do-it/plans/README.md` (`E09`, `E04`, `E10`, `E11`).
+  race guard (`workspace-profile-memory.spec.ts`).
+
+## Phase 2 full-stack wiring & Memory-Optional runtime (E09 / E04 / E10 / E11)
+
+- **Five live Typert RPC namespaces on `ExodusHost`** (`packages/host/src/plugin.ts`,
+  all owner-principal gated):
+  1. `exodus/*` (`packages/host/src/remotes.ts`): `HOST_COMMAND_METHODS` + `watchEvents` stream.
+  2. `exodus-models/*` (`packages/host/src/model-connections-remote.ts`):
+     `listConnections`, `setApiKey`, `clearApiKey`, `saveRoute`, `deleteCustomRoute`,
+     `testConnection`.
+  3. `exodus-workspace/*` (`packages/host/src/workspace-remote.ts`):
+     `tree`, `readFile`, `gitDiff`, `ideContext`.
+  4. `exodus-import/*` (`packages/host/src/import-remote.ts`):
+     `listTools`, `startScan`, `getScan`, `listCandidates`, `getRedactionReview`,
+     `submitBatch`, `getBatch`, `listBatchItems`, `listBatches`, `cancelBatch`.
+  5. `exodus-memory/*` (`packages/host/src/memory-remote.ts`):
+     `getEngineStatus`, `detectEngine`, `saveEngineConfig`, `listRecent`, `search`,
+     `getDetail`, `getGraph`, `getSource`, `getContextDelivery`, `submitGovernance`.
+- **`ConfigurableLlmAdapter` & `ctx.credentials`** (`packages/host/src/configurable-llm-adapter.ts`,
+  `model-connections-schema.ts`, `model-connections-live.spec.ts`): built-in presets plus
+  custom `openai_compatible` / `anthropic_messages` / `gemini` routes stored as non-secret
+  rows in SQLite `model_provider_routes`; API keys are written/cleared exclusively via DSH
+  `ctx.credentials` (`0600` store, never persisted in SQLite or returned in plaintext). Route
+  and credential mutations hot-update `ctx.llm` registrations and recompute Bot
+  `readinessState` (`model_unavailable` ↔ `ready`). Verified against local loopback SSE and
+  `/models` endpoints (`model-connections-live.spec.ts`).
+- **Root auto-entry & persistent dev runner** (`packages/native-client/src/client/index.tsx`,
+  `scripts/dev-exodus.mjs`): when URL mode is unset, `NativeRoot` probes `/exodus/capabilities`
+  and `exodus/settings`; when `ExodusHost` is mounted, `/` renders `LiveWorkspaceRoot`
+  (`AppShell`) wired with all 5 live surface ports (`hostPort`, `importPort`, `memoryPort`,
+  `workspacePort`, `modelConnectionsPort`), while preserving `#mode=proof` and bare
+  `bootHost()` compatibility (`NativeProof`). `pnpm dev` launches persistent `.local/exodus-dev`
+  (or `EXODUS_HOME` / `EXODUS_WORKSPACE`) with `--smoke` and `--preview` flags.
+- **Live transcript, IDE workspace & `skillFilterPolicy`** (`packages/protocol/src/transcript-fold.ts`,
+  `packages/host/src/workspace-surface.ts`, `packages/host/src/bot-skills.ts`):
+  `exodusTranscript` derives `createdAt`, `streamingTurn`, `turnProcesses` (including read-only
+  `Preparing` `tool-call-delta` steps without side effects), and `connectorActivity`;
+  `exodus-workspace/*` enforces `realpath` + `O_NOFOLLOW` workspace containment for the 5-tab
+  IDE and Composer `@file` (`workspace-surface.spec.ts`); `bot-skills.ts` enforces per-Bot
+  `skillFilterPolicy` on `bot_main`, `room_member`, and `bot_fork` while keeping ephemeral
+  Workers isolated (`bot-skills.spec.ts`, `live-session-runtime.spec.ts`).
+- **Memory-Optional progressive lifecycle & process-isolated Alaya runtime** (`packages/host/src/host-memory-runtime.ts`,
+  `alaya-engine-controller.ts`, `alaya-process-client.ts`, `alaya-mcp-session.ts`,
+  `alaya-codec-v2.ts`, `alaya-dsh-tools.ts`, `alaya-acl-kernel.ts`, `alaya-context-auth.ts`,
+  `alaya-lifecycle.ts`, `packages/protocol/src/lifecycle.ts`):
+  - Without Alaya (`memoryState: 'not_configured'`), full workspace chat, streaming, IDE,
+    models, and Bot archive/delete cleanup work cleanly with zero error banners
+    (`memory-optional-ux.spec.ts`, `alaya-live-end-to-end.spec.ts`).
+  - When enabled (`memoryState: 'connected'`, or `'degraded'` on probe failure),
+    `AlayaEngineController` runs `Do-SOUL-Alaya` (`15a435d17`, daemon `0.3.11`, protocol
+    `44.0.0`, AGPL-3.0-only) strictly as an isolated subprocess (`XDG_CONFIG_HOME`, `DATA_DIR`,
+    `mcp stdio` / CLI JSON), decodes `Codec v2` `page_delta` source disclosures, exposes scoped
+    `exodus_memory_recall` / `exodus_memory_open_source` DSH tools (physically absent from public
+    Workers), enforces `(Bot readable ∩ Room deliverable)` ACL and revoked-session replay fencing,
+    wires `exodus-import/*` redacted `Codex CLI` / `Claude Code` incremental capture, supports
+    1-hop graph + `correct` / `retire` governance, and empties `UNWIRED_LIFECYCLE_CONSUMERS`
+    (`[]`) across SQLite + DSH + Alaya cleanup (`alaya-subprocess-bridge.spec.ts`,
+    `alaya-acl-and-revocation.spec.ts`, `alaya-live-end-to-end.spec.ts`).
+- **Organic motion choreography** (`packages/native-client/src/client/{shell,rail,theme,profile}/`,
+  `motion-choreography.spec.ts`): WAAPI FLIP `identity-shared-flight.ts`, fixed-width
+  `Name <-> Memory` morph, right-edge Kokonut Gaussian `scroll-index-ruler`, Composer 3-state
+  morph, spring queue drawer & tabular rolling counters, `TurnProcessRow` CSS Grid + SVG
+  stroke checkmarks, sliding tab indicators, `rail-fluid-tooltip.tsx`, `usePresence`
+  non-blocking exits, mint-mist shimmer skeletons, and `prefers-reduced-motion` degradation.
 
 ## NOT_VERIFIED / outside this baseline
 
@@ -353,10 +414,11 @@ UI (`import/`).
   provider does not call the variant API. Awaited variant deletion tests do not prove
   this future concurrency boundary.
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
-- PTC nested `run_code` parity for `exec.callId` / `output.presentationMeta`, live streaming
-  `Preparing` row for `tool-call-delta`, DSH `ContextMeter` slot, production restricted-grant
-  provisioning, DSH API-key writes / OAuth sign-in verification, and runtime enforcement of
-  per-Bot `skillFilterPolicy`
-- Alaya runtime, E03 3.4 live Alaya joint acceptance (candidate metadata and fail-closed
-  `ContextAuthorizationPort` seam verified only; live E04 & full-product Mock removal remain
-  the final milestone), and live DSH process-folding / workspace file-tree / Diff RPCs
+- Paid external cloud LLM endpoints (verified via local loopback SSE & `/models` endpoints
+  plus DSH `0600` `ctx.credentials` storage; zero paid external calls by policy)
+- Unseeded LLM-driven Alaya Garden background memory formation (capture, recall,
+  `explore_graph`, `Codec v2` delta decode, `correct` + `retire` governance, and Host
+  ACL/revocation are verified against live `Do-SOUL-Alaya` `15a435d17` / `0.3.11` /
+  protocol `44.0.0` subprocesses)
+- PTC nested `run_code` parity for `exec.callId` / `output.presentationMeta`, DSH
+  `ContextMeter` slot, and DSH OAuth/device-code sign-in verification

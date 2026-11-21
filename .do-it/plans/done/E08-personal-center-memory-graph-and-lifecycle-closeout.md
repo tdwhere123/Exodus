@@ -1,6 +1,6 @@
 # E08 — 个人中心四视图、Alaya 记忆网络图谱、模型连接与前端阶段收口
 
-**状态：前端管理与阶段收口已验收归档（2026-11-21；全部前端卡 `E05`–`E08` 前端阶段已完成，全产品去 Mock 与最终验收移交 [`E04`](../E04-alaya-integration-acl-and-import-pipeline.md)、[`E09`](../E09-live-session-streaming-workspace-and-ide-wiring.md)、[`E11`](../E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 及归档快照 [`E08-frontend-closeout-handover.md`](E08-frontend-closeout-handover.md)）。**
+**状态：前端管理与阶段收口已验收归档（2026-11-21；全部前端卡 `E05`–`E08` 前端阶段已完成，全产品去 Mock 与最终验收由 [`E04`](E04-alaya-integration-acl-and-import-pipeline.md)、[`E09`](E09-live-session-streaming-workspace-and-ide-wiring.md)、[`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 接续收口并归档，原交接快照见 [`E08-frontend-closeout-handover.md`](E08-frontend-closeout-handover.md)）。**
 
 ## 权威规范与 UI 区域索引
 
@@ -33,7 +33,7 @@
 2. **切片 8.2 — 「模型连接」（Provider 优先 + 高级自定义/CPA）与全局/Bot Skill 设置：** 对接 `DSH ui-settings-models / ui-settings-account / login flow`，实现 Provider 目录、切页不中断的 OAuth 异步会话、只写掩码 Key、可用性核验与高级自定义/CPA；落地全局设置（默认 `Workspace Write + ask`、历史导入批次入口、霞鹜文楷引用开关）与 `Bot` 资料页独立 Skill 筛选（真实报错缺失/不兼容 Skill，不影响公共 `Worker` 项目 Skill 发现）。
 3. **切片 8.3 — 「记忆」有界网络 Graph Canvas、列表回退、安全来源查看器与纠错治理：** 有界邻域图谱（平移/缩放/搜索定位/一跳展开/详情抽屉/「仅看当前关联／复位视角／切换列表」与布局稳定）、自然语言分组筛选、跳回 Exodus 原消息或 Host 安全只读外部来源查看器（重核路径/版本/脱敏，原文件缺失仅展获授权摘录），以及幂等纠错表单与已核准治理动作。
 4. **切片 8.4 — `Bot` 归档前置交接向导与永久删除墓碑闭环：** 消费 `E01`–`E03` 权威影响检查与生命周期接口（Alaya/grants 分项待晚期 `E04` 替真），展示主 Bot 换绑、Coordinator 继任/暂停、在途工作/队列处置与归档恢复；落地独立命名的永久删除二次确认、跨层分项清理进度/部分失败回执与 Room 共享消息「已删除」墓碑无残留渲染。
-5. **切片 8.5 — 前端阶段组合回归与晚期 `E04` 接线交接：** 验证 `8.1`–`8.4` 与 `E05`–`E07` 前端路由、失败/恢复、无障碍与已就绪 DSH/Host 真实路径；记忆/来源/纠错/Alaya 清理缺口走同端口显式 `mock_unwired` 合成夹具且未接线生产动作不可用；输出需替真消费端与待验清单，交 [`E04 4.6 & §5`](../E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行) 执行全产品去 Mock 与最终总验收。
+5. **切片 8.5 — 前端阶段组合回归与晚期 `E04` 接线交接：** 验证 `8.1`–`8.4` 与 `E05`–`E07` 前端路由、失败/恢复、无障碍与已就绪 DSH/Host 真实路径；记忆/来源/纠错/Alaya 清理缺口走同端口显式 `mock_unwired` 合成夹具且未接线生产动作不可用；输出需替真消费端与待验清单，交 [`E04 4.6 & §5`](E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行) 执行全产品去 Mock 与最终总验收。
 
 ---
 
@@ -48,5 +48,5 @@
 - `E05`–`E07` 已各自达到前端阶段判据；`8.1`–`8.5` 视图/交互、路由返回、刷新/失败/恢复及视觉/无障碍浏览器检查与全量 `pnpm build && TMPDIR=/tmp pnpm check` 全过。
 - 非记忆 DSH/Host 能力按已就绪接口接真；所有记忆/Alaya 缺口走同一 `ExodusDataPort` 可替换适配器并持续显示 `mock_unwired`，未接线生产操作不可用。
 - 图谱/来源查看/纠错治理、导入批次跳转、Alaya 分项清理合成状态覆盖成功、拒绝、未知、部分失败（仅证明前端合同，不证明实际权限、清理或 Alaya 处理完成）；允许命名临时替代绑定，移除门禁明确绑定晚期 `E04 4.6`（不构成依赖循环）。
-- 原完整首版闭环、生命周期/对账组合回归及工程/合规门禁见 [`E04 §5`](../E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行)，全部保留为晚期必交，当前未满足；`E08` 前端阶段完成不关闭 v1。
+- 原完整首版闭环、生命周期/对账组合回归及工程/合规门禁见 [`E04 §5`](E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行)，全部保留为晚期必交，当前未满足；`E08` 前端阶段完成不关闭 v1。
 - **管理视图异步防串态与附件清理回归（2026-11-19）：** 图谱/来源/详情请求与缓存页绑定 `(principal, scope, grantVersion, viewGeneration)`，切页或撤权后丢弃迟到私密响应；永久删除验收补测并发媒体衍生图与私密附件清理竞态。

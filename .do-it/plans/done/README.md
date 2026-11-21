@@ -92,4 +92,38 @@ end-to-end closeout criteria.
   the static Mint Mist layout, integer 6-tier typography, foreground/background track geometry,
   single-bar preview, graduated `LiquidPeerStage` orbs, full-canvas static routes, and Personal
   Center / Settings / Import visual hierarchy. Live full-stack wiring and full §7.3 dynamic
-  motion choreography proceed in Phase 2 (`E09`, `E04`, `E10`, `E11`).
+  motion choreography proceeded and closed in Phase 2 (`E09`, `E04`, `E10`, `E11`).
+- [E09 — live session streaming/process projections, `exodus-workspace/*` 5-tab IDE, `skillFilterPolicy` & `exodus-models/*`](E09-live-session-streaming-workspace-and-ide-wiring.md)
+  — accepted on `2026-11-21` (Wave 1 `c1e10ea`, full-stack closeout `0e6fadd`); delivers bare
+  root `/` auto-entry into `LiveWorkspaceRoot` (preserving `#mode=proof`), persistent local
+  `pnpm dev` (`scripts/dev-exodus.mjs`), extended `exodusTranscript` (`createdAt`,
+  `streamingTurn`, `turnProcesses`, `connectorActivity`), `exodus-workspace/*` read-only
+  containment (`realpath` + `O_NOFOLLOW`) for the 5-tab IDE and Composer `@file`, runtime
+  `bot_main` / `room_member` / `bot_fork` `skillFilterPolicy` enforcement (ephemeral Workers
+  isolated), and `exodus-models/*` + `ConfigurableLlmAdapter` + DSH `0600` `ctx.credentials`
+  write-only key management with hot `model_unavailable -> ready` recalculation. Paid external
+  cloud LLM endpoints remain `NOT_VERIFIED` by provider-free policy (verified via loopback SSE).
+- [E04 — Memory-Optional progressive UX, Alaya subprocess bridge, cross-subject ACL/revocation & redacted import](E04-alaya-integration-acl-and-import-pipeline.md)
+  — accepted on `2026-11-21` (Wave 1 `c1e10ea`, full-stack closeout `0e6fadd`); delivers the
+  `not_configured -> connected -> degraded` progressive Memory-Optional runtime, `exodus-import/*`
+  read-only incremental `Codex CLI` / `Claude Code` JSONL scan + local redaction + batch recovery,
+  and `exodus-memory/*` + `mountHostMemoryRuntime` wired to process-isolated `Do-SOUL-Alaya`
+  (`15a435d17` / daemon `0.3.11` / protocol `44.0.0`, AGPL-3.0-only boundary) with `Codec v2`
+  delta decoding, scoped `exodus_memory_recall` / `exodus_memory_open_source` DSH tools (absent
+  from public Workers), `(Bot readable ∩ Room deliverable)` ACL, revoked-session replay fencing,
+  1-hop graph + `correct` / `retire` governance, and empty `UNWIRED_LIFECYCLE_CONSUMERS` (`[]`).
+  Unseeded LLM-driven Alaya Garden background memory formation remains `NOT_VERIFIED`.
+- [E10 — organic motion choreography, WAAPI FLIP identity flight & spatial craft](E10-organic-motion-choreography-and-spatial-craft.md)
+  — accepted on `2026-11-21` (Wave 1 `c1e10ea`, full-stack closeout `0e6fadd`); delivers
+  `identity-shared-flight.ts` WAAPI FLIP across Companion Card and floating header, fixed-width
+  `Name <-> Memory` morph, right-edge Kokonut Gaussian `scroll-index-ruler`, Composer 3-state
+  morph, spring queue drawer & tabular rolling counters, `TurnProcessRow` Grid height + SVG
+  stroke checkmarks, sliding tab indicators, `rail-fluid-tooltip.tsx`, Room focus clustering,
+  `usePresence` non-blocking exit choreography, mint-mist shimmer skeletons, and
+  `prefers-reduced-motion` degradation.
+- [E11 — zero-mock full-stack closeout, E2E live acceptance & UX signoff](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md)
+  — accepted on `2026-11-21` (`0e6fadd` on `main`); verifies all 5 live RPC namespaces on
+  `LiveWorkspaceRoot`, empty `UNWIRED_LIFECYCLE_CONSUMERS`, clean root `/` cold boot -> Bot
+  lifecycle cleanup without Alaya (`not_configured`), and confined live Alaya capture/ACL/graph/
+  retirement/revocation end-to-end in Chromium. Paid external cloud LLM endpoints and unseeded
+  LLM-driven Alaya Garden background memory formation remain `NOT_VERIFIED`.

@@ -1,6 +1,10 @@
 # E09 — 实时会话流式/过程投影、受控工作区与五页签 IDE 全栈真接线
 
-**状态：已授权激活（Phase 2 核心全栈卡；与 `E04`、`E10` 并行推进，最终汇入 `E11` 全链路验收）。**
+**状态：已验收归档（2026-11-21；Wave 1 `c1e10ea` 落盘，全栈收口整合于 `main` `0e6fadd`，并入 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 签收）。**
+
+> **已验证边界与诚实 `NOT_VERIFIED` 声明：**
+> - 根路径 `/` 自动进 `AppShell`（保留 `#mode=proof` 与 `E00` 兼容性）、`pnpm dev`（`scripts/dev-exodus.mjs`）、`exodusTranscript` 流式增量/`TurnProcessRow`/`ConnectorDock`、`exodus-workspace/*` 五页签只读 IDE 与 `@file`（含路径逃逸/符号链接拒绝）、单 `Bot` `skillFilterPolicy` 运行时过滤（公共 `Worker` 维持独立），以及 `exodus-models/*` + `ConfigurableLlmAdapter` + `ctx.credentials`（`0600` 只写不回传）均已通过真实 `ExodusHost` + Chromium + 本机回环 SSE 网关测试。
+> - **`NOT_VERIFIED`（策略性外网豁免）：** 付费外部云端 LLM 端点真实线上联调（已通过本机 `127.0.0.1` 回环 SSE 网关与 DSH `0600` 凭据库验证；按仓库策略不执行付费外网调用）。
 
 本卡负责补齐 **非 Alaya 域的全部 `#mode=live` 前后端断层**：让根入口默认直达真实工作台、提供本地持久化运行入口（`pnpm dev`）、将 `exodusTranscript` 从仅含完结纯文本的最小投影升级为具备真实时间戳/实时流式增量/工具与审批过程折叠（`TurnProcessRow`）/活跃连接器遥测（`ConnectorDock`）的完整原生派生视图、通过独立 `exodus-workspace/*` 受控只读端口彻底打通右侧五页签 IDE（`文件 / 预览 / 更改 / 终端 / PR`）与 Composer `@file` 候选，并落地单 Bot `skillFilterPolicy` 的会话级运行时生效。
 
@@ -8,10 +12,10 @@
 
 | 职责域 | 权威文档 | 对接边界 |
 | --- | --- | --- |
-| 原生 Session 与路径权威 | [`core-architecture.md`](../specs/core-architecture.md) · [`AGENTS.md`](../../AGENTS.md) | 不复制聊天日志；仅扩展 DSH `SessionProjection` 派生视图；工作区读取严格遵守 `realpath` + `O_NOFOLLOW` 沙箱包含 |
-| 中央流式与工具过程 | [`Zone 02`](../ui-ux/zones/02-center-chat-and-identity.md) · [`Zone 04`](../ui-ux/zones/04-composer-and-queue.md) | 实时流式追加（不做假打字机）、`TurnProcessRow` 工具折叠与待审批/失败外露、`Preparing` 半截参数零外部副作用 |
-| 右栏伴侣与五页签 IDE | [`Zone 03`](../ui-ux/zones/03-right-panel-and-work-tracks.md) · [`visual-spec.md`](../ui-ux/visual-spec.md) | `ConnectorDock` 真实工具调用态；五页签 `文件 / 预览 / 更改 / 终端 / PR` 只读安全浏览，绝不修改下方 Composer `cwd`，绝不造假回滚或假 PR |
-| Bot Skill 过滤策略 | [`Zone 06`](../ui-ux/zones/06-profile-memory-and-settings.md) | `Main` / `Room` / `Fork` 执行生效已保存的 `skillFilterPolicy`；公共 `ephemeral_worker` 保持全局 + `cwd` 项目 Skills 不受污染 |
+| 原生 Session 与路径权威 | [`core-architecture.md`](../../specs/core-architecture.md) · [`AGENTS.md`](../../../AGENTS.md) | 不复制聊天日志；仅扩展 DSH `SessionProjection` 派生视图；工作区读取严格遵守 `realpath` + `O_NOFOLLOW` 沙箱包含 |
+| 中央流式与工具过程 | [`Zone 02`](../../ui-ux/zones/02-center-chat-and-identity.md) · [`Zone 04`](../../ui-ux/zones/04-composer-and-queue.md) | 实时流式追加（不做假打字机）、`TurnProcessRow` 工具折叠与待审批/失败外露、`Preparing` 半截参数零外部副作用 |
+| 右栏伴侣与五页签 IDE | [`Zone 03`](../../ui-ux/zones/03-right-panel-and-work-tracks.md) · [`visual-spec.md`](../../ui-ux/visual-spec.md) | `ConnectorDock` 真实工具调用态；五页签 `文件 / 预览 / 更改 / 终端 / PR` 只读安全浏览，绝不修改下方 Composer `cwd`，绝不造假回滚或假 PR |
+| Bot Skill 过滤策略 | [`Zone 06`](../../ui-ux/zones/06-profile-memory-and-settings.md) | `Main` / `Room` / `Fork` 执行生效已保存的 `skillFilterPolicy`；公共 `ephemeral_worker` 保持全局 + `cwd` 项目 Skills 不受污染 |
 
 ## 分步可执行切片
 

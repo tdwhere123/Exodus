@@ -45,7 +45,7 @@
 
 ## 4. 验证门禁与完成判据（Done means）
 
-**前端阶段完成（frontend phase complete）：** `5.1`–`5.5` 的视图/交互、刷新/失败/恢复与下方检查全过；已就绪 `E01`/DSH 接口接真，导入/记忆缺口仅走同一 `ExodusDataPort` 的显式 `mock_unwired` 合成夹具（未连接时不可执行扫描/提交，不读真实用户数据，不把模拟零记忆当 Alaya 已完成）。`5.5` 真实导入/脱敏/批次恢复替真留至全部前端阶段完成后的 [`E04 4.4 / 4.6`](../E04-alaya-integration-acl-and-import-pipeline.md#3-分步可执行切片)，当前不标已满足。
+**前端阶段完成（frontend phase complete）：** `5.1`–`5.5` 的视图/交互、刷新/失败/恢复与下方检查全过；已就绪 `E01`/DSH 接口接真，导入/记忆缺口仅走同一 `ExodusDataPort` 的显式 `mock_unwired` 合成夹具（未连接时不可执行扫描/提交，不读真实用户数据，不把模拟零记忆当 Alaya 已完成）。`5.5` 真实导入/脱敏/批次恢复替真留至全部前端阶段完成后的 [`E04 4.4 / 4.6`](E04-alaya-integration-acl-and-import-pipeline.md#3-分步可执行切片)，当前不标已满足。
 
 - **适配器纪律：** 组件零私有硬编码假业务状态，界面醒目展示 `mock_unwired`；真实接口就绪按同端口逐项替真并验证真实边界，不以 Mock 证明集成正确。
 - **视觉与无障碍门禁（`packages/native-chain/tests/workspace-shell.spec.ts` + `pnpm build && TMPDIR=/tmp pnpm check`）：** 对比度、仅 `400/500/600` 字重、零中文斜体、字号 `≥12px`、热区（桌面 `≥32×32` / 触控 `≥44×44`）、全键盘 Tab/Esc 焦点环回收、`prefers-reduced-motion`（`≤150ms` 透明度、光球静止）、零外部请求与零横向溢出（`1440×900` / `860×700` / `390×844`）全过。
