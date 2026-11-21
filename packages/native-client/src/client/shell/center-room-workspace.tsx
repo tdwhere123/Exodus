@@ -14,7 +14,6 @@ import {
 } from '@exodus/protocol'
 import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
-import { computeRestoredScrollTop } from './branch-origin.ts'
 import { MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.ts'
@@ -32,6 +31,7 @@ import {
 import { RoomDeliveryRow } from './room-delivery-row.tsx'
 import { ScrollIndexRuler } from './scroll-index-ruler.tsx'
 import {
+  applyRestoredScroll,
   consumePendingScrollRestore,
   peekPendingScrollRestore,
   readFirstVisibleTurnAnchor,
@@ -208,18 +208,7 @@ export function CenterRoomWorkspace({
 
     const restore = consumePendingScrollRestore('room', activeRoom.roomId)
     if (restore) {
-      const anchorEl = restore.anchorTurnId
-        ? lane.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(restore.anchorTurnId)}"]`)
-        : null
-      scroller.scrollTop = computeRestoredScrollTop({
-        currentScrollTop: scroller.scrollTop,
-        anchorViewportTop: anchorEl ? anchorEl.getBoundingClientRect().top : null,
-        containerViewportTop: scroller.getBoundingClientRect().top,
-        savedAnchorOffset: restore.anchorOffset,
-        fallbackScrollTop: restore.scrollTop,
-      })
-      syncFollowState()
-      return
+      return applyRestoredScroll(scroller, lane, restore, syncFollowState)
     }
 
     if (activeBranchView.kind === 'main' && activeBranchView.focusTurnId) {
