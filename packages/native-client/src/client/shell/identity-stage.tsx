@@ -1,11 +1,12 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { Compass } from 'lucide-react'
 import type { BotRecord, RoomMember, RoomRecord } from '@exodus/protocol'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { ActiveBranchView, StageWorkerItem } from './branch-view-models.ts'
+import { useRoomMemberFocusFlip, useSharedIdentityFlight } from './identity-shared-flight.ts'
 import { COMPANION_STAGE_METRICS } from './liquid-peer-layout.ts'
-import { LiquidPeerStage } from './liquid-peer-stage.tsx'
+import { LiquidPeerStage, NameMemoryMorph } from './liquid-peer-stage.tsx'
 
 export interface IdentityStageProps {
   readonly activeBot?: BotRecord | null | undefined
@@ -64,8 +65,14 @@ export function IdentityStage({
   onBotContextMenu,
 }: IdentityStageProps) {
   const subjectId = activeRoom ? `room:${activeRoom.roomId}` : `bot:${activeBot?.botId ?? ''}`
+  const sharedIdentityKey = activeRoom ? `room:${activeRoom.roomId}` : activeBot ? `bot:${activeBot.botId}` : null
+  const primarySlotRef = useRef<HTMLDivElement>(null)
+  const roomStageRef = useRef<HTMLElement>(null)
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null)
   const workersExpanded = expandedSubject === subjectId && workers.length > 0
+
+  useSharedIdentityFlight(sharedIdentityKey, primarySlotRef)
+  useRoomMemberFocusFlip(roomStageRef, activeRoom ? `${activeRoom.roomId}:${focusedRoomBotId ?? 'all'}` : '')
 
   useEffect(() => {
     onWorkersExpandedChange?.(workersExpanded)
@@ -125,7 +132,9 @@ export function IdentityStage({
 
     const primaryOrb = primaryBot ? (
       <div
+        ref={primarySlotRef}
         className="ex-stage__primary-slot"
+        data-shared-identity={sharedIdentityKey ?? undefined}
         data-stage-bot={primaryBot.botId}
         data-stage-tier="primary"
         data-coordinator={primaryIsCoord ? 'true' : 'false'}
@@ -170,6 +179,7 @@ export function IdentityStage({
 
     return (
       <section
+        ref={roomStageRef}
         className="ex-stage ex-stage--room"
         aria-label={`${activeRoom.name} 成员与身份舞台`}
         data-identity-stage="room"
@@ -188,7 +198,19 @@ export function IdentityStage({
 
         <div className="ex-stage__identity-copy">
           <div className="ex-stage__name-row">
-            <span className="ex-stage__name">{forkOwner?.name ?? activeRoom.name}</span>
+            {canOpenMemory ? (
+              <button
+                type="button"
+                className="ex-stage__name-btn"
+                data-action="stage-name-memory"
+                aria-label={`${forkOwner?.name ?? activeRoom.name}，点击查看记忆`}
+                onClick={e => onOpenRoomMemory(activeRoom, e.currentTarget)}
+              >
+                <NameMemoryMorph name={forkOwner?.name ?? activeRoom.name} className="ex-stage__name" />
+              </button>
+            ) : (
+              <span className="ex-stage__name">{forkOwner?.name ?? activeRoom.name}</span>
+            )}
             {focusedRoomBotId && (
               <button
                 type="button"
@@ -270,7 +292,9 @@ export function IdentityStage({
 
   const primaryOrb = (
     <div
+      ref={primarySlotRef}
       className="ex-stage__primary-slot"
+      data-shared-identity={sharedIdentityKey ?? undefined}
       data-stage-bot={activeBot.botId}
       data-stage-tier="primary"
     >
@@ -323,7 +347,19 @@ export function IdentityStage({
       />
 
       <div className="ex-stage__identity-copy">
-        <span className="ex-stage__name">{memoryBot.name}</span>
+        {canOpenMemory ? (
+          <button
+            type="button"
+            className="ex-stage__name-btn"
+            data-action="stage-name-memory"
+            aria-label={`${memoryBot.name}，点击查看记忆`}
+            onClick={e => onOpenBotMemory(memoryBot, e.currentTarget)}
+          >
+            <NameMemoryMorph name={memoryBot.name} className="ex-stage__name" />
+          </button>
+        ) : (
+          <span className="ex-stage__name">{memoryBot.name}</span>
+        )}
         <span className="ex-stage__status">{statusText}</span>
       </div>
 

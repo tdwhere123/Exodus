@@ -23,6 +23,7 @@ import { Composer, normalizeComposerEffort, type ComposerEffort, type ComposerSu
 import { projectTranscriptToWorkerSteps, useLiveSessionTranscript } from './live-transcript-source.tsx'
 import { formatEffortLabel, formatModelDisplayName } from './model-label.ts'
 import { requestRightPreview } from './right-preview-channel.ts'
+import { ScrollIndexRuler } from './scroll-index-ruler.tsx'
 import { SessionQueueStrip } from './session-queue-strip.tsx'
 import type { SendExecutionOverride } from './session-send-controller.ts'
 import { useSessionSend } from './use-session-send.ts'
@@ -322,7 +323,7 @@ export function CenterSubViewWorkspace({
                 <span>{originUnavailableNotice}</span>
               </div>
             )}
-            <div className="ex-center__scroll ex-center__scroll--static">
+            <div key={`worker:${view.workItemId}`} className="ex-center__scroll ex-center__scroll--static ex-route-enter">
               <WorkerReadonlyLane
                 view={view} steps={mergedSteps} resultSummary={resolvedSummary} callerBot={callerBot}
                 actionRequired={actionRequired} pendingActionIds={pendingActionIds} onRespondAction={onRespondAction}
@@ -415,7 +416,7 @@ export function CenterSubViewWorkspace({
             </div>
           )}
           <div ref={scrollRef} className="ex-center__scroll">
-            <div ref={laneRef} className="ex-reading-lane" data-fork-stream={view.branchId}>
+            <div key={`fork:${view.branchId}`} ref={laneRef} className="ex-reading-lane ex-route-enter" data-fork-stream={view.branchId}>
               <div className="ex-fork-cut-note" role="note">
                 <GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
                 <span>自「{view.cutPointTitle}」切出的同身份 Fork 分支 · 延续 {forkOwnerBot?.name ?? 'Bot'} 身份，不改写主线记录与默认配置</span>
@@ -441,6 +442,7 @@ export function CenterSubViewWorkspace({
             mode="fork" originLabel={originLabel} currentLabel={view.title}
             scopeKey={`fork:${view.branchId}`} onReturnToOrigin={onReturnToOrigin}
           />
+          <ScrollIndexRuler scrollRef={scrollRef} contentRef={laneRef} items={forkSpineItems} scopeKey={`fork:${view.branchId}`} />
           {forkOwnerBot && (
             <Composer
               mode="bot" value={forkDraftText} disabled={!forkOwnerReady} sending={forkSessionSend.sending}

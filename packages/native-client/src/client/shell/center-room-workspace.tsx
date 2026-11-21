@@ -30,6 +30,7 @@ import {
   type RoomDeliveryChipView,
 } from './room-delivery-model.ts'
 import { RoomDeliveryRow } from './room-delivery-row.tsx'
+import { ScrollIndexRuler } from './scroll-index-ruler.tsx'
 import {
   consumePendingScrollRestore,
   peekPendingScrollRestore,
@@ -364,7 +365,7 @@ export function CenterRoomWorkspace({
             />
           )}
           <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>
-            <div ref={laneRef} className="ex-reading-lane">
+            <div key={scopeKey} ref={laneRef} className="ex-reading-lane ex-route-enter">
               {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
               {roomMessages.length === 0 ? (
                 <div className="ex-empty-stage">
@@ -412,6 +413,7 @@ export function CenterRoomWorkspace({
             scopeKey={scopeKey}
             onSelectBranchView={onSelectBranchView}
           />
+          <ScrollIndexRuler scrollRef={scrollRef} contentRef={laneRef} items={spineItems} scopeKey={scopeKey} />
 
           <Composer
             mode="room"

@@ -88,6 +88,88 @@
   pointer-events: none;
 }
 
+.ex-peer-stage__primary-label-btn {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 200px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  font-size: var(--ex-text-ui);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ex-ink);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-peer-stage__primary-label-btn:hover,
+.ex-peer-stage__primary-label-btn:focus-visible {
+  background: var(--ex-surface-hover);
+}
+
+/* Locked-width Name <-> Memory vertical cross-dissolve (grid-area: 1 / 1) */
+.ex-name-morph {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+  overflow: hidden;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.ex-name-morph__primary,
+.ex-name-morph__alt {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    transform 180ms var(--ex-ease-out),
+    opacity 180ms var(--ex-ease-out);
+}
+
+.ex-name-morph__primary {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.ex-name-morph__alt {
+  opacity: 0;
+  transform: translate3d(0, 100%, 0);
+  color: var(--ex-accent-strong);
+  font-weight: 500;
+}
+
+.ex-peer-stage__primary-label-btn:hover .ex-name-morph__primary,
+.ex-peer-stage__primary-label-btn:focus-visible .ex-name-morph__primary,
+.ex-floating-stage__orb:hover ~ .ex-peer-stage__primary-label-btn .ex-name-morph__primary,
+.ex-floating-stage__orb:focus-visible ~ .ex-peer-stage__primary-label-btn .ex-name-morph__primary,
+.ex-stage__name-btn:hover .ex-name-morph__primary,
+.ex-stage__name-btn:focus-visible .ex-name-morph__primary,
+.ex-center__identity-trigger:hover .ex-name-morph__primary,
+.ex-center__identity-trigger:focus-visible .ex-name-morph__primary {
+  opacity: 0;
+  transform: translate3d(0, -100%, 0);
+}
+
+.ex-peer-stage__primary-label-btn:hover .ex-name-morph__alt,
+.ex-peer-stage__primary-label-btn:focus-visible .ex-name-morph__alt,
+.ex-floating-stage__orb:hover ~ .ex-peer-stage__primary-label-btn .ex-name-morph__alt,
+.ex-floating-stage__orb:focus-visible ~ .ex-peer-stage__primary-label-btn .ex-name-morph__alt,
+.ex-stage__name-btn:hover .ex-name-morph__alt,
+.ex-stage__name-btn:focus-visible .ex-name-morph__alt,
+.ex-center__identity-trigger:hover .ex-name-morph__alt,
+.ex-center__identity-trigger:focus-visible .ex-name-morph__alt {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
 /* Crisp peer orbs: coalesced behind the primary at rest */
 .ex-peer-stage__peers { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 
@@ -103,10 +185,25 @@
   background: transparent;
   cursor: pointer;
   opacity: 0;
-  transform: translate(-50%, -50%) scale(0.3);
+  transform: translate(-50%, -50%) scale(0.55);
   transition:
     transform var(--ex-dur-spatial) var(--ex-ease-spring) calc(var(--ex-peer-idx, 0) * 40ms),
     opacity var(--ex-dur-component) var(--ex-ease-out) calc(var(--ex-peer-idx, 0) * 40ms);
+}
+
+@keyframes ex-worker-bud-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0) scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ex-peer-stage[data-open='true'] .ex-peer-orb[data-worker-bud='true'] .ex-peer-orb__body {
+  animation: ex-worker-bud-in var(--ex-dur-spatial) var(--ex-ease-spring) both;
 }
 
 .ex-peer-stage[data-open='true'] .ex-peer-orb {
@@ -228,7 +325,34 @@
   .ex-peer-stage__primary,
   .ex-peer-stage__pigment,
   .ex-peer-stage__blob,
-  .ex-peer-orb {
+  .ex-peer-orb,
+  .ex-name-morph__primary,
+  .ex-name-morph__alt {
     transition: opacity 120ms var(--ex-ease-out) !important;
+  }
+
+  .ex-name-morph__primary,
+  .ex-name-morph__alt,
+  .ex-peer-stage__primary-label-btn:hover .ex-name-morph__primary,
+  .ex-peer-stage__primary-label-btn:focus-visible .ex-name-morph__primary,
+  .ex-floating-stage__orb:hover ~ .ex-peer-stage__primary-label-btn .ex-name-morph__primary,
+  .ex-floating-stage__orb:focus-visible ~ .ex-peer-stage__primary-label-btn .ex-name-morph__primary,
+  .ex-stage__name-btn:hover .ex-name-morph__primary,
+  .ex-stage__name-btn:focus-visible .ex-name-morph__primary,
+  .ex-center__identity-trigger:hover .ex-name-morph__primary,
+  .ex-center__identity-trigger:focus-visible .ex-name-morph__primary,
+  .ex-peer-stage__primary-label-btn:hover .ex-name-morph__alt,
+  .ex-peer-stage__primary-label-btn:focus-visible .ex-name-morph__alt,
+  .ex-floating-stage__orb:hover ~ .ex-peer-stage__primary-label-btn .ex-name-morph__alt,
+  .ex-floating-stage__orb:focus-visible ~ .ex-peer-stage__primary-label-btn .ex-name-morph__alt,
+  .ex-stage__name-btn:hover .ex-name-morph__alt,
+  .ex-stage__name-btn:focus-visible .ex-name-morph__alt,
+  .ex-center__identity-trigger:hover .ex-name-morph__alt,
+  .ex-center__identity-trigger:focus-visible .ex-name-morph__alt {
+    transform: none !important;
+  }
+
+  .ex-peer-stage[data-open='true'] .ex-peer-orb[data-worker-bud='true'] .ex-peer-orb__body {
+    animation: none !important;
   }
 }

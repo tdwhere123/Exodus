@@ -3,6 +3,7 @@ import type { BotRecord, ExodusHostPort, LifecycleOp, LifecycleOpKind } from '@e
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import { formatModelDisplayName } from '../shell/model-label.ts'
+import { usePresence } from '../shell/use-presence.ts'
 import { ArchiveHandoverWizard } from './archive-handover-wizard.tsx'
 import { lifecycleOpStatus, restoreNotice } from './lifecycle-impact-model.ts'
 import { LifecycleOpProgress } from './lifecycle-op-progress.tsx'
@@ -51,6 +52,10 @@ function LifecycleRow({ bot, primary, focused, hostPort, onRefreshHost, finalize
   const row = useRef<HTMLDivElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const [selected, setSelected] = useState<{ kind: 'archive' | 'permanent_delete', bot: BotRecord } | null>(null)
+  const lastSelectedRef = useRef<{ kind: 'archive' | 'permanent_delete', bot: BotRecord } | null>(null)
+  if (selected) lastSelectedRef.current = selected
+  const dialogPresence = usePresence(Boolean(selected), 150)
+  const renderedDialog = selected ?? lastSelectedRef.current
   const [running, setRunning] = useState<LifecycleOpKind | null>(null)
   const [error, setError] = useState<string | null>(null)
   const deleted = bot.lifecycleState === 'deleted_tombstone'
@@ -63,11 +68,17 @@ function LifecycleRow({ bot, primary, focused, hostPort, onRefreshHost, finalize
 
   useEffect(() => { if (focused) row.current?.focus() }, [focused])
   useEffect(() => {
-    if (selected) dialog.current?.showModal()
-  }, [selected])
+    const el = dialog.current
+    if (!el) return
+    if (selected && !el.open) el.showModal()
+  }, [selected, dialogPresence.mounted])
+  useEffect(() => {
+    if (!dialogPresence.mounted && dialog.current?.open) {
+      dialog.current.close()
+    }
+  }, [dialogPresence.mounted])
 
   function close() {
-    dialog.current?.close()
     setSelected(null)
     if (document.activeElement === document.body) row.current?.focus()
   }
@@ -141,17 +152,22 @@ function LifecycleRow({ bot, primary, focused, hostPort, onRefreshHost, finalize
       {archived && <p className="ex-meta-text ex-lifecycle-row__note">{restoreNotice}</p>}
       {error && <p className="ex-profile-editor__error ex-lifecycle-row__note" role="alert">{error}</p>}
       {!selected && progress}
-      {selected && (
-        <dialog className="ex-lifecycle-dialog ex-morph" ref={dialog} aria-labelledby="ex-lifecycle-title"
+      {dialogPresence.mounted && renderedDialog && (
+        <dialog
+          className="ex-lifecycle-dialog ex-morph ex-presence ex-presence--dialog"
+          ref={dialog}
+          aria-labelledby="ex-lifecycle-title"
+          data-presence={dialogPresence.phase}
           onCancel={event => {
             event.preventDefault()
             if (!event.currentTarget.querySelector('[data-lifecycle-submitting]')) close()
-          }}>
-          {selected.kind === 'archive' ? (
-            <ArchiveHandoverWizard bot={selected.bot} hostPort={hostPort} onClose={close} progress={progress}
+          }}
+        >
+          {renderedDialog.kind === 'archive' ? (
+            <ArchiveHandoverWizard bot={renderedDialog.bot} hostPort={hostPort} onClose={close} progress={progress}
               onArchive={request => execute('archive', () => hostPort.request('archive', request))} />
           ) : (
-            <PermanentDeleteDialog bot={selected.bot} hostPort={hostPort} onClose={close} progress={progress}
+            <PermanentDeleteDialog bot={renderedDialog.bot} hostPort={hostPort} onClose={close} progress={progress}
               onDelete={request => execute('permanent_delete', () => hostPort.request('permanentlyDelete', request))} />
           )}
         </dialog>

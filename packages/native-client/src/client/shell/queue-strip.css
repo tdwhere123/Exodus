@@ -1,5 +1,48 @@
 /* Session queue strip, send/reconcile status, stop notice, and Steer/Stop cluster */
 
+.ex-queue-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  pointer-events: none;
+  transition:
+    grid-template-rows 260ms var(--ex-ease-spring),
+    opacity 180ms var(--ex-ease-out),
+    transform 240ms var(--ex-ease-spring);
+}
+
+.ex-queue-drawer[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
+.ex-queue-drawer__inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.ex-queue-strip__fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms var(--ex-ease-spring),
+    opacity 180ms var(--ex-ease-out);
+}
+
+.ex-queue-strip__fold[data-expanded='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.ex-queue-strip__fold-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
 .ex-queue-stack {
   width: calc(100% - 28px);
   max-width: calc(var(--ex-reading-max-width) - 28px);
@@ -324,6 +367,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ex-queue-drawer,
+  .ex-queue-strip__fold {
+    transform: none !important;
+    transition: opacity 120ms var(--ex-ease-out) !important;
+  }
+
   .ex-queue-strip__chevron {
     transition: none;
   }

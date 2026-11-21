@@ -1,8 +1,31 @@
-import { useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { WorkerOrb } from '../orb/worker-orb.tsx'
 import type { ActiveBranchView, StageWorkerItem } from './branch-view-models.ts'
 import { formatDurationLabel } from './center-stream-model.ts'
 import { computePeerStageLayout, type PeerStageMetrics } from './liquid-peer-layout.ts'
+
+/**
+ * Locked-width vertical cross-dissolve between an identity's display name and
+ * its "记忆" hint. Both spans occupy `grid-area: 1 / 1` so container width is
+ * fixed to `max(width(name), width(alt))` and never shifts on hover or focus.
+ */
+export function NameMemoryMorph({
+  name,
+  alt = '记忆',
+  className,
+}: {
+  readonly name: string
+  readonly alt?: string | undefined
+  readonly className?: string | undefined
+}) {
+  const rootClass = className ? `ex-name-morph ${className}` : 'ex-name-morph'
+  return (
+    <span className={rootClass} data-name-morph="true">
+      <span className="ex-name-morph__primary">{name}</span>
+      <span className="ex-name-morph__alt" aria-hidden="true">{alt}</span>
+    </span>
+  )
+}
 
 /*
  * Graduated-size peer-level liquid expansion shared by the Companion
@@ -38,9 +61,25 @@ export function LiquidPeerStage({
   const gooId = `ex-peer-goo-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const layout = useMemo(() => computePeerStageLayout(workers, metrics), [workers, metrics])
   const [detailId, setDetailId] = useState<string | null>(null)
+  const seenWorkerIdsRef = useRef<Set<string> | null>(null)
+  const [buddingIds, setBuddingIds] = useState<ReadonlySet<string>>(() => new Set())
   const isOpen = expanded && layout.peers.length > 0
   const detail = isOpen ? layout.peers.find(peer => peer.item.workItem.workItemId === (detailId ?? hoveredWorkItemId)) : undefined
   const primaryScale = isOpen ? metrics.primaryOpen / metrics.primaryRest : 1
+
+  useEffect(() => {
+    const currentIds = layout.peers.map(peer => peer.item.workItem.workItemId)
+    if (seenWorkerIdsRef.current === null) {
+      seenWorkerIdsRef.current = new Set(currentIds)
+      return
+    }
+    const newlyAdded = currentIds.filter(id => !seenWorkerIdsRef.current!.has(id))
+    seenWorkerIdsRef.current = new Set(currentIds)
+    if (newlyAdded.length === 0) return
+    setBuddingIds(new Set(newlyAdded))
+    const timer = window.setTimeout(() => setBuddingIds(new Set()), 480)
+    return () => window.clearTimeout(timer)
+  }, [layout.peers])
 
   const focusPeer = (id: string | null) => {
     setDetailId(id)
@@ -117,6 +156,7 @@ export function LiquidPeerStage({
                 data-tone={peer.item.statusTone}
                 data-stage-worker={isOpen ? workItem.workItemId : undefined}
                 data-selected={selected ? 'true' : 'false'}
+                data-worker-bud={buddingIds.has(workItem.workItemId) ? 'true' : undefined}
                 data-sync-hovered={hoveredWorkItemId === workItem.workItemId ? 'true' : 'false'}
                 aria-label={`${workItem.title}（${peer.item.statusLabel}），进入子任务`}
                 onPointerEnter={() => focusPeer(workItem.workItemId)}

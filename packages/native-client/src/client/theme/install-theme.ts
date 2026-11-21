@@ -9,6 +9,7 @@ import centerStreamCss from '../shell/center-stream.css'
 import richUiCss from '../rich-ui/rich-ui.css'
 import quoteCss from '../shell/quote.css'
 import branchSpineRailCss from '../shell/branch-spine-rail.css'
+import scrollIndexRulerCss from '../shell/scroll-index-ruler.css'
 import composerCss from '../shell/composer.css'
 import rightPanelCss from '../shell/right-panel.css'
 import ideWorkbenchCss from '../shell/ide-workbench.css'
@@ -66,6 +67,7 @@ export function installTheme(): void {
     richUiCss,
     quoteCss,
     branchSpineRailCss,
+    scrollIndexRulerCss,
     composerCss,
     rightPanelCss,
     ideWorkbenchCss,

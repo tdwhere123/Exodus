@@ -4,6 +4,7 @@ import type { MemoryRef, MemoryScope, MemorySurfacePort } from '@exodus/protocol
 import { ProvenanceRibbon, UnwiredNotice } from '../data/provenance-ribbon.tsx'
 import { formatMemoryTime, memoryQueryNotice } from './memory-popover-query.ts'
 import { useMemoryPopoverQuery } from './use-memory-popover-query.ts'
+import { usePresence } from './use-presence.ts'
 
 export interface MemoryPopoverState {
   readonly scope: MemoryScope
@@ -32,7 +33,11 @@ export function MemoryPopover({
   const popoverRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState<{ readonly view: MemoryPopoverState, readonly query: string } | null>(null)
-  const query = search?.view === state ? search.query : ''
+  const lastStateRef = useRef<MemoryPopoverState | null>(null)
+  if (state) lastStateRef.current = state
+  const presence = usePresence(Boolean(state), 160)
+  const activeState = state ?? lastStateRef.current
+  const query = search?.view === activeState ? search.query : ''
   const { result, loadingMore, loadMore } = useMemoryPopoverQuery(memoryPort, state, state?.routeKey ?? '', query)
   const [pos, setPos] = useState<{ readonly left: number; readonly top: number }>({ left: 16, top: 56 })
 
@@ -83,27 +88,29 @@ export function MemoryPopover({
     }
   }, [state, onClose])
 
-  if (!state) return null
+  if (!presence.mounted || !activeState) return null
   const openNetwork = (memoryRef: MemoryRef | null) => {
     onClose()
-    onOpenFullNetwork({ scope: state.scope, memoryRef })
+    onOpenFullNetwork({ scope: activeState.scope, memoryRef })
   }
 
   return (
     <div
       ref={popoverRef}
       role="dialog"
-      aria-label={`${state.title} 记忆`}
-      className="ex-memory-popover"
+      aria-label={`${activeState.title} 记忆`}
+      aria-hidden={presence.phase === 'exiting' || undefined}
+      className="ex-memory-popover ex-presence ex-presence--popover"
       data-memory-popover="true"
+      data-presence={presence.phase}
       style={{ left: pos.left, top: pos.top }}
     >
       <div className="ex-memory-popover__head">
         <div className="ex-memory-popover__title-wrap">
           <BookOpen size={15} strokeWidth={1.5} className="ex-memory-popover__icon" aria-hidden="true" />
           <div className="ex-memory-popover__titles">
-            <span className="ex-memory-popover__title">{state.title} · 记忆</span>
-            <span className="ex-memory-popover__scope">{state.scopeCaption}</span>
+            <span className="ex-memory-popover__title">{activeState.title} · 记忆</span>
+            <span className="ex-memory-popover__scope">{activeState.scopeCaption}</span>
           </div>
         </div>
         <button
@@ -112,7 +119,7 @@ export function MemoryPopover({
           aria-label="关闭记忆浮层"
           onClick={() => {
             onClose()
-            state.anchorEl?.focus({ preventScroll: true })
+            activeState.anchorEl?.focus({ preventScroll: true })
           }}
         >
           <X size={15} strokeWidth={1.5} aria-hidden="true" />
@@ -128,13 +135,17 @@ export function MemoryPopover({
           placeholder="搜索该范围内全部记忆…"
           aria-label="搜索记忆"
           value={query}
-          onChange={e => setSearch({ view: state, query: e.target.value })}
+          onChange={e => setSearch({ view: activeState, query: e.target.value })}
         />
       </div>
 
       <div className="ex-memory-popover__body">
         {!result ? (
-          <p className="ex-meta-text ex-memory-popover__empty" role="status">正在查询 Alaya 记忆…</p>
+          <div className="ex-skeleton-group" role="status" aria-label="正在查询 Alaya 记忆">
+            <span className="ex-meta-text ex-memory-popover__empty">正在查询 Alaya 记忆…</span>
+            <span className="ex-skeleton ex-skeleton--line" aria-hidden="true" />
+            <span className="ex-skeleton ex-skeleton--line-short" aria-hidden="true" />
+          </div>
         ) : result.status === 'denied' ? (
           <p className="ex-meta-text ex-memory-popover__empty" role="status" data-memory-status="denied">{memoryQueryNotice(result)}</p>
         ) : result.status === 'unavailable' ? (

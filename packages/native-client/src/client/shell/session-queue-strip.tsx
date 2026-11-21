@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { AlertCircle, Check, ChevronDown, Pencil, RefreshCw, Trash2, X } from 'lucide-react'
 import type { QueueSnapshot } from '@exodus/protocol'
+import { RollingNumber } from '../theme/rolling-number.tsx'
 import type { SendStateAttr } from './session-send-controller.ts'
 import type { StopStatusState } from './use-session-send.ts'
 
@@ -48,8 +49,7 @@ export function SessionQueueStrip({
   const showSendBanner = sendStateAttr !== null
   const showStopNotice = stopStatus.kind !== 'idle' && Boolean(stopStatus.message)
   const showQueueBox = items.length > 0 || queueNotice !== null
-
-  if (!showSendBanner && !showStopNotice && !showQueueBox) return null
+  const hasVisibleContent = showSendBanner || showStopNotice || showQueueBox
 
   const commitEdit = async () => {
     if (!onEditQueued || !edit?.text.trim() || busyItemId) return
@@ -85,7 +85,15 @@ export function SessionQueueStrip({
   }
 
   return (
-    <div className="ex-queue-stack">
+    <div
+      ref={el => { if (el) el.inert = !hasVisibleContent }}
+      className="ex-queue-drawer"
+      data-open={hasVisibleContent ? 'true' : 'false'}
+      aria-hidden={!hasVisibleContent || undefined}
+    >
+      <div className="ex-queue-drawer__inner">
+        {hasVisibleContent && (
+          <div className="ex-queue-stack">
       {showSendBanner && sendStateAttr && (
         <div
           className={`ex-send-status ex-send-status--${sendStateAttr}`}
@@ -149,7 +157,9 @@ export function SessionQueueStrip({
                 className={expanded ? 'ex-queue-strip__chevron ex-queue-strip__chevron--open' : 'ex-queue-strip__chevron'}
                 aria-hidden="true"
               />
-              <span className="ex-tabular">排队中 · {items.length} 条待处理</span>
+              <span className="ex-tabular">
+                排队中 · <RollingNumber value={items.length} /> 条待处理
+              </span>
             </button>
             {queueNotice && (
               <span className="ex-queue-strip__notice" role="status">
@@ -168,94 +178,106 @@ export function SessionQueueStrip({
             )}
           </div>
 
-          {expanded && items.length > 0 && (
-            <ul className="ex-queue-strip__list">
-              {items.map(item => {
-                const isEditing = edit?.itemId === item.itemId
-                const isBusy = busyItemId === item.itemId
-                const canEdit = item.target === 'next-turn' && Boolean(onEditQueued)
-                return (
-                  <li
-                    key={item.itemId}
-                    className="ex-queue-item"
-                    data-queue-item={item.itemId}
-                    data-queue-version={item.version}
-                    data-queue-target={item.target}
-                  >
-                    {isEditing ? (
-                      <div className="ex-queue-item__edit-row">
-                        <input
-                          type="text"
-                          className="ex-queue-item__input"
-                          value={edit.text}
-                          aria-label="编辑待处理文本"
-                          disabled={isBusy}
-                          autoFocus
-                          onCompositionStart={() => { composingRef.current = true }}
-                          onCompositionEnd={() => { composingRef.current = false }}
-                          onChange={e => setEdit({ ...edit, text: e.target.value })}
-                          onKeyDown={handleEditKeyDown}
-                        />
-                        <button
-                          type="button"
-                          className="ex-queue-icon-btn ex-queue-icon-btn--confirm"
-                          aria-label="保存修改"
-                          data-action="queue-edit-save"
-                          disabled={isBusy || !edit.text.trim()}
-                          onClick={() => { void commitEdit() }}
-                        >
-                          <Check size={13} strokeWidth={1.5} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className="ex-queue-icon-btn"
-                          aria-label="取消编辑"
-                          disabled={isBusy}
-                          onClick={() => setEdit(null)}
-                        >
-                          <X size={13} strokeWidth={1.5} aria-hidden="true" />
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <span className="ex-queue-item__text" title={item.text}>{item.text}</span>
-                        <span className="ex-queue-item__actions">
-                          {canEdit && (
+          {items.length > 0 && (
+            <div
+              ref={el => { if (el) el.inert = !expanded }}
+              className="ex-queue-strip__fold"
+              data-expanded={expanded ? 'true' : 'false'}
+              aria-hidden={!expanded || undefined}
+            >
+              <div className="ex-queue-strip__fold-inner">
+                <ul className="ex-queue-strip__list">
+                  {items.map(item => {
+                    const isEditing = edit?.itemId === item.itemId
+                    const isBusy = busyItemId === item.itemId
+                    const canEdit = item.target === 'next-turn' && Boolean(onEditQueued)
+                    return (
+                      <li
+                        key={item.itemId}
+                        className="ex-queue-item"
+                        data-queue-item={item.itemId}
+                        data-queue-version={item.version}
+                        data-queue-target={item.target}
+                      >
+                        {isEditing ? (
+                          <div className="ex-queue-item__edit-row">
+                            <input
+                              type="text"
+                              className="ex-queue-item__input"
+                              value={edit.text}
+                              aria-label="编辑待处理文本"
+                              disabled={isBusy}
+                              autoFocus
+                              onCompositionStart={() => { composingRef.current = true }}
+                              onCompositionEnd={() => { composingRef.current = false }}
+                              onChange={e => setEdit({ ...edit, text: e.target.value })}
+                              onKeyDown={handleEditKeyDown}
+                            />
+                            <button
+                              type="button"
+                              className="ex-queue-icon-btn ex-queue-icon-btn--confirm"
+                              aria-label="保存修改"
+                              data-action="queue-edit-save"
+                              disabled={isBusy || !edit.text.trim()}
+                              onClick={() => { void commitEdit() }}
+                            >
+                              <Check size={13} strokeWidth={1.5} aria-hidden="true" />
+                            </button>
                             <button
                               type="button"
                               className="ex-queue-icon-btn"
-                              aria-label="编辑排队文本"
-                              title="编辑未开始处理的纯文本"
-                              data-action="queue-edit"
+                              aria-label="取消编辑"
                               disabled={isBusy}
-                              onClick={() => setEdit({ itemId: item.itemId, version: item.version, text: item.text })}
+                              onClick={() => setEdit(null)}
                             >
-                              <Pencil size={12} strokeWidth={1.5} aria-hidden="true" />
+                              <X size={13} strokeWidth={1.5} aria-hidden="true" />
                             </button>
-                          )}
-                          {onRemoveQueued && (
-                            <button
-                              type="button"
-                              className="ex-queue-icon-btn ex-queue-icon-btn--danger"
-                              aria-label="移除排队消息"
-                              title="移除此条排队消息"
-                              data-action="queue-remove"
-                              disabled={isBusy}
-                              onClick={() => { void handleRemove(item.itemId, item.version) }}
-                            >
-                              <Trash2 size={12} strokeWidth={1.5} aria-hidden="true" />
-                            </button>
-                          )}
-                        </span>
-                      </>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="ex-queue-item__text" title={item.text}>{item.text}</span>
+                            <span className="ex-queue-item__actions">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  className="ex-queue-icon-btn"
+                                  aria-label="编辑排队文本"
+                                  title="编辑未开始处理的纯文本"
+                                  data-action="queue-edit"
+                                  disabled={isBusy}
+                                  onClick={() => setEdit({ itemId: item.itemId, version: item.version, text: item.text })}
+                                >
+                                  <Pencil size={12} strokeWidth={1.5} aria-hidden="true" />
+                                </button>
+                              )}
+                              {onRemoveQueued && (
+                                <button
+                                  type="button"
+                                  className="ex-queue-icon-btn ex-queue-icon-btn--danger"
+                                  aria-label="移除排队消息"
+                                  title="移除此条排队消息"
+                                  data-action="queue-remove"
+                                  disabled={isBusy}
+                                  onClick={() => { void handleRemove(item.itemId, item.version) }}
+                                >
+                                  <Trash2 size={12} strokeWidth={1.5} aria-hidden="true" />
+                                </button>
+                              )}
+                            </span>
+                          </>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            </div>
           )}
         </section>
       )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

@@ -92,13 +92,26 @@ export function PermanentDeleteDialog({ bot, hostPort, onDelete, onClose, progre
             </>
           )}
         </div>
-      ) : !error && <p className="ex-meta-text" role="status">正在读取删除影响</p>}
+      ) : !error && (
+        <div className="ex-skeleton-group" role="status" aria-label="正在读取删除影响">
+          <span className="ex-meta-text">正在读取删除影响…</span>
+          <span className="ex-skeleton ex-skeleton--line" aria-hidden="true" />
+          <span className="ex-skeleton ex-skeleton--line-short" aria-hidden="true" />
+        </div>
+      )}
       <div className="ex-lifecycle-dialog__actions">
         {confirming && <button type="button" className="ex-btn ex-btn--ghost" disabled={submitting} onClick={() => { setConfirming(false); setTypedName('') }}>上一步</button>}
         <button type="button" className="ex-btn ex-btn--ghost" disabled={submitting} onClick={onClose}>取消</button>
         {impact && (confirming ? (
-          <button type="button" className="ex-btn ex-lifecycle-danger" disabled={submitting || typedName !== bot.name} data-lifecycle-submitting={submitting ? true : undefined}
-            onClick={() => void confirm(impact)}>{submitting ? '正在提交…' : '确认永久删除'}</button>
+          <button
+            type="button"
+            className={submitting ? 'ex-btn ex-lifecycle-danger ex-btn-pending-glow' : 'ex-btn ex-lifecycle-danger'}
+            disabled={submitting || typedName !== bot.name}
+            data-lifecycle-submitting={submitting ? true : undefined}
+            onClick={() => void confirm(impact)}
+          >
+            {submitting ? '正在提交…' : '确认永久删除'}
+          </button>
         ) : (
           <button type="button" className="ex-btn ex-btn--secondary" disabled={impact.isPrimary && primary === undefined} onClick={() => setConfirming(true)}>下一步</button>
         ))}

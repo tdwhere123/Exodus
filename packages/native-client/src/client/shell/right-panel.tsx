@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Eye, Folder, GitCompare, GitPullRequest, Maximize2, Minimize2, RefreshCw, Terminal, X } from 'lucide-react'
 import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
+import { useSlidingIndicator } from '../theme/use-sliding-indicator.ts'
 import type { ActiveBranchView } from './branch-view-types.ts'
 import { MOCK_IDE_WORKSPACE } from './ide-preview-fixtures.ts'
 import { IdePreviewView } from './ide-preview-view.tsx'
@@ -91,6 +92,8 @@ export function RightPanel({
   const launcherItemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const initializedTreeScopeRef = useRef<string | null>(null)
   const initializedDiffScopeRef = useRef<string | null>(null)
+  const tabListRef = useRef<HTMLDivElement>(null)
+  const { rect: tabIndicator, registerItem: registerTabBtn } = useSlidingIndicator(tabListRef, open ? activeTab : null)
 
   useEffect(() => {
     if (!treeView || initializedTreeScopeRef.current === ide.scopeKey) return
@@ -304,13 +307,29 @@ export function RightPanel({
         data-panel-view={activeTab ?? 'launcher'} aria-label="右侧工作区面板"
       >
         <header className="ex-right-panel__head">
-          <div className="ex-right-panel__tabs" role="tablist" aria-label="工作区视图">
+          <div
+            ref={tabListRef}
+            className="ex-right-panel__tabs"
+            data-indicator-ready={tabIndicator.ready ? 'true' : 'false'}
+            role="tablist"
+            aria-label="工作区视图"
+          >
+            {tabIndicator.ready && (
+              <span
+                className="ex-right-panel__tab-pill"
+                aria-hidden="true"
+                style={{
+                  '--ex-rtab-x': `${tabIndicator.x}px`,
+                  '--ex-rtab-w': `${tabIndicator.width}px`,
+                } as CSSProperties}
+              />
+            )}
             {IDE_TABS.map(tab => {
               const Icon = tab.icon
               const count = tab.id === 'changes' ? changeCount : tab.id === 'terminal' ? runningTerminalCount : 0
               return (
                 <button
-                  key={tab.id} type="button" role="tab" aria-selected={activeTab === tab.id}
+                  key={tab.id} ref={registerTabBtn(tab.id)} type="button" role="tab" aria-selected={activeTab === tab.id}
                   className="ex-right-panel__tab" data-right-tab={tab.id}
                   onClick={() => onSelectTab(tab.id)}
                 >
