@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import { denied } from './errors.ts'
 
 export const EXODUS_WORKER_PRESET_ID = 'exodus-ephemeral-worker'
-export const MEMORY_TOOL_PREFIXES = ['alaya', 'soul.', 'memory.'] as const
+export const MEMORY_TOOL_PREFIXES = ['alaya', 'soul.', 'memory.', 'exodus_memory_'] as const
 
 const activeRegistrations = new WeakMap<object, { count: number, dispose: () => void }>()
 const workerToolSync = new WeakMap<Agent, { key: string, releaseRestriction: (() => void) | undefined, guarded: boolean }>()
