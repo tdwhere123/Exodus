@@ -101,7 +101,9 @@ export function BotSkillFilter({ bot, hostPort, onRefreshHost }: {
             </div>
           )}
           <p className="ex-meta-text ex-skill-filter__note" role="status">
-            {saved ? '已保存；运行时生效尚未接通' : '筛选可保存，运行时生效尚未接通。公共 Worker 使用其工作目录的 Skills。'}
+            {saved
+              ? '已保存；已在当前 Bot 的 Main / Room / Fork 运行时生效（公共 Worker 保持独立发现全局与工作目录 Skills）。'
+              : '保存后在当前 Bot 的 Main / Room / Fork 对话运行时生效；公共 Worker 独立发现其工作目录与全局 Skills。'}
           </p>
         </>
       ) : !error && <p role="status" className="ex-meta-text ex-skill-filter__note">正在读取 Skills</p>}

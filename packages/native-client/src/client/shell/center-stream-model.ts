@@ -32,6 +32,7 @@ export interface ChatMessageView {
   readonly text: string
   readonly createdAt: number
   readonly process?: TurnProcessView | undefined
+  readonly streaming?: boolean | undefined
 }
 
 export interface BatchCardState {

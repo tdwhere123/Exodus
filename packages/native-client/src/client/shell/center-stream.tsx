@@ -116,10 +116,19 @@ export function BotChatStream({
               </div>
             ) : (
               <div className="ex-msg-turn" data-turn-id={turnId}>
-                <div className="ex-msg-bot ex-msg-bot--frameless">
+                <div
+                  className="ex-msg-bot ex-msg-bot--frameless"
+                  data-streaming={msg.streaming ? 'true' : undefined}
+                >
                   {msg.process && <TurnProcessRow process={msg.process} />}
                   <div className="ex-msg-bot__body" {...messageQuoteAttrs(richUiScope, msg.id)}>
-                    <AssistantBody scope={richUiScope} messageId={msg.id} text={msg.text} final authorBotId={authorBotId} />
+                    <AssistantBody
+                      scope={richUiScope}
+                      messageId={msg.id}
+                      text={msg.text}
+                      final={!msg.streaming}
+                      authorBotId={authorBotId}
+                    />
                   </div>
                   {delegations.length > 0 && (
                     <div className="ex-msg-bot__delegations">
@@ -133,12 +142,14 @@ export function BotChatStream({
                       ))}
                     </div>
                   )}
-                  <BotHoverActions
-                    messageId={msg.id}
-                    text={msg.text}
-                    createdAt={msg.createdAt}
-                    onForkFromTurn={onForkFromTurn}
-                  />
+                  {!msg.streaming && (
+                    <BotHoverActions
+                      messageId={msg.id}
+                      text={msg.text}
+                      createdAt={msg.createdAt}
+                      onForkFromTurn={onForkFromTurn}
+                    />
+                  )}
                 </div>
               </div>
             )}

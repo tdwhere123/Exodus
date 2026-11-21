@@ -32,6 +32,16 @@ export async function mountNativeBrowser(
     throw new Error('native browser Host failed to activate')
   }
   registerFontsRoute(ctx)
+  const disposeCapabilities = ctx.webServer.register({
+    kind: 'exact',
+    path: '/exodus/capabilities',
+    auth: 'anonymous',
+    resource: async () => new Response(JSON.stringify({ exodusHost: ctx.get('exodusHost') !== undefined }), {
+      status: 200,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    }),
+  })
+  ctx.effect(() => disposeCapabilities, 'exodus-browser: capabilities route')
   const origin = ctx.webServer.getOrigin()
   const entries: WebEntryUrl[] = []
   ctx.emit('webserver/entry-url', origin, entries)

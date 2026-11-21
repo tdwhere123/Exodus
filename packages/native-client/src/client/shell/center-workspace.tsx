@@ -462,7 +462,7 @@ export function CenterWorkspace({
               effort={activeEffort} effortChoices={matchedCatalog?.efforts ?? []}
               cwd={activeBindingCwd} gitBranch={isMock ? 'main' : null}
               dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
-              contextRefreshKey={displayMessages.findLast(message => message.role === 'bot')?.id}
+              contextRefreshKey={displayMessages.findLast(message => message.role === 'bot' && !message.streaming)?.id}
               contextTarget={activeBinding
                 ? { kind: 'binding', bindingId: activeBinding.bindingId, botId: toBotId(authoritativeBot.botId), viewKind: 'main' }
                 : { kind: 'none' }}

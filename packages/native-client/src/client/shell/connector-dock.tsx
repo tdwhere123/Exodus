@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Plug, X } from 'lucide-react'
-import type { DataSource } from '@exodus/protocol'
+import { Plug, Wrench, X } from 'lucide-react'
+import type { DataSource, TranscriptConnectorActivity } from '@exodus/protocol'
+import { useLiveConnectorActivity } from './live-transcript-source.tsx'
 
 export type ConnectorId = 'gmail' | 'github' | 'notion' | 'calendar'
 
@@ -117,6 +118,13 @@ export function ConnectorDock({
 
   const currentConfig = configBySubject[subjectKey] ?? buildDefaultState(subjectKey)
 
+  const liveActivity = useLiveConnectorActivity()
+  const activeLiveConnector = useMemo<TranscriptConnectorActivity | null>(
+    () => (isMock ? null : (liveActivity.find(item => item.status === 'active') ?? null)),
+    [isMock, liveActivity],
+  )
+  const latestLiveConnector = !isMock ? (activeLiveConnector ?? liveActivity[0] ?? null) : null
+
   const items = useMemo<readonly ConnectorItem[]>(() => {
     if (!isMock) return []
     return CONNECTOR_CATALOG.map(spec => ({
@@ -213,36 +221,68 @@ export function ConnectorDock({
     setPopoverOpen(true)
   }
 
+  const pillLive = isMock ? Boolean(activeConnector) : Boolean(activeLiveConnector)
+  const pillConnectorId = isMock ? activeConnector?.id : latestLiveConnector?.toolName
+  const liveStatusLabel = (status: TranscriptConnectorActivity['status']) => (
+    status === 'active' ? '执行中' : status === 'error' ? '异常' : '已调用'
+  )
+
   return (
     <div className="ex-connector-slot" data-connector-dock-section="true">
       <button
         ref={triggerRef}
         type="button"
         className={
-          activeConnector
+          pillLive
             ? 'ex-companion-pill ex-companion-pill--live'
             : 'ex-companion-pill'
         }
         data-action="open-connector-config"
-        data-connector-id={activeConnector?.id}
-        data-connector-active={activeConnector ? 'true' : 'false'}
+        data-connector-id={pillConnectorId}
+        data-connector-active={pillLive ? 'true' : 'false'}
         aria-expanded={popoverOpen}
         aria-label={
-          activeConnector
-            ? `${activeConnector.name} · ${activeConnector.activeVerb}，点击配置连接器`
-            : `${subjectName} 连接器配置`
+          isMock
+            ? (activeConnector
+              ? `${activeConnector.name} · ${activeConnector.activeVerb}，点击配置连接器`
+              : `${subjectName} 连接器配置`)
+            : (activeLiveConnector
+              ? `${activeLiveConnector.toolName} · 执行中，点击查看连接器与工具状态`
+              : `${subjectName} 连接器与工具状态`)
         }
         onClick={handleTogglePopover}
       >
-        {activeConnector ? (
+        {isMock ? (
+          activeConnector ? (
+            <>
+              <span className="ex-connector-pill__icon">
+                <ConnectorGlyph id={activeConnector.id} />
+              </span>
+              <span className="ex-connector-pill__label">
+                {activeConnector.name} · {activeConnector.activeVerb}
+              </span>
+              <span className="ex-connector-pill__dot" aria-hidden="true" />
+            </>
+          ) : (
+            <>
+              <Plug size={13.5} strokeWidth={1.5} aria-hidden="true" />
+              <span>连接器</span>
+            </>
+          )
+        ) : activeLiveConnector ? (
           <>
             <span className="ex-connector-pill__icon">
-              <ConnectorGlyph id={activeConnector.id} />
+              <Wrench size={13.5} strokeWidth={1.5} aria-hidden="true" />
             </span>
             <span className="ex-connector-pill__label">
-              {activeConnector.name} · {activeConnector.activeVerb}
+              {activeLiveConnector.toolName} · 执行中
             </span>
             <span className="ex-connector-pill__dot" aria-hidden="true" />
+          </>
+        ) : latestLiveConnector ? (
+          <>
+            <Plug size={13.5} strokeWidth={1.5} aria-hidden="true" />
+            <span>工具 · {liveActivity.length}</span>
           </>
         ) : (
           <>
@@ -265,7 +305,11 @@ export function ConnectorDock({
             <div className="ex-connector-popover__titles">
               <span className="ex-connector-popover__title">{subjectName} · 连接器</span>
               <span className="ex-connector-popover__badge">
-                {isMock ? '模拟预览 · 待接 DSH MCP' : '暂未接入 DSH 连接器'}
+                {isMock
+                  ? '模拟预览 · 待接 DSH MCP'
+                  : liveActivity.length > 0
+                    ? '实时工具遥测'
+                    : '实时会话 · 暂无工具调用'}
               </span>
             </div>
             <button
@@ -316,9 +360,35 @@ export function ConnectorDock({
                 </div>
               ))}
             </div>
+          ) : liveActivity.length > 0 ? (
+            <div className="ex-connector-popover__list" data-live-connector-list="true">
+              {liveActivity.map(item => (
+                <div
+                  key={item.toolName}
+                  className="ex-connector-popover__row"
+                  data-live-connector-row={item.toolName}
+                  data-connector-status={item.status}
+                >
+                  <span className="ex-connector-popover__glyph">
+                    <Wrench size={14} strokeWidth={1.5} aria-hidden="true" />
+                  </span>
+                  <div className="ex-connector-popover__info">
+                    <span className="ex-connector-popover__name">{item.toolName}</span>
+                    <span className="ex-connector-popover__summary">
+                      {item.lastDetail ? `${item.callCount} 次调用 · ${item.lastDetail}` : `已调用 ${item.callCount} 次`}
+                    </span>
+                  </div>
+                  <div className="ex-connector-popover__controls">
+                    <span className="ex-connector-popover__badge" data-active={item.status === 'active' ? 'true' : 'false'}>
+                      {liveStatusLabel(item.status)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             <p className="ex-connector-popover__unwired-copy" data-connector-unwired="true">
-              当前处于实时连接模式，DSH MCP 连接器注册表尚未接入，此处不会伪造已授权工具或活跃状态。
+              当前处于实时连接模式，本会话尚未观测到工具调用，此处不会伪造已授权连接器或活跃状态。
             </p>
           )}
         </div>

@@ -23,6 +23,7 @@
     "check:isolation-policy": "node scripts/check-isolation-policy.mjs",
     "check:isolation-guard": "node --experimental-strip-types packages/test-isolation/src/verify-launcher.ts",
     "check": "pnpm check:source-artifacts && pnpm typecheck && pnpm check:structure && pnpm check:isolation-policy && pnpm check:isolation-guard && pnpm check:source-cache-boundary && pnpm test",
+    "dev": "node --experimental-transform-types --no-warnings scripts/dev-exodus.mjs",
     "preview:client": "node --experimental-transform-types --no-warnings scripts/preview-client.mjs"
   },
   "devDependencies": {

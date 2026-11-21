@@ -1,7 +1,15 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
-import { parseSessionTranscriptView, type SessionTranscriptView } from '@exodus/protocol'
+import {
+  applyTranscriptEvent,
+  initialTranscriptState,
+  parseSessionTranscriptView,
+  type SessionTranscriptView,
+  type TranscriptFoldEvent,
+} from '@exodus/protocol'
+
+export { applyTranscriptEvent, initialTranscriptState, type TranscriptFoldEvent }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
@@ -16,20 +24,11 @@ export const inject = ['sessionProjections']
 // event sequence and message identity remain the source authority.
 const schema = z.unknown().transform(value => parseSessionTranscriptView(value))
 const definition = {
-  key: 'exodusTranscript', stateVersion: 0, stateSchema: schema,
-  init: header => ({ dataSource: 'live', sessionId: header.id, messages: [] }),
-  apply(state, event) {
-    if (event.type !== 'user/message' && event.type !== 'assistant/message') return state
-    const message = event.type === 'user/message' ? event.data : event.data.message
-    const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('')
-    return {
-      ...state,
-      messages: [...state.messages, {
-        role: message.role, text, sourceKind: message.source.kind,
-        sourceRef: { sessionId: state.sessionId!, eventSeq: event.seq, messageId: message.id },
-      }],
-    }
-  },
+  key: 'exodusTranscript',
+  stateVersion: 1,
+  stateSchema: schema,
+  init: header => initialTranscriptState(header.id),
+  apply: (state, event) => applyTranscriptEvent(state, event),
   wire: { viewSchema: schema, view: state => state },
 } satisfies ProjectionDefinition<'exodusTranscript', SessionTranscriptView>
 

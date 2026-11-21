@@ -135,7 +135,7 @@ it('saves and validates real Skills, returns to the same conversation, and repor
     await skills.getByRole('checkbox', { name: /removed-skill/ }).uncheck()
     await skills.getByRole('checkbox', { name: /keep-skill/ }).check()
     await skills.getByRole('button', { name: '保存 Skill 筛选' }).click()
-    await skills.getByText('已保存；运行时生效尚未接通').waitFor()
+    await skills.getByText('已保存；已在当前 Bot 的 Main / Room / Fork 运行时生效', { exact: false }).waitFor()
     expect(host.listBots().find(entry => entry.botId === bot.botId)?.skillFilterPolicy).toBe('{"mode":"allow","skills":["keep-skill"]}')
 
     await page.getByRole('tab', { name: '用量分析' }).click()
