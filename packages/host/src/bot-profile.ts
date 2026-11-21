@@ -19,6 +19,8 @@ export type BotRow = {
   default_model_id: string | null
   default_effort: string | null
   skill_filter_policy: string | null
+  system_prompt: string | null
+  default_cwd: string | null
   readiness_state: string
   lifecycle_state: string
   version: number
@@ -32,6 +34,8 @@ export type UpdateBotProfileInput = {
   readonly name?: string
   readonly avatarSpec?: AvatarSpec
   readonly skillFilterPolicy?: string | null
+  readonly systemPrompt?: string | null
+  readonly defaultCwd?: string | null
 }
 
 export function requireAvatarSpec(value: unknown): AvatarSpec {
@@ -75,6 +79,8 @@ export function readBotRow(row: BotRow): BotRecord {
     defaultModelId: row.default_model_id,
     defaultEffort: row.default_effort,
     skillFilterPolicy: row.skill_filter_policy === null ? null : JSON.parse(row.skill_filter_policy) as unknown,
+    systemPrompt: row.system_prompt,
+    defaultCwd: row.default_cwd,
     readinessState: row.readiness_state as ModelReadiness,
     lifecycleState: row.lifecycle_state as BotLifecycleState,
     version: row.version,
@@ -93,15 +99,24 @@ export function updateBotProfile(store: HostStore, input: UpdateBotProfileInput)
     const name = input.name === undefined ? bot.name : requireProfileName(input.name)
     const avatar = serializeAvatar(input.avatarSpec === undefined ? bot.avatarSpec : input.avatarSpec)
     const skill = nextSkillPolicy(row.skill_filter_policy, input.skillFilterPolicy)
+    const systemPrompt = input.systemPrompt === undefined ? row.system_prompt : requireSystemPrompt(input.systemPrompt)
+    const defaultCwd = input.defaultCwd === undefined ? row.default_cwd : input.defaultCwd
     store.db.prepare(`
       UPDATE bots SET
         name = ?, avatar_kind = ?, avatar_hue_index = ?, avatar_resource_ref = ?, avatar_spec_json = ?,
-        skill_filter_policy = ?, version = version + 1, updated_at = ?
+        skill_filter_policy = ?, system_prompt = ?, default_cwd = ?, version = version + 1, updated_at = ?
       WHERE bot_id = ?
-    `).run(name, avatar.kind, avatar.hueIndex, avatar.resourceRef, avatar.json, skill, Date.now(), input.botId)
+    `).run(name, avatar.kind, avatar.hueIndex, avatar.resourceRef, avatar.json, skill, systemPrompt, defaultCwd, Date.now(), input.botId)
     store.appendEvent('bot/updated', { botId: input.botId })
     return readBotRow(store.db.prepare('SELECT * FROM bots WHERE bot_id = ?').get(input.botId) as BotRow)
   })
+}
+
+export function requireSystemPrompt(prompt: string | null): string | null {
+  if (prompt !== null && (typeof prompt !== 'string' || prompt.length > 16_000)) {
+    throw invalid('systemPrompt must be text of at most 16000 characters')
+  }
+  return prompt
 }
 
 function requireProfileName(name: string): string {

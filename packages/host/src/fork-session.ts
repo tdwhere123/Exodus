@@ -42,7 +42,8 @@ export type ForkSessionInput = {
   readonly requestId: string
   readonly workItemId: string
   readonly sourceBindingId: string
-  readonly cutSeq: number
+  readonly cutSeq?: number
+  readonly cutMessageId?: string | null
   readonly taskBrief: string
   readonly cwd?: string | null
   readonly fileRefs?: readonly { readonly path: string }[]
@@ -189,9 +190,10 @@ export async function forkSession(
   const originVersion = getBinding(store, workItem.originBindingId).version
 
   const events = await native.readSessionEvents(sourceBinding.dshSessionId)
-  const cut = validateClosedForkCut(events, input.cutSeq)
+  const cutSeq = input.cutSeq ?? closedMessageCut(events, input.cutMessageId)
+  const cut = validateClosedForkCut(events, cutSeq)
   if (!cut.valid) throw denied(cut.reason)
-  recheckInheritedEventPaths(events, input.cutSeq, workspaceRoot)
+  recheckInheritedEventPaths(events, cutSeq, workspaceRoot)
 
   const resolved = resolveDispatchConfig(workspaceRoot, sourceBot, input)
   const recheckAudience = (item: WorkItem) => {
@@ -207,7 +209,7 @@ export async function forkSession(
     const item = getWorkItem(store, input.workItemId)
     recheckAudience(item)
     if (item.version !== workItem.version) throw denied('fork work authority changed')
-    return planForkTransaction(store, item, input, sourceBot.botId, sourceBinding.dshSessionId, cut.turn, taskBrief, digest, resolved)
+    return planForkTransaction(store, item, { ...input, cutSeq }, sourceBot.botId, sourceBinding.dshSessionId, cut.turn, taskBrief, digest, resolved)
   })
   if ('receipt' in planned) return planned.receipt
 
@@ -216,13 +218,13 @@ export async function forkSession(
     const created = await native.createForkSession({
       sourceSessionId: sourceBinding.dshSessionId,
       childSessionId: planned.plannedSessionId,
-      cutSeq: input.cutSeq,
+      cutSeq,
       cwd: resolved.cwd,
       writableRoots: resolved.cwd === null ? [] : [resolved.cwd],
       admit(seedEvents) {
         recheckAudience(getWorkItem(store, input.workItemId))
         if (readSettings(store).globalEmergencyStop || !compareAttemptAuthority(store, authority)) throw denied('stale attempt authority')
-        recheckInheritedEventPaths(seedEvents, input.cutSeq, workspaceRoot)
+        recheckInheritedEventPaths(seedEvents, cutSeq, workspaceRoot)
         recheckHistoryAccess(store, planned.plannedSessionId, seedEvents)
       },
     })
@@ -242,6 +244,29 @@ export async function forkSession(
     failPlannedAttempt(store, authority, planned.binding.bindingId, planned.deliveryId, error)
     throw error
   }
+}
+
+function closedMessageCut(events: readonly NativeSessionEvent[], messageId: string | null | undefined): number {
+  if (!messageId) throw invalid('fork requires cutSeq or cutMessageId')
+  let turn: unknown
+  let matched = false
+  for (const event of events) {
+    if (event.type === 'turn/start') {
+      if (matched) break
+      turn = event.data.turn
+    } else if (event.type === 'turn/end') {
+      if (matched && event.data.turn === turn) return event.seq
+      turn = undefined
+    } else if (event.type === 'user/message' || event.type === 'assistant/message') {
+      const nested = event.data.message as { id?: unknown } | undefined
+      if (event.data.id === messageId || nested?.id === messageId) {
+        matched = true
+        if (turn === undefined) break
+      }
+    }
+  }
+  if (!matched) throw invalid('fork cut message does not exist in the source Session')
+  throw denied('fork cut message does not belong to a closed Turn')
 }
 
 export function mergeWorkResult(store: HostStore, input: MergeWorkResultInput): WorkResultAnchor {
@@ -298,7 +323,7 @@ function forkPayloadDigest(input: ForkSessionInput, taskBrief: string): string {
     kind: 'forkSession',
     workItemId: input.workItemId,
     sourceBindingId: input.sourceBindingId,
-    cutSeq: input.cutSeq,
+    ...(input.cutSeq === undefined ? { cutMessageId: input.cutMessageId } : { cutSeq: input.cutSeq }),
     taskBrief,
     cwd: input.cwd === undefined ? null : input.cwd,
     fileRefs: (input.fileRefs ?? []).map(ref => ref.path),
@@ -312,7 +337,7 @@ function forkPayloadDigest(input: ForkSessionInput, taskBrief: string): string {
 function planForkTransaction(
   store: HostStore,
   item: WorkItem,
-  input: ForkSessionInput,
+  input: ForkSessionInput & { readonly cutSeq: number },
   botId: string,
   sourceSessionId: string,
   cutTurn: number,

@@ -163,7 +163,12 @@ function projectNativeEvent(store: HostStore, session: Pick<Session, 'id' | 'sna
   store.transact(() => {
     const followUp = collectProjection(store, binding, session, event)
     if (followUp === undefined) return
-    if (followUp.askedId !== undefined) projectNativeCard(store, binding, session.id, followUp.askedId, 'native_approval', 'Native approval requested')
+    const approval = followUp.approval
+    if (approval !== undefined) {
+      const { id, reason, toolName, callId } = approval
+      projectNativeCard(store, binding, session.id, id, 'native_approval', reason || 'Native approval requested',
+        { toolName, ...(callId === undefined ? {} : { callId }) })
+    }
     if (followUp.questionId !== undefined) {
       projectNativeCard(store, binding, session.id, followUp.questionId, 'native_user_question', 'Native user question requested')
     }
@@ -174,16 +179,22 @@ function projectNativeEvent(store: HostStore, session: Pick<Session, 'id' | 'sna
   })
 }
 
+type ProjectionFollowUp = {
+  approval?: Extract<SessionEvent, { type: 'approval/asked' }>['data']
+  decidedId?: string
+  questionId?: string
+}
+
 function collectProjection(
   store: HostStore, binding: SessionBinding,
   session: Pick<Session, 'id' | 'snapshotEvents'> | { id: string, snapshotEvents(): readonly SessionEvent[] },
   event: SessionEvent,
-): { askedId?: string, decidedId?: string, questionId?: string } | undefined {
+): ProjectionFollowUp | undefined {
   const cursor = store.db.prepare('SELECT seq FROM native_projection_cursors WHERE session_id = ?').get(session.id) as { seq: number } | undefined
   if ((cursor?.seq ?? -1) >= event.seq) return undefined
   const cut = parseForkCutPoint(binding.cutPointRef)?.cutSeq ?? Number.NaN
   const inherited = binding.kind === 'bot_fork' && Number.isSafeInteger(cut) && event.seq <= cut
-  const followUp: { askedId?: string, decidedId?: string, questionId?: string } = {}
+  const followUp: ProjectionFollowUp = {}
   if (!inherited) {
     const message = extractMessage(event)
     if (message?.role === 'assistant' && message.text.length > 0) recordVersion(store, binding.bindingId, session.id, message.messageId, event.seq)
@@ -196,10 +207,10 @@ function collectProjection(
     }
     const type = String(event.type)
     const data = event.data as { id?: string, callId?: string, name?: string }
-    if (data.id !== undefined && (type === 'approval/asked' || type === 'approval/decided')) {
-      action(store, binding.bindingId, data.id, type === 'approval/asked')
-      if (type === 'approval/asked') followUp.askedId = data.id
-      else followUp.decidedId = data.id
+    if (event.type === 'approval/asked' || event.type === 'approval/decided') {
+      action(store, binding.bindingId, event.data.id, event.type === 'approval/asked')
+      if (event.type === 'approval/asked') followUp.approval = event.data
+      else followUp.decidedId = event.data.id
     }
     if (type === 'tool/call' && (data.name === 'ask_user_question' || data.name === 'ask_user') && data.callId !== undefined) {
       followUp.questionId = data.callId
@@ -242,12 +253,13 @@ function questionReplies(event: SessionEvent): string[] {
 function projectNativeCard(
   store: HostStore, binding: SessionBinding, sessionId: string, nativeId: string,
   kind: 'native_approval' | 'native_user_question', summary: string,
+  metadata: Readonly<Record<string, unknown>> = {},
 ): void {
   const attempt = findAttemptForSession(store, sessionId)
   applyUpsertActionRequired(store, {
     bindingId: binding.bindingId, dshSessionId: sessionId, workItemId: binding.workItemId,
     attemptId: attempt?.attemptId ?? null, attemptEpoch: attempt?.leaseEpoch ?? null,
-    kind, nativeRef: nativeId, summary, payload: { nativeId },
+    kind, nativeRef: nativeId, summary, payload: { nativeId, ...metadata },
   })
 }
 

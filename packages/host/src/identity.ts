@@ -5,12 +5,13 @@ import {
   type AvatarSpec,
   type BotLifecycleState,
   type BotRecord,
+  type HostCommandRequests,
   type ModelReadiness,
   type WorkspaceSettings,
 } from '@exodus/protocol'
 import { denied, invalid, notFound, payloadConflict, versionConflict } from './errors.ts'
 import { digestStableJson } from './digest.ts'
-import { readBotRow, requireAvatarSpec, serializeAvatar, type BotRow } from './bot-profile.ts'
+import { readBotRow, requireAvatarSpec, requireSystemPrompt, serializeAvatar, type BotRow } from './bot-profile.ts'
 import type { HostStore } from './store.ts'
 
 export { updateBotProfile, type UpdateBotProfileInput } from './bot-profile.ts'
@@ -28,15 +29,13 @@ export type CreateBotInput = {
   readonly defaultProviderId?: string | null
   readonly defaultModelId?: string | null
   readonly defaultEffort?: string | null
+  readonly systemPrompt?: string | null
+  readonly defaultCwd?: string | null
   readonly catalog?: readonly ModelCatalogEntry[]
 }
 
-export type BatchCreateItem = {
+export type BatchCreateItem = Omit<CreateBotInput, 'catalog' | 'avatarSpec'> & {
   readonly itemId: string
-  readonly name: string
-  readonly defaultProviderId?: string | null
-  readonly defaultModelId?: string | null
-  readonly defaultEffort?: string | null
 }
 
 export type BatchCreateResult = {
@@ -60,46 +59,42 @@ export function getBot(store: HostStore, botId: string): BotRecord {
 
 export function readSettings(store: HostStore): WorkspaceSettings {
   const row = store.db.prepare(
-    'SELECT primary_bot_id, permission_preset_ref, global_emergency_stop, version FROM workspace_settings WHERE id = 1',
+    'SELECT * FROM workspace_settings WHERE id = 1',
   ).get() as {
     primary_bot_id: string | null
     permission_preset_ref: string
     global_emergency_stop: number
+    user_display_name: string | null
+    user_avatar_spec_json: string | null
     version: number
   }
   return {
     primaryBotId: row.primary_bot_id,
     permissionPresetRef: row.permission_preset_ref,
     globalEmergencyStop: row.global_emergency_stop === 1,
+    userDisplayName: row.user_display_name,
+    userAvatarSpec: row.user_avatar_spec_json === null ? null : requireAvatarSpec(JSON.parse(row.user_avatar_spec_json)),
     version: row.version,
   }
 }
 
 export function createBot(store: HostStore, input: CreateBotInput): BotRecord {
-  const name = requireName(input.name)
+  return store.transact(() => createBotUnlocked(store, input))
+}
+
+export function updateUserProfile(store: HostStore, input: HostCommandRequests['updateUserProfile']): WorkspaceSettings {
   return store.transact(() => {
-    const now = Date.now()
-    const botId = randomUUID()
-    const avatar = input.avatarSpec === undefined
-      ? { kind: 'hue' as const, hueIndex: nextHue(store) }
-      : requireAvatarSpec(input.avatarSpec)
-    const defaults = resolveDefaults(input, input.catalog ?? [])
-    insertBot(store, {
-      botId,
-      name,
-      avatar,
-      defaults,
-      now,
-    })
     const settings = readSettings(store)
-    if (settings.primaryBotId === null && defaults.lifecycleState === 'active') {
-      store.db.prepare(
-        'UPDATE workspace_settings SET primary_bot_id = ?, version = version + 1 WHERE id = 1',
-      ).run(botId)
-      store.appendEvent('workspace/primary-bot', { botId })
+    if (input.expectedVersion !== null && settings.version !== input.expectedVersion) {
+      throw versionConflict('workspace_settings', input.expectedVersion, settings.version)
     }
-    store.appendEvent('bot/created', { botId })
-    return getBot(store, botId)
+    const name = input.userDisplayName === undefined ? settings.userDisplayName ?? null : input.userDisplayName
+    const avatar = input.userAvatarSpec === undefined ? settings.userAvatarSpec ?? null : input.userAvatarSpec
+    if (name !== null && typeof name !== 'string') throw invalid('userDisplayName must be text or null')
+    store.db.prepare(`UPDATE workspace_settings SET user_display_name = ?, user_avatar_spec_json = ?,
+      version = version + 1 WHERE id = 1`).run(name, avatar === null ? null : serializeAvatar(avatar).json)
+    store.appendEvent('settings/updated', { version: settings.version + 1 })
+    return readSettings(store)
   })
 }
 
@@ -161,13 +156,7 @@ export function batchCreateBots(
   options: { readonly beforeItem?: (item: BatchCreateItem) => void } = {},
 ): BatchCreateResult {
   if (items.length === 0) throw invalid('batch create requires at least one item')
-  const digest = digestStableJson({ items: items.map(item => ({
-    itemId: item.itemId,
-    name: item.name,
-    defaultProviderId: item.defaultProviderId ?? null,
-    defaultModelId: item.defaultModelId ?? null,
-    defaultEffort: item.defaultEffort ?? null,
-  })) })
+  const digest = batchPayloadDigest(items)
   return store.transact(() => {
     const existing = store.db.prepare(
       'SELECT payload_digest, result_json FROM batch_creates WHERE request_id = ?',
@@ -186,10 +175,7 @@ export function batchCreateBots(
       seen.add(item.itemId)
       try {
         options.beforeItem?.(item)
-        const bot = createBotUnlocked(store, {
-          name: item.name, defaultProviderId: item.defaultProviderId ?? null,
-          defaultModelId: item.defaultModelId ?? null, defaultEffort: item.defaultEffort ?? null, catalog,
-        })
+        const bot = createBotUnlocked(store, { ...item, catalog })
         store.db.prepare('INSERT INTO batch_create_items VALUES (?, ?, ?)').run(requestId, item.itemId, bot.botId)
         created.push(bot)
       } catch (error) {
@@ -213,13 +199,7 @@ export function retryBatchCreateFailures(
   items: readonly BatchCreateItem[],
   catalog: readonly ModelCatalogEntry[],
 ): BatchCreateResult {
-  const digest = digestStableJson({ items: items.map(item => ({
-    itemId: item.itemId,
-    name: item.name,
-    defaultProviderId: item.defaultProviderId ?? null,
-    defaultModelId: item.defaultModelId ?? null,
-    defaultEffort: item.defaultEffort ?? null,
-  })) })
+  const digest = batchPayloadDigest(items)
   return store.transact(() => {
     const existing = store.db.prepare(
       'SELECT payload_digest, result_json FROM batch_creates WHERE request_id = ?',
@@ -235,10 +215,7 @@ export function retryBatchCreateFailures(
       if (!failedIds.has(item.itemId)) continue
       try {
         const linked = store.db.prepare('SELECT bot_id FROM batch_create_items WHERE request_id=? AND item_id=?').get(requestId, item.itemId) as { bot_id: string } | undefined
-        const bot = linked === undefined ? createBotUnlocked(store, {
-          name: item.name, defaultProviderId: item.defaultProviderId ?? null,
-          defaultModelId: item.defaultModelId ?? null, defaultEffort: item.defaultEffort ?? null, catalog,
-        }) : getBot(store, linked.bot_id)
+        const bot = linked === undefined ? createBotUnlocked(store, { ...item, catalog }) : getBot(store, linked.bot_id)
         if (linked === undefined) store.db.prepare('INSERT INTO batch_create_items VALUES (?, ?, ?)').run(requestId, item.itemId, bot.botId)
         if (!created.some(existing => existing.botId === bot.botId)) created.push(bot)
       } catch (error) {
@@ -254,6 +231,25 @@ export function retryBatchCreateFailures(
     ).run(JSON.stringify(result), requestId)
     return result
   })
+}
+
+function batchPayloadDigest(items: readonly BatchCreateItem[]): string {
+  return digestStableJson({ items: items.map(item => ({
+    itemId: item.itemId,
+    name: item.name,
+    defaultProviderId: item.defaultProviderId ?? null,
+    defaultModelId: item.defaultModelId ?? null,
+    defaultEffort: item.defaultEffort ?? null,
+    ...botRuntimeDigestFields(item),
+  })) })
+}
+
+/** Preserve request identities written before profiles had these fields. */
+export function botRuntimeDigestFields(input: Pick<CreateBotInput, 'systemPrompt' | 'defaultCwd'>) {
+  return {
+    ...(input.systemPrompt == null ? {} : { systemPrompt: input.systemPrompt }),
+    ...(input.defaultCwd == null ? {} : { defaultCwd: input.defaultCwd }),
+  }
 }
 
 export function requireActiveBot(store: HostStore, botId: string): BotRecord {
@@ -297,7 +293,11 @@ export function createBotUnlocked(store: HostStore, input: CreateBotInput): BotR
     ? { kind: 'hue' as const, hueIndex: nextHue(store) }
     : requireAvatarSpec(input.avatarSpec)
   const defaults = resolveDefaults(input, input.catalog ?? [])
-  insertBot(store, { botId, name, avatar, defaults, now })
+  insertBot(store, {
+    botId, name, avatar, defaults, now,
+    systemPrompt: requireSystemPrompt(input.systemPrompt ?? null),
+    defaultCwd: input.defaultCwd ?? null,
+  })
   const settings = readSettings(store)
   if (settings.primaryBotId === null) {
     store.db.prepare(
@@ -316,6 +316,8 @@ function insertBot(
     name: string
     avatar: AvatarSpec
     defaults: ReturnType<typeof resolveDefaults>
+    systemPrompt: string | null
+    defaultCwd: string | null
     now: number
   },
 ): void {
@@ -324,8 +326,8 @@ function insertBot(
     INSERT INTO bots (
       bot_id, name, avatar_kind, avatar_hue_index, avatar_resource_ref, avatar_spec_json,
       default_provider_id, default_model_id, default_effort, skill_filter_policy,
-      readiness_state, lifecycle_state, version, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'active', 0, ?, ?)
+      readiness_state, lifecycle_state, version, created_at, updated_at, system_prompt, default_cwd
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'active', 0, ?, ?, ?, ?)
   `).run(
     input.botId,
     input.name,
@@ -339,6 +341,8 @@ function insertBot(
     input.defaults.readiness,
     input.now,
     input.now,
+    input.systemPrompt,
+    input.defaultCwd,
   )
 }
 

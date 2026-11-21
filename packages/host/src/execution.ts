@@ -8,8 +8,10 @@ import { EXODUS_MEMORY_OPEN_SOURCE_TOOL_NAME, EXODUS_MEMORY_RECALL_TOOL_NAME } f
 import { readDelegatedWorkExcerpts } from './alaya-work-delegation.ts'
 import { listBindings, managedBindingBySession } from './bindings.ts'
 import { assertSkillToolAllowed, enforcePreStepSkillPolicy, shouldMaskSkillTool } from './bot-skills.ts'
+import { CHARTER_TOOLS } from './charters.ts'
 import { denied } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
+import { mountApprovalRecheck } from './native-owner-approval.ts'
 import { trustedRequestId, type NativeRuntime } from './native-runtime.ts'
 import { captureRoomProviderDelivery, type RoomRequestContext } from './room-context-delivery.ts'
 import { collectRoomHistoryDependencies, prepareAuthorizedRoomContext } from './room-context-sync.ts'
@@ -22,6 +24,7 @@ import type { HostStore } from './store.ts'
 import { attemptAuthority, compareAttemptAuthority, type WorkTurns } from './work-item-queries.ts'
 import { beginWorkTurn, findAttemptForSession, getWorkItem, reserveWorkRetry } from './work-items.ts'
 import { acquireWriteLease, releaseWriteLease, roomTurnLeaseOwner } from './workspace-write-gate.ts'
+import { WORKSPACE_NATIVE_TOOLS } from './workspace-native-tools.ts'
 import { hasDeletedWorkAttribution } from './work-privacy.ts'
 
 /** Root composition installs stable identities before the unloadable business plugin. */
@@ -81,6 +84,9 @@ export function installExecution(
     const turn = native.currentTurn(session.id)
     return turn === null ? undefined : turnSnapshot(store, session.id, turn)
   }
+  const unapproval = mountApprovalRecheck(ctx, session => {
+    if (admit(session) === undefined) throw denied('managed tool approval requires an active binding')
+  })
   const admission: NonNullable<Context['agentInboxAdmission']> = {
     beforeClaim(session) {
       const admitted = admit(session)
@@ -118,17 +124,21 @@ export function installExecution(
     },
   }
   expose(ctx, 'agentInboxAdmission', admission)
-  const skillToolMask = new Map<string, () => void>()
-  const syncSkillToolMask = (sessionIdValue: string, maskSkill: boolean): void => {
-    const existing = skillToolMask.get(sessionIdValue)
-    if (!maskSkill) {
-      if (existing !== undefined) { existing(); skillToolMask.delete(sessionIdValue) }
-      return
-    }
-    if (existing !== undefined || ctx.tools.get('skill') === undefined) return
-    const agent = ctx.agents.get(sessionIdValue as never)
+  const toolMasks = new Map<string, { key: string, release: () => void }>()
+  const syncToolMasks = (session: Session, binding: SessionBinding, cwd: string | null): void => {
+    const agent = ctx.agents.get(session.id)
     if (agent === undefined) return
-    skillToolMask.set(sessionIdValue, agent.ctx.tools.restrict({ deny: ['skill'] }))
+    const deny = [
+      ...(shouldMaskSkillTool(store, binding, cwd !== null) ? ['skill'] : []),
+      ...(cwd === null ? WORKSPACE_NATIVE_TOOLS : []),
+      ...(binding.kind === 'ephemeral_worker' ? CHARTER_TOOLS : []),
+    ].filter(name => ctx.tools.get(name) !== undefined)
+    const key = deny.join('\0')
+    const existing = toolMasks.get(session.id)
+    if (existing?.key === key) return
+    existing?.release()
+    toolMasks.delete(session.id)
+    if (deny.length > 0) toolMasks.set(session.id, { key, release: agent.ctx.tools.restrict({ deny }) })
   }
   const selection: NonNullable<Context['agentTurnSelection']> = {
     async resolve(input) {
@@ -162,7 +172,7 @@ export function installExecution(
         })
         if (!lease.acquired) throw denied(`workspace directory is locked by active writer "${lease.conflictOwnerId}"`)
       }
-      syncSkillToolMask(session.id, shouldMaskSkillTool(store, found, snapshot.cwd !== null))
+      syncToolMasks(session, found, snapshot.cwd)
       return { provider: snapshot.providerId, model: snapshot.modelId,
         ...(snapshot.effort === null ? {} : { reasoningEffort: snapshot.effort }) }
     },
@@ -175,7 +185,7 @@ export function installExecution(
       const snapshot = active(session)
       if (snapshot !== undefined) recheckClaim(store, snapshot, responsibleBotId(current))
       const cwd = snapshot === undefined ? current.cwd : snapshot.cwd
-      syncSkillToolMask(session.id, shouldMaskSkillTool(store, current, cwd !== null))
+      syncToolMasks(session, current, cwd)
       return { cwd }
     },
   }
@@ -320,7 +330,7 @@ export function installExecution(
     const cwd = snapshot === undefined ? admitted.found.cwd : snapshot.cwd
     if (exec.name === 'skill' && cwd === null) throw denied('skill requires a workspace directory')
     if (exec.name === 'skill') assertSkillToolAllowed(store, admitted.found, exec.arguments)
-    if (isReadOnlyTool(exec.name)) return next()
+    if (isReadOnlyTool(exec.name) || CHARTER_TOOLS.some(name => name === exec.name) || exec.name === 'exodus_create_bots') return next()
     const scope = cwd === null || exec.name === 'run_code' ? parse(cwd ?? currentRoot() ?? '/').root : cwd
     const work = admitted.current, turn = native.currentTurn(session.id)
     const owner = work !== undefined ? { id: work.attemptId, epoch: work.leaseEpoch }
@@ -352,8 +362,9 @@ export function installExecution(
     unstep()
     unretry()
     untools()
-    for (const release of skillToolMask.values()) release()
-    skillToolMask.clear()
+    unapproval()
+    for (const entry of toolMasks.values()) entry.release()
+    toolMasks.clear()
     for (const id of owned) ctx.agents.get(id as never)?.cancel({ kind: 'disposed' }, { keepInbox: true })
   }
 }

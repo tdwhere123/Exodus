@@ -105,10 +105,10 @@ function dispatch<K extends HostCommandMethod>(host: ExodusHost, method: K, valu
     case 'listBots': return host.listBots()
     case 'settings': return host.settings()
     case 'setBindingCwd':
-    case 'updateUserProfile':
-    case 'readCharter':
-    case 'saveCharter':
       throw new RemoteError('gateway/bad-request', `${method} is not implemented yet`, {})
+    case 'updateUserProfile': return host.updateUserProfile(input('updateUserProfile'))
+    case 'readCharter': return host.readCharter(input('readCharter'))
+    case 'saveCharter': return host.saveCharter(input('saveCharter'))
     case 'usageLedger': return host.usageLedger(input('usageLedger'))
     case 'providerDirectory': return host.providerDirectory()
     case 'botSkills': return host.botSkills(input('botSkills').botId)
@@ -147,13 +147,7 @@ function dispatch<K extends HostCommandMethod>(host: ExodusHost, method: K, valu
     case 'listAttempts': return host.listAttempts(input('listAttempts').workItemId)
     case 'cancelWorkItem': return host.cancelWorkItem(input('cancelWorkItem'))
     case 'dispatchWorker': return host.dispatchWorker(input('dispatchWorker'))
-    case 'forkSession': {
-      const request = input('forkSession')
-      if (request.cutSeq === undefined || request.cutMessageId != null) {
-        throw new RemoteError('gateway/bad-request', 'forkSession by cutMessageId is not implemented yet', {})
-      }
-      return host.forkSession({ ...request, cutSeq: request.cutSeq })
-    }
+    case 'forkSession': return host.forkSession(input('forkSession'))
     case 'mergeWorkResult': return host.mergeWorkResult(input('mergeWorkResult'))
     case 'listActionRequired': return host.listActionRequired(input('listActionRequired'))
     case 'respondActionRequired': return host.respondActionRequired(input('respondActionRequired'))

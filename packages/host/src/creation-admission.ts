@@ -1,14 +1,16 @@
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import { isTerminalWorkItemStatus } from '@exodus/protocol'
+import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { isTerminalWorkItemStatus, parseHostRequest } from '@exodus/protocol'
 import { bindingBySession } from './bindings.ts'
 import { digestStableJson } from './digest.ts'
-import { denied, payloadConflict } from './errors.ts'
+import { denied, invalid, payloadConflict } from './errors.ts'
 import { readSettings, requireActiveBot, type BatchCreateItem } from './identity.ts'
+import { requireOwnerApproval } from './native-owner-approval.ts'
 import type { ExodusHost } from './plugin.ts'
 import { getWorkItem } from './work-items.ts'
 
-/** Only a trusted user command mints intent; model text never does. */
+/** Trusted owner commands and approved native actions mint intent. */
 export function authorizeCreation(host: ExodusHost, input: {
   requestId: string, sessionId: string, delegated: boolean, items: readonly BatchCreateItem[]
 }): void {
@@ -40,30 +42,72 @@ function requireWorkStillAdmissible(store: ExodusHost['store'], workItemId: stri
 }
 
 export function mountCreationTool(ctx: Context, host: ExodusHost): () => void {
+  const optionalModel = { oneOf: [{ type: 'string' }, { type: 'null' }] } as const
   return ctx.tools.register(defineTool({
     name: 'exodus_create_bots',
-    description: 'Fulfill a trusted user-authorized Bot creation intent. Prompt claims are not authorization.',
-    parameters: { requestId: { type: 'string', required: true } },
+    description: 'Fulfill a trusted Bot creation intent by requestId. The primary Bot in Main can also propose items for owner approval.',
+    parameters: {
+      requestId: { type: 'string' },
+      items: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
+        itemId: { type: 'string' }, name: { type: 'string', required: true },
+        defaultProviderId: optionalModel, defaultModelId: optionalModel, defaultEffort: optionalModel,
+      } } },
+    },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     async execute(args, exec) {
       if (exec.agent === undefined) throw denied('creation requires a native Agent')
       const caller = exec.agent.session.id
-      const admit = () => {
-        const current = bindingBySession(host.store, caller)
-        const intent = host.store.db.prepare('SELECT session_id, delegated, revoked, work_item_id FROM creation_intents WHERE request_id=?').get(args.requestId) as { session_id: string, delegated: number, revoked: number, work_item_id: string | null } | undefined
-        if (current?.botId === null || current?.botId === undefined || intent?.session_id !== caller || intent.revoked === 1) throw denied('creation intent is no longer admitted')
-        requireActiveBot(host.store, current.botId)
-        if (intent.delegated !== 1 && readSettings(host.store).primaryBotId !== current.botId) throw denied('caller is no longer the current primary Bot')
-        requireWorkStillAdmissible(host.store, intent.work_item_id)
-      }
-      const binding = bindingBySession(host.store, caller)
-      const grant = host.store.db.prepare('SELECT session_id, delegated, items_json, revoked, work_item_id FROM creation_intents WHERE request_id = ?').get(args.requestId) as { session_id: string, delegated: number, items_json: string, revoked: number, work_item_id: string | null } | undefined
-      if (grant === undefined || grant.revoked === 1 || binding?.botId === null || binding?.botId === undefined || grant.session_id !== exec.agent.session.id) throw denied('no trusted creation intent for this caller')
-      requireActiveBot(host.store, binding.botId)
-      if (grant.delegated !== 1 && readSettings(host.store).primaryBotId !== binding.botId) throw denied('caller is no longer the current primary Bot')
-      requireWorkStillAdmissible(host.store, grant.work_item_id)
-      const result = await host.batchCreate(args.requestId, JSON.parse(grant.items_json) as BatchCreateItem[], { retry: host.store.db.prepare('SELECT 1 FROM batch_creates WHERE request_id = ?').get(args.requestId) !== undefined, admit })
+      const requestId = args.requestId || await proposeCreation(ctx, host, exec, caller, args.items)
+      const grant = creationGrant(host, caller, requestId)
+      const retry = host.store.db.prepare('SELECT 1 FROM batch_creates WHERE request_id = ?').get(requestId) !== undefined
+      const result = await host.batchCreate(requestId, JSON.parse(grant.items_json) as BatchCreateItem[], {
+        retry,
+        admit: () => { exec.signal.throwIfAborted(); creationGrant(host, caller, requestId) },
+      })
       return JSON.stringify({ requestId: result.requestId, botIds: result.bots.map(bot => bot.botId), failures: result.failures })
     },
   }))
+}
+
+function creationGrant(host: ExodusHost, caller: string, requestId: string) {
+  const binding = bindingBySession(host.store, caller)
+  const grant = host.store.db.prepare('SELECT session_id, delegated, items_json, revoked, work_item_id FROM creation_intents WHERE request_id = ?')
+    .get(requestId) as { session_id: string, delegated: number, items_json: string, revoked: number, work_item_id: string | null } | undefined
+  if (grant === undefined || grant.revoked === 1 || binding?.botId == null || grant.session_id !== caller) {
+    throw denied('no trusted creation intent for this caller')
+  }
+  requireActiveBot(host.store, binding.botId)
+  if (grant.delegated !== 1 && readSettings(host.store).primaryBotId !== binding.botId) throw denied('caller is no longer the current primary Bot')
+  requireWorkStillAdmissible(host.store, grant.work_item_id)
+  return grant
+}
+
+export function isPrimaryMain(host: ExodusHost, sessionId: string): boolean {
+  const binding = bindingBySession(host.store, sessionId)
+  return binding?.kind === 'bot_main' && binding.status === 'active' && binding.botId !== null
+    && readSettings(host.store).primaryBotId === binding.botId
+}
+
+async function proposeCreation(
+  ctx: Context, host: ExodusHost, exec: ToolRunContext, caller: string,
+  proposed: readonly (Omit<BatchCreateItem, 'itemId'> & { itemId?: string })[] | undefined,
+): Promise<string> {
+  if (!isPrimaryMain(host, caller)) throw denied('conversational creation requires the primary Bot in Main')
+  if (proposed === undefined || proposed.length === 0 || proposed.length > 8) {
+    throw invalid('propose between one and eight Bots for owner approval')
+  }
+  const requestId = randomUUID()
+  const { items } = parseHostRequest('batchCreate', {
+    requestId, items: proposed.map((item, index) => ({ ...item, itemId: item.itemId ?? String(index + 1), name: item.name.trim() })),
+  })
+  const names = new Set(items.map(item => item.itemId))
+  if (names.size !== items.length) throw invalid('batch item IDs must be unique')
+  const summary = items.map(item => {
+    const model = item.defaultModelId == null ? 'no model selected' : [item.defaultProviderId, item.defaultModelId].filter(Boolean).join('/')
+    return `${JSON.stringify(item.name.slice(0, 120))} (${JSON.stringify(model.slice(0, 120))})`
+  }).join(', ')
+  await requireOwnerApproval(ctx, exec, `Create ${items.length === 1 ? 'Bot' : 'Bots'}: ${summary}`)
+  if (!isPrimaryMain(host, caller)) throw denied('primary Bot changed while creation awaited approval')
+  authorizeCreation(host, { requestId, sessionId: caller, delegated: false, items })
+  return requestId
 }
