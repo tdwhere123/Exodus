@@ -124,6 +124,8 @@ export function mockUpdateBotProfile(state: MockHostState, request: HostCommandR
   }
   const updated = {
     ...bot, name: request.name?.trim() ?? bot.name, avatarSpec: request.avatarSpec ?? bot.avatarSpec,
+    ...(request.systemPrompt !== undefined ? { systemPrompt: request.systemPrompt } : {}),
+    ...(request.defaultCwd !== undefined ? { defaultCwd: request.defaultCwd } : {}),
     skillFilterPolicy: policy === undefined ? bot.skillFilterPolicy : policy === null ? null : JSON.stringify(policy),
     version: bot.version + 1, updatedAt: Date.now(),
   }

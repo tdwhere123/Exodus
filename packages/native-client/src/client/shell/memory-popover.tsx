@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, BookOpen, Database, Search, X } from 'lucide-react'
-import type { MemoryRef, MemoryScope, MemorySurfacePort } from '@exodus/protocol'
+import type { ExodusHostPort, MemoryRef, MemoryScope, MemorySurfacePort } from '@exodus/protocol'
 import { ProvenanceRibbon, UnwiredNotice } from '../data/provenance-ribbon.tsx'
+import { CharterEditorPanel } from './charter-editor-panel.tsx'
 import { formatMemoryTime, memoryQueryNotice } from './memory-popover-query.ts'
 import { useMemoryPopoverQuery } from './use-memory-popover-query.ts'
 import { usePresence } from './use-presence.ts'
@@ -16,16 +17,18 @@ export interface MemoryPopoverState {
 
 export interface MemoryPopoverProps {
   readonly state: MemoryPopoverState | null
+  readonly hostPort: ExodusHostPort
   readonly memoryPort: MemorySurfacePort
   readonly onClose: () => void
   readonly onOpenFullNetwork: (focus: { readonly scope: MemoryScope, readonly memoryRef: MemoryRef | null }) => void
 }
 
-const POPOVER_MAX_WIDTH = 360
+const POPOVER_MAX_WIDTH = 384
 const VIEWPORT_MARGIN = 12
 
 export function MemoryPopover({
   state,
+  hostPort,
   memoryPort,
   onClose,
   onOpenFullNetwork,
@@ -33,6 +36,7 @@ export function MemoryPopover({
   const popoverRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState<{ readonly view: MemoryPopoverState, readonly query: string } | null>(null)
+  const [tabSelection, setTabSelection] = useState<{ readonly view: MemoryPopoverState, readonly tab: 'charter' | 'alaya' } | null>(null)
   const lastStateRef = useRef<MemoryPopoverState | null>(null)
   if (state) lastStateRef.current = state
   const presence = usePresence(Boolean(state), 160)
@@ -90,6 +94,9 @@ export function MemoryPopover({
 
   if (!presence.mounted || !activeState) return null
   const isMemoryOptional = result?.status === 'unavailable' && result.reason === 'alaya_not_configured'
+  const chosenTab = tabSelection?.view === activeState ? tabSelection.tab : null
+  const activeTab: 'charter' | 'alaya' = chosenTab ?? (isMemoryOptional ? 'charter' : 'alaya')
+  const charterBotId = activeState.scope.kind === 'bot' ? activeState.scope.botId : null
   const openNetwork = (memoryRef: MemoryRef | null) => {
     onClose()
     onOpenFullNetwork({ scope: activeState.scope, memoryRef })
@@ -127,7 +134,30 @@ export function MemoryPopover({
         </button>
       </div>
 
-      {!isMemoryOptional && (
+      <div className="ex-memory-popover__tabs" role="tablist" aria-label="记忆类型切换">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'charter'}
+          className="ex-memory-popover__tab"
+          data-memory-tab="charter"
+          onClick={() => setTabSelection({ view: activeState, tab: 'charter' })}
+        >
+          明确约定 (AGENTS.md)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'alaya'}
+          className="ex-memory-popover__tab"
+          data-memory-tab="alaya"
+          onClick={() => setTabSelection({ view: activeState, tab: 'alaya' })}
+        >
+          长期经历 (Alaya)
+        </button>
+      </div>
+
+      {activeTab === 'alaya' && !isMemoryOptional && (
         <div className="ex-memory-popover__search">
           <Search size={14} strokeWidth={1.5} className="ex-memory-popover__search-icon" aria-hidden="true" />
           <input
@@ -143,7 +173,33 @@ export function MemoryPopover({
       )}
 
       <div className="ex-memory-popover__body">
-        {!result ? (
+        {activeTab === 'charter' ? (
+          <>
+            <CharterEditorPanel
+              hostPort={hostPort}
+              botId={charterBotId}
+              botName={activeState.scope.kind === 'bot' ? activeState.title : undefined}
+              allowScopeSwitch={activeState.scope.kind === 'bot'}
+              compact
+            />
+            {isMemoryOptional && (
+              <div className="ex-memory-popover__optional-strip" data-memory-optional="not_configured" role="status">
+                <span className="ex-memory-popover__optional-strip-copy">
+                  Alaya 长期经历暂未开启，可随时前往开启。
+                </span>
+                <button
+                  type="button"
+                  className="ex-btn ex-btn--soft-accent ex-memory-popover__optional-cta"
+                  data-action="open-memory-setup"
+                  onClick={() => openNetwork(null)}
+                >
+                  <span>前往开启</span>
+                  <ArrowUpRight size={12.5} strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </>
+        ) : !result ? (
           <div className="ex-skeleton-group" role="status" aria-label="正在查询 Alaya 记忆">
             <span className="ex-meta-text ex-memory-popover__empty">正在查询 Alaya 记忆…</span>
             <span className="ex-skeleton ex-skeleton--line" aria-hidden="true" />

@@ -34,6 +34,7 @@ export function createLiveWorkspaceSurface(rpc: NativeRpcCaller): WorkspaceSurfa
     readFile: request => callWorkspace(rpc, 'readFile', request),
     gitDiff: request => callWorkspace(rpc, 'gitDiff', request),
     ideContext: request => callWorkspace(rpc, 'ideContext', request),
+    listDirectories: request => callWorkspace(rpc, 'listDirectories', request),
   }
 }
 
@@ -51,4 +52,5 @@ export const unwiredWorkspaceSurface: WorkspaceSurfacePort = {
   readFile: () => unwiredWorkspaceResult(),
   gitDiff: () => unwiredWorkspaceResult(),
   ideContext: () => unwiredWorkspaceResult(),
+  listDirectories: () => unwiredWorkspaceResult(),
 }

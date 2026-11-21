@@ -11,6 +11,8 @@ import quoteCss from '../shell/quote.css'
 import branchSpineRailCss from '../shell/branch-spine-rail.css'
 import scrollIndexRulerCss from '../shell/scroll-index-ruler.css'
 import composerCss from '../shell/composer.css'
+import charterEditorCss from '../shell/charter-editor.css'
+import directoryPickerCss from '../shell/directory-picker.css'
 import rightPanelCss from '../shell/right-panel.css'
 import ideWorkbenchCss from '../shell/ide-workbench.css'
 import idePreviewCss from '../shell/ide-preview.css'
@@ -32,6 +34,7 @@ import profileUsageCss from '../profile/profile-usage.css'
 import profileMemoryCss from '../profile/profile-memory.css'
 import memoryEngineCardCss from '../profile/memory-engine-card.css'
 import profileConnectionsCss from '../profile/profile-connections.css'
+import accountAuthCss from '../profile/account-auth.css'
 import lifecycleCss from '../lifecycle/lifecycle.css'
 import importCss from '../import/import.css'
 import galleryCss from '../preview/gallery.css'
@@ -70,6 +73,8 @@ export function installTheme(): void {
     branchSpineRailCss,
     scrollIndexRulerCss,
     composerCss,
+    charterEditorCss,
+    directoryPickerCss,
     rightPanelCss,
     ideWorkbenchCss,
     idePreviewCss,
@@ -91,6 +96,7 @@ export function installTheme(): void {
     profileMemoryCss,
     memoryEngineCardCss,
     profileConnectionsCss,
+    accountAuthCss,
     lifecycleCss,
     importCss,
     galleryCss,

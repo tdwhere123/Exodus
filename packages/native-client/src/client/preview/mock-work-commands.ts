@@ -21,6 +21,7 @@ export type MockWorkCommandMethod =
   | 'createWorkItem'
   | 'forkSession'
   | 'dispatchWorker'
+  | 'mergeWorkResult'
 
 const WORK_METHODS = new Set<string>([
   'listWorkItems',
@@ -32,6 +33,7 @@ const WORK_METHODS = new Set<string>([
   'createWorkItem',
   'forkSession',
   'dispatchWorker',
+  'mergeWorkResult',
 ])
 
 export function isMockWorkCommand(method: string): method is MockWorkCommandMethod {
@@ -101,6 +103,35 @@ export function handleMockWorkCommand(
     case 'forkSession':
     case 'dispatchWorker':
       return dispatchMockWork(state, requests, method, req)
+    case 'mergeWorkResult': {
+      const work = currentWork(state, String(req.workItemId))
+      const attemptId = String(req.attemptId)
+      const now = Date.now()
+      const attempt = state.attempts.find(a => a.attemptId === attemptId)
+      const anchor = {
+        anchorId: `anc-${attemptId}`,
+        workItemId: work.workItemId,
+        attemptId,
+        originBindingId: work.originBindingId,
+        originMessageId: work.originMessageId,
+        summary: attempt?.resultSummary ?? null,
+        deliverableRefs: attempt?.deliverableRefs ?? [],
+        status: 'completed' as const,
+        deliveryMode: (req.deliveryMode as 'ui_only' | undefined) ?? 'ui_only',
+        createdAt: now,
+      }
+      state.workResultAnchors = [
+        ...state.workResultAnchors.filter(item => item.attemptId !== attemptId),
+        anchor,
+      ]
+      state.appendEvent('work/result_merged', {
+        workItemId: work.workItemId,
+        attemptId,
+        anchorId: anchor.anchorId,
+        deliveryMode: anchor.deliveryMode,
+      })
+      return anchor
+    }
   }
 }
 
@@ -234,7 +265,7 @@ function dispatchMockWork(
   const binding: SessionBinding = {
     bindingId, kind: executorKind, botId: fork ? executor.botId : null, callerBotId: fork ? null : executor.botId,
     roomId: source.roomId, workItemId: work.workItemId, dshSessionId: `dsh-${bindingId}`,
-    parentBindingId: sourceBindingId, cutPointRef: fork ? String(req.cutSeq) : null,
+    parentBindingId: sourceBindingId, cutPointRef: fork ? String(req.cutSeq ?? req.cutMessageId ?? '0') : null,
     cwd: typeof req.cwd === 'string' ? req.cwd : req.cwd === null || !fork ? null : source.cwd,
     workspaceTarget: null, status: 'active', leaseVersion: 1, version: 0,
   }

@@ -1,0 +1,371 @@
+/* Interactive Directory Picker Popover & Paired Exec Capsule — Mint Mist tokens only */
+
+.ex-composer-cwd-anchor {
+  position: relative;
+  width: 100%;
+  max-width: var(--ex-reading-max-width);
+  margin: 0 auto;
+  pointer-events: auto;
+}
+
+.ex-composer-cwd__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 7px;
+  margin-left: -7px;
+  border: 0;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  color: var(--ex-ink-tertiary);
+  font-size: var(--ex-text-meta);
+  cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-composer-cwd__trigger:hover,
+.ex-composer-cwd__trigger:focus-visible,
+.ex-composer-cwd__trigger[aria-expanded='true'] {
+  background: var(--ex-chip-bg);
+  color: var(--ex-ink);
+}
+
+/* T3-Code-style paired Model + Thinking Effort capsule */
+.ex-composer__exec-group[data-paired='true'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 1px;
+  border-radius: var(--ex-radius-full);
+  border: 1px solid var(--ex-hairline);
+  background: color-mix(in srgb, var(--ex-surface-raised) 74%, var(--ex-sidebar));
+}
+
+.ex-composer__exec-group[data-paired='true'] .ex-pick__trigger {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--ex-radius-full);
+}
+
+.ex-composer__exec-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--ex-hairline);
+  flex-shrink: 0;
+}
+
+/* Floating Directory Picker Popover */
+.ex-dir-picker {
+  --ex-morph-origin: bottom left;
+  --ex-morph-radius: var(--ex-radius-md);
+  position: absolute;
+  left: 0;
+  z-index: 65;
+  width: min(400px, calc(100vw - 24px));
+  border-radius: var(--ex-radius-md);
+  border: 1px solid var(--ex-border);
+  background: var(--ex-popover-surface);
+  box-shadow: var(--ex-shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ex-dir-picker--above {
+  bottom: calc(100% + 8px);
+}
+
+.ex-dir-picker--below {
+  --ex-morph-origin: top left;
+  top: calc(100% + 6px);
+}
+
+.ex-dir-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ex-hairline-soft);
+}
+
+.ex-dir-picker__title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ex-dir-picker__icon {
+  color: var(--ex-accent-strong);
+  flex-shrink: 0;
+}
+
+.ex-dir-picker__title {
+  font-size: var(--ex-text-ui);
+  font-weight: 600;
+  color: var(--ex-ink);
+}
+
+.ex-dir-picker__nav-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ex-dir-picker__nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  font-size: var(--ex-text-micro);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ex-dir-picker__nav-btn:hover:not(:disabled) {
+  background: var(--ex-selected);
+  color: var(--ex-ink);
+}
+
+.ex-dir-picker__close {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ex-dir-picker__close:hover {
+  background: var(--ex-selected);
+  color: var(--ex-ink);
+}
+
+.ex-dir-picker__crumbs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ex-hairline-soft);
+  background: var(--ex-surface-sunken-subtle);
+  overflow-x: auto;
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-dir-picker__crumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.ex-dir-picker__crumb {
+  border: 0;
+  padding: 1px 5px;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  color: var(--ex-ink-secondary);
+  font-size: var(--ex-text-micro);
+  cursor: pointer;
+}
+
+.ex-dir-picker__crumb:hover {
+  background: var(--ex-selected);
+  color: var(--ex-ink);
+}
+
+.ex-dir-picker__list {
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ex-dir-picker__entry {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--ex-radius-sm);
+  background: transparent;
+  color: var(--ex-ink);
+  font-size: var(--ex-text-ui);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-dir-picker__entry:hover:not(:disabled) {
+  background: var(--ex-selected);
+}
+
+.ex-dir-picker__entry-icon {
+  color: var(--ex-tree-folder);
+  flex-shrink: 0;
+}
+
+.ex-dir-picker__entry-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-dir-picker__entry-arrow {
+  color: var(--ex-ink-tertiary);
+  flex-shrink: 0;
+}
+
+.ex-dir-picker__empty,
+.ex-dir-picker__truncated {
+  padding: 10px 8px;
+  font-size: var(--ex-text-meta);
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-dir-picker__manual {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--ex-hairline-soft);
+}
+
+.ex-dir-picker__input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  font-size: var(--ex-text-meta);
+}
+
+.ex-dir-picker__confirm {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: var(--ex-text-meta);
+  flex-shrink: 0;
+}
+
+.ex-dir-picker__error {
+  margin: 0;
+  padding: 4px 12px 6px;
+  font-size: var(--ex-text-micro);
+  color: var(--ex-status-failed-text);
+}
+
+.ex-dir-picker__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--ex-hairline-soft);
+  background: var(--ex-surface-sunken-subtle);
+}
+
+.ex-dir-picker__clear,
+.ex-dir-picker__select-cur {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: var(--ex-text-micro);
+}
+
+/* Inline DirectoryPickerField used in Onboarding / Profile / Worker Dispatch */
+.ex-dir-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ex-dir-field__anchor {
+  position: relative;
+}
+
+.ex-dir-field__btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--ex-radius-sm);
+  border: 1px solid var(--ex-border);
+  background: var(--ex-surface-raised);
+  color: var(--ex-ink);
+  font-size: var(--ex-text-meta);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--ex-dur-micro) var(--ex-ease-out), background-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-dir-field__btn:hover {
+  border-color: var(--ex-composer-hover-border);
+  background: var(--ex-canvas);
+}
+
+.ex-dir-field__path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Worker Dispatch Popover */
+.ex-worker-dispatch {
+  position: relative;
+  display: inline-flex;
+}
+
+.ex-worker-dispatch__popover {
+  position: fixed;
+  z-index: 66;
+  width: min(360px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: var(--ex-radius-md);
+  border: 1px solid var(--ex-border);
+  background: var(--ex-popover-surface);
+  box-shadow: var(--ex-shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ex-worker-dispatch__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ex-worker-dispatch__title {
+  font-size: var(--ex-text-ui);
+  font-weight: 600;
+  color: var(--ex-ink);
+}
+
+.ex-worker-dispatch__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -11,6 +11,7 @@ import { useSurfaces } from '../data/surfaces.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import { formatCatalogModelLabel, formatProviderDisplayName } from '../shell/model-label.ts'
 import { CustomGatewayForm } from './custom-gateway-form.tsx'
+import { DeepSeekAccountCard } from './deepseek-account-card.tsx'
 import { ProfileConnectionCard } from './profile-connection-card.tsx'
 import { compareConnections } from './provider-directory-model.ts'
 import { useUsageLedger } from './use-usage-ledger.ts'
@@ -64,6 +65,10 @@ export function ProfileConnections({ bots, catalog, hostPort, onRefreshHost }: {
 
   return (
     <div className="ex-profile-stack">
+      {modelConnectionsPort && (
+        <DeepSeekAccountCard port={modelConnectionsPort} onAuthChanged={handleMutated} />
+      )}
+
       <section className="ex-profile-section" aria-label="模型服务商目录">
         <div className="ex-profile-section__head">
           <div className="ex-conn-head-title">

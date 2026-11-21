@@ -116,8 +116,8 @@ it('applies a Fork model and effort to its next request and restores the Main sc
       await execution.getByRole('menuitemradio', { name: '高', exact: true }).click()
       await input.fill('Follow up using the Fork override')
       await forkView.locator('[data-action="send-message"]').click()
-      await forkView.locator('[data-send-state="native_accepted"]').waitFor()
       await gate.entered
+      await forkView.locator('[data-action="send-message"][data-stopping="true"]').waitFor()
       expect(chain.adapter.requests.at(-1)).toMatchObject({
         sessionId: fork.binding.dshSessionId, provider: FAKE_PROVIDER,
         model: FAKE_MODEL_ALT, reasoningEffort: 'high',

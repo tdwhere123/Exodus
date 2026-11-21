@@ -22,7 +22,7 @@ export interface CancelWorkItemInput {
 
 export interface ForkFromMessageInput {
   readonly messageId: string
-  readonly cutSeq: number
+  readonly cutSeq?: number | undefined
   readonly title?: string | undefined
   readonly taskBrief?: string | undefined
   readonly cwd?: string | null | undefined
@@ -283,11 +283,13 @@ function useMessageFork({
   sourceRef.current = source?.bindingId
   const inFlight = useRef(new Map<string, Promise<void>>())
   const forkFromMessage = useCallback((input: ForkFromMessageInput): Promise<void> => {
-    if (!source?.botId || !Number.isSafeInteger(input.cutSeq) || input.cutSeq < 0) {
+    const hasMessageCut = typeof input.messageId === 'string' && input.messageId.trim().length > 0
+    const hasSeqCut = typeof input.cutSeq === 'number' && Number.isSafeInteger(input.cutSeq) && input.cutSeq >= 0
+    if (!source?.botId || (!hasMessageCut && !hasSeqCut)) {
       return Promise.reject(new Error('缺少可分支的已结束回合'))
     }
     const ownerBotId = source.botId
-    const requestKey = JSON.stringify([source.bindingId, input.messageId, input.cutSeq])
+    const requestKey = JSON.stringify([source.bindingId, input.messageId, input.cutSeq ?? null])
     const pending = inFlight.current.get(requestKey)
     if (pending) return pending
     const run = async () => {
@@ -301,7 +303,9 @@ function useMessageFork({
         })
         const receipt = await hostPort.request('forkSession', {
           requestId: `fork-dispatch:${requestKey}`, workItemId: item.workItemId,
-          sourceBindingId: source.bindingId, cutSeq: input.cutSeq, taskBrief,
+          sourceBindingId: source.bindingId,
+          ...(hasMessageCut ? { cutMessageId: input.messageId } : { cutSeq: input.cutSeq! }),
+          taskBrief,
           ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
         })
         if (receipt.binding.status === 'active' && sourceRef.current === source.bindingId) {

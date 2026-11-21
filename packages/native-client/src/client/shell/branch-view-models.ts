@@ -219,6 +219,7 @@ function appendForkNodes(
   const targetView: Extract<ActiveBranchView, { kind: 'fork' }> = {
     kind: 'fork',
     branchId: spec.branchId,
+    ...(spec.workItem ? { workItemId: spec.workItem.workItemId } : {}),
     title: spec.title,
     ...(spec.sessionLabel !== undefined ? { sessionLabel: spec.sessionLabel } : {}),
     ...(spec.parentBindingId !== undefined ? { parentBindingId: spec.parentBindingId } : {}),

@@ -30,17 +30,27 @@ function readTransformY(el: HTMLElement): number {
   }
 }
 
+function readCumulativeTransformY(el: HTMLElement, stopAt: HTMLElement): number {
+  let total = 0
+  let cur: HTMLElement | null = el
+  while (cur && cur !== stopAt) {
+    total += readTransformY(cur)
+    cur = cur.parentElement
+  }
+  return total
+}
+
 export function readFirstVisibleTurnAnchor(scroller: HTMLElement, lane: HTMLElement): CenterScrollAnchor {
   const scrollerTop = scroller.getBoundingClientRect().top
-  const laneShiftY = readTransformY(lane)
   const turns = Array.from(lane.querySelectorAll<HTMLElement>('[data-turn-id]'))
   for (const el of turns) {
     const rect = el.getBoundingClientRect()
-    if (rect.bottom - laneShiftY >= scrollerTop) {
+    const shiftY = readCumulativeTransformY(el, scroller)
+    if (rect.bottom - shiftY >= scrollerTop) {
       return {
         scrollTop: scroller.scrollTop,
         anchorTurnId: el.dataset.turnId ?? null,
-        anchorOffset: rect.top - laneShiftY - scrollerTop,
+        anchorOffset: rect.top - shiftY - scrollerTop,
       }
     }
   }
@@ -49,7 +59,8 @@ export function readFirstVisibleTurnAnchor(scroller: HTMLElement, lane: HTMLElem
 
 /**
  * Restores a conversation's scrollTop with sub-pixel precision across entry animations
- * (ignoring .ex-route-enter translateY) and next-frame height settling, stopping once the user interacts.
+ * (ignoring .ex-route-enter and .ex-stream-entry translateY) and next-frame height settling,
+ * stopping once the user interacts.
  */
 export function applyRestoredScroll(
   scroller: HTMLElement,
@@ -61,10 +72,10 @@ export function applyRestoredScroll(
     const anchorEl = restore.anchorTurnId
       ? lane.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(restore.anchorTurnId)}"]`)
       : null
-    const laneShiftY = readTransformY(lane)
+    const shiftY = anchorEl ? readCumulativeTransformY(anchorEl, scroller) : 0
     const nextTop = computeRestoredScrollTop({
       currentScrollTop: scroller.scrollTop,
-      anchorViewportTop: anchorEl ? anchorEl.getBoundingClientRect().top - laneShiftY : null,
+      anchorViewportTop: anchorEl ? anchorEl.getBoundingClientRect().top - shiftY : null,
       containerViewportTop: scroller.getBoundingClientRect().top,
       savedAnchorOffset: restore.anchorOffset,
       fallbackScrollTop: restore.scrollTop,

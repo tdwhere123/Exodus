@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { AlertCircle, Folder, GitBranch, Upload } from 'lucide-react'
+import { AlertCircle, Upload } from 'lucide-react'
 import type {
   BotRecord,
   DataSource,
@@ -30,17 +30,19 @@ import {
 import {
   ComposerControlStrip,
   normalizeComposerEffort,
+  resolveEffectiveEffortChoices,
   type ComposerEffort,
   type ComposerModelOption,
 } from './composer-controls.tsx'
 import { ComposerRunStrip } from './composer-run-strip.tsx'
 import { appendPlainQuoteText } from './composer-quote-chips.tsx'
+import { ComposerCwdBar } from './directory-picker-popover.tsx'
 import { formatModelDisplayName } from './model-label.ts'
 import { quoteAttachmentId, useQuoteSink } from './quote-sink.tsx'
 import { isQuoteAudienceDenied } from './session-send-controller.ts'
 import { useWorkspaceFileCandidates } from './use-workspace-ide.ts'
 
-export { normalizeComposerEffort, type ComposerEffort, type ComposerModelOption }
+export { normalizeComposerEffort, resolveEffectiveEffortChoices, type ComposerEffort, type ComposerModelOption }
 
 export interface ComposerSubmitPayload {
   readonly text: string
@@ -86,15 +88,11 @@ export type ComposerProps = {
   readonly onOpenRunDetails?: ((view: Extract<ActiveBranchView, { kind: 'worker' }>) => void) | undefined
   readonly onModelChange?: ((modelSpec: string) => void) | undefined
   readonly onEffortChange?: ((effort: ComposerEffort) => void) | undefined
+  readonly onChangeCwd?: ((cwd: string | null) => Promise<void> | void) | undefined
 }
 
 const MAX_TEXTAREA_HEIGHT = 200
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
-
-function formatDisplayCwd(cwd: string | null | undefined): string {
-  if (!cwd) return '未选择目录'
-  return cwd.replace(/^\/home\/[^/]+/, '~')
-}
 
 export function Composer({
   mode,
@@ -133,6 +131,7 @@ export function Composer({
   onOpenRunDetails,
   onModelChange,
   onEffortChange,
+  onChangeCwd,
 }: ComposerProps) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -467,18 +466,7 @@ export function Composer({
         </div>
       </form>
 
-      <div className="ex-composer-cwd" data-composer-cwd="true">
-        <span className="ex-composer-cwd__item" title={cwd ?? '未选择工作目录'}>
-          <Folder size={13} strokeWidth={1.5} aria-hidden="true" />
-          <span className="ex-composer-cwd__path">{formatDisplayCwd(cwd)}</span>
-        </span>
-        {gitBranch && (
-          <span className="ex-composer-cwd__item ex-composer-cwd__branch" title={`当前分支：${gitBranch}`}>
-            <GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
-            <span>{gitBranch}</span>
-          </span>
-        )}
-      </div>
+      <ComposerCwdBar cwd={cwd} gitBranch={gitBranch} onChangeCwd={onChangeCwd} />
     </div>
   )
 }

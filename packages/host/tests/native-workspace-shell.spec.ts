@@ -52,7 +52,7 @@ describe('live workspace shell over real ExodusHost and production client bundle
 
       await page.locator('button[aria-label="设置"]').click()
       await page.getByText('暂无后台导入批次记录。', { exact: true }).waitFor()
-      expect(await page.locator('[data-action="settings-open-import"]').count()).toBe(0)
+      expect(await page.locator('[data-action="settings-open-import"]').isEnabled()).toBe(true)
 
       await page.locator('button[aria-label="个人中心"]').click()
       await page.getByRole('tabpanel').getByText('暂无记录', { exact: true }).first().waitFor()

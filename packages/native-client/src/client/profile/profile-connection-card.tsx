@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, KeyRound, Plus, RefreshCw, Trash2, X } from 'lucide-react'
-import type {
-  ModelConnectionsSurfacePort,
-  ModelProviderConnectionView,
-  ModelProviderProtocol,
-  ModelRouteModelSpec,
-  TestModelConnectionResult,
+import { Check, ChevronRight, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import {
+  inferModelReasoningProfile,
+  type ModelConnectionsSurfacePort,
+  type ModelProviderConnectionView,
+  type ModelProviderProtocol,
+  type ModelRouteModelSpec,
+  type TestModelConnectionResult,
 } from '@exodus/protocol'
-import { formatEffortLabel } from '../shell/model-label.ts'
+import { buildInferredModelSpec, ConnectionModelsSection } from './connection-models-section.tsx'
+import { CredentialImportPanel } from './credential-import-panel.tsx'
 import {
   connectionStatus,
   formatCredentialSourceLabel,
@@ -154,10 +156,30 @@ export function ProfileConnectionCard({
     }
     const next: ModelRouteModelSpec[] = [
       ...connection.models,
-      { id, name: id, contextWindow: null, efforts: [], defaultEffort: null },
+      buildInferredModelSpec(id, protocolDraft),
     ]
     await persistRoute(next, undefined, 'addModel', `已添加模型 ${id}`)
     if (rawId === newModelId) setNewModelId('')
+  }
+
+  const handleToggleReasoning = async (model: ModelRouteModelSpec) => {
+    const enabling = model.efforts.length === 0
+    const inferred = inferModelReasoningProfile(model.id, protocolDraft)
+    const nextEfforts = enabling
+      ? (inferred.efforts.length > 0 ? [...inferred.efforts] : ['low', 'medium', 'high'])
+      : []
+    const nextDefault = enabling
+      ? (inferred.defaultEffort ?? nextEfforts[1] ?? nextEfforts[0] ?? null)
+      : null
+    const next = connection.models.map(item => (
+      item.id === model.id ? { ...item, efforts: nextEfforts, defaultEffort: nextDefault } : item
+    ))
+    await persistRoute(
+      next,
+      undefined,
+      `reasoning:${model.id}`,
+      enabling ? `已为 ${model.id} 开启思考强度支持` : `已关闭 ${model.id} 的思考强度档位`,
+    )
   }
 
   const handleRemoveModel = async (id: string) => {
@@ -301,6 +323,12 @@ export function ProfileConnectionCard({
                   </button>
                 )}
               </div>
+              <CredentialImportPanel
+                port={port}
+                providerId={connection.providerId}
+                disabled={busyAction !== null || !connection.credential.writable}
+                onImported={onMutated}
+              />
             </div>
 
             <div className="ex-conn-block">
@@ -409,66 +437,16 @@ export function ProfileConnectionCard({
           <p className="ex-meta-text ex-conn-note">此服务商由宿主原生插件注册，此处提供只读状态与已注册模型目录。</p>
         )}
 
-        <div className="ex-conn-block">
-          <div className="ex-conn-block__head">
-            <span className="ex-conn-block__label">已配置模型</span>
-          </div>
-          {connection.models.length === 0 && <p className="ex-meta-text ex-conn-note">暂无模型，可点击「测试连接 / 拉取模型」或手动添加。</p>}
-          {connection.models.map(entry => (
-            <div key={entry.id} className="ex-conn-model-row">
-              <div className="ex-conn-model-name">
-                <span className="ex-ui-label">{entry.name}</span>
-                <span className="ex-mono ex-conn-model-id">{entry.id}</span>
-              </div>
-              <div className="ex-conn-model-actions">
-                <div className="ex-conn-efforts" aria-label="支持的推理档位">
-                  {entry.efforts.length === 0 ? <span className="ex-conn-effort-chip">默认</span> :
-                    entry.efforts.map(effort => (
-                      <span key={effort} className="ex-conn-effort-chip" data-default={entry.defaultEffort === effort}>
-                        {formatEffortLabel(effort) ?? effort}{entry.defaultEffort === effort ? ' · 默认' : ''}
-                      </span>
-                    ))}
-                </div>
-                {connection.managedByExodus && (
-                  <button
-                    type="button"
-                    className="ex-conn-model-rm"
-                    aria-label={`移除模型 ${entry.id}`}
-                    disabled={busyAction !== null}
-                    onClick={() => void handleRemoveModel(entry.id)}
-                  >
-                    <X size={13} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-
-          {connection.managedByExodus && (
-            <div className="ex-conn-inline-row ex-conn-add-model-row">
-              <input
-                type="text"
-                className="ex-input ex-conn-input ex-mono"
-                aria-label={`为 ${connection.displayName} 添加模型 ID`}
-                placeholder="输入模型 ID（例如 deepseek-chat）"
-                value={newModelId}
-                disabled={busyAction !== null}
-                onChange={e => setNewModelId(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void handleAddModel(newModelId) } }}
-              />
-              <button
-                type="button"
-                className="ex-btn ex-btn--secondary ex-conn-compact-btn"
-                data-action="add-model-id"
-                disabled={busyAction !== null || !newModelId.trim()}
-                onClick={() => void handleAddModel(newModelId)}
-              >
-                <Plus size={13} strokeWidth={1.5} aria-hidden="true" />
-                <span>添加模型 ID</span>
-              </button>
-            </div>
-          )}
-        </div>
+        <ConnectionModelsSection
+          connection={connection}
+          protocol={protocolDraft}
+          newModelId={newModelId}
+          busyAction={busyAction}
+          onNewModelIdChange={setNewModelId}
+          onAddModel={handleAddModel}
+          onRemoveModel={handleRemoveModel}
+          onToggleReasoning={handleToggleReasoning}
+        />
 
         {connection.managedByExodus && connection.isCustom && (
           <div className="ex-conn-danger-row">

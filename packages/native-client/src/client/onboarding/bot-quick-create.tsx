@@ -8,6 +8,7 @@ import {
   type RoomRecord,
 } from '@exodus/protocol'
 import { BotOrb } from '../orb/bot-orb.tsx'
+import { bindCreatedBotCwd, DirectoryPickerField } from '../shell/directory-picker-popover.tsx'
 import { AvatarPicker, toHostAvatarSpec } from './avatar-picker.tsx'
 
 export function BotQuickCreateModal({
@@ -45,6 +46,7 @@ export function BotQuickCreateModal({
   }, [activeBots])
 
   const [avatar, setAvatar] = useState<AvatarSpec>({ kind: 'hue', hueIndex: defaultHueIndex })
+  const [pickedCwd, setPickedCwd] = useState<string | null>(null)
   const [selectedMembers, setSelectedMembers] = useState<string[]>([])
   const [coordinatorId, setCoordinatorId] = useState<string>('')
   const [submitting, setSubmitting] = useState(false)
@@ -55,6 +57,7 @@ export function BotQuickCreateModal({
     if (!open) return
     setKind(initialKind)
     setName('')
+    setPickedCwd(null)
     setError(null)
     setAvatar({ kind: 'hue', hueIndex: defaultHueIndex })
     const draggedValid = initialRoomBotId && activeBots.some(b => b.botId === initialRoomBotId)
@@ -115,12 +118,14 @@ export function BotQuickCreateModal({
         const created = await hostPort.request('createBot', {
           requestId,
           name: trimmed,
+          cwd: null,
           avatarSpec: toHostAvatarSpec(avatar, hostPort.dataSource),
           defaultProviderId: inheritedReady ? primaryBot.defaultProviderId : null,
           defaultModelId: inheritedReady ? primaryBot.defaultModelId : null,
           defaultEffort: inheritedReady ? primaryBot.defaultEffort : null,
         })
-        onBotCreated(created)
+        const finalBot = await bindCreatedBotCwd(hostPort, created, pickedCwd)
+        onBotCreated(finalBot)
         onClose()
       } else {
         const detail = await hostPort.request('createRoom', {
@@ -218,6 +223,11 @@ export function BotQuickCreateModal({
                     onChange={setAvatar}
                   />
                 </div>
+                <DirectoryPickerField
+                  value={pickedCwd}
+                  label="工作目录（可选，默认纯对话）"
+                  onChange={setPickedCwd}
+                />
                 <p className="ex-meta-text ex-modal__hint">
                   {primaryBot?.readinessState === 'ready'
                     ? `未单独指定时，默认沿用主 Bot「${primaryBot.name}」的 ${primaryBot.defaultProviderId}/${primaryBot.defaultModelId}。`

@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import {
-  botId as toBotId,
-  roomId as toRoomId,
-  type BotRecord,
-  type ExodusMessageSourceView,
-  type HostEventResyncSnapshot,
-  type RoomRecord,
+  botId as toBotId, roomId as toRoomId, type BotRecord, type ExodusMessageSourceView,
+  type HostEventResyncSnapshot, type RoomRecord,
 } from '@exodus/protocol'
 import { useHostSnapshot } from '../data/host-event-feed.ts'
 import { useSurfaces } from '../data/surfaces.tsx'
@@ -14,11 +10,7 @@ import { BotQuickCreateModal } from '../onboarding/bot-quick-create.tsx'
 import { LeftRail, type RailRuntimeStatus } from '../rail/left-rail.tsx'
 import { BotContextMenu, type BotContextMenuState } from './bot-context-menu.tsx'
 import { deriveTopologyGraph } from './branch-view-models.ts'
-import {
-  CenterWorkspace,
-  type BatchCardState,
-  type ChatMessageView,
-} from './center-workspace.tsx'
+import { CenterWorkspace, type BatchCardState, type ChatMessageView } from './center-workspace.tsx'
 import { MemoryPopover, type MemoryPopoverState } from './memory-popover.tsx'
 import { usePanelResize } from './panel-resize.ts'
 import { QuoteSinkProvider } from './quote-sink.tsx'
@@ -97,21 +89,8 @@ export function AppShell({
     onResyncSnapshot: handleResyncSnapshot,
   })
   const {
-    snapshot,
-    loading,
-    loadError,
-    bots,
-    settings,
-    bindings,
-    rooms,
-    roomMembers,
-    alerts,
-    latestPreviews,
-    deliveries,
-    roomDeliveries,
-    roomMessages,
-    catalog,
-    refreshHost,
+    snapshot, loading, loadError, bots, settings, bindings, rooms, roomMembers,
+    alerts, latestPreviews, deliveries, roomDeliveries, roomMessages, catalog, refreshHost,
   } = host
 
   useEffect(() => { savePersistedRouteState(routeState) }, [routeState])
@@ -379,7 +358,8 @@ export function AppShell({
     <SessionBranchCard
       open={routeState.sessionCardOpen} isOverlay={isCardOverlay} hasOverlayOpen={hasPopoverOpen || searchOpen}
       dataSource={hostPort.dataSource} hostPort={hostPort} graph={topologyGraph} bots={bots}
-      activeBot={activeBot} activeRoom={activeRoom} roomMembers={roomMembers} botActivity={initialExtra?.botActivity}
+      activeBot={activeBot} activeRoom={activeRoom} activeBinding={activeBinding} activeBindingCwd={activeBindingCwd}
+      roomMembers={roomMembers} botActivity={initialExtra?.botActivity}
       focusedRoomBotId={focusedRoomBotId} activeBranchView={branchNav.activeBranchView}
       attemptsByWorkItem={workTracks.attemptsByWorkItem} actionRequired={workTracks.actionRequired}
       pendingActionIds={workTracks.pendingActionIds} onFocusRoomBot={setFocusedRoomBotId}
@@ -398,7 +378,9 @@ export function AppShell({
       data-mode={hostPort.dataSource}
     >
       <LeftRail
-        hostPort={hostPort} bots={bots} primaryBotId={settings.primaryBotId} bindings={bindings}
+        hostPort={hostPort} bots={bots} primaryBotId={settings.primaryBotId}
+        userDisplayName={settings.userDisplayName} userAvatarSpec={settings.userAvatarSpec}
+        bindings={bindings}
         rooms={rooms} roomMembers={roomMembers} alerts={alerts} latestPreviews={latestPreviews}
         botActivity={initialExtra?.botActivity} activeRoute={routeState.routeKind} activeTargetId={routeState.targetId}
         collapsed={routeState.railCollapsed} searchOpen={searchOpen} searchFocusNonce={searchFocusNonce}
@@ -414,7 +396,7 @@ export function AppShell({
 
       <CenterWorkspace
         routeKind={routeState.routeKind} activeBot={activeBot} activeRoom={activeRoom}
-        bots={bots} primaryBotId={settings.primaryBotId} bindings={bindings}
+        bots={bots} settings={settings} primaryBotId={settings.primaryBotId} bindings={bindings}
         roomMembers={roomMembers} roomMessages={roomMessages} roomDeliveries={roomDeliveries}
         deliveries={deliveries} chatMessages={chatMessages} workItems={workTracks.workItems}
         attemptsByWorkItem={workTracks.attemptsByWorkItem} actionRequired={workTracks.actionRequired}
@@ -474,7 +456,7 @@ export function AppShell({
       />
 
       <MemoryPopover
-        state={visibleMemoryPopover} memoryPort={memoryPort} onClose={closeMemoryPopover}
+        state={visibleMemoryPopover} hostPort={hostPort} memoryPort={memoryPort} onClose={closeMemoryPopover}
         onOpenFullNetwork={memoryFocus => openStatic('profile', { memoryFocus })}
       />
 

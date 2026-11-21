@@ -7,6 +7,7 @@ import {
   type ModelProviderConnectionView,
   type ModelProviderProtocol,
 } from '@exodus/protocol'
+import { buildInferredModelSpec } from './connection-models-section.tsx'
 
 function deriveCredentialRef(providerId: string): string {
   const token = providerId.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
@@ -75,7 +76,7 @@ export function CustomGatewayForm({
         credentialRef: effectiveRef,
         keylessAllowed,
         enabled: true,
-        models: modelIds.map(id => ({ id, name: id, contextWindow: null, efforts: [], defaultEffort: null })),
+        models: modelIds.map(id => buildInferredModelSpec(id, protocol)),
       })
       if (saved.status !== 'ok') {
         setError(saved.status === 'denied' ? saved.reason : '模型配置服务暂不可用')
