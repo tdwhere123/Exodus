@@ -36,28 +36,42 @@ export function ensureApprovalBridge(ctx: Context): ApprovalBridge {
   if (existing !== undefined) return existing
   const bridge: ApprovalBridge = { pending: new Map() }
   approvalBridges.set(ctx, bridge)
-  const off = ctx.on('approval/request', async (req, next) => {
-    const downstream = await next()
-    if (downstream !== 'unavailable') return downstream
-    const approvalId = latestOpenApprovalId(req.agent.session.snapshotEvents(), req.toolName, req.callId)
-    if (approvalId === undefined || req.signal?.aborted) return req.signal?.aborted ? 'cancelled' : 'unavailable'
-    return new Promise<ApprovalOutcome>(resolve => {
-      const settle = (outcome: ApprovalOutcome) => {
-        bridge.pending.delete(approvalId)
-        req.signal?.removeEventListener('abort', onAbort)
-        resolve(outcome)
-      }
-      const onAbort = () => settle('cancelled')
-      bridge.pending.set(approvalId, { sessionId: req.agent.session.id, resolve: settle })
-      req.signal?.addEventListener('abort', onAbort, { once: true })
-    })
-  })
+  // Prepend so the Host waiter owns managed approvals before Gateway remotes
+  // waterfall the same event to the browser Client (which would hang next()).
+  const off = ctx.on('approval/request', (req, next) => answerHostApproval(bridge, req, next), true)
   ctx.effect(() => () => {
     off()
     for (const entry of bridge.pending.values()) entry.resolve('cancelled')
     bridge.pending.clear()
   }, 'live-native: approvalBridge')
   return bridge
+}
+
+async function answerHostApproval(
+  bridge: ApprovalBridge,
+  req: { agent: { session: { id: string, snapshotEvents(): readonly SessionEvent[] } }, toolName: string, callId?: ToolCallId, signal?: AbortSignal },
+  next: () => Promise<ApprovalOutcome>,
+): Promise<ApprovalOutcome> {
+  const openId = () => latestOpenApprovalId(req.agent.session.snapshotEvents(), req.toolName, req.callId)
+  const approvalId = openId() ?? await Promise.resolve().then(openId)
+  if (req.signal?.aborted) return 'cancelled'
+  if (approvalId === undefined) return next()
+  return waitForOwnerDecision(bridge, approvalId, String(req.agent.session.id), req.signal)
+}
+
+function waitForOwnerDecision(
+  bridge: ApprovalBridge, approvalId: string, sessionId: string, signal?: AbortSignal,
+): Promise<ApprovalOutcome> {
+  return new Promise(resolve => {
+    const settle = (outcome: ApprovalOutcome) => {
+      bridge.pending.delete(approvalId)
+      signal?.removeEventListener('abort', onAbort)
+      resolve(outcome)
+    }
+    const onAbort = () => settle('cancelled')
+    bridge.pending.set(approvalId, { sessionId, resolve: settle })
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 function latestOpenApprovalId(events: readonly SessionEvent[], toolName: string, callId?: ToolCallId): string | undefined {
