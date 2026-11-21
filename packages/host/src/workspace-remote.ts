@@ -94,6 +94,7 @@ function dispatchWorkspace<K extends WorkspaceSurfaceMethod>(
     case 'readFile': return readWorkspaceFile(host, input('readFile'))
     case 'gitDiff': return readWorkspaceGitDiffView(host, input('gitDiff'))
     case 'ideContext': return readWorkspaceIdeContext(host, input('ideContext'))
+    case 'listDirectories': return { status: 'unavailable', dataSource: 'live', reason: 'service_unavailable' }
   }
 }
 

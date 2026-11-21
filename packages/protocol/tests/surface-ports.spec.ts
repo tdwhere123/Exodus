@@ -18,10 +18,31 @@ import {
   parseSurfaceInvalidation,
   parseSurfaceReceipt,
   parseSurfaceResult,
+  parseWorkspaceRequest,
+  parseWorkspaceResult,
   parseRedactedText,
   roomId,
   workItemId,
 } from '../src/index.ts'
+
+it('validates directory browser requests and full breadcrumb results', () => {
+  for (const request of [{}, { path: null }, { path: '/workspace/project' }]) {
+    expect(parseWorkspaceRequest('listDirectories', request)).toEqual(request)
+  }
+  expect(() => parseWorkspaceRequest('listDirectories', { path: 1 })).toThrow()
+  const result = {
+    status: 'ok', dataSource: 'live',
+    value: {
+      defaultRoot: '/workspace', currentPath: '/workspace/project', parentPath: '/workspace',
+      ancestors: [{ name: 'workspace', path: '/workspace' }],
+      entries: [{ name: 'src', path: '/workspace/project/src' }], truncated: false,
+    },
+  }
+  expect(parseWorkspaceResult('listDirectories', result)).toEqual(result)
+  expect(() => parseWorkspaceResult('listDirectories', {
+    ...result, value: { ...result.value, entries: [{ name: 'src' }] },
+  })).toThrow()
+})
 
 it('parses surface results and rejects denial side channels and prototype keys', () => {
   expect(parseSurfaceResult(value => {

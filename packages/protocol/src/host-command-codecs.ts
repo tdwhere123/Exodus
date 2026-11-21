@@ -1,6 +1,7 @@
 import { parseActionRequiredItem } from './action-required.ts'
 import { parseSessionBindingKind, parseSessionBindingStatus } from './binding.ts'
-import { parseAvatarSpec, parseBotLifecycleState, parseModelReadiness } from './bot.ts'
+import { checkSystemPrompt, parseAvatarSpec, parseBotRecord, parseWorkspaceSettings } from './bot.ts'
+import { parseCharterDocumentView } from './charter.ts'
 import { parseDeliveryState } from './delivery.ts'
 import { isRoomEventType, parseAlertCounts, parseLatestPreview, parseMessageReadState, parseRoomEventPayload } from './events.ts'
 import type { HostCommandMethod } from './host-command.ts'
@@ -40,6 +41,11 @@ const defaults = {
   defaultModelId: nullable(nonEmptyString),
   defaultEffort: nullable(nonEmptyString),
 }
+const botRuntimeFields = {
+  cwd: nullable(nonEmptyString),
+  defaultCwd: nullable(nonEmptyString),
+  systemPrompt: nullable(checkSystemPrompt),
+}
 const batchItem = shape({ itemId: nonEmptyString, name: nonEmptyString }, defaults)
 const plainObject: Check = value => { object(value) }
 const fileRefsCheck = list(shape({ path: nonEmptyString }))
@@ -54,15 +60,25 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
   catalog: shape({}),
   listBots: shape({}),
   settings: shape({}),
-  createBot: shape({ requestId: nonEmptyString, name: nonEmptyString }, { ...defaults, cwd: nullable(nonEmptyString), avatarSpec: parseAvatarSpec }),
+  createBot: shape({ requestId: nonEmptyString, name: nonEmptyString }, {
+    ...defaults, ...botRuntimeFields, avatarSpec: parseAvatarSpec,
+  }),
   batchCreate: shape({ requestId: nonEmptyString, items: list(batchItem) }, { retry: booleanCheck }),
   authorizeCreation: shape({ requestId: nonEmptyString, sessionId: nonEmptyString, delegated: booleanCheck, items: list(batchItem) }),
   updateDefaults: shape({ botId: nonEmptyString, expectedVersion: nonNegInt }, defaults),
   updateBotProfile: shape({ botId: nonEmptyString, expectedVersion: nonNegInt }, {
+    ...botRuntimeFields,
     name: nonEmptyString,
     avatarSpec: parseAvatarSpec,
     skillFilterPolicy: nullable(textString),
   }),
+  setBindingCwd: shape({ bindingId: nonEmptyString, cwd: nullable(nonEmptyString) }),
+  updateUserProfile: shape({ expectedVersion: nullable(nonNegInt) }, {
+    userDisplayName: nullable(textString),
+    userAvatarSpec: nullable(parseAvatarSpec),
+  }),
+  readCharter: shape({ botId: nullable(nonEmptyString) }),
+  saveCharter: shape({ botId: nullable(nonEmptyString), content: textString, expectedVersion: nullable(nonNegInt) }),
   setPrimary: shape({ botId: nonEmptyString, expectedVersion: nonNegInt }),
   send: shape({ requestId: nonEmptyString, botId: nonEmptyString, text: nonEmptyString }, {
     bindingId: nonEmptyString,
@@ -127,9 +143,10 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
     requestId: nonEmptyString,
     workItemId: nonEmptyString,
     sourceBindingId: nonEmptyString,
-    cutSeq: nonNegInt,
     taskBrief: nonEmptyString,
   }, {
+    cutSeq: nonNegInt,
+    cutMessageId: nullable(nonEmptyString),
     cwd: nullable(nonEmptyString),
     fileRefs: fileRefsCheck,
     providerId: nullable(nonEmptyString),
@@ -164,14 +181,18 @@ export const requestSchemas: Record<HostCommandMethod, Check> = {
 
 export const resultParsers: Record<HostCommandMethod, Check> = {
   catalog: list(modelEntry),
-  listBots: list(validateBot),
-  settings,
-  createBot: validateBot,
+  listBots: list(parseBotRecord),
+  settings: parseWorkspaceSettings,
+  createBot: parseBotRecord,
   batchCreate: validateBatchResult,
   authorizeCreation: nullResult,
-  updateDefaults: validateBot,
-  updateBotProfile: validateBot,
-  setPrimary: settings,
+  updateDefaults: parseBotRecord,
+  updateBotProfile: parseBotRecord,
+  setBindingCwd: binding,
+  updateUserProfile: parseWorkspaceSettings,
+  readCharter: parseCharterDocumentView,
+  saveCharter: parseCharterDocumentView,
+  setPrimary: parseWorkspaceSettings,
   send: sendReceipt,
   reconcile: sendReceipt,
   queue: validateQueue,
@@ -245,7 +266,7 @@ function workDispatchReceipt(value: unknown): void {
 function validateBatchResult(value: unknown): void {
   const item = object(value)
   nonEmptyString(item.requestId)
-  list(validateBot)(item.bots)
+  list(parseBotRecord)(item.bots)
   list(shape({ itemId: nonEmptyString, reason: nonEmptyString }))(item.failures)
 }
 
@@ -272,27 +293,6 @@ function validateStop(value: unknown): void {
   if (item.stoppedTurn !== null || (item.result !== 'idle' && item.result !== 'cancellation_requested')) {
     throw new Error('cancel receipt is not stopped proof')
   }
-}
-
-function validateBot(value: unknown): void {
-  const item = object(value)
-  nonEmptyString(item.botId)
-  nonEmptyString(item.name)
-  nonNegInt(item.version)
-  parseBotLifecycleState(item.lifecycleState)
-  parseModelReadiness(item.readinessState)
-  parseAvatarSpec(item.avatarSpec)
-  for (const key of Object.keys(defaults)) nullable(nonEmptyString)(item[key])
-  nonNegInt(item.createdAt)
-  nonNegInt(item.updatedAt)
-}
-
-function settings(value: unknown): void {
-  const item = object(value)
-  nullable(nonEmptyString)(item.primaryBotId)
-  nonEmptyString(item.permissionPresetRef)
-  booleanCheck(item.globalEmergencyStop)
-  nonNegInt(item.version)
 }
 
 function lifecycle(value: unknown): void {
@@ -392,7 +392,7 @@ const seqEventPage = shape({
   }),
 })
 const resyncEventPage = shape({ kind: literal('resync'), snapshot: shape({
-  instanceId: nonEmptyString, nextSeq: nonNegInt, bots: list(validateBot), settings,
+  instanceId: nonEmptyString, nextSeq: nonNegInt, bots: list(parseBotRecord), settings: parseWorkspaceSettings,
   bindings: list(binding), alerts: stringMap(shape({
     unreadMessageState: nonNegInt, workPendingReview: nonNegInt, actionRequiredCount: nonNegInt,
   })),

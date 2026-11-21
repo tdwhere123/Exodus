@@ -1,6 +1,7 @@
 import type { ActionRequiredItem } from './action-required.ts'
 import type { SessionBinding } from './binding.ts'
 import type { AvatarSpec, BotProfile, BotRecord, WorkspaceSettings } from './bot.ts'
+import type { CharterDocumentView } from './charter.ts'
 import type { DeliveryState } from './delivery.ts'
 import type { AlertCounts, EventPage, HostEventCursor, MainSearchHit, MessageReadState, RoomSearchHit } from './events.ts'
 import { requestSchemas, resultParsers } from './host-command-codecs.ts'
@@ -119,7 +120,13 @@ export interface HostCommandRequests {
   botSkills: { botId: string }
   lifecycleImpact: { botId: string }
   lifecycleOp: { botId: string, kind: LifecycleOpKind }
-  createBot: BotCreation & { requestId: string, cwd?: string | null, avatarSpec?: AvatarSpec }
+  createBot: BotCreation & {
+    requestId: string
+    cwd?: string | null
+    defaultCwd?: string | null
+    systemPrompt?: string | null
+    avatarSpec?: AvatarSpec
+  }
   batchCreate: { requestId: string, items: readonly BatchBotCreation[], retry?: boolean }
   authorizeCreation: { requestId: string, sessionId: string, delegated: boolean, items: readonly BatchBotCreation[] }
   updateDefaults: { botId: string, expectedVersion: number, defaultProviderId?: string | null, defaultModelId?: string | null, defaultEffort?: string | null }
@@ -129,7 +136,18 @@ export interface HostCommandRequests {
     name?: string
     avatarSpec?: AvatarSpec
     skillFilterPolicy?: string | null
+    cwd?: string | null
+    defaultCwd?: string | null
+    systemPrompt?: string | null
   }
+  setBindingCwd: { readonly bindingId: BindingId, readonly cwd: string | null }
+  updateUserProfile: {
+    readonly expectedVersion: number | null
+    readonly userDisplayName?: string | null
+    readonly userAvatarSpec?: AvatarSpec | null
+  }
+  readCharter: { readonly botId: BotId | null }
+  saveCharter: { readonly botId: BotId | null, readonly content: string, readonly expectedVersion: number | null }
   setPrimary: { botId: string, expectedVersion: number }
   send: SendCommand
   reconcile: { requestId: string }
@@ -179,7 +197,8 @@ export interface HostCommandRequests {
     requestId: string
     workItemId: string
     sourceBindingId: string
-    cutSeq: number
+    cutSeq?: number
+    cutMessageId?: string | null
     taskBrief: string
     cwd?: string | null
     fileRefs?: readonly { path: string }[]
@@ -270,6 +289,10 @@ export interface HostCommandResults {
   authorizeCreation: null
   updateDefaults: BotRecord
   updateBotProfile: BotProfile
+  setBindingCwd: SessionBinding
+  updateUserProfile: WorkspaceSettings
+  readCharter: CharterDocumentView
+  saveCharter: CharterDocumentView
   setPrimary: WorkspaceSettings
   send: SendReceipt
   reconcile: SendReceipt
@@ -340,6 +363,12 @@ export function parseHostRequest<K extends HostCommandMethod>(method: K, value: 
     const request = value as SendCommand
     if (request.mode === 'steer' && request.targetTurn === undefined) throw new Error('Steer requires explicit targetTurn')
     if (request.mode !== 'steer' && request.targetTurn !== undefined) throw new Error('ordinary send cannot target an existing Turn')
+  }
+  if (method === 'forkSession') {
+    const request = value as HostCommandRequests['forkSession']
+    if (request.cutSeq === undefined && request.cutMessageId == null) {
+      throw new Error('forkSession requires cutSeq or cutMessageId')
+    }
   }
   return value as HostCommandRequests[K]
 }

@@ -25,7 +25,7 @@ export const inject = ['sessionProjections']
 const schema = z.unknown().transform(value => parseSessionTranscriptView(value))
 const definition = {
   key: 'exodusTranscript',
-  stateVersion: 2,
+  stateVersion: 3,
   stateSchema: schema,
   init: header => initialTranscriptState(header.id),
   apply: (state, event) => applyTranscriptEvent(state, event),

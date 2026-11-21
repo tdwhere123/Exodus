@@ -14,7 +14,7 @@ import {
   type Check,
 } from './validation.ts'
 
-export const WORKSPACE_SURFACE_METHODS = ['tree', 'readFile', 'gitDiff', 'ideContext'] as const
+export const WORKSPACE_SURFACE_METHODS = ['tree', 'readFile', 'gitDiff', 'ideContext', 'listDirectories'] as const
 export type WorkspaceSurfaceMethod = (typeof WORKSPACE_SURFACE_METHODS)[number]
 
 export const WORKSPACE_NODE_KINDS = ['dir', 'code', 'json', 'text', 'markdown'] as const
@@ -65,6 +65,24 @@ export type WorkspaceScopeRequest = {
 
 export type WorkspaceReadFileRequest = WorkspaceScopeRequest & {
   readonly path: string
+}
+
+export type WorkspaceDirectoryEntry = {
+  readonly name: string
+  readonly path: string
+}
+
+export type WorkspaceListDirectoriesRequest = {
+  readonly path?: string | null
+}
+
+export type WorkspaceDirectoryListView = {
+  readonly defaultRoot: string | null
+  readonly currentPath: string
+  readonly parentPath: string | null
+  readonly ancestors: readonly WorkspaceDirectoryEntry[]
+  readonly entries: readonly WorkspaceDirectoryEntry[]
+  readonly truncated: boolean
 }
 
 export type WorkspaceTreeNode = {
@@ -170,6 +188,7 @@ export type WorkspaceSurfaceRequests = {
   readonly readFile: WorkspaceReadFileRequest
   readonly gitDiff: WorkspaceScopeRequest
   readonly ideContext: WorkspaceScopeRequest
+  readonly listDirectories: WorkspaceListDirectoriesRequest
 }
 
 export type WorkspaceSurfaceResults = {
@@ -177,6 +196,7 @@ export type WorkspaceSurfaceResults = {
   readonly readFile: SurfaceResult<WorkspaceFileDocument>
   readonly gitDiff: SurfaceResult<WorkspaceGitDiffView>
   readonly ideContext: SurfaceResult<WorkspaceIdeContextView>
+  readonly listDirectories: SurfaceResult<WorkspaceDirectoryListView>
 }
 
 export type WorkspaceSurfacePort = {
@@ -185,6 +205,7 @@ export type WorkspaceSurfacePort = {
   readFile(request: WorkspaceReadFileRequest): Promise<SurfaceResult<WorkspaceFileDocument>>
   gitDiff(request: WorkspaceScopeRequest): Promise<SurfaceResult<WorkspaceGitDiffView>>
   ideContext(request: WorkspaceScopeRequest): Promise<SurfaceResult<WorkspaceIdeContextView>>
+  listDirectories?(request: WorkspaceListDirectoriesRequest): Promise<SurfaceResult<WorkspaceDirectoryListView>>
 }
 
 const optionalScopeFields: Record<string, Check> = {
@@ -198,6 +219,24 @@ export const parseWorkspaceScopeRequest = typedParser<WorkspaceScopeRequest>(sha
 export const parseWorkspaceReadFileRequest = typedParser<WorkspaceReadFileRequest>(
   shape({ path: nonEmptyString }, optionalScopeFields),
 )
+
+export const parseWorkspaceListDirectoriesRequest = typedParser<WorkspaceListDirectoriesRequest>(
+  shape({}, { path: nullable(nonEmptyString) }),
+)
+
+export const parseWorkspaceDirectoryEntry = typedParser<WorkspaceDirectoryEntry>(shape({
+  name: nonEmptyString,
+  path: nonEmptyString,
+}))
+
+export const parseWorkspaceDirectoryListView = typedParser<WorkspaceDirectoryListView>(shape({
+  defaultRoot: nullable(nonEmptyString),
+  currentPath: nonEmptyString,
+  parentPath: nullable(nonEmptyString),
+  ancestors: list(parseWorkspaceDirectoryEntry),
+  entries: list(parseWorkspaceDirectoryEntry),
+  truncated: booleanCheck,
+}))
 
 const checkWorkspaceTreeNode: Check = value => {
   shape({
@@ -307,6 +346,7 @@ const REQUEST_PARSERS: { readonly [K in WorkspaceSurfaceMethod]: (value: unknown
   readFile: parseWorkspaceReadFileRequest,
   gitDiff: parseWorkspaceScopeRequest,
   ideContext: parseWorkspaceScopeRequest,
+  listDirectories: parseWorkspaceListDirectoriesRequest,
 }
 
 const RESULT_PARSERS: { readonly [K in WorkspaceSurfaceMethod]: (value: unknown) => WorkspaceSurfaceResults[K] } = {
@@ -314,6 +354,7 @@ const RESULT_PARSERS: { readonly [K in WorkspaceSurfaceMethod]: (value: unknown)
   readFile: parseSurfaceResult(parseWorkspaceFileDocument),
   gitDiff: parseSurfaceResult(parseWorkspaceGitDiffView),
   ideContext: parseSurfaceResult(parseWorkspaceIdeContextView),
+  listDirectories: parseSurfaceResult(parseWorkspaceDirectoryListView),
 }
 
 export function parseWorkspaceRequest<K extends WorkspaceSurfaceMethod>(

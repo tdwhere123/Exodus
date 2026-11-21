@@ -1,6 +1,45 @@
 import { expect, it } from 'vitest'
 import { HOST_COMMAND_METHODS, parseHostRequest, parseHostResult, type HostCommandMethod } from '../src/host-command.ts'
 
+it('preserves Markdown and validates charter scope and version at the RPC boundary', () => {
+  const shared = { scope: 'shared', botId: null, content: '# Shared\n\n', updatedAt: null, version: 0 }
+  const bot = { ...shared, scope: 'bot', botId: 'bot-1', content: '# Bot\n', updatedAt: 12, version: 1 }
+  for (const document of [shared, bot]) {
+    const read = { botId: document.botId }
+    const save = { ...read, content: document.content, expectedVersion: null }
+    expect(parseHostRequest('readCharter', read)).toEqual(read)
+    expect(parseHostRequest('saveCharter', save)).toEqual(save)
+    expect(parseHostResult('readCharter', document)).toEqual(document)
+    expect(parseHostResult('saveCharter', document)).toEqual(document)
+  }
+  expect(() => parseHostRequest('saveCharter', { botId: null, content: '' })).toThrow()
+  expect(() => parseHostResult('readCharter', { ...shared, botId: 'bot-1' })).toThrow(/scope/)
+  expect(() => parseHostResult('saveCharter', { ...bot, botId: null })).toThrow(/scope/)
+})
+
+it('accepts a legacy Fork sequence or a message cut and requires at least one usable selector', () => {
+  const fork = { requestId: 'req', workItemId: 'work', sourceBindingId: 'binding', taskBrief: 'Continue' }
+  for (const cut of [{ cutSeq: 0 }, { cutMessageId: 'msg' }, { cutSeq: 0, cutMessageId: null }]) {
+    expect(parseHostRequest('forkSession', { ...fork, ...cut })).toEqual({ ...fork, ...cut })
+  }
+  expect(() => parseHostRequest('forkSession', { ...fork, cutMessageId: null })).toThrow(/cutSeq or cutMessageId/)
+  expect(() => parseHostRequest('forkSession', { ...fork, cutMessageId: '' })).toThrow()
+})
+
+it('admits nullable workspace profile updates and requires a binding cwd value', () => {
+  const settings = { primaryBotId: null, permissionPresetRef: 'default', globalEmergencyStop: false, version: 0 }
+  const profile = { userDisplayName: 'Ada', userAvatarSpec: { kind: 'hue', hueIndex: 0 } }
+  for (const patch of [{}, profile, { userDisplayName: null, userAvatarSpec: null }]) {
+    const request = { expectedVersion: null, ...patch }
+    expect(parseHostRequest('updateUserProfile', request)).toEqual(request)
+    expect(parseHostResult('updateUserProfile', { ...settings, ...patch })).toEqual({ ...settings, ...patch })
+  }
+  expect(() => parseHostRequest('updateUserProfile', profile)).toThrow()
+  expect(() => parseHostResult('updateUserProfile', { ...settings, userDisplayName: 42 })).toThrow()
+  expect(parseHostRequest('setBindingCwd', { bindingId: 'binding', cwd: null })).toEqual({ bindingId: 'binding', cwd: null })
+  expect(() => parseHostRequest('setBindingCwd', { bindingId: 'binding' })).toThrow()
+})
+
 it('does not admit Object prototype names as declared RPC fields or methods', () => {
   for (const field of ['constructor', '__proto__', 'toString']) {
     expect(() => parseHostRequest('listBots', JSON.parse(`{"${field}":{}}`))).toThrow(/undeclared/)
@@ -288,6 +327,17 @@ it('validates profile updates, room-scoped alerts, room search, createBot avatar
     updatedAt: 2,
   }
   expect(parseHostResult('updateBotProfile', bot).name).toBe('Ada')
+  const runtime = { systemPrompt: 'x'.repeat(16_000), defaultCwd: '/tmp/project' }
+  for (const patch of [{}, runtime, { systemPrompt: null, defaultCwd: null }]) {
+    const create = { requestId: 'r1', name: 'Ada', ...patch }
+    expect(parseHostRequest('createBot', create)).toEqual(create)
+    const update = { botId: 'bot-1', expectedVersion: 3, cwd: null, ...patch }
+    expect(parseHostRequest('updateBotProfile', update)).toEqual(update)
+    expect(parseHostResult('updateBotProfile', { ...bot, ...patch })).toEqual({ ...bot, ...patch })
+  }
+  const oversized = { systemPrompt: runtime.systemPrompt + 'x' }
+  expect(() => parseHostRequest('createBot', { requestId: 'r1', name: 'Ada', ...oversized })).toThrow(/16000/)
+  expect(() => parseHostResult('updateBotProfile', { ...bot, ...oversized })).toThrow(/16000/)
 
   const snapshot = {
     instanceId: 'inst-1',

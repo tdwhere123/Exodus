@@ -111,6 +111,12 @@ function dispatch<K extends ModelConnectionMethod>(
     case 'saveRoute': return controller.saveRoute(input('saveRoute'))
     case 'deleteCustomRoute': return controller.deleteCustomRoute(input('deleteCustomRoute'))
     case 'testConnection': return controller.testConnection(input('testConnection'))
+    case 'importCredentialFile':
+    case 'getAccountState':
+    case 'startAccountSignIn':
+    case 'cancelAccountSignIn':
+    case 'signOutAccount':
+      throw new RemoteError('gateway/bad-request', `${method} is not implemented yet`, {})
   }
 }
 

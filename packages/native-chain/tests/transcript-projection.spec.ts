@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { MessageId } from '@deepseek-ai/dsh-llm'
+import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
 import { parseSessionTranscriptView } from '@exodus/protocol'
+import { bootNativeChain, invokeSession } from '../src/boot.ts'
 import { applyTranscriptEvent, initialTranscriptState } from '../src/transcript-projection.ts'
 
 describe('exodusTranscript projection', () => {
@@ -31,6 +34,91 @@ describe('exodusTranscript projection', () => {
     })
     expect(state.messages).toEqual([expect.objectContaining({ role: 'user', text: 'Please check the README.' })])
   })
+
+  it('drops a standalone runtime-context reminder after a user prompt', () => {
+    const prompt = applyTranscriptEvent(initialTranscriptState('sess-reminders'), {
+      type: 'user/message', seq: 1, time: 1_010,
+      data: { id: 'u-1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '你是谁？' }] },
+    })
+    const state = applyTranscriptEvent(prompt, {
+      type: 'user/message', seq: 2, time: 1_020,
+      data: {
+        id: 'u-2', role: 'user', source: { kind: 'runtime-context' },
+        content: [{ type: 'text', text: '<system-reminder>Current directory\n/tmp/workspace</system-reminder>' }],
+      },
+    })
+    expect(state.messages).toEqual([expect.objectContaining({ role: 'user', text: '你是谁？' })])
+  })
+
+  it.each(['runtime-context', 'skill-catalog', 'skill-invocation'])(
+    'drops %s user events even when the text has no reminder wrapper',
+    kind => {
+      const state = initialTranscriptState('sess-reminders')
+      expect(applyTranscriptEvent(state, {
+        type: 'user/message', seq: 1, time: 1_010,
+        data: { id: 'u-1', role: 'user', source: { kind }, content: [{ type: 'text', text: 'Runtime metadata' }] },
+      })).toBe(state)
+    },
+  )
+
+  it.each([
+    ['<system-reminder>Context</system-reminder>\n  ', []],
+    ['<system-reminder>Context</system-reminder>\nHello', ['Hello']],
+    ['Literal <system-reminder> tag', ['Literal <system-reminder> tag']],
+  ])('folds unlabelled user text %j without inventing a source', (text, expected) => {
+    const state = applyTranscriptEvent(initialTranscriptState('sess-reminders'), {
+      type: 'user/message', seq: 1, time: 1_010,
+      data: { id: 'u-1', role: 'user', content: [{ type: 'text', text }] },
+    })
+    const messages = parseSessionTranscriptView(state).messages
+    expect(messages.map(message => message.text)).toEqual(expected)
+    for (const message of messages) expect(message.sourceKind).toBeUndefined()
+  })
+
+  it('replays the native event log when a v2 checkpoint still contains a reminder', async () => {
+    const chain = await bootNativeChain()
+    try {
+      const { sessionId } = await invokeSession(chain, 'create', {
+        request: { cwd: process.env.TMPDIR ?? '/tmp' },
+      }) as { sessionId: SessionId }
+      const { sessions, sessionProjections } = chain.host.ctx
+      const session = sessions.get(sessionId)!
+      session.append('user/message', {
+        id: 'u-1' as MessageId, role: 'user', source: { kind: 'user' },
+        content: [{ type: 'text', text: '你是谁？' }],
+      }, { surfaceOp: 'append' })
+      const reminder = '<system-reminder>Available skills</system-reminder>'
+      const event = session.append('user/message', {
+        id: 'u-2' as MessageId, role: 'user', source: { kind: 'skill-catalog', form: 'catalog', entries: [] },
+        content: [{ type: 'text', text: reminder }],
+      }, { surfaceOp: 'append' })
+      const live = sessionProjections.snapshot(session).values.exodusTranscript
+      expect(live?.messages.map(message => message.text)).toEqual(['你是谁？'])
+      const initial = sessionProjections.restore(
+        {}, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount,
+      )
+      const legacy = {
+        ...initial.checkpoint,
+        exodusTranscript: {
+          ver: 2, seq: event.seq,
+          val: { ...live, messages: [...live!.messages, {
+            role: 'user', text: reminder, sourceKind: 'skill-catalog',
+            sourceRef: { sessionId, eventSeq: event.seq, messageId: event.data.id },
+          }] },
+        },
+      }
+      expect(() => sessionProjections.restore(
+        legacy, [], SessionLogOffset(event.seq + 1), session.header, session.inheritedEventCount,
+      )).toThrow(/version-mismatched/)
+      const replay = sessionProjections.restore(
+        legacy, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount,
+      )
+      expect(replay.checkpoint.exodusTranscript?.ver).toBe(3)
+      expect(replay.snapshot.values.exodusTranscript).toEqual(live)
+    } finally {
+      await chain.dispose()
+    }
+  }, 30_000)
 
   it('accumulates llm/text-delta into streamingTurn and clears atomically on assistant/message or turn/end', () => {
     let state = initialTranscriptState('sess-stream')

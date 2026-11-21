@@ -1,4 +1,6 @@
-import { finiteNumber, literal, nonEmptyString, object, posFinite, shape } from './validation.ts'
+import {
+  booleanCheck, finiteNumber, literal, nonEmptyString, nonNegInt, nullable, object, posFinite, shape, textString, typedParser,
+} from './validation.ts'
 
 export const IDENTITY_HUE_COUNT = 10
 
@@ -51,6 +53,8 @@ export type BotRecord = {
   readonly defaultProviderId: string | null
   readonly defaultModelId: string | null
   readonly defaultEffort: string | null
+  readonly systemPrompt?: string | null
+  readonly defaultCwd?: string | null
   readonly skillFilterPolicy: unknown | null
   readonly readinessState: ModelReadiness
   readonly lifecycleState: BotLifecycleState
@@ -67,7 +71,15 @@ export type WorkspaceSettings = {
   readonly primaryBotId: string | null
   readonly permissionPresetRef: string
   readonly globalEmergencyStop: boolean
+  readonly userDisplayName?: string | null
+  readonly userAvatarSpec?: AvatarSpec | null
   readonly version: number
+}
+
+export function checkSystemPrompt(value: unknown): void {
+  if (typeof value !== 'string' || value.length > 16_000) {
+    throw new Error('systemPrompt must be text of at most 16000 characters')
+  }
 }
 
 const READINESS = new Set<string>(MODEL_READINESS)
@@ -120,6 +132,33 @@ export function parseAvatarSpec(value: unknown): AvatarSpec {
   }
   throw new Error('avatarSpec kind must be hue, image, orb, or photo')
 }
+
+export const parseBotRecord = typedParser<BotRecord>(value => {
+  const item = object(value)
+  nonEmptyString(item.botId)
+  nonEmptyString(item.name)
+  parseAvatarSpec(item.avatarSpec)
+  for (const key of ['defaultProviderId', 'defaultModelId', 'defaultEffort']) {
+    nullable(nonEmptyString)(item[key])
+  }
+  if (item.systemPrompt !== undefined) nullable(checkSystemPrompt)(item.systemPrompt)
+  if (item.defaultCwd !== undefined) nullable(textString)(item.defaultCwd)
+  parseModelReadiness(item.readinessState)
+  parseBotLifecycleState(item.lifecycleState)
+  nonNegInt(item.version)
+  nonNegInt(item.createdAt)
+  nonNegInt(item.updatedAt)
+})
+
+export const parseWorkspaceSettings = typedParser<WorkspaceSettings>(value => {
+  const item = object(value)
+  nullable(nonEmptyString)(item.primaryBotId)
+  nonEmptyString(item.permissionPresetRef)
+  booleanCheck(item.globalEmergencyStop)
+  if (item.userDisplayName !== undefined) nullable(textString)(item.userDisplayName)
+  if (item.userAvatarSpec !== undefined) nullable(parseAvatarSpec)(item.userAvatarSpec)
+  nonNegInt(item.version)
+})
 
 /** Circular hue distance on the 10-stop identity ring. */
 export function hueDistance(left: number, right: number): number {

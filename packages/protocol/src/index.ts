@@ -29,10 +29,12 @@ export {
 } from './port.ts'
 export {
   DEFAULT_PERMISSION_PRESET_REF, IDENTITY_HUE_COUNT, IDENTITY_HUE_KEYS, MODEL_READINESS, BOT_LIFECYCLE_STATES,
-  hueDistance, parseAvatarSpec, parseBotLifecycleState, parseModelReadiness, pickIdentityHue,
+  hueDistance, parseAvatarSpec, parseBotLifecycleState, parseBotRecord, parseModelReadiness,
+  parseWorkspaceSettings, pickIdentityHue,
   type AvatarCrop, type AvatarSpec, type BotLifecycleState, type BotProfile, type BotRecord,
   type IdentityHueKey, type ModelReadiness, type WorkspaceSettings,
 } from './bot.ts'
+export { parseCharterDocumentView, type CharterDocumentView } from './charter.ts'
 export {
   SESSION_BINDING_KINDS, SESSION_BINDING_STATUSES, parseSessionBindingKind, parseSessionBindingStatus,
   type SessionBinding, type SessionBindingKind, type SessionBindingStatus,
@@ -174,13 +176,15 @@ export {
   WORKSPACE_SURFACE_LIMITS, WORKSPACE_SURFACE_METHODS, WORKSPACE_TERMINAL_ENTRY_STATUSES,
   WORKSPACE_TREE_SKIP_DIRS,
   parseWorkspaceDiffFile, parseWorkspaceDiffLineType, parseWorkspaceDiffStatus,
+  parseWorkspaceDirectoryEntry, parseWorkspaceDirectoryListView, parseWorkspaceListDirectoriesRequest,
   parseWorkspaceFileDocument, parseWorkspaceFileEntry, parseWorkspaceGitDiffView,
   parseWorkspaceGitSummary, parseWorkspaceIdeContextView, parseWorkspaceNodeKind,
   parseWorkspaceReadFileRequest, parseWorkspaceRequest, parseWorkspaceResult,
   parseWorkspaceScopeRequest, parseWorkspaceTerminalEntry, parseWorkspaceTerminalEntryStatus,
   parseWorkspaceTreeNode, parseWorkspaceTreeView,
   type WorkspaceDiffFile, type WorkspaceDiffHunk, type WorkspaceDiffLine, type WorkspaceDiffLineType,
-  type WorkspaceDiffStatus, type WorkspaceFileDocument, type WorkspaceFileEntry,
+  type WorkspaceDiffStatus, type WorkspaceDirectoryEntry, type WorkspaceDirectoryListView,
+  type WorkspaceFileDocument, type WorkspaceFileEntry, type WorkspaceListDirectoriesRequest,
   type WorkspaceGitDiffView, type WorkspaceGitSummary, type WorkspaceIdeContextView,
   type WorkspaceNodeKind, type WorkspaceReadFileRequest, type WorkspaceScopeRequest,
   type WorkspaceSurfaceMethod, type WorkspaceSurfacePort, type WorkspaceSurfaceRequests,
@@ -189,15 +193,19 @@ export {
 } from './workspace-surface.ts'
 export {
   BUILTIN_MODEL_PROVIDER_TEMPLATES, CUSTOM_GATEWAY_PRESETS, MODEL_CONNECTION_METHODS, MODEL_PROVIDER_PROTOCOLS,
+  MODEL_REASONING_EFFORTS, inferModelReasoningProfile,
+  parseCancelAccountSignInRequest, parseDeepSeekAccountStateView, parseImportCredentialFileRequest, parseStartAccountSignInRequest,
   parseClearModelApiKeyRequest, parseDeleteCustomModelRouteRequest, parseDeleteCustomModelRouteResult,
   parseModelConnectionRequest, parseModelConnectionResult, parseModelProviderConnectionView,
   parseModelProviderCredentialView, parseModelProviderProtocol, parseModelRouteModelSpec,
   parseSaveModelRouteRequest, parseSetModelApiKeyRequest, parseTestModelConnectionRequest,
   parseTestModelConnectionResult,
-  type BuiltinModelProviderTemplate, type ClearModelApiKeyRequest, type CustomGatewayPreset,
+  type BuiltinModelProviderTemplate, type CancelAccountSignInRequest, type ClearModelApiKeyRequest,
+  type CustomGatewayPreset, type DeepSeekAccountStateView, type ImportCredentialFileRequest,
   type DeleteCustomModelRouteRequest, type DeleteCustomModelRouteResult, type ModelConnectionMethod,
   type ModelConnectionRequests, type ModelConnectionResults, type ModelConnectionsSurfacePort,
   type ModelProviderConnectionView, type ModelProviderCredentialView, type ModelProviderProtocol,
-  type ModelRouteModelSpec, type SaveModelRouteRequest, type SetModelApiKeyRequest,
+  type ModelReasoningEffort, type ModelRouteModelSpec, type SaveModelRouteRequest, type SetModelApiKeyRequest,
+  type StartAccountSignInRequest,
   type TestModelConnectionRequest, type TestModelConnectionResult,
 } from './model-connections.ts'
