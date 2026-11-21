@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, BookOpen, Search, X } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Database, Search, X } from 'lucide-react'
 import type { MemoryRef, MemoryScope, MemorySurfacePort } from '@exodus/protocol'
 import { ProvenanceRibbon, UnwiredNotice } from '../data/provenance-ribbon.tsx'
 import { formatMemoryTime, memoryQueryNotice } from './memory-popover-query.ts'
@@ -89,6 +89,7 @@ export function MemoryPopover({
   }, [state, onClose])
 
   if (!presence.mounted || !activeState) return null
+  const isMemoryOptional = result?.status === 'unavailable' && result.reason === 'alaya_not_configured'
   const openNetwork = (memoryRef: MemoryRef | null) => {
     onClose()
     onOpenFullNetwork({ scope: activeState.scope, memoryRef })
@@ -126,18 +127,20 @@ export function MemoryPopover({
         </button>
       </div>
 
-      <div className="ex-memory-popover__search">
-        <Search size={14} strokeWidth={1.5} className="ex-memory-popover__search-icon" aria-hidden="true" />
-        <input
-          ref={searchInputRef}
-          type="search"
-          className="ex-memory-popover__input"
-          placeholder="搜索该范围内全部记忆…"
-          aria-label="搜索记忆"
-          value={query}
-          onChange={e => setSearch({ view: activeState, query: e.target.value })}
-        />
-      </div>
+      {!isMemoryOptional && (
+        <div className="ex-memory-popover__search">
+          <Search size={14} strokeWidth={1.5} className="ex-memory-popover__search-icon" aria-hidden="true" />
+          <input
+            ref={searchInputRef}
+            type="search"
+            className="ex-memory-popover__input"
+            placeholder="搜索该范围内全部记忆…"
+            aria-label="搜索记忆"
+            value={query}
+            onChange={e => setSearch({ view: activeState, query: e.target.value })}
+          />
+        </div>
+      )}
 
       <div className="ex-memory-popover__body">
         {!result ? (
@@ -148,6 +151,27 @@ export function MemoryPopover({
           </div>
         ) : result.status === 'denied' ? (
           <p className="ex-meta-text ex-memory-popover__empty" role="status" data-memory-status="denied">{memoryQueryNotice(result)}</p>
+        ) : result.status === 'unavailable' && result.reason === 'alaya_not_configured' ? (
+          <div className="ex-memory-popover__optional" data-memory-optional="not_configured" role="status">
+            <div className="ex-memory-popover__optional-head">
+              <span className="ex-memory-popover__optional-icon" aria-hidden="true">
+                <Database size={14} strokeWidth={1.5} />
+              </span>
+              <strong className="ex-memory-popover__optional-title">{memoryQueryNotice(result)}</strong>
+            </div>
+            <p className="ex-memory-popover__optional-copy">
+              当前对话与工具协作已完整可用。开启 Alaya 后可在此快速检索与溯源长期记忆。
+            </p>
+            <button
+              type="button"
+              className="ex-btn ex-btn--soft-accent ex-memory-popover__optional-cta"
+              data-action="open-memory-setup"
+              onClick={() => openNetwork(null)}
+            >
+              <span>前往开启长期记忆</span>
+              <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
         ) : result.status === 'unavailable' ? (
           <UnwiredNotice
             reason={result.reason}

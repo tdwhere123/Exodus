@@ -180,6 +180,7 @@ export function ProfileConnectionCard({
   }
 
   const existingIds = new Set(connection.models.map(m => m.id))
+  const needsBaseUrl = connection.managedByExodus && connection.registered && !connection.baseURL
   const credentialSummary = connection.credential.configured
     ? `${connection.credential.masked ?? '已配置'} · ${formatCredentialSourceLabel(connection.credential.source)}`
     : connection.keylessAllowed
@@ -199,6 +200,7 @@ export function ProfileConnectionCard({
             <span className="ex-conn-name">{connection.displayName}</span>
             {connection.isCustom && <span className="ex-conn-origin-tag">自定义网关</span>}
             {!connection.managedByExodus && <span className="ex-conn-origin-tag">宿主原生</span>}
+            {needsBaseUrl && <span className="ex-conn-url-hint" data-missing-base-url="true">待填写接口地址</span>}
           </span>
           <span className="ex-conn-auth">
             <span className="ex-mono ex-conn-env">{credentialSummary}</span>
@@ -282,7 +284,12 @@ export function ProfileConnectionCard({
 
             <div className="ex-conn-block">
               <div className="ex-conn-block__head">
-                <span className="ex-conn-block__label">接口地址与连接</span>
+                <span className="ex-conn-block__label">
+                  <span>接口地址与连接</span>
+                  {!baseURLDraft.trim() && (
+                    <span className="ex-conn-url-hint" data-missing-base-url="true">待填写接口地址</span>
+                  )}
+                </span>
                 <div className="ex-conn-toggles">
                   <label className="ex-conn-inline-check">
                     <input
@@ -309,7 +316,7 @@ export function ProfileConnectionCard({
                   type="url"
                   className="ex-input ex-conn-input ex-mono"
                   aria-label={`${connection.displayName} Base URL`}
-                  placeholder="https://your-gateway.example/v1（请输入兼容接口地址）"
+                  placeholder={`请输入 ${connection.displayName} 接口地址（如 https://api.example.com/v1）`}
                   value={baseURLDraft}
                   disabled={busyAction !== null}
                   onChange={e => setBaseURLDraft(e.target.value)}

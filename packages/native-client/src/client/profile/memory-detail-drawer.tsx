@@ -50,6 +50,7 @@ export function MemoryDetailDrawer({
   memoryPort,
   onClose,
   onRefreshDetail,
+  onMemoryRetired,
   onJumpToMessage,
   onOpenExternalSource,
 }: {
@@ -62,6 +63,7 @@ export function MemoryDetailDrawer({
   readonly memoryPort: MemorySurfacePort
   readonly onClose: () => void
   readonly onRefreshDetail: (ref: MemoryRef) => void
+  readonly onMemoryRetired?: (() => void) | undefined
   readonly onJumpToMessage: (location: ExodusMessageSourceView['location'], messageId: string) => void
   readonly onOpenExternalSource: (ref: SourceRef) => void
 }) {
@@ -240,6 +242,7 @@ export function MemoryDetailDrawer({
             governance={currentResult.value.governance}
             memoryPort={memoryPort}
             onDetailRefreshed={() => onRefreshDetail(currentResult.value.memoryRef)}
+            onMemoryRetired={onMemoryRetired}
           />
         </div>
       )}

@@ -433,7 +433,7 @@ export function AppShell({
         suppressHeaderProvenance={suppressHeaderProvenance}
         activeBranchView={branchNav.activeBranchView}
         anchorMessageId={routeState.anchorMessageId}
-        profileRoute={{ memoryFocus: routeState.memoryFocus, initialTab: routeState.profileTab, rooms, returnContext: routeState.returnContext, onReturn: returnToConversation, onJumpToMessage: jumpToMessage }}
+        profileRoute={{ memoryFocus: routeState.memoryFocus, initialTab: routeState.profileTab, rooms, returnContext: routeState.returnContext, memoryEngineEpoch: host.memoryEngineEpoch, onReturn: returnToConversation, onJumpToMessage: jumpToMessage }}
         settingsRoute={{ lifecycleFocusBotId: routeState.lifecycleFocus ?? null, returnContext: routeState.returnContext, onReturn: returnToConversation }}
         mockImageDataUrl={initialExtra?.mockImageDataUrl}
         hostPort={hostPort} importPort={importPort} memoryPort={memoryPort}

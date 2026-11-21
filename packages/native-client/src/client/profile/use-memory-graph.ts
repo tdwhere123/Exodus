@@ -42,11 +42,15 @@ export function useMemoryGraph({
   rooms,
   memoryPort,
   focus,
+  enabled = true,
+  reloadEpoch = 0,
 }: {
   readonly bots: readonly BotRecord[]
   readonly rooms: readonly RoomRecord[]
   readonly memoryPort: MemorySurfacePort
   readonly focus: MemoryFocus | undefined
+  readonly enabled?: boolean
+  readonly reloadEpoch?: number
 }) {
   const activeBots = useMemo(
     () => bots.filter(b => b.lifecycleState === 'active'),
@@ -104,7 +108,7 @@ export function useMemoryGraph({
   const positionsScopeRef = useRef<string>(activeScopeKey)
 
   useEffect(() => {
-    if (!activeScope) {
+    if (!enabled || !activeScope) {
       sessionRef.current?.cancel()
       sessionRef.current = null
       setGraphState(null)
@@ -124,7 +128,7 @@ export function useMemoryGraph({
       session.cancel()
       if (sessionRef.current === session) sessionRef.current = null
     }
-  }, [controller, activeScope, appliedFocusRef])
+  }, [controller, activeScope, appliedFocusRef, enabled, reloadEpoch])
 
   const layout: GraphLayoutResult = useMemo(() => {
     const existingPositions = positionsScopeRef.current === activeScopeKey

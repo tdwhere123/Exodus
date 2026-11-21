@@ -113,7 +113,7 @@ describe('memory correction idempotent receipt flow', () => {
     expect(outcome.refreshedDetail?.body).toBe('尚未改写的原始正文')
   })
 
-  it('enables correct only when available and keeps deferred governance actions always disabled', () => {
+  it('enables correct and retire only when available and keeps deferred governance actions always disabled', () => {
     const allAvailable: GovernanceStatusView = {
       capabilities: {
         correct: { state: 'available' },
@@ -125,22 +125,25 @@ describe('memory correction idempotent receipt flow', () => {
     }
     const unwiredCorrect: GovernanceStatusView = {
       ...allAvailable,
-      capabilities: { ...allAvailable.capabilities, correct: { state: 'not_wired' } },
+      capabilities: { ...allAvailable.capabilities, correct: { state: 'not_wired' }, retire: { state: 'not_wired' } },
     }
     const deniedCorrect: GovernanceStatusView = {
       ...allAvailable,
-      capabilities: { ...allAvailable.capabilities, correct: { state: 'denied' } },
+      capabilities: { ...allAvailable.capabilities, correct: { state: 'denied' }, retire: { state: 'denied' } },
     }
 
     expect(isGovernanceActionEnabled('correct', allAvailable)).toBe(true)
     expect(isGovernanceActionEnabled('correct', unwiredCorrect)).toBe(false)
     expect(isGovernanceActionEnabled('correct', deniedCorrect)).toBe(false)
 
+    expect(isGovernanceActionEnabled('retire', allAvailable)).toBe(true)
+    expect(isGovernanceActionEnabled('retire', unwiredCorrect)).toBe(false)
+    expect(isGovernanceActionEnabled('retire', deniedCorrect)).toBe(false)
+
     expect(isGovernanceActionEnabled('remember', allAvailable)).toBe(false)
-    expect(isGovernanceActionEnabled('retire', allAvailable)).toBe(false)
     expect(isGovernanceActionEnabled('manage_grants', allAvailable)).toBe(false)
 
-    expect(DEFERRED_GOVERNANCE_ACTIONS.map(a => a.action)).toEqual(['remember', 'retire', 'manage_grants'])
+    expect(DEFERRED_GOVERNANCE_ACTIONS.map(a => a.action)).toEqual(['remember', 'manage_grants'])
     for (const action of DEFERRED_GOVERNANCE_ACTIONS) {
       expect(action.statusLabel).toBe('待成本评估')
     }

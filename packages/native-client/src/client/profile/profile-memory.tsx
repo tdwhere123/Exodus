@@ -1,21 +1,41 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Search, ShieldAlert, X } from 'lucide-react'
-import type { BotRecord, ExodusMessageSourceView, MemorySurfacePort, RoomRecord } from '@exodus/protocol'
+import type {
+  BotRecord,
+  ExodusMessageSourceView,
+  MemoryEngineStatusView,
+  MemorySurfacePort,
+  RoomRecord,
+} from '@exodus/protocol'
 import { ProvenanceRibbon, UnwiredNotice } from '../data/provenance-ribbon.tsx'
 import { formatMemoryTime } from '../shell/memory-popover-query.ts'
 import type { MemoryFocus } from '../shell/route-state.ts'
 import { MemoryDetailDrawer } from './memory-detail-drawer.tsx'
+import { MemoryEngineCard } from './memory-engine-card.tsx'
 import { MemoryGraphCanvas } from './memory-graph-canvas.tsx'
 import { memoryGraphNotice } from './memory-graph-query.ts'
 import { MemoryListFallback } from './memory-list-fallback.tsx'
 import { MemorySourceViewer } from './memory-source-viewer.tsx'
 import { useMemoryGraph } from './use-memory-graph.ts'
 
+const DEFAULT_UNCONFIGURED_ENGINE: MemoryEngineStatusView = {
+  enabled: false,
+  state: 'not_configured',
+  binaryPath: null,
+  detectedBinaryPath: null,
+  dataDir: '~/.exodus/alaya',
+  daemonVersion: null,
+  protocolVersion: null,
+  message: null,
+  updatedAt: null,
+}
+
 export function ProfileMemory({
   bots,
   rooms,
   memoryPort,
   focus,
+  memoryEngineEpoch = 0,
   onJumpToMessage,
 }: {
   readonly mode: 'live' | 'mock'
@@ -23,13 +43,59 @@ export function ProfileMemory({
   readonly rooms: readonly RoomRecord[]
   readonly memoryPort: MemorySurfacePort
   readonly focus: MemoryFocus | undefined
+  readonly memoryEngineEpoch?: number | undefined
   readonly onJumpToMessage: (location: ExodusMessageSourceView['location'], messageId: string) => void
 }) {
   const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph')
   const [searchInput, setSearchInput] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const searchWrapRef = useRef<HTMLDivElement>(null)
-  const mg = useMemoryGraph({ bots, rooms, memoryPort, focus })
+
+  const hasEngineApi = typeof memoryPort.getEngineStatus === 'function'
+  const [engineStatus, setEngineStatus] = useState<MemoryEngineStatusView | null>(null)
+  const [engineLoading, setEngineLoading] = useState(hasEngineApi)
+  const [graphReloadEpoch, setGraphReloadEpoch] = useState(0)
+
+  useEffect(() => {
+    if (!memoryPort.getEngineStatus) {
+      setEngineStatus(null)
+      setEngineLoading(false)
+      return
+    }
+    let active = true
+    setEngineLoading(true)
+    void memoryPort.getEngineStatus().then(res => {
+      if (!active) return
+      if (res.status === 'ok') {
+        setEngineStatus(res.value)
+      } else if (res.status === 'unavailable' && res.reason === 'alaya_not_configured') {
+        setEngineStatus(DEFAULT_UNCONFIGURED_ENGINE)
+      } else {
+        setEngineStatus(null)
+      }
+      setEngineLoading(false)
+    }).catch(() => {
+      if (!active) return
+      setEngineStatus(null)
+      setEngineLoading(false)
+    })
+    return () => { active = false }
+  }, [memoryPort, memoryEngineEpoch])
+
+  const handleEngineChanged = useCallback((next: MemoryEngineStatusView) => {
+    setEngineStatus(next)
+    setGraphReloadEpoch(epoch => epoch + 1)
+  }, [])
+
+  const graphEnabled = !hasEngineApi || (!engineLoading && (engineStatus === null || engineStatus.state === 'connected'))
+  const mg = useMemoryGraph({
+    bots,
+    rooms,
+    memoryPort,
+    focus,
+    enabled: graphEnabled,
+    reloadEpoch: graphReloadEpoch + memoryEngineEpoch,
+  })
   const state = mg.graphState
   const graphRes = state?.graphResult ?? null
   const nodes = state?.nodes ?? []
@@ -71,8 +137,43 @@ export function ProfileMemory({
     mg.searchMemory('')
   }
 
+  const isOptionalNotConfigured = engineStatus?.state === 'not_configured'
+    || (engineStatus === null && graphRes?.status === 'unavailable' && graphRes.reason === 'alaya_not_configured')
+  const isDegradedEngine = engineStatus?.state === 'degraded'
+
+  if (hasEngineApi && engineLoading && engineStatus === null) {
+    return (
+      <div className="ex-profile-stack ex-memory-view" data-profile-memory="true">
+        <div className="ex-skeleton-group" role="status" aria-label="正在读取长期记忆引擎状态">
+          <span className="ex-meta-text">正在读取长期记忆引擎状态…</span>
+          <span className="ex-skeleton ex-skeleton--block" aria-hidden="true" />
+        </div>
+      </div>
+    )
+  }
+
+  if (isOptionalNotConfigured || isDegradedEngine) {
+    return (
+      <div className="ex-profile-stack ex-memory-view" data-profile-memory="true">
+        <MemoryEngineCard
+          engine={engineStatus ?? DEFAULT_UNCONFIGURED_ENGINE}
+          memoryPort={memoryPort}
+          onEngineChanged={handleEngineChanged}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="ex-profile-stack ex-memory-view" data-profile-memory="true">
+      {engineStatus && (
+        <MemoryEngineCard
+          engine={engineStatus}
+          memoryPort={memoryPort}
+          onEngineChanged={handleEngineChanged}
+        />
+      )}
+
       <div className="ex-memory-header">
         <div className="ex-memory-bar">
           <div className="ex-memory-scopes" role="group" aria-label="记忆查看范围">
@@ -201,7 +302,7 @@ export function ProfileMemory({
             <UnwiredNotice
               reason={graphRes.reason}
               title={memoryGraphNotice(graphRes)}
-              detail="当前 Alaya 图谱与记忆治理接口处于不可用或未接线状态，不渲染模拟节点。"
+              detail="当前 Alaya 图谱与记忆治理接口处于不可用状态，不渲染模拟节点。"
             />
           </div>
         ) : graphRes?.status === 'denied' ? (
@@ -257,6 +358,7 @@ export function ProfileMemory({
         memoryPort={memoryPort}
         onClose={mg.closeDetail}
         onRefreshDetail={mg.openDetail}
+        onMemoryRetired={() => setGraphReloadEpoch(epoch => epoch + 1)}
         onJumpToMessage={onJumpToMessage}
         onOpenExternalSource={mg.openExternalSource}
       />
@@ -275,7 +377,7 @@ export function ProfileMemory({
         </div>
         {recentItems.length === 0 ? (
           <p className="ex-meta-text ex-profile-empty-inline">
-            {graphRes?.status === 'unavailable' ? 'Alaya 未连接，暂无近期记忆可展示。' : '当前范围内暂无近期记忆记录。'}
+            {graphRes?.status === 'unavailable' ? 'Alaya 暂不可用，暂无近期记忆可展示。' : '当前范围内暂无近期记忆记录。'}
           </p>
         ) : (
           <div className="ex-editorial-list">

@@ -22,6 +22,7 @@ export function memoryScopeKey(scope: MemoryScope): string {
 
 export function memoryQueryNotice(result: Exclude<MemoryResult, { status: 'ok' }>): string {
   if (result.status === 'denied') return '无权查看此范围'
+  if (result.reason === 'alaya_not_configured') return '长期记忆未开启'
   if (result.reason === 'alaya_not_connected') return 'Alaya 未连接'
   if (result.reason === 'version_mismatch') return '记忆授权或数据版本已变更'
   return '暂时无法读取记忆'
