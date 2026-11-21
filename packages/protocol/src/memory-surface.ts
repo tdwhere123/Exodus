@@ -1,5 +1,6 @@
 import type { DataSource } from './data-source.ts'
 import type { BotId, ContextSnapshotId, MemoryRef, NativeRequestId, RequestId, RoomId, SourceRef, WorkItemId } from './ids.ts'
+import type { MemoryEngineStatusView, SaveMemoryEngineConfigRequest } from './memory-engine.ts'
 import type { GovernanceAction, GovernanceCapability, GovernanceStatusView } from './memory-governance.ts'
 import { parseGovernanceStatusView } from './memory-governance.ts'
 import type { ExternalSourceView, GraphSlice, SourceView } from './memory-graph.ts'
@@ -82,6 +83,9 @@ export type ContextDeliveryView =
 
 export type MemorySurfacePort = {
   readonly dataSource: DataSource
+  getEngineStatus?(): Promise<SurfaceResult<MemoryEngineStatusView>>
+  detectEngine?(): Promise<SurfaceResult<MemoryEngineStatusView>>
+  saveEngineConfig?(request: SaveMemoryEngineConfigRequest): Promise<SurfaceResult<MemoryEngineStatusView>>
   listRecent(scope: MemoryScope, limit: number): Promise<SurfaceResult<MemoryPage>>
   search(scope: MemoryScope, query: string, continuation: string | null): Promise<SurfaceResult<MemoryPage>>
   getDetail(memoryRef: MemoryRef): Promise<SurfaceResult<MemoryDetailView>>

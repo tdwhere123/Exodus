@@ -83,8 +83,8 @@ describe('isolation runner', () => {
     }
     expect(pins.dsh.commit).toBe('39163dd30f703a79079e2d2446545cff3c453738')
     expect(pins.dsh.version).toBe('0.2.2-rc.3')
-    expect(pins.alaya.commit).toBe('469e1908d1a9c6e8df101765d457c1a0dcc3a549')
-    expect(pins.alaya.protocolVersion).toBe('41.1.0')
+    expect(pins.alaya.commit).toBe('15a435d17c88aad38b681d22e695a3ae09c137e7')
+    expect(pins.alaya.protocolVersion).toBe('44.0.0')
     expect(pins.alaya.daemonVersion).toBe('0.3.11')
     expect(pins.alaya.unpublished).toBe(true)
   })

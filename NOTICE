@@ -84,13 +84,14 @@ No Leibox code, stylesheets, or assets are copied or redistributed.
 Alaya (Do-SOUL Alaya)
 ---------------------
 Source: https://github.com/tdwhere123/Do-SOUL-Alaya.git
-Pinned commit: 469e1908d1a9c6e8df101765d457c1a0dcc3a549
-Protocol: @do-soul/alaya-protocol 41.1.0
+Pinned commit: 15a435d17c88aad38b681d22e695a3ae09c137e7
+Protocol: @do-soul/alaya-protocol 44.0.0
 Daemon: @do-soul/alaya 0.3.11
 License: AGPL-3.0-only
-Distribution: unpublished; not installed from npm; sources are not copied
-into this repository.
+Distribution: unpublished; not installed from npm; sources and packages are
+never copied, linked, or bundled into Exodus MIT artifacts.
 
-Exodus records this pin for later Host-boundary mapping. This file is not a
-redistribution of Alaya and makes no AGPL redistribution claim. Runtime
-Alaya wiring is out of scope for the current workspace slice.
+Exodus interacts with an external user-installed or sibling Alaya binary
+strictly across an OS subprocess boundary (`alaya mcp stdio` / CLI JSON).
+This file is not a redistribution of Alaya and makes no AGPL redistribution
+claim.

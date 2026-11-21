@@ -2,7 +2,7 @@
 
 **状态：已授权激活（Phase 2 核心全栈卡；与 `E09`、`E10` 并行推进，最终汇入 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 全产品零 Mock 总验收）。**
 
-前端阶段（`E05`–`E08` 及首轮视觉基线）已全部归档，本地同级仓库 `Do-SOUL-Alaya` 已核定精确构建基线（提交 `e4e458feee41dd7fb2f0024671f464f45e7f0035`，daemon `0.3.11` / `@do-soul/alaya-protocol` **`44.0.0`**，隔离环境变量 `ALAYA_CONFIG_DIR` / `DATA_DIR` / `ALAYA_DAEMON_SOCKET` + `mcp stdio`，AGPL-3.0-only 独立子进程边界，绝不静态打包进 Client/Host MIT 产物）。
+前端阶段（`E05`–`E08` 及首轮视觉基线）已全部归档，本地同级仓库 `Do-SOUL-Alaya` 已锁定精确构建基线（提交 `15a435d17c88aad38b681d22e695a3ae09c137e7`，daemon `0.3.11` / `@do-soul/alaya-protocol` **`44.0.0`**，隔离环境变量 `XDG_CONFIG_HOME` + `DATA_DIR` + `ALAYA_DAEMON_SOCKET` + `mcp stdio`，AGPL-3.0-only 独立子进程边界，绝不静态打包进 Client/Host MIT 产物）。
 
 > **核心产品渐进性原则（「无记忆先完整可用，配记忆后无缝增强」）：**
 > 1. **未启用/未配置 Alaya 时（`memoryState: 'not_configured'`）**：Exodus 全站 100% 完整可用，**严禁在主界面、Context 环、记忆浮层或生命周期面板弹出报错感强烈的虚线警告框或阻塞操作**——Context 环正常展示会话内 Token 明细并轻声标注「长期记忆未开启（前往开启）」；记忆浮层展示禅意空态与开启入口；「个人中心 → 记忆」展示优雅的 **Alaya 长期记忆引擎配置与开关面板**（支持检测本机 `alaya.mjs`、配置数据目录并一键启用/停用）；从未启用过长期记忆且无历史授权记录时，Bot 归档/永久删除的 Alaya 清理分项走干净的无需清理收口，而非吓人的“部分未接线”故障态（一旦曾启用或存在历史记录，则严格执行撤权屏障与三态核实）。

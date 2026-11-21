@@ -34,7 +34,7 @@
 | [`E05`](done/E05-visual-tokens-shell-nav-and-onboarding.md)–[`E08`](done/E08-personal-center-memory-graph-and-lifecycle-closeout.md)（含 [`交接快照`](done/E08-frontend-closeout-handover.md)） | `1402e02`..`9f20b8e` | Mint Mist Token、三栏壳层、会话控制带、受控 `exodus_ui` 11 类富组件与防越权数据集、个人中心只读账单/目录/生命周期 UI 与一跳图谱壳层 |
 | [`UI Craft Waves 1–3`](done/UI-craft-waves-1-to-3-baseline.md) | `488daa8` / `070141f` / `90288d7` | 静态版式与信息层级基线：前台主干与并行后台虚线轨、单栏画布预览、`LiquidPeerStage` 阶梯液态光球、6 级整数排版、静态路由全画布与个人中心/设置/导入版式精修 |
 
-> **上游基线摘要：** `DSH` 锁定 `39163dd30f703a79079e2d2446545cff3c453738`（MIT，148 项精确源码产物，含原生 `@deepseek-ai/dsh-credentials-local` 本机凭据库与 `@deepseek-ai/dsh-llm` 适配器接口）；本地同级 `Do-SOUL-Alaya` 已核定提交 `e4e458feee41dd7fb2f0024671f464f45e7f0035`（daemon `0.3.11` / protocol **`44.0.0`**，AGPL-3.0-only 进程隔离边界）。
+> **上游基线摘要：** `DSH` 锁定 `39163dd30f703a79079e2d2446545cff3c453738`（MIT，148 项精确源码产物，含原生 `@deepseek-ai/dsh-credentials-local` 本机凭据库与 `@deepseek-ai/dsh-llm` 适配器接口）；本地同级 `Do-SOUL-Alaya` 锁定提交 `15a435d17c88aad38b681d22e695a3ae09c137e7`（daemon `0.3.11` / protocol **`44.0.0`**，AGPL-3.0-only 进程隔离边界）。
 > **核心产品渐进原则：** **「未配记忆先完整可用，配好记忆再无缝增强」**——不依赖 Alaya 时，模型/API Key/自定义网关配置、私聊流式、工具过程、五页签 IDE、Worker/Fork、Room 协作、用量与生命周期必须 100% 完整丝滑且零报错噪音；在「个人中心 → 记忆」开启 Alaya 后无缝激活长期记忆、ACL 隔离、导入提炼与一跳图谱。
 
 ---
@@ -55,9 +55,10 @@
 | 角色层级 | 模型与 Provider 配置 | 职责与边界 |
 | --- | --- | --- |
 | **主协调、产品与视觉总监** | 当前主线程（Gemini 4 Carbon High） | 全局规划、契约拆解、严苛产品/视觉/交互把关、隔离 worktree 调度、分支集成与用户同步 |
-| **全栈与前端/动效主力实施** | `antigravity` → `gemini-4-neon` (`thought_level: high`)（备用：`pi` → `google/gemini-4-neon`） | `E09`、`E04`、`E10` 隔离 worktree 并行编码实施、组件与动效打磨、单元与边界测试编写 |
-| **视觉/动效共创与交互挑刺** | `cursor` → `claude-opus-5-5` (`effort: high`) | 对标主流标杆（Linear/Apple/Dots/Cursor/Heptabase）进行交互节奏、微物理曲线与视觉细节审查及精修 |
-| **复杂并发/ACL 独立审查** | `codex` → `gpt-6.2-astra` / `gpt-6.2-sol` (`reasoningEffort: high`) | Alaya 多主体 ACL、撤权防重放、路径越界沙箱与跨层恢复竞态的写审分离审查 |
+| **复杂安全/ACL 架构与独立审查** | `codex` → `gpt-6.2-sol` (`reasoningEffort: high`) | 复杂跨层状态机、Alaya 多主体/受众交集 ACL、撤权防重放与 `ContextAuthorizationPort` 核心内核及写审分离复审 |
+| **宿主接线、进程桥与协议工程** | `antigravity_2` → `gemini-4-hydrogen` (`thought_level: high`) | 宿主远程服务（`exodus-memory/*`）、Alaya 进程隔离 `mcp stdio` 桥、`Codec v2` 解码、导入汇流与生命周期收口 |
+| **前端界面、渐进式体验与有机动效** | `antigravity` / `antigravity_2` → `gemini-4-neon` (`thought_level: high`) | 前端全站视觉精修、无记忆完整可用渐进式 UI、Alaya 配置面板、图谱/治理交互与 `E10` 有机动效编排 |
+| **沙箱边界核验与全量测试门禁** | `pi` → `xai/grok-4.6` (`thinking: xhigh`) | 独立受限沙箱验证、AGPL 零渗透包体积核查与 `pnpm build && TMPDIR=/tmp pnpm check` 全量门禁 |
 | **独立全量隔离门禁** | `pi` → `xai/grok-4.6` (`thinking: xhigh`) | 集成后只读执行全量 `pnpm build && TMPDIR=/tmp pnpm check` 与行数/色值/规范核查 |
 
 - **隔离与体量纪律：** 并行写任务统一使用 `delegate_task` (`isolation: "worktree"`)，单文件严格 `<500` 行，`tokens.css` 外零硬编码色值，产品源码零卡号（`E00`–`E11`）与零 `.do-it/` 引用；独立 `TypertRemoteService` 按域分拆（`exodus` / `exodus-workspace` / `exodus-import` / `exodus-memory`），防止 `plugin.ts` 越过 500 行。

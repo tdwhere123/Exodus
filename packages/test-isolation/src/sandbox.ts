@@ -4,7 +4,14 @@ import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { sandboxPathEnv } from './policy.ts'
 import { listenHostCanaries } from './host-canary.ts'
-import { nodePathEnv, parentDirectories, resolveNodeBind, resolveNodeHeaders, whichBwrap } from './runtime-binds.ts'
+import {
+  nodePathEnv,
+  parentDirectories,
+  resolveNodeBind,
+  resolveNodeHeaders,
+  resolveVerifiedAlayaBind,
+  whichBwrap,
+} from './runtime-binds.ts'
 import { stageWorktree } from './stage.ts'
 import { promoteClientBuild } from './client-artifacts.ts'
 
@@ -65,6 +72,13 @@ export function buildBwrapArgs(
     const headers = resolveNodeHeaders(node)
     args.push('--ro-bind', headers.source, headers.target)
   }
+  const alayaBind = resolveVerifiedAlayaBind(options.worktree, options.hostHome)
+  if (alayaBind !== null) {
+    args.push(
+      '--ro-bind', alayaBind.sourceRoot, '/opt/exodus-alaya-runtime',
+      '--tmpfs', '/opt/exodus-alaya-runtime/.git',
+    )
+  }
   args.push(
     '--bind', sandboxRoot, sandboxRoot,
     '--chdir', stage,
@@ -78,6 +92,7 @@ export function buildBwrapArgs(
     LANG: process.env.LANG ?? 'C.UTF-8',
     EXODUS_HOST_TCP_CANARY: `${canaries.tcpHost}:${String(canaries.tcpPort)}`,
     EXODUS_HOST_UDS_CANARY: canaries.udsPath,
+    ...(alayaBind !== null ? { EXODUS_ALAYA_BIN: alayaBind.sandboxBin } : {}),
   }
   for (const [key, value] of Object.entries(env)) {
     args.push('--setenv', key, value)

@@ -146,6 +146,11 @@ export {
   type RedactionDetectorState, type RedactionReview, type SensitiveCategory,
 } from './import-surface.ts'
 export {
+  MEMORY_ENGINE_STATES, MEMORY_RPC_METHODS,
+  parseMemoryEngineState, parseMemoryEngineStatusView, parseSaveMemoryEngineConfigRequest,
+  type MemoryEngineState, type MemoryEngineStatusView, type MemoryRpcMethod, type SaveMemoryEngineConfigRequest,
+} from './memory-engine.ts'
+export {
   memoryScopeForView, parseContextDeliveryView, parseConversationViewRef, parseDeliveredMemoryEntry,
   parseMemoryDetailView, parseMemoryItemView, parseMemoryPage, parseMemoryScope,
   type ContextDeliveryView, type ConversationViewRef, type DeliveredMemoryEntry, type MemoryAdminLens,

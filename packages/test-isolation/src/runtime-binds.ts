@@ -1,9 +1,15 @@
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path'
 
 export type NodeBind = {
   readonly executable: string
   readonly pathDir: string
+}
+
+export type AlayaBind = {
+  readonly sourceRoot: string
+  readonly sandboxBin: string
 }
 
 function failClosed(message: string): never {
@@ -69,4 +75,48 @@ export function whichBwrap(): string {
 
 export function nodePathEnv(pathDir: string): string {
   return `${pathDir}:/usr/bin:/bin`
+}
+
+/**
+ * Resolve an optional read-only bind for the pinned sibling Alaya checkout when
+ * present and commit-verified against `pins.json#alaya.commit`.
+ */
+export function resolveVerifiedAlayaBind(worktree: string, hostHome: string): AlayaBind | null {
+  const pinsPath = join(worktree, 'pins.json')
+  if (!existsSync(pinsPath)) return null
+  let expectedCommit = ''
+  try {
+    const pins = JSON.parse(readFileSync(pinsPath, 'utf8')) as { alaya?: { commit?: unknown } }
+    if (typeof pins.alaya?.commit === 'string') expectedCommit = pins.alaya.commit.trim()
+  } catch {
+    return null
+  }
+  if (!expectedCommit) return null
+
+  const candidates = [
+    process.env.EXODUS_ALAYA_SOURCE_DIR,
+    resolve(worktree, '../Do-SOUL-Alaya'),
+    resolve(hostHome, 'vibe/Do-SOUL-Alaya'),
+  ].filter((v): v is string => typeof v === 'string' && v.length > 0)
+
+  for (const raw of candidates) {
+    if (!existsSync(raw)) continue
+    let sourceRoot: string
+    try {
+      sourceRoot = realpathSync(raw)
+    } catch {
+      continue
+    }
+    if (isBroadPrefix(sourceRoot, hostHome)) continue
+    const binPath = join(sourceRoot, 'bin/alaya.mjs')
+    const distPath = join(sourceRoot, 'apps/core-daemon/dist/index.js')
+    if (!existsSync(binPath) || !existsSync(distPath)) continue
+    const rev = spawnSync('git', ['-C', sourceRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' })
+    if (rev.status !== 0 || rev.stdout.trim() !== expectedCommit) continue
+    return {
+      sourceRoot,
+      sandboxBin: '/opt/exodus-alaya-runtime/bin/alaya.mjs',
+    }
+  }
+  return null
 }

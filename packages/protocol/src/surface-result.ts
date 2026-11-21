@@ -3,6 +3,7 @@ import type { RequestId } from './ids.ts'
 import { list, literal, nonEmptyString, nullable, object, oneOf, shape, typedParser, variant } from './validation.ts'
 
 export const SURFACE_UNAVAILABLE_REASONS = [
+  'alaya_not_configured',
   'alaya_not_connected',
   'service_unavailable',
   'version_mismatch',
