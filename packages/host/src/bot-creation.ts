@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { digestStableJson } from './digest.ts'
 import { payloadConflict } from './errors.ts'
-import { createBotUnlocked, getBot, type CreateBotInput } from './identity.ts'
+import { botRuntimeDigestFields, createBotUnlocked, getBot, type CreateBotInput } from './identity.ts'
 import { insertBinding, mainBindingForBot } from './bindings.ts'
 import type { NativeRuntime } from './native-runtime.ts'
 import type { HostStore } from './store.ts'
@@ -45,19 +45,21 @@ export async function drainMainCreation(store: HostStore, botId: string): Promis
 }
 
 async function createMain(store: HostStore, native: NativeRuntime, botId: string): Promise<void> {
-  if (mainBindingForBot(store, botId) !== undefined || getBot(store, botId).lifecycleState !== 'active') return
+  const bot = getBot(store, botId)
+  if (mainBindingForBot(store, botId) !== undefined || bot.lifecycleState !== 'active') return
   const key = `main-binding:${botId}`
   const row = store.transact(() => {
-    const old = store.db.prepare('SELECT dsh_session_id FROM bot_creations WHERE request_id=?').get(key) as { dsh_session_id: string } | undefined
+    const old = store.db.prepare('SELECT dsh_session_id, cwd FROM bot_creations WHERE request_id=?').get(key) as { dsh_session_id: string, cwd: string | null } | undefined
     if (old !== undefined) return old
     const id = `session-${randomUUID()}`
-    store.db.prepare('INSERT INTO bot_creations VALUES (?, ?, ?, ?, NULL, ?)').run(key, digestStableJson({ botId }), botId, id, Date.now())
-    return { dsh_session_id: id }
+    const cwd = bot.defaultCwd ?? null
+    store.db.prepare('INSERT INTO bot_creations VALUES (?, ?, ?, ?, ?, ?)').run(key, digestStableJson({ botId }), botId, id, cwd, Date.now())
+    return { dsh_session_id: id, cwd }
   })
-  const id = await native.createSession(null, row.dsh_session_id)
+  const id = await native.createSession(row.cwd, row.dsh_session_id)
   store.transact(() => {
     if (getBot(store, botId).lifecycleState !== 'active') throw new Error('Bot retired during Main creation')
-    if (mainBindingForBot(store, botId) === undefined) insertBinding(store, { kind: 'bot_main', botId, dshSessionId: id, cwd: null })
+    if (mainBindingForBot(store, botId) === undefined) insertBinding(store, { kind: 'bot_main', botId, dshSessionId: id, cwd: row.cwd })
   })
 }
 
@@ -67,6 +69,7 @@ async function createOwned(store: HostStore, native: NativeRuntime, input: Input
     name: input.name, cwd, avatarSpec: input.avatarSpec ?? null,
     defaultProviderId: input.defaultProviderId ?? null, defaultModelId: input.defaultModelId ?? null,
     defaultEffort: input.defaultEffort ?? null,
+    ...botRuntimeDigestFields(input),
   })
   const prepared = store.transact(() => {
     const old = store.db.prepare('SELECT payload_digest, bot_id, dsh_session_id FROM bot_creations WHERE request_id = ?').get(input.requestId) as { payload_digest: string, bot_id: string | null, dsh_session_id: string | null } | undefined

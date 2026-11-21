@@ -3,15 +3,17 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostEventCursor, type LifecycleOpKind, type QuoteRef, type UsageLedgerQuery } from '@exodus/protocol'
+import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostCommandRequests, type HostEventCursor, type LifecycleOpKind, type QuoteRef, type UsageLedgerQuery } from '@exodus/protocol'
 import { listActionRequired, respondActionRequired } from './action-required.ts'
 import { authorizeCreation, mountCreationTool } from './creation-admission.ts'
 import { createBotWithMainBinding, ensureMainBinding, recoverMainBindings } from './bot-creation.ts'
 import { readBotSkills, validateBotSkillPolicy } from './bot-skills.ts'
+import { mountCharterTools, readCharter, saveCharter } from './charters.ts'
+import { mountExodusSystemPrompt } from './exodus-system-prompt.ts'
 import { forkSession, mergeWorkResult } from './fork-session.ts'
 import {
   batchCreateBots, getBot, listBots, readSettings, retryBatchCreateFailures,
-  setPrimaryBot, updateBotDefaults, updateBotProfile,
+  setPrimaryBot, updateBotDefaults, updateBotProfile, updateUserProfile,
   type BatchCreateItem, type CreateBotInput, type ModelCatalogEntry,
 } from './identity.ts'
 import { mountImportRemote, type ImportCaptureSink } from './import-remote.ts'
@@ -49,6 +51,8 @@ import { createWorkItem, getWorkItem, listAttempts, listWorkItems } from './work
 import { dispatchWorker } from './worker-dispatch.ts'
 import { registerWorkerPreset } from './worker-preset.ts'
 import { mountWorkspaceRemote } from './workspace-remote.ts'
+import { effectiveWorkspaceRoots } from './workspace-roots-schema.ts'
+import { mountWorkspaceNativeTools } from './workspace-native-tools.ts'
 import { mountHostMemoryRuntime } from './host-memory-runtime.ts'
 import type { DeepSeekAccountBridgeConfig } from './deepseek-account-bridge.ts'
 import { setBindingCwd } from './workspace-directories.ts'
@@ -101,6 +105,9 @@ export class ExodusHost {
     const unmodels = mountModelConnections(ctx, this.store, native, config.accountConfig)
     const untool = mountCreationTool(ctx, this)
     const unrichUiTool = mountRichUiTool(ctx, this)
+    const uncharter = mountCharterTools(ctx, this)
+    const unworkspaceTools = mountWorkspaceNativeTools(ctx, this)
+    const unprompt = mountExodusSystemPrompt(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
     const unstream = native.onAssistantStream((sessionId, frame) => projectRoomStreamFrame(this.store, sessionId, frame))
     this.uninstall = async () => {
@@ -112,6 +119,9 @@ export class ExodusHost {
       ])
       untool()
       unrichUiTool()
+      unprompt()
+      unworkspaceTools()
+      uncharter()
       await remoteDisposal
       await Promise.allSettled([...this.creations])
       stopExecution()
@@ -165,13 +175,19 @@ export class ExodusHost {
   createBot(input: CreateBotInput & { readonly cwd?: string | null, readonly requestId?: string }) {
     return this.creating(async () => {
       const catalog = input.catalog ?? await this.catalog()
-      return createBotWithMainBinding(this.store, this.native, { ...input, cwd: resolveSendCwd(this.config.workspaceRoot, input.cwd ?? null), catalog })
+      const roots = effectiveWorkspaceRoots(this.store, this.config.workspaceRoot)
+      const defaultCwd = resolveSendCwd(roots, input.defaultCwd ?? null)
+      const cwd = input.cwd === undefined ? defaultCwd : resolveSendCwd(roots, input.cwd)
+      return createBotWithMainBinding(this.store, this.native, { ...input, defaultCwd, cwd, catalog })
     })
   }
 
   authorizeCreation(input: Parameters<typeof authorizeCreation>[1]) { return authorizeCreation(this, input) }
   listBots() { return listBots(this.store) }
   settings() { return readSettings(this.store) }
+  updateUserProfile(input: HostCommandRequests['updateUserProfile']) { return updateUserProfile(this.store, input) }
+  readCharter(input: Parameters<typeof readCharter>[1]) { return readCharter(this, input) }
+  saveCharter(input: Parameters<typeof saveCharter>[1]) { return saveCharter(this, input) }
   setPrimaryBot(botId: string, expectedVersion: number | null) { return setPrimaryBot(this.store, botId, expectedVersion) }
 
   async updateDefaults(
@@ -182,6 +198,10 @@ export class ExodusHost {
   }
 
   updateBotProfile(input: Parameters<typeof updateBotProfile>[1]) {
+    if (input.defaultCwd !== undefined) {
+      const roots = effectiveWorkspaceRoots(this.store, this.config.workspaceRoot)
+      input = { ...input, defaultCwd: resolveSendCwd(roots, input.defaultCwd) }
+    }
     const policy = input.skillFilterPolicy
     if (policy == null) return updateBotProfile(this.store, input)
     return this.creating(async () => {
@@ -210,9 +230,12 @@ export class ExodusHost {
     return this.creating(async () => {
       const catalog = await this.catalog()
       options.admit?.()
+      const roots = effectiveWorkspaceRoots(this.store, this.config.workspaceRoot)
+      const resolved = items.map(item => item.defaultCwd === undefined ? item
+        : { ...item, defaultCwd: resolveSendCwd(roots, item.defaultCwd) })
       const result = options.retry === true
-        ? retryBatchCreateFailures(this.store, requestId, items, catalog)
-        : batchCreateBots(this.store, requestId, items, catalog, options)
+        ? retryBatchCreateFailures(this.store, requestId, resolved, catalog)
+        : batchCreateBots(this.store, requestId, resolved, catalog, options)
       const failures = [...result.failures]
       const botIds: string[] = []
       for (const bot of result.bots) {

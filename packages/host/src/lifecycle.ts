@@ -7,6 +7,7 @@ import { isTerminalWorkItemStatus } from '@exodus/protocol'
 import { beginAlayaBotLifecycle, finishAlayaPrivatePurge, recoverAlayaLifecycleBarriers } from './alaya-lifecycle.ts'
 import { closeBindingsForBot, reopenMainBindings, sessionIdsForBot } from './bindings.ts'
 import { drainMainCreation, ensureMainBinding } from './bot-creation.ts'
+import { purgeBotCharterFile } from './charters.ts'
 import { denied, notFound, versionConflict } from './errors.ts'
 import { getBot, readSettings, requireActiveBot, setBotLifecycle } from './identity.ts'
 import type { NativeRuntime } from './native-runtime.ts'
@@ -98,7 +99,6 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
     retireDeliveries(store, botId)
     if (kind === 'permanent_delete') {
       purgePrivateState(store, botId)
-      setItem(store, id, 'exodus_private_snapshot', 'completed', 'private metadata purged')
     }
     store.appendEvent(kind === 'archive' ? 'bot/archive-intent' : 'bot/delete-intent', { botId, opId: id })
     return id
@@ -147,16 +147,33 @@ async function finishOp(store: HostStore, native: NativeRuntime, opId: string): 
     // Never destroy the only native attachment evidence while its cleanup is unknown.
     if (target.kind === 'attachment' && result.kind !== 'accepted') break
   }
-  const outcome = op.kind === 'permanent_delete' ? await finishAlayaPrivatePurge(store, op.botId) : undefined
+  const outcomes: CleanupItem[] = []
+  if (op.kind === 'permanent_delete') {
+    if (op.items.some(entry => entry.kind === 'exodus_private_snapshot' && entry.state === 'pending')) {
+      outcomes.push(purgePrivateCharter(store, op.botId))
+    }
+    outcomes.push(await finishAlayaPrivatePurge(store, op.botId))
+  }
   store.transact(() => {
-    const previous = op.items.find(entry => entry.kind === outcome?.kind)
-    const changed = outcome !== undefined && (previous?.state !== outcome.state || previous.detail !== outcome.detail)
-    if (changed) {
+    let changed = false
+    for (const outcome of outcomes) {
+      const previous = op.items.find(entry => entry.kind === outcome.kind)
+      if (previous?.state === outcome.state && previous.detail === outcome.detail) continue
       setItem(store, opId, outcome.kind, outcome.state, outcome.detail)
       store.db.prepare('UPDATE lifecycle_ops SET version = version + 1 WHERE op_id = ?').run(opId)
+      changed = true
     }
     finalizeFromReceipts(store, op, changed)
   })
+}
+
+function purgePrivateCharter(store: HostStore, botId: string): CleanupItem {
+  try {
+    purgeBotCharterFile(store, botId)
+    return item('exodus_private_snapshot', 'completed', 'private metadata and Bot charter purged')
+  } catch {
+    return item('exodus_private_snapshot', 'pending', 'Bot charter file cleanup pending')
+  }
 }
 
 function finalizeFromReceipts(store: HostStore, op: LifecycleOp, reconciled: boolean): void {
@@ -175,7 +192,9 @@ function finalizeFromReceipts(store: HostStore, op: LifecycleOp, reconciled: boo
     setItem(store, op.opId, 'running_work', workState, workState === 'completed' ? 'owned work cancelled' : 'worker session stop unknown')
     reconciled = true
   }
-  if (!complete) return
+  if (!complete || (op.kind === 'permanent_delete' && store.db.prepare(
+    "SELECT 1 FROM lifecycle_items WHERE op_id = ? AND kind = 'exodus_private_snapshot' AND state != 'completed'",
+  ).get(op.opId) !== undefined)) return
   let bot = getBot(store, op.botId)
   if (op.kind === 'archive') {
     if (bot.lifecycleState !== 'archiving_pending' || latestOp(store, op.botId, 'archive')?.opId !== op.opId) return
@@ -245,7 +264,9 @@ function purgePrivateState(store: HostStore, botId: string): void {
     for (const table of ['accepted_requests', 'outbox', 'message_read_state', 'message_versions', 'native_actions']) store.db.prepare(`DELETE FROM ${table} WHERE binding_id = ?`).run(id)
     store.db.prepare("DELETE FROM alert_state WHERE scope_kind = 'binding' AND scope_id = ?").run(id)
   }
-  store.db.prepare('UPDATE bots SET default_provider_id = NULL, default_model_id = NULL, default_effort = NULL, skill_filter_policy = NULL, readiness_state = ? WHERE bot_id = ?').run('model_unavailable', botId)
+  store.db.prepare(`UPDATE bots SET default_provider_id = NULL, default_model_id = NULL, default_effort = NULL,
+    skill_filter_policy = NULL, system_prompt = NULL, default_cwd = NULL, readiness_state = ? WHERE bot_id = ?`).run('model_unavailable', botId)
+  store.db.prepare('DELETE FROM charter_documents WHERE bot_id = ?').run(botId)
   store.db.prepare(`UPDATE session_bindings SET cwd = NULL, workspace_target = NULL, cut_point_ref = NULL, parent_binding_id = NULL,
     work_item_id = CASE WHEN kind IN ('ephemeral_worker', 'bot_fork') THEN work_item_id ELSE NULL END
     WHERE bot_id = ? OR caller_bot_id = ?`).run(botId, botId)

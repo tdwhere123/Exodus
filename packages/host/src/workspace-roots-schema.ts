@@ -19,3 +19,8 @@ export function addAuthorizedWorkspaceRoot(store: HostStore, rootPath: string): 
     'INSERT OR IGNORE INTO authorized_workspace_roots (root_path, added_at) VALUES (?, ?)',
   ).run(rootPath, Date.now())
 }
+
+export function effectiveWorkspaceRoots(store: HostStore, baseRoot: string | undefined): string[] {
+  const extra = listAuthorizedWorkspaceRoots(store)
+  return baseRoot === undefined ? extra : [baseRoot, ...extra]
+}

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { HostEvent } from '@exodus/protocol'
 import { ALAYA_ACL_MIGRATION_SQL } from './alaya-acl-schema.ts'
 import { ALAYA_ENGINE_MIGRATION_SQL } from './alaya-engine-schema.ts'
+import { CHARTER_PROFILE_MIGRATION_SQL } from './charter-profile-schema.ts'
 import { CORE_MIGRATIONS } from './core-migrations.ts'
 import { IMPORT_MIGRATION_SQL } from './import-schema.ts'
 import { MODEL_CONNECTIONS_MIGRATION_SQL } from './model-connections-schema.ts'
@@ -19,6 +20,7 @@ const MIGRATIONS: readonly string[] = [
   ALAYA_ACL_MIGRATION_SQL,
   ALAYA_ENGINE_MIGRATION_SQL,
   WORKSPACE_ROOTS_MIGRATION_SQL,
+  CHARTER_PROFILE_MIGRATION_SQL,
 ]
 
 function processStart(pid: number): string {
@@ -39,9 +41,9 @@ export class HostStore {
   private readonly eventListeners = new Set<(event: HostEvent) => void>()
   private pendingEvents: HostEvent[] | undefined
 
-  constructor(path: string) {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
-    this.db = new DatabaseSync(path)
+  constructor(readonly databasePath: string) {
+    if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true })
+    this.db = new DatabaseSync(databasePath)
     this.db.exec('PRAGMA journal_mode = WAL')
     this.db.exec('PRAGMA busy_timeout = 5000')
     this.db.exec('PRAGMA foreign_keys = ON')
