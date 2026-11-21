@@ -1,5 +1,11 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import type { ExodusHostPort, ImportSurfacePort, MemorySurfacePort, WorkspaceSurfacePort } from '@exodus/protocol'
+import type {
+  ExodusHostPort,
+  ImportSurfacePort,
+  MemorySurfacePort,
+  ModelConnectionsSurfacePort,
+  WorkspaceSurfacePort,
+} from '@exodus/protocol'
 import { unwiredWorkspaceSurface } from './live-workspace-surface.ts'
 
 export type ClientSurfaces = {
@@ -8,6 +14,7 @@ export type ClientSurfaces = {
   readonly importPort: ImportSurfacePort
   readonly memoryPort: MemorySurfacePort
   readonly workspacePort?: WorkspaceSurfacePort | undefined
+  readonly modelConnectionsPort?: ModelConnectionsSurfacePort | undefined
 }
 
 const SurfacesContext = createContext<ClientSurfaces | null>(null)

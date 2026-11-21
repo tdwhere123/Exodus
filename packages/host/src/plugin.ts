@@ -5,26 +5,17 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { refuseUnconnectedMemory, type ContextAuthorizationPort, type HostEventCursor, type LifecycleOpKind, type QuoteRef, type UsageLedgerQuery } from '@exodus/protocol'
 import { listActionRequired, respondActionRequired } from './action-required.ts'
-import { insertBinding, bindingBySession, managedBindingBySession, mainBindingForBot } from './bindings.ts'
 import { authorizeCreation, mountCreationTool } from './creation-admission.ts'
 import { createBotWithMainBinding, ensureMainBinding, recoverMainBindings } from './bot-creation.ts'
 import { readBotSkills, validateBotSkillPolicy } from './bot-skills.ts'
 import { forkSession, mergeWorkResult } from './fork-session.ts'
 import {
-  batchCreateBots,
-  getBot,
-  listBots,
-  readSettings,
-  retryBatchCreateFailures,
-  setPrimaryBot,
-  updateBotDefaults,
-  updateBotProfile,
-  type BatchCreateItem,
-  type CreateBotInput,
-  type ModelCatalogEntry,
+  batchCreateBots, getBot, listBots, readSettings, retryBatchCreateFailures,
+  setPrimaryBot, updateBotDefaults, updateBotProfile,
+  type BatchCreateItem, type CreateBotInput, type ModelCatalogEntry,
 } from './identity.ts'
 import { mountImportRemote, type ImportCaptureSink } from './import-remote.ts'
-import { archiveBot, latestOp, lifecycleBarrierActive, permanentlyDeleteBot, restoreBot, recoverLifecycle, drainLifecycle } from './lifecycle.ts'
+import { archiveBot, latestOp, permanentlyDeleteBot, restoreBot, recoverLifecycle, drainLifecycle } from './lifecycle.ts'
 import { readLifecycleImpact } from './lifecycle-impact.ts'
 import { installExecution, prepareHostComposition } from './execution.ts'
 import { createLiveNative } from './live-native.ts'
@@ -35,6 +26,7 @@ import { eventsSince, markRead, readAlerts, readRoomAlerts, refuseMemorySearch, 
 import { readProviderDirectory } from './provider-directory.ts'
 import { cancelWorkItemAndStop, editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
 import { mountExodusRemote } from './remotes.ts'
+import { mountModelConnections } from './model-connections-remote.ts'
 import { reconcileRichUiAction, submitRichUiAction } from './rich-ui-actions.ts'
 import { readRichUiDataset } from './rich-ui-datasets.ts'
 import { mountRichUiTool } from './rich-ui-tool.ts'
@@ -53,9 +45,7 @@ import { HostStore } from './store.ts'
 import { readUsageLedger } from './usage-ledger.ts'
 import { recoverWorkItems } from './work-recovery.ts'
 import type { WorkTurns } from './work-item-queries.ts'
-import {
-  createWorkItem, getWorkItem, listAttempts, listWorkItems,
-} from './work-items.ts'
+import { createWorkItem, getWorkItem, listAttempts, listWorkItems } from './work-items.ts'
 import { dispatchWorker } from './worker-dispatch.ts'
 import { registerWorkerPreset } from './worker-preset.ts'
 import { mountWorkspaceRemote } from './workspace-remote.ts'
@@ -97,12 +87,18 @@ export class ExodusHost {
     const unremote = mountExodusRemote(ctx, this)
     const unimport = mountImportRemote(ctx, this)
     const unworkspace = mountWorkspaceRemote(ctx, this)
+    const unmodels = mountModelConnections(ctx, this.store, native)
     const untool = mountCreationTool(ctx, this)
     const unrichUiTool = mountRichUiTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
     const unstream = native.onAssistantStream((sessionId, frame) => projectRoomStreamFrame(this.store, sessionId, frame))
     this.uninstall = async () => {
-      const remoteDisposal = Promise.all([unremote.dispose(), unimport.dispose(), unworkspace.dispose()])
+      const remoteDisposal = Promise.all([
+        unremote.dispose(),
+        unimport.dispose(),
+        unworkspace.dispose(),
+        unmodels.dispose(),
+      ])
       untool()
       unrichUiTool()
       await remoteDisposal
@@ -112,11 +108,8 @@ export class ExodusHost {
       await unprojection()
       unpreset()
     }
-<<<<<<< HEAD
-    this.ready = Promise.all([unremote, unimport]).then(() => recoverLifecycle(this.store, native))
-=======
-    this.ready = Promise.all([unremote, unworkspace]).then(() => recoverLifecycle(this.store, native))
->>>>>>> tdwhere123/workspace-ide-live-wiring
+    this.ready = Promise.all([Promise.resolve(unremote), Promise.resolve(unimport), Promise.resolve(unworkspace), unmodels.ready])
+      .then(() => recoverLifecycle(this.store, native))
       .then(() => deleteRoomSessionOrphans(this.store, native))
       .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))
@@ -140,29 +133,12 @@ export class ExodusHost {
     return this.disposal
   }
 
-  catalog() {
-    return this.native.listModelCatalog()
-  }
-
-  usageLedger(query: UsageLedgerQuery) {
-    return readUsageLedger(this.store, this.native, query)
-  }
-
-  providerDirectory() {
-    return readProviderDirectory(this.native)
-  }
-
-  botSkills(botId: string) {
-    return readBotSkills(this.store, this.native, botId)
-  }
-
-  lifecycleImpact(botId: string) {
-    return readLifecycleImpact(this.store, botId)
-  }
-
-  lifecycleOp(botId: string, kind: LifecycleOpKind) {
-    return latestOp(this.store, botId, kind) ?? null
-  }
+  catalog() { return this.native.listModelCatalog() }
+  usageLedger(query: UsageLedgerQuery) { return readUsageLedger(this.store, this.native, query) }
+  providerDirectory() { return readProviderDirectory(this.native) }
+  botSkills(botId: string) { return readBotSkills(this.store, this.native, botId) }
+  lifecycleImpact(botId: string) { return readLifecycleImpact(this.store, botId) }
+  lifecycleOp(botId: string, kind: LifecycleOpKind) { return latestOp(this.store, botId, kind) ?? null }
 
   private creating<T>(action: () => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error('Exodus Host owner is closed'))
@@ -178,30 +154,16 @@ export class ExodusHost {
     })
   }
 
-  authorizeCreation(input: Parameters<typeof authorizeCreation>[1]) {
-    return authorizeCreation(this, input)
-  }
-
-  listBots() {
-    return listBots(this.store)
-  }
-
-  settings() {
-    return readSettings(this.store)
-  }
-
-  setPrimaryBot(botId: string, expectedVersion: number | null) {
-    return setPrimaryBot(this.store, botId, expectedVersion)
-  }
+  authorizeCreation(input: Parameters<typeof authorizeCreation>[1]) { return authorizeCreation(this, input) }
+  listBots() { return listBots(this.store) }
+  settings() { return readSettings(this.store) }
+  setPrimaryBot(botId: string, expectedVersion: number | null) { return setPrimaryBot(this.store, botId, expectedVersion) }
 
   async updateDefaults(
     botId: string,
     patch: Omit<Parameters<typeof updateBotDefaults>[2], 'catalog'> & { catalog?: readonly ModelCatalogEntry[] },
   ) {
-    return updateBotDefaults(this.store, botId, {
-      ...patch,
-      catalog: patch.catalog ?? await this.catalog(),
-    })
+    return updateBotDefaults(this.store, botId, { ...patch, catalog: patch.catalog ?? await this.catalog() })
   }
 
   updateBotProfile(input: Parameters<typeof updateBotProfile>[1]) {
@@ -249,137 +211,50 @@ export class ExodusHost {
     return acceptSend(this.store, this.native, this.config.workspaceRoot, input)
   }
 
-  reconcile(requestId: string) {
-    return reconcileSend(this.store, this.native, requestId)
-  }
-
-  queue(bindingId: string) {
-    return queueView(this.store, this.native, bindingId)
-  }
-
-  editQueued(input: Parameters<typeof editQueuedText>[2]) {
-    return editQueuedText(this.store, this.native, input)
-  }
-
-  removeQueued(input: Parameters<typeof removeQueuedItem>[2]) {
-    return removeQueuedItem(this.store, this.native, input)
-  }
-
-  refuseQueuedSteer() {
-    refuseQueuedSteerConversion()
-  }
-
-  stop(input: { readonly bindingId: string, readonly turn: number }) {
-    return stopCurrentTurn(this.store, this.native, input)
-  }
-
-  setEmergencyStop(active: boolean, expectedVersion: number | null = null) {
-    return setEmergencyStop(this.store, this.native, active, expectedVersion)
-  }
-
-  archive(botId: string, successorPrimaryBotId: string | null = null, expectedVersion: number | null = null) {
-    return archiveBot(this.store, this.native, botId, successorPrimaryBotId, expectedVersion)
-  }
-
+  reconcile(requestId: string) { return reconcileSend(this.store, this.native, requestId) }
+  queue(bindingId: string) { return queueView(this.store, this.native, bindingId) }
+  editQueued(input: Parameters<typeof editQueuedText>[2]) { return editQueuedText(this.store, this.native, input) }
+  removeQueued(input: Parameters<typeof removeQueuedItem>[2]) { return removeQueuedItem(this.store, this.native, input) }
+  refuseQueuedSteer() { refuseQueuedSteerConversion() }
+  stop(input: { readonly bindingId: string, readonly turn: number }) { return stopCurrentTurn(this.store, this.native, input) }
+  setEmergencyStop(active: boolean, expectedVersion: number | null = null) { return setEmergencyStop(this.store, this.native, active, expectedVersion) }
+  archive(botId: string, successorPrimaryBotId: string | null = null, expectedVersion: number | null = null) { return archiveBot(this.store, this.native, botId, successorPrimaryBotId, expectedVersion) }
   restore(botId: string, expectedVersion: number | null = null) {
     // Restore may acquire a missing Main: retain the owner through publication, as for creation.
     return this.creating(() => restoreBot(this.store, this.native, botId, expectedVersion))
   }
-
-  permanentlyDelete(botId: string, successorPrimaryBotId: string | null = null, expectedVersion: number | null = null) {
-    return permanentlyDeleteBot(this.store, this.native, botId, successorPrimaryBotId, expectedVersion)
-  }
-
-  events(cursor: HostEventCursor) {
-    return eventsSince(this.store, cursor)
-  }
-
-  markRead(bindingId: string, state: Parameters<typeof markRead>[2]) {
-    markRead(this.store, bindingId, state)
-  }
-
-  alerts(scopeKind: 'binding' | 'room', scopeId: string) {
-    return scopeKind === 'room' ? readRoomAlerts(this.store, scopeId) : readAlerts(this.store, scopeKind, scopeId)
-  }
-
-  searchMain(query: string, authorizedBotIds: readonly string[]) {
-    return searchMain(this.store, this.native, query, authorizedBotIds)
-  }
-
-  searchRoom(input: Parameters<typeof searchRoom>[1]) {
-    return searchRoom(this.store, input)
-  }
-
-  searchMemory(): never {
-    return refuseMemorySearch()
-  }
-
-  recallMemory(): never {
-    refuseUnconnectedMemory('recall')
-  }
-
-  createWorkItem(input: Parameters<typeof createWorkItem>[1]) {
-    return createWorkItem(this.store, input)
-  }
-  listWorkItems(filter: Parameters<typeof listWorkItems>[1] = {}) {
-    return listWorkItems(this.store, filter)
-  }
-  getWorkItem(workItemId: string) {
-    return getWorkItem(this.store, workItemId)
-  }
-  listAttempts(workItemId: string) {
-    return listAttempts(this.store, workItemId)
-  }
-  cancelWorkItem(input: { readonly workItemId: string, readonly expectedVersion: number, readonly reason?: string }) {
-    return cancelWorkItemAndStop(this.store, this.native, input)
-  }
-  dispatchWorker(input: Parameters<typeof dispatchWorker>[3]) {
-    return this.creating(() => dispatchWorker(this.store, this.native, this.config.workspaceRoot, input))
-  }
-  forkSession(input: Parameters<typeof forkSession>[3]) {
-    return this.creating(() => forkSession(this.store, this.native, this.config.workspaceRoot, input))
-  }
-  mergeWorkResult(input: Parameters<typeof mergeWorkResult>[1]) {
-    return mergeWorkResult(this.store, input)
-  }
-  listActionRequired(filter: Parameters<typeof listActionRequired>[1] = {}) {
-    return listActionRequired(this.store, filter)
-  }
-  respondActionRequired(input: Parameters<typeof respondActionRequired>[2]) {
-    return respondActionRequired(this.store, this.native, input)
-  }
-  createRoutine(input: Parameters<typeof createRoutine>[1]) {
-    return createRoutine(this.store, input)
-  }
-  listRoutines(filter: Parameters<typeof listRoutines>[1] = {}) {
-    return listRoutines(this.store, filter)
-  }
+  permanentlyDelete(botId: string, successorPrimaryBotId: string | null = null, expectedVersion: number | null = null) { return permanentlyDeleteBot(this.store, this.native, botId, successorPrimaryBotId, expectedVersion) }
+  events(cursor: HostEventCursor) { return eventsSince(this.store, cursor) }
+  markRead(bindingId: string, state: Parameters<typeof markRead>[2]) { markRead(this.store, bindingId, state) }
+  alerts(scopeKind: 'binding' | 'room', scopeId: string) { return scopeKind === 'room' ? readRoomAlerts(this.store, scopeId) : readAlerts(this.store, scopeKind, scopeId) }
+  searchMain(query: string, authorizedBotIds: readonly string[]) { return searchMain(this.store, this.native, query, authorizedBotIds) }
+  searchRoom(input: Parameters<typeof searchRoom>[1]) { return searchRoom(this.store, input) }
+  searchMemory(): never { return refuseMemorySearch() }
+  recallMemory(): never { refuseUnconnectedMemory('recall') }
+  createWorkItem(input: Parameters<typeof createWorkItem>[1]) { return createWorkItem(this.store, input) }
+  listWorkItems(filter: Parameters<typeof listWorkItems>[1] = {}) { return listWorkItems(this.store, filter) }
+  getWorkItem(workItemId: string) { return getWorkItem(this.store, workItemId) }
+  listAttempts(workItemId: string) { return listAttempts(this.store, workItemId) }
+  cancelWorkItem(input: { readonly workItemId: string, readonly expectedVersion: number, readonly reason?: string }) { return cancelWorkItemAndStop(this.store, this.native, input) }
+  dispatchWorker(input: Parameters<typeof dispatchWorker>[3]) { return this.creating(() => dispatchWorker(this.store, this.native, this.config.workspaceRoot, input)) }
+  forkSession(input: Parameters<typeof forkSession>[3]) { return this.creating(() => forkSession(this.store, this.native, this.config.workspaceRoot, input)) }
+  mergeWorkResult(input: Parameters<typeof mergeWorkResult>[1]) { return mergeWorkResult(this.store, input) }
+  listActionRequired(filter: Parameters<typeof listActionRequired>[1] = {}) { return listActionRequired(this.store, filter) }
+  respondActionRequired(input: Parameters<typeof respondActionRequired>[2]) { return respondActionRequired(this.store, this.native, input) }
+  createRoutine(input: Parameters<typeof createRoutine>[1]) { return createRoutine(this.store, input) }
+  listRoutines(filter: Parameters<typeof listRoutines>[1] = {}) { return listRoutines(this.store, filter) }
   async triggerRoutine(input: { readonly routineId: string, readonly dedupeKey: string, readonly hasNewEvent: boolean, readonly eventPayload?: Record<string, unknown>, readonly occurrenceAt?: number }) {
     const result = evaluateRoutineTrigger(this.store, { ...input, now: Date.now() })
     if (result.deliveryId !== null) await dispatchOrReconcile(this.store, new HostNativeDelivery(this.store, this.native), result.deliveryId)
     return result
   }
-  updateRoutine(input: { readonly routineId: string, readonly expectedVersion: number, readonly enabled: boolean }) {
-    return updateRoutine(this.store, input.routineId, input.expectedVersion, input.enabled)
-  }
-  setContextAuthorization(port: ContextAuthorizationPort | undefined) {
-    this.contextAuthorization = port
-  }
-  setRoomContextInjection(enabled: boolean) {
-    this.roomContextInjection = enabled
-  }
-  createRoom(input: Parameters<typeof createRoom>[1]) {
-    return createRoom(this.store, input)
-  }
-  getRoom(roomId: string) {
-    return getRoom(this.store, roomId)
-  }
-  listRooms(input: Parameters<typeof listRooms>[1] = {}) {
-    return listRooms(this.store, input)
-  }
-  addRoomMember(input: { readonly roomId: string, readonly botId: string, readonly expectedVersion: number }) {
-    return addRoomMember(this.store, input.roomId, input.botId, input.expectedVersion)
-  }
+  updateRoutine(input: { readonly routineId: string, readonly expectedVersion: number, readonly enabled: boolean }) { return updateRoutine(this.store, input.routineId, input.expectedVersion, input.enabled) }
+  setContextAuthorization(port: ContextAuthorizationPort | undefined) { this.contextAuthorization = port }
+  setRoomContextInjection(enabled: boolean) { this.roomContextInjection = enabled }
+  createRoom(input: Parameters<typeof createRoom>[1]) { return createRoom(this.store, input) }
+  getRoom(roomId: string) { return getRoom(this.store, roomId) }
+  listRooms(input: Parameters<typeof listRooms>[1] = {}) { return listRooms(this.store, input) }
+  addRoomMember(input: { readonly roomId: string, readonly botId: string, readonly expectedVersion: number }) { return addRoomMember(this.store, input.roomId, input.botId, input.expectedVersion) }
   removeRoomMember(input: Parameters<typeof removeRoomMember>[1]) {
     return this.creating(async () => {
       const removed = removeRoomMember(this.store, input)
@@ -387,9 +262,7 @@ export class ExodusHost {
       return removed
     })
   }
-  handoffCoordinator(input: { readonly roomId: string, readonly nextCoordinatorBotId: string, readonly expectedVersion: number }) {
-    return handoffCoordinator(this.store, input.roomId, input.nextCoordinatorBotId, input.expectedVersion)
-  }
+  handoffCoordinator(input: { readonly roomId: string, readonly nextCoordinatorBotId: string, readonly expectedVersion: number }) { return handoffCoordinator(this.store, input.roomId, input.nextCoordinatorBotId, input.expectedVersion) }
   archiveRoom(input: { readonly roomId: string, readonly expectedVersion: number }) {
     return this.creating(async () => {
       const archived = archiveRoom(this.store, input.roomId, input.expectedVersion)
@@ -419,36 +292,16 @@ export class ExodusHost {
       return sendRoomMessage(this.store, this.native, this.config.workspaceRoot, input, undefined, { sessionId: caller.id, turn })
     })
   }
-  cancelRoomDelivery(input: Parameters<typeof cancelRoomDelivery>[2]) {
-    return this.creating(() => cancelRoomDelivery(this.store, this.native, input))
-  }
-  markRoomRead(input: Parameters<typeof markRoomRead>[1]) {
-    return markRoomRead(this.store, input)
-  }
-  roomMessages(input: Parameters<typeof listRoomMessages>[1]) {
-    return listRoomMessages(this.store, input)
-  }
-  roomContextUsage(input: Parameters<typeof roomContextUsage>[2]) {
-    return roomContextUsage(this.store, this.native, input)
-  }
-  bindingContextUsage(bindingId: string) {
-    return readBindingUsage(this.store, this.native, bindingId)
-  }
-  richUiViews(input: Parameters<typeof listRichUiViews>[1]) {
-    return listRichUiViews(this.store, input)
-  }
-  richUiDataset(input: Parameters<typeof readRichUiDataset>[1]) {
-    return readRichUiDataset(this.store, input)
-  }
-  richUiSubmit(input: Parameters<typeof submitRichUiAction>[1]) {
-    return submitRichUiAction(this.store, input)
-  }
-  richUiReconcile(input: Parameters<typeof reconcileRichUiAction>[1]) {
-    return reconcileRichUiAction(this.store, input)
-  }
-  createRoomSummary(input: Parameters<typeof createRoomSummary>[1]) {
-    return createRoomSummary(this.store, input)
-  }
+  cancelRoomDelivery(input: Parameters<typeof cancelRoomDelivery>[2]) { return this.creating(() => cancelRoomDelivery(this.store, this.native, input)) }
+  markRoomRead(input: Parameters<typeof markRoomRead>[1]) { return markRoomRead(this.store, input) }
+  roomMessages(input: Parameters<typeof listRoomMessages>[1]) { return listRoomMessages(this.store, input) }
+  roomContextUsage(input: Parameters<typeof roomContextUsage>[2]) { return roomContextUsage(this.store, this.native, input) }
+  bindingContextUsage(bindingId: string) { return readBindingUsage(this.store, this.native, bindingId) }
+  richUiViews(input: Parameters<typeof listRichUiViews>[1]) { return listRichUiViews(this.store, input) }
+  richUiDataset(input: Parameters<typeof readRichUiDataset>[1]) { return readRichUiDataset(this.store, input) }
+  richUiSubmit(input: Parameters<typeof submitRichUiAction>[1]) { return submitRichUiAction(this.store, input) }
+  richUiReconcile(input: Parameters<typeof reconcileRichUiAction>[1]) { return reconcileRichUiAction(this.store, input) }
+  createRoomSummary(input: Parameters<typeof createRoomSummary>[1]) { return createRoomSummary(this.store, input) }
 }
 
 export function applyExodusHost(ctx: Context, config: HostPluginConfig): ExodusHost {

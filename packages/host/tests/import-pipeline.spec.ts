@@ -153,7 +153,7 @@ describe('external redacted import pipeline', () => {
     chains.push(hostChain)
     const service = createImportService(hostChain.host.store)
 
-    // Never auto-reads ~/.codex or ~/.claude before explicit grant.
+    // Never auto-reads local Codex or Claude CLI transcript directories before explicit grant.
     const initialTools = await service.listTools()
     expect(initialTools).toEqual({
       status: 'ok',

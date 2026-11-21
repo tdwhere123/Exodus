@@ -236,7 +236,8 @@ export function FirstBotFlow({
               data-action="continue-connect-model"
               onClick={onOpenModelSetup}
             >
-              继续连接模型
+              <span>先配置模型服务商与 API Key</span>
+              <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
             </button>
           )}
         </div>

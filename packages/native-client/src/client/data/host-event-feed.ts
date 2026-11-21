@@ -285,9 +285,12 @@ export function useHostSnapshot({
           cursorRef.current = { seq: page.nextSeq, instanceId: page.instanceId }
           if (page.events.length > 0) {
             setLastEvents(page.events)
-            const resynced = await hostPort.request('events', { cursor: { kind: 'resync' } })
+            const [resynced, models] = await Promise.all([
+              hostPort.request('events', { cursor: { kind: 'resync' } }),
+              page.events.some(ev => ev.type === 'models/updated') ? hostPort.request('catalog', {}) : Promise.resolve(undefined),
+            ])
             if (mountedRef.current && resynced.kind === 'resync') {
-              applyResyncSnapshot(resynced.snapshot)
+              applyResyncSnapshot(resynced.snapshot, models)
               await fetchActiveRoomPage(activeRoomIdRef.current)
             }
           }

@@ -275,7 +275,7 @@ export function AppShell({
       ? readCenterMessageAnchor(routeKind, targetId) : null
     setRouteState(prev => enterStaticRoute(prev, kind, { anchorMessageId, rightPanelTab: activeRightPanelTab, ...extras }))
   }
-  const openProfile = () => openStatic('profile')
+  const openProfile = (tab?: 'overview' | 'usage' | 'memory' | 'connections') => openStatic('profile', tab ? { profileTab: tab } : undefined)
   const navigateFromStatic = (next: PersistedRouteState) => {
     const validated = validateRestoredRoute(next, bots, rooms, settings)
     setFallbackNotice(validated.fallbackNotice)
@@ -411,7 +411,7 @@ export function AppShell({
           restoreFocusRef.current = el; setQuickCreateKind(kind); setQuickCreateOpen(true)
         }}
         onOpenImport={el => { restoreFocusRef.current = el; setImportOpen(true) }}
-        onSelectProfile={openProfile} onSelectSettings={() => openStatic('settings')}
+        onSelectProfile={() => openProfile()} onSelectSettings={() => openStatic('settings')}
       />
 
       <CenterWorkspace
@@ -433,7 +433,7 @@ export function AppShell({
         suppressHeaderProvenance={suppressHeaderProvenance}
         activeBranchView={branchNav.activeBranchView}
         anchorMessageId={routeState.anchorMessageId}
-        profileRoute={{ memoryFocus: routeState.memoryFocus, rooms, returnContext: routeState.returnContext, onReturn: returnToConversation, onJumpToMessage: jumpToMessage }}
+        profileRoute={{ memoryFocus: routeState.memoryFocus, initialTab: routeState.profileTab, rooms, returnContext: routeState.returnContext, onReturn: returnToConversation, onJumpToMessage: jumpToMessage }}
         settingsRoute={{ lifecycleFocusBotId: routeState.lifecycleFocus ?? null, returnContext: routeState.returnContext, onReturn: returnToConversation }}
         mockImageDataUrl={initialExtra?.mockImageDataUrl}
         hostPort={hostPort} importPort={importPort} memoryPort={memoryPort}
@@ -469,7 +469,7 @@ export function AppShell({
       <BotContextMenu
         state={contextMenu} activeBotCount={activeBotCount} busy={menuBusy}
         onClose={() => setContextMenu(null)}
-        onViewProfile={openProfile}
+        onViewProfile={() => openProfile()}
         onViewMemory={branchView.kind === 'main' ? handleOpenBotMemory : undefined}
         onSetCoordinator={(bot, room) => { void handleSetCoordinator(bot, room) }}
         onArchiveBot={bot => openStatic('settings', { lifecycleFocus: bot.botId })}
