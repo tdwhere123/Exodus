@@ -98,7 +98,13 @@ export function ArchiveHandoverWizard({ bot, hostPort, onArchive, onClose, progr
         <p className="ex-meta-text ex-lifecycle-dialog__sub" aria-live="polite">第 {step + 1} / {steps.length} 步 · {steps[step]}</p>
       </header>
       {error && <p role="alert" className="ex-profile-editor__error">{error}</p>}
-      {!impact && !error && <p className="ex-meta-text" role="status">正在读取归档影响</p>}
+      {!impact && !error && (
+        <div className="ex-skeleton-group" role="status" aria-label="正在读取归档影响">
+          <span className="ex-meta-text">正在读取归档影响…</span>
+          <span className="ex-skeleton ex-skeleton--line" aria-hidden="true" />
+          <span className="ex-skeleton ex-skeleton--line-short" aria-hidden="true" />
+        </div>
+      )}
       {impact && (
         <div className="ex-lifecycle-dialog__body">
           {step === 0 && (
@@ -175,7 +181,13 @@ export function ArchiveHandoverWizard({ bot, hostPort, onArchive, onClose, progr
         {step > 0 && <button type="button" className="ex-btn ex-btn--ghost" disabled={submitting} onClick={() => setStep(step - 1)}>上一步</button>}
         <button type="button" className="ex-btn ex-btn--ghost" disabled={submitting} onClick={onClose}>取消</button>
         {impact && (step === 4 ? (
-          <button type="button" className="ex-btn ex-btn--primary" disabled={submitting} data-lifecycle-submitting={submitting ? true : undefined} onClick={() => void confirm(impact)}>
+          <button
+            type="button"
+            className={submitting ? 'ex-btn ex-btn--primary ex-btn-pending-glow' : 'ex-btn ex-btn--primary'}
+            disabled={submitting}
+            data-lifecycle-submitting={submitting ? true : undefined}
+            onClick={() => void confirm(impact)}
+          >
             {submitting ? '正在归档…' : '确认归档'}
           </button>
         ) : (

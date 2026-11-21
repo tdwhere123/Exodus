@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { PanelRight, UserRound } from 'lucide-react'
 import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
@@ -6,8 +6,9 @@ import { BotOrb } from '../orb/bot-orb.tsx'
 import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { ActiveBranchView, StageWorkerItem } from './branch-view-models.ts'
+import { useSharedIdentityFlight } from './identity-shared-flight.ts'
 import { FLOATING_STAGE_METRICS } from './liquid-peer-layout.ts'
-import { LiquidPeerStage } from './liquid-peer-stage.tsx'
+import { LiquidPeerStage, NameMemoryMorph } from './liquid-peer-stage.tsx'
 
 export interface CenterTopbarShellProps {
   readonly identity: ReactNode
@@ -156,13 +157,19 @@ export function CenterFloatingBotHeader({
   ) => void
   readonly onSelectWorker: (view: WorkerView) => void
 }) {
+  const sharedKey = `bot:${bot.botId}`
+  const orbRef = useRef<HTMLButtonElement>(null)
+  useSharedIdentityFlight(sharedKey, orbRef)
+
   const primary = (
     <>
       <button
+        ref={orbRef}
         type="button"
         className="ex-floating-stage__orb"
         aria-label={`${bot.name}，点击查看记忆，右键快捷菜单`}
         data-action="center-bot-memory"
+        data-shared-identity={sharedKey}
         onClick={e => onOpenBotMemory(bot, e.currentTarget)}
         onContextMenu={e => onBotContextMenu(e, bot, null)}
       >
@@ -177,12 +184,20 @@ export function CenterFloatingBotHeader({
           size={56}
         />
       </button>
-      <span className="ex-peer-stage__primary-label">{bot.name}</span>
+      <button
+        type="button"
+        className="ex-peer-stage__primary-label-btn"
+        aria-label={`${bot.name}，点击查看记忆`}
+        data-action="center-bot-name-memory"
+        onClick={e => onOpenBotMemory(bot, e.currentTarget)}
+      >
+        <NameMemoryMorph name={bot.name} />
+      </button>
     </>
   )
   return (
     <FloatingPeerHeader
-      kind="bot" subjectKey={`bot:${bot.botId}`} primary={primary} workers={workers}
+      kind="bot" subjectKey={sharedKey} primary={primary} workers={workers}
       activeBranchView={activeBranchView} onSelectWorker={onSelectWorker}
     />
   )
@@ -213,13 +228,19 @@ export function CenterFloatingRoomHeader({
   ) => void
   readonly onSelectWorker: (view: WorkerView) => void
 }) {
+  const sharedKey = `room:${room.roomId}`
+  const orbRef = useRef<HTMLButtonElement>(null)
+  useSharedIdentityFlight(sharedKey, orbRef)
+
   const primary = (
     <>
       <button
+        ref={orbRef}
         type="button"
         className="ex-floating-stage__orb"
         aria-label={`${room.name}，点击查看 Room 共享记忆`}
         data-action="center-room-memory"
+        data-shared-identity={sharedKey}
         onClick={e => onOpenRoomMemory(room, e.currentTarget)}
         onContextMenu={e => {
           const coordBot = coordinator ? botMap.get(coordinator.botId) : undefined
@@ -228,12 +249,20 @@ export function CenterFloatingRoomHeader({
       >
         <RoomOrbCluster coordinator={coordinator} members={members} size={48} roomName={room.name} />
       </button>
-      <span className="ex-peer-stage__primary-label">{room.name}</span>
+      <button
+        type="button"
+        className="ex-peer-stage__primary-label-btn"
+        aria-label={`${room.name}，点击查看 Room 共享记忆`}
+        data-action="center-room-name-memory"
+        onClick={e => onOpenRoomMemory(room, e.currentTarget)}
+      >
+        <NameMemoryMorph name={room.name} />
+      </button>
     </>
   )
   return (
     <FloatingPeerHeader
-      kind="room" subjectKey={`room:${room.roomId}`} primary={primary} workers={workers}
+      kind="room" subjectKey={sharedKey} primary={primary} workers={workers}
       activeBranchView={activeBranchView} onSelectWorker={onSelectWorker}
     />
   )
@@ -295,7 +324,7 @@ export function RoomTopbarIdentity({
         }}
       >
         <RoomOrbCluster coordinator={coordinator} members={members} size={24} roomName={room.name} />
-        <span className="ex-center__title">{room.name}</span>
+        {canOpenMemory ? <NameMemoryMorph name={room.name} className="ex-center__title" /> : <span className="ex-center__title">{room.name}</span>}
       </Identity>
       {workerCount > 0 && (
         <button
@@ -374,7 +403,7 @@ export function BotTopbarIdentity({
           attention={status?.attention}
           size={24}
         />
-        <span className="ex-center__title">{bot.name}</span>
+        {canOpenMemory ? <NameMemoryMorph name={bot.name} className="ex-center__title" /> : <span className="ex-center__title">{bot.name}</span>}
       </Identity>
       {workerCount > 0 && (
         <button

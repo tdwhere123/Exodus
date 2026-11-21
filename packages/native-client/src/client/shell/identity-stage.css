@@ -85,6 +85,24 @@
   max-width: 100%;
 }
 
+.ex-stage__name-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 210px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-stage__name-btn:hover,
+.ex-stage__name-btn:focus-visible {
+  background: var(--ex-surface-hover);
+}
+
 .ex-stage__name {
   font-size: var(--ex-text-body);
   font-weight: 600;

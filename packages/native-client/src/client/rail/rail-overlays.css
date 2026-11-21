@@ -1,27 +1,15 @@
 /* Rail overlays: gliding fluid tooltip, bencho:seek inline search, bencho:liq-create single-body menu */
-.ex-rail__fluid-tip-measure {
-  position: absolute;
-  top: -9999px;
-  left: -9999px;
-  visibility: hidden;
-  pointer-events: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ex-space-2);
-  font-size: var(--ex-text-meta);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
 .ex-rail__fluid-tooltip {
-  position: absolute;
-  left: calc(100% + var(--ex-space-2));
+  position: fixed;
+  left: 0;
   top: 0;
-  width: var(--ex-tip-w, auto);
   height: 28px;
-  padding: 0 10px;
+  max-width: 240px;
+  padding: 0 11px;
   border-radius: var(--ex-radius-sm);
   background: var(--ex-popover-surface);
+  -webkit-backdrop-filter: var(--ex-glass-blur-strip);
+  backdrop-filter: var(--ex-glass-blur-strip);
   border: 1px solid var(--ex-border);
   box-shadow: var(--ex-shadow-overlay);
   color: var(--ex-ink);
@@ -36,13 +24,19 @@
   pointer-events: none;
   opacity: 0;
   z-index: 45;
-  transform: translate3d(-4px, calc(var(--ex-tip-y, 0px) - 50%), 0) scale(0.96);
+  transform: translate3d(calc(var(--ex-tip-x, 72px) - 4px), var(--ex-tip-y, 0px), 0) translateY(-50%) scale(0.96);
   transition: opacity var(--ex-dur-micro) var(--ex-ease-out);
 }
 
 .ex-rail__fluid-tooltip[data-visible='true'] {
   opacity: 1;
-  transform: translate3d(0, calc(var(--ex-tip-y, 0px) - 50%), 0) scale(1);
+  transform: translate3d(var(--ex-tip-x, 72px), var(--ex-tip-y, 0px), 0) translateY(-50%) scale(1);
+}
+
+.ex-rail__fluid-tooltip[data-gliding='true'] {
+  transition:
+    opacity var(--ex-dur-micro) var(--ex-ease-out),
+    transform 220ms var(--ex-ease-spring);
 }
 
 .ex-rail__fluid-tip-label {

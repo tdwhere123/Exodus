@@ -31,6 +31,7 @@ import { Composer, normalizeComposerEffort, type ComposerEffort, type ComposerSu
 import { useLiveSessionTranscript } from './live-transcript-source.tsx'
 import { formatEffortLabel, formatModelDisplayName } from './model-label.ts'
 import type { RouteKind } from './route-state.ts'
+import { ScrollIndexRuler } from './scroll-index-ruler.tsx'
 import { SessionQueueStrip } from './session-queue-strip.tsx'
 import {
   consumePendingScrollRestore, peekPendingScrollRestore,
@@ -276,7 +277,7 @@ export function CenterWorkspace({
           {!suppressHeaderProvenance && <ProvenanceRibbon dataSource={hostPort.dataSource} />}
         </div>
       </header>
-      <div className="ex-center__scroll ex-center__scroll--static ex-center__scroll--page">{content}</div>
+      <div key={routeKind} className="ex-center__scroll ex-center__scroll--static ex-center__scroll--page ex-route-enter">{content}</div>
     </main>
   )
   const renderSubView = (
@@ -396,7 +397,7 @@ export function CenterWorkspace({
             />
           )}
           <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>
-            <div ref={laneRef} className="ex-reading-lane">
+            <div key={scopeKey} ref={laneRef} className="ex-reading-lane ex-route-enter">
               {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
               {originUnavailableNotice && (
                 <div className="ex-status-banner ex-status-banner--unknown" data-origin-unavailable="true" role="status">{originUnavailableNotice}</div>
@@ -453,6 +454,7 @@ export function CenterWorkspace({
             scrollRef={scrollRef} contentRef={laneRef} items={spineItems} forks={spineLanes.forks}
             workers={spineLanes.workers} mode="main" scopeKey={scopeKey} onSelectBranchView={onSelectBranchView}
           />
+          <ScrollIndexRuler scrollRef={scrollRef} contentRef={laneRef} items={spineItems} scopeKey={scopeKey} />
           {authoritativeBot && (
             <Composer
               mode="bot" value={draft} disabled={!botReady} sending={sessionSend.sending} sessionRunning={sessionSend.sessionRunning}

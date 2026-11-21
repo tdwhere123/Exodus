@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   AlertCircle,
-  Check,
   ChevronRight,
   Clock,
   FileText,
@@ -12,7 +11,32 @@ import {
 } from 'lucide-react'
 import type { TurnProcessStepView, TurnProcessView } from './center-stream-model.ts'
 
-function StepGlyph({ step }: { readonly step: TurnProcessStepView }) {
+/** Crisp SVG stroke-dashoffset checkmark drawn over 220ms when a step completes. */
+function CheckDrawGlyph({ animate }: { readonly animate: boolean }) {
+  return (
+    <svg
+      className="ex-process__check-svg"
+      data-check-draw={animate ? 'true' : 'false'}
+      viewBox="0 0 14 14"
+      width={13}
+      height={13}
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        className="ex-process__check-path"
+        d="M2.8 7.4L5.7 10.2L11.2 4.1"
+        pathLength={1}
+        stroke="currentColor"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function StepGlyph({ step, animateCheck }: { readonly step: TurnProcessStepView; readonly animateCheck: boolean }) {
   if (step.status === 'failed') {
     return <AlertCircle size={13} strokeWidth={1.5} aria-hidden="true" />
   }
@@ -29,7 +53,7 @@ function StepGlyph({ step }: { readonly step: TurnProcessStepView }) {
     case 'thinking': return <Sparkles size={13} strokeWidth={1.5} aria-hidden="true" />
     case 'approval': return <Clock size={13} strokeWidth={1.5} aria-hidden="true" />
     case 'error': return <AlertCircle size={13} strokeWidth={1.5} aria-hidden="true" />
-    default: return <Check size={13} strokeWidth={1.5} aria-hidden="true" />
+    default: return <CheckDrawGlyph animate={animateCheck} />
   }
 }
 
@@ -64,19 +88,28 @@ export function TurnProcessRow({ process }: { readonly process: TurnProcessView 
       </button>
 
       {collapsibleSteps.length > 0 && (
-        <div className="ex-process__fold" aria-hidden={!expanded}>
+        <div
+          ref={el => { if (el) el.inert = !expanded }}
+          className="ex-process__fold"
+          aria-hidden={!expanded}
+        >
           <div className="ex-process__fold-inner">
             <ol className="ex-process__panel" aria-label="执行步骤详情">
               {collapsibleSteps.map(step => (
                 <li key={step.id} className={`ex-process__step ex-process__step--${step.status}`}>
                   <span className="ex-process__step-node" aria-hidden="true" />
                   <span className="ex-process__step-icon">
-                    <StepGlyph step={step} />
+                    <StepGlyph step={step} animateCheck={expanded} />
                   </span>
                   <span className="ex-process__step-body">
                     <span className="ex-process__step-title">{step.title}</span>
                     {step.detail && <span className="ex-process__step-detail">{step.detail}</span>}
                   </span>
+                  {step.status === 'done' && (
+                    <span className="ex-process__step-done" aria-hidden="true">
+                      <CheckDrawGlyph animate={expanded} />
+                    </span>
+                  )}
                   {step.durationLabel && (
                     <span className="ex-process__step-dur ex-tabular">{step.durationLabel}</span>
                   )}
@@ -97,7 +130,7 @@ export function TurnProcessRow({ process }: { readonly process: TurnProcessView 
               data-uncollapsed-step={step.status}
             >
               <span className="ex-process__step-icon">
-                <StepGlyph step={step} />
+                <StepGlyph step={step} animateCheck={false} />
               </span>
               <span className="ex-process__step-body">
                 <span className="ex-process__step-title">{step.title}</span>

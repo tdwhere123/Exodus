@@ -285,38 +285,54 @@
 .ex-pick__check { width: 14px; height: 14px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--ex-accent-strong); }
 .ex-pick__item-label { min-width: 0; }
 
-/* Blockless 30px Send / Stop Mark */
+/* Single-slot 30px kinetic Idle <-> Ready <-> Stop morph */
 .ex-send-btn {
   position: relative; width: 30px; height: 30px; margin-left: 2px; flex-shrink: 0;
   border-radius: var(--ex-radius-full); border: 0; padding: 0;
-  background: transparent; color: var(--ex-ink-tertiary);
+  background: var(--ex-send-idle-bg); color: var(--ex-ink-tertiary);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
-  transition: background-color 160ms var(--ex-ease-out), color 160ms var(--ex-ease-out), transform var(--ex-dur-micro) var(--ex-ease-out);
+  transition:
+    background-color 200ms var(--ex-ease-out),
+    color 180ms var(--ex-ease-out),
+    border-radius 240ms var(--ex-ease-spring),
+    box-shadow 200ms var(--ex-ease-out),
+    transform 200ms var(--ex-ease-spring);
 }
 
+.ex-send-btn[data-morph-state='ready'],
 .ex-send-btn[data-ready='true'] {
-  background: var(--ex-accent); color: var(--ex-ink-on-accent); box-shadow: var(--ex-btn-primary-shadow);
+  background: var(--ex-accent-strong); color: var(--ex-ink-on-accent); box-shadow: var(--ex-btn-primary-shadow);
+  border-radius: var(--ex-radius-full);
 }
-.ex-send-btn[data-ready='true']:hover:not(:disabled) { background: var(--ex-accent-strong); }
-.ex-send-btn[data-stopping='true'] { background: transparent; color: var(--ex-ink-secondary); }
-.ex-send-btn[data-stopping='true']:hover:not(:disabled) { background: var(--ex-chip-bg); color: var(--ex-ink); }
+.ex-send-btn[data-ready='true']:hover:not(:disabled) { background: var(--ex-accent); transform: scale(1.04); }
+.ex-send-btn[data-morph-state='running'],
+.ex-send-btn[data-stopping='true'] {
+  background: var(--ex-chip-bg-hover); color: var(--ex-ink);
+  border-radius: 10px;
+}
+.ex-send-btn[data-stopping='true']:hover:not(:disabled) {
+  background: var(--ex-status-failed-bg); color: var(--ex-status-failed-text); transform: scale(1.03);
+}
 .ex-send-btn:active:not(:disabled) { transform: scale(0.94); }
 .ex-send-btn:disabled { cursor: default; }
 
 .ex-send-btn__icon {
   position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center;
-  pointer-events: none; transition: opacity 160ms var(--ex-ease-out), transform 160ms var(--ex-ease-out);
+  pointer-events: none;
+  transition: opacity 180ms var(--ex-ease-out), transform 220ms var(--ex-ease-spring);
 }
 
 .ex-send-btn__icon--send { opacity: 1; transform: scale(1); }
-.ex-send-btn:not([data-ready='true']):not([data-stopping='true']) .ex-send-btn__icon--send { opacity: 0.55; }
-.ex-send-btn__icon--stop { opacity: 0; transform: scale(0.6); }
-.ex-send-btn[data-stopping='true'] .ex-send-btn__icon--send { opacity: 0; transform: scale(0.6); }
-.ex-send-btn[data-stopping='true'] .ex-send-btn__icon--stop { opacity: 1; transform: scale(1); }
+.ex-send-btn:not([data-ready='true']):not([data-stopping='true']) .ex-send-btn__icon--send {
+  opacity: 0.62; transform: scale(0.92);
+}
+.ex-send-btn__icon--stop { opacity: 0; transform: scale(0.55) rotate(12deg); }
+.ex-send-btn[data-stopping='true'] .ex-send-btn__icon--send { opacity: 0; transform: scale(0.55) rotate(-12deg); }
+.ex-send-btn[data-stopping='true'] .ex-send-btn__icon--stop { opacity: 1; transform: scale(1) rotate(0deg); }
 
 .ex-send-btn__stop-mark {
   display: block; width: 9px; height: 9px;
-  border-radius: calc(var(--ex-radius-xs) * 0.55); background: currentColor;
+  border-radius: calc(var(--ex-radius-xs) * 0.65); background: currentColor;
 }
 
 /* Below-island cwd + Git Branch Row (26px) */

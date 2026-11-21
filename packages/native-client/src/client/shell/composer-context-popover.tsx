@@ -7,6 +7,7 @@ import {
   type ContextUsageRecipient, type ContextUsageTarget,
 } from './context-usage-model.ts'
 import { useContextUsage } from './use-context-usage.ts'
+import { usePresence } from './use-presence.ts'
 
 export type { ContextUsageTarget } from './context-usage-model.ts'
 
@@ -169,6 +170,7 @@ export function ContextUsageRing({ contextTarget, hostPort, memoryPort, refreshK
   const targetKey = contextUsageTargetKey(contextTarget)
   const [openTarget, setOpenTarget] = useState<string | null>(null)
   const open = openTarget === targetKey
+  const presence = usePresence(open, 160)
   const { recipients, loading, failed } = useContextUsage(hostPort, contextTarget, open, refreshKey)
   const { count, ratio, label } = contextRingSummary(contextTarget, recipients)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -205,13 +207,26 @@ export function ContextUsageRing({ contextTarget, hostPort, memoryPort, refreshK
         <UsageRing ratio={ratio} size={16} />
         {count > 1 && <span className="ex-ctx-ring__count ex-tabular" aria-hidden="true">{count}</span>}
       </button>
-      {open && (
-        <div className="ex-ctx-popover ex-morph" role="dialog" aria-label="上下文用量与记忆注入明细" data-context-popover="true">
+      {presence.mounted && (
+        <div
+          className="ex-ctx-popover ex-morph ex-presence ex-presence--popover"
+          role="dialog"
+          aria-label="上下文用量与记忆注入明细"
+          aria-hidden={presence.phase === 'exiting' || undefined}
+          data-context-popover="true"
+          data-presence={presence.phase}
+        >
           <div className="ex-ctx-popover__head">
             <span>上下文用量</span>
             {hostPort && <ProvenanceRibbon dataSource={hostPort.dataSource} />}
           </div>
-          {loading && <p className="ex-ctx-popover__empty" role="status">正在读取用量…</p>}
+          {loading && (
+            <div className="ex-skeleton-group" role="status" aria-label="正在读取用量">
+              <span className="ex-ctx-popover__empty">正在读取用量…</span>
+              <span className="ex-skeleton ex-skeleton--line" aria-hidden="true" />
+              <span className="ex-skeleton ex-skeleton--line-short" aria-hidden="true" />
+            </div>
+          )}
           {!loading && recipients.length === 0 && (
             <p className="ex-ctx-popover__empty" role="status">{failed ? '用量不可核实' : '暂无记录'}</p>
           )}

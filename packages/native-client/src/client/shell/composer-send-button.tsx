@@ -24,6 +24,7 @@ export function ComposerSendButton({
   const isQueueing = mode === 'bot' && (sending || sessionRunning) && canSend
   const showSteer = mode === 'bot' && sessionRunning && hasDraft && canSend && Boolean(onSteer)
   const showInlineStop = mode === 'bot' && sessionRunning && hasDraft && Boolean(onStop)
+  const morphState: 'idle' | 'ready' | 'running' = canStopPrimary ? 'running' : canSend ? 'ready' : 'idle'
 
   return (
     <div className="ex-send-cluster">
@@ -61,6 +62,7 @@ export function ComposerSendButton({
         aria-label={canStopPrimary ? '停止' : isQueueing ? '加入队列' : '发送消息'}
         title={canStopPrimary ? '停止当前回复（保留等待队列）' : isQueueing ? '加入队列' : '发送消息'}
         data-action="send-message"
+        data-morph-state={morphState}
         data-stopping={canStopPrimary ? 'true' : 'false'}
         data-ready={canSend ? 'true' : 'false'}
       >

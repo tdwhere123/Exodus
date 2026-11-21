@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { RotateCcw } from 'lucide-react'
 import type { BotRecord, ExodusHostPort, RoomRecord, WorkItem } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import { formatModelDisplayName, formatProviderDisplayName } from '../shell/model-label.ts'
+import { useSlidingIndicator } from '../theme/use-sliding-indicator.ts'
 import {
   formatReportedTokens, hasMissingTokens, ledgerRowKey, NO_USAGE_FILTERS, sessionKindLabels, tokenColumns,
   type UsageFilters, type UsageRange,
@@ -21,6 +22,8 @@ export function ProfileUsage({ hostPort, bots, rooms }: {
   const [range, setRange] = useState<UsageRange>('week')
   const [filters, setFilters] = useState<UsageFilters>(NO_USAGE_FILTERS)
   const [workItems, setWorkItems] = useState<readonly WorkItem[]>([])
+  const segmentedRef = useRef<HTMLDivElement>(null)
+  const { rect: segIndicator, registerItem: registerRangeBtn } = useSlidingIndicator(segmentedRef, range)
   const lookup = useUsageLedger(hostPort, 'all')
   const { ledger, error } = useUsageLedger(hostPort, range, filters)
 
@@ -63,10 +66,27 @@ export function ProfileUsage({ hostPort, bots, rooms }: {
     <div className="ex-profile-stack">
       <div className="ex-usage-controls">
         <div className="ex-usage-toolbar">
-          <div className="ex-usage-segmented" role="group" aria-label="统计时间范围">
+          <div
+            ref={segmentedRef}
+            className="ex-usage-segmented"
+            data-indicator-ready={segIndicator.ready ? 'true' : 'false'}
+            role="group"
+            aria-label="统计时间范围"
+          >
+            {segIndicator.ready && (
+              <span
+                className="ex-usage-segmented__pill"
+                aria-hidden="true"
+                style={{
+                  '--ex-seg-x': `${segIndicator.x}px`,
+                  '--ex-seg-w': `${segIndicator.width}px`,
+                } as CSSProperties}
+              />
+            )}
             {(Object.keys(ranges) as UsageRange[]).map(id => (
               <button
                 key={id}
+                ref={registerRangeBtn(id)}
                 type="button"
                 className="ex-usage-segmented__btn"
                 aria-pressed={range === id}
@@ -129,7 +149,14 @@ export function ProfileUsage({ hostPort, bots, rooms }: {
       </div>
 
       {error && <p className="ex-profile-editor__error" role="alert">无法读取用量 · {error}</p>}
-      {!ledger && !error && <p className="ex-meta-text ex-usage-notice" role="status">正在读取用量</p>}
+      {!ledger && !error && (
+        <div className="ex-skeleton-group" role="status" aria-label="正在读取用量">
+          <span className="ex-sr-only">正在读取用量</span>
+          <span className="ex-skeleton ex-skeleton--block" aria-hidden="true" />
+          <span className="ex-skeleton ex-skeleton--line" aria-hidden="true" />
+          <span className="ex-skeleton ex-skeleton--line-short" aria-hidden="true" />
+        </div>
+      )}
       {(ledger?.incompleteReasons.includes('deleted_sessions_purged') || Boolean(ledger?.unreadableSessionCount)) && (
         <div className="ex-usage-notes">
           {ledger?.incompleteReasons.includes('deleted_sessions_purged') && (

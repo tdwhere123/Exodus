@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { ArrowUpRight, FileText, Layers, MessageSquare, ShieldAlert, X } from 'lucide-react'
 import type {
   BotRecord,
@@ -13,6 +14,7 @@ import type {
 } from '@exodus/protocol'
 import { UnwiredNotice } from '../data/provenance-ribbon.tsx'
 import { formatMemoryTime } from '../shell/memory-popover-query.ts'
+import { usePresence } from '../shell/use-presence.ts'
 import { MemoryCorrectionForm } from './memory-correction-form.tsx'
 import { memoryGraphNotice } from './memory-graph-query.ts'
 
@@ -63,28 +65,49 @@ export function MemoryDetailDrawer({
   readonly onJumpToMessage: (location: ExodusMessageSourceView['location'], messageId: string) => void
   readonly onOpenExternalSource: (ref: SourceRef) => void
 }) {
-  if (!detailRef) return null
+  const open = detailRef !== null
+  const presence = usePresence(open, 160)
+  const snapshotRef = useRef<{
+    readonly detailRef: MemoryRef
+    readonly node: GraphNodeView | null
+    readonly result: SurfaceResult<MemoryDetailView> | null
+    readonly loading: boolean
+  } | null>(null)
+  if (detailRef !== null) {
+    snapshotRef.current = { detailRef, node, result, loading }
+  }
+  const active = detailRef !== null
+    ? { detailRef, node, result, loading }
+    : snapshotRef.current
+  if (!presence.mounted || !active) return null
+
+  const currentRef = active.detailRef
+  const currentNode = active.node
+  const currentResult = active.result
+  const currentLoading = active.loading
 
   return (
     <aside
-      className="ex-memory-drawer"
+      className="ex-memory-drawer ex-presence ex-presence--drawer"
       aria-label="记忆详情抽屉"
+      aria-hidden={presence.phase === 'exiting' || undefined}
       data-memory-detail-drawer="true"
-      data-detail-ref={detailRef}
+      data-detail-ref={currentRef}
+      data-presence={presence.phase}
     >
       <div className="ex-memory-drawer__eyebrow">
         <div className="ex-memory-drawer__provenance">
-          {result?.status === 'ok' && (
+          {currentResult?.status === 'ok' && (
             <>
-              <span className="ex-memory-group-tag">{describeScope(result.value.scope, bots, rooms)}</span>
+              <span className="ex-memory-group-tag">{describeScope(currentResult.value.scope, bots, rooms)}</span>
               <span className="ex-memory-group-tag">
                 <Layers size={11} strokeWidth={1.5} aria-hidden="true" />
-                <span>{describeLayer(node?.layer)}</span>
+                <span>{describeLayer(currentNode?.layer)}</span>
               </span>
-              <span className="ex-meta-text ex-tabular">更新于 {formatMemoryTime(result.value.updatedAt)}</span>
+              <span className="ex-meta-text ex-tabular">更新于 {formatMemoryTime(currentResult.value.updatedAt)}</span>
             </>
           )}
-          <code className="ex-memory-drawer__ref ex-mono">{detailRef}</code>
+          <code className="ex-memory-drawer__ref ex-mono">{currentRef}</code>
         </div>
 
         <button
@@ -97,13 +120,13 @@ export function MemoryDetailDrawer({
         </button>
       </div>
 
-      {result?.status === 'ok' && (
+      {currentResult?.status === 'ok' && (
         <div className="ex-memory-stages" aria-label="记忆状态四段口径" data-memory-stages="true">
-          <div className="ex-memory-stage" data-stage-state={result.value.sources.length > 0 ? 'recorded' : 'unverified'}>
+          <div className="ex-memory-stage" data-stage-state={currentResult.value.sources.length > 0 ? 'recorded' : 'unverified'}>
             <span className="ex-memory-stage__dot" aria-hidden="true" />
             <span className="ex-memory-stage__label">来源已录入</span>
             <span className="ex-memory-stage__value ex-tabular">
-              {result.value.sources.length > 0 ? `${result.value.sources.length} 处` : '暂无'}
+              {currentResult.value.sources.length > 0 ? `${currentResult.value.sources.length} 处` : '暂无'}
             </span>
           </div>
           <div className="ex-memory-stage" data-stage-state="possible">
@@ -124,13 +147,18 @@ export function MemoryDetailDrawer({
         </div>
       )}
 
-      <h4 className="ex-memory-drawer__title">{node?.label ?? '记忆详情'}</h4>
+      <h4 className="ex-memory-drawer__title">{currentNode?.label ?? '记忆详情'}</h4>
 
-      {loading && !result ? (
-        <p className="ex-meta-text" role="status">正在读取记忆详情与授权来源…</p>
-      ) : !result ? (
+      {currentLoading && !currentResult ? (
+        <div className="ex-skeleton-group" role="status" aria-label="正在读取记忆详情与授权来源">
+          <span className="ex-meta-text">正在读取记忆详情与授权来源…</span>
+          <span className="ex-skeleton ex-skeleton--line" aria-hidden="true" />
+          <span className="ex-skeleton ex-skeleton--line-short" aria-hidden="true" />
+          <span className="ex-skeleton ex-skeleton--block" aria-hidden="true" />
+        </div>
+      ) : !currentResult ? (
         <p className="ex-meta-text" role="status">等待加载详情…</p>
-      ) : result.status === 'denied' ? (
+      ) : currentResult.status === 'denied' ? (
         <div className="ex-status-banner ex-status-banner--failed" role="alert">
           <ShieldAlert size={15} strokeWidth={1.5} aria-hidden="true" />
           <div className="ex-status-banner__body">
@@ -138,26 +166,26 @@ export function MemoryDetailDrawer({
             <p className="ex-meta-text ex-status-banner__desc">该条目的读取权限已被撤销或超出当前范围。</p>
           </div>
         </div>
-      ) : result.status === 'unavailable' ? (
+      ) : currentResult.status === 'unavailable' ? (
         <UnwiredNotice
-          reason={result.reason}
-          title={memoryGraphNotice(result)}
+          reason={currentResult.reason}
+          title={memoryGraphNotice(currentResult)}
           detail="无法读取该记忆条目的完整内容与来源。"
         />
       ) : (
         <div className="ex-memory-drawer__body">
-          <p className="ex-memory-drawer__text" data-memory-detail-body="true">{result.value.body}</p>
+          <p className="ex-memory-drawer__text" data-memory-detail-body="true">{currentResult.value.body}</p>
 
           <section className="ex-memory-sources" aria-label="关联来源">
             <div className="ex-memory-sources__head">
               <span className="ex-memory-section-eyebrow">来源层证据</span>
-              <span className="ex-meta-text ex-tabular">{result.value.sources.length} 处</span>
+              <span className="ex-meta-text ex-tabular">{currentResult.value.sources.length} 处</span>
             </div>
-            {result.value.sources.length === 0 ? (
+            {currentResult.value.sources.length === 0 ? (
               <p className="ex-meta-text">当前条目尚未关联可展示的授权来源。</p>
             ) : (
               <ul className="ex-memory-sources__list">
-                {result.value.sources.map(src => (
+                {currentResult.value.sources.map(src => (
                   <li key={src.sourceRef} className="ex-memory-source-row">
                     {src.kind === 'exodus_message' ? (
                       <button
@@ -207,11 +235,11 @@ export function MemoryDetailDrawer({
           </section>
 
           <MemoryCorrectionForm
-            memoryRef={result.value.memoryRef}
-            currentBody={result.value.body}
-            governance={result.value.governance}
+            memoryRef={currentResult.value.memoryRef}
+            currentBody={currentResult.value.body}
+            governance={currentResult.value.governance}
             memoryPort={memoryPort}
-            onDetailRefreshed={() => onRefreshDetail(result.value.memoryRef)}
+            onDetailRefreshed={() => onRefreshDetail(currentResult.value.memoryRef)}
           />
         </div>
       )}

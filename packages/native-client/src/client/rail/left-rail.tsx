@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import {
   EMPTY_ALERT_COUNTS,
@@ -16,12 +16,13 @@ import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import type { RouteKind } from '../shell/route-state.ts'
 import { ExodusWordmark } from './exodus-wordmark.tsx'
 import { RailCreateMenu } from './rail-create-menu.tsx'
+import { RailFluidTooltip, useRailFluidTooltip } from './rail-fluid-tooltip.tsx'
 import { RailFooter } from './rail-footer.tsx'
 import { RailHero } from './rail-hero.tsx'
 import { useFrozenFlipOrder } from './rail-reorder.ts'
 import { RailRow } from './rail-row.tsx'
 import { RailSeek } from './rail-search-overlay.tsx'
-import { useFluidTooltip, useReducedMotion } from './spring.ts'
+import { useReducedMotion } from './spring.ts'
 
 export type RailRuntimeStatus = {
   readonly activity: OrbActivityState
@@ -77,7 +78,6 @@ export function LeftRail({
 }) {
   const railRef = useRef<HTMLElement>(null)
   const topActionsRef = useRef<HTMLDivElement>(null)
-  const tipMeasureRef = useRef<HTMLSpanElement>(null)
 
   const reducedMotion = useReducedMotion()
   const [seekExpandedWidth, setSeekExpandedWidth] = useState(232)
@@ -97,7 +97,7 @@ export function LeftRail({
     return () => observer.disconnect()
   }, [collapsed])
 
-  const tip = useFluidTooltip(railRef, tipMeasureRef, collapsed, reducedMotion)
+  const tip = useRailFluidTooltip(railRef, collapsed)
   const showFluidTip = tip.show
   const hideFluidTip = tip.hide
 
@@ -380,26 +380,7 @@ export function LeftRail({
         onTipLeave={hideFluidTip}
       />
 
-      {collapsed && (
-        <>
-          <span ref={tipMeasureRef} className="ex-rail__fluid-tip-measure" aria-hidden="true">
-            <span>{tip.label}</span>
-            {tip.meta && <span className="ex-rail__fluid-tip-meta">{tip.meta}</span>}
-          </span>
-          <div
-            className="ex-rail__fluid-tooltip"
-            role="tooltip"
-            data-visible={tip.visible ? 'true' : 'false'}
-            style={{
-              '--ex-tip-y': `${tip.y.toFixed(2)}px`,
-              '--ex-tip-w': `${tip.width.toFixed(2)}px`,
-            } as CSSProperties}
-          >
-            <span className="ex-rail__fluid-tip-label">{tip.label}</span>
-            {tip.meta && <span className="ex-rail__fluid-tip-meta">{tip.meta}</span>}
-          </div>
-        </>
-      )}
+      {collapsed && <RailFluidTooltip state={tip.state} />}
     </aside>
   )
 }

@@ -385,7 +385,7 @@ export function ImportWizardModal({
               </button>
               <button
                 type="button"
-                className="ex-btn ex-btn--primary"
+                className={busy ? 'ex-btn ex-btn--primary ex-btn-pending-glow' : 'ex-btn ex-btn--primary'}
                 disabled={busy || !primaryBot || selectedCount === 0}
                 data-action="import-submit-batch"
                 onClick={() => void handleConfirmImport()}
