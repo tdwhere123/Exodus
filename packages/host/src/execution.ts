@@ -5,6 +5,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type ContextAuthorizationPort, type FrozenSendSnapshot, type SessionBinding } from '@exodus/protocol'
 import { listBindings, managedBindingBySession } from './bindings.ts'
+import { assertSkillToolAllowed, enforcePreStepSkillPolicy, shouldMaskSkillTool } from './bot-skills.ts'
 import { denied } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import { trustedRequestId, type NativeRuntime } from './native-runtime.ts'
@@ -112,17 +113,17 @@ export function installExecution(
     },
   }
   expose(ctx, 'agentInboxAdmission', admission)
-  const nullCwdSkillMask = new Map<string, () => void>()
-  const syncNullCwdSkillMask = (sessionIdValue: string, hasCwd: boolean): void => {
-    const existing = nullCwdSkillMask.get(sessionIdValue)
-    if (hasCwd) {
-      if (existing !== undefined) { existing(); nullCwdSkillMask.delete(sessionIdValue) }
+  const skillToolMask = new Map<string, () => void>()
+  const syncSkillToolMask = (sessionIdValue: string, maskSkill: boolean): void => {
+    const existing = skillToolMask.get(sessionIdValue)
+    if (!maskSkill) {
+      if (existing !== undefined) { existing(); skillToolMask.delete(sessionIdValue) }
       return
     }
     if (existing !== undefined || ctx.tools.get('skill') === undefined) return
     const agent = ctx.agents.get(sessionIdValue as never)
     if (agent === undefined) return
-    nullCwdSkillMask.set(sessionIdValue, agent.ctx.tools.restrict({ deny: ['skill'] }))
+    skillToolMask.set(sessionIdValue, agent.ctx.tools.restrict({ deny: ['skill'] }))
   }
   const selection: NonNullable<Context['agentTurnSelection']> = {
     async resolve(input) {
@@ -156,7 +157,7 @@ export function installExecution(
         })
         if (!lease.acquired) throw denied(`workspace directory is locked by active writer "${lease.conflictOwnerId}"`)
       }
-      syncNullCwdSkillMask(session.id, snapshot.cwd !== null)
+      syncSkillToolMask(session.id, shouldMaskSkillTool(store, found, snapshot.cwd !== null))
       return { provider: snapshot.providerId, model: snapshot.modelId,
         ...(snapshot.effort === null ? {} : { reasoningEffort: snapshot.effort }) }
     },
@@ -169,7 +170,7 @@ export function installExecution(
       const snapshot = active(session)
       if (snapshot !== undefined) recheckClaim(store, snapshot, responsibleBotId(current))
       const cwd = snapshot === undefined ? current.cwd : snapshot.cwd
-      syncNullCwdSkillMask(session.id, cwd !== null)
+      syncSkillToolMask(session.id, shouldMaskSkillTool(store, current, cwd !== null))
       return { cwd }
     },
   }
@@ -238,7 +239,11 @@ export function installExecution(
       return { kind: 'reject' }
     }
     const execution = turns.get(agent.session.id)
-    const decision = await next()
+    const rawDecision = await next()
+    const bound = binding(agent.session.id)
+    const decision = bound !== undefined
+      ? enforcePreStepSkillPolicy(store, bound, agent.session, rawDecision)
+      : rawDecision
     if (decision.kind === 'enter' && execution !== undefined && !execution.started) {
       admit(agent.session)
       execution.authority = beginWorkTurn(store, execution.authority)
@@ -288,6 +293,7 @@ export function installExecution(
     const snapshot = active(session)
     const cwd = snapshot === undefined ? admitted.found.cwd : snapshot.cwd
     if (exec.name === 'skill' && cwd === null) throw denied('skill requires a workspace directory')
+    if (exec.name === 'skill') assertSkillToolAllowed(store, admitted.found, exec.arguments)
     if (isReadOnlyTool(exec.name)) return next()
     const scope = cwd === null || exec.name === 'run_code' ? parse(cwd ?? currentRoot() ?? '/').root : cwd
     const work = admitted.current, turn = native.currentTurn(session.id)
@@ -319,8 +325,8 @@ export function installExecution(
     unstep()
     unretry()
     untools()
-    for (const release of nullCwdSkillMask.values()) release()
-    nullCwdSkillMask.clear()
+    for (const release of skillToolMask.values()) release()
+    skillToolMask.clear()
     for (const id of owned) ctx.agents.get(id as never)?.cancel({ kind: 'disposed' }, { keepInbox: true })
   }
 }

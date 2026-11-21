@@ -62,7 +62,13 @@ export {
   parseSessionTranscriptView,
   type ExodusDataPort,
   type SessionTranscriptView,
+  type TranscriptConnectorActivity,
   type TranscriptMessage,
+  type TranscriptStreamingTurn,
+  type TranscriptTurnProcess,
+  type TranscriptTurnProcessStep,
+  type TranscriptTurnProcessStepKind,
+  type TranscriptTurnProcessStepStatus,
 } from './port.ts'
 export {
   DEFAULT_PERMISSION_PRESET_REF,
@@ -441,3 +447,8 @@ export {
   type RichUiComponentType, type RichUiChartKind, type RichUiParams, type RichUiItemInput,
   type RichUiStateDelta, type RichUiDegradeReason,
 } from './rich-ui.ts'
+export {
+  applyTranscriptEvent,
+  initialTranscriptState,
+  type TranscriptFoldEvent,
+} from './transcript-fold.ts'

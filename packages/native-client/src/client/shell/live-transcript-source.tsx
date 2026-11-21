@@ -11,8 +11,26 @@ import {
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
-import { parseSessionTranscriptView, type SessionTranscriptView } from '@exodus/protocol'
+import {
+  parseSessionTranscriptView,
+  type SessionTranscriptView,
+  type TranscriptConnectorActivity,
+  type TranscriptStreamingTurn,
+  type TranscriptTurnProcess,
+} from '@exodus/protocol'
 import type { ChatMessageView } from './center-stream-model.ts'
+import {
+  EMPTY_OVERLAY,
+  mergeTurnProcesses,
+  projectTranscriptToChatMessages,
+  projectTranscriptToWorkerSteps,
+  readLiveStreamOverlay,
+  reconcileTranscriptWithOverlay,
+  resolveStreamingTurn,
+  type LiveStreamOverlay,
+} from './live-transcript-projection.ts'
+
+export { projectTranscriptToChatMessages, projectTranscriptToWorkerSteps, type LiveStreamOverlay }
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
@@ -25,15 +43,22 @@ export type LiveTranscriptStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
 export interface LiveTranscriptResult {
   readonly status: LiveTranscriptStatus
   readonly messages: readonly ChatMessageView[]
+  readonly streamingTurn: TranscriptStreamingTurn | null
+  readonly turnProcesses: readonly TranscriptTurnProcess[]
+  readonly connectorActivity: readonly TranscriptConnectorActivity[]
   readonly unavailableReason: string | null
 }
 
-interface LiveTranscriptState extends LiveTranscriptResult {
-  readonly activeSessionId: string | null
+interface SessionLiveRecord {
+  readonly view: SessionTranscriptView | null | undefined
+  readonly overlay: LiveStreamOverlay
+  readonly unavailable: boolean
 }
 
-interface LiveTranscriptContextValue extends LiveTranscriptState {
-  readonly requestSession: (sessionId: string | null) => void
+interface LiveTranscriptContextValue {
+  readonly records: Readonly<Record<string, SessionLiveRecord>>
+  readonly retainedOrder: readonly string[]
+  readonly acquireSession: (sessionId: string) => () => void
 }
 
 const ReportProjectionContext = createContext<((view: SessionTranscriptView | undefined) => void) | null>(null)
@@ -41,20 +66,22 @@ const LiveTranscriptContext = createContext<LiveTranscriptContextValue | null>(n
 
 const UNAVAILABLE_MESSAGE = '原生会话投影未接通'
 const EMPTY_MESSAGES: readonly ChatMessageView[] = []
-const IDLE_TRANSCRIPT: LiveTranscriptResult = { status: 'idle', messages: EMPTY_MESSAGES, unavailableReason: null }
+const EMPTY_PROCESSES: readonly TranscriptTurnProcess[] = []
+const EMPTY_CONNECTORS: readonly TranscriptConnectorActivity[] = []
+
+const IDLE_TRANSCRIPT: LiveTranscriptResult = {
+  status: 'idle',
+  messages: EMPTY_MESSAGES,
+  streamingTurn: null,
+  turnProcesses: EMPTY_PROCESSES,
+  connectorActivity: EMPTY_CONNECTORS,
+  unavailableReason: null,
+}
 const LOADING_TRANSCRIPT: LiveTranscriptResult = { ...IDLE_TRANSCRIPT, status: 'loading' }
 const UNAVAILABLE_TRANSCRIPT: LiveTranscriptResult = {
-  ...IDLE_TRANSCRIPT, status: 'unavailable', unavailableReason: UNAVAILABLE_MESSAGE,
-}
-
-export function projectTranscriptToChatMessages(view: SessionTranscriptView): readonly ChatMessageView[] {
-  const baseTs = Date.now() - view.messages.length * 1000
-  return view.messages.map((msg, idx) => ({
-    id: msg.sourceRef.messageId,
-    role: msg.role === 'user' ? 'user' : 'bot',
-    text: msg.text,
-    createdAt: baseTs + idx * 1000,
-  }))
+  ...IDLE_TRANSCRIPT,
+  status: 'unavailable',
+  unavailableReason: UNAVAILABLE_MESSAGE,
 }
 
 export function LiveTranscriptSlot({ useProjection }: Pick<SessionStandardProps, 'useProjection'>) {
@@ -83,9 +110,11 @@ function RetainedTranscript({
   SessionProvider,
   renderLiveTranscriptSlot,
   onProjection,
+  onOverlay,
 }: Omit<LiveTranscriptSourceProviderProps, 'children'> & {
   readonly sessionId: string
   readonly onProjection: (sessionId: string, view: SessionTranscriptView | undefined) => void
+  readonly onOverlay: (sessionId: string, overlay: LiveStreamOverlay) => void
 }) {
   const [reference, setReference] = useState<SessionReference | null>(null)
   const report = useCallback((view: SessionTranscriptView | undefined) => {
@@ -95,6 +124,7 @@ function RetainedTranscript({
   useEffect(() => {
     let cancelled = false
     let retained: SessionReference | null = null
+    let unsubscribeEvents: (() => void) | null = null
 
     async function openTranscript() {
       try {
@@ -103,7 +133,13 @@ function RetainedTranscript({
         if (cancelled) return
         retained = retain(sessionId as SessionId)
         await retained.ready
-        if (!cancelled) setReference(retained)
+        if (cancelled) return
+        const syncOverlay = () => {
+          if (!cancelled && retained) onOverlay(sessionId, readLiveStreamOverlay(retained))
+        }
+        syncOverlay()
+        unsubscribeEvents = retained.binding.eventSource.subscribe(syncOverlay)
+        setReference(retained)
       } catch {
         if (!cancelled) report(undefined)
       }
@@ -112,13 +148,14 @@ function RetainedTranscript({
 
     return () => {
       cancelled = true
+      unsubscribeEvents?.()
       try {
         retained?.release()
       } catch {
         // Ignore release errors when generation was already disposed.
       }
     }
-  }, [sessionId, refresh, retain, report])
+  }, [sessionId, refresh, retain, report, onOverlay])
 
   if (!reference) return null
   return (
@@ -129,41 +166,77 @@ function RetainedTranscript({
 }
 
 export function LiveTranscriptSourceProvider({ children, ...retention }: LiveTranscriptSourceProviderProps) {
-  const [state, setState] = useState<LiveTranscriptState>({ ...IDLE_TRANSCRIPT, activeSessionId: null })
-  const requestSession = useCallback((sessionId: string | null) => {
-    setState(previous => previous.activeSessionId === sessionId ? previous : {
-      ...(sessionId ? LOADING_TRANSCRIPT : IDLE_TRANSCRIPT),
-      activeSessionId: sessionId,
+  const [refCounts, setRefCounts] = useState<Readonly<Record<string, number>>>({})
+  const [records, setRecords] = useState<Readonly<Record<string, SessionLiveRecord>>>({})
+
+  const acquireSession = useCallback((sessionId: string) => {
+    setRefCounts(prev => ({ ...prev, [sessionId]: (prev[sessionId] ?? 0) + 1 }))
+    setRecords(prev => prev[sessionId] ? prev : {
+      ...prev,
+      [sessionId]: { view: undefined, overlay: EMPTY_OVERLAY, unavailable: false },
     })
+    return () => {
+      setRefCounts(prev => {
+        const current = prev[sessionId] ?? 0
+        if (current <= 1) {
+          const next = { ...prev }
+          delete next[sessionId]
+          return next
+        }
+        return { ...prev, [sessionId]: current - 1 }
+      })
+    }
   }, [])
 
   const onProjection = useCallback((sessionId: string, rawView: SessionTranscriptView | undefined) => {
-    let transcript = UNAVAILABLE_TRANSCRIPT
+    let parsedView: SessionTranscriptView | null = null
     if (rawView !== undefined) {
       try {
         const parsed = parseSessionTranscriptView(rawView)
         if (parsed.dataSource === 'live' && parsed.sessionId === sessionId) {
-          transcript = { status: 'ready', messages: projectTranscriptToChatMessages(parsed), unavailableReason: null }
+          parsedView = parsed
         }
       } catch {
         // Reject malformed projections without displaying stale messages.
       }
     }
-    setState(previous => previous.activeSessionId === sessionId
-      ? { ...transcript, activeSessionId: sessionId }
-      : previous)
+    setRecords(prev => {
+      const existing = prev[sessionId] ?? { view: undefined, overlay: EMPTY_OVERLAY, unavailable: false }
+      return {
+        ...prev,
+        [sessionId]: {
+          ...existing,
+          view: parsedView,
+          unavailable: parsedView === null,
+        },
+      }
+    })
   }, [])
 
-  const ctxValue = useMemo<LiveTranscriptContextValue>(() => ({ ...state, requestSession }), [state, requestSession])
+  const onOverlay = useCallback((sessionId: string, overlay: LiveStreamOverlay) => {
+    setRecords(prev => {
+      const existing = prev[sessionId] ?? { view: undefined, overlay: EMPTY_OVERLAY, unavailable: false }
+      return { ...prev, [sessionId]: { ...existing, overlay } }
+    })
+  }, [])
+
+  const retainedOrder = useMemo(() => Object.keys(refCounts), [refCounts])
+  const ctxValue = useMemo<LiveTranscriptContextValue>(
+    () => ({ records, retainedOrder, acquireSession }),
+    [records, retainedOrder, acquireSession],
+  )
 
   return (
     <LiveTranscriptContext.Provider value={ctxValue}>
-      {state.activeSessionId && (
+      {retainedOrder.map(sessionId => (
         <RetainedTranscript
-          key={state.activeSessionId} sessionId={state.activeSessionId}
-          onProjection={onProjection} {...retention}
+          key={sessionId}
+          sessionId={sessionId}
+          onProjection={onProjection}
+          onOverlay={onOverlay}
+          {...retention}
         />
-      )}
+      ))}
       {children}
     </LiveTranscriptContext.Provider>
   )
@@ -174,17 +247,69 @@ export function useLiveSessionTranscript(
   enabled: boolean,
 ): LiveTranscriptResult {
   const ctx = useContext(LiveTranscriptContext)
-  const requestSession = ctx?.requestSession
+  const acquireSession = ctx?.acquireSession
   const targetId = enabled ? dshSessionId : null
 
   useEffect(() => {
-    if (!requestSession || !targetId) return
-    requestSession(targetId)
-    return () => requestSession(null)
-  }, [requestSession, targetId])
+    if (!acquireSession || !targetId) return
+    return acquireSession(targetId)
+  }, [acquireSession, targetId])
 
-  if (!targetId) return IDLE_TRANSCRIPT
-  if (!ctx) return UNAVAILABLE_TRANSCRIPT
-  if (ctx.activeSessionId !== targetId) return LOADING_TRANSCRIPT
-  return ctx
+  const record = targetId && ctx ? ctx.records[targetId] : undefined
+
+  return useMemo<LiveTranscriptResult>(() => {
+    if (!targetId) return IDLE_TRANSCRIPT
+    if (!ctx) return UNAVAILABLE_TRANSCRIPT
+    if (!record || (record.view === undefined && !record.unavailable)) return LOADING_TRANSCRIPT
+    if (record.unavailable || !record.view) return UNAVAILABLE_TRANSCRIPT
+    const overlay = record.overlay
+    const view = reconcileTranscriptWithOverlay(record.view, overlay)
+    const turnProcesses = mergeTurnProcesses(view.turnProcesses ?? EMPTY_PROCESSES, overlay)
+    const streamingTurn = resolveStreamingTurn(view, overlay)
+    return {
+      status: 'ready',
+      messages: projectTranscriptToChatMessages(view, overlay),
+      streamingTurn,
+      turnProcesses,
+      connectorActivity: view.connectorActivity ?? EMPTY_CONNECTORS,
+      unavailableReason: null,
+    }
+  }, [targetId, ctx, record])
+}
+
+/** Live tool/connector telemetry aggregated from the currently retained live session(s). */
+export function useLiveConnectorActivity(): readonly TranscriptConnectorActivity[] {
+  const ctx = useContext(LiveTranscriptContext)
+  return useMemo(() => {
+    if (!ctx || ctx.retainedOrder.length === 0) return EMPTY_CONNECTORS
+    const merged = new Map<string, TranscriptConnectorActivity>()
+    for (const sessionId of ctx.retainedOrder) {
+      const rec = ctx.records[sessionId]
+      const reconciled = rec?.view ? reconcileTranscriptWithOverlay(rec.view, rec.overlay) : null
+      const activity = reconciled?.connectorActivity ?? EMPTY_CONNECTORS
+      for (const item of activity) {
+        const existing = merged.get(item.toolName)
+        if (!existing) {
+          merged.set(item.toolName, item)
+          continue
+        }
+        const status = existing.status === 'active' || item.status === 'active'
+          ? 'active'
+          : existing.status === 'error' || item.status === 'error'
+            ? 'error'
+            : 'idle'
+        merged.set(item.toolName, {
+          toolName: item.toolName,
+          status,
+          callCount: existing.callCount + item.callCount,
+          lastUsedAt: Math.max(existing.lastUsedAt, item.lastUsedAt),
+          lastDetail: item.lastUsedAt >= existing.lastUsedAt
+            ? (item.lastDetail ?? existing.lastDetail)
+            : (existing.lastDetail ?? item.lastDetail),
+        })
+      }
+    }
+    const rank = (status: TranscriptConnectorActivity['status']) => (status === 'active' ? 0 : status === 'error' ? 1 : 2)
+    return [...merged.values()].sort((a, b) => rank(a.status) - rank(b.status) || b.lastUsedAt - a.lastUsedAt)
+  }, [ctx])
 }

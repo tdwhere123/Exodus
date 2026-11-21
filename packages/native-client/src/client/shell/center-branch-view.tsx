@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  AlertCircle, ArrowLeft, Check, Clock, Eye, GitBranch,
+  AlertCircle, ArrowLeft, Check, Clock, Eye, FileText, GitBranch,
   LoaderCircle, MessageSquarePlus, Wrench,
 } from 'lucide-react'
 import {
@@ -20,8 +20,9 @@ import {
 } from './center-stream-model.ts'
 import { BotChatStream } from './center-stream.tsx'
 import { Composer, normalizeComposerEffort, type ComposerEffort, type ComposerSubmitPayload } from './composer.tsx'
-import { useLiveSessionTranscript } from './live-transcript-source.tsx'
+import { projectTranscriptToWorkerSteps, useLiveSessionTranscript } from './live-transcript-source.tsx'
 import { formatEffortLabel, formatModelDisplayName } from './model-label.ts'
+import { requestRightPreview } from './right-preview-channel.ts'
 import { SessionQueueStrip } from './session-queue-strip.tsx'
 import type { SendExecutionOverride } from './session-send-controller.ts'
 import { useSessionSend } from './use-session-send.ts'
@@ -84,10 +85,32 @@ function StepIcon({ kind }: { readonly kind: WorkerStepView['kind'] }) {
   }
 }
 
+function openWorkerOutputInRightPreview(
+  view: Extract<ActiveBranchView, { kind: 'worker' }>,
+  steps: readonly WorkerStepView[],
+  resultSummary: string | undefined,
+): void {
+  const sections = ['## 结论', resultSummary?.trim() || '结果摘要尚未回传。', '', '## 目标', view.goal.trim() || '未记录目标。']
+  if (view.acceptanceCriteria.trim()) sections.push('', '## 验收标准', view.acceptanceCriteria.trim())
+  if (steps.length > 0) {
+    sections.push('', '## 过程')
+    for (const step of steps) sections.push(`- **${step.title}**${step.detail ? ` — ${step.detail}` : ''}`)
+  }
+  requestRightPreview({
+    key: `worker-result:${view.workItemId}`,
+    title: view.title,
+    subtitle: view.retryMeta ? `子任务结论 · ${view.retryMeta}` : '子任务结论 · 只读',
+    kind: 'markdown',
+    content: sections.join('\n'),
+  })
+}
+
 function WorkerReadonlyLane({
-  view, callerBot, actionRequired, pendingActionIds, onRespondAction,
+  view, steps, resultSummary, callerBot, actionRequired, pendingActionIds, onRespondAction,
 }: {
   readonly view: Extract<ActiveBranchView, { kind: 'worker' }>
+  readonly steps: readonly WorkerStepView[]
+  readonly resultSummary: string | undefined
   readonly callerBot?: BotRecord | undefined
   readonly actionRequired: readonly ActionRequiredItem[]
   readonly pendingActionIds: ReadonlySet<string>
@@ -137,7 +160,7 @@ function WorkerReadonlyLane({
           <span className={`ex-branch-banner__status ex-branch-banner__status--${statusInfo.tone}`}>{statusInfo.label}</span>
         </div>
         <ol className="ex-worker-steps">
-          {view.steps.map(step => (
+          {steps.map(step => (
             <li key={step.id} className={`ex-worker-step ex-worker-step--${step.kind}`}>
               <span className="ex-worker-step__icon"><StepIcon kind={step.kind} /></span>
               <div className="ex-worker-step__body">
@@ -150,10 +173,21 @@ function WorkerReadonlyLane({
             </li>
           ))}
         </ol>
-        {view.resultSummary && (
+        {resultSummary && (
           <div className="ex-worker-result" role="status">
-            <span className="ex-worker-result__label">产出结论</span>
-            <p className="ex-worker-result__text">{view.resultSummary}</p>
+            <div className="ex-worker-section__head">
+              <span className="ex-worker-result__label">产出结论</span>
+              <button
+                type="button"
+                className="ex-btn ex-btn--secondary"
+                data-action="open-worker-preview"
+                onClick={() => openWorkerOutputInRightPreview(view, steps, resultSummary)}
+              >
+                <FileText size={13} strokeWidth={1.5} aria-hidden="true" />
+                <span>在右侧预览</span>
+              </button>
+            </div>
+            <p className="ex-worker-result__text">{resultSummary}</p>
           </div>
         )}
       </section>
@@ -211,6 +245,17 @@ export function CenterSubViewWorkspace({
     view.kind === 'fork' ? (forkBinding?.dshSessionId ?? null) : null,
     view.kind === 'fork' && !isMock && Boolean(forkOwnerReady),
   )
+  const workerDshSessionId = useMemo(() => {
+    if (view.kind !== 'worker') return null
+    const bound = bindings.find(b => b.workItemId === view.workItemId && b.kind === 'ephemeral_worker')
+    if (bound?.dshSessionId) return bound.dshSessionId
+    const attempts = attemptsByWorkItem?.[view.workItemId] ?? []
+    return [...attempts].reverse().find(a => a.dshSessionId)?.dshSessionId ?? null
+  }, [view, bindings, attemptsByWorkItem])
+  const liveWorkerTranscript = useLiveSessionTranscript(
+    workerDshSessionId,
+    view.kind === 'worker' && !isMock && Boolean(workerDshSessionId),
+  )
   const catalogOptions = useMemo(() => buildComposerModelOptions(catalog), [catalog])
   const latestForkConfig = useMemo(() => {
     if (view.kind !== 'fork') return null
@@ -257,6 +302,14 @@ export function CenterSubViewWorkspace({
 
   if (view.kind === 'worker') {
     const callerBot = botMap.get(view.callerBotId) ?? fallbackBot ?? undefined
+    const sessionSteps = !isMock && liveWorkerTranscript.status === 'ready'
+      ? projectTranscriptToWorkerSteps(liveWorkerTranscript.turnProcesses, liveWorkerTranscript.streamingTurn)
+      : []
+    const mergedSteps = sessionSteps.length > 0 ? [...view.steps, ...sessionSteps] : view.steps
+    const lastBotText = !isMock && liveWorkerTranscript.status === 'ready'
+      ? liveWorkerTranscript.messages.findLast(msg => msg.role === 'bot' && !msg.streaming)?.text
+      : undefined
+    const resolvedSummary = view.resultSummary ?? (lastBotText?.trim() ? lastBotText : undefined)
     return (
       <main className="ex-center" aria-label={`临时 Worker ${view.title}`}>
         {topbar}
@@ -271,8 +324,8 @@ export function CenterSubViewWorkspace({
             )}
             <div className="ex-center__scroll ex-center__scroll--static">
               <WorkerReadonlyLane
-                view={view} callerBot={callerBot} actionRequired={actionRequired}
-                pendingActionIds={pendingActionIds} onRespondAction={onRespondAction}
+                view={view} steps={mergedSteps} resultSummary={resolvedSummary} callerBot={callerBot}
+                actionRequired={actionRequired} pendingActionIds={pendingActionIds} onRespondAction={onRespondAction}
               />
             </div>
             <footer className="ex-worker-foot" data-worker-readonly-footer="true">
@@ -399,7 +452,7 @@ export function CenterSubViewWorkspace({
               forkExecutionMode={forkExecutionMode} frozenExecutionSummary={frozenExecutionSummary}
               cwd={forkCwd} gitBranch={isMock ? 'main' : null}
               dataSource={hostPort.dataSource} hostPort={hostPort} memoryPort={memoryPort}
-              contextRefreshKey={forkMessages.findLast(message => message.role === 'bot')?.id}
+              contextRefreshKey={forkMessages.findLast(message => message.role === 'bot' && !message.streaming)?.id}
               contextTarget={forkBinding
                 ? { kind: 'binding', bindingId: forkBinding.bindingId, botId: toBotId(forkOwnerBot.botId), viewKind: 'fork' }
                 : { kind: 'none' }}

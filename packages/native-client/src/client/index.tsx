@@ -24,13 +24,16 @@ type RootProps = PropsRenderSlots<'native.proof' | 'exodus.live-transcript'> & P
   rpc: NativeRpcCaller
 }
 
-function readRequestedMode(): 'live' | 'mock' | null {
+type RequestedMode = 'live' | 'mock' | 'proof' | null
+type HostProbeState = 'pending' | 'host_present' | 'host_absent'
+
+function readRequestedMode(): RequestedMode {
   if (typeof window === 'undefined') return null
   const searchMode = new URLSearchParams(window.location.search).get('mode')
-  if (searchMode === 'live' || searchMode === 'mock') return searchMode
+  if (searchMode === 'live' || searchMode === 'mock' || searchMode === 'proof') return searchMode
   const hash = window.location.hash.replace(/^#/, '')
   const hashMode = new URLSearchParams(hash).get('mode')
-  if (hashMode === 'live' || hashMode === 'mock') return hashMode
+  if (hashMode === 'live' || hashMode === 'mock' || hashMode === 'proof') return hashMode
   return null
 }
 
@@ -73,7 +76,8 @@ function NativeRoot({ useSessions, retain, refresh, rpc, SessionProvider, render
   const [refreshed, setRefreshed] = useState(false)
   const [reference, setReference] = useState<SessionReference>()
   const [error, setError] = useState<string>()
-  const [requestedMode, setRequestedMode] = useState<'live' | 'mock' | null>(() => readRequestedMode())
+  const [requestedMode, setRequestedMode] = useState<RequestedMode>(() => readRequestedMode())
+  const [hostProbe, setHostProbe] = useState<HostProbeState>(() => (readRequestedMode() === null ? 'pending' : 'host_absent'))
 
   useEffect(() => {
     installTheme()
@@ -83,15 +87,51 @@ function NativeRoot({ useSessions, retain, refresh, rpc, SessionProvider, render
   }, [])
 
   useEffect(() => {
-    if (requestedMode === 'mock' || requestedMode === 'live') return
+    if (requestedMode !== null) return
+    let active = true
+    const controller = new AbortController()
+    setHostProbe('pending')
+    async function probeHost() {
+      try {
+        const capRes = await fetch('/exodus/capabilities', { signal: controller.signal })
+        if (capRes.ok) {
+          const cap = await capRes.json() as { exodusHost?: unknown }
+          if (cap.exodusHost === false) {
+            if (active) setHostProbe('host_absent')
+            return
+          }
+        }
+      } catch {
+        // Fall through to RPC probe if capabilities route is absent.
+      }
+      try {
+        const result = await rpc.call('/api', 'exodus/settings', { args: { request: {} } }, controller.signal)
+        if (active) setHostProbe(result.ok ? 'host_present' : 'host_absent')
+      } catch {
+        if (active) setHostProbe('host_absent')
+      }
+    }
+    void probeHost()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [requestedMode, rpc])
+
+  const isMockMode = __EXODUS_PREVIEW__ && requestedMode === 'mock'
+  const isLiveMode = requestedMode === 'live' || (requestedMode === null && hostProbe === 'host_present')
+  const isProofMode = requestedMode === 'proof' || (requestedMode === null && hostProbe === 'host_absent')
+
+  useEffect(() => {
+    if (!isProofMode) return
     void refresh().then(
       () => { setRefreshed(true) },
       reason => { setError(String(reason)); setRefreshed(true) },
     )
-  }, [refresh, requestedMode])
+  }, [refresh, isProofMode])
 
   useEffect(() => {
-    if (requestedMode === 'mock' || requestedMode === 'live') return
+    if (!isProofMode) return
     if (id === undefined) return
     let active = true
     const next = retain(id)
@@ -100,13 +140,13 @@ function NativeRoot({ useSessions, retain, refresh, rpc, SessionProvider, render
       reason => { if (active) setError(String(reason)) },
     )
     return () => { active = false; next.release(); setReference(undefined) }
-  }, [id, retain, requestedMode])
+  }, [id, retain, isProofMode])
 
-  if (__EXODUS_PREVIEW__ && requestedMode === 'mock') {
+  if (isMockMode) {
     return <StateGallery />
   }
 
-  if (requestedMode === 'live') {
+  if (isLiveMode) {
     return (
       <LiveWorkspaceRoot
         rpc={rpc}
@@ -115,6 +155,16 @@ function NativeRoot({ useSessions, retain, refresh, rpc, SessionProvider, render
         SessionProvider={SessionProvider}
         renderLiveTranscriptSlot={() => renderSlot('exodus.live-transcript', {})}
       />
+    )
+  }
+
+  if (requestedMode === null && hostProbe === 'pending') {
+    return (
+      <div className="ex-shell" data-shell-loading="true">
+        <div style={{ margin: 'auto', textAlign: 'center' }}>
+          <p className="ex-meta-text">正在连接工作区…</p>
+        </div>
+      </div>
     )
   }
 
