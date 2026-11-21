@@ -11,7 +11,7 @@ export type ExodusHostChain = {
 
 export async function bootExodusHost(
   home: string,
-  options: Pick<HostPluginConfig, 'importCaptureSink'> = {},
+  options: Pick<HostPluginConfig, 'importCaptureSink' | 'contextAuthorization'> = {},
 ): Promise<ExodusHostChain> {
   const chain = await bootHost(home)
   const plugin = await mountExodusHost(chain.ctx, {

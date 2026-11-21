@@ -54,7 +54,7 @@ import { mountHostMemoryRuntime } from './host-memory-runtime.ts'
 export type HostPluginConfig = {
   readonly databasePath: string
   readonly workspaceRoot?: string
-  readonly contextAuthorization?: ContextAuthorizationPort
+  readonly contextAuthorization?: ContextAuthorizationPort | undefined
   readonly roomContextInjection?: boolean
   readonly importCaptureSink?: ImportCaptureSink
 }
@@ -81,7 +81,9 @@ export class ExodusHost {
     this.native = native
     this.memory = mountHostMemoryRuntime(ctx, this.store)
     this.importCaptureSink = config.importCaptureSink ?? this.memory.captureSink
-    this.contextAuthorization = config.contextAuthorization ?? this.memory.acl.contextAuthorizationPort
+    this.contextAuthorization = Object.prototype.hasOwnProperty.call(config, 'contextAuthorization')
+      ? config.contextAuthorization
+      : this.memory.acl.contextAuthorizationPort
     this.roomContextInjection = config.roomContextInjection === true
     const turns: WorkTurns = new Map()
     const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot, turns, {

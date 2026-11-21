@@ -21,9 +21,9 @@ afterEach(async () => {
   }
 })
 
-async function setupRoom() {
+async function setupRoom(options?: Parameters<typeof bootExodusHost>[1]) {
   const home = mkdtempSync(join(tmpdir(), 'native-room-'))
-  const chain = await bootExodusHost(home)
+  const chain = await bootExodusHost(home, options)
   live.push({ chain, home })
   const { host } = chain
   const a = await host.createBot({ requestId: 'bot-a', name: 'Alpha', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })
@@ -220,7 +220,7 @@ it('cancels a queued native sibling while the same Room message is running elsew
 }, 30_000)
 
 it('rejects invalid chips, pauses Room routines on archive, and fails closed when replay authorization is absent', async () => {
-  const { host, ctx, adapter, a, b, c, room } = await setupRoom()
+  const { host, ctx, adapter, a, b, c, room } = await setupRoom({ contextAuthorization: undefined })
   // Archived Bot chip fails closed with zero fallback to Coordinator.
   await host.archive(c.botId)
   const beforeInvalid = adapter.requests.length

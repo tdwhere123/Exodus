@@ -295,11 +295,13 @@ export function applyTranscriptEvent(state: SessionTranscriptView, rawEvent: Tra
     case 'user/message': {
       const message = rawEvent.data as { id: string; role: 'user'; content: readonly unknown[]; source: { kind: string } }
       if (state.messages.some(m => m.sourceRef.messageId === message.id)) return state
+      const rawText = extractTextBlocks(message.content).trim()
+      const text = rawText.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim() || rawText
       const turn = latestOpenTurn(processes)
       return {
         ...state,
         messages: [...state.messages, {
-          role: 'user', text: extractTextBlocks(message.content), sourceKind: message.source.kind,
+          role: 'user', text, sourceKind: message.source.kind,
           sourceRef: { sessionId: state.sessionId!, eventSeq: rawEvent.seq, messageId: message.id },
           createdAt: time, ...(turn !== undefined ? { turn } : {}),
         }],

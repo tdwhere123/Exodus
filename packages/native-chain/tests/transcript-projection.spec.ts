@@ -18,6 +18,20 @@ describe('exodusTranscript projection', () => {
     expect(parsed).toEqual(legacy)
   })
 
+  it('projects only the user prompt when DSH includes system reminders', () => {
+    const state = applyTranscriptEvent(initialTranscriptState('sess-reminders'), {
+      type: 'user/message', seq: 1, time: 1_010,
+      data: {
+        id: 'u-1', role: 'user', source: { kind: 'user' },
+        content: [
+          { type: 'text', text: '<system-reminder>Sandbox permissions\nWorkspace write</system-reminder>\n\n' },
+          { type: 'text', text: '  Please check the README.\n<system-reminder>Current working directory</system-reminder>' },
+        ],
+      },
+    })
+    expect(state.messages).toEqual([expect.objectContaining({ role: 'user', text: 'Please check the README.' })])
+  })
+
   it('accumulates llm/text-delta into streamingTurn and clears atomically on assistant/message or turn/end', () => {
     let state = initialTranscriptState('sess-stream')
     state = applyTranscriptEvent(state, { type: 'turn/start', seq: 0, time: 1_000, data: { turn: 1 } })
