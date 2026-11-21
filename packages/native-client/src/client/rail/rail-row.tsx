@@ -53,6 +53,8 @@ export function RailRow({
   itemKey,
   name,
   excerpt,
+  unready = false,
+  dragBotId,
   updatedAt,
   runtimeStatus,
   avatar,
@@ -67,6 +69,8 @@ export function RailRow({
   readonly itemKey: string
   readonly name: string
   readonly excerpt: string
+  readonly unready?: boolean | undefined
+  readonly dragBotId?: string | undefined
   readonly updatedAt?: number | null
   readonly runtimeStatus?: RailRuntimeStatus | undefined
   readonly avatar: ReactNode
@@ -91,6 +95,12 @@ export function RailRow({
       aria-label={collapsed ? name : undefined}
       data-rail-item={itemKey}
       data-unread={hasUnread ? 'true' : 'false'}
+      draggable={!collapsed && Boolean(dragBotId)}
+      onDragStart={!collapsed && dragBotId ? event => {
+        event.dataTransfer.setData('application/x-exodus-bot-id', dragBotId)
+        event.dataTransfer.setData('text/plain', dragBotId)
+        event.dataTransfer.effectAllowed = 'copy'
+      } : undefined}
       onClick={onSelect}
       onPointerEnter={collapsed ? e => onTipEnter?.(e.currentTarget, name, tipMeta) : undefined}
       onPointerLeave={collapsed ? () => onTipLeave?.() : undefined}
@@ -114,7 +124,14 @@ export function RailRow({
             )}
           </div>
           <div className="ex-rail__row-bottom">
-            <span className="ex-rail__row-excerpt">{excerpt || '暂无正式消息'}</span>
+            <span className="ex-rail__row-excerpt" data-unready={unready ? 'true' : undefined}>
+              {unready ? (
+                <>
+                  <span className="ex-rail__unready-dot" aria-hidden="true" />
+                  <span>待连接模型</span>
+                </>
+              ) : (excerpt || '轻点开始对话')}
+            </span>
             <span className="ex-rail__badge-slot">
               <RailBadges alerts={alerts} />
             </span>

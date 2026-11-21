@@ -56,13 +56,14 @@ export function ComposerSendButton({
 
       <button
         type={canStopPrimary ? 'button' : 'submit'}
-        className="ex-send-btn"
+        className={sending && !canStopPrimary ? 'ex-send-btn ex-btn-pending-glow' : 'ex-send-btn'}
         disabled={!canStopPrimary && !canSend}
         onClick={canStopPrimary ? onStop : undefined}
-        aria-label={canStopPrimary ? '停止' : isQueueing ? '加入队列' : '发送消息'}
-        title={canStopPrimary ? '停止当前回复（保留等待队列）' : isQueueing ? '加入队列' : '发送消息'}
+        aria-label={canStopPrimary ? '停止' : isQueueing ? '加入队列' : sending ? '正在发送' : '发送消息'}
+        title={canStopPrimary ? '停止当前回复（保留等待队列）' : isQueueing ? '加入队列' : sending ? '正在发送' : '发送消息'}
         data-action="send-message"
         data-morph-state={morphState}
+        data-sending={sending ? 'true' : 'false'}
         data-stopping={canStopPrimary ? 'true' : 'false'}
         data-ready={canSend ? 'true' : 'false'}
       >

@@ -227,6 +227,8 @@ export function ConnectorDock({
     status === 'active' ? '执行中' : status === 'error' ? '异常' : '已调用'
   )
 
+  if (!isMock && liveActivity.length === 0) return null
+
   return (
     <div className="ex-connector-slot" data-connector-dock-section="true">
       <button

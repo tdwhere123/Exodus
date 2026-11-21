@@ -387,8 +387,22 @@
 .ex-companion-popover__member-btn:hover,
 .ex-companion-popover__member-btn:focus-visible,
 .ex-companion-popover__member-btn[data-selected='true'] { background: var(--ex-selected); }
-.ex-companion-popover__item-name { font-size: var(--ex-text-ui); font-weight: 500; color: var(--ex-ink); }
-.ex-companion-popover__item-meta { font-size: var(--ex-text-micro); color: var(--ex-ink-tertiary); }
+.ex-companion-popover__item-name { font-size: var(--ex-text-ui); font-weight: 500; color: var(--ex-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-companion-popover__item-meta { font-size: var(--ex-text-micro); color: var(--ex-ink-tertiary); flex-shrink: 0; }
+.ex-companion-popover__empty { margin: 0; padding: 10px 12px 12px; font-size: var(--ex-text-meta); line-height: 1.5; color: var(--ex-ink-tertiary); }
+.ex-companion-popover__error { margin: 0; padding: 6px 12px 10px; font-size: var(--ex-text-meta); color: var(--ex-status-failed-text); }
+.ex-companion-popover__member-row { display: flex; align-items: center; gap: 2px; }
+.ex-companion-popover__member-row .ex-companion-popover__member-btn { flex: 1; min-width: 0; }
+.ex-companion-popover__member-action {
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--ex-radius-sm);
+  background: transparent; color: var(--ex-ink-tertiary); flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.ex-companion-popover__member-action:hover:not(:disabled),
+.ex-companion-popover__member-action:focus-visible:not(:disabled) { background: var(--ex-status-failed-bg); color: var(--ex-status-failed-text); }
+.ex-companion-popover__invite { border-top: 1px solid var(--ex-hairline-soft); padding-top: 4px; }
+.ex-companion-popover__subhead { padding: 4px 12px 2px; font-size: var(--ex-text-micro); font-weight: 500; color: var(--ex-ink-tertiary); }
+.ex-companion-popover__invite-tag { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ex-text-micro); color: var(--ex-accent-strong); flex-shrink: 0; }
 
 .ex-companion-work__controls { display: flex; align-items: center; }
 .ex-companion-work__controls .ex-companion-row { flex: 1; min-width: 0; }

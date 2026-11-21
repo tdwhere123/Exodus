@@ -22,6 +22,14 @@ export interface ActionRequiredListProps {
   readonly onRespond: (input: RespondActionInput) => Promise<void>
 }
 
+export function formatActionSummary(summary: string): string {
+  const trimmed = summary.trim()
+  if (!trimmed || trimmed.toLowerCase() === 'native approval requested') {
+    return '请求执行工作区操作（请确认是否允许）'
+  }
+  return trimmed
+}
+
 export function ActionRequiredList({ scope, items, pendingIds, onRespond }: ActionRequiredListProps) {
   const scoped = items.filter(item => {
     if (scope.bindingId && item.bindingId !== scope.bindingId) return false
@@ -64,7 +72,7 @@ function ActionRequiredRow({ item, processing, onRespond }: {
       data-action-status={item.status} data-action-processing={processing || undefined}>
       <div className="ex-action-required-row__summary">
         <span className="ex-action-required-row__dot" aria-hidden="true" />
-        <span>{item.summary}</span>
+        <span>{formatActionSummary(item.summary)}</span>
         {processing && <span className="ex-action-required-row__processing" role="status">处理中</span>}
       </div>
       {item.status === 'pending' && !processing && (

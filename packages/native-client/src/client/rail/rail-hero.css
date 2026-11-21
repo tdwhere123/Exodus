@@ -30,8 +30,7 @@
 }
 
 .ex-rail-hero {
-  height: 144px;
-  padding: 16px 16px 12px;
+  padding: 10px 16px 6px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -39,11 +38,10 @@
 }
 
 .ex-rail-hero[data-collapsed='true'] {
-  height: 64px;
-  padding: 8px 8px 6px;
+  padding: 6px 8px;
 }
 
-/* Pure frameless hero button: zero rectangular box, border, or pill surface */
+/* Grounded 88x92px soft rounded pedestal tile matching reference proportion */
 .ex-rail-hero__btn {
   --ex-hero-cut: var(--ex-sidebar);
   position: relative;
@@ -51,24 +49,42 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  max-width: 220px;
-  padding: 4px 8px;
+  min-width: 88px;
+  max-width: 136px;
+  min-height: 92px;
+  padding: 11px 8px 9px;
   border: 0;
-  border-radius: var(--ex-radius-full);
+  border-radius: var(--ex-radius-lg);
   background: transparent;
   box-shadow: none;
   cursor: pointer;
-  transition: transform var(--ex-dur-micro) var(--ex-ease-out);
+  transition:
+    background-color var(--ex-dur-micro) var(--ex-ease-out),
+    box-shadow var(--ex-dur-micro) var(--ex-ease-out),
+    transform var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-rail-hero__btn:hover,
+.ex-rail-hero__btn:focus-visible {
+  --ex-hero-cut: var(--ex-hero-pedestal-hover);
+  background: var(--ex-hero-pedestal-hover);
+}
+
+.ex-rail-hero__btn[aria-current='page'] {
+  --ex-hero-cut: var(--ex-hero-pedestal-active);
+  background: var(--ex-hero-pedestal-active);
+  box-shadow: var(--ex-hero-pedestal-sheen);
 }
 
 .ex-rail-hero__btn:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .ex-rail-hero[data-collapsed='true'] .ex-rail-hero__btn {
-  min-width: 48px;
-  min-height: 48px;
-  padding: 4px;
+  min-width: 46px;
+  min-height: 46px;
+  padding: 5px;
+  border-radius: var(--ex-radius-md);
 }
 
 .ex-rail-hero__orb-wrap {
@@ -77,39 +93,6 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-}
-
-/* Soft circular radial mist aura floating behind the orb on hover/selection */
-.ex-rail-hero__orb-wrap::before {
-  content: '';
-  position: absolute;
-  inset: -18px;
-  border-radius: var(--ex-radius-full);
-  background: transparent;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 0;
-  transition:
-    opacity var(--ex-dur-component) var(--ex-ease-out),
-    transform var(--ex-dur-component) var(--ex-ease-out);
-  transform: scale(0.92);
-}
-
-.ex-rail-hero[data-collapsed='true'] .ex-rail-hero__orb-wrap::before {
-  inset: -10px;
-}
-
-.ex-rail-hero__btn:hover .ex-rail-hero__orb-wrap::before,
-.ex-rail-hero__btn:focus-visible .ex-rail-hero__orb-wrap::before {
-  background: var(--ex-hero-halo-hover);
-  opacity: 1;
-  transform: scale(1);
-}
-
-.ex-rail-hero__btn[aria-current='page'] .ex-rail-hero__orb-wrap::before {
-  background: var(--ex-hero-halo);
-  opacity: 1;
-  transform: scale(1);
 }
 
 .ex-rail-hero__orb-wrap > .ex-orb-wrap {
@@ -121,29 +104,30 @@
   position: absolute;
   right: -2px;
   bottom: -2px;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: var(--ex-radius-full);
   background: var(--ex-hero-star-bg);
   color: var(--ex-hero-star-ink);
-  box-shadow: 0 0 0 1.5px var(--ex-sidebar);
+  box-shadow: 0 0 0 2px var(--ex-hero-cut);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
   z-index: 2;
+  transition: box-shadow var(--ex-dur-micro) var(--ex-ease-out);
 }
 
 .ex-rail-hero[data-collapsed='true'] .ex-rail-hero__star {
   right: -1px;
   bottom: -1px;
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
 }
 
 .ex-rail-hero__badges {
   position: absolute;
-  top: -2px;
+  top: -3px;
   right: -12px;
   z-index: 3;
   pointer-events: none;
@@ -155,15 +139,15 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: 10px;
-  max-width: 200px;
+  margin-top: 7px;
+  max-width: 120px;
 }
 
 .ex-rail-hero__name {
-  max-width: 200px;
-  font-size: var(--ex-text-ui);
+  max-width: 120px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
-  line-height: var(--ex-leading-ui);
+  line-height: 1.35;
   color: var(--ex-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -171,23 +155,25 @@
 }
 
 .ex-rail-hero__unready {
-  margin-top: 1px;
-  font-size: var(--ex-text-meta);
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--ex-text-micro);
   font-weight: 400;
-  line-height: var(--ex-leading-meta);
+  line-height: 1.25;
   color: var(--ex-ink-tertiary);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ex-wordmark,
   .ex-rail-hero__btn,
-  .ex-rail-hero__orb-wrap::before {
+  .ex-rail-hero__star {
     transition: opacity var(--ex-dur-micro) linear !important;
   }
 
   .ex-wordmark[data-hidden='true'],
-  .ex-rail-hero__btn:active,
-  .ex-rail-hero__orb-wrap::before {
+  .ex-rail-hero__btn:active {
     transform: none !important;
   }
 }

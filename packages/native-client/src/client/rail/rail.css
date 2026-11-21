@@ -34,107 +34,61 @@
   min-width: 0;
 }
 
-.ex-rail__top-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
+.ex-rail__top-controls { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .ex-rail__top-secondary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  transition:
-    opacity 180ms var(--ex-ease-out),
-    transform 180ms var(--ex-ease-out);
+  display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
+  transition: opacity 180ms var(--ex-ease-out), transform 180ms var(--ex-ease-out);
 }
-
 .ex-rail:not([data-collapsed='true']) .ex-rail__top-actions[data-search-open='true'] .ex-rail__top-secondary {
-  opacity: 0;
-  pointer-events: none;
-  transform: scale(0.94);
+  opacity: 0; pointer-events: none; transform: scale(0.94);
 }
-
 .ex-rail[data-collapsed='true'] .ex-rail__top-actions {
-  height: auto;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--ex-space-3) var(--ex-space-2) var(--ex-space-1);
-  gap: var(--ex-space-1);
+  height: auto; flex-direction: column; align-items: center;
+  padding: var(--ex-space-3) var(--ex-space-2) var(--ex-space-1); gap: var(--ex-space-1);
 }
-
-.ex-rail[data-collapsed='true'] .ex-rail__top-spacer {
-  display: none;
-}
-
+.ex-rail[data-collapsed='true'] .ex-rail__top-spacer { display: none; }
 .ex-rail[data-collapsed='true'] .ex-rail__top-controls,
-.ex-rail[data-collapsed='true'] .ex-rail__top-secondary {
-  flex-direction: column;
-  gap: var(--ex-space-1);
-}
+.ex-rail[data-collapsed='true'] .ex-rail__top-secondary { flex-direction: column; gap: var(--ex-space-1); }
 
 .ex-rail__icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: var(--ex-radius-sm);
-  border: 0;
-  background: transparent;
-  color: var(--ex-ink-tertiary);
-  cursor: pointer;
-  transition:
-    background-color var(--ex-dur-micro) var(--ex-ease-out),
-    color var(--ex-dur-micro) var(--ex-ease-out);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border-radius: var(--ex-radius-sm); border: 0;
+  background: transparent; color: var(--ex-ink-tertiary); cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out);
 }
-
-.ex-rail__icon-btn:hover {
-  background: var(--ex-surface-hover);
-  color: var(--ex-ink);
-}
+.ex-rail__icon-btn:hover { background: var(--ex-surface-hover); color: var(--ex-ink); }
 
 /* Scrollable Room & Bot sections: 20px section heads, 12px horizontal list padding */
-.ex-rail__scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 0 var(--ex-space-3);
-}
-
-.ex-rail[data-collapsed='true'] .ex-rail__scroll {
-  padding: var(--ex-space-1) var(--ex-space-2) var(--ex-space-3);
-}
+.ex-rail__scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 var(--ex-space-3); }
+.ex-rail[data-collapsed='true'] .ex-rail__scroll { padding: var(--ex-space-1) var(--ex-space-2) var(--ex-space-3); }
 
 .ex-rail__section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 24px 20px 8px;
-  font-size: var(--ex-text-meta);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  line-height: var(--ex-leading-meta);
-  color: var(--ex-ink-tertiary);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 20px 20px 8px; font-size: var(--ex-text-meta); font-weight: 500;
+  letter-spacing: 0.02em; line-height: var(--ex-leading-meta); color: var(--ex-ink-tertiary);
 }
-
 .ex-rail[data-collapsed='true'] .ex-rail__section-head { justify-content: center; padding: 12px 0 6px; }
 .ex-rail[data-collapsed='true'] .ex-rail__section-head::before { content: ''; width: 16px; height: 1px; background: var(--ex-hairline); }
 
-.ex-rail__list {
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--ex-space-3);
-  gap: var(--ex-space-1);
-}
+.ex-rail__list { display: flex; flex-direction: column; padding: 0 var(--ex-space-3); gap: var(--ex-space-1); }
 
-.ex-rail[data-collapsed='true'] .ex-rail__list {
-  padding: 0;
-  gap: var(--ex-space-1);
+.ex-rail__room-drop-slot {
+  width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 10px;
+  border: 1px dashed var(--ex-rail-drop-border); background: transparent;
+  color: var(--ex-ink-tertiary); font-size: var(--ex-text-meta); font-weight: 400; line-height: 1.4;
+  text-align: left; cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out), border-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out);
 }
+.ex-rail__room-drop-slot:hover,
+.ex-rail__room-drop-slot:focus-visible { background: var(--ex-surface-hover); border-color: var(--ex-glaze-sage); color: var(--ex-ink-secondary); }
+.ex-rail__room-drop-slot[data-drag-over='true'] { background: var(--ex-rail-drop-active-bg); border-color: var(--ex-accent); color: var(--ex-accent-strong); }
+
+.ex-rail__unready-dot {
+  display: inline-block; width: 5px; height: 5px; border-radius: var(--ex-radius-full);
+  background: var(--ex-ink-tertiary); opacity: 0.68; flex-shrink: 0;
+}
+.ex-rail__row-excerpt[data-unready='true'] { display: inline-flex; align-items: center; gap: 5px; }
+.ex-rail[data-collapsed='true'] .ex-rail__list { padding: 0; gap: var(--ex-space-1); }
 
 /* 52px Room & Bot rows, 10px inner padding, 12px gap, zero left accent bar */
 .ex-rail__row {
@@ -343,15 +297,15 @@
   flex-shrink: 0;
 }
 
-/* Minimal 2-item footer (56px height, hairline-soft top border) */
+/* Borderless 2-item footer matching reference: celadon-to-moss avatar disc + circular settings pill */
 .ex-rail__footer {
   height: var(--ex-rail-footer-height, 56px);
-  border-top: 1px solid var(--ex-hairline-soft);
+  border-top: 0;
   padding: 0 var(--ex-space-3);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ex-space-1);
+  gap: var(--ex-space-2);
   flex-shrink: 0;
 }
 
@@ -367,7 +321,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ex-space-2);
-  height: 34px;
+  height: 36px;
   flex: 1;
   min-width: 0;
   padding: 0 var(--ex-space-2) 0 var(--ex-space-1);
@@ -380,32 +334,24 @@
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out);
 }
 
-.ex-rail__profile-btn:hover {
-  background: var(--ex-surface-hover);
-}
-
-.ex-rail__profile-btn[aria-current='page'] {
-  background: var(--ex-selected);
-}
-
-.ex-rail[data-collapsed='true'] .ex-rail__profile-btn {
-  flex: 0 0 auto;
-  width: 34px;
-  justify-content: center;
-  padding: 0;
-}
+.ex-rail__profile-btn:hover { background: var(--ex-surface-hover); }
+.ex-rail__profile-btn[aria-current='page'] { background: var(--ex-selected); }
+.ex-rail[data-collapsed='true'] .ex-rail__profile-btn { flex: 0 0 auto; width: 34px; justify-content: center; padding: 0; }
 
 .ex-rail__user-avatar {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--ex-radius-full);
-  background: var(--ex-user-avatar-bg);
+  background: var(--ex-user-avatar-grad);
   color: var(--ex-user-avatar-ink);
+  box-shadow: var(--ex-sheen-top);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
+
+.ex-rail__user-monogram { font-size: var(--ex-text-meta); font-weight: 600; line-height: 1; }
 
 .ex-rail__profile-label {
   font-size: var(--ex-text-ui);
@@ -421,27 +367,31 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 0;
-  border-radius: var(--ex-radius-sm);
-  background: transparent;
-  color: var(--ex-ink-tertiary);
+  border: 1px solid var(--ex-rail-pill-border);
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-rail-pill-bg);
+  box-shadow: var(--ex-rail-pill-shadow);
+  color: var(--ex-ink-secondary);
   flex-shrink: 0;
   cursor: pointer;
   transition:
     background-color var(--ex-dur-micro) var(--ex-ease-out),
+    border-color var(--ex-dur-micro) var(--ex-ease-out),
     color var(--ex-dur-micro) var(--ex-ease-out);
 }
 
 .ex-rail__settings-btn:hover {
-  background: var(--ex-surface-hover);
+  background: var(--ex-rail-pill-bg-hover);
+  border-color: var(--ex-glaze-sage);
   color: var(--ex-ink);
 }
 
 .ex-rail__settings-btn[aria-current='page'] {
   background: var(--ex-selected);
+  border-color: var(--ex-glaze-sage);
   color: var(--ex-ink);
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { ArrowUpRight, BookOpen, FileCheck2, GitBranch } from 'lucide-react'
-import type { ActionRequiredItem, BotRecord, DataSource, RoomMember, RoomRecord, WorkAttempt } from '@exodus/protocol'
+import type { ActionRequiredItem, BotRecord, DataSource, ExodusHostPort, RoomMember, RoomRecord, WorkAttempt } from '@exodus/protocol'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { RespondActionInput } from './action-required-list.tsx'
 import { focusCompanionTracks, type ActiveBranchView, type TopologyGraphModel } from './branch-view-models.ts'
@@ -16,6 +16,7 @@ export interface SessionBranchCardProps {
   readonly isOverlay: boolean
   readonly hasOverlayOpen?: boolean | undefined
   readonly dataSource: DataSource
+  readonly hostPort: ExodusHostPort
   readonly graph: TopologyGraphModel
   readonly bots: readonly BotRecord[]
   readonly activeBot?: BotRecord | null | undefined
@@ -31,6 +32,7 @@ export interface SessionBranchCardProps {
   readonly onSelectBranchView: (view: ActiveBranchView) => void
   readonly onRespondAction?: ((input: RespondActionInput) => Promise<void>) | undefined
   readonly onCancelWorkItem?: ((input: CancelWorkItemInput) => Promise<void>) | undefined
+  readonly onRefreshHost?: (() => Promise<void>) | undefined
   readonly onOpenBotMemory: (bot: BotRecord, anchorEl: HTMLElement | null) => void
   readonly onOpenRoomMemory: (room: RoomRecord, anchorEl: HTMLElement | null) => void
   readonly onBotContextMenu: (event: ReactMouseEvent<HTMLElement>, bot: BotRecord, room: RoomRecord | null) => void
@@ -75,9 +77,9 @@ function openWorkerResultPreview(view: WorkerView): void {
 }
 
 export function SessionBranchCard({
-  open, isOverlay, hasOverlayOpen = false, dataSource, graph, bots, activeBot, activeRoom,
+  open, isOverlay, hasOverlayOpen = false, dataSource, hostPort, graph, bots, activeBot, activeRoom,
   roomMembers, botActivity, focusedRoomBotId, activeBranchView, onFocusRoomBot, onSelectBranchView,
-  attemptsByWorkItem, actionRequired, pendingActionIds, onRespondAction, onCancelWorkItem,
+  attemptsByWorkItem, actionRequired, pendingActionIds, onRespondAction, onCancelWorkItem, onRefreshHost,
   onOpenBotMemory, onOpenRoomMemory, onBotContextMenu, onClose,
 }: SessionBranchCardProps) {
   const [hoveredWorkItemId, setHoveredWorkItemId] = useState<string | null>(null)
@@ -284,14 +286,17 @@ export function SessionBranchCard({
           <div className="ex-companion-empty">本次对话尚无归档输出</div>
         )}
 
-        {activeRoom && (
+        {(activeRoom || activeBot) && (
           <CompanionDetailPopovers
             key={`details:${subjectKey}`}
-            activeRoom={activeRoom}
+            hostPort={hostPort}
+            activeBot={activeBot ?? null}
+            activeRoom={activeRoom ?? null}
             bots={bots}
             roomMembers={roomMembers}
             focusedRoomBotId={focusedRoomBotId}
             onFocusRoomBot={onFocusRoomBot}
+            onRefreshHost={onRefreshHost}
             onPopoverOpenChange={setDetailPopoverOpen}
             isMock={isMock}
             subjectName={subjectName}

@@ -49,7 +49,7 @@ export function BotSkillFilter({ bot, hostPort, onRefreshHost }: {
 
   return (
     <fieldset className="ex-skill-filter" disabled={busy}>
-      <legend className="ex-skill-filter__legend">Bot Skills</legend>
+      <legend className="ex-skill-filter__legend">技能权限</legend>
       {view ? (
         <>
           <div className="ex-skill-filter__row">

@@ -260,8 +260,8 @@
   overscroll-behavior: contain;
   -webkit-mask-image: var(--ex-mask-fade-top);
   mask-image: var(--ex-mask-fade-top);
-  padding: var(--ex-space-10) var(--ex-lane-gutter) calc(var(--ex-composer-h, 120px) + 16px);
-  scroll-padding-bottom: calc(var(--ex-composer-h, 120px) + 16px);
+  padding: var(--ex-space-10) var(--ex-lane-gutter) max(176px, calc(var(--ex-composer-h, 148px) + 28px));
+  scroll-padding-bottom: max(176px, calc(var(--ex-composer-h, 148px) + 28px));
 }
 
 /* Generous top clearance so first message clears the centered floating 56px Bot orb + name + worker chip */

@@ -34,8 +34,8 @@ const IDE_TABS: readonly {
   { id: 'files', label: '文件', shortcut: 'F', icon: Folder },
   { id: 'preview', label: '预览', shortcut: 'V', icon: Eye },
   { id: 'changes', label: '更改', shortcut: 'D', icon: GitCompare },
-  { id: 'terminal', label: '终端', shortcut: 'T', icon: Terminal },
-  { id: 'pr', label: 'PR', shortcut: 'P', icon: GitPullRequest },
+  { id: 'terminal', label: '命令记录', shortcut: 'T', icon: Terminal },
+  { id: 'pr', label: 'Git 分支', shortcut: 'P', icon: GitPullRequest },
 ]
 
 export interface RightPanelProps {
@@ -330,7 +330,7 @@ export function RightPanel({
               return (
                 <button
                   key={tab.id} ref={registerTabBtn(tab.id)} type="button" role="tab" aria-selected={activeTab === tab.id}
-                  className="ex-right-panel__tab" data-right-tab={tab.id}
+                  className="ex-right-panel__tab" data-right-tab={tab.id} data-ide-tab={tab.id}
                   onClick={() => onSelectTab(tab.id)}
                 >
                   <span className="ex-right-panel__tab-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.5} /></span>

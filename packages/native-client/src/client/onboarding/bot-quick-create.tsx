@@ -13,6 +13,7 @@ import { AvatarPicker, toHostAvatarSpec } from './avatar-picker.tsx'
 export function BotQuickCreateModal({
   open,
   initialKind = 'bot',
+  initialRoomBotId = null,
   hostPort,
   bots,
   primaryBot,
@@ -23,6 +24,7 @@ export function BotQuickCreateModal({
 }: {
   readonly open: boolean
   readonly initialKind?: 'bot' | 'room'
+  readonly initialRoomBotId?: string | null
   readonly hostPort: ExodusHostPort
   readonly bots: readonly BotRecord[]
   readonly primaryBot: BotRecord | null
@@ -55,12 +57,17 @@ export function BotQuickCreateModal({
     setName('')
     setError(null)
     setAvatar({ kind: 'hue', hueIndex: defaultHueIndex })
-    const initialIds = primaryBot ? [primaryBot.botId] : activeBots.slice(0, 2).map(b => b.botId)
+    const draggedValid = initialRoomBotId && activeBots.some(b => b.botId === initialRoomBotId)
+    const initialIds = draggedValid
+      ? [initialRoomBotId, ...(primaryBot && primaryBot.botId !== initialRoomBotId ? [primaryBot.botId] : [])]
+      : primaryBot
+        ? [primaryBot.botId]
+        : activeBots.slice(0, 2).map(b => b.botId)
     setSelectedMembers(initialIds)
     setCoordinatorId(initialIds[0] ?? '')
     const frame = requestAnimationFrame(() => nameInputRef.current?.focus())
     return () => cancelAnimationFrame(frame)
-  }, [open, initialKind, defaultHueIndex, primaryBot, activeBots])
+  }, [open, initialKind, initialRoomBotId, defaultHueIndex, primaryBot, activeBots])
 
   useEffect(() => {
     if (!open) return

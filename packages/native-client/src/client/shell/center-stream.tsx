@@ -71,6 +71,7 @@ export function BotChatStream({
   messages,
   richUiScope,
   authorBotId,
+  thinkingBotName = null,
   batchCards = [],
   delegationsByMessage = {},
   turnIdPrefix = 'chat',
@@ -82,6 +83,7 @@ export function BotChatStream({
   readonly messages: readonly ChatMessageView[]
   readonly richUiScope: RichUiScopeRef | null
   readonly authorBotId?: BotId | undefined
+  readonly thinkingBotName?: string | null | undefined
   readonly batchCards?: readonly BatchCardState[] | undefined
   readonly delegationsByMessage?: Readonly<Record<string, readonly InlineDelegationItem[]>> | undefined
   readonly turnIdPrefix?: string | undefined
@@ -156,6 +158,13 @@ export function BotChatStream({
           </div>
         )
       })}
+
+      {thinkingBotName && (
+        <div className="ex-stream-thinking" data-stream-thinking="true" role="status" aria-live="polite">
+          <span className="ex-stream-thinking__dot" aria-hidden="true" />
+          <span>{thinkingBotName} 正在思考…</span>
+        </div>
+      )}
 
       {batchCards.map(card => (
         <div

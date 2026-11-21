@@ -58,6 +58,7 @@ export function AppShell({
   const [searchFocusNonce, setSearchFocusNonce] = useState(0)
   const [quickCreateOpen, setQuickCreateOpen] = useState(false)
   const [quickCreateKind, setQuickCreateKind] = useState<'bot' | 'room'>('bot')
+  const [quickCreateRoomBotId, setQuickCreateRoomBotId] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [batchCards, setBatchCards] = useState<readonly BatchCardState[]>(() => initialExtra?.batchCards ?? [])
   const [focusedRoomBotId, setFocusedRoomBotId] = useState<string | null>(null)
@@ -377,18 +378,15 @@ export function AppShell({
   const sessionCardNode = (
     <SessionBranchCard
       open={routeState.sessionCardOpen} isOverlay={isCardOverlay} hasOverlayOpen={hasPopoverOpen || searchOpen}
-      dataSource={hostPort.dataSource} graph={topologyGraph} bots={bots} activeBot={activeBot} activeRoom={activeRoom}
-      roomMembers={roomMembers} botActivity={initialExtra?.botActivity} focusedRoomBotId={focusedRoomBotId}
-      activeBranchView={branchNav.activeBranchView}
-      attemptsByWorkItem={workTracks.attemptsByWorkItem}
-      actionRequired={workTracks.actionRequired}
-      pendingActionIds={workTracks.pendingActionIds}
-      onFocusRoomBot={setFocusedRoomBotId}
-      onSelectBranchView={branchNav.selectBranchView}
-      onRespondAction={workTracks.respondAction}
-      onCancelWorkItem={workTracks.cancelWorkItem}
-      onOpenBotMemory={handleOpenBotMemory} onOpenRoomMemory={handleOpenRoomMemory} onBotContextMenu={handleBotContextMenu}
-      onClose={handleCloseSessionCard}
+      dataSource={hostPort.dataSource} hostPort={hostPort} graph={topologyGraph} bots={bots}
+      activeBot={activeBot} activeRoom={activeRoom} roomMembers={roomMembers} botActivity={initialExtra?.botActivity}
+      focusedRoomBotId={focusedRoomBotId} activeBranchView={branchNav.activeBranchView}
+      attemptsByWorkItem={workTracks.attemptsByWorkItem} actionRequired={workTracks.actionRequired}
+      pendingActionIds={workTracks.pendingActionIds} onFocusRoomBot={setFocusedRoomBotId}
+      onSelectBranchView={branchNav.selectBranchView} onRespondAction={workTracks.respondAction}
+      onCancelWorkItem={workTracks.cancelWorkItem} onRefreshHost={refreshHost}
+      onOpenBotMemory={handleOpenBotMemory} onOpenRoomMemory={handleOpenRoomMemory}
+      onBotContextMenu={handleBotContextMenu} onClose={handleCloseSessionCard}
     />
   )
 
@@ -407,8 +405,8 @@ export function AppShell({
         onSearchOpenChange={setSearchOpen}
         onToggleCollapse={() => setRouteState(prev => ({ ...prev, railCollapsed: !prev.railCollapsed }))}
         onSelectBot={handleSelectBot} onSelectRoom={handleSelectRoom}
-        onOpenQuickCreate={(el, kind = 'bot') => {
-          restoreFocusRef.current = el; setQuickCreateKind(kind); setQuickCreateOpen(true)
+        onOpenQuickCreate={(el, kind = 'bot', initialBotId) => {
+          restoreFocusRef.current = el; setQuickCreateKind(kind); setQuickCreateRoomBotId(initialBotId ?? null); setQuickCreateOpen(true)
         }}
         onOpenImport={el => { restoreFocusRef.current = el; setImportOpen(true) }}
         onSelectProfile={() => openProfile()} onSelectSettings={() => openStatic('settings')}
@@ -481,9 +479,9 @@ export function AppShell({
       />
 
       <BotQuickCreateModal
-        open={quickCreateOpen} initialKind={quickCreateKind} hostPort={hostPort} bots={bots}
-        primaryBot={primaryBot} restoreFocusTo={restoreFocusRef.current}
-        onClose={() => setQuickCreateOpen(false)}
+        open={quickCreateOpen} initialKind={quickCreateKind} initialRoomBotId={quickCreateRoomBotId}
+        hostPort={hostPort} bots={bots} primaryBot={primaryBot} restoreFocusTo={restoreFocusRef.current}
+        onClose={() => { setQuickCreateOpen(false); setQuickCreateRoomBotId(null) }}
         onBotCreated={bot => { void refreshHost().then(() => handleSelectBot(bot.botId)) }}
         onRoomCreated={room => { void refreshHost().then(() => handleSelectRoom(room.roomId)) }}
       />

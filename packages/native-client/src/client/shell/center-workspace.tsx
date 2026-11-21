@@ -27,6 +27,7 @@ import {
   BotTopbarIdentity, CenterFloatingBotHeader, CenterTopbarShell, RoomTopbarIdentity,
 } from './center-topbar.tsx'
 import { Composer, normalizeComposerEffort, type ComposerEffort, type ComposerSubmitPayload } from './composer.tsx'
+import { InlineApprovalStack } from './inline-approval-card.tsx'
 import { useLiveSessionTranscript } from './live-transcript-source.tsx'
 import { formatEffortLabel, formatModelDisplayName } from './model-label.ts'
 import type { RouteKind } from './route-state.ts'
@@ -333,13 +334,14 @@ export function CenterWorkspace({
     return (
       <CenterRoomWorkspace
         activeRoom={activeRoom} topbar={roomTopbar} sessionCardNode={sessionCardNode} cardDocked={cardDocked}
-        botMap={botMap} roomMembers={roomMembers} roomMessages={roomMessages} roomDeliveries={roomDeliveries}
-        workItems={workItems} topologyGraph={topologyGraph} botActivity={botActivity} draft={draft}
+        botMap={botMap} bindings={bindings} roomMembers={roomMembers} roomMessages={roomMessages} roomDeliveries={roomDeliveries}
+        workItems={workItems} actionRequired={actionRequired} pendingActionIds={pendingActionIds}
+        topologyGraph={topologyGraph} botActivity={botActivity} draft={draft}
         activeBindingCwd={activeBindingCwd} sessionCardOpen={sessionCardOpen} workerCount={workerCount}
         fallbackNotice={fallbackNotice} activeBranchView={activeBranchView} anchorMessageId={anchorMessageId}
         mockImageDataUrl={mockImageDataUrl} hostPort={hostPort} memoryPort={memoryPort}
         onChangeDraft={onChangeDraft} onSelectBot={onSelectBot} onSelectBranchView={onSelectBranchView}
-        onOpenRoomMemory={onOpenRoomMemory} onBotContextMenu={onBotContextMenu}
+        onRespondAction={onRespondAction} onOpenRoomMemory={onOpenRoomMemory} onBotContextMenu={onBotContextMenu}
         onOpenSessionCard={onToggleSessionCard} onRefreshHost={onRefreshHost}
       />
     )
@@ -372,6 +374,11 @@ export function CenterWorkspace({
     : undefined
 
   const showFloatingHeader = !sessionCardOpen && Boolean(authoritativeBot)
+  const streamingTurnHasText = displayMessages.some(m => m.streaming && m.text.trim().length > 0)
+  const thinkingBotName = sessionSend.sessionRunning && !streamingTurnHasText ? (authoritativeBot?.name ?? null) : null
+  const mainPendingApprovals = activeBinding
+    ? (actionRequired ?? []).filter(item => item.status === 'pending' && item.bindingId === activeBinding.bindingId)
+    : []
 
   return (
     <main className="ex-center" aria-label={authoritativeBot ? `${authoritativeBot.name} 对话` : '工作区'}>
@@ -405,7 +412,7 @@ export function CenterWorkspace({
                   <span>{liveMainTranscript.unavailableReason ?? '原生会话投影未接通'}</span>
                 </div>
               )}
-              {displayMessages.length === 0 ? (
+              {displayMessages.length === 0 && !thinkingBotName ? (
                 <div className="ex-empty-stage">
                   {authoritativeBot && sessionCardOpen && (
                     <BotOrb
@@ -426,10 +433,16 @@ export function CenterWorkspace({
                   messages={displayMessages} batchCards={batchCards} delegationsByMessage={delegationsByMessage}
                   richUiScope={activeBinding ? { kind: 'binding', bindingId: activeBinding.bindingId } : null}
                   authorBotId={authoritativeBot ? toBotId(authoritativeBot.botId) : undefined}
+                  thinkingBotName={thinkingBotName}
                   onSelectBot={onSelectBot} onSelectBranchView={onSelectBranchView}
                   onRetryBatchFailed={onRetryBatchFailed} onForkFromTurn={handleForkFromTurn}
                 />
               )}
+              <InlineApprovalStack
+                items={mainPendingApprovals}
+                pendingIds={pendingActionIds ?? new Set()}
+                onRespond={onRespondAction}
+              />
             </div>
           </div>
           {(followState === 'detached' || unseenCount > 0) && (
