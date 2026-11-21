@@ -148,12 +148,22 @@
   --ex-right-panel-default: 440px;
   --ex-right-panel-min: 320px;
 
-  /* Center Reading Stream, Hidden Branch Spine Rail & Liquid Glass Composer tokens */
+  /* Center Reading Stream, Hidden Branch Spine Rail & Frosted Sea-Glass Composer tokens */
   --ex-z-stage-scroll: 0;
   --ex-z-stage-spine: 10;
-  --ex-z-stage-composer: 20;
+  --ex-z-stage-composer: 25;
   --ex-radius-composer: 22px;
-  --ex-composer-fade-h: 64px;
+  --ex-composer-fade-h: 88px;
+  --ex-composer-glass-bg: linear-gradient(180deg, rgba(240, 247, 243, 0.64) 0%, rgba(231, 242, 236, 0.52) 100%);
+  --ex-composer-glass-bg-focus: linear-gradient(180deg, rgba(242, 249, 245, 0.76) 0%, rgba(232, 244, 237, 0.64) 100%);
+  --ex-composer-glass-blur: blur(24px) saturate(180%);
+  --ex-composer-glass-border: rgba(255, 255, 255, 0.82);
+  --ex-composer-glass-outline: rgba(46, 86, 65, 0.11);
+  --ex-composer-glass-outline-hover: rgba(46, 86, 65, 0.17);
+  --ex-composer-glass-outline-focus: rgba(47, 122, 85, 0.28);
+  --ex-composer-glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(62, 148, 105, 0.06), 0 12px 32px -8px rgba(24, 46, 34, 0.10), 0 2px 6px rgba(24, 46, 34, 0.04);
+  --ex-composer-glass-shadow-focus: inset 0 1px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(62, 148, 105, 0.09), 0 0 0 3px rgba(62, 148, 105, 0.08), 0 14px 36px -8px rgba(24, 46, 34, 0.13);
+  --ex-composer-mist-fade: linear-gradient(to top, color-mix(in srgb, var(--ex-canvas) 82%, transparent) 0%, transparent 100%);
   --ex-center-surface: #FFFFFF;
   /* Prose ink equals the soft mineral ink; jet-black prose read harsh on Mint Mist. */
   --ex-ink-prose: var(--ex-ink);
@@ -188,22 +198,34 @@
   --ex-mask-fade-top: linear-gradient(to bottom, transparent 0, black 18px);
   --ex-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237C8A82' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 
-  /* Left Rail Wordmark, Frameless Hero & Personal Center tokens */
+  /* Left Rail Wordmark, Grounded Hero Pedestal, Tactile Pills & Personal Center tokens */
   --ex-wordmark-ink-top: color-mix(in oklch, var(--ex-glaze-moss) 80%, var(--ex-glaze-sage));
   --ex-wordmark-ink-bottom: color-mix(in oklch, var(--ex-glaze-moss) 74%, var(--ex-ink));
   --ex-wordmark-emboss: drop-shadow(0 0.5px 0 rgb(255 255 255 / 0.55));
+  --ex-rail-pill-bg: color-mix(in srgb, var(--ex-surface-raised) 90%, var(--ex-sidebar));
+  --ex-rail-pill-bg-hover: var(--ex-surface-raised);
+  --ex-rail-pill-border: color-mix(in srgb, var(--ex-border) 86%, transparent);
+  --ex-rail-pill-shadow: 0 1px 2px rgba(24, 42, 33, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --ex-hero-pedestal-hover: color-mix(in srgb, var(--ex-selected) 56%, var(--ex-sidebar));
+  --ex-hero-pedestal-active: var(--ex-selected);
+  --ex-hero-pedestal-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.72);
   --ex-hero-halo: radial-gradient(circle at 50% 44%, color-mix(in srgb, var(--ex-glaze-celadon) 52%, transparent) 0%, transparent 72%);
   --ex-hero-halo-hover: radial-gradient(circle at 50% 44%, color-mix(in srgb, var(--ex-glaze-celadon) 32%, transparent) 0%, transparent 72%);
   --ex-hero-halo-rim: none;
-  --ex-hero-star-bg: var(--ex-surface-raised);
-  --ex-hero-star-ink: var(--ex-glaze-moss);
+  --ex-hero-star-bg: var(--ex-status-waiting-icon);
+  --ex-hero-star-ink: var(--ex-ink-on-accent);
+  --ex-rail-drop-border: color-mix(in srgb, var(--ex-glaze-sage) 68%, var(--ex-border));
+  --ex-rail-drop-active-bg: color-mix(in srgb, var(--ex-accent-soft) 72%, var(--ex-surface-raised));
   --ex-badge-unread-bg: transparent;
   --ex-badge-unread-bg-selected: transparent;
   --ex-badge-unread-ink: var(--ex-ink-secondary);
   --ex-rail-row-height: 52px;
   --ex-rail-footer-height: 56px;
   --ex-user-avatar-bg: var(--ex-glaze-celadon);
-  --ex-user-avatar-ink: var(--ex-glaze-moss);
+  --ex-user-avatar-grad: linear-gradient(145deg, var(--ex-glaze-celadon) 0%, var(--ex-glaze-sage) 48%, var(--ex-glaze-moss) 100%);
+  --ex-user-avatar-ink: var(--ex-ink-on-accent);
+  --ex-inline-approval-bg: color-mix(in srgb, var(--ex-status-waiting-bg) 42%, var(--ex-surface-raised));
+  --ex-inline-approval-border: color-mix(in srgb, var(--ex-status-waiting-icon) 30%, var(--ex-border));
   --ex-profile-max-width: 880px;
   --ex-tab-underline: var(--ex-accent-strong);
   --ex-heat-0: rgba(20, 38, 28, 0.05);

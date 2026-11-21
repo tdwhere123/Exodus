@@ -58,6 +58,7 @@ export function ComposerPick({
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const openedByKeyboardRef = useRef(false)
 
   const closeMenu = useCallback((restoreFocus: boolean) => {
     setOpen(false)
@@ -71,9 +72,11 @@ export function ComposerPick({
   useEffect(() => {
     if (!open) return
     const selectedIndex = options.findIndex(opt => opt.value === value)
-    const frame = window.requestAnimationFrame(() => {
-      itemRefs.current[selectedIndex >= 0 ? selectedIndex : 0]?.focus()
-    })
+    const frame = openedByKeyboardRef.current
+      ? window.requestAnimationFrame(() => {
+          itemRefs.current[selectedIndex >= 0 ? selectedIndex : 0]?.focus()
+        })
+      : 0
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) closeMenu(false)
     }
@@ -81,13 +84,13 @@ export function ComposerPick({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        closeMenu(true)
+        closeMenu(openedByKeyboardRef.current)
       }
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown, true)
     return () => {
-      window.cancelAnimationFrame(frame)
+      if (frame) window.cancelAnimationFrame(frame)
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown, true)
     }
@@ -119,6 +122,12 @@ export function ComposerPick({
         aria-expanded={open}
         disabled={disabled}
         data-configured={value ? 'true' : 'false'}
+        onPointerDown={() => { openedByKeyboardRef.current = false }}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            openedByKeyboardRef.current = true
+          }
+        }}
         onClick={() => setOpen(prev => !prev)}
       >
         <span className="ex-pick__text">{shown}</span>
@@ -145,7 +154,7 @@ export function ComposerPick({
                 onClick={() => {
                   if (itemReadOnly) return
                   onValueChange?.(option.value)
-                  closeMenu(true)
+                  closeMenu(openedByKeyboardRef.current)
                 }}
               >
                 <span className="ex-pick__check" aria-hidden="true">

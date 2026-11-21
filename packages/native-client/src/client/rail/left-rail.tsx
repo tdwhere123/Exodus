@@ -71,7 +71,7 @@ export function LeftRail({
   readonly onToggleCollapse: () => void
   readonly onSelectBot: (botId: string, anchorMessageId?: string) => void
   readonly onSelectRoom: (roomId: string, anchorMessageId?: string) => void
-  readonly onOpenQuickCreate: (triggerEl: HTMLElement | null, kind?: 'bot' | 'room') => void
+  readonly onOpenQuickCreate: (triggerEl: HTMLElement | null, kind?: 'bot' | 'room', initialBotId?: string) => void
   readonly onOpenImport: (triggerEl: HTMLElement | null) => void
   readonly onSelectProfile: () => void
   readonly onSelectSettings: () => void
@@ -81,6 +81,7 @@ export function LeftRail({
 
   const reducedMotion = useReducedMotion()
   const [seekExpandedWidth, setSeekExpandedWidth] = useState(232)
+  const [roomDropOver, setRoomDropOver] = useState(false)
 
   useLayoutEffect(() => {
     const header = topActionsRef.current
@@ -274,56 +275,84 @@ export function LeftRail({
       )}
 
       <div className="ex-rail__scroll" onScroll={collapsed ? hideFluidTip : undefined}>
-        {roomFlip.orderedItems.length > 0 && (
+        {(roomFlip.orderedItems.length > 0 || !collapsed) && (
           <section aria-label="Room">
             <div className="ex-rail__section-head">
-              <span className={collapsed ? 'ex-sr-only' : undefined}>Room</span>
+              <span className={collapsed ? 'ex-sr-only' : undefined}>群聊协作</span>
             </div>
-            <div
-              className="ex-rail__list"
-              data-rail-section="rooms"
-              data-reorder-frozen={roomFlip.isFrozen ? 'true' : 'false'}
-              onPointerEnter={roomFlip.onInteractionEnter}
-              onPointerLeave={roomFlip.onInteractionLeave}
-              onFocus={roomFlip.onInteractionEnter}
-              onBlur={roomFlip.onInteractionLeave}
-            >
-              {roomFlip.orderedItems.map(item => {
-                const cluster = buildCluster(item.room)
-                return (
-                  <RailRow
-                    key={item.key}
-                    itemKey={`room:${item.key}`}
-                    rowRef={roomFlip.registerRowRef(item.key)}
-                    name={item.room.name}
-                    excerpt={item.excerpt}
-                    updatedAt={item.previewTime}
-                    avatar={(
-                      <RoomOrbCluster
-                        coordinator={cluster.coordinator}
-                        members={cluster.members}
-                        size={rowAvatarSize}
-                        compact
-                        roomName={item.room.name}
-                      />
-                    )}
-                    alerts={item.alerts}
-                    selected={activeRoute === 'room' && activeTargetId === item.room.roomId}
-                    collapsed={collapsed}
-                    onSelect={() => onSelectRoom(item.room.roomId)}
-                    onTipEnter={showFluidTip}
-                    onTipLeave={hideFluidTip}
-                  />
-                )
-              })}
-            </div>
+            {roomFlip.orderedItems.length > 0 ? (
+              <div
+                className="ex-rail__list"
+                data-rail-section="rooms"
+                data-reorder-frozen={roomFlip.isFrozen ? 'true' : 'false'}
+                onPointerEnter={roomFlip.onInteractionEnter}
+                onPointerLeave={roomFlip.onInteractionLeave}
+                onFocus={roomFlip.onInteractionEnter}
+                onBlur={roomFlip.onInteractionLeave}
+              >
+                {roomFlip.orderedItems.map(item => {
+                  const cluster = buildCluster(item.room)
+                  return (
+                    <RailRow
+                      key={item.key}
+                      itemKey={`room:${item.key}`}
+                      rowRef={roomFlip.registerRowRef(item.key)}
+                      name={item.room.name}
+                      excerpt={item.excerpt}
+                      updatedAt={item.previewTime}
+                      avatar={(
+                        <RoomOrbCluster
+                          coordinator={cluster.coordinator}
+                          members={cluster.members}
+                          size={rowAvatarSize}
+                          compact
+                          roomName={item.room.name}
+                        />
+                      )}
+                      alerts={item.alerts}
+                      selected={activeRoute === 'room' && activeTargetId === item.room.roomId}
+                      collapsed={collapsed}
+                      onSelect={() => onSelectRoom(item.room.roomId)}
+                      onTipEnter={showFluidTip}
+                      onTipLeave={hideFluidTip}
+                    />
+                  )
+                })}
+              </div>
+            ) : !collapsed ? (
+              <div className="ex-rail__list" data-rail-section="rooms">
+                <button
+                  type="button"
+                  className="ex-rail__room-drop-slot"
+                  data-action="rail-create-room"
+                  data-drag-over={roomDropOver ? 'true' : 'false'}
+                  onClick={e => onOpenQuickCreate(e.currentTarget, 'room')}
+                  onDragOver={e => {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'copy'
+                    if (!roomDropOver) setRoomDropOver(true)
+                  }}
+                  onDragLeave={() => setRoomDropOver(false)}
+                  onDrop={e => {
+                    e.preventDefault()
+                    setRoomDropOver(false)
+                    const draggedId = e.dataTransfer.getData('application/x-exodus-bot-id')
+                      || e.dataTransfer.getData('text/plain')
+                    const validBotId = draggedId && activeBots.some(b => b.botId === draggedId) ? draggedId : undefined
+                    onOpenQuickCreate(e.currentTarget, 'room', validBotId)
+                  }}
+                >
+                  将 Bot 拖到这里，或点击新建群聊
+                </button>
+              </div>
+            ) : null}
           </section>
         )}
 
         {botFlip.orderedItems.length > 0 && (
           <section aria-label="Bot">
             <div className="ex-rail__section-head">
-              <span className={collapsed ? 'ex-sr-only' : undefined}>Bot</span>
+              <span className={collapsed ? 'ex-sr-only' : undefined}>成员</span>
             </div>
             <div
               className="ex-rail__list"
@@ -336,13 +365,16 @@ export function LeftRail({
             >
               {botFlip.orderedItems.map(item => {
                 const status = botActivity?.[item.bot.botId]
+                const isUnready = item.bot.readinessState !== 'ready'
                 return (
                   <RailRow
                     key={item.key}
                     itemKey={`bot:${item.key}`}
+                    dragBotId={item.bot.botId}
                     rowRef={botFlip.registerRowRef(item.key)}
                     name={item.bot.name}
-                    excerpt={item.bot.readinessState !== 'ready' ? '模型暂不可调用' : item.excerpt}
+                    excerpt={item.excerpt}
+                    unready={isUnready}
                     updatedAt={item.previewTime}
                     runtimeStatus={status}
                     avatar={(

@@ -22,7 +22,7 @@ function sendStateLabel(attr: SendStateAttr, isVisiblyQueued: boolean): string {
   switch (attr) {
     case 'sending': return '正在发送…'
     case 'admitted': return '已受理 · 等待原生回执'
-    case 'native_accepted': return isVisiblyQueued ? '已加入等待队列' : '已接纳'
+    case 'native_accepted': return isVisiblyQueued ? '已加入等待队列' : ''
     case 'unknown_pending_reconcile': return '待核实 · 未收到原生回执'
     case 'rejected': return '请求未送达'
   }
@@ -46,7 +46,11 @@ export function SessionQueueStrip({
   const composingRef = useRef(false)
 
   const items = queue?.remaining ?? []
+  // Omit the heavy status bar during sub-second sending and never show a stuck green banner
+  // for normal non-queued native_accepted sends; keep queued, admitted, unknown, and rejected states.
   const showSendBanner = sendStateAttr !== null
+    && sendStateAttr !== 'sending'
+    && !(sendStateAttr === 'native_accepted' && !isVisiblyQueued)
   const showStopNotice = stopStatus.kind !== 'idle' && Boolean(stopStatus.message)
   const showQueueBox = items.length > 0 || queueNotice !== null
   const hasVisibleContent = showSendBanner || showStopNotice || showQueueBox

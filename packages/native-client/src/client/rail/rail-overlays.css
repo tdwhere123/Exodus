@@ -81,8 +81,8 @@
 /* ── bencho:seek single-object inline expanding search ─────────────────── */
 .ex-seek {
   position: relative;
-  width: var(--ex-seek-shut, 32px);
-  height: var(--ex-seek-shut, 32px);
+  width: var(--ex-seek-shut, 30px);
+  height: var(--ex-seek-shut, 30px);
   flex-shrink: 0;
   z-index: 30;
 }
@@ -97,13 +97,14 @@
   position: absolute;
   top: 0;
   right: calc(var(--ex-seek-shift, 0px) * -1 * var(--ex-seek-p, 0));
-  width: var(--ex-seek-w, 32px);
+  width: var(--ex-seek-w, 30px);
   max-width: calc(var(--ex-rail-width) - 32px);
-  height: var(--ex-seek-shut, 32px);
-  border-radius: var(--ex-radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ex-ink-tertiary);
+  height: var(--ex-seek-shut, 30px);
+  border-radius: var(--ex-radius-full);
+  border: 1px solid var(--ex-rail-pill-border);
+  background: var(--ex-rail-pill-bg);
+  box-shadow: var(--ex-rail-pill-shadow);
+  color: var(--ex-ink-secondary);
   overflow: hidden;
   transform: translate3d(var(--ex-lx, 0px), var(--ex-ly, 0px), 0) scale(1);
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out), border-color var(--ex-dur-micro) var(--ex-ease-out), border-radius var(--ex-dur-micro) var(--ex-ease-out), box-shadow var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out), transform 120ms var(--ex-ease-out);
@@ -116,7 +117,8 @@
 }
 
 .ex-seek[data-open='false'] .ex-seek__skin:hover {
-  background: var(--ex-surface-hover);
+  background: var(--ex-rail-pill-bg-hover);
+  border-color: var(--ex-glaze-sage);
   color: var(--ex-ink);
 }
 
@@ -217,7 +219,7 @@
   padding: 0;
   margin: 0;
   border: 0;
-  border-radius: var(--ex-radius-sm);
+  border-radius: var(--ex-radius-full);
   background: transparent;
   cursor: pointer;
 }
@@ -341,8 +343,8 @@
 /* ── bencho:liq-create single-body concentric create menu ─────────────── */
 .ex-crt {
   position: relative;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
   z-index: 26;
 }
@@ -352,15 +354,15 @@
   top: 0;
   box-sizing: border-box;
   overflow: hidden;
-  background: transparent;
-  border: 1px solid transparent;
-  box-shadow: none;
+  background: var(--ex-rail-pill-bg);
+  border: 1px solid var(--ex-rail-pill-border);
+  box-shadow: var(--ex-rail-pill-shadow);
   transform-origin: top right;
   transition: background-color 140ms var(--ex-ease-out), border-color 140ms var(--ex-ease-out), box-shadow 180ms var(--ex-ease-out), transform 140ms var(--ex-ease-spring);
 }
 
 .ex-crt[data-side='right'] .ex-crt__body { transform-origin: top left; }
-.ex-crt[data-open='false'] .ex-crt__body:hover { background: var(--ex-surface-hover); }
+.ex-crt[data-open='false'] .ex-crt__body:hover { background: var(--ex-rail-pill-bg-hover); border-color: var(--ex-glaze-sage); }
 .ex-crt[data-sink='true'] .ex-crt__body { transform: scale(0.92); }
 
 .ex-crt__body[data-morphed='true'],
@@ -374,13 +376,13 @@
   position: absolute;
   top: 0;
   right: 0;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: var(--ex-radius-sm);
+  border-radius: var(--ex-radius-full);
   background: transparent;
-  color: var(--ex-ink-tertiary);
+  color: var(--ex-ink-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -16,10 +16,10 @@ import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import { clamp, useMagneticLean, useSpring } from './spring.ts'
 
 /* Single-object inline expanding search faithful to bencho:seek:
-   closed 32px hit target with 16px lens pinned at (32 - 16) / 2 = 8px inset,
+   closed 30px circular pill with 15px lens pinned at 7.5px inset,
    spring-driven width (tune 20), 90ms press beat, magnetic pull (R=74, max=3). */
-const SEEK_SHUT = 32
-const SEEK_LENS = 16
+const SEEK_SHUT = 30
+const SEEK_LENS = 15
 const SEEK_INSET = (SEEK_SHUT - SEEK_LENS) / 2
 const SEEK_HEADER_INSET_X = 16
 const SEEK_COLLAPSED_OPEN = 240
@@ -70,7 +70,7 @@ function buildSearchEntries(
       group: 'bots',
       bot,
       title: bot.name,
-      subtitle: bot.readinessState !== 'ready' ? 'Bot 对话 · 模型暂不可调用' : 'Bot 对话',
+      subtitle: bot.readinessState !== 'ready' ? 'Bot 对话 · 待连接模型' : 'Bot 对话',
     })
   }
   for (const room of rooms) {
@@ -111,7 +111,7 @@ function buildSearchEntries(
       room,
       coordinator,
       members,
-      title: `${room?.name ?? hit.roomId} · seq ${hit.seq}`,
+      title: `${room?.name ?? hit.roomId} #${hit.seq}`,
       subtitle: hit.excerpt,
     })
   }

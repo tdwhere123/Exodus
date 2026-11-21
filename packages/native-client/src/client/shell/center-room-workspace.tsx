@@ -3,6 +3,7 @@ import { ArrowDown } from 'lucide-react'
 import {
   botId as toBotId,
   roomId as toRoomId,
+  type ActionRequiredItem,
   type BotRecord,
   type ExodusHostPort,
   type MemorySurfacePort,
@@ -10,10 +11,12 @@ import {
   type RoomMember,
   type RoomMessage,
   type RoomRecord,
+  type SessionBinding,
   type WorkItem,
 } from '@exodus/protocol'
 import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
+import type { RespondActionInput } from './action-required-list.tsx'
 import { MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.ts'
@@ -21,6 +24,7 @@ import { buildMainSpineItems, extractSpineLanes } from './center-stream-model.ts
 import { RoomChatStream } from './center-stream.tsx'
 import { CenterFloatingRoomHeader } from './center-topbar.tsx'
 import { Composer, type ComposerSubmitPayload } from './composer.tsx'
+import { InlineApprovalStack } from './inline-approval-card.tsx'
 import { formatModelDisplayName } from './model-label.ts'
 import {
   mergeRoomDeliveriesById,
@@ -45,10 +49,13 @@ export interface CenterRoomWorkspaceProps {
   readonly sessionCardNode?: ReactNode
   readonly cardDocked: boolean
   readonly botMap: ReadonlyMap<string, BotRecord>
+  readonly bindings?: readonly SessionBinding[] | undefined
   readonly roomMembers: readonly RoomMember[]
   readonly roomMessages: readonly RoomMessage[]
   readonly roomDeliveries: readonly RoomDelivery[]
   readonly workItems: readonly WorkItem[]
+  readonly actionRequired?: readonly ActionRequiredItem[] | undefined
+  readonly pendingActionIds?: ReadonlySet<string> | undefined
   readonly topologyGraph: TopologyGraphModel
   readonly botActivity?: Readonly<Record<string, RailRuntimeStatus>> | undefined
   readonly draft: string
@@ -64,6 +71,7 @@ export interface CenterRoomWorkspaceProps {
   readonly onChangeDraft: (key: string, text: string) => void
   readonly onSelectBot: (botId: string) => void
   readonly onSelectBranchView: (view: ActiveBranchView) => void
+  readonly onRespondAction?: ((input: RespondActionInput) => Promise<void>) | undefined
   readonly onOpenRoomMemory: (room: RoomRecord, anchorEl: HTMLElement | null) => void
   readonly onBotContextMenu: (event: ReactMouseEvent<HTMLElement>, bot: BotRecord, room: RoomRecord | null) => void
   readonly onOpenSessionCard: () => void
@@ -78,9 +86,12 @@ export function CenterRoomWorkspace({
   sessionCardNode,
   cardDocked,
   botMap,
+  bindings = [],
   roomMembers,
   roomMessages,
   roomDeliveries,
+  actionRequired = [],
+  pendingActionIds,
   topologyGraph,
   botActivity,
   draft,
@@ -96,6 +107,7 @@ export function CenterRoomWorkspace({
   onChangeDraft,
   onSelectBot,
   onSelectBranchView,
+  onRespondAction,
   onOpenRoomMemory,
   onBotContextMenu,
   onOpenSessionCard,
@@ -334,6 +346,12 @@ export function CenterRoomWorkspace({
     : '未指定 Coordinator（仅 @ 提及可投递）'
 
   const showFloatingHeader = !sessionCardOpen
+  const roomPendingApprovals = useMemo(() => {
+    const roomBindingIds = new Set(
+      bindings.filter(b => b.roomId === activeRoom.roomId && b.status === 'active').map(b => b.bindingId),
+    )
+    return actionRequired.filter(item => item.status === 'pending' && roomBindingIds.has(item.bindingId))
+  }, [bindings, activeRoom.roomId, actionRequired])
 
   return (
     <main className="ex-center" aria-label={`Room ${activeRoom.name}`}>
@@ -377,6 +395,11 @@ export function CenterRoomWorkspace({
                   </p>
                 </>
               )}
+              <InlineApprovalStack
+                items={roomPendingApprovals}
+                pendingIds={pendingActionIds ?? new Set()}
+                onRespond={onRespondAction}
+              />
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, KeyRound, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import type {
   ModelConnectionsSurfacePort,
@@ -40,6 +40,7 @@ export function ProfileConnectionCard({
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ readonly tone: 'ok' | 'error'; readonly text: string } | null>(null)
   const [probe, setProbe] = useState<TestModelConnectionResult | null>(null)
+  const openedByKeyboardRef = useRef(false)
 
   useEffect(() => {
     setBaseURLDraft(connection.baseURL ?? '')
@@ -181,11 +182,18 @@ export function ProfileConnectionCard({
 
   const existingIds = new Set(connection.models.map(m => m.id))
   const needsBaseUrl = connection.managedByExodus && connection.registered && !connection.baseURL
+  const sourceLabel = formatCredentialSourceLabel(connection.credential.source)
+  const maskedLabel = connection.credential.masked ?? '已配置'
   const credentialSummary = connection.credential.configured
-    ? `${connection.credential.masked ?? '已配置'} · ${formatCredentialSourceLabel(connection.credential.source)}`
+    ? (maskedLabel === sourceLabel ? maskedLabel : `${maskedLabel} · ${sourceLabel}`)
     : connection.keylessAllowed
       ? '本地免密'
       : (connection.credential.ref ?? '未配置密钥')
+  const protocolLabel = formatProtocolLabel(connection.protocol)
+  const showProtocolLabel = !(
+    protocolLabel === '宿主原生'
+    && (!connection.managedByExodus || credentialSummary.includes('宿主原生'))
+  )
 
   return (
     <details
@@ -193,7 +201,16 @@ export function ProfileConnectionCard({
       data-provider-card={connection.providerId}
       open={defaultOpen || undefined}
     >
-      <summary className="ex-conn-row">
+      <summary
+        className="ex-conn-row"
+        onPointerDown={() => { openedByKeyboardRef.current = false }}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') openedByKeyboardRef.current = true
+        }}
+        onClick={e => {
+          if (!openedByKeyboardRef.current) e.currentTarget.blur()
+        }}
+      >
         <span className="ex-conn-tile" aria-hidden="true">{monogram}</span>
         <span className="ex-conn-meta">
           <span className="ex-conn-name-row">
@@ -204,8 +221,12 @@ export function ProfileConnectionCard({
           </span>
           <span className="ex-conn-auth">
             <span className="ex-mono ex-conn-env">{credentialSummary}</span>
-            <span className="ex-conn-auth-sep" aria-hidden="true">·</span>
-            <span>{formatProtocolLabel(connection.protocol)}</span>
+            {showProtocolLabel && (
+              <>
+                <span className="ex-conn-auth-sep" aria-hidden="true">·</span>
+                <span>{protocolLabel}</span>
+              </>
+            )}
             {connection.models.length > 0 && (
               <>
                 <span className="ex-conn-auth-sep" aria-hidden="true">·</span>

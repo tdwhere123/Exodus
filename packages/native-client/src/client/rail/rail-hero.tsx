@@ -35,6 +35,12 @@ export function RailHero({
         data-rail-item={`bot:${bot.botId}`}
         aria-current={selected ? 'page' : undefined}
         aria-label={`${bot.name} · 主 Bot`}
+        draggable={!collapsed}
+        onDragStart={!collapsed ? event => {
+          event.dataTransfer.setData('application/x-exodus-bot-id', bot.botId)
+          event.dataTransfer.setData('text/plain', bot.botId)
+          event.dataTransfer.effectAllowed = 'copy'
+        } : undefined}
         onClick={onSelect}
         onPointerEnter={collapsed ? e => onTipEnter(e.currentTarget, bot.name, tipMeta) : undefined}
         onPointerLeave={collapsed ? onTipLeave : undefined}
@@ -50,10 +56,10 @@ export function RailHero({
             readiness={bot.readinessState}
             activity={status?.activity}
             attention={status?.attention}
-            size={collapsed ? 40 : 64}
+            size={collapsed ? 36 : 48}
           />
           <span className="ex-rail-hero__star" aria-hidden="true">
-            <Star size={collapsed ? 7 : 8} strokeWidth={1.5} fill="currentColor" />
+            <Star size={collapsed ? 7 : 8} strokeWidth={1.75} fill="currentColor" />
           </span>
           {!collapsed && hasAnyBadge && (
             <span className="ex-rail-hero__badges">
@@ -69,7 +75,10 @@ export function RailHero({
           <span className="ex-rail-hero__label">
             <span className="ex-rail-hero__name">{bot.name}</span>
             {bot.readinessState !== 'ready' && (
-              <span className="ex-rail-hero__unready">未就绪</span>
+              <span className="ex-rail-hero__unready">
+                <span className="ex-rail__unready-dot" aria-hidden="true" />
+                <span>待连接模型</span>
+              </span>
             )}
           </span>
         )}

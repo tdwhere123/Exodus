@@ -3,11 +3,11 @@ import { Plus, Sparkles, Upload, Users } from 'lucide-react'
 import { clamp, LIQUID_STILL, usePhysicsSpring } from './spring.ts'
 
 /* Single-body concentric create menu faithful to bencho:liq-create:
-   closed 32px hit target (r=8) morphs via LIQUID_STILL (no overshoot, ~180ms)
+   closed 30px circular pill (r=15) morphs via LIQUID_STILL (no overshoot, ~180ms)
    into a 216px wide panel (r=18, pad=8, concentric row r=10, 40px airy rows)
    after a 60ms handoff from a gentle press yield. */
-const CRT_SHUT = 32
-const CRT_SHUT_R = 8
+const CRT_SHUT = 30
+const CRT_SHUT_R = 15
 const CRT_OPEN_W = 216
 const CRT_OPEN_H = 140
 const CRT_PANEL_R = 18

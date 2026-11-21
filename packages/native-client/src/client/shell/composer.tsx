@@ -346,9 +346,22 @@ export function Composer({
     ? deniedQuotes.length > 0 ? '收件人无权查看这次引用。' : null
     : error)
 
+  const visibleRunStrip = runStripState && (
+    runStripState.kind === 'waiting_approval'
+    || runStripState.kind === 'running_worker'
+    || (runStripState.kind === 'active_turn' && hasDraft && !canStopPrimary)
+  ) ? runStripState : null
+
   return (
     <div ref={wrapRef} className="ex-composer-wrap" data-composer-floating="true">
       {queueStripNode}
+
+      <ComposerRunStrip
+        state={visibleRunStrip}
+        showStopButton={!canStopPrimary}
+        onOpenDetails={onOpenRunDetails}
+        onStopSession={onStop}
+      />
 
       <form
         className="ex-composer"
@@ -373,12 +386,6 @@ export function Composer({
             </span>
           </div>
         )}
-
-        <ComposerRunStrip
-          state={runStripState}
-          onOpenDetails={onOpenRunDetails}
-          onStopSession={onStop}
-        />
 
         <ComposerAttachmentTray
           attachments={draftAttachments}

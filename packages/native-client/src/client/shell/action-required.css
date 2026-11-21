@@ -84,3 +84,69 @@
   color: var(--ex-ink-secondary);
   overflow-wrap: anywhere;
 }
+
+/* Inline Mint Mist tool approval card inside Main / Room chat stream */
+.ex-inline-approval-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ex-inline-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: var(--ex-radius-md);
+  border: 1px solid var(--ex-inline-approval-border);
+  background: var(--ex-inline-approval-bg);
+  box-shadow: var(--ex-card-shadow-subtle);
+}
+
+.ex-inline-approval__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.ex-inline-approval__icon {
+  color: var(--ex-status-waiting-icon);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ex-inline-approval__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ex-inline-approval__eyebrow {
+  font-size: var(--ex-text-micro);
+  font-weight: 500;
+  color: var(--ex-status-waiting-text);
+}
+
+.ex-inline-approval__summary {
+  font-size: var(--ex-text-ui);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ex-ink);
+  overflow-wrap: anywhere;
+}
+
+.ex-inline-approval__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ex-inline-approval__error {
+  margin: 0;
+  font-size: var(--ex-text-meta);
+  color: var(--ex-status-failed-text);
+}

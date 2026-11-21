@@ -17,20 +17,59 @@
 .ex-msg-turn--same-speaker { margin-top: -16px; }
 .ex-msg-bot__attachment { margin-top: 0; }
 
-/* User bubble: quiet celadon fill, unified body typography */
+/* User bubble: painterly celadon wash with whisper rim and organic tail radius */
 .ex-msg-user {
   align-self: flex-end;
   max-width: min(78%, 480px);
   padding: 10px 16px;
-  background: var(--ex-bubble-user);
+  background: var(--ex-bubble-user-wash);
+  border: 1px solid var(--ex-bubble-user-rim);
   color: var(--ex-ink-prose);
-  border-radius: var(--ex-radius-lg) var(--ex-radius-lg) var(--ex-radius-bubble-tail) var(--ex-radius-lg);
+  border-radius: 18px 18px 6px 18px;
   font-size: var(--ex-text-body);
   line-height: var(--ex-leading-body);
   letter-spacing: var(--ex-tracking-prose);
   white-space: pre-wrap;
   word-break: break-word;
   text-wrap: pretty;
+}
+
+/* Quiet frameless in-stream thinking presence right below latest user turn */
+.ex-stream-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: var(--ex-text-meta);
+  font-weight: 400;
+  line-height: var(--ex-leading-meta);
+  color: var(--ex-ink-secondary);
+}
+
+.ex-stream-thinking__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-accent);
+  box-shadow: var(--ex-connector-live-glow);
+  flex-shrink: 0;
+  animation: ex-thinking-pulse 1.9s var(--ex-ease-out) infinite;
+}
+
+@keyframes ex-turn-enter {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes ex-stream-enter {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ex-stream-entry { animation: ex-turn-enter 220ms var(--ex-ease-out) both; }
+  .ex-msg-bot[data-streaming='true'],
+  .ex-stream-thinking { animation: ex-stream-enter 220ms var(--ex-ease-out) both; }
 }
 
 /* Frameless Bot prose aligned flush with the 640px reading column */
@@ -347,6 +386,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ex-process__spin,
   .ex-run-strip__ring,
+  .ex-stream-thinking__dot,
   .ex-process__check-svg[data-check-draw='true'] .ex-process__check-path { animation: none; stroke-dashoffset: 0; }
   .ex-process__fold { transition: opacity 120ms var(--ex-ease-out); }
   .ex-process__chevron,

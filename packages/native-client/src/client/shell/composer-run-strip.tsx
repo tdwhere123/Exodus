@@ -3,10 +3,12 @@ import type { ComposerRunStripState } from './center-stream-model.ts'
 
 export function ComposerRunStrip({
   state,
+  showStopButton = true,
   onOpenDetails,
   onStopSession,
 }: {
   readonly state: ComposerRunStripState | null
+  readonly showStopButton?: boolean | undefined
   readonly onOpenDetails?: ((view: Extract<ActiveBranchView, { kind: 'worker' }>) => void) | undefined
   readonly onStopSession?: (() => void) | undefined
 }) {
@@ -22,7 +24,7 @@ export function ComposerRunStrip({
 
   return (
     <div
-      className="ex-run-strip ex-run-strip--integrated"
+      className="ex-run-strip ex-run-strip--whisper"
       data-run-strip={state.kind}
       role="status"
       aria-live="polite"
@@ -70,7 +72,7 @@ export function ComposerRunStrip({
             详情
           </button>
         )}
-        {state.canStopSession && onStopSession && (
+        {showStopButton && state.canStopSession && onStopSession && (
           <button
             type="button"
             className="ex-run-strip__btn ex-run-strip__btn--stop"

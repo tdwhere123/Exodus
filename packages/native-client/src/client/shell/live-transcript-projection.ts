@@ -44,6 +44,7 @@ export function reconcileTranscriptWithOverlay(
 }
 const EMPTY_PROCESSES: readonly TranscriptTurnProcess[] = []
 const SYNTHETIC_USER_KINDS: ReadonlySet<string> = new Set(['skill-catalog', 'skill-invocation'])
+const SYSTEM_REMINDER_ONLY_RE = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*)+$/
 
 function toTurnProcessView(proc: TranscriptTurnProcess): TurnProcessView {
   const endTs = proc.finishedAt ?? Date.now()
@@ -117,9 +118,12 @@ export function projectTranscriptToChatMessages(
     processByTurn.set(proc.turn, proc)
   }
 
-  const visibleMessages = view.messages.filter(msg => (
-    !(msg.role === 'user' && msg.sourceKind !== undefined && SYNTHETIC_USER_KINDS.has(msg.sourceKind))
-  ))
+  const visibleMessages = view.messages.filter(msg => {
+    if (msg.role !== 'user') return true
+    if (msg.sourceKind !== undefined && SYNTHETIC_USER_KINDS.has(msg.sourceKind)) return false
+    if (SYSTEM_REMINDER_ONLY_RE.test(msg.text)) return false
+    return true
+  })
   const lastAssistantIdxByTurn = new Map<number, number>()
   visibleMessages.forEach((msg, idx) => {
     if (msg.role === 'assistant' && msg.turn !== undefined) lastAssistantIdxByTurn.set(msg.turn, idx)
