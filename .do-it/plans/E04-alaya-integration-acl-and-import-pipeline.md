@@ -1,8 +1,8 @@
 # E04 — Alaya 可信接线、主体/受众 ACL、撤权防重放与外部历史脱敏导入
 
-**状态：接入逻辑已记录（PLAN-ONLY，非运行验收）；后续实现暂停，须用户重新开放，且排在 E05–E08 全部「前端阶段完成」后。**
+**状态：已授权激活（Phase 2 核心全栈卡；与 `E09`、`E10` 并行推进，最终汇入 [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 全产品零 Mock 总验收）。**
 
-当前授权不含 Alaya 构建、安装、启动、真实工具注册或记忆/导入/grants 实现；也不授权前端开工。保留本卡编号/文件，晚期真实实现依赖 E00–E02、E03 当前阶段（不含 3.4 联合验收）的已就绪边界与 E05–E08 前端阶段产物，不依赖全产品 live 验收（该门禁由本卡 4.6 最后关闭）。
+前端阶段（`E05`–`E08` 及首轮视觉基线）已全部归档，本地同级仓库 `Do-SOUL-Alaya` 已核定最新可用构建基线（提交 `e4e458feee41dd7fb2f0024671f464f45e7f0035`，daemon `0.3.11` / protocol `41.1.0`，AGPL-3.0-only 独立进程/stdio 边界，绝不静态打包进 Client/Host MIT 产物）。本卡按独立 `TypertRemoteService` 命名空间（`exodus-import/*` 与 `exodus-memory/*`）推进真实后端与前端端口替真，不膨胀 `ExodusHost` 主类体积。
 本卡拥有 Exodus 与独立 `Alaya` 记忆层之间的全部可信宿主边界：专用封装 Alaya 工具（绝不挂为所有执行者自动继承的普通全局工具）、`HostOccurrence` 多作者/观察者与稳定 `sourceRef` 捕获幂等、服务端 `(Bot 当前可读) ∩ (目标受众当前可交付)` 强制门禁、正常 `A → B` 任务内受限摘录委派与结果发布受众继承、撤权贯穿缓存与旧 `Session` 历史重放拦截、请求 `ContextSnapshot` 真实注入账本、`Codex CLI` / `Claude Code` 只读增量扫描 + 本地敏感信息遮盖 + 批次项级恢复（含合法 0 记忆完成态）、记忆核对与纠错闭环、三项治理能力的锁定版成本评估，以及参与 E01 生命周期协调的 grants/Alaya 所有权清理（共享墓碑由 E03 落地）。
 
 全局硬约束归 [`README.md`](README.md)；**本领域唯一细节合同归 [`../specs/alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md) §1–6**；对应前端替真与交互面分布于 [`Zone 02`](../ui-ux/zones/02-center-chat-and-identity.md)、[`Zone 04`](../ui-ux/zones/04-composer-and-queue.md)、[`Zone 05`](../ui-ux/zones/05-room-collaboration.md) 与 [`Zone 06`](../ui-ux/zones/06-profile-memory-and-settings.md)。

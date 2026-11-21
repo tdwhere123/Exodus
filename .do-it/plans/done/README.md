@@ -71,10 +71,9 @@ end-to-end closeout criteria.
   Room Context Ring. Verified across adversarial real-Host security/replay suites, Chromium suites,
   and full confined `pnpm build && TMPDIR=/tmp pnpm check`.
 - [E08 — Personal Center 4 views, bounded memory graph & governance, model connections/Skills & Bot lifecycle UI](E08-personal-center-memory-graph-and-lifecycle-closeout.md)
-  — frontend phase accepted on `2026-11-21` (**completes the entire `E05`–`E08` frontend phase;
-  Alaya runtime, DSH credential writes, OAuth verification, Bot Skill runtime enforcement, and
-  whole-product Mock removal remain handed over to late `E04 4.6 / §5` via
-  [`E04-late-wiring-handover.md`](../E04-late-wiring-handover.md)**); shipped read-only Host
+  — frontend phase accepted on `2026-11-21` (**completes the initial `E05`–`E08` frontend shell phase;
+  Phase-1 handover snapshot archived in [`E08-frontend-closeout-handover.md`](E08-frontend-closeout-handover.md),
+  superseded by active Phase-2 full-stack & motion cards in [`../README.md`](../README.md)**); shipped read-only Host
   `usageLedger` (real DSH request counts, Fork `cutSeq` deduplication, honest unreported `—` &
   `统计不完整`), `providerDirectory` (honest 4-state readiness from real registrations + observed
   success), `botSkills` + pre-transaction `updateBotProfile` validation (public Workers unaffected),
@@ -85,3 +84,12 @@ end-to-end closeout criteria.
   Source Viewer + idempotent Correction Form + `(principal, scope, grantVersion, viewGeneration)`
   race guard. Verified across real `ExodusHost` + Chromium suites and full confined `pnpm build &&
   TMPDIR=/tmp pnpm check`.
+- [E08 handover snapshot — Phase-1 unwired surface audit](E08-frontend-closeout-handover.md)
+  — archived on `2026-11-21`; records the exact unwired Alaya/Import/Lifecycle/DSH seams at the
+  end of `E08`, now superseded by active Phase-2 cards (`E09`, `E04`, `E10`, `E11`).
+- [UI Craft Waves 1–3 — static layout, track semantics, canvas preview, peer orbs & Personal Center polish](UI-craft-waves-1-to-3-baseline.md)
+  — accepted on `2026-11-21` (`488daa8`, `070141f`, `90288d7`; 91 files / 510 tests); establishes
+  the static Mint Mist layout, integer 6-tier typography, foreground/background track geometry,
+  single-bar preview, graduated `LiquidPeerStage` orbs, full-canvas static routes, and Personal
+  Center / Settings / Import visual hierarchy. Live full-stack wiring and full §7.3 dynamic
+  motion choreography proceed in Phase 2 (`E09`, `E04`, `E10`, `E11`).

@@ -1,6 +1,6 @@
 # E02 — 后台工作模型（WorkItem / Attempt）、公共 Worker、同身份 Fork 与崩溃恢复
 
-**状态：已授权激活（进行中；依赖已验收的 `E00`、`E01`，本卡验收后继续推进 `E03`）。**
+**状态：后端阶段已验收归档（2026-11-20；148 精确产物、35 文件 / 305 测试通过落入 `main` `4271d19`）。**
 本卡拥有 Exodus 的后台执行与可靠性闭环：`WorkItem`（持续目标）与 `Attempt`（单次执行）状态机、公共临时 `Worker` 与同身份 `Fork` 的创建与严格隔离、UI-only 结果归并与原任务锚点投递、全局/会话级「待处理」收件箱投影、唯一执行权租约与异常重启对账恢复（含最多 3 次不叠乘有界重试与外部副作用未知核查），以及受显式授权约束的最小 `Routine/Subscription` 事件触发边界。
 
 全局硬约束归 [`README.md`](README.md)；运行与恢复权威归 [`../specs/core-architecture.md`](../specs/core-architecture.md) §3–4、§6–8；工作轨道、Worker 只读与待处理交互归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §5、§7、§10、§14–15。

@@ -1,6 +1,6 @@
 # E03 — Room 多人协作、正式消息流 `seq` 与按需跨成员上下文同步
 
-**状态：已授权排队（待 `E02` 验收后推进，本卡当前阶段验收后立即停止；依赖已验收的 `E00`、`E01`；E04 暂停待稳定性评估，本卡当前阶段不含 3.4 联合验收）。**
+**状态：后端阶段已验收归档（2026-11-20；41 文件 / 362 测试通过落入 `main` `3061b4e`；3.4 与 Alaya 的联合上下文授权验收移交 Phase 2 `E04` / `E11`）。**
 本卡拥有 Exodus 最核心的多 `Bot` 协作差异化语义：`Room` 实体、成员与 `Coordinator` 角色原子交接、无 `@` 与明确多 `@` 的精确投递路由、基于业务 `seq` 的共享正式消息流与多 `Bot` 并行流式原位更新、下次被指派时的 Room Context 候选供给与实际消费投影（含长讨论有界临时摘要）、各成员独立忙闲/排队/取消竞态控制、按消息内容版本的精确已读状态，以及追加式自然更正规则。
 
 全局硬约束归 [`README.md`](README.md)；`Room` 架构权威归 [`../specs/core-architecture.md`](../specs/core-architecture.md) §3、§5–8；`Room` 交互细节归 [`../ui-ux/ux-ui-design.md`](../ui-ux/ux-ui-design.md) §4、§6–7、§11；`Room` 受众权限交集与撤权配合 [`E04`](E04-alaya-integration-acl-and-import-pipeline.md)（[`../specs/alaya-memory-and-source-contract.md`](../specs/alaya-memory-and-source-contract.md) §1–3）。

@@ -1,6 +1,6 @@
 # E08 — 个人中心四视图、Alaya 记忆网络图谱、模型连接与前端阶段收口
 
-**状态：前端管理与阶段收口已验收归档（2026-11-21；全部前端卡 `E05`–`E08` 前端阶段已完成，全产品去 Mock 与最终验收移交 [`E04 4.6 / §5`](../E04-alaya-integration-acl-and-import-pipeline.md#5-全产品最终关闭门禁原-e08-总验收46-执行) 及 [`E04-late-wiring-handover.md`](../E04-late-wiring-handover.md)）。**
+**状态：前端管理与阶段收口已验收归档（2026-11-21；全部前端卡 `E05`–`E08` 前端阶段已完成，全产品去 Mock 与最终验收移交 [`E04`](../E04-alaya-integration-acl-and-import-pipeline.md)、[`E09`](../E09-live-session-streaming-workspace-and-ide-wiring.md)、[`E11`](../E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) 及归档快照 [`E08-frontend-closeout-handover.md`](E08-frontend-closeout-handover.md)）。**
 
 ## 权威规范与 UI 区域索引
 

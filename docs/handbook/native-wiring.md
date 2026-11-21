@@ -341,8 +341,9 @@ UI (`import/`).
   Delete dialog with per-layer cleanup progress & idempotent retry (`native-workspace-profile.spec.ts`),
   and deterministic bounded 1-hop Memory Graph Canvas + Detail Drawer + read-only Source
   Viewer + idempotent Correction Form + `(principal, scope, grantVersion, viewGeneration)`
-  race guard (`workspace-profile-memory.spec.ts`). Remaining unwired Alaya/DSH seams are
-  catalogued in `.do-it/plans/E04-late-wiring-handover.md`.
+  race guard (`workspace-profile-memory.spec.ts`). Historical Phase-1 unwired seams are
+  archived in `.do-it/plans/done/E08-frontend-closeout-handover.md` and actively tracked
+  in `.do-it/plans/README.md` (`E09`, `E04`, `E10`, `E11`).
 
 ## NOT_VERIFIED / outside this baseline
 
