@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertCircle, CheckCircle2, Clock, RefreshCw, ShieldAlert } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Clock, PenLine, RefreshCw, ShieldAlert } from 'lucide-react'
 import type { GovernanceStatusView, MemoryRef, MemorySurfacePort } from '@exodus/protocol'
 import {
   createCorrectionDraft,
@@ -58,20 +58,40 @@ export function MemoryCorrectionForm({
   return (
     <section className="ex-memory-gov" aria-label="记忆治理" data-memory-governance="true">
       <div className="ex-memory-gov__head">
-        <span className="ex-ui-label">核对与治理</span>
-        <button
-          type="button"
-          className="ex-btn ex-btn--secondary ex-memory-gov__toggle"
-          disabled={!correctEnabled}
-          data-action="open-correction-form"
-          onClick={() => (open ? setOpen(false) : handleOpen())}
-        >
-          {open ? '收起纠错' : correctEnabled ? '提交纠错' : correctCap === 'denied' ? '纠错（无权限）' : '纠错（未接线）'}
-        </button>
+        <div className="ex-memory-gov__lead">
+          <span className="ex-memory-section-eyebrow">核对与治理</span>
+          <button
+            type="button"
+            className="ex-memory-gov__trigger"
+            disabled={!correctEnabled}
+            data-action="open-correction-form"
+            onClick={() => (open ? setOpen(false) : handleOpen())}
+          >
+            <PenLine size={13} strokeWidth={1.5} aria-hidden="true" />
+            <span>
+              {open ? '收起更正' : correctEnabled ? '更正此记忆' : correctCap === 'denied' ? '更正（无权限）' : '更正（未接线）'}
+            </span>
+          </button>
+        </div>
+
+        <div className="ex-memory-gov__deferred" aria-label="待成本评估治理动作">
+          {DEFERRED_GOVERNANCE_ACTIONS.map(item => (
+            <button
+              key={item.action}
+              type="button"
+              className="ex-memory-gov__deferred-btn"
+              disabled
+              data-deferred-action={item.action}
+            >
+              <span>{item.label}</span>
+              <span className="ex-memory-gov__deferred-tag">{item.statusLabel}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {open && (
-        <div className="ex-memory-gov__form" data-correction-form="true" data-request-id={draft.requestId}>
+        <div className="ex-memory-gov__form ex-morph" data-correction-form="true" data-request-id={draft.requestId}>
           <div className="ex-memory-gov__req-row">
             <span className="ex-meta-text">幂等请求 ID</span>
             <code className="ex-memory-gov__req-id ex-mono">{draft.requestId}</code>
@@ -123,6 +143,14 @@ export function MemoryCorrectionForm({
           <div className="ex-memory-gov__actions">
             <button
               type="button"
+              className="ex-btn ex-btn--ghost"
+              disabled={submitting}
+              onClick={() => setOpen(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
               className="ex-btn ex-btn--primary"
               disabled={submitting || !correctEnabled}
               data-action="submit-correction"
@@ -132,26 +160,11 @@ export function MemoryCorrectionForm({
                 ? '提交中…'
                 : draft.phase === 'retry_needed' || draft.phase === 'unknown_pending_reconcile'
                   ? '复用请求 ID 重试'
-                  : '确认提交纠错'}
+                  : '确认提交更正'}
             </button>
           </div>
         </div>
       )}
-
-      <div className="ex-memory-gov__deferred" aria-label="待成本评估治理动作">
-        {DEFERRED_GOVERNANCE_ACTIONS.map(item => (
-          <button
-            key={item.action}
-            type="button"
-            className="ex-memory-gov__deferred-btn"
-            disabled
-            data-deferred-action={item.action}
-          >
-            <span>{item.label}</span>
-            <span className="ex-memory-gov__deferred-tag">{item.statusLabel}</span>
-          </button>
-        ))}
-      </div>
     </section>
   )
 }

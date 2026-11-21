@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, FileText, Layers, MessageSquare, ShieldAlert, X } from 'lucide-react'
+import { ArrowUpRight, FileText, Layers, MessageSquare, ShieldAlert, X } from 'lucide-react'
 import type {
   BotRecord,
   ExodusMessageSourceView,
@@ -33,9 +33,9 @@ function describeScope(
 }
 
 function describeLayer(layer: GraphNodeView['layer'] | undefined): string {
-  if (layer === 'source') return '来源层（SourceRecord / EvidenceCapsule）'
-  if (layer === 'cognition') return '认知层（MemoryEntry / SynthesisCapsule）'
-  return '层级未标明'
+  if (layer === 'source') return '来源层'
+  if (layer === 'cognition') return '认知层'
+  return '未标明层级'
 }
 
 export function MemoryDetailDrawer({
@@ -72,14 +72,21 @@ export function MemoryDetailDrawer({
       data-memory-detail-drawer="true"
       data-detail-ref={detailRef}
     >
-      <div className="ex-memory-drawer__head">
-        <div className="ex-memory-drawer__title-group">
-          <BookOpen size={15} strokeWidth={1.5} aria-hidden="true" />
-          <div className="ex-memory-drawer__titles">
-            <h4 className="ex-memory-drawer__title">{node?.label ?? '记忆详情'}</h4>
-            <code className="ex-memory-drawer__ref ex-mono">{detailRef}</code>
-          </div>
+      <div className="ex-memory-drawer__eyebrow">
+        <div className="ex-memory-drawer__provenance">
+          {result?.status === 'ok' && (
+            <>
+              <span className="ex-memory-group-tag">{describeScope(result.value.scope, bots, rooms)}</span>
+              <span className="ex-memory-group-tag">
+                <Layers size={11} strokeWidth={1.5} aria-hidden="true" />
+                <span>{describeLayer(node?.layer)}</span>
+              </span>
+              <span className="ex-meta-text ex-tabular">更新于 {formatMemoryTime(result.value.updatedAt)}</span>
+            </>
+          )}
+          <code className="ex-memory-drawer__ref ex-mono">{detailRef}</code>
         </div>
+
         <button
           type="button"
           className="ex-memory-drawer__close"
@@ -89,6 +96,35 @@ export function MemoryDetailDrawer({
           <X size={15} strokeWidth={1.5} aria-hidden="true" />
         </button>
       </div>
+
+      {result?.status === 'ok' && (
+        <div className="ex-memory-stages" aria-label="记忆状态四段口径" data-memory-stages="true">
+          <div className="ex-memory-stage" data-stage-state={result.value.sources.length > 0 ? 'recorded' : 'unverified'}>
+            <span className="ex-memory-stage__dot" aria-hidden="true" />
+            <span className="ex-memory-stage__label">来源已录入</span>
+            <span className="ex-memory-stage__value ex-tabular">
+              {result.value.sources.length > 0 ? `${result.value.sources.length} 处` : '暂无'}
+            </span>
+          </div>
+          <div className="ex-memory-stage" data-stage-state="possible">
+            <span className="ex-memory-stage__dot" aria-hidden="true" />
+            <span className="ex-memory-stage__label">可能可召回</span>
+            <span className="ex-memory-stage__value">范围索引内</span>
+          </div>
+          <div className="ex-memory-stage" data-stage-state="per-request">
+            <span className="ex-memory-stage__dot" aria-hidden="true" />
+            <span className="ex-memory-stage__label">请求实际注入</span>
+            <span className="ex-memory-stage__value">会话核实</span>
+          </div>
+          <div className="ex-memory-stage" data-stage-state="unasserted">
+            <span className="ex-memory-stage__dot" aria-hidden="true" />
+            <span className="ex-memory-stage__label">模型确实采用</span>
+            <span className="ex-memory-stage__value">不可静态断言</span>
+          </div>
+        </div>
+      )}
+
+      <h4 className="ex-memory-drawer__title">{node?.label ?? '记忆详情'}</h4>
 
       {loading && !result ? (
         <p className="ex-meta-text" role="status">正在读取记忆详情与授权来源…</p>
@@ -110,41 +146,11 @@ export function MemoryDetailDrawer({
         />
       ) : (
         <div className="ex-memory-drawer__body">
-          <div className="ex-memory-drawer__meta-row">
-            <span className="ex-memory-group-tag">{describeScope(result.value.scope, bots, rooms)}</span>
-            <span className="ex-memory-group-tag">
-              <Layers size={11} strokeWidth={1.5} aria-hidden="true" />
-              <span>{describeLayer(node?.layer)}</span>
-            </span>
-            <span className="ex-meta-text ex-tabular">更新：{formatMemoryTime(result.value.updatedAt)}</span>
-          </div>
-
           <p className="ex-memory-drawer__text" data-memory-detail-body="true">{result.value.body}</p>
-
-          <div className="ex-memory-stages" aria-label="记忆状态四段口径" data-memory-stages="true">
-            <div className="ex-memory-stage" data-stage-state={result.value.sources.length > 0 ? 'recorded' : 'unverified'}>
-              <span className="ex-memory-stage__label">来源已录入</span>
-              <span className="ex-memory-stage__value">
-                {result.value.sources.length > 0 ? `${result.value.sources.length} 处来源` : '暂无来源'}
-              </span>
-            </div>
-            <div className="ex-memory-stage" data-stage-state="possible">
-              <span className="ex-memory-stage__label">可能可召回</span>
-              <span className="ex-memory-stage__value">位于当前范围索引</span>
-            </div>
-            <div className="ex-memory-stage" data-stage-state="per-request">
-              <span className="ex-memory-stage__label">请求实际注入</span>
-              <span className="ex-memory-stage__value">需在会话 Context 核实</span>
-            </div>
-            <div className="ex-memory-stage" data-stage-state="unasserted">
-              <span className="ex-memory-stage__label">模型确实采用</span>
-              <span className="ex-memory-stage__value">不可静态断言</span>
-            </div>
-          </div>
 
           <section className="ex-memory-sources" aria-label="关联来源">
             <div className="ex-memory-sources__head">
-              <span className="ex-ui-label">来源层证据</span>
+              <span className="ex-memory-section-eyebrow">来源层证据</span>
               <span className="ex-meta-text ex-tabular">{result.value.sources.length} 处</span>
             </div>
             {result.value.sources.length === 0 ? (
@@ -153,40 +159,47 @@ export function MemoryDetailDrawer({
               <ul className="ex-memory-sources__list">
                 {result.value.sources.map(src => (
                   <li key={src.sourceRef} className="ex-memory-source-row">
-                    <div className="ex-memory-source-row__top">
-                      <span className="ex-memory-source-row__kind">
-                        {src.kind === 'exodus_message' ? (
-                          <MessageSquare size={13} strokeWidth={1.5} aria-hidden="true" />
-                        ) : (
-                          <FileText size={13} strokeWidth={1.5} aria-hidden="true" />
-                        )}
-                        <span>{src.kind === 'exodus_message' ? 'Exodus 对话消息' : `外部来源 · ${src.origin}`}</span>
-                      </span>
-                      {src.kind === 'exodus_message' ? (
-                        <button
-                          type="button"
-                          className="ex-memory-source-row__btn"
-                          data-action="jump-to-source-message"
-                          data-source-ref={src.sourceRef}
-                          onClick={() => onJumpToMessage(src.location, src.messageId)}
-                        >
-                          <span>跳回原消息</span>
-                          <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="ex-memory-source-row__btn"
-                          data-action="open-external-source"
-                          data-source-ref={src.sourceRef}
-                          onClick={() => onOpenExternalSource(src.sourceRef)}
-                        >
-                          <span>{src.available ? '只读查看来源' : '查看摘录（原文件不可用）'}</span>
-                          <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                    <p className="ex-meta-text ex-memory-source-row__excerpt">{src.excerpt}</p>
+                    {src.kind === 'exodus_message' ? (
+                      <button
+                        type="button"
+                        className="ex-memory-source-item"
+                        data-action="jump-to-source-message"
+                        data-source-ref={src.sourceRef}
+                        onClick={() => onJumpToMessage(src.location, src.messageId)}
+                      >
+                        <div className="ex-memory-source-item__top">
+                          <span className="ex-memory-source-row__kind">
+                            <MessageSquare size={13} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Exodus 对话消息</span>
+                          </span>
+                          <span className="ex-memory-source-item__cta">
+                            <span>跳回原消息</span>
+                            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+                          </span>
+                        </div>
+                        <p className="ex-meta-text ex-memory-source-row__excerpt">{src.excerpt}</p>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ex-memory-source-item"
+                        data-action="open-external-source"
+                        data-source-ref={src.sourceRef}
+                        onClick={() => onOpenExternalSource(src.sourceRef)}
+                      >
+                        <div className="ex-memory-source-item__top">
+                          <span className="ex-memory-source-row__kind">
+                            <FileText size={13} strokeWidth={1.5} aria-hidden="true" />
+                            <span>外部来源 · {src.origin}</span>
+                          </span>
+                          <span className="ex-memory-source-item__cta">
+                            <span>{src.available ? '只读查看来源' : '查看摘录（原文件不可用）'}</span>
+                            <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+                          </span>
+                        </div>
+                        <p className="ex-meta-text ex-memory-source-row__excerpt">{src.excerpt}</p>
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

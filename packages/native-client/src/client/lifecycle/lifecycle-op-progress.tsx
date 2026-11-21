@@ -41,7 +41,7 @@ export function LifecycleOpProgress({ op, error, busy, onRetry }: {
             return (
               <div key={kind} data-cleanup-kind={kind} data-cleanup-state={state}>
                 <dt>{op.kind === 'archive' && kind === 'room_shared_tombstone' ? 'Room 共享消息' : layers[kind]}</dt>
-                <dd><Icon size={16} strokeWidth={1.5} aria-hidden="true" />{statuses[state]}</dd>
+                <dd><Icon size={14} strokeWidth={1.5} aria-hidden="true" /><span>{statuses[state]}</span></dd>
               </div>
             )
           })}

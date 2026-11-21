@@ -345,7 +345,8 @@ export function IdePrView({
               <span>{pr.state}</span>
             </span>
             <span className="ex-pr-number ex-mono ex-tabular">#{pr.number}</span>
-            <span className="ex-ide-readonly-pill">模拟预览 · 只读 PR</span>
+            <span className="ex-pr-author-meta">{pr.author} · {pr.updatedAt}</span>
+            <span className="ex-ide-readonly-pill ex-pr-provenance">模拟预览 · 只读 PR</span>
           </div>
           <h3 className="ex-pr-title">{pr.title}</h3>
           <div className="ex-pr-branch-row">
@@ -407,13 +408,6 @@ export function IdePrView({
           </div>
         </section>
       </div>
-
-      <footer className="ex-ide-footer">
-        <span className="ex-ide-footer__left ex-mono">
-          PR #{pr.number} · {pr.headBranch} → {pr.baseBranch}
-        </span>
-        <span className="ex-ide-footer__right">模拟预览 · 只读 PR</span>
-      </footer>
     </div>
   )
 }

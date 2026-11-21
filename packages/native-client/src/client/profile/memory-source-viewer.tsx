@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { AlertTriangle, ExternalLink, FileText, ShieldAlert, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FileText, ShieldAlert, X } from 'lucide-react'
 import type { ExternalSourceView, SourceRef, SurfaceResult } from '@exodus/protocol'
 import { UnwiredNotice } from '../data/provenance-ribbon.tsx'
 import { memoryGraphNotice } from './memory-graph-query.ts'
@@ -71,7 +71,7 @@ export function MemorySourceViewer({
     >
       <div
         ref={dialogRef}
-        className="ex-memory-modal"
+        className="ex-memory-modal ex-morph"
         role="dialog"
         aria-modal="true"
         aria-labelledby="ex-memory-source-title"
@@ -95,9 +95,25 @@ export function MemorySourceViewer({
         </div>
 
         <div className="ex-memory-modal__body">
-          <div className="ex-memory-modal__meta">
-            <span className="ex-meta-text">来源标识</span>
-            <code className="ex-mono">{sourceRef}</code>
+          <div className="ex-memory-modal__meta-list">
+            <div className="ex-memory-modal__meta-row">
+              <span className="ex-meta-text">来源标识</span>
+              <code className="ex-memory-modal__mono ex-mono">{sourceRef}</code>
+            </div>
+            {result?.status === 'ok' && (
+              <>
+                <div className="ex-memory-modal__meta-row">
+                  <span className="ex-meta-text">来源类型</span>
+                  <span className="ex-ui-label ex-mono">{result.value.origin}</span>
+                </div>
+                <div className="ex-memory-modal__meta-row">
+                  <span className="ex-meta-text">原始路径</span>
+                  <span className="ex-memory-modal__path ex-mono">
+                    {result.value.originalPath ?? '未记录原始路径'}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
           {loading ? (
@@ -120,19 +136,6 @@ export function MemorySourceViewer({
             />
           ) : (
             <div className="ex-memory-modal__content">
-              <div className="ex-memory-modal__meta-grid">
-                <div>
-                  <span className="ex-meta-text">来源类型</span>
-                  <div className="ex-ui-label ex-mono">{result.value.origin}</div>
-                </div>
-                <div>
-                  <span className="ex-meta-text">原始路径</span>
-                  <div className="ex-memory-modal__path ex-mono">
-                    {result.value.originalPath ?? '未记录原始路径'}
-                  </div>
-                </div>
-              </div>
-
               {!result.value.available ? (
                 <div className="ex-status-banner ex-status-banner--waiting" role="status" data-source-unavailable="true">
                   <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -145,13 +148,13 @@ export function MemorySourceViewer({
                 </div>
               ) : (
                 <div className="ex-memory-modal__verified" data-source-available="true">
-                  <ExternalLink size={14} strokeWidth={1.5} aria-hidden="true" />
+                  <CheckCircle2 size={14} strokeWidth={1.5} aria-hidden="true" />
                   <span>路径与只读权限已核验（只读模式，不修改原文件）</span>
                 </div>
               )}
 
               <div className="ex-memory-modal__excerpt-box">
-                <span className="ex-meta-text">获授权只读摘录</span>
+                <span className="ex-memory-section-eyebrow">获授权只读摘录</span>
                 <blockquote className="ex-memory-modal__excerpt">{result.value.excerpt}</blockquote>
               </div>
             </div>

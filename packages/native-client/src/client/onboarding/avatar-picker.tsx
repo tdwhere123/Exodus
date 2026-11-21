@@ -142,8 +142,8 @@ export function AvatarPicker({
   const handleStagePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const origin = dragOriginRef.current
     if (!origin || value.kind !== 'photo') return
-    const dx = ((event.clientX - origin.x) / 64) * 55
-    const dy = ((event.clientY - origin.y) / 64) * 55
+    const dx = ((event.clientX - origin.x) / 72) * 55
+    const dy = ((event.clientY - origin.y) / 72) * 55
     updateCrop({
       x: clampCropOffset(origin.cropX + dx),
       y: clampCropOffset(origin.cropY + dy),
@@ -187,7 +187,7 @@ export function AvatarPicker({
             readiness={activeMood.readiness}
             activity={activeMood.activity}
             attention={activeMood.attention}
-            size={64}
+            size={72}
           />
           {value.kind === 'photo' && (
             <span className="ex-avatar-picker__pan-hint" aria-hidden="true">
@@ -299,7 +299,7 @@ export function AvatarPicker({
                 botId={`swatch-${spec.key}`}
                 name={spec.label}
                 avatarSpec={{ kind: 'hue', hueIndex: index }}
-                size={32}
+                size={36}
                 staticPreview
                 decorative
               />

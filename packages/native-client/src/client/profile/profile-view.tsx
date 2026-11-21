@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { User } from 'lucide-react'
+import { ArrowLeft, User } from 'lucide-react'
 import type { BotRecord, ExodusHostPort, ExodusMessageSourceView, MemorySurfacePort, ModelEntry, RoomRecord } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { useSurfaces } from '../data/surfaces.tsx'
@@ -59,7 +59,7 @@ export function ProfileView({
       const listRect = listEl.getBoundingClientRect()
       const btnRect = btnEl.getBoundingClientRect()
       setIndicator({
-        x: Math.round(btnRect.left - listRect.left),
+        x: Math.round(btnRect.left - listRect.left + listEl.scrollLeft),
         width: Math.round(btnRect.width),
       })
     }
@@ -86,22 +86,31 @@ export function ProfileView({
 
   return (
     <div className="ex-profile" data-profile-view="true">
-      <header className="ex-profile__header">
-        <div className="ex-profile__identity">
-          <span className="ex-profile__avatar" aria-hidden="true">
-            <User size={24} strokeWidth={1.5} />
-          </span>
-          <div className="ex-profile__identity-text">
-            <h2 className="ex-profile__name">使用者</h2>
-            <p className="ex-profile__sub">本地工作区 · 数据仅存本机</p>
+      <header className="ex-profile__masthead">
+        {returnContext && (
+          <div className="ex-profile__nav-row">
+            <button type="button" className="ex-profile__back" onClick={onReturn}>
+              <ArrowLeft size={15} strokeWidth={1.5} className="ex-profile__back-icon" aria-hidden="true" />
+              <span>返回会话</span>
+            </button>
           </div>
-        </div>
-        <div className="ex-profile__header-actions">
-          <ProvenanceRibbon
-            dataSource={mode === 'mock' ? 'mock_unwired' : memoryPort.dataSource}
-            {...(mode === 'mock' ? { label: '个人中心预览' } : {})}
-          />
-          {returnContext && <button type="button" className="ex-btn ex-btn--secondary" onClick={onReturn}>返回会话</button>}
+        )}
+        <div className="ex-profile__header">
+          <div className="ex-profile__identity">
+            <span className="ex-profile__avatar" aria-hidden="true">
+              <User size={24} strokeWidth={1.5} />
+            </span>
+            <div className="ex-profile__identity-text">
+              <h2 className="ex-profile__name">使用者</h2>
+              <p className="ex-profile__sub">本地工作区 · 数据仅存本机</p>
+            </div>
+          </div>
+          <div className="ex-profile__header-actions">
+            <ProvenanceRibbon
+              dataSource={mode === 'mock' ? 'mock_unwired' : memoryPort.dataSource}
+              {...(mode === 'mock' ? { label: '个人中心预览' } : {})}
+            />
+          </div>
         </div>
       </header>
 
@@ -143,6 +152,7 @@ export function ProfileView({
       </div>
 
       <div
+        key={activeTab}
         id={`ex-profile-panel-${activeTab}`}
         role="tabpanel"
         aria-labelledby={`ex-profile-tab-${activeTab}`}

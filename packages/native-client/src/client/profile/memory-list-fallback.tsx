@@ -94,7 +94,7 @@ export function MemoryListFallback({
               type="search"
               className="ex-memory-list-search__input"
               aria-label="筛选记忆列表"
-              placeholder="按标题过滤当前列表…"
+              placeholder="过滤当前列表…"
               value={filterText}
               onChange={e => setFilterText(e.target.value)}
             />
@@ -102,7 +102,7 @@ export function MemoryListFallback({
           {canSwitchToGraph && (
             <button
               type="button"
-              className="ex-memory-tool-btn"
+              className="ex-memory-tool-btn ex-memory-list-back"
               data-action="switch-memory-graph"
               onClick={onSwitchToGraph}
             >
@@ -136,29 +136,30 @@ export function MemoryListFallback({
           {grouped.map(section => (
             <div key={section.id} className="ex-memory-list-group" data-memory-group={section.id}>
               <div className="ex-memory-list-group__head">
-                <span className="ex-ui-label">{section.label}</span>
+                <span className="ex-memory-section-eyebrow">{section.label}</span>
                 <span className="ex-meta-text ex-tabular">{section.items.length} 条</span>
               </div>
-              {section.items.map(node => (
-                <button
-                  key={node.memoryRef}
-                  type="button"
-                  className="ex-memory-list-row"
-                  data-list-node={node.memoryRef}
-                  data-active={focusedRef === node.memoryRef ? 'true' : 'false'}
-                  onClick={() => onSelectNode(node.memoryRef)}
-                >
-                  <div className="ex-memory-list-row__top">
-                    <span className="ex-ui-label">{node.label}</span>
-                    <div className="ex-memory-list-row__tags">
+              <div className="ex-memory-list-rows">
+                {section.items.map(node => (
+                  <button
+                    key={node.memoryRef}
+                    type="button"
+                    className="ex-memory-list-row"
+                    data-list-node={node.memoryRef}
+                    data-locate-ref={node.memoryRef}
+                    data-active={focusedRef === node.memoryRef ? 'true' : 'false'}
+                    onClick={() => onSelectNode(node.memoryRef)}
+                  >
+                    <span className="ex-memory-list-row__label">{node.label}</span>
+                    <span className="ex-memory-list-row__meta">
                       <span className="ex-memory-group-tag">
                         {node.layer === 'source' ? '来源层' : node.layer === 'cognition' ? '认知层' : '未分层'}
                       </span>
                       <span className="ex-meta-text ex-tabular">{formatMemoryTime(node.updatedAt)}</span>
-                    </div>
-                  </div>
-                </button>
-              ))}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           ))}
         </div>

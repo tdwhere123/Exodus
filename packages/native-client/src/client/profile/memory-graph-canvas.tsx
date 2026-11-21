@@ -15,14 +15,41 @@ import { memoryGroupLabel } from './memory-list-fallback.tsx'
 
 const MIN_ZOOM = 0.5
 const MAX_ZOOM = 2.0
+const WHEEL_ZOOM_DETENTS = [0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 2.0] as const
 
 function clampZoom(next: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(next * 100) / 100))
 }
 
+function stepWheelZoom(current: number, direction: 1 | -1): number {
+  if (direction > 0) {
+    for (const detent of WHEEL_ZOOM_DETENTS) {
+      if (detent > current + 0.005) return detent
+    }
+    return MAX_ZOOM
+  }
+  for (let i = WHEEL_ZOOM_DETENTS.length - 1; i >= 0; i -= 1) {
+    const detent = WHEEL_ZOOM_DETENTS[i]!
+    if (detent < current - 0.005) return detent
+  }
+  return clampZoom(WHEEL_ZOOM_DETENTS[0])
+}
+
+function edgeKeyFor(edge: RelationEdgeView): string {
+  return `${edge.from}-${edge.to}-${edge.kind}-${edge.edgeClass}`
+}
+
 function edgeLabelText(edge: RelationEdgeView): string {
   const base = edge.edgeClass === 'exploratory' ? `${edge.kind} · 探索性` : edge.kind
   return edge.evidenceCount !== null ? `${base} (${edge.evidenceCount})` : base
+}
+
+function estimatePillWidth(text: string): number {
+  let units = 0
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 255 ? 11.2 : 6.6
+  }
+  return Math.max(52, Math.round(units + 18))
 }
 
 export function MemoryGraphCanvas({
@@ -54,6 +81,10 @@ export function MemoryGraphCanvas({
   const [pan, setPan] = useState<{ readonly x: number; readonly y: number }>({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
   const [neighborsOnly, setNeighborsOnly] = useState(false)
+  const [hoveredNodeRef, setHoveredNodeRef] = useState<string | null>(null)
+  const [focusedNodeRef, setFocusedNodeRef] = useState<string | null>(null)
+  const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null)
+
   const dragOriginRef = useRef<{
     readonly pointerId: number
     readonly startX: number
@@ -82,13 +113,49 @@ export function MemoryGraphCanvas({
     [neighborsOnly, focusRef, edges],
   )
 
+  const activeNodeRef = hoveredNodeRef ?? focusedNodeRef
+  const activeNeighborSet = useMemo(() => {
+    if (activeNodeRef) return connectedNeighbors(activeNodeRef as MemoryRef, edges)
+    if (hoveredEdgeKey) {
+      const matched = edges.find(e => edgeKeyFor(e) === hoveredEdgeKey)
+      return matched ? new Set<string>([matched.from, matched.to]) : null
+    }
+    return null
+  }, [activeNodeRef, hoveredEdgeKey, edges])
+
   const botPalette = useMemo(() => {
     const resolved = resolveAvatarSpec(selectedBot?.avatarSpec)
     if (resolved.kind === 'orb') {
-      return { fill: resolved.spec.soft, stroke: resolved.spec.ink }
+      return { soft: resolved.spec.soft, stroke: resolved.spec.ink }
     }
-    return { fill: 'var(--ex-accent-soft)', stroke: 'var(--ex-accent-strong)' }
+    return { soft: 'var(--ex-accent-soft)', stroke: 'var(--ex-glaze-moss)' }
   }, [selectedBot])
+
+  const renderedEdges = useMemo(() => {
+    const visible: {
+      readonly edge: RelationEdgeView
+      readonly key: string
+      readonly from: PlacedGraphNode
+      readonly to: PlacedGraphNode
+      readonly revealed: boolean
+    }[] = []
+    for (const edge of edges) {
+      const from = nodeByRef.get(edge.from)
+      const to = nodeByRef.get(edge.to)
+      if (!from || !to) continue
+      if (visibleNeighborRefs && (!visibleNeighborRefs.has(edge.from) || !visibleNeighborRefs.has(edge.to))) {
+        continue
+      }
+      const key = edgeKeyFor(edge)
+      const revealed = hoveredEdgeKey === key || activeNodeRef === edge.from || activeNodeRef === edge.to
+      visible.push({ edge, key, from, to, revealed })
+    }
+    // Paint revealed edge pills last so they sit crisply above unrevealed edges.
+    visible.sort((a, b) => Number(a.revealed) - Number(b.revealed))
+    return visible
+  }, [edges, nodeByRef, visibleNeighborRefs, hoveredEdgeKey, activeNodeRef])
+
+  const hasActiveHover = activeNodeRef !== null || hoveredEdgeKey !== null
 
   const handlePointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return
@@ -126,8 +193,8 @@ export function MemoryGraphCanvas({
 
   const handleWheel = (event: WheelEvent<SVGSVGElement>) => {
     event.preventDefault()
-    const delta = event.deltaY < 0 ? 0.12 : -0.12
-    setZoom(prev => clampZoom(prev + delta))
+    if (event.deltaY === 0) return
+    setZoom(prev => stepWheelZoom(prev, event.deltaY < 0 ? 1 : -1))
   }
 
   const handleReset = () => {
@@ -140,64 +207,41 @@ export function MemoryGraphCanvas({
 
   return (
     <div className="ex-memory-graph-stage" data-memory-graph-canvas="true">
-      <div className="ex-memory-graph-bar">
-        <span className="ex-memory-graph-caption">
-          {scopeCaption}
-          {expandingRef ? ' · 展开一跳邻域…' : ''}
-        </span>
+      <div className="ex-memory-graph-caption" aria-live="polite">
+        <span>{scopeCaption}</span>
+        {expandingRef && <span className="ex-memory-graph-caption__status">· 展开一跳邻域…</span>}
+      </div>
 
-        <div className="ex-memory-canvas__tools" role="toolbar" aria-label="图谱画布控制">
-          <button
-            type="button"
-            className="ex-memory-tool-btn"
-            aria-pressed={neighborsOnly}
-            data-action="toggle-neighbors-only"
-            onClick={() => setNeighborsOnly(v => !v)}
-          >
-            <Filter size={13} strokeWidth={1.5} aria-hidden="true" />
-            <span>仅看当前关联</span>
-          </button>
-          <button
-            type="button"
-            className="ex-memory-tool-btn"
-            data-action="reset-graph-view"
-            onClick={handleReset}
-          >
-            <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
-            <span>复位视角</span>
-          </button>
-          <button
-            type="button"
-            className="ex-memory-tool-btn"
-            data-action="switch-memory-list"
-            onClick={onSwitchToList}
-          >
-            <List size={13} strokeWidth={1.5} aria-hidden="true" />
-            <span>切换列表</span>
-          </button>
-          <span className="ex-memory-tool-sep" aria-hidden="true" />
-          <button
-            type="button"
-            className="ex-memory-tool-icon"
-            aria-label="缩小图谱"
-            data-action="zoom-out"
-            onClick={() => setZoom(z => clampZoom(z - 0.2))}
-          >
-            <Minus size={14} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-          <span className="ex-memory-zoom-readout ex-tabular" data-zoom-level={String(zoom)}>
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            className="ex-memory-tool-icon"
-            aria-label="放大图谱"
-            data-action="zoom-in"
-            onClick={() => setZoom(z => clampZoom(z + 0.2))}
-          >
-            <Plus size={14} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-        </div>
+      <div className="ex-memory-canvas__tools" role="toolbar" aria-label="图谱画布控制">
+        <button
+          type="button"
+          className="ex-memory-tool-btn"
+          aria-pressed={neighborsOnly}
+          data-action="toggle-neighbors-only"
+          onClick={() => setNeighborsOnly(v => !v)}
+        >
+          <Filter size={13} strokeWidth={1.5} aria-hidden="true" />
+          <span>仅看当前关联</span>
+        </button>
+        <button
+          type="button"
+          className="ex-memory-tool-btn"
+          data-action="reset-graph-view"
+          onClick={handleReset}
+        >
+          <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
+          <span>复位视角</span>
+        </button>
+        <span className="ex-memory-tool-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="ex-memory-tool-btn"
+          data-action="switch-memory-list"
+          onClick={onSwitchToList}
+        >
+          <List size={13} strokeWidth={1.5} aria-hidden="true" />
+          <span>切换列表</span>
+        </button>
       </div>
 
       {capped && (
@@ -225,22 +269,23 @@ export function MemoryGraphCanvas({
         onWheel={handleWheel}
       >
         <g transform={transformAttr}>
-          {edges.map(edge => {
-            const from = nodeByRef.get(edge.from)
-            const to = nodeByRef.get(edge.to)
-            if (!from || !to) return null
-            if (visibleNeighborRefs && (!visibleNeighborRefs.has(edge.from) || !visibleNeighborRefs.has(edge.to))) {
-              return null
-            }
+          {renderedEdges.map(({ edge, key, from, to, revealed }) => {
             const midX = (from.x + to.x) / 2
-            const midY = (from.y + to.y) / 2 - 7
+            const midY = (from.y + to.y) / 2
+            const label = edgeLabelText(edge)
+            const pillW = estimatePillWidth(label)
             const nextRef = edge.to === focusRef ? edge.from : edge.to
+            const dimmed = hasActiveHover && !revealed
             return (
               <g
-                key={`${edge.from}-${edge.to}-${edge.kind}-${edge.edgeClass}`}
+                key={key}
                 className="ex-memory-edge-group"
                 data-graph-edge="true"
                 data-edge-class={edge.edgeClass}
+                data-revealed={revealed ? 'true' : 'false'}
+                data-dimmed={dimmed ? 'true' : 'false'}
+                onPointerEnter={() => setHoveredEdgeKey(key)}
+                onPointerLeave={() => setHoveredEdgeKey(prev => (prev === key ? null : prev))}
                 onClick={() => onSelectNode(nextRef)}
               >
                 <line
@@ -250,14 +295,24 @@ export function MemoryGraphCanvas({
                   y2={to.y}
                   className={`ex-memory-edge ex-memory-edge--${edge.edgeClass}`}
                 />
-                <text
-                  x={midX}
-                  y={midY}
-                  textAnchor="middle"
-                  className={`ex-memory-edge-label ex-memory-edge-label--${edge.edgeClass}`}
-                >
-                  {edgeLabelText(edge)}
-                </text>
+                <path d={`M ${from.x} ${from.y} L ${to.x} ${to.y}`} className="ex-memory-edge__hit" />
+                <g className="ex-memory-edge-pill" transform={`translate(${midX}, ${midY})`}>
+                  <rect
+                    x={-pillW / 2}
+                    y={-10}
+                    width={pillW}
+                    height={20}
+                    rx={10}
+                    className={`ex-memory-edge-pill__bg ex-memory-edge-pill__bg--${edge.edgeClass}`}
+                  />
+                  <text
+                    y={3.5}
+                    textAnchor="middle"
+                    className={`ex-memory-edge-label ex-memory-edge-label--${edge.edgeClass}`}
+                  >
+                    {label}
+                  </text>
+                </g>
               </g>
             )
           })}
@@ -267,8 +322,7 @@ export function MemoryGraphCanvas({
             if (visibleNeighborRefs && !visibleNeighborRefs.has(node.memoryRef)) return null
             const isFocused = focusRef === node.memoryRef
             const isSource = node.layer === 'source'
-            const fill = isSource ? 'var(--ex-graph-node-source)' : botPalette.fill
-            const stroke = isSource ? 'var(--ex-glaze-moss)' : botPalette.stroke
+            const isDimmed = activeNeighborSet !== null && !activeNeighborSet.has(node.memoryRef)
             return (
               <g
                 key={node.memoryRef}
@@ -276,12 +330,17 @@ export function MemoryGraphCanvas({
                 data-graph-node={node.memoryRef}
                 data-focused={isFocused ? 'true' : 'false'}
                 data-node-layer={node.layer ?? 'unknown'}
+                data-dimmed={isDimmed ? 'true' : 'false'}
                 data-x={String(placed.x)}
                 data-y={String(placed.y)}
                 transform={`translate(${placed.x}, ${placed.y})`}
                 role="button"
                 tabIndex={0}
                 aria-label={`${node.label} · ${memoryGroupLabel(node.group)}`}
+                onPointerEnter={() => setHoveredNodeRef(node.memoryRef)}
+                onPointerLeave={() => setHoveredNodeRef(prev => (prev === node.memoryRef ? null : prev))}
+                onFocus={() => setFocusedNodeRef(node.memoryRef)}
+                onBlur={() => setFocusedNodeRef(prev => (prev === node.memoryRef ? null : prev))}
                 onClick={() => onSelectNode(node.memoryRef)}
                 onKeyDown={e => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -290,10 +349,32 @@ export function MemoryGraphCanvas({
                   }
                 }}
               >
-                {isFocused && <circle r={placed.radius + 6} className="ex-memory-node__halo" />}
-                <circle r={placed.radius} fill={fill} stroke={stroke} strokeWidth={1.5} />
-                {isSource && <circle r={3} className="ex-memory-node__source-dot" />}
-                <text y={placed.radius + 16} textAnchor="middle" className="ex-memory-node__label">
+                <circle r={20} className="ex-memory-node__hit" />
+                <g className="ex-memory-node__gem">
+                  {isFocused ? (
+                    <>
+                      <circle r={20} className="ex-memory-node__aura" />
+                      <circle r={15} className="ex-memory-node__aura-ring" />
+                      <circle r={11} className="ex-memory-node__core ex-memory-node__core--focused" />
+                      <circle r={8.5} className="ex-memory-node__sheen" />
+                    </>
+                  ) : isSource ? (
+                    <>
+                      <circle r={8.5} className="ex-memory-node__core ex-memory-node__core--source" />
+                      <circle r={2.5} className="ex-memory-node__source-dot" />
+                    </>
+                  ) : (
+                    <>
+                      <circle
+                        r={8.5}
+                        className="ex-memory-node__core ex-memory-node__core--cognition"
+                        style={{ stroke: botPalette.stroke }}
+                      />
+                      <circle r={3.5} className="ex-memory-node__glaze" style={{ fill: botPalette.soft }} />
+                    </>
+                  )}
+                </g>
+                <text y={placed.radius + 18} textAnchor="middle" className="ex-memory-node__label">
                   {node.label}
                 </text>
               </g>
@@ -315,6 +396,30 @@ export function MemoryGraphCanvas({
           <span className="ex-memory-legend__line ex-memory-legend__line--exploratory" aria-hidden="true" />
           <span>探索性</span>
         </span>
+      </div>
+
+      <div className="ex-memory-zoom-pill" role="group" aria-label="图谱缩放控制">
+        <button
+          type="button"
+          className="ex-memory-tool-icon"
+          aria-label="缩小图谱"
+          data-action="zoom-out"
+          onClick={() => setZoom(z => clampZoom(z - 0.2))}
+        >
+          <Minus size={13} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+        <span className="ex-memory-zoom-readout ex-tabular" data-zoom-level={String(zoom)}>
+          {Math.round(zoom * 100)}%
+        </span>
+        <button
+          type="button"
+          className="ex-memory-tool-icon"
+          aria-label="放大图谱"
+          data-action="zoom-in"
+          onClick={() => setZoom(z => clampZoom(z + 0.2))}
+        >
+          <Plus size={13} strokeWidth={1.5} aria-hidden="true" />
+        </button>
       </div>
     </div>
   )

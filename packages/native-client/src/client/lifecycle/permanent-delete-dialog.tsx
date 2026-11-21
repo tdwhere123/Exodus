@@ -53,7 +53,10 @@ export function PermanentDeleteDialog({ bot, hostPort, onDelete, onClose, progre
 
   return (
     <>
-      <h3 id="ex-lifecycle-title">永久删除 {bot.name}</h3>
+      <header className="ex-lifecycle-dialog__head">
+        <span className="ex-lifecycle-dialog__eyebrow">不可撤销操作</span>
+        <h3 id="ex-lifecycle-title" className="ex-section-title">永久删除 {bot.name}</h3>
+      </header>
       {error && <p role="alert" className="ex-profile-editor__error">{error}</p>}
       {impact ? (
         <div className="ex-lifecycle-dialog__body">
@@ -61,7 +64,8 @@ export function PermanentDeleteDialog({ bot, hostPort, onDelete, onClose, progre
             <>
               <label className="ex-form-field">
                 <span className="ex-ui-label">输入 Bot 名称「{bot.name}」确认永久删除</span>
-                <input ref={confirmInput} className="ex-input" value={typedName} disabled={submitting} onChange={event => setTypedName(event.target.value)} />
+                <input ref={confirmInput} className="ex-input" value={typedName} disabled={submitting}
+                  placeholder={bot.name} onChange={event => setTypedName(event.target.value)} />
               </label>
               {submitting && progress}
             </>
@@ -70,7 +74,7 @@ export function PermanentDeleteDialog({ bot, hostPort, onDelete, onClose, progre
               <dl className="ex-lifecycle-impact">
                 <div><dt>清理</dt><dd>该 Bot 独占的私有会话、附件及 Exodus 私有快照。Alaya 授权和私有记忆的清理待接入。</dd></div>
                 <div><dt>保留</dt><dd>用户导入的来源及原文件、其他 Bot 的独立记忆、Room 共享历史和产物。共享发言的原作者显示为「已删除」。</dd></div>
-                <div><dt>在途工作</dt><dd>停止 {impact.activeWorkItems.length} 项工作、取消 {impact.pendingDeliveryCount} 条投递、停用 {impact.enabledRoutineCount} 个 Routine。</dd></div>
+                <div><dt>在途工作</dt><dd className="ex-tabular">停止 {impact.activeWorkItems.length} 项工作、取消 {impact.pendingDeliveryCount} 条投递、停用 {impact.enabledRoutineCount} 个 Routine。</dd></div>
                 {impact.coordinatorRooms.length > 0 && <div><dt>暂停 Coordinator</dt><dd>{impact.coordinatorRooms.map(room => room.name).join('、')}</dd></div>}
               </dl>
               {impact.isPrimary && (
@@ -84,11 +88,11 @@ export function PermanentDeleteDialog({ bot, hostPort, onDelete, onClose, progre
                   </select>
                 </label>
               )}
-              <p>永久删除无法撤销。</p>
+              <p className="ex-lifecycle-danger-note">永久删除无法撤销。</p>
             </>
           )}
         </div>
-      ) : !error && <p role="status">正在读取删除影响</p>}
+      ) : !error && <p className="ex-meta-text" role="status">正在读取删除影响</p>}
       <div className="ex-lifecycle-dialog__actions">
         {confirming && <button type="button" className="ex-btn ex-btn--ghost" disabled={submitting} onClick={() => { setConfirming(false); setTypedName('') }}>上一步</button>}
         <button type="button" className="ex-btn ex-btn--ghost" disabled={submitting} onClick={onClose}>取消</button>

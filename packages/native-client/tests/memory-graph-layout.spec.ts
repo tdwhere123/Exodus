@@ -116,4 +116,14 @@ describe('memory graph deterministic layout', () => {
     const neighbors = connectedNeighbors(memoryRef('m-1'), edges)
     expect([...neighbors].sort()).toEqual(['m-1', 'm-2', 'm-4'])
   })
+
+  it('keeps 1-hop orbital neighbors clear of the top toolbar and caption band', () => {
+    const nodes = [node('m-center'), ...Array.from({ length: 6 }, (_, i) => node(`m-n-${i}`))]
+    const edges = nodes.slice(1).map(n => edge('m-center', n.memoryRef))
+    const result = layoutMemoryGraph({ nodes, edges, focus: memoryRef('m-center') })
+    for (const placed of result.nodes) {
+      expect(placed.y).toBeGreaterThanOrEqual(74)
+      expect(placed.y).toBeLessThanOrEqual(346)
+    }
+  })
 })

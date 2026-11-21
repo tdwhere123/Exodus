@@ -139,7 +139,7 @@ export function BotQuickCreateModal({
       onClick={e => { if (e.target === e.currentTarget) closeModal() }}
     >
       <div
-        className="ex-modal"
+        className="ex-modal ex-morph"
         role="dialog"
         aria-modal="true"
         aria-label="新建对话对象"
@@ -246,7 +246,7 @@ export function BotQuickCreateModal({
                             avatarSpec={bot.avatarSpec}
                             lifecycle={bot.lifecycleState}
                             readiness={bot.readinessState}
-                            size={20}
+                            size={24}
                           />
                           <span className="ex-ui-text ex-member-check__name">{bot.name}</span>
                           {checked && (

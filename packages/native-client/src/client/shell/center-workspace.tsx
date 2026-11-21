@@ -6,6 +6,7 @@ import {
   type RoomMember, type RoomMessage, type RoomRecord, type SessionBinding, type WorkAttempt, type WorkItem,
 } from '@exodus/protocol'
 import type { DeliveryProjection } from '../data/host-event-feed.ts'
+import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { FirstBotFlow } from '../onboarding/first-bot-flow.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import type { ClusterMember } from '../orb/room-orb-cluster.tsx'
@@ -269,8 +270,13 @@ export function CenterWorkspace({
   )
   const renderStaticPage = (ariaLabel: string, title: string, content: ReactNode) => (
     <main className="ex-center" aria-label={ariaLabel}>
-      {renderTopbar(<span className="ex-center__title">{title}</span>)}
-      <div className="ex-center__scroll ex-center__scroll--static">{content}</div>
+      <header className="ex-center__topbar ex-center__topbar--static">
+        <div className="ex-center__identity">
+          <span className="ex-center__title">{title}</span>
+          {!suppressHeaderProvenance && <ProvenanceRibbon dataSource={hostPort.dataSource} />}
+        </div>
+      </header>
+      <div className="ex-center__scroll ex-center__scroll--static ex-center__scroll--page">{content}</div>
     </main>
   )
   const renderSubView = (

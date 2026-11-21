@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BotRecord, ExodusHostPort, LifecycleOp, LifecycleOpKind } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
+import { formatModelDisplayName } from '../shell/model-label.ts'
 import { ArchiveHandoverWizard } from './archive-handover-wizard.tsx'
 import { lifecycleOpStatus, restoreNotice } from './lifecycle-impact-model.ts'
 import { LifecycleOpProgress } from './lifecycle-op-progress.tsx'
@@ -97,13 +98,23 @@ function LifecycleRow({ bot, primary, focused, hostPort, onRefreshHost, finalize
       .catch(reason => setError(String(reason?.message ?? reason)))
   }
 
+  const subtitle = deleted
+    ? '独占私有数据已进入清理流程，Room 共享发言保留为「已删除」'
+    : archiving
+      ? '正在移交职责并冻结新任务派发'
+      : archived
+        ? '已归档 · 保留历史记录，随时可恢复'
+        : bot.defaultModelId
+          ? formatModelDisplayName(bot.defaultModelId)
+          : '未连接默认模型'
+
   const progress = showProgress && <LifecycleOpProgress op={op} error={receiptError} busy={running !== null} onRetry={retry} />
   return (
     <div className="ex-editorial-row ex-lifecycle-row" ref={row} tabIndex={-1} data-lifecycle-bot={bot.botId}>
-      <div className="ex-editorial-row__bar">
+      <div className="ex-editorial-row__bar ex-lifecycle-row__bar">
         <div className="ex-editorial-row__lead">
           <BotOrb botId={bot.botId} name={deleted ? '已删除' : bot.name} avatarSpec={bot.avatarSpec}
-            lifecycle={bot.lifecycleState} readiness={bot.readinessState} size={28} />
+            lifecycle={bot.lifecycleState} readiness={bot.readinessState} size={36} />
           <div className="ex-editorial-row__text">
             <div className="ex-editorial-row__title-line">
               <span className="ex-ui-label">{deleted ? `已删除 · ${receiptError && !op ? '进度暂不可读' : progressLabels[status]}` : bot.name}</span>
@@ -111,6 +122,7 @@ function LifecycleRow({ bot, primary, focused, hostPort, onRefreshHost, finalize
               {archived && <span className="ex-editorial-row__tag ex-editorial-row__tag--muted">已归档</span>}
               {archiving && <span className="ex-editorial-row__tag ex-editorial-row__tag--muted">归档中</span>}
             </div>
+            <span className="ex-meta-text ex-lifecycle-row__sub">{subtitle}</span>
           </div>
         </div>
         {!deleted && !archiving && (
@@ -130,7 +142,7 @@ function LifecycleRow({ bot, primary, focused, hostPort, onRefreshHost, finalize
       {error && <p className="ex-profile-editor__error ex-lifecycle-row__note" role="alert">{error}</p>}
       {!selected && progress}
       {selected && (
-        <dialog className="ex-lifecycle-dialog" ref={dialog} aria-labelledby="ex-lifecycle-title"
+        <dialog className="ex-lifecycle-dialog ex-morph" ref={dialog} aria-labelledby="ex-lifecycle-title"
           onCancel={event => {
             event.preventDefault()
             if (!event.currentTarget.querySelector('[data-lifecycle-submitting]')) close()

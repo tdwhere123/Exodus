@@ -122,7 +122,7 @@
 /* Row 1 (44px): T3-Code-Style 5-Tab Bar & Clean Window Actions */
 .ex-right-panel__head {
   height: 44px;
-  padding: 0 8px 0 10px;
+  padding: 0 8px;
   background: var(--ex-ide-surface);
   border-bottom: 1px solid var(--ex-hairline);
   display: flex;
@@ -130,6 +130,7 @@
   justify-content: space-between;
   gap: 6px;
   flex-shrink: 0;
+  container-type: inline-size;
 }
 
 .ex-right-panel__tabs {
@@ -196,6 +197,24 @@
 .ex-right-panel__head-btn:focus-visible { background: var(--ex-surface-hover); color: var(--ex-ink); }
 .ex-right-panel__head-btn[aria-pressed='true'] { background: var(--ex-selected); color: var(--ex-ink); }
 .ex-right-panel__head-btn[data-refreshing='true'] > svg { animation: ex-ide-spin 360ms linear; }
+
+@container (max-width: 430px) {
+  .ex-right-panel__tabs { gap: 2px; }
+  .ex-right-panel__tab { padding: 0 6px; gap: 3px; font-size: var(--ex-text-meta); }
+  .ex-right-panel__head-right { gap: 1px; }
+  .ex-right-panel__head-btn { width: 24px; height: 24px; }
+}
+
+@container (max-width: 380px) {
+  .ex-right-panel__tab { padding: 0 5px; gap: 2.5px; }
+  .ex-right-panel__tab-count { display: none; }
+}
+
+@container (max-width: 344px) {
+  .ex-right-panel__tab { padding: 0 4px; gap: 2px; font-size: var(--ex-text-micro); }
+  .ex-right-panel__tab-icon > svg { width: 12px; height: 12px; }
+  .ex-right-panel__head-btn { width: 22px; height: 22px; }
+}
 
 /* Row 2 (32px / 36px Preview): Single Unified Context Bar */
 .ex-ide-context-bar {

@@ -38,3 +38,48 @@ export function activityLevels(activity: NonNullable<UsageLedgerResult['activity
   const thresholds = [0.25, 0.5, 0.75].map(quantile => counts[Math.ceil(counts.length * quantile) - 1] ?? 0)
   return activity.map(({ requestCount }) => requestCount === 0 ? 0 : 1 + thresholds.filter(threshold => threshold < requestCount).length)
 }
+
+export type ActivityMonthTick = {
+  readonly column: number
+  readonly label: string
+}
+
+export function buildMonthTicks(
+  activity: NonNullable<UsageLedgerResult['activity']>,
+): readonly ActivityMonthTick[] {
+  const weeks = Math.ceil(activity.length / 7)
+  const ticks: (ActivityMonthTick & { readonly leadingPartial?: boolean })[] = []
+  let lastMonth = ''
+  for (let week = 0; week < weeks; week += 1) {
+    const start = week * 7
+    const slice = activity.slice(start, start + 7)
+    const firstOfMonth = slice.find(entry => entry.day.endsWith('-01'))
+    const sample = firstOfMonth ?? (week === 0 ? slice[0] : undefined)
+    if (!sample) continue
+    const monthKey = sample.day.slice(0, 7)
+    if (monthKey === lastMonth) continue
+    const monthNum = Number.parseInt(sample.day.slice(5, 7), 10)
+    if (Number.isNaN(monthNum)) continue
+    const column = week + 1
+    // Skip a trailing 1-week stub at the far right edge so month labels never overflow the grid.
+    if (firstOfMonth && weeks > 4 && weeks - week < 2) {
+      lastMonth = monthKey
+      continue
+    }
+    const prev = ticks[ticks.length - 1]
+    if (prev && column - prev.column < 2) {
+      if (prev.leadingPartial) {
+        ticks[ticks.length - 1] = { column, label: `${monthNum}月` }
+      }
+      lastMonth = monthKey
+      continue
+    }
+    ticks.push({
+      column,
+      label: `${monthNum}月`,
+      ...(firstOfMonth ? {} : { leadingPartial: true }),
+    })
+    lastMonth = monthKey
+  }
+  return ticks.map(({ column, label }) => ({ column, label }))
+}

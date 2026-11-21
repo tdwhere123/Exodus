@@ -84,15 +84,26 @@ export function ArchiveHandoverWizard({ bot, hostPort, onArchive, onClose, progr
 
   return (
     <>
-      <h3 id="ex-lifecycle-title" ref={heading} tabIndex={-1}>归档 {bot.name}</h3>
-      <p className="ex-meta-text" aria-live="polite">第 {step + 1} / {steps.length} 步 · {steps[step]}</p>
+      <header className="ex-lifecycle-dialog__head">
+        <div className="ex-lifecycle-steps" aria-hidden="true">
+          {steps.map((label, idx) => (
+            <span
+              key={label}
+              className="ex-lifecycle-steps__bar"
+              data-state={idx < step ? 'done' : idx === step ? 'active' : 'idle'}
+            />
+          ))}
+        </div>
+        <h3 id="ex-lifecycle-title" className="ex-section-title" ref={heading} tabIndex={-1}>归档 {bot.name}</h3>
+        <p className="ex-meta-text ex-lifecycle-dialog__sub" aria-live="polite">第 {step + 1} / {steps.length} 步 · {steps[step]}</p>
+      </header>
       {error && <p role="alert" className="ex-profile-editor__error">{error}</p>}
-      {!impact && !error && <p role="status">正在读取归档影响</p>}
+      {!impact && !error && <p className="ex-meta-text" role="status">正在读取归档影响</p>}
       {impact && (
         <div className="ex-lifecycle-dialog__body">
           {step === 0 && (
             <>
-              <p>保留私有对话和已发布的 Room 共享内容。此 Bot 停止接收新任务并退出所在 Room。</p>
+              <p className="ex-lifecycle-dialog__lead">保留私有对话和已发布的 Room 共享内容。此 Bot 停止接收新任务并退出所在 Room。</p>
               <dl className="ex-lifecycle-impact">
                 <div><dt>主 Bot</dt><dd>{impact.isPrimary ? '需要决定继任者' : '没有主 Bot 职责'}</dd></div>
                 <div><dt>所属 Room</dt><dd>{impact.memberRooms.map(room => room.name).join('、') || '无'}</dd></div>
@@ -110,7 +121,7 @@ export function ArchiveHandoverWizard({ bot, hostPort, onArchive, onClose, progr
                 {impact.primaryCandidates.map(candidate => <option key={candidate.botId} value={`bot:${candidate.botId}`}>{candidate.name}</option>)}
               </select>
             </label>
-          ) : <p>此 Bot 当前没有主 Bot 职责。</p>)}
+          ) : <p className="ex-lifecycle-dialog__lead">此 Bot 当前没有主 Bot 职责。</p>)}
           {step === 2 && (impact.coordinatorRooms.length > 0 ? impact.coordinatorRooms.map(room => (
             <label key={room.roomId} className="ex-form-field">
               <span className="ex-ui-label">{room.name} 的 Coordinator</span>
@@ -129,24 +140,32 @@ export function ArchiveHandoverWizard({ bot, hostPort, onArchive, onClose, progr
                 {room.eligibleSuccessors.map(candidate => <option key={candidate.botId} value={`bot:${candidate.botId}`}>{candidate.name}</option>)}
               </select>
             </label>
-          )) : <p>此 Bot 当前没有 Room Coordinator 职责。</p>)}
+          )) : <p className="ex-lifecycle-dialog__lead">此 Bot 当前没有 Room Coordinator 职责。</p>)}
           {step === 3 && (
             <>
-              <p>{impact.activeWorkItems.length} 项在途工作 · {impact.pendingDeliveryCount} 条待处理投递 · {impact.enabledRoutineCount} 个已启用 Routine</p>
-              {impact.activeWorkItems.length > 0 && <ul>{impact.activeWorkItems.map(work => <li key={work.workItemId}>{work.title}</li>)}</ul>}
-              <label className="ex-checkbox-row">
-                <span>我确认停止在途工作、取消待处理投递并停用 Routine。</span>
+              <p className="ex-lifecycle-dialog__lead ex-tabular">{impact.activeWorkItems.length} 项在途工作 · {impact.pendingDeliveryCount} 条待处理投递 · {impact.enabledRoutineCount} 个已启用 Routine</p>
+              {impact.activeWorkItems.length > 0 && (
+                <ul className="ex-lifecycle-work-list">
+                  {impact.activeWorkItems.map(work => <li key={work.workItemId}>{work.title}</li>)}
+                </ul>
+              )}
+              <label className="ex-checkbox-row ex-lifecycle-ack">
+                <span className="ex-ui-text">我确认停止在途工作、取消待处理投递并停用 Routine。</span>
                 <input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} />
               </label>
             </>
           )}
           {step === 4 && (
             <>
-              {impact.isPrimary && <p>主 Bot · {primary === null ? '留空' : impact.primaryCandidates.find(candidate => candidate.botId === primary)?.name}</p>}
-              {impact.coordinatorRooms.map(room => (
-                <p key={room.roomId}>{room.name} · {rooms[room.roomId] === null ? '暂停 Coordinator' : room.eligibleSuccessors.find(candidate => candidate.botId === rooms[room.roomId])?.name}</p>
-              ))}
-              <p>确认后将先提交选定的 Coordinator 交接，再归档此 Bot。</p>
+              {(impact.isPrimary || impact.coordinatorRooms.length > 0) && (
+                <dl className="ex-lifecycle-impact">
+                  {impact.isPrimary && <div><dt>主 Bot</dt><dd>{primary === null ? '留空' : impact.primaryCandidates.find(candidate => candidate.botId === primary)?.name}</dd></div>}
+                  {impact.coordinatorRooms.map(room => (
+                    <div key={room.roomId}><dt>{room.name}</dt><dd>{rooms[room.roomId] === null ? '暂停 Coordinator' : room.eligibleSuccessors.find(candidate => candidate.botId === rooms[room.roomId])?.name}</dd></div>
+                  ))}
+                </dl>
+              )}
+              <p className="ex-meta-text">确认后将先提交选定的 Coordinator 交接，再归档此 Bot。</p>
               {submitting && progress}
             </>
           )}

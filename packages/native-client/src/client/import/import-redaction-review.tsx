@@ -50,33 +50,33 @@ export function ImportRedactionReview({
   readonly loading: boolean
 }) {
   return (
-    <div data-redaction-review="true" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="ex-import-summary">
+    <div className="ex-redaction-review" data-redaction-review="true">
+      <div className="ex-redaction-recipient">
         <span className="ex-ui-label">受权接收 Bot（提交后即冻结本次授权）</span>
         {authorizedBot ? (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <span className="ex-redaction-recipient__bot">
             <BotOrb
               botId={authorizedBot.botId}
               name={authorizedBot.name}
               avatarSpec={authorizedBot.avatarSpec}
               lifecycle={authorizedBot.lifecycleState}
               readiness={authorizedBot.readinessState}
-              size={24}
+              size={28}
             />
             <span className="ex-ui-label">{authorizedBot.name}</span>
             <span className="ex-mono ex-meta-text">{authorizedBot.botId}</span>
           </span>
         ) : (
-          <span className="ex-meta-text" style={{ color: 'var(--ex-status-failed-text)' }}>
+          <span className="ex-meta-text ex-redaction-recipient__missing">
             未指定可用 Bot
           </span>
         )}
       </div>
 
       {loading ? (
-        <p className="ex-meta-text">正在执行敏感片段审查…</p>
+        <p className="ex-meta-text ex-redaction-review__note">正在执行敏感片段审查…</p>
       ) : review === null ? (
-        <p className="ex-meta-text">暂无审查摘要。</p>
+        <p className="ex-meta-text ex-redaction-review__note">暂无审查摘要。</p>
       ) : (
         <div
           className={`ex-status-banner ${
@@ -95,7 +95,7 @@ export function ImportRedactionReview({
           ) : (
             <Check size={16} strokeWidth={1.5} aria-hidden="true" />
           )}
-          <div style={{ flex: 1 }}>
+          <div className="ex-status-banner__body">
             <div className="ex-ui-label">
               {review.detectorState === 'completed'
                 ? '本机脱敏扫描完成'
@@ -103,14 +103,14 @@ export function ImportRedactionReview({
                   ? '部分会话需人工复核'
                   : '敏感检测未完成'}
             </div>
-            <p className="ex-meta-text ex-tabular" style={{ margin: '4px 0 0' }}>
+            <p className="ex-meta-text ex-tabular ex-redaction-review__meta">
               已选会话 {selectedCount} 条 · 受影响会话 {review.affectedSessionCount ?? '—'} 条 · 标记疑似片段{' '}
               {review.flaggedSpanCount ?? '—'} 处
             </p>
             {review.reason && (
-              <p className="ex-meta-text" style={{ margin: '4px 0 0' }}>{review.reason}</p>
+              <p className="ex-meta-text ex-redaction-review__meta">{review.reason}</p>
             )}
-            <p className="ex-meta-text" style={{ margin: '4px 0 0' }}>
+            <p className="ex-meta-text ex-redaction-review__meta">
               说明：已排除或遮盖的内容不参与记忆形成；自动检测可能存在漏报，提交前请核对范围。
             </p>
           </div>

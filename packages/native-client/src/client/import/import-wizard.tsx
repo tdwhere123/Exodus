@@ -202,7 +202,7 @@ export function ImportWizardModal({
       onClick={e => { if (e.target === e.currentTarget) closeWizard() }}
     >
       <div
-        className="ex-modal ex-modal--wide ex-import-modal"
+        className="ex-modal ex-modal--wide ex-import-modal ex-morph"
         role="dialog"
         aria-modal="true"
         aria-label="历史会话导入向导"
@@ -230,7 +230,7 @@ export function ImportWizardModal({
                 data-completed={isCompleted ? 'true' : 'false'}
               >
                 <span className="ex-import-step__num ex-tabular" aria-hidden="true">
-                  {isCompleted ? <Check size={16} strokeWidth={1.5} /> : item.index}
+                  {isCompleted ? <Check size={12} strokeWidth={1.5} /> : item.index}
                 </span>
                 <span className="ex-import-step__label">{item.label}</span>
                 {idx < STEP_ITEMS.length - 1 && (
@@ -320,7 +320,7 @@ export function ImportWizardModal({
               ) : (
                 <Check size={18} strokeWidth={1.5} aria-hidden="true" />
               )}
-              <p className="ex-ui-text" style={{ margin: 0 }}>
+              <p className="ex-ui-text ex-import-scan-card__text">
                 {busy
                   ? '正在只读解析会话索引…'
                   : scan?.state === 'permission_needed'

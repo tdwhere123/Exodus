@@ -1,14 +1,19 @@
 import type { GraphNodeView, MemoryRef, RelationEdgeView } from '@exodus/protocol'
 
 export const MEMORY_GRAPH_MAX_NODES = 60
-export const GRAPH_VIEWBOX_WIDTH = 760
-export const GRAPH_VIEWBOX_HEIGHT = 400
+export const GRAPH_VIEWBOX_WIDTH = 640
+export const GRAPH_VIEWBOX_HEIGHT = 420
 export const GRAPH_CENTER_X = GRAPH_VIEWBOX_WIDTH / 2
 export const GRAPH_CENTER_Y = GRAPH_VIEWBOX_HEIGHT / 2
 
-const RING_BASE_RADIUS = 128
-const RING_STEP_RADIUS = 92
-const MIN_NODE_SEPARATION = 64
+const RING_BASE_RADIUS_X = 180
+const RING_BASE_RADIUS_Y = 136
+const RING_STEP_RADIUS_X = 112
+const RING_STEP_RADIUS_Y = 96
+const EXPAND_RADIUS_SCALE = 0.78
+const VIEWBOX_PAD_X = 76
+const VIEWBOX_PAD_Y = 76
+const MIN_NODE_SEPARATION = 92
 const BASE_RING_SLOTS = 8
 const RING_SLOT_STEP = 4
 
@@ -139,6 +144,27 @@ function selectBoundedNodes(
   return { kept: prioritized, capped: true }
 }
 
+function ellipsePoint(
+  anchor: GraphPosition,
+  angle: number,
+  radiusX: number,
+  radiusY: number,
+): GraphPosition {
+  return {
+    x: roundCoord(anchor.x + Math.cos(angle) * radiusX),
+    y: roundCoord(anchor.y + Math.sin(angle) * radiusY),
+  }
+}
+
+function isInsideSafeFrame(pos: GraphPosition): boolean {
+  return (
+    pos.x >= VIEWBOX_PAD_X
+    && pos.x <= GRAPH_VIEWBOX_WIDTH - VIEWBOX_PAD_X
+    && pos.y >= VIEWBOX_PAD_Y
+    && pos.y <= GRAPH_VIEWBOX_HEIGHT - VIEWBOX_PAD_Y
+  )
+}
+
 function findNextRadialSlot(
   anchor: GraphPosition,
   baseAngle: number,
@@ -147,34 +173,62 @@ function findNextRadialSlot(
   ringCount: number,
   occupied: readonly GraphPosition[],
 ): GraphPosition {
-  for (let ringOffset = 0; ringOffset < 12; ringOffset += 1) {
+  const isCenteredAnchor = anchor.x === GRAPH_CENTER_X && anchor.y === GRAPH_CENTER_Y
+  const primaryRx = RING_BASE_RADIUS_X + (desiredRing - 1) * RING_STEP_RADIUS_X
+  const primaryRy = RING_BASE_RADIUS_Y + (desiredRing - 1) * RING_STEP_RADIUS_Y
+
+  if (isCenteredAnchor) {
+    // Evenly distribute nodes around the full 360-degree orbital ring so small 1-hop neighborhoods breathe.
+    const primarySlots = Math.max(ringCount, 1)
+    const primaryAngle = baseAngle + (indexInRing / primarySlots) * Math.PI * 2
+    const primaryCandidate = ellipsePoint(anchor, primaryAngle, primaryRx, primaryRy)
+    if (!isTooClose(primaryCandidate, occupied)) return primaryCandidate
+  } else {
+    // When expanding an off-center neighbor, fan new children outward while preferring visible in-frame positions.
+    const outwardAngle = Math.atan2(anchor.y - GRAPH_CENTER_Y, anchor.x - GRAPH_CENTER_X)
+    const spread = Math.min(Math.PI * 1.15, Math.max(0.72, (ringCount - 1) * 0.62))
+    const offset = ringCount <= 1 ? 0 : -spread / 2 + (indexInRing / (ringCount - 1)) * spread
+    const rx = primaryRx * EXPAND_RADIUS_SCALE
+    const ry = primaryRy * EXPAND_RADIUS_SCALE
+    const angleAdjustments = [0, 0.72, -0.72, 1.32, -1.32, 1.88, -1.88]
+    for (const delta of angleAdjustments) {
+      const candidate = ellipsePoint(anchor, outwardAngle + offset + delta, rx, ry)
+      if (isInsideSafeFrame(candidate) && !isTooClose(candidate, occupied)) return candidate
+    }
+    const fanCandidate = ellipsePoint(anchor, outwardAngle + offset, rx, ry)
+    if (!isTooClose(fanCandidate, occupied)) return fanCandidate
+  }
+
+  const originAngle = isCenteredAnchor
+    ? baseAngle
+    : Math.atan2(anchor.y - GRAPH_CENTER_Y, anchor.x - GRAPH_CENTER_X)
+
+  for (let ringOffset = 0; ringOffset < 14; ringOffset += 1) {
     const ring = desiredRing + ringOffset
-    const radius = RING_BASE_RADIUS + (ring - 1) * RING_STEP_RADIUS
+    const rx = RING_BASE_RADIUS_X + (ring - 1) * RING_STEP_RADIUS_X
+    const ry = RING_BASE_RADIUS_Y + (ring - 1) * RING_STEP_RADIUS_Y
     const slots = Math.max(ringCount, BASE_RING_SLOTS + (ring - 1) * RING_SLOT_STEP)
     const phaseShift = ring % 2 === 0 ? Math.PI / slots : 0
     for (let attempt = 0; attempt < slots; attempt += 1) {
-      const slot = (indexInRing + attempt) % slots
-      const angle = baseAngle + phaseShift + (slot / slots) * Math.PI * 2
-      const candidate: GraphPosition = {
-        x: roundCoord(anchor.x + Math.cos(angle) * radius),
-        y: roundCoord(anchor.y + Math.sin(angle) * radius),
-      }
+      const signedStep = attempt === 0 ? 0 : (attempt % 2 === 1 ? Math.ceil(attempt / 2) : -Math.ceil(attempt / 2))
+      const slot = ((indexInRing + signedStep) % slots + slots) % slots
+      const angle = originAngle + phaseShift + (slot / slots) * Math.PI * 2
+      const candidate = ellipsePoint(anchor, angle, rx, ry)
       if (!isTooClose(candidate, occupied)) return candidate
     }
   }
-  const fallbackRadius = RING_BASE_RADIUS + (desiredRing + 11) * RING_STEP_RADIUS
-  const fallbackAngle = baseAngle + indexInRing * 0.61803398875
-  return {
-    x: roundCoord(anchor.x + Math.cos(fallbackAngle) * fallbackRadius),
-    y: roundCoord(anchor.y + Math.sin(fallbackAngle) * fallbackRadius),
-  }
+
+  const fallbackRx = RING_BASE_RADIUS_X + (desiredRing + 13) * RING_STEP_RADIUS_X
+  const fallbackRy = RING_BASE_RADIUS_Y + (desiredRing + 13) * RING_STEP_RADIUS_Y
+  const fallbackAngle = originAngle + indexInRing * 0.61803398875
+  return ellipsePoint(anchor, fallbackAngle, fallbackRx, fallbackRy)
 }
 
 /**
  * Deterministic bounded radial layout:
  * - Focus node anchors at center if unplaced, or preserves its memoized coordinate.
  * - Already-placed nodes in `existingPositions` NEVER move on 1-hop expansion.
- * - Unplaced neighbors are sorted by `memoryRef` and placed deterministically via FNV-1a angle seeding.
+ * - Unplaced neighbors are sorted by `memoryRef` and placed deterministically across an expansive orbital ring.
  */
 export function layoutMemoryGraph(input: {
   readonly nodes: readonly GraphNodeView[]
@@ -242,7 +296,7 @@ export function layoutMemoryGraph(input: {
     .map(node => {
       const pos = positions.get(node.memoryRef) ?? anchorPos
       const isFocus = input.focus === node.memoryRef
-      const radius = isFocus ? 11 : node.layer === 'source' ? 8.5 : 8
+      const radius = isFocus ? 11 : 8.5
       return {
         node,
         x: pos.x,

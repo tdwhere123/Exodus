@@ -455,7 +455,8 @@ export function AppShell({
       />
 
       <RightPanel
-        open={routeState.rightPanelOpen} width={routeState.rightPanelWidth} activeTab={activeRightPanelTab}
+        open={routeState.rightPanelOpen && (routeState.routeKind === 'bot' || routeState.routeKind === 'room')}
+        width={routeState.rightPanelWidth} activeTab={activeRightPanelTab}
         dragging={dragging} hasOverlayOpen={hasPopoverOpen} dataSource={hostPort.dataSource}
         subjectKey={subjectKey} resourceOrigin={resourceOrigin} workspaceCwd={rightPanelWorkspaceCwd}
         activeBot={activeBot} activeRoom={activeRoom} activeBranchView={branchNav.activeBranchView}

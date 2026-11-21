@@ -55,7 +55,7 @@ export function CreationResultCard({
                 avatarSpec={bot.avatarSpec}
                 lifecycle={bot.lifecycleState}
                 readiness={bot.readinessState}
-                size={20}
+                size={22}
               />
             </span>
           ))}
@@ -87,7 +87,7 @@ export function CreationResultCard({
                   avatarSpec={bot.avatarSpec}
                   lifecycle={bot.lifecycleState}
                   readiness={bot.readinessState}
-                  size={22}
+                  size={24}
                 />
                 <div className="ex-result-card__row-info">
                   <span className="ex-result-card__row-name">{bot.name}</span>

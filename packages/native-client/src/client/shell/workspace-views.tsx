@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Upload } from 'lucide-react'
+import { ArrowLeft, ShieldCheck, Upload } from 'lucide-react'
 import {
   type BotRecord, type ExodusHostPort,
   type ImportBatchItemView, type ImportBatchSummary, type ImportBatchView,
@@ -97,7 +97,12 @@ export function SettingsView({
     <div className="ex-reading-lane ex-reading-lane--view">
       {fallbackNotice && <div className="ex-status-banner ex-status-banner--unknown" role="status">{fallbackNotice}</div>}
       {settingsRoute.returnContext && (
-        <div><button type="button" className="ex-btn ex-btn--secondary" onClick={settingsRoute.onReturn}>返回会话</button></div>
+        <div className="ex-settings-back">
+          <button type="button" className="ex-back-link" onClick={settingsRoute.onReturn}>
+            <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>返回会话</span>
+          </button>
+        </div>
       )}
 
       <section className="ex-view-section">
@@ -124,8 +129,8 @@ export function SettingsView({
             <p className="ex-meta-text ex-view-section__sub">本地历史记录经审查脱敏后交由 Alaya 独立沉淀，始终保留来源边界。</p>
           </div>
           {importPort.dataSource === 'mock_unwired' && (
-            <button type="button" className="ex-btn ex-btn--primary" data-action="settings-open-import" onClick={e => onOpenImport(e.currentTarget)}>
-              <Upload size={16} strokeWidth={1.5} aria-hidden="true" />
+            <button type="button" className="ex-btn ex-btn--soft-accent" data-action="settings-open-import" onClick={e => onOpenImport(e.currentTarget)}>
+              <Upload size={15} strokeWidth={1.5} aria-hidden="true" />
               <span>导入历史会话</span>
             </button>
           )}
@@ -150,12 +155,23 @@ export function SettingsView({
           <h2 className="ex-section-title">排版与阅读</h2>
           <p className="ex-meta-text ex-view-section__sub">所有字体均随本地应用离线打包，正文采用思源黑体与 Inter，数字使用等宽对齐。</p>
         </div>
-        <label className="ex-checkbox-row">
+        <label className="ex-switch-row">
           <span className="ex-editorial-row__text">
             <span className="ex-ui-label">启用霞鹜文楷（LXGW WenKai）渲染正文引用块</span>
             <span className="ex-meta-text">将原文摘录与解释评注在视觉上自然区分，关闭后回落为正文黑体。</span>
           </span>
-          <input type="checkbox" checked={wenkaiEnabled} onChange={e => onToggleWenkai(e.target.checked)} />
+          <span className="ex-switch">
+            <input
+              type="checkbox"
+              role="switch"
+              className="ex-switch__input"
+              checked={wenkaiEnabled}
+              onChange={e => onToggleWenkai(e.target.checked)}
+            />
+            <span className="ex-switch__track" aria-hidden="true">
+              <span className="ex-switch__thumb" />
+            </span>
+          </span>
         </label>
         {wenkaiEnabled && (
           <blockquote className="ex-wenkai-quote">「万物静观皆自得。」—— 正文引用块将以霞鹜文楷呈现。</blockquote>
@@ -165,10 +181,16 @@ export function SettingsView({
       <hr className="ex-ink-divider" />
 
       <section className="ex-view-section" aria-label="默认执行权限">
-        <h2 className="ex-section-title">默认执行权限</h2>
-        <p className="ex-meta-text" role="status">
-          {permissionPreset === 'workspace-write-ask' ? 'Workspace Write + ask' : permissionPreset ?? (permissionError ? '暂不可读' : '正在读取')}
-        </p>
+        <div className="ex-settings-kv">
+          <div className="ex-view-section__lead">
+            <h2 className="ex-section-title">默认执行权限</h2>
+            <p className="ex-meta-text ex-view-section__sub">写入工作区或越权操作前始终请求确认，由宿主权限网关统一裁决。</p>
+          </div>
+          <span className="ex-settings-preset-pill ex-mono" role="status">
+            <ShieldCheck size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>{permissionPreset === 'workspace-write-ask' ? 'Workspace Write + ask' : permissionPreset ?? (permissionError ? '暂不可读' : '正在读取')}</span>
+          </span>
+        </div>
       </section>
 
       <hr className="ex-ink-divider" />

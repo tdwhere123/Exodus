@@ -60,7 +60,7 @@ export function FirstBotFlow({
     const isReady = createdBot.readinessState === 'ready'
     return (
       <div className="ex-onboarding" data-onboarding="created">
-        <div className="ex-onboarding__card ex-onboarding__card--entered">
+        <div className="ex-onboarding__card ex-onboarding__card--entered ex-morph">
           <div className="ex-onboarding__hero">
             <div className="ex-onboarding__orb-stage">
               <BotOrb
@@ -69,7 +69,7 @@ export function FirstBotFlow({
                 avatarSpec={createdBot.avatarSpec}
                 lifecycle={createdBot.lifecycleState}
                 readiness={createdBot.readinessState}
-                size={64}
+                size={72}
               />
             </div>
             <div className="ex-onboarding__hero-copy">
@@ -159,7 +159,7 @@ export function FirstBotFlow({
             </label>
             <input
               id="ex-first-bot-name"
-              className="ex-input"
+              className="ex-input ex-onboarding__input"
               type="text"
               value={name}
               onChange={e => setName(e.target.value)}

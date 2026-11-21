@@ -1,4 +1,5 @@
-import { AlertCircle, Check, Clock, HelpCircle, Square } from 'lucide-react'
+import { Fragment } from 'react'
+import { AlertCircle, Check, ChevronRight, Clock, HelpCircle, Square } from 'lucide-react'
 import type {
   ImportBatchItemView,
   ImportBatchView,
@@ -63,7 +64,11 @@ export function ImportBatchDetail({
 }) {
   const status = renderProcessingStatus(batch.processing)
   const stages = batchStageStates(batch.processing)
-  const stageLabels = ['解析会话', '冻结提交', 'Alaya 形成'] as const
+  const pipelineSteps = [
+    { key: 'parsedSessions', label: '解析会话', count: formatCount(batch.counts.parsedSessions), state: stages[0] ?? 'idle' },
+    { key: 'submittedSources', label: '冻结提交', count: formatCount(batch.counts.submittedSources), state: stages[1] ?? 'idle' },
+    { key: 'formedMemories', label: 'Alaya 形成', count: formatCount(batch.counts.formedMemories), state: stages[2] ?? 'idle' },
+  ] as const
   const canCancel = batch.processing.state === 'submitted'
     || batch.processing.state === 'accepted'
     || batch.processing.state === 'processing'
@@ -93,28 +98,25 @@ export function ImportBatchDetail({
         </span>
       </div>
 
-      <div className="ex-batch-stages" aria-label="批次阶段状态">
-        {stageLabels.map((label, idx) => (
-          <div key={label} className="ex-batch-stage" data-stage-state={stages[idx] ?? 'idle'}>
-            <span className="ex-batch-stage__bar" aria-hidden="true" />
-            <span className="ex-meta-text">{label}</span>
-          </div>
+      <div className="ex-batch-pipeline" aria-label="批次阶段状态">
+        {pipelineSteps.map((step, idx) => (
+          <Fragment key={step.key}>
+            <div
+              className="ex-batch-pipeline__step"
+              data-stage-state={step.state}
+              data-batch-count={step.key}
+            >
+              <span className="ex-batch-pipeline__dot" aria-hidden="true" />
+              <span className="ex-batch-pipeline__label">{step.label}</span>
+              <span className="ex-batch-pipeline__value ex-tabular">{step.count}</span>
+            </div>
+            {idx < pipelineSteps.length - 1 && (
+              <span className="ex-batch-pipeline__sep" aria-hidden="true">
+                <ChevronRight size={13} strokeWidth={1.5} />
+              </span>
+            )}
+          </Fragment>
         ))}
-      </div>
-
-      <div className="ex-batch-counts">
-        <div className="ex-batch-count-cell" data-batch-count="parsedSessions">
-          <div className="ex-meta-text">已解析会话数</div>
-          <div className="ex-stat-number">{formatCount(batch.counts.parsedSessions)}</div>
-        </div>
-        <div className="ex-batch-count-cell" data-batch-count="submittedSources">
-          <div className="ex-meta-text">已提交来源数</div>
-          <div className="ex-stat-number">{formatCount(batch.counts.submittedSources)}</div>
-        </div>
-        <div className="ex-batch-count-cell" data-batch-count="formedMemories">
-          <div className="ex-meta-text">实际形成记忆数</div>
-          <div className="ex-stat-number">{formatCount(batch.counts.formedMemories)}</div>
-        </div>
       </div>
 
       {canCancel && onCancelBatch && (
