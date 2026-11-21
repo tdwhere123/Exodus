@@ -31,7 +31,7 @@ describe('host store', () => {
     expect(settings.global_emergency_stop).toBe(0)
     expect(settings.version).toBe(0)
     const migrations = store.db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]
-    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    expect(migrations.map(row => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
     store.close()
   })
 

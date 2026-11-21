@@ -4,12 +4,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type ContextAuthorizationPort, type FrozenSendSnapshot, type SessionBinding } from '@exodus/protocol'
+import { readDelegatedWorkExcerpts } from './alaya-work-delegation.ts'
 import { listBindings, managedBindingBySession } from './bindings.ts'
 import { assertSkillToolAllowed, enforcePreStepSkillPolicy, shouldMaskSkillTool } from './bot-skills.ts'
 import { denied } from './errors.ts'
 import { readSettings, requireActiveBot } from './identity.ts'
 import { trustedRequestId, type NativeRuntime } from './native-runtime.ts'
-import { collectRoomHistoryDependencies, prepareAuthorizedRoomContext, type PreparedRoomContext } from './room-context-sync.ts'
+import { captureRoomProviderDelivery, type RoomRequestContext } from './room-context-delivery.ts'
+import { collectRoomHistoryDependencies, prepareAuthorizedRoomContext } from './room-context-sync.ts'
 import { roomTurnWasRevoked } from './room-stream-projection.ts'
 import { requireActiveRoom, requireActiveRoomMember } from './rooms.ts'
 import { installResourcePolicy, recheckClaim, recheckHistoryAccess, snapshotForNativeRequest } from './send.ts'
@@ -44,9 +46,8 @@ export function installExecution(
   authority.attach(store)
   let online = true
   const owned = new Set(listBindings(store).map(binding => binding.dshSessionId))
-  const roomRequests = new WeakMap<AbortSignal, PreparedRoomContext & {
-    bindingId: string, roomVersion: number, port: ContextAuthorizationPort | undefined
-  }>()
+  const roomRequests = new WeakMap<AbortSignal, RoomRequestContext>()
+  const assembledRoomRequests = new WeakMap<AbortSignal, RoomRequestContext>()
   function binding(id: string) {
     if (!online) {
       if (owned.has(id)) throw denied('managed Session owner is offline')
@@ -83,6 +84,9 @@ export function installExecution(
     beforeClaim(session) {
       const admitted = admit(session)
       if (admitted?.found.kind !== 'room_member' || active(session) !== undefined) return
+      if (store.db.prepare('SELECT 1 FROM alaya_room_clean_sessions WHERE binding_id = ?').get(admitted.found.bindingId)) {
+        throw denied('Room binding requires a clean Session')
+      }
       const source = ctx.agents.get(session.id)?.inbox.nextTurn[0]?.source
       if (source !== undefined && 'rpcId' in source && store.db.prepare(`SELECT 1 FROM outbox
         WHERE dsh_session_id = ? AND native_request_id = ? AND room_cancel_requested = 1`).get(session.id, source.rpcId)) {
@@ -192,7 +196,7 @@ export function installExecution(
       binding: found, dshSessionId: session.id, reqId, turn, step, contextAuthorization: port, historyDependencies,
     })
     signal.throwIfAborted()
-    roomRequests.set(signal, { ...prepared, bindingId: found.bindingId, roomVersion: room.version, port })
+    roomRequests.set(signal, { ...prepared, binding: found, requestId: reqId, turn, step, roomVersion: room.version, port })
     return config
   }, { prepend: true })
   const uncontext = ctx.systemPrompt.context({
@@ -212,25 +216,42 @@ export function installExecution(
           parts.push(`File reference ${JSON.stringify(ref.path)} (sha256 ${ref.version}):\n${ref.bytes.toString('utf8')}`)
         }
       }
+      if (found.kind === 'bot_fork' && found.workItemId !== null && context.signal !== undefined) {
+        const excerpts = readDelegatedWorkExcerpts(store, {
+          workItemId: found.workItemId, targetBindingId: found.bindingId, dshSessionId: session.id,
+        })
+        for (const item of excerpts) parts.push(`Restricted WorkItem excerpt ${JSON.stringify(item.sourceRef)}:\n${item.excerptText}`)
+      }
       const signal = context.signal
       const prepared = signal === undefined ? undefined : roomRequests.get(signal)
       if (prepared !== undefined && signal !== undefined) {
         roomRequests.delete(signal)
         const room = requireActiveRoom(store, found.roomId!)
-        if (found.bindingId !== prepared.bindingId || room.version !== prepared.roomVersion || roomContext?.getPort() !== prepared.port) {
+        if (found.bindingId !== prepared.binding.bindingId || room.version !== prepared.roomVersion || roomContext?.getPort() !== prepared.port
+          || prepared.port?.isCurrent?.(prepared.authorityVersion) === false) {
           throw denied('Room context authority changed before request assembly')
         }
         // These dependencies guard native history replay even when delivery evidence is unavailable.
         if (prepared.renderedText.length > 0) {
           store.transact(() => {
-            const record = store.db.prepare('INSERT OR IGNORE INTO room_replay_dependencies VALUES (?, ?, ?, ?)')
-            for (const item of prepared.dependencies) record.run(found.bindingId, item.sourceRef, item.contentVersion, item.fragmentRef)
+            const record = store.db.prepare('INSERT OR IGNORE INTO room_replay_dependencies VALUES (?, ?, ?, ?, ?)')
+            for (const item of prepared.dependencies) {
+              record.run(found.bindingId, item.sourceRef, item.contentVersion, item.fragmentRef, prepared.authorityVersion)
+            }
           })
           parts.push(prepared.renderedText)
         }
+        assembledRoomRequests.set(signal, prepared)
       }
       return parts.join('\n\n')
     },
+  })
+  const unstream = ctx.on('llm/stream', function (options, next) {
+    const signal = options.signal
+    const prepared = signal === undefined ? undefined : assembledRoomRequests.get(signal)
+    if (signal === undefined || prepared === undefined) return next()
+    assembledRoomRequests.delete(signal)
+    return captureRoomProviderDelivery(store, prepared, options, next)
   })
   const unstep = ctx.on('agent/pre-step', async ({ agent, messages }, next) => {
     if (active(agent.session)?.cwd === null && (ctx.tools.get('skill') !== undefined || ctx.tools.get('skill', agent) !== undefined)
@@ -290,6 +311,10 @@ export function installExecution(
     const { session } = exec.agent
     const admitted = admit(session)
     if (admitted === undefined) return next()
+    const { found } = admitted
+    if (found.kind === 'bot_fork' && found.workItemId !== null) {
+      readDelegatedWorkExcerpts(store, { workItemId: found.workItemId, targetBindingId: found.bindingId, dshSessionId: session.id })
+    }
     const snapshot = active(session)
     const cwd = snapshot === undefined ? admitted.found.cwd : snapshot.cwd
     if (exec.name === 'skill' && cwd === null) throw denied('skill requires a workspace directory')
@@ -322,6 +347,7 @@ export function installExecution(
     authority.detach(store)
     uncontext()
     unrequest()
+    unstream()
     unstep()
     unretry()
     untools()

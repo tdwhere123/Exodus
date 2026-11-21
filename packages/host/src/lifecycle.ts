@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import {
-  UNWIRED_LIFECYCLE_CONSUMERS, type CleanupItem, type CleanupItemKind, type CleanupItemState,
+  type CleanupItem, type CleanupItemKind, type CleanupItemState,
   type LifecycleOp, type LifecycleOpKind,
 } from '@exodus/protocol'
 import { isTerminalWorkItemStatus } from '@exodus/protocol'
+import { beginAlayaBotLifecycle, finishAlayaPrivatePurge, recoverAlayaLifecycleBarriers } from './alaya-lifecycle.ts'
 import { closeBindingsForBot, reopenMainBindings, sessionIdsForBot } from './bindings.ts'
 import { drainMainCreation, ensureMainBinding } from './bot-creation.ts'
 import { denied, notFound, versionConflict } from './errors.ts'
@@ -35,7 +36,7 @@ export async function restoreBot(store: HostStore, native: NativeRuntime, botId:
     const opId = randomUUID()
     setBotLifecycle(store, botId, 'active')
     reopenMainBindings(store, botId)
-    writeOp(store, opId, 'restore', botId, unwired())
+    writeOp(store, opId, 'restore', botId, beginAlayaBotLifecycle(store, botId, 'restore'))
     store.appendEvent('bot/restored', { botId })
     return readOp(store, opId)
   })
@@ -45,11 +46,13 @@ export async function restoreBot(store: HostStore, native: NativeRuntime, botId:
   return operation
 }
 export async function recoverLifecycle(store: HostStore, native: NativeRuntime): Promise<void> {
+  recoverAlayaLifecycleBarriers(store)
   const rows = store.db.prepare(`
     SELECT o.op_id FROM lifecycle_ops o JOIN bots b ON b.bot_id = o.bot_id
     WHERE o.kind IN ('archive', 'permanent_delete') AND (
       EXISTS (SELECT 1 FROM lifecycle_targets t WHERE t.op_id = o.op_id AND t.state != 'completed')
-      OR EXISTS (SELECT 1 FROM lifecycle_items i WHERE i.op_id = o.op_id AND i.state = 'pending')
+      OR EXISTS (SELECT 1 FROM lifecycle_items i WHERE i.op_id = o.op_id
+        AND (i.state = 'pending' OR (i.kind = 'alaya_private_memory' AND i.state = 'unknown_pending_reconcile')))
       OR (o.kind = 'archive' AND b.lifecycle_state = 'archiving_pending' AND o.op_id = (
         SELECT op_id FROM lifecycle_ops WHERE bot_id = o.bot_id AND kind = 'archive'
         ORDER BY created_at DESC, rowid DESC LIMIT 1
@@ -84,7 +87,7 @@ async function beginLifecycle(store: HostStore, native: NativeRuntime, botId: st
       item('exodus_event_redaction', 'completed', 'event log contains identities, not private bodies'),
       item('running_work', 'pending', null),
       ...roomItems,
-      ...unwired(),
+      ...beginAlayaBotLifecycle(store, botId, kind),
     ]
     writeOp(store, id, kind, botId, items)
     for (const session of sessionIdsForBot(store, botId)) {
@@ -144,12 +147,20 @@ async function finishOp(store: HostStore, native: NativeRuntime, opId: string): 
     // Never destroy the only native attachment evidence while its cleanup is unknown.
     if (target.kind === 'attachment' && result.kind !== 'accepted') break
   }
-  store.transact(() => finalizeFromReceipts(store, op))
+  const outcome = op.kind === 'permanent_delete' ? await finishAlayaPrivatePurge(store, op.botId) : undefined
+  store.transact(() => {
+    const previous = op.items.find(entry => entry.kind === outcome?.kind)
+    const changed = outcome !== undefined && (previous?.state !== outcome.state || previous.detail !== outcome.detail)
+    if (changed) {
+      setItem(store, opId, outcome.kind, outcome.state, outcome.detail)
+      store.db.prepare('UPDATE lifecycle_ops SET version = version + 1 WHERE op_id = ?').run(opId)
+    }
+    finalizeFromReceipts(store, op, changed)
+  })
 }
 
-function finalizeFromReceipts(store: HostStore, op: LifecycleOp): void {
+function finalizeFromReceipts(store: HostStore, op: LifecycleOp, reconciled: boolean): void {
   let complete = true
-  let reconciled = false
   for (const [target, item] of [['session', 'dsh_private_session'], ['attachment', 'dsh_private_attachment']] as const) {
     if (op.kind === 'archive' && target === 'attachment') continue
     const outstanding = store.db.prepare("SELECT 1 FROM lifecycle_targets WHERE op_id = ? AND kind = ? AND state != 'completed' LIMIT 1").get(op.opId, target)
@@ -281,5 +292,3 @@ function runningWorkItemState(store: HostStore, op: LifecycleOp): CleanupItemSta
   if (rows.some(row => row.state !== 'completed')) return 'pending'
   return 'completed'
 }
-
-function unwired(): CleanupItem[] { return UNWIRED_LIFECYCLE_CONSUMERS.map(kind => item(kind, 'unwired', 'paused consumer; apply existing barriers before activation')) }

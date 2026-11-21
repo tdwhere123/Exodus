@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { parseRoomDelivery, parseRoomMessage, parseRoomReadState, type CancelRoomDeliveryResult, type FrozenSendSnapshot, type NativeDeliveryPort, type QuoteRef, type RoomDelivery, type RoomMessage, type RoomMessagesPage, type RoomMentionTarget, type RoomRecord, type SendRoomMessageResult, type SessionBinding } from '@exodus/protocol'
-import { getBinding, insertBinding, listBindings } from './bindings.ts'
+import { getBinding, insertBinding, listBindings, supersedeBinding } from './bindings.ts'
 import { HostNativeDelivery, requestRoomDeliveryCancellation, settleRoomDeliveryCancellation } from './delivery-port.ts'
 import { digestStableJson } from './digest.ts'
 import { denied, invalid, notFound, payloadConflict } from './errors.ts'
@@ -43,7 +43,7 @@ type DeliveryRow = {
   created_at: number, updated_at: number
 }
 type Targets = Extract<RoomSendTargetResult, { kind: 'ok' }>
-type PlannedBinding = { botId: string, roleVersion: number, existing?: SessionBinding, sessionId: string }
+type PlannedBinding = { botId: string, roleVersion: number, existing?: SessionBinding, replace?: true, sessionId: string }
 
 export async function sendRoomMessage(
   store: HostStore, native: NativeRuntime, workspaceRoot: string | undefined, input: SendRoomMessageInput,
@@ -78,16 +78,18 @@ export async function sendRoomMessage(
   const planned: PlannedBinding[] = targets.botIds.map(botId => {
     const roleVersion = requireActiveRoomMember(store, room.roomId, botId).roleVersion
     const existing = roomBinding(store, room.roomId, botId)
-    return existing === undefined
-      ? { botId, roleVersion, sessionId: `session-${randomUUID()}` }
-      : { botId, roleVersion, existing, sessionId: existing.dshSessionId }
+    if (existing === undefined) return { botId, roleVersion, sessionId: `session-${randomUUID()}` }
+    if (requiresCleanRoomSession(store, existing.bindingId)) {
+      return { botId, roleVersion, existing, replace: true, sessionId: `session-${randomUUID()}` }
+    }
+    return { botId, roleVersion, existing, sessionId: existing.dshSessionId }
   })
   const provisioning = store.db.prepare('INSERT INTO room_session_intents VALUES (?, ?, ?, ?, ?)')
   const created: string[] = []
   let committed
   try {
     for (const plan of planned) {
-      if (plan.existing !== undefined) continue
+      if (plan.existing !== undefined && !plan.replace) continue
       provisioning.run(plan.sessionId, room.roomId, plan.botId, room.version, plan.roleVersion)
       created.push(plan.sessionId)
       await native.createSession(cwd, plan.sessionId)
@@ -99,6 +101,14 @@ export async function sendRoomMessage(
     await deleteRoomSessionOrphans(store, native, created)
   }
   if (committed.kind === 'stopped') throw delegationStopped()
+  await Promise.allSettled(planned.filter(plan => plan.replace).map(async plan => {
+    const previous = plan.existing!
+    await native.stopSession(previous.dshSessionId)
+    const pending = store.db.prepare('SELECT delivery_id FROM outbox WHERE binding_id = ? AND room_cancel_requested = 1')
+      .all(previous.bindingId) as { delivery_id: string }[]
+    await drainDispatches(store, pending.map(delivery => delivery.delivery_id))
+    for (const delivery of pending) await settleRoomDeliveryCancellation(store, native, delivery.delivery_id)
+  }))
   await dispatchPending(store, port, committed.deliveries)
   return { kind: 'accepted', message: committed.message, deliveries: deliveriesFor(store, committed.message.roomMessageId) }
 }
@@ -236,7 +246,7 @@ function commitRoomSend(
   const targets = resolveRoomSendTargets(store, room, input)
   if (targets.kind !== 'ok' || targets.botIds.length !== planned.length || targets.botIds.some((id, i) => id !== planned[i]!.botId)
     || (send.targets.usesCoordinator && room.coordinatorRoleVersion !== send.room.coordinatorRoleVersion)
-    || (planned.some(plan => plan.existing === undefined) && room.version !== send.room.version)) {
+    || (planned.some(plan => plan.existing === undefined || plan.replace) && room.version !== send.room.version)) {
     throw denied('Room routing changed before acceptance')
   }
   assertQuoteAudience(store, input.quoteRefs, targets.botIds, room.roomId, verifiedQuotes)
@@ -244,7 +254,10 @@ function commitRoomSend(
     const member = requireActiveRoomMember(store, room.roomId, plan.botId)
     const current = roomBinding(store, room.roomId, plan.botId)
     if (member.roleVersion !== plan.roleVersion
-      || (plan.existing !== undefined && (current?.bindingId !== plan.existing.bindingId || current.dshSessionId !== plan.sessionId))) {
+      || (plan.existing !== undefined && (current?.bindingId !== plan.existing.bindingId
+        || current.dshSessionId !== plan.existing.dshSessionId
+        || requiresCleanRoomSession(store, current.bindingId) !== (plan.replace === true)))
+      || (plan.existing === undefined && current !== undefined && requiresCleanRoomSession(store, current.bindingId))) {
       throw denied('Room member binding changed before acceptance')
     }
     return current
@@ -277,6 +290,14 @@ function commitRoomSend(
     .map(path => ({ path, version: createHash('sha256').update(readResource(path)).digest('hex') }))
   const deliveries = planned.map((plan, index) => {
     let binding = currentBindings[index]
+    if (plan.replace && binding !== undefined) {
+      const pending = store.db.prepare(`SELECT delivery_id FROM outbox WHERE binding_id = ?
+        AND delivery_state IN ('pending_dispatch', 'unknown_pending_reconcile', 'native_accepted')`)
+        .all(binding.bindingId) as { delivery_id: string }[]
+      for (const delivery of pending) requestRoomDeliveryCancellation(store, delivery.delivery_id)
+      binding = supersedeBinding(store, binding.bindingId, plan.sessionId)
+      store.db.prepare('DELETE FROM room_session_intents WHERE session_id = ?').run(plan.sessionId)
+    }
     if (binding === undefined) {
       binding = insertBinding(store, { kind: 'room_member', botId: plan.botId, roomId: room.roomId, dshSessionId: plan.sessionId, cwd })
       store.db.prepare('DELETE FROM room_session_intents WHERE session_id = ?').run(plan.sessionId)
@@ -355,6 +376,9 @@ function assertReplyInRoom(store: HostStore, roomId: string, replyTo: string): v
 function roomBinding(store: HostStore, roomId: string, botId: string): SessionBinding | undefined {
   return listBindings(store).find(binding =>
     binding.kind === 'room_member' && binding.roomId === roomId && binding.botId === botId && binding.status === 'active')
+}
+function requiresCleanRoomSession(store: HostStore, bindingId: string): boolean {
+  return store.db.prepare('SELECT 1 FROM alaya_room_clean_sessions WHERE binding_id = ?').get(bindingId) !== undefined
 }
 async function dispatchPending(store: HostStore, port: NativeDeliveryPort, deliveries: readonly RoomDelivery[]): Promise<void> {
   await Promise.all(deliveries

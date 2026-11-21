@@ -46,6 +46,11 @@ export type ExodusMessageSourceView = {
   readonly messageId: string
   readonly location: { readonly kind: 'bot'; readonly botId: BotId } | { readonly kind: 'room'; readonly roomId: RoomId }
   readonly excerpt: string
+  readonly author?:
+    | { readonly kind: 'user' }
+    | { readonly kind: 'bot'; readonly botId: BotId; readonly botName?: string }
+    | { readonly kind: 'worker'; readonly workItemId: string; readonly publisherBotId: BotId }
+    | { readonly kind: 'deleted_bot_tombstone'; readonly name: 'Deleted' }
 }
 
 export type ExternalSourceView = {
@@ -93,6 +98,13 @@ const exodusSource = shape({
     room: shape({ kind: literal('room'), roomId: nonEmptyString }),
   }, 'message source location'),
   excerpt: textString,
+}, {
+  author: variant('kind', {
+    user: shape({ kind: literal('user') }),
+    bot: shape({ kind: literal('bot'), botId: nonEmptyString }, { botName: textString }),
+    worker: shape({ kind: literal('worker'), workItemId: nonEmptyString, publisherBotId: nonEmptyString }),
+    deleted_bot_tombstone: shape({ kind: literal('deleted_bot_tombstone'), name: literal('Deleted') }),
+  }, 'source author'),
 })
 
 export const parseExternalSourceView = typedParser<ExternalSourceView>(shape({

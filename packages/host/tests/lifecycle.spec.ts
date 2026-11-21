@@ -68,7 +68,7 @@ describe('lifecycle, events, and search', () => {
     const archived = await archiveBot(store, native, alpha.botId, null)
     expect(getBot(store, alpha.botId).lifecycleState).toBe('archived')
     expect(getBot(store, alpha.botId).name).toBe('Alpha')
-    expect(archived.items.some(item => item.kind === 'alaya_grants' && item.state === 'unwired')).toBe(true)
+    expect(archived.items.some(item => item.kind === 'alaya_grants' && item.state === 'completed')).toBe(true)
     expect(archived.items.find(item => item.kind === 'running_work')?.state).toBe('completed')
     expect(archived.items.find(item => item.kind === 'dsh_private_attachment')?.detail).toBe('retained for archive')
     await expect(acceptSend(store, native, undefined, {

@@ -6,7 +6,7 @@ import {
   parseRoomConsumptionRecord, parseRoomContextCandidate, parseRoomContextCandidateQuery,
   parseRoomContextSourceRange, requestId, roomId, roomMessageId, roomSummaryId,
   type ContextAuthorizationPort,
-  type ContextDeliveryEvidence, type ContextHistoryDependency, type HostCommandRequests,
+  type ContextDeliveredFragment, type ContextDeliveryEvidence, type ContextHistoryDependency, type HostCommandRequests,
   type RoomBoundedSummary, type RoomConsumptionProjection, type RoomConsumptionRecord,
   type RoomContextCandidate, type RoomContextCandidatePort, type RoomContextCandidateQuery,
   type RoomContextSourceRange, type SessionBinding,
@@ -20,7 +20,9 @@ import type { HostStore } from './store.ts'
 export type CreateRoomSummaryInput = HostCommandRequests['createRoomSummary']
 
 export type PreparedRoomContext = {
+  readonly authorityVersion: number
   readonly dependencies: readonly ContextHistoryDependency[]
+  readonly fragments: readonly ContextDeliveredFragment[]
   readonly renderedText: string
 }
 
@@ -108,12 +110,12 @@ export async function listRoomContextCandidates(store: HostStore, query: RoomCon
 }
 
 export function createRoomConsumptionProjection(store: HostStore): RoomConsumptionProjection {
-  return { apply: evidence => applyRoomConsumption(store, evidence) }
+  return { apply: async evidence => applyRoomConsumption(store, evidence) }
 }
 
-export async function applyRoomConsumption(store: HostStore, evidence: ContextDeliveryEvidence): Promise<readonly RoomConsumptionRecord[]> {
+export function applyRoomConsumption(store: HostStore, evidence: ContextDeliveryEvidence): readonly RoomConsumptionRecord[] {
   const parsed = parseContextDeliveryEvidence(evidence)
-  return store.transact(() => {
+  const apply = () => {
     const binding = getBinding(store, parsed.bindingId)
     if (binding.kind !== 'room_member' || binding.roomId !== parsed.roomId || binding.botId !== parsed.botId
       || binding.dshSessionId !== parsed.dshSessionId) throw denied('Room delivery evidence binding mismatch')
@@ -143,7 +145,8 @@ export async function applyRoomConsumption(store: HostStore, evidence: ContextDe
       records.push(toConsumptionRecord(row, parsed.requestId))
     }
     return records
-  })
+  }
+  return store.db.isTransaction ? apply() : store.transact(apply)
 }
 
 export async function prepareAuthorizedRoomContext(
@@ -159,7 +162,7 @@ export async function prepareAuthorizedRoomContext(
   if (input.binding.kind !== 'room_member' || input.binding.roomId === null || input.binding.botId === null) {
     throw denied('room context sync requires an active room_member binding')
   }
-  const candidates = await listRoomContextCandidates(store, {
+  const candidates = await createRoomContextCandidatePort(store).list({
     roomId: roomId(input.binding.roomId), botId: botId(input.binding.botId),
     bindingId: bindingId(input.binding.bindingId), requestId: requestId(input.reqId),
     afterSeq: null, maxCandidates: 50, maxBytes: 32768,
@@ -177,6 +180,7 @@ export async function prepareAuthorizedRoomContext(
     throw denied(decision.reason, { kind: 'requires_clean_session', invalidatedSourceRefs: decision.invalidatedSourceRefs })
   }
   const dependencies: ContextHistoryDependency[] = []
+  const fragments: ContextDeliveredFragment[] = []
   const sections: string[] = []
   for (const grant of decision.orderedFragments) {
     const candidate = candidates.find(c => c.sourceRef === grant.sourceRef && c.contentVersion === grant.contentVersion && c.fragmentRef === grant.fragmentRef)
@@ -185,9 +189,17 @@ export async function prepareAuthorizedRoomContext(
     const full = candidate.text ?? ''
     if (offset < 0 || offset + len > full.length) throw denied('authorized range exceeds candidate bounds')
     dependencies.push({ sourceRef: grant.sourceRef, contentVersion: grant.contentVersion, fragmentRef: grant.fragmentRef })
-    sections.push(`[Room seq=${candidate.seq} ${candidate.authorKind}:${candidate.authorId} ref=${candidate.sourceRef} v${candidate.contentVersion}]\n${full.slice(offset, offset + len)}`)
+    const deliveredText = full.slice(offset, offset + len)
+    fragments.push({
+      sourceRef: grant.sourceRef, contentVersion: grant.contentVersion, grantVersion: grant.grantVersion,
+      grantRef: grant.grantRef, fragmentRef: grant.fragmentRef, deliveredRange: grant.sourceRange,
+      trimOutcome: grant.sourceRange.start === 0 && grant.sourceRange.end === grant.sourceRange.totalLength ? 'full' : 'partial',
+      deliveredText, contentRef: null, alayaDeliveryRef: null, seq: candidate.seq, orderIndex: fragments.length,
+      roomMessageId: candidate.roomMessageId, summaryId: candidate.summaryId,
+    })
+    sections.push(`[Room seq=${candidate.seq} ${candidate.authorKind}:${candidate.authorId} ref=${candidate.sourceRef} v${candidate.contentVersion}]\n${deliveredText}`)
   }
-  return { dependencies, renderedText: sections.join('\n\n') }
+  return { authorityVersion: decision.authorityVersion, dependencies, fragments, renderedText: sections.join('\n\n') }
 }
 
 function pushUncovered(

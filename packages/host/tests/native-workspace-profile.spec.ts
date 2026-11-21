@@ -64,7 +64,7 @@ it('reviews archive handover, restores without reclaiming roles, and reconciles 
       await dialog.getByRole('textbox').fill(bot.name)
       await confirm.click()
       await dialog.locator('[data-cleanup-kind="dsh_private_attachment"][data-cleanup-state="pending"]').waitFor()
-      await dialog.locator('[data-cleanup-kind="alaya_private_memory"][data-cleanup-state="unwired"]').getByText(/未接线/).waitFor()
+      await dialog.locator('[data-cleanup-kind="alaya_private_memory"][data-cleanup-state="completed"]').getByText("已处理").waitFor()
       firstCleanup.resolve()
 
       await dialog.waitFor({ state: 'hidden' })
@@ -75,9 +75,9 @@ it('reviews archive handover, restores without reclaiming roles, and reconciles 
       for (const kind of ['dsh_private_session', 'dsh_private_attachment', 'exodus_private_snapshot', 'running_work', 'room_shared_tombstone']) {
         await row.locator(`[data-cleanup-kind="${kind}"][data-cleanup-state="completed"]`).waitFor()
       }
-      await row.getByText('已删除 · 部分未接线').waitFor()
+      await row.getByText('已删除 · 清理完成').waitFor()
       expect(host.lifecycleOp(bot.botId, 'permanent_delete')?.opId).toBe(receipt?.opId)
-      expect(host.lifecycleOp(bot.botId, 'permanent_delete')?.items).toContainEqual(expect.objectContaining({ kind: 'alaya_grants', state: 'unwired' }))
+      expect(host.lifecycleOp(bot.botId, 'permanent_delete')?.items).toContainEqual(expect.objectContaining({ kind: 'alaya_grants', state: 'completed' }))
 
       await page.locator(`[data-rail-item="room:${room.roomId}"]`).click()
       const shared = page.locator('[data-turn-id^="room:"]').filter({ hasText: FAKE_REPLY })

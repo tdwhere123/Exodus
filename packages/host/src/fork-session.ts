@@ -32,6 +32,7 @@ import {
 import { applyAttemptOutcome, bindAttemptSession, getAttempt, getWorkItem, requireDispatchableWork, upsertAnchor } from './work-items.ts'
 import { attemptAuthority, compareAttemptAuthority, readAnchor, setWorkStatus, type AnchorRow } from './work-item-queries.ts'
 import { hasDeletedWorkAttribution } from './work-privacy.ts'
+import { hasAlayaWorkDelegation } from './alaya-work-delegation.ts'
 
 export type ForkCutValidation =
   | { readonly valid: true, readonly turn: number }
@@ -93,6 +94,10 @@ export function parseForkCutPoint(ref: string | null): { cutSeq: number, cutTurn
 }
 
 export function assertForkAudience(store: HostStore, source: SessionBinding, item: WorkItem): void {
+  if (hasAlayaWorkDelegation(store, source.bindingId)) throw denied('restricted WorkItem history cannot be inherited')
+  if (source.kind === 'room_member' && store.db.prepare(
+    'SELECT 1 FROM room_replay_dependencies WHERE binding_id = ? LIMIT 1',
+  ).get(source.bindingId)) throw denied('a Fork cannot inherit Room context without its replay authority')
   requireActiveBot(store, item.ownerBotId)
   const origin = getBinding(store, item.originBindingId)
   if (source.roomId !== origin.roomId) throw denied('fork origin is not authorized for the source audience')

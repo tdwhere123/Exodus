@@ -167,7 +167,7 @@ export interface AlayaAclKernel {
     readonly excerptText: string
     readonly restrictedAudience: { readonly kind: 'bot_only', readonly botId: BotId } | { readonly kind: 'room_verified', readonly roomId: RoomId }
   }): void
-  recordDeliverySnapshot(evidence: ContextDeliveryEvidence & { readonly bindingId: string, readonly dshSessionId: string, readonly entries: ContextDeliveryView extends { status: 'delivered', entries: infer E } ? E : never }): void
+  recordDeliverySnapshot(evidence: ContextDeliveryEvidence & { readonly entries: Extract<ContextDeliveryView, { status: 'delivered' }>['entries'] }): void
   readContextDelivery(view: ConversationViewRef): ContextDeliveryView
   applyLifecycle(botId: string, kind: LifecycleOpKind, purgePrivate?: (botId: string) => Promise<{ readonly purged: boolean, readonly detail: string }>): Promise<readonly CleanupItem[]>
 }

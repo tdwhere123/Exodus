@@ -104,8 +104,4 @@ export const parseLifecycleImpact = typedParser<LifecycleImpact>(shape({
   enabledRoutineCount: nonNegInt,
 }))
 
-/** Downstream owners not installed in this card. Do not treat as cleaned. */
-export const UNWIRED_LIFECYCLE_CONSUMERS = [
-  'alaya_grants',
-  'alaya_private_memory',
-] as const satisfies readonly CleanupItemKind[]
+export const UNWIRED_LIFECYCLE_CONSUMERS = [] as const satisfies readonly CleanupItemKind[]

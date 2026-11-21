@@ -62,3 +62,5 @@ export {
 } from './workspace-surface.ts'
 export { ConfigurableLlmAdapter, ModelConnectionsController } from './configurable-llm-adapter.ts'
 export { mountModelConnections, type MountedModelConnections } from './model-connections-remote.ts'
+export { createAlayaAclKernel } from './alaya-acl-kernel.ts'
+export { botAlayaWorkspaceId, roomAlayaWorkspaceId, type AlayaAclKernel, type AlayaProcessBridge } from './alaya-ports.ts'

@@ -80,7 +80,12 @@ export type ContextAuthorizationDecision =
   | { readonly kind: 'denied'; readonly authorityVersion: number; readonly reason: string; readonly deniedSourceRefs: readonly string[] }
   | { readonly kind: 'requires_clean_session'; readonly authorityVersion: number; readonly reason: string; readonly invalidatedSourceRefs: readonly string[] }
 
-export type ContextAuthorizationPort = { authorize(input: ContextAuthorizationInput): Promise<ContextAuthorizationDecision> }
+export type ContextAuthorizationPort = {
+  authorize(input: ContextAuthorizationInput): Promise<ContextAuthorizationDecision>
+  /** The authority can change while DSH awaits other request middleware. */
+  isCurrent?(authorityVersion: number): boolean
+  recordDeliveryEvidence?(evidence: ContextDeliveryEvidence): void
+}
 
 export type ContextDeliveredFragment = {
   readonly sourceRef: string
