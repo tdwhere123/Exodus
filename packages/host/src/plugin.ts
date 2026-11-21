@@ -23,6 +23,7 @@ import {
   type CreateBotInput,
   type ModelCatalogEntry,
 } from './identity.ts'
+import { mountImportRemote, type ImportCaptureSink } from './import-remote.ts'
 import { archiveBot, latestOp, lifecycleBarrierActive, permanentlyDeleteBot, restoreBot, recoverLifecycle, drainLifecycle } from './lifecycle.ts'
 import { readLifecycleImpact } from './lifecycle-impact.ts'
 import { installExecution, prepareHostComposition } from './execution.ts'
@@ -63,6 +64,7 @@ export type HostPluginConfig = {
   readonly workspaceRoot?: string
   readonly contextAuthorization?: ContextAuthorizationPort
   readonly roomContextInjection?: boolean
+  readonly importCaptureSink?: ImportCaptureSink
 }
 
 export class ExodusHost {
@@ -92,12 +94,13 @@ export class ExodusHost {
     })
     const unpreset = registerWorkerPreset(ctx)
     const unremote = mountExodusRemote(ctx, this)
+    const unimport = mountImportRemote(ctx, this)
     const untool = mountCreationTool(ctx, this)
     const unrichUiTool = mountRichUiTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
     const unstream = native.onAssistantStream((sessionId, frame) => projectRoomStreamFrame(this.store, sessionId, frame))
     this.uninstall = async () => {
-      const remoteDisposal = unremote.dispose()
+      const remoteDisposal = Promise.all([unremote.dispose(), unimport.dispose()])
       untool()
       unrichUiTool()
       await remoteDisposal
@@ -107,7 +110,7 @@ export class ExodusHost {
       await unprojection()
       unpreset()
     }
-    this.ready = Promise.resolve(unremote).then(() => recoverLifecycle(this.store, native))
+    this.ready = Promise.all([unremote, unimport]).then(() => recoverLifecycle(this.store, native))
       .then(() => deleteRoomSessionOrphans(this.store, native))
       .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))

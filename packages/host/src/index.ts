@@ -67,3 +67,32 @@ export {
   listRoomContextCandidates,
 } from './room-context-sync.ts'
 export { applyRoomBotLifecycle } from './room-lifecycle.ts'
+export {
+  REDACTION_RULESET_VERSION,
+  capRedactedText,
+  redactSingleLineLabel,
+  redactText,
+  renderRedactedExcerpt,
+  type RedactionResult,
+} from './import-redactor.ts'
+export {
+  IMPORT_PARSER_VERSION,
+  readRedactedOccurrences,
+  scanImportRoot,
+  verifyFilePrefix,
+  type LedgerCursor,
+  type PrefixVerification,
+  type RedactedImportOccurrence,
+  type ScannedCandidate,
+} from './import-scanner.ts'
+export {
+  createImportService,
+  readAuthorizedImportSource,
+  setImportToolGrant,
+  withdrawImportSource,
+  type AuthorizedImportSourceResult,
+  type ImportCaptureOutcome,
+  type ImportCapturePayload,
+  type ImportCaptureSink,
+} from './import-service.ts'
+export { IMPORT_RPC_METHODS, mountImportRemote, type ImportRpcMethod } from './import-remote.ts'
