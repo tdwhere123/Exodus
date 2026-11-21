@@ -77,7 +77,7 @@ export async function bootHost(home: string): Promise<HostChain> {
     packages: ['@deepseek-ai/dsh-commands', '@deepseek-ai/dsh-llm'],
   } })
   await ctx.loader.create({ name: '@deepseek-ai/dsh-api-remote-access' })
-  await ctx.plugin(LocalCredentialProvider)
+  await ctx.plugin(LocalCredentialProvider, { dshHome: join(home, '.dsh'), watch: false })
   await ctx.loader.create({ name: '@deepseek-ai/dsh-client-connection', config: {} })
   await ctx.plugin(LocalFileSystem)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })

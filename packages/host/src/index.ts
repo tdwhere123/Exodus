@@ -67,3 +67,5 @@ export {
   listRoomContextCandidates,
 } from './room-context-sync.ts'
 export { applyRoomBotLifecycle } from './room-lifecycle.ts'
+export { ConfigurableLlmAdapter, ModelConnectionsController } from './configurable-llm-adapter.ts'
+export { mountModelConnections, type MountedModelConnections } from './model-connections-remote.ts'

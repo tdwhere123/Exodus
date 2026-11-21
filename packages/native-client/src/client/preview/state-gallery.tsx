@@ -32,6 +32,7 @@ import {
 import { createMockHostController } from './mock-host-port.ts'
 import { createMockImportSurface } from './mock-import-surface.ts'
 import { createMockMemorySurface } from './mock-memory-surface.ts'
+import { createMockModelConnectionsSurface } from './mock-model-connections-surface.ts'
 
 const ORB_SIZES = [16, 20, 24, 28, 40, 64] as const
 
@@ -63,6 +64,7 @@ export function StateGallery() {
   const hostController = useMemo(() => createMockHostController(), [])
   const importPort = useMemo(() => createMockImportSurface(), [])
   const memoryPort = useMemo(() => createMockMemorySurface(), [])
+  const modelConnectionsPort = useMemo(() => createMockModelConnectionsSurface(), [])
 
   const enrichedMessagesByBot = useMemo(
     () => enrichMockMessagesWithProcess(MOCK_MESSAGES_BY_BOT),
@@ -75,8 +77,9 @@ export function StateGallery() {
       hostPort: hostController.port,
       importPort,
       memoryPort,
+      modelConnectionsPort,
     }),
-    [hostController, importPort, memoryPort],
+    [hostController, importPort, memoryPort, modelConnectionsPort],
   )
 
   useLayoutEffect(() => {

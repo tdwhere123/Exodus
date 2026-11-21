@@ -89,7 +89,7 @@ export interface CenterWorkspaceProps {
   readonly onToggleWenkai: (enabled: boolean) => void
   readonly onSelectBot: (botId: string) => void
   readonly onOpenImport: (trigger: HTMLElement | null) => void
-  readonly onNavigateProfile: () => void
+  readonly onNavigateProfile: (tab?: 'overview' | 'usage' | 'memory' | 'connections') => void
   readonly onRefreshHost: () => Promise<void>
   readonly onRetryBatchFailed?: ((requestId: string, failedIds: readonly string[]) => void) | undefined
   readonly onSelectBranchView: (view: ActiveBranchView) => void
@@ -301,7 +301,7 @@ export function CenterWorkspace({
         hostPort={hostPort} catalog={catalog} createdBot={firstCreatedBot}
         onCreated={bot => { setFirstCreatedBot(bot); void onRefreshHost() }}
         onStartChat={botId => { setFirstCreatedBot(null); onSelectBot(botId) }}
-        onOpenModelSetup={onNavigateProfile} onOpenImport={() => onOpenImport(null)}
+        onOpenModelSetup={() => onNavigateProfile('connections')} onOpenImport={() => onOpenImport(null)}
       />
     ))
   }
@@ -317,7 +317,7 @@ export function CenterWorkspace({
   if (routeKind === 'profile') {
     return renderStaticPage('个人中心', '个人中心', (
       <ProfileView bots={bots} catalog={catalog} hostPort={hostPort} memoryPort={memoryPort} onRefreshHost={onRefreshHost}
-        key={profileRoute.memoryFocus ? 'memory' : 'profile'} profileRoute={profileRoute} />
+        key={profileRoute.memoryFocus ? 'memory' : (profileRoute.initialTab ?? 'profile')} profileRoute={profileRoute} />
     ))
   }
 
@@ -408,7 +408,7 @@ export function CenterWorkspace({
                     <div className="ex-ui-label">模型暂不可调用</div>
                     <p className="ex-meta-text ex-status-banner__desc">当前 Bot 尚未连接可用模型，不可发送对话消息。请先前往个人中心完成模型配置。</p>
                   </div>
-                  <button type="button" className="ex-btn ex-btn--secondary" onClick={onNavigateProfile}>前往连接模型</button>
+                  <button type="button" className="ex-btn ex-btn--secondary" onClick={() => onNavigateProfile('connections')}>前往连接模型</button>
                 </div>
               )}
               {!isMock && botReady && liveMainTranscript.status === 'unavailable' && (

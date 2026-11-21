@@ -3,16 +3,17 @@ import { ArrowLeft, User } from 'lucide-react'
 import type { BotRecord, ExodusHostPort, ExodusMessageSourceView, MemorySurfacePort, ModelEntry, RoomRecord } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { useSurfaces } from '../data/surfaces.tsx'
-import type { MemoryFocus, ReturnContext } from '../shell/route-state.ts'
+import type { MemoryFocus, ProfileTabTarget, ReturnContext } from '../shell/route-state.ts'
 import { ProfileConnections } from './profile-connections.tsx'
 import { ProfileMemory } from './profile-memory.tsx'
 import { ProfileOverview } from './profile-overview.tsx'
 import { ProfileUsage } from './profile-usage.tsx'
 
-type ProfileTabId = 'overview' | 'usage' | 'memory' | 'connections'
+type ProfileTabId = ProfileTabTarget
 
 export type ProfileRoute = {
   readonly memoryFocus: MemoryFocus | undefined
+  readonly initialTab?: ProfileTabId | undefined
   readonly rooms: readonly RoomRecord[]
   readonly returnContext: ReturnContext | undefined
   readonly onReturn: () => void
@@ -42,8 +43,8 @@ export function ProfileView({
   readonly onRefreshHost: () => Promise<void>
 }) {
   const { mode } = useSurfaces()
-  const { memoryFocus, rooms, returnContext, onReturn, onJumpToMessage } = profileRoute
-  const [activeTab, setActiveTab] = useState<ProfileTabId>(memoryFocus ? 'memory' : 'overview')
+  const { memoryFocus, initialTab, rooms, returnContext, onReturn, onJumpToMessage } = profileRoute
+  const [activeTab, setActiveTab] = useState<ProfileTabId>(memoryFocus ? 'memory' : (initialTab ?? 'overview'))
   const tabListRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Partial<Record<ProfileTabId, HTMLButtonElement | null>>>({})
   const [indicator, setIndicator] = useState<{ readonly x: number; readonly width: number }>({

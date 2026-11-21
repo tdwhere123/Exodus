@@ -292,6 +292,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-brand-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
+      '@deepseek-ai/dsh-credentials':
+        specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-credentials-0.2.2-rc.3.tgz
+        version: file:.cache/dsh-artifacts/deepseek-ai-dsh-credentials-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)
       '@deepseek-ai/dsh-llm':
         specifier: file:../../.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz
         version: file:.cache/dsh-artifacts/deepseek-ai-dsh-llm-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz)(@deepseek-ai/dsh-error@file:.cache/dsh-artifacts/deepseek-ai-dsh-error-0.2.2-rc.3.tgz(@deepseek-ai/cordis@file:.cache/dsh-artifacts/deepseek-ai-cordis-4.1.0.tgz))

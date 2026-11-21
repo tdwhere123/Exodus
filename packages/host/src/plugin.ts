@@ -34,6 +34,7 @@ import { eventsSince, markRead, readAlerts, readRoomAlerts, refuseMemorySearch, 
 import { readProviderDirectory } from './provider-directory.ts'
 import { cancelWorkItemAndStop, editQueuedText, queueView, refuseQueuedSteerConversion, removeQueuedItem, setEmergencyStop, stopCurrentTurn } from './queue.ts'
 import { mountExodusRemote } from './remotes.ts'
+import { mountModelConnections } from './model-connections-remote.ts'
 import { reconcileRichUiAction, submitRichUiAction } from './rich-ui-actions.ts'
 import { readRichUiDataset } from './rich-ui-datasets.ts'
 import { mountRichUiTool } from './rich-ui-tool.ts'
@@ -92,22 +93,25 @@ export class ExodusHost {
     })
     const unpreset = registerWorkerPreset(ctx)
     const unremote = mountExodusRemote(ctx, this)
+    const unmodels = mountModelConnections(ctx, this.store, native)
     const untool = mountCreationTool(ctx, this)
     const unrichUiTool = mountRichUiTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
     const unstream = native.onAssistantStream((sessionId, frame) => projectRoomStreamFrame(this.store, sessionId, frame))
     this.uninstall = async () => {
       const remoteDisposal = unremote.dispose()
+      const modelsDisposal = unmodels.dispose()
       untool()
       unrichUiTool()
       await remoteDisposal
+      await modelsDisposal
       await Promise.allSettled([...this.creations])
       stopExecution()
       unstream()
       await unprojection()
       unpreset()
     }
-    this.ready = Promise.resolve(unremote).then(() => recoverLifecycle(this.store, native))
+    this.ready = Promise.all([Promise.resolve(unremote), unmodels.ready]).then(() => recoverLifecycle(this.store, native))
       .then(() => deleteRoomSessionOrphans(this.store, native))
       .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))

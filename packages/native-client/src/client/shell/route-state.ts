@@ -2,6 +2,7 @@ import { memoryRef, parseMemoryScope, type BotRecord, type MemoryRef, type Memor
 import { RIGHT_PANEL_DEFAULT, RIGHT_PANEL_MIN } from './panel-resize.ts'
 
 export type RouteKind = 'bot' | 'room' | 'onboarding' | 'settings' | 'profile'
+export type ProfileTabTarget = 'overview' | 'usage' | 'memory' | 'connections'
 type ConversationRouteKind = Extract<RouteKind, 'bot' | 'room'>
 type StaticRouteKind = Extract<RouteKind, 'profile' | 'settings'>
 export type IdePanelTab = 'files' | 'preview' | 'changes' | 'terminal' | 'pr'
@@ -22,6 +23,7 @@ export type PersistedRouteState = {
   readonly targetId: string | null
   readonly anchorMessageId: string | null
   readonly memoryFocus?: MemoryFocus
+  readonly profileTab?: ProfileTabTarget
   readonly returnContext?: ReturnContext
   readonly lifecycleFocus?: string | null
   readonly railCollapsed: boolean
@@ -71,13 +73,14 @@ type StaticRouteOptions = {
   readonly anchorMessageId?: string | null
   readonly rightPanelTab?: RightPanelTab
   readonly memoryFocus?: MemoryFocus
+  readonly profileTab?: ProfileTabTarget
   readonly lifecycleFocus?: string | null
 }
 
 export function enterStaticRoute(
   state: PersistedRouteState, routeKind: StaticRouteKind, extras: StaticRouteOptions = {},
 ): PersistedRouteState {
-  const { memoryFocus, lifecycleFocus, returnContext, ...previous } = state
+  const { memoryFocus, profileTab, lifecycleFocus, returnContext, ...previous } = state
   const { routeKind: originKind, targetId, anchorMessageId, rightPanelOpen, rightPanelTab, sessionCardOpen } = previous
   const origin = (originKind === 'bot' || originKind === 'room') && targetId
     ? {
@@ -90,19 +93,20 @@ export function enterStaticRoute(
     ...previous, routeKind, targetId: null, anchorMessageId: null,
     ...(origin ? { returnContext: origin } : {}),
     ...(routeKind === 'profile' && extras.memoryFocus ? { memoryFocus: extras.memoryFocus } : {}),
+    ...(routeKind === 'profile' && extras.profileTab ? { profileTab: extras.profileTab } : {}),
     ...(routeKind === 'settings' && extras.lifecycleFocus !== undefined ? { lifecycleFocus: extras.lifecycleFocus } : {}),
   }
 }
 
 export function returnFromStaticRoute(state: PersistedRouteState): PersistedRouteState {
-  const { returnContext, memoryFocus, lifecycleFocus, ...previous } = state
+  const { returnContext, memoryFocus, profileTab, lifecycleFocus, ...previous } = state
   return returnContext ? { ...previous, ...returnContext } : state
 }
 
 export function jumpToMessageRoute(
   state: PersistedRouteState, routeKind: ConversationRouteKind, targetId: string, anchorMessageId: string | null,
 ): PersistedRouteState {
-  const { returnContext, memoryFocus, lifecycleFocus, ...previous } = state
+  const { returnContext, memoryFocus, profileTab, lifecycleFocus, ...previous } = state
   return { ...previous, routeKind, targetId, anchorMessageId }
 }
 

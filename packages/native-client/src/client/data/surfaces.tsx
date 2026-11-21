@@ -1,11 +1,12 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import type { ExodusHostPort, ImportSurfacePort, MemorySurfacePort } from '@exodus/protocol'
+import type { ExodusHostPort, ImportSurfacePort, MemorySurfacePort, ModelConnectionsSurfacePort } from '@exodus/protocol'
 
 export type ClientSurfaces = {
   readonly mode: 'live' | 'mock'
   readonly hostPort: ExodusHostPort
   readonly importPort: ImportSurfacePort
   readonly memoryPort: MemorySurfacePort
+  readonly modelConnectionsPort?: ModelConnectionsSurfacePort
 }
 
 const SurfacesContext = createContext<ClientSurfaces | null>(null)
