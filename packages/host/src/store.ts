@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { HostEvent } from '@exodus/protocol'
 import { ALAYA_ACL_MIGRATION_SQL } from './alaya-acl-schema.ts'
+import { ALAYA_ENGINE_MIGRATION_SQL } from './alaya-engine-schema.ts'
 import { CORE_MIGRATIONS } from './core-migrations.ts'
 import { IMPORT_MIGRATION_SQL } from './import-schema.ts'
 import { MODEL_CONNECTIONS_MIGRATION_SQL } from './model-connections-schema.ts'
@@ -15,6 +16,7 @@ const MIGRATIONS: readonly string[] = [
   IMPORT_MIGRATION_SQL,
   MODEL_CONNECTIONS_MIGRATION_SQL,
   ALAYA_ACL_MIGRATION_SQL,
+  ALAYA_ENGINE_MIGRATION_SQL,
 ]
 
 function processStart(pid: number): string {

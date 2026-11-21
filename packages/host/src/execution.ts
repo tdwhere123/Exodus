@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type ContextAuthorizationPort, type FrozenSendSnapshot, type SessionBinding } from '@exodus/protocol'
+import { EXODUS_MEMORY_OPEN_SOURCE_TOOL_NAME, EXODUS_MEMORY_RECALL_TOOL_NAME } from './alaya-dsh-tools.ts'
 import { readDelegatedWorkExcerpts } from './alaya-work-delegation.ts'
 import { listBindings, managedBindingBySession } from './bindings.ts'
 import { assertSkillToolAllowed, enforcePreStepSkillPolicy, shouldMaskSkillTool } from './bot-skills.ts'
@@ -401,6 +402,7 @@ function responsibleBotId(found: SessionBinding): string {
 }
 
 function isReadOnlyTool(name: string): boolean {
+  if (name === EXODUS_MEMORY_RECALL_TOOL_NAME || name === EXODUS_MEMORY_OPEN_SOURCE_TOOL_NAME) return true
   const n = name.toLowerCase().replace(/_/g, '-')
   return n === 'skill' || n === 'ask-user-question' || n === 'ask-user' || n === 'read' || n === 'grep'
     || n === 'glob' || n === 'search' || n === 'ls' || n === 'list' || n === 'find'

@@ -1,6 +1,7 @@
 import { botId, roomId, sourceRef, type MemoryScope, type SourceView } from '@exodus/protocol'
 import { botAlayaWorkspaceId, roomAlayaWorkspaceId, type AlayaAclKernel, type AlayaCapturedAuthor } from './alaya-ports.ts'
 import { readAuthorizedImportSource } from './import-source-access.ts'
+import { containPath } from './path.ts'
 import type { HostStore } from './store.ts'
 
 export type AlayaCaller = Parameters<AlayaAclKernel['canCallerReadSource']>[0]
@@ -60,10 +61,14 @@ export function writeAlayaGrant(
 }
 
 function importLedgerRef(store: HostStore, ref: string, container: string): string | undefined {
-  return (store.db.prepare(`SELECT l.source_ref FROM import_ledger_sources l JOIN import_tool_grants g ON g.tool = l.tool
+  const row = store.db.prepare(`SELECT l.source_ref, l.source_path, g.root_path FROM import_ledger_sources l JOIN import_tool_grants g ON g.tool = l.tool
     WHERE (l.source_ref IN (?, ?) OR l.session_key = ?) AND l.withdrawn_at IS NULL
       AND g.authorization = 'granted' AND g.root_path IS NOT NULL
-    ORDER BY l.source_ref = ? DESC LIMIT 1`).get(ref, container, container, ref) as { source_ref: string } | undefined)?.source_ref
+    ORDER BY l.source_ref = ? DESC LIMIT 1`).get(ref, container, container, ref) as
+    { source_ref: string, source_path: string | null, root_path: string } | undefined
+  if (row?.source_path == null) return
+  try { return containPath(row.root_path, row.source_path) === row.source_path ? row.source_ref : undefined }
+  catch { return undefined }
 }
 
 export function importSourceAuthorized(store: HostStore, ref: string, container: string): boolean {

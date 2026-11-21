@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, existsSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,17 +11,16 @@ import {
   type ImportBatchId, type ImportSessionKey,
 } from '@exodus/protocol'
 import { AlayaProtocolError, decodeSourceDisclosurePage, governanceCapabilitiesView, mapAlayaEdgeToRelationEdge } from '../src/alaya-codec-v2.ts'
-import { EXODUS_MEMORY_OPEN_SOURCE_TOOL_NAME, EXODUS_MEMORY_RECALL_TOOL_NAME, mountAlayaDshTools } from '../src/alaya-dsh-tools.ts'
-import { AlayaEngineController, createAlayaImportCaptureSink } from '../src/alaya-engine-controller.ts'
-import { botAlayaWorkspaceId, type AlayaAclKernel } from '../src/alaya-ports.ts'
+import { EXODUS_MEMORY_OPEN_SOURCE_TOOL_NAME, EXODUS_MEMORY_RECALL_TOOL_NAME } from '../src/alaya-dsh-tools.ts'
+import { createAlayaImportCaptureSink } from '../src/alaya-engine-controller.ts'
+import { botAlayaWorkspaceId, type AlayaProcessBridge } from '../src/alaya-ports.ts'
 import { mainBindingForBot } from '../src/bindings.ts'
 import { bootExodusHost, type ExodusHostChain } from '../src/boot.ts'
-import { mountMemoryRemote } from '../src/memory-remote.ts'
 import { listWorkerVisibleTools } from '../src/worker-preset.ts'
+import { seedAlayaMemoryAndEdge } from './alaya-memory-fixture.ts'
 
 const tempDirs: string[] = []
 const chains: ExodusHostChain[] = []
-const controllers: AlayaEngineController[] = []
 
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), prefix))
@@ -29,83 +28,7 @@ function makeTempDir(prefix: string): string {
   return dir
 }
 
-function makeStubAcl(allowedRefs: ReadonlySet<string>): AlayaAclKernel {
-  return {
-    contextAuthorizationPort: { async authorize() { return { kind: 'authorized', authorityVersion: 1, orderedFragments: [] } } },
-    admitSource() { return { grantVersion: 1, idempotentReplay: false } },
-    indexMemoryObject() {},
-    canCallerReadSource(_caller, ref) { return allowedRefs.has(ref) },
-    filterAuthorizedMemories(_caller, candidates) {
-      return { allowed: candidates.filter(c => c.sourceRefs.every(r => allowedRefs.has(r))), grantVersion: 1 }
-    },
-    resolveSourceViews(_caller, refs) {
-      return refs.filter(r => allowedRefs.has(r)).map(ref => ({
-        kind: 'external', sourceRef: ref, origin: 'exodus', originalPath: null, available: true, excerpt: `authorized:${ref}`,
-      }))
-    },
-    readAuthorizedExternalSource(_scope, ref) {
-      return allowedRefs.has(ref)
-        ? { kind: 'external', sourceRef: ref, origin: 'codex_cli', originalPath: '/workspace/session.jsonl', available: true, excerpt: `source:${ref}` }
-        : null
-    },
-    revokeSourceGrant() { return 2 },
-    delegateWorkExcerpt() {},
-    recordDeliverySnapshot() {},
-    readContextDelivery() { return { status: 'no_request_yet' } },
-    async applyLifecycle() { return [] },
-  }
-}
-
-function seedAlayaMemoryAndEdge(wsDir: string, firstId: string, secondId: string): void {
-  const db = new DatabaseSync(join(wsDir, 'alaya.db'))
-  try {
-    db.function('alaya_utc_order_key', { deterministic: true }, (value: unknown) => new Date(String(value)).toISOString())
-    const ws = db.prepare('SELECT workspace_id FROM workspaces LIMIT 1').get() as { workspace_id: string }
-    const run = db.prepare('SELECT run_id FROM runs WHERE workspace_id = ? LIMIT 1').get(ws.workspace_id) as { run_id: string } | undefined
-    const runId = run?.run_id ?? 'run-seed-1'
-    if (run === undefined) {
-      db.prepare("INSERT INTO runs (run_id, workspace_id, surface_id, started_at, status) VALUES (?, ?, NULL, '2026-11-21T00:00:00.000Z', 'active')").run(runId, ws.workspace_id)
-    }
-    const maxRev = (db.prepare('SELECT COALESCE(MAX(revision), 0) AS rev FROM event_log').get() as { rev: number }).rev
-    const insertEvt = db.prepare(`
-      INSERT INTO event_log (event_id, event_type, entity_type, entity_id, workspace_id, run_id, caused_by, revision, payload_json, created_at)
-      VALUES (?, 'soul.memory.created', 'memory_entry', ?, ?, ?, 'test-seed', ?, '{}', '2026-11-21T00:00:00.000Z')
-    `)
-    insertEvt.run(`evt-${firstId}`, firstId, ws.workspace_id, runId, maxRev + 1)
-    insertEvt.run(`evt-${secondId}`, secondId, ws.workspace_id, runId, maxRev + 2)
-    const insertMem = db.prepare(`
-      INSERT INTO memory_entries (
-        object_id, object_kind, schema_version, lifecycle_state, created_at, updated_at,
-        created_by, dimension, source_kind, formation_kind, scope_class, content,
-        domain_tags, evidence_refs, workspace_id, run_id, surface_id, storage_tier,
-        activation_score, retention_score, manifestation_state, retention_state, decay_profile, confidence
-      ) VALUES (?, 'memory_entry', 1, 'active', '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z',
-        'test', 'preference', 'user', 'explicit', 'project', ?, '["theme"]', '[]', ?, ?, NULL, 'hot', 0.9, 0.9, 'full_eligible', 'canon', 'stable', 0.95)
-    `)
-    insertMem.run(firstId, 'User prefers sage green over neon colors in Exodus workspace.', ws.workspace_id, runId)
-    insertMem.run(secondId, 'User likes quiet Japanese Zen spacing in Exodus UI.', ws.workspace_id, runId)
-    db.prepare(`
-      INSERT INTO path_relations (
-        path_id, workspace_id, anchors_json, constitution_json, effect_vector_json,
-        plasticity_state_json, lifecycle_json, legitimacy_json, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z')
-    `).run(
-      'path-seed-1',
-      ws.workspace_id,
-      JSON.stringify({ source_anchor: { kind: 'object', object_id: firstId }, target_anchor: { kind: 'object', object_id: secondId } }),
-      JSON.stringify({ relation_kind: 'supports', why_this_relation_exists: ['test'] }),
-      JSON.stringify({ salience: 0.5, recall_bias: 0.5, verification_bias: 0, unfinishedness_bias: 0, default_manifestation_preference: 'lens_entry' }),
-      JSON.stringify({ strength: 0.5, direction_bias: 'source_to_target', stability_class: 'stable', support_events_count: 1, contradiction_events_count: 0 }),
-      JSON.stringify({ status: 'active', retirement_rule: 'manual' }),
-      JSON.stringify({ evidence_basis: ['test'], governance_class: 'recall_allowed' }),
-    )
-  } finally {
-    db.close()
-  }
-}
-
 afterEach(async () => {
-  for (const controller of controllers.splice(0)) await controller.dispose()
   for (const chain of chains.splice(0)) await chain.dispose()
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
@@ -157,10 +80,8 @@ async function setupMemoryHarness(prefix: string) {
   const home = makeTempDir(prefix)
   const hostChain = await bootExodusHost(home)
   chains.push(hostChain)
-  const alayaDataDir = join(home, 'alaya-isolated')
-  const controller = new AlayaEngineController(hostChain.host.store, { defaultDataDir: alayaDataDir })
-  controllers.push(controller)
-  await Promise.resolve(mountMemoryRemote(hostChain.chain.ctx, { store: hostChain.host.store, controller, ready: hostChain.host.ready }))
+  const controller = hostChain.host.memory.engine
+  const alayaDataDir = controller.getDataDir()
   const bot = await hostChain.host.createBot({ requestId: 'alaya-bot-1', name: 'Sage Bot', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })
   const otherBot = await hostChain.host.createBot({ requestId: 'alaya-bot-2', name: 'Other Bot', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })
   const { ctx } = hostChain.chain
@@ -171,15 +92,27 @@ async function setupMemoryHarness(prefix: string) {
   return { home, hostChain, alayaDataDir, controller, bot, otherBot, owner, guest, invoke }
 }
 
-async function seedWsWithMemories(controller: AlayaEngineController, alayaDataDir: string, botIdValue: string, memA: string, memB: string) {
+function admitFixtureSource(host: ExodusHostChain['host'], owner: string,
+  receipt: Awaited<ReturnType<AlayaProcessBridge['captureRound']>>['messageSources'][number], containerId: string, text: string) {
+  host.memory.acl.admitSource({
+    sourceRef: sourceRef(`fixture:${containerId}:${receipt.messageId}`), sourceVersion: 1,
+    channel: 'main', containerId, messageId: receipt.messageId, author: { kind: 'user' },
+    audienceScope: 'agent_private', ownerBotId: botId(owner), roomId: null, observerBotIds: [botId(owner)],
+    alayaWorkspaceId: botAlayaWorkspaceId(owner), alayaSourceId: receipt.sourceId, alayaRootId: receipt.rootId,
+    occurrenceId: receipt.occurrenceId, contentDigest: receipt.contentDigest, excerptText: text,
+  })
+}
+
+async function seedWsWithMemories(h: Awaited<ReturnType<typeof setupMemoryHarness>>, botIdValue: string, memA: string, memB: string) {
   const ws1 = botAlayaWorkspaceId(botIdValue)
-  await controller.bridge.captureRound({
+  const capture = await h.controller.bridge.captureRound({
     workspaceId: ws1,
     container: { scope: 'exodus_main', id: 'main-binding-seed' },
     messages: [{ messageId: 'seed-m1', position: 0, role: 'user', content: 'Seed sage green palette.', completeness: 'complete', fidelity: 'normalized' }],
     closesTail: true,
   })
-  seedAlayaMemoryAndEdge(join(alayaDataDir, 'workspaces', ws1), memA, memB)
+  admitFixtureSource(h.hostChain.host, botIdValue, capture.messageSources[0]!, 'main-binding-seed', 'Seed sage green palette.')
+  seedAlayaMemoryAndEdge(join(h.alayaDataDir, 'workspaces', ws1), memA, memB, capture.messageSources[0]!.rootId)
   return ws1
 }
 
@@ -207,6 +140,18 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
       expect(await h.invoke('submitGovernance', { requestId: 'gov-off', memoryRef: 'mem-1', action: 'retire' }))
         .toMatchObject({ status: 'rejected', dataSource: 'live', requestId: 'gov-off', reason: 'alaya_not_configured' })
 
+      const lookalike = join(h.home, 'alaya.mjs')
+      writeFileSync(lookalike, '')
+      const unsafeDirectory = join(h.home, 'unsafe-dir')
+      symlinkSync('/etc', unsafeDirectory)
+      for (const binaryPath of ['alaya.mjs', h.home, '/usr/bin/env', lookalike, '/opt/alaya;command/alaya.mjs']) {
+        expect(await h.invoke('saveEngineConfig', { enabled: true, binaryPath })).toMatchObject({ status: 'denied' })
+      }
+      for (const dataDir of ['relative', '/', '/etc', '/usr', process.env.HOME, join(h.home, 'exodus.sqlite'), unsafeDirectory]) {
+        expect(await h.invoke('saveEngineConfig', { enabled: true, binaryPath: null, dataDir })).toMatchObject({ status: 'denied' })
+      }
+      expect(h.controller.isEnabled()).toBe(false)
+
       const sink = createAlayaImportCaptureSink(h.controller.bridge)
       expect(await sink.capture({
         batchId: 'b-1' as ImportBatchId, scanId: 's-1' as never, authorizedBotId: botId(h.bot.botId),
@@ -225,6 +170,12 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
         .toMatchObject({ status: 'ok', value: { enabled: true, state: 'connected' } })
       const events = h.hostChain.host.events({ kind: 'seq', seq: 0 })
       expect(events.kind === 'seq' && events.events.some(e => e.type === 'memory/engine-updated')).toBe(true)
+
+      const detecting = h.controller.detectEngine()
+      const disabling = h.controller.saveEngineConfig({ enabled: false, binaryPath: null })
+      await expect(detecting).resolves.toMatchObject({ state: 'connected' })
+      await expect(disabling).resolves.toMatchObject({ state: 'not_configured', enabled: false })
+      expect(h.controller.bridge.isEnabled()).toBe(false)
     } finally {
       await h.owner.dispose()
       await h.guest.dispose()
@@ -269,7 +220,10 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
 
       const memA = '11111111-1111-4111-8111-111111111111'
       const memB = '22222222-2222-4222-8222-222222222222'
-      seedAlayaMemoryAndEdge(join(h.alayaDataDir, 'workspaces', ws1), memA, memB)
+      for (const [index, receipt] of cap1.messageSources.entries()) {
+        admitFixtureSource(h.hostChain.host, h.bot.botId, receipt, capInput.container.id, capInput.messages[index]!.content)
+      }
+      seedAlayaMemoryAndEdge(join(h.alayaDataDir, 'workspaces', ws1), memA, memB, cap1.messageSources[0]!.rootId)
 
       const recalled = await h.controller.bridge.recall({ workspaceId: ws1, query: 'sage green', maxResults: 10 })
       expect(recalled.deliveryId).toBeTruthy()
@@ -299,7 +253,7 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
       await h.invoke('saveEngineConfig', { enabled: true, binaryPath: process.env.EXODUS_ALAYA_BIN ?? null })
       const memA = '11111111-1111-4111-8111-111111111111'
       const memB = '22222222-2222-4222-8222-222222222222'
-      const ws1 = await seedWsWithMemories(h.controller, h.alayaDataDir, h.bot.botId, memA, memB)
+      const ws1 = await seedWsWithMemories(h, h.bot.botId, memA, memB)
 
       const corrReceipt = await h.invoke('submitGovernance', {
         requestId: 'gov-correct-1', memoryRef: memA, action: 'correct',
@@ -324,13 +278,14 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
       await h.invoke('saveEngineConfig', { enabled: true, binaryPath: process.env.EXODUS_ALAYA_BIN ?? null })
       const memA = '11111111-1111-4111-8111-111111111111'
       const memB = '22222222-2222-4222-8222-222222222222'
-      const ws1 = await seedWsWithMemories(h.controller, h.alayaDataDir, h.bot.botId, memA, memB)
+      const ws1 = await seedWsWithMemories(h, h.bot.botId, memA, memB)
       const ws2 = botAlayaWorkspaceId(h.otherBot.botId)
       mkdirSync(join(h.alayaDataDir, 'workspaces', ws2), { recursive: true })
 
-      expect(await h.invoke('submitGovernance', {
-        requestId: 'gov-retire-1', memoryRef: memA, action: 'retire', note: 'no longer needed',
-      })).toEqual({ status: 'accepted', dataSource: 'live', requestId: 'gov-retire-1', ref: memA })
+      const request = { requestId: 'gov-retire-1', memoryRef: memA, action: 'retire', note: 'no longer needed' }
+      const accepted = { status: 'accepted', dataSource: 'live', requestId: request.requestId, ref: memA }
+      expect(await Promise.all([h.invoke('submitGovernance', request), h.invoke('submitGovernance', request)])).toContainEqual(accepted)
+      expect(await h.invoke('submitGovernance', request)).toEqual(accepted)
 
       // Alaya 15a435d17 executes the accepted retention_state='tombstoned' proposal (recording soul.memory.updated
       // with updated_fields=['retention_state']) before its accept_gain karma hook transitions state back.
@@ -340,6 +295,7 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
           resolution_state: string, proposed_changes: string
         }
         expect(proposal.resolution_state).toBe('accepted')
+        expect(checkDb.prepare('SELECT COUNT(*) AS count FROM proposals').get()).toEqual({ count: 1 })
         expect(JSON.parse(proposal.proposed_changes)).toEqual({ retention_state: 'tombstoned' })
         const updatedEvt = checkDb.prepare("SELECT payload_json FROM event_log WHERE entity_id = ? AND event_type = 'soul.memory.updated' ORDER BY revision DESC LIMIT 1").get(memA) as { payload_json: string }
         expect(JSON.parse(updatedEvt.payload_json)).toMatchObject({ updated_fields: ['retention_state'] })
@@ -358,15 +314,16 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
     const home = makeTempDir('exodus-alaya-tools-')
     const hostChain = await bootExodusHost(home)
     chains.push(hostChain)
-    const controller = new AlayaEngineController(hostChain.host.store, { defaultDataDir: join(home, 'alaya-tools') })
-    controllers.push(controller)
-
     const allowedSource = sourceRef('src-allowed')
     const deniedSource = sourceRef('src-secret')
-    const unmountTools = mountAlayaDshTools(hostChain.chain.ctx, { store: hostChain.host.store, controller, acl: makeStubAcl(new Set([allowedSource])) })
-
-    try {
+    {
       const bot = await hostChain.host.createBot({ requestId: 'tool-bot', name: 'Tool Bot', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })
+      hostChain.host.memory.acl.admitSource({
+        sourceRef: allowedSource, sourceVersion: 1, channel: 'main', containerId: 'test-main', messageId: 'allowed',
+        author: { kind: 'user' }, audienceScope: 'agent_private', ownerBotId: botId(bot.botId), roomId: null, observerBotIds: [botId(bot.botId)],
+        alayaWorkspaceId: botAlayaWorkspaceId(bot.botId), alayaSourceId: null, alayaRootId: null,
+        occurrenceId: 'allowed', contentDigest: 'stable', excerptText: 'Allowed source',
+      })
       const mainBinding = mainBindingForBot(hostChain.host.store, bot.botId)!
       const mainAgent = hostChain.chain.ctx.agents.get(mainBinding.dshSessionId as never)!
       const mainToolNames = hostChain.chain.ctx.tools.definitions(mainAgent).map(d => d.name)
@@ -403,6 +360,6 @@ describe('Alaya subprocess bridge, memory-optional RPC, and worker isolation', (
       expect(visible).not.toContain(EXODUS_MEMORY_RECALL_TOOL_NAME)
       expect(visible).not.toContain(EXODUS_MEMORY_OPEN_SOURCE_TOOL_NAME)
       expect(JSON.stringify(workerAgent.session.snapshotEvents().filter(e => e.type === 'tool/result'))).toMatch(/ephemeral worker cannot access memory tools/)
-    } finally { unmountTools() }
+    }
   }, 30_000)
 })

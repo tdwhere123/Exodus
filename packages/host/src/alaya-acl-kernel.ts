@@ -1,5 +1,6 @@
 import { parseMemoryScope, type MemoryScope } from '@exodus/protocol'
 import { createAlayaContextAuthorization, readContextDelivery, recordDeliverySnapshot } from './alaya-context-auth.ts'
+import { isRetiredMemory } from './alaya-engine-schema.ts'
 import { createAlayaWorkDelegation } from './alaya-work-delegation.ts'
 import { applyAlayaBotLifecycle, recoverAlayaLifecycleBarriers, registerAlayaPrivatePurge, type PurgeAlayaPrivate } from './alaya-lifecycle.ts'
 import { botAlayaWorkspaceId, roomAlayaWorkspaceId, type AlayaAclKernel, type AlayaSourceAdmissionRecord } from './alaya-ports.ts'
@@ -221,7 +222,7 @@ function canReadIndexedMemory(
   candidate: { workspaceId: string, memoryRef: string, sourceRefs: readonly string[] },
 ): boolean {
   const row = memoryIndex(store, candidate)
-  if (row === undefined) return false
+  if (row === undefined || isRetiredMemory(store, candidate.memoryRef)) return false
   if (caller.kind === 'owner_admin') {
     if (!alayaScopeMatches(caller.scope, row.scope_kind, row.scope_id)) return false
     if (row.scope_kind === 'bot' && botLifecycle(store, row.scope_id) === 'deleted_tombstone') return false

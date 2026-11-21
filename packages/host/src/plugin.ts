@@ -49,6 +49,7 @@ import { createWorkItem, getWorkItem, listAttempts, listWorkItems } from './work
 import { dispatchWorker } from './worker-dispatch.ts'
 import { registerWorkerPreset } from './worker-preset.ts'
 import { mountWorkspaceRemote } from './workspace-remote.ts'
+import { mountHostMemoryRuntime } from './host-memory-runtime.ts'
 
 export type HostPluginConfig = {
   readonly databasePath: string
@@ -63,6 +64,8 @@ export class ExodusHost {
   readonly native: NativeRuntime
   private readonly uninstall: () => Promise<void>
   readonly ready: Promise<void>
+  readonly memory: ReturnType<typeof mountHostMemoryRuntime>
+  readonly importCaptureSink: ImportCaptureSink
   private readonly creations = new Set<Promise<unknown>>()
   private contextAuthorization: ContextAuthorizationPort | undefined
   private roomContextInjection: boolean
@@ -76,7 +79,9 @@ export class ExodusHost {
   ) {
     this.store = new HostStore(config.databasePath)
     this.native = native
-    this.contextAuthorization = config.contextAuthorization
+    this.memory = mountHostMemoryRuntime(ctx, this.store)
+    this.importCaptureSink = config.importCaptureSink ?? this.memory.captureSink
+    this.contextAuthorization = config.contextAuthorization ?? this.memory.acl.contextAuthorizationPort
     this.roomContextInjection = config.roomContextInjection === true
     const turns: WorkTurns = new Map()
     const stopExecution = installExecution(ctx, this.store, native, () => this.config.workspaceRoot, turns, {
@@ -108,13 +113,14 @@ export class ExodusHost {
       await unprojection()
       unpreset()
     }
-    this.ready = Promise.all([Promise.resolve(unremote), Promise.resolve(unimport), Promise.resolve(unworkspace), unmodels.ready])
+    this.ready = Promise.all([Promise.resolve(unremote), Promise.resolve(unimport), Promise.resolve(unworkspace), unmodels.ready, this.memory.ready])
       .then(() => recoverLifecycle(this.store, native))
       .then(() => deleteRoomSessionOrphans(this.store, native))
       .then(() => recoverMainBindings(this.store, native))
       .then(() => recoverNativeProjection(ctx, this.store))
       .then(() => recoverWorkItems(this.store, native))
       .then(() => recoverRoomProjections(this.store, native))
+      .then(() => this.memory.recoverCaptures())
       .then(() => recoverPendingRequests(this.store, native))
     ctx.effect(() => () => this.dispose(), 'exodus-host: close business owner')
   }
@@ -128,6 +134,7 @@ export class ExodusHost {
       const ids = this.store.db.prepare('SELECT dsh_session_id FROM session_bindings').all() as { dsh_session_id: string }[]
       await Promise.all([drainDispatches(this.store), drainLifecycle(this.store),
         ...ids.map(row => this.ctx.agents.get(row.dsh_session_id as never)?.whenIdle())])
+      await this.memory.dispose()
       this.store.close()
     })()
     return this.disposal

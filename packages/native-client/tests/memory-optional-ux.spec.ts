@@ -169,14 +169,14 @@ describe('live-memory-surface RPC client & protocol parsing', () => {
     expect(called).toEqual(MEMORY_RPC_METHODS.map(m => `exodus-memory/${m}`))
   })
 
-  it('gracefully maps gateway/not-found to alaya_not_configured across read surfaces', async () => {
+  it('reports a missing memory remote as unavailable across read surfaces', async () => {
     const rpc: NativeRpcCaller = {
       async call() {
         return { ok: false, error: { code: 'gateway/not-found', message: 'not mounted' } }
       },
     }
     const surface = createLiveMemorySurface(rpc)
-    const expected = { status: 'unavailable', dataSource: 'live', reason: 'alaya_not_configured' }
+    const expected = { status: 'unavailable', dataSource: 'live', reason: 'service_unavailable' }
 
     expect(await surface.getEngineStatus!()).toEqual(expected)
     expect(await surface.listRecent(MOSS_SCOPE, 5)).toEqual(expected)
@@ -209,7 +209,9 @@ describe('live-memory-surface RPC client & protocol parsing', () => {
         return { ok: true, value: { status: 'ok', dataSource: 'live', value: { enabled: 'bad' } } }
       },
     }
-    await expect(createLiveMemorySurface(badPayloadRpc).getEngineStatus!()).rejects.toThrow()
+    await expect(createLiveMemorySurface(badPayloadRpc).getEngineStatus!()).resolves.toEqual({
+      status: 'unavailable', dataSource: 'live', reason: 'version_mismatch',
+    })
   })
 })
 

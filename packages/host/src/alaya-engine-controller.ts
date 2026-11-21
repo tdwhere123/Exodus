@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
@@ -9,7 +9,6 @@ import {
   type SaveMemoryEngineConfigRequest,
 } from '@exodus/protocol'
 import {
-  ensureAlayaEngineTable,
   readStoredAlayaEngineConfig,
   writeStoredAlayaEngineConfig,
   type StoredAlayaEngineConfig,
@@ -22,11 +21,9 @@ import {
 import {
   AlayaBridgeError,
   AlayaSubprocessBridge,
-  detectAlayaBinaryPath,
-  probeAlayaBinary,
-  readAlayaPackageVersions,
-  type AlayaProbeResult,
 } from './alaya-process-client.ts'
+import { probeAlayaBinary, readAlayaPackageVersions } from './alaya-process-runtime.ts'
+import { detectAlayaBinaryPath, validateAlayaDataDir } from './alaya-runtime-paths.ts'
 import type { ImportCaptureOutcome, ImportCapturePayload, ImportCaptureSink } from './import-batch-processor.ts'
 import { renderRedactedExcerpt } from './import-redactor.ts'
 import type { HostStore } from './store.ts'
@@ -39,19 +36,7 @@ export type AlayaEngineControllerOptions = {
   readonly bridge?: AlayaSubprocessBridge
 }
 
-function defaultAlayaDataDir(store: HostStore, explicit?: string): string {
-  if (explicit && explicit.trim().length > 0) return explicit.trim()
-  try {
-    const rows = store.db.prepare('PRAGMA database_list').all() as { name?: string, file?: string }[]
-    const main = rows.find(row => row.name === 'main')
-    if (main?.file && main.file.trim().length > 0) {
-      return join(dirname(main.file), 'alaya')
-    }
-  } catch { /* fallback to tmpdir */ }
-  return join(tmpdir(), 'exodus-alaya')
-}
-
-function clampUtf8Bytes(text: string, maxBytes: number): { readonly content: string, readonly truncated: boolean } {
+export function clampUtf8Bytes(text: string, maxBytes = MAX_MESSAGE_CONTENT_BYTES): { readonly content: string, readonly truncated: boolean } {
   const buf = Buffer.from(text, 'utf8')
   if (buf.byteLength <= maxBytes) return { content: text, truncated: false }
   let end = maxBytes
@@ -62,23 +47,27 @@ function clampUtf8Bytes(text: string, maxBytes: number): { readonly content: str
 export class AlayaEngineController {
   readonly bridge: AlayaSubprocessBridge
   private readonly defaultDataDir: string
+  private readonly hostDatabase: string | undefined
   private config: StoredAlayaEngineConfig
   private state: MemoryEngineState
   private detectedBinaryPath: string | null
   private daemonVersion: string | null = null
   private protocolVersion: string | null = null
   private message: string | null = null
-  private lastProbe: AlayaProbeResult | null = null
+  private operation: Promise<unknown> = Promise.resolve()
+  private closed = false
 
   constructor(
     private readonly store: HostStore,
     options: AlayaEngineControllerOptions = {},
   ) {
-    ensureAlayaEngineTable(store)
-    this.defaultDataDir = defaultAlayaDataDir(store, options.defaultDataDir)
+    const rows = store.db.prepare('PRAGMA database_list').all() as { name: string, file: string }[]
+    this.hostDatabase = rows.find(row => row.name === 'main')?.file || undefined
+    this.defaultDataDir = validateAlayaDataDir(options.defaultDataDir ?? (this.hostDatabase
+      ? join(dirname(this.hostDatabase), 'alaya') : join(tmpdir(), `exodus-alaya-${randomUUID()}`)), this.hostDatabase)
     this.config = readStoredAlayaEngineConfig(store)
     this.detectedBinaryPath = detectAlayaBinaryPath(this.config.binaryPath)
-    const activeBinary = this.config.binaryPath ?? this.detectedBinaryPath
+    const activeBinary = this.detectedBinaryPath
     if (activeBinary !== null) {
       const versions = readAlayaPackageVersions(activeBinary)
       this.daemonVersion = versions.daemonVersion
@@ -88,7 +77,7 @@ export class AlayaEngineController {
     this.bridge = options.bridge ?? new AlayaSubprocessBridge({
       enabled: false,
       binaryPath: activeBinary,
-      dataDir: this.config.dataDir ?? this.defaultDataDir,
+      dataDir: this.defaultDataDir,
     })
   }
 
@@ -104,47 +93,60 @@ export class AlayaEngineController {
     return this.config.dataDir ?? this.defaultDataDir
   }
 
-  async initialize(): Promise<void> {
-    if (!this.config.enabled) return
-    await this.refreshProbe(this.config.binaryPath ?? this.detectedBinaryPath, true)
+  private validatedDataDir(): string {
+    const current = this.getDataDir()
+    if (validateAlayaDataDir(current, this.hostDatabase) !== current) throw new Error('Alaya data directory changed after configuration')
+    return current
   }
 
-  async getEngineStatus(): Promise<MemoryEngineStatusView> {
-    if (this.config.enabled && this.lastProbe === null) {
-      await this.refreshProbe(this.config.binaryPath ?? this.detectedBinaryPath, true)
-    } else if (this.detectedBinaryPath === null) {
-      this.detectedBinaryPath = detectAlayaBinaryPath(this.config.binaryPath)
-    }
-    return this.buildStatusView()
+  private serialize<T>(work: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error('Alaya engine is closed'))
+    const next = this.operation.then(work, work)
+    this.operation = next
+    return next
   }
 
-  async detectEngine(): Promise<MemoryEngineStatusView> {
+  initialize(): Promise<void> {
+    return this.serialize(async () => {
+      if (this.config.enabled) await this.refreshProbe(this.detectedBinaryPath, true)
+    })
+  }
+
+  getEngineStatus(): Promise<MemoryEngineStatusView> {
+    return this.serialize(async () => this.buildStatusView())
+  }
+
+  detectEngine(): Promise<MemoryEngineStatusView> {
+    return this.serialize(() => this.detect())
+  }
+
+  private async detect(): Promise<MemoryEngineStatusView> {
     this.detectedBinaryPath = detectAlayaBinaryPath(this.config.binaryPath)
-    const targetBinary = this.config.binaryPath ?? this.detectedBinaryPath
-    if (targetBinary !== null) {
-      await this.refreshProbe(targetBinary, this.config.enabled)
-    } else if (this.config.enabled) {
-      this.state = 'degraded'
-      this.message = 'Alaya binary not found'
-      await this.bridge.reconfigure({ enabled: false, binaryPath: null, dataDir: this.getDataDir() })
-    } else {
-      this.message = null
-    }
+    await this.refreshProbe(this.detectedBinaryPath, this.config.enabled)
     return this.buildStatusView()
   }
 
-  async saveEngineConfig(rawRequest: SaveMemoryEngineConfigRequest): Promise<MemoryEngineStatusView> {
+  saveEngineConfig(rawRequest: SaveMemoryEngineConfigRequest): Promise<MemoryEngineStatusView> {
+    return this.serialize(() => this.save(rawRequest))
+  }
+
+  private async save(rawRequest: SaveMemoryEngineConfigRequest): Promise<MemoryEngineStatusView> {
     const request = parseSaveMemoryEngineConfigRequest(rawRequest)
-    const nextDataDir = request.dataDir ?? this.config.dataDir ?? this.defaultDataDir
+    const nextDataDir = validateAlayaDataDir(request.dataDir ?? this.getDataDir(), this.hostDatabase)
     const detected = detectAlayaBinaryPath(request.binaryPath)
+    if (request.binaryPath != null && detected === null) throw new Error('Alaya 路径必须指向宿主认可的已安装入口')
+    if (this.config.dataDir !== null && this.config.dataDir !== nextDataDir && this.hasCapturedData()) {
+      throw new Error('Alaya 数据目录已有捕获记录，不能通过设置切换目录')
+    }
     this.detectedBinaryPath = detected
-    const resolvedBinary = request.binaryPath ?? detected
+    const resolvedBinary = detected
     const now = Date.now()
 
+    await this.bridge.reconfigure({ enabled: false, binaryPath: resolvedBinary, dataDir: nextDataDir })
     this.config = this.store.transact(() => {
       const saved = writeStoredAlayaEngineConfig(this.store, {
         enabled: request.enabled,
-        binaryPath: request.binaryPath ?? (request.enabled ? resolvedBinary : null),
+        binaryPath: request.enabled || request.binaryPath != null ? resolvedBinary : null,
         dataDir: nextDataDir,
         updatedAt: now,
       })
@@ -160,8 +162,6 @@ export class AlayaEngineController {
     if (!this.config.enabled) {
       this.state = 'not_configured'
       this.message = null
-      this.lastProbe = null
-      await this.bridge.reconfigure({ enabled: false, binaryPath: resolvedBinary, dataDir: nextDataDir })
       return this.buildStatusView()
     }
 
@@ -169,21 +169,31 @@ export class AlayaEngineController {
     return this.buildStatusView()
   }
 
+  private hasCapturedData(): boolean {
+    return this.store.db.prepare(`SELECT 1 FROM alaya_sources UNION ALL SELECT 1 FROM alaya_private_purges
+      UNION ALL SELECT 1 FROM alaya_capture_intents LIMIT 1`).get() !== undefined
+  }
+
   private async refreshProbe(binaryPath: string | null, activateBridge: boolean): Promise<void> {
-    const dataDir = this.getDataDir()
+    let dataDir: string
+    try { dataDir = this.validatedDataDir() }
+    catch {
+      this.state = activateBridge ? 'degraded' : 'not_configured'
+      this.message = 'Alaya data directory is invalid'
+      await this.bridge.reconfigure({ enabled: false, binaryPath: null, dataDir: this.defaultDataDir })
+      return
+    }
     if (binaryPath === null) {
-      this.lastProbe = null
       this.daemonVersion = null
       this.protocolVersion = null
+      this.message = activateBridge ? 'Alaya binary not found' : null
       if (activateBridge) {
         this.state = 'degraded'
-        this.message = 'Alaya binary not found'
         await this.bridge.reconfigure({ enabled: false, binaryPath: null, dataDir })
       }
       return
     }
     const probe = await probeAlayaBinary(binaryPath, dataDir)
-    this.lastProbe = probe
     this.daemonVersion = probe.daemonVersion
     this.protocolVersion = probe.protocolVersion
     if (!activateBridge) {
@@ -192,9 +202,9 @@ export class AlayaEngineController {
       return
     }
     if (probe.ok) {
+      await this.bridge.reconfigure({ enabled: true, binaryPath: probe.binaryPath, dataDir })
       this.state = 'connected'
       this.message = null
-      await this.bridge.reconfigure({ enabled: true, binaryPath: probe.binaryPath, dataDir })
     } else {
       this.state = 'degraded'
       this.message = probe.reason
@@ -216,14 +226,21 @@ export class AlayaEngineController {
     }
   }
 
-  dispose(): Promise<void> {
-    return this.bridge.dispose()
+  purgeBotPrivateWorkspace(botId: string): Promise<{ readonly purged: boolean, readonly detail: string }> {
+    return this.serialize(() => this.bridge.purgeBotPrivateWorkspace(botId, this.validatedDataDir()))
+  }
+
+  async dispose(): Promise<void> {
+    this.closed = true
+    await this.operation.catch(() => undefined)
+    await this.bridge.dispose()
   }
 }
 
 export function createAlayaImportCaptureSink(
   bridge: AlayaProcessBridge,
   acl?: AlayaAclKernel,
+  isAuthorized?: (payload: ImportCapturePayload) => boolean,
 ): ImportCaptureSink {
   return {
     async capture(payload: ImportCapturePayload): Promise<ImportCaptureOutcome> {
@@ -236,14 +253,14 @@ export function createAlayaImportCaptureSink(
       const workspaceId = botAlayaWorkspaceId(payload.authorizedBotId)
       try {
         for (let offset = 0; offset < payload.occurrences.length; offset += MAX_MESSAGES_PER_CAPTURE_ROUND) {
+          if (isAuthorized?.(payload) === false) return { kind: 'failed', reason: 'import_authorization_changed' }
           const chunk = payload.occurrences.slice(offset, offset + MAX_MESSAGES_PER_CAPTURE_ROUND)
-          const isFinal = offset + chunk.length >= payload.occurrences.length
-          const messages = chunk.map((occ, idx) => {
+          const messages = chunk.map(occ => {
             const rendered = renderRedactedExcerpt(occ.spans)
             const clamped = clampUtf8Bytes(rendered, MAX_MESSAGE_CONTENT_BYTES)
             return {
               messageId: occ.messageId,
-              position: offset + idx,
+              position: occ.lineNumber,
               role: occ.role,
               content: clamped.content,
               completeness: (clamped.truncated ? 'excerpt' : 'complete') as 'complete' | 'excerpt',
@@ -254,11 +271,14 @@ export function createAlayaImportCaptureSink(
             workspaceId,
             container: { scope: 'exodus_import', id: payload.sessionKey },
             messages,
-            closesTail: isFinal,
+            closesTail: true,
           })
+          if (captured.messageSources.length !== messages.length) {
+            return { kind: 'unknown_pending_reconcile', reason: 'alaya_capture_receipt_incomplete' }
+          }
           if (acl !== undefined) {
             for (const src of captured.messageSources) {
-              const occ = chunk.find(item => item.messageId === src.occurrenceId)
+              const occ = chunk.find(item => item.messageId === src.messageId)
               const rendered = occ ? renderRedactedExcerpt(occ.spans) : ''
               acl.admitSource({
                 sourceRef: sourceRef(`${payload.sourceRef}#${src.occurrenceId}`),

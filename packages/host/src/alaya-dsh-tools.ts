@@ -1,8 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { botId, roomId, sourceRef, type BotId, type RoomId, type SessionBinding } from '@exodus/protocol'
+import { botId, memoryRef, roomId, sourceRef, type BotId, type RoomId, type SessionBinding } from '@exodus/protocol'
 import type { AlayaEngineController } from './alaya-engine-controller.ts'
+import { authorizeAlayaMemory } from './alaya-memory-access.ts'
+import { isRetiredMemory } from './alaya-engine-schema.ts'
 import { botAlayaWorkspaceId, roomAlayaWorkspaceId, type AlayaAclKernel } from './alaya-ports.ts'
 import { bindingBySession, managedBindingBySession } from './bindings.ts'
 import { denied } from './errors.ts'
@@ -59,11 +61,11 @@ export function mountAlayaDshTools(
   options: {
     readonly store: HostStore
     readonly controller: AlayaEngineController
-    readonly acl?: AlayaAclKernel
+    readonly acl: AlayaAclKernel
   },
 ): () => void {
   const { store, controller, acl } = options
-  const workerRestrictions = new WeakMap<Agent, () => void>()
+  const workerRestrictions = new Map<Agent, () => void>()
   let syncingWorkers = false
 
   const enforceWorkerExclusion = (agent: Agent) => {
@@ -71,14 +73,14 @@ export function mountAlayaDshTools(
     syncingWorkers = true
     try {
       workerRestrictions.set(agent, () => {})
-      agent.ctx.tools.guard((exec) => {
+      const unguard = agent.ctx.tools.guard((exec) => {
         if (exec.name === EXODUS_MEMORY_RECALL_TOOL_NAME || exec.name === EXODUS_MEMORY_OPEN_SOURCE_TOOL_NAME) {
           return 'ephemeral worker cannot access memory tools'
         }
         return undefined
       })
       const release = agent.ctx.tools.restrict({ deny: [...EXODUS_MEMORY_TOOLS] })
-      workerRestrictions.set(agent, release)
+      workerRestrictions.set(agent, () => { unguard(); release() })
     } finally {
       syncingWorkers = false
     }
@@ -86,8 +88,19 @@ export function mountAlayaDshTools(
 
   for (const agent of ctx.get('agents')?.list() ?? []) enforceWorkerExclusion(agent)
   const offCreated = ctx.on('agent/created', ({ agent }) => { enforceWorkerExclusion(agent); return undefined }, { prepend: true })
+  const offDisposed = ctx.on('agent/disposed', ({ agent }) => {
+    const release = workerRestrictions.get(agent)
+    workerRestrictions.delete(agent)
+    release?.()
+  })
   const offTools = ctx.on('tools/change', () => {
-    for (const agent of ctx.get('agents')?.list() ?? []) enforceWorkerExclusion(agent)
+    const agents = new Set(ctx.get('agents')?.list() ?? [])
+    for (const [agent, release] of workerRestrictions) {
+      if (agents.has(agent)) continue
+      workerRestrictions.delete(agent)
+      release()
+    }
+    for (const agent of agents) enforceWorkerExclusion(agent)
   })
 
   const unregisterRecall = ctx.tools.register(defineTool({
@@ -126,14 +139,16 @@ export function mountAlayaDshTools(
         ? roomAlayaWorkspaceId(caller.roomId)
         : botAlayaWorkspaceId(caller.botId)
       const page = await controller.bridge.recall({ workspaceId, query: args.query.trim(), maxResults })
-      const authorizedItems = acl === undefined
-        ? page.items
-        : acl.filterAuthorizedMemories(caller, page.items).allowed.filter(item =>
-          item.sourceRefs.every(ref => acl.canCallerReadSource(caller, ref)))
+      exec.signal.throwIfAborted()
+      resolveAdmittedMemoryCaller(store, exec.agent?.session.id)
+      const authorizedItems = page.items.flatMap(item => {
+        const sourceRefs = authorizeAlayaMemory(store, acl, caller, workspaceId, item.memoryRef, item.sourceRefs)
+        return sourceRefs === null ? [] : [{ ...item, sourceRefs }]
+      })
       return {
         status: 'ok' as const,
         reason: null,
-        deliveryId: page.deliveryId,
+        deliveryId: authorizedItems.length === 0 ? null : page.deliveryId,
         items: authorizedItems.map(item => ({
           memoryRef: item.memoryRef,
           excerpt: item.excerpt,
@@ -170,30 +185,32 @@ export function mountAlayaDshTools(
         throw denied('exodus_memory_open_source requires a non-empty sourceRef')
       }
       const ref = sourceRef(args.sourceRef.trim())
-      if (acl !== undefined && !acl.canCallerReadSource(caller, ref)) {
+      if (!acl.canCallerReadSource(caller, ref)) {
         throw denied(`caller is not authorized to read source "${ref}"`)
       }
       if (!controller.isEnabled() || !controller.bridge.isEnabled()) {
         return { status: 'unavailable' as const, reason: 'alaya_not_configured', source: null }
       }
-      const resolvedViews = acl === undefined ? [] : acl.resolveSourceViews(caller, [ref])
       const workspaceId = caller.roomId !== null
         ? roomAlayaWorkspaceId(caller.roomId)
         : botAlayaWorkspaceId(caller.botId)
-      const pointer = typeof args.memoryId === 'string' && args.memoryId.trim().length > 0
-        ? await controller.bridge.openPointer({ workspaceId, memoryId: args.memoryId.trim() })
-        : null
-      if (pointer !== null && acl !== undefined) {
-        const forbidden = pointer.evidenceRefs.some(ev => !acl.canCallerReadSource(caller, sourceRef(ev)))
-        if (forbidden) throw denied('caller is not authorized to inspect referenced evidence')
-      }
+      const target = typeof args.memoryId === 'string' && args.memoryId.trim() ? memoryRef(args.memoryId.trim()) : null
+      if (target !== null && isRetiredMemory(store, target)) throw denied('memory pointer is unavailable')
+      const pointer = target === null ? null : await controller.bridge.openPointer({ workspaceId, memoryId: target })
+      exec.signal.throwIfAborted()
+      resolveAdmittedMemoryCaller(store, exec.agent?.session.id)
+      if (!acl.canCallerReadSource(caller, ref)) throw denied('source access changed')
+      const refs = target === null || pointer === null ? null
+        : authorizeAlayaMemory(store, acl, caller, workspaceId, target, pointer.evidenceRefs)
+      if (target !== null && !refs?.includes(ref)) throw denied('caller is not authorized to inspect referenced evidence')
+      const resolvedViews = acl.resolveSourceViews(caller, [ref])
       return {
         status: 'ok' as const,
         reason: null,
         source: {
           sourceRef: ref,
           views: resolvedViews.map(v => ({ ...v })),
-          pointer: pointer === null ? null : { ...pointer, evidenceRefs: [...pointer.evidenceRefs] },
+          pointer: pointer === null ? null : { ...pointer, evidenceRefs: [...(refs ?? [])] },
         },
       }
     },
@@ -201,8 +218,11 @@ export function mountAlayaDshTools(
 
   return () => {
     offCreated()
+    offDisposed()
     offTools()
     unregisterRecall()
     unregisterOpenSource()
+    for (const release of workerRestrictions.values()) release()
+    workerRestrictions.clear()
   }
 }

@@ -234,7 +234,7 @@ class ExodusImportRemote extends TypertRemoteService {
 
   constructor(ctx: Context, private readonly host: ExodusHost) {
     super(ctx, 'exodusImportRemote', { namespace: 'exodus-import' })
-    this.service = createImportService(host.store, () => host.config.importCaptureSink)
+    this.service = createImportService(host.store, () => host.importCaptureSink)
   }
 
   async invokeImport(request: unknown): Promise<unknown> {

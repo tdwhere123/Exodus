@@ -4,6 +4,7 @@ import {
   type ContextDeliveryEvidence, type ContextDeliveryView, type ConversationViewRef, type RoomContextCandidate,
 } from '@exodus/protocol'
 import type { AlayaAclKernel } from './alaya-ports.ts'
+import { isRetiredMemory } from './alaya-engine-schema.ts'
 import {
   activeAlayaRoomMember, alayaGrant, alayaSource, botLifecycle, canonicalRoomSourceRef, canReadAlayaSource, currentAlayaGrantVersion,
   type AlayaCaller, type AlayaSourceRow,
@@ -106,6 +107,7 @@ function authorizeCandidate(store: HostStore, caller: BotCaller, candidate: Room
 }
 
 function canReadContextRef(store: HostStore, caller: BotCaller, ref: ContextRef, replayVersion?: number): boolean {
+  if (isRetiredMemory(store, ref.sourceRef)) return false
   const room = caller.roomId
   const prefix = `room:${room}:msg:`
   const captured = alayaSource(store, ref.sourceRef) ?? (room !== null && ref.sourceRef.startsWith(prefix)
@@ -231,7 +233,8 @@ export function readContextDelivery(store: HostStore, view: ConversationViewRef)
   if (row === undefined) return { status: 'evidence_unavailable', reason: 'snapshot_not_persisted' }
   const evidence = JSON.parse(row.evidence_json) as ContextDeliveryEvidence
   const caller: BotCaller = { kind: 'bot_execution', botId: evidence.botId, roomId: evidence.roomId }
-  const entries = (JSON.parse(row.entries_json) as DeliveredEntries).filter(entry => entry.sourceRef !== null
+  const entries = (JSON.parse(row.entries_json) as DeliveredEntries).filter(entry => !isRetiredMemory(store, entry.memoryRef)
+    && entry.sourceRef !== null
     && evidence.fragments.some(fragment => fragment.sourceRef === entry.sourceRef
       && canReadContextRef(store, caller, fragment, fragment.grantVersion)))
   return deliveryView(evidence, entries)

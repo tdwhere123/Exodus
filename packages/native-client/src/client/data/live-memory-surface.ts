@@ -31,16 +31,6 @@ const parseMemoryRefReceipt = parseSurfaceReceipt<MemoryRef>(value => {
   return toMemoryRef(value)
 })
 
-const NOT_FOUND_AS_UNCONFIGURED: ReadonlySet<MemoryRpcMethod> = new Set([
-  'getEngineStatus',
-  'listRecent',
-  'search',
-  'getDetail',
-  'getGraph',
-  'getSource',
-  'getContextDelivery',
-])
-
 async function callMemoryResult<T>(
   rpc: NativeRpcCaller,
   method: MemoryRpcMethod,
@@ -55,22 +45,16 @@ async function callMemoryResult<T>(
   }
   if (!result.ok) {
     const code = result.error?.code
-    if (code === 'remote-access/denied') {
+    if (code === 'remote-access/denied' || code === 'gateway/input-invalid' || code === 'gateway/bad-request') {
       return { status: 'denied', dataSource: 'live', reason: result.error?.message ?? 'denied' }
     }
-    if (code === 'gateway/not-found') {
-      return {
-        status: 'unavailable',
-        dataSource: 'live',
-        reason: NOT_FOUND_AS_UNCONFIGURED.has(method) ? 'alaya_not_configured' : 'service_unavailable',
-      }
-    }
-    if (code === 'gateway/unavailable') {
+    if (code === 'gateway/unavailable' || code === 'gateway/not-found') {
       return { status: 'unavailable', dataSource: 'live', reason: 'service_unavailable' }
     }
     return { status: 'unavailable', dataSource: 'live', reason: 'transport_error' }
   }
-  return parse(result.value)
+  try { return parse(result.value) }
+  catch { return { status: 'unavailable', dataSource: 'live', reason: 'version_mismatch' } }
 }
 
 async function callMemoryReceipt(
@@ -96,7 +80,11 @@ async function callMemoryReceipt(
     }
     return { status: 'unknown_pending_reconcile', dataSource: 'live', requestId }
   }
-  return parseMemoryRefReceipt(result.value)
+  try {
+    const receipt = parseMemoryRefReceipt(result.value)
+    if (receipt.requestId === requestId) return receipt
+  } catch { /* the server may have applied the mutation */ }
+  return { status: 'unknown_pending_reconcile', dataSource: 'live', requestId }
 }
 
 export function createLiveMemorySurface(rpc: NativeRpcCaller): MemorySurfacePort {

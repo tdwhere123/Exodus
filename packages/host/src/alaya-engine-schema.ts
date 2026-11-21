@@ -12,16 +12,6 @@ import {
 import type { HostStore } from './store.ts'
 
 export const ALAYA_ENGINE_MIGRATION_SQL = `
-CREATE TABLE alaya_engine_config (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  enabled INTEGER NOT NULL DEFAULT 0,
-  binary_path TEXT,
-  data_dir TEXT,
-  updated_at INTEGER NOT NULL
-);
-`
-
-const ALAYA_ENGINE_AUX_SQL = `
 CREATE TABLE IF NOT EXISTS alaya_engine_config (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   enabled INTEGER NOT NULL DEFAULT 0,
@@ -34,6 +24,7 @@ CREATE TABLE IF NOT EXISTS alaya_governance_requests (
   request_id TEXT PRIMARY KEY,
   payload_digest TEXT NOT NULL,
   receipt_json TEXT NOT NULL,
+  pending_retire_ref TEXT,
   created_at INTEGER NOT NULL
 );
 
@@ -44,6 +35,24 @@ CREATE TABLE IF NOT EXISTS alaya_memory_workspace_index (
   source_refs_json TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE alaya_memory_retirements (
+  memory_ref TEXT PRIMARY KEY,
+  retired_at INTEGER NOT NULL
+);
+
+CREATE TABLE alaya_capture_intents (
+  channel TEXT NOT NULL CHECK (channel IN ('main', 'fork', 'room')),
+  container_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  source_version INTEGER NOT NULL,
+  owner_bot_id TEXT,
+  PRIMARY KEY (channel, container_id, message_id, source_version)
+);
+
+CREATE INDEX alaya_upstream_source_lookup ON alaya_sources (workspace_id, alaya_source_id);
+CREATE INDEX alaya_upstream_root_lookup ON alaya_sources (workspace_id, alaya_root_id);
+CREATE INDEX alaya_pending_retire_lookup ON alaya_governance_requests (pending_retire_ref) WHERE pending_retire_ref IS NOT NULL;
 `
 
 export type StoredAlayaEngineConfig = {
@@ -78,13 +87,16 @@ const parseMemoryReceipt = parseSurfaceReceipt(value => {
   return memoryRef(value)
 })
 
-/** Idempotently initializes the Alaya engine config and governance receipt tables. */
-export function ensureAlayaEngineTable(store: HostStore): void {
-  store.db.exec(ALAYA_ENGINE_AUX_SQL)
+export function isRetiredMemory(store: HostStore, ref: string): boolean {
+  return store.db.prepare(`SELECT 1 FROM alaya_memory_retirements WHERE memory_ref = ?
+    UNION ALL SELECT 1 FROM alaya_governance_requests WHERE pending_retire_ref = ? LIMIT 1`).get(ref, ref) !== undefined
+}
+
+export function retireMemory(store: HostStore, ref: string): void {
+  store.db.prepare('INSERT OR IGNORE INTO alaya_memory_retirements VALUES (?, ?)').run(ref, Date.now())
 }
 
 export function readStoredAlayaEngineConfig(store: HostStore): StoredAlayaEngineConfig {
-  ensureAlayaEngineTable(store)
   const row = store.db.prepare(
     'SELECT enabled, binary_path, data_dir, updated_at FROM alaya_engine_config WHERE id = 1',
   ).get() as EngineConfigRow | undefined
@@ -108,7 +120,6 @@ export function writeStoredAlayaEngineConfig(
     readonly updatedAt?: number
   },
 ): StoredAlayaEngineConfig {
-  ensureAlayaEngineTable(store)
   const updatedAt = config.updatedAt ?? Date.now()
   store.db.prepare(`
     INSERT INTO alaya_engine_config (id, enabled, binary_path, data_dir, updated_at)
@@ -145,7 +156,6 @@ export function readStoredGovernanceReceipt(
   store: HostStore,
   requestId: string,
 ): { readonly payloadDigest: string, readonly receipt: SurfaceReceipt<MemoryRef> } | null {
-  ensureAlayaEngineTable(store)
   const row = store.db.prepare(
     'SELECT payload_digest, receipt_json FROM alaya_governance_requests WHERE request_id = ?',
   ).get(requestId) as GovernanceRequestRow | undefined
@@ -162,14 +172,16 @@ export function writeStoredGovernanceReceipt(
     readonly requestId: string
     readonly payloadDigest: string
     readonly receipt: SurfaceReceipt<MemoryRef>
+    readonly pendingRetireRef?: MemoryRef
     readonly createdAt?: number
   },
 ): void {
-  ensureAlayaEngineTable(store)
   store.db.prepare(`
-    INSERT OR IGNORE INTO alaya_governance_requests (request_id, payload_digest, receipt_json, created_at)
-    VALUES (?, ?, ?, ?)
-  `).run(input.requestId, input.payloadDigest, JSON.stringify(input.receipt), input.createdAt ?? Date.now())
+    INSERT INTO alaya_governance_requests (request_id, payload_digest, receipt_json, pending_retire_ref, created_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(request_id) DO UPDATE SET receipt_json = excluded.receipt_json, pending_retire_ref = excluded.pending_retire_ref
+    WHERE payload_digest = excluded.payload_digest
+  `).run(input.requestId, input.payloadDigest, JSON.stringify(input.receipt), input.pendingRetireRef ?? null, input.createdAt ?? Date.now())
 }
 
 export function upsertMemoryWorkspaceEntry(
@@ -182,7 +194,6 @@ export function upsertMemoryWorkspaceEntry(
     readonly updatedAt?: number
   },
 ): void {
-  ensureAlayaEngineTable(store)
   store.db.prepare(`
     INSERT INTO alaya_memory_workspace_index (memory_ref, workspace_id, scope_json, source_refs_json, updated_at)
     VALUES (?, ?, ?, ?, ?)
@@ -210,7 +221,6 @@ export function readMemoryWorkspaceEntry(
   readonly sourceRefs: readonly SourceRef[]
   readonly updatedAt: number
 } | null {
-  ensureAlayaEngineTable(store)
   const row = store.db.prepare(
     'SELECT memory_ref, workspace_id, scope_json, source_refs_json, updated_at FROM alaya_memory_workspace_index WHERE memory_ref = ?',
   ).get(ref) as MemoryWorkspaceIndexRow | undefined

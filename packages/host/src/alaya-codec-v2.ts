@@ -181,10 +181,10 @@ export const GOVERNANCE_CAPABILITY_REASONS = Object.freeze({
   manage_grants: 'audience grants are enforced by Exodus Host ACL',
 })
 
-export function governanceCapabilitiesView(): GovernanceStatusView['capabilities'] {
+export function governanceCapabilitiesView(memoryObject = true): GovernanceStatusView['capabilities'] {
   return {
-    correct: { state: 'available' },
-    retire: { state: 'available' },
+    correct: { state: memoryObject ? 'available' : 'not_wired' },
+    retire: { state: memoryObject ? 'available' : 'not_wired' },
     remember: { state: 'not_wired' },
     manage_grants: { state: 'not_wired' },
   }

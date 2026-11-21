@@ -58,7 +58,8 @@ function erasePrivateAlayaMetadata(store: HostStore, botId: string, version: num
   const workspace = botAlayaWorkspaceId(botId)
   const data = store.db.prepare(`SELECT 1 FROM alaya_sources
     WHERE owner_bot_id = ? AND audience_scope = 'agent_private' AND privacy_state <> 'erased'
-    UNION ALL SELECT 1 FROM alaya_memory_index WHERE workspace_id = ? LIMIT 1`).get(botId, workspace)
+    UNION ALL SELECT 1 FROM alaya_memory_index WHERE workspace_id = ?
+    UNION ALL SELECT 1 FROM alaya_capture_intents WHERE owner_bot_id = ? LIMIT 1`).get(botId, workspace, botId)
   if (data !== undefined) store.db.prepare("INSERT OR IGNORE INTO alaya_private_purges VALUES (?, 'pending', NULL)").run(botId)
   store.db.prepare(`UPDATE alaya_source_grants SET state = 'revoked', grant_version = ?, reason = 'private source erased'
     WHERE state <> 'revoked' AND source_ref IN (
@@ -72,6 +73,8 @@ function erasePrivateAlayaMetadata(store: HostStore, botId: string, version: num
     SELECT source_ref FROM alaya_sources WHERE owner_bot_id = ? AND audience_scope = 'agent_private'
   )`).run(botId)
   store.db.prepare('DELETE FROM alaya_memory_index WHERE workspace_id = ?').run(workspace)
+  store.db.prepare('DELETE FROM alaya_memory_workspace_index WHERE workspace_id = ?').run(workspace)
+  store.db.prepare('DELETE FROM alaya_capture_intents WHERE owner_bot_id = ?').run(botId)
   store.db.prepare(`DELETE FROM alaya_context_snapshots WHERE binding_id IN (
     SELECT binding_id FROM session_bindings WHERE bot_id = ? OR caller_bot_id = ?
   )`).run(botId, botId)

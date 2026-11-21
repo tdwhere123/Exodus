@@ -14,9 +14,11 @@ import {
 import { GOVERNANCE_CAPABILITY_REASONS, governanceCapabilitiesView, mapAlayaEdgeToRelationEdge } from './alaya-codec-v2.ts'
 import type { AlayaEngineController } from './alaya-engine-controller.ts'
 import {
-  digestGovernancePayload, readMemoryWorkspaceEntry, readStoredGovernanceReceipt,
+  digestGovernancePayload, isRetiredMemory, readMemoryWorkspaceEntry, readStoredGovernanceReceipt, retireMemory,
   upsertMemoryWorkspaceEntry, writeStoredGovernanceReceipt,
 } from './alaya-engine-schema.ts'
+import { authorizeAlayaMemory, ownerMemoryCaller, scopeForAlayaWorkspace } from './alaya-memory-access.ts'
+import { advanceAlayaGrantVersion, currentAlayaGrantVersion } from './alaya-source-access.ts'
 import { botAlayaWorkspaceId, roomAlayaWorkspaceId, type AlayaAclKernel, type AlayaWorkspaceId } from './alaya-ports.ts'
 import { AlayaBridgeError } from './alaya-process-client.ts'
 import { listBots } from './identity.ts'
@@ -26,7 +28,7 @@ import type { HostStore } from './store.ts'
 export type MemoryRemoteOptions = {
   readonly store: HostStore
   readonly controller: AlayaEngineController
-  readonly acl?: AlayaAclKernel
+  readonly acl: AlayaAclKernel
   readonly ready?: Promise<void>
 }
 
@@ -142,21 +144,21 @@ const resultParsers = {
   submitGovernance: parseSurfaceReceipt(value => memoryRef(requireNonEmptyStr(value, 'memoryRef'))),
 } satisfies Record<MemoryRpcMethod, (value: unknown) => unknown>
 
-function scopeForWorkspace(workspaceId: AlayaWorkspaceId): MemoryScope {
-  if (workspaceId.startsWith('exodus_room_')) {
-    return { kind: 'room_shared', roomId: workspaceId.slice('exodus_room_'.length) as never }
-  }
-  return { kind: 'bot', botId: workspaceId.slice('exodus_bot_'.length) as never }
+type MemoryPointer = NonNullable<Awaited<ReturnType<AlayaEngineController['bridge']['openPointer']>>>
+type ResolvedMemory = {
+  workspaceId: AlayaWorkspaceId
+  scope: MemoryScope
+  pointer: MemoryPointer
+  sourceRefs: readonly SourceRef[]
 }
 
 function workspacesForScope(store: HostStore, scope: MemoryScope): readonly AlayaWorkspaceId[] {
-  if (scope.kind === 'bot') return [botAlayaWorkspaceId(scope.botId)]
-  if (scope.kind === 'room_shared') return [roomAlayaWorkspaceId(scope.roomId)]
-  if (scope.lens.kind === 'bot') return [botAlayaWorkspaceId(scope.lens.botId)]
-  if (scope.lens.kind === 'room_shared') return [roomAlayaWorkspaceId(scope.lens.roomId)]
+  const lens = scope.kind === 'user_admin' ? scope.lens : scope
+  const bots = listBots(store).filter(b => b.lifecycleState !== 'deleted_tombstone')
+  const rooms = listRooms(store)
   return [
-    ...listBots(store).filter(b => b.lifecycleState !== 'deleted_tombstone').map(b => botAlayaWorkspaceId(b.botId)),
-    ...listRooms(store).map(r => roomAlayaWorkspaceId(r.roomId)),
+    ...bots.filter(b => lens.kind === 'all' || (lens.kind === 'bot' && lens.botId === b.botId)).map(b => botAlayaWorkspaceId(b.botId)),
+    ...rooms.filter(r => lens.kind === 'all' || (lens.kind === 'room_shared' && lens.roomId === r.roomId)).map(r => roomAlayaWorkspaceId(r.roomId)),
   ]
 }
 
@@ -193,7 +195,10 @@ class MemorySurfaceHandler {
   }
 
   async saveEngineConfig(req: SaveMemoryEngineConfigRequest): Promise<SurfaceResult<MemoryEngineStatusView>> {
-    return { status: 'ok', dataSource: 'live', value: await this.controller.saveEngineConfig(req) }
+    try { return { status: 'ok', dataSource: 'live', value: await this.controller.saveEngineConfig(req) } }
+    catch (error) {
+      return { status: 'denied', dataSource: 'live', reason: error instanceof Error ? error.message : 'invalid_engine_configuration' }
+    }
   }
 
   listRecent(scope: MemoryScope, limit: number): Promise<SurfaceResult<MemoryPage>> {
@@ -212,7 +217,7 @@ class MemorySurfaceHandler {
       return { status: 'ok', dataSource: 'live', value: { items: [], continuation: null, completeness: 'complete', grantVersion: null } }
     }
     const items: MemoryItemView[] = []
-    let grantVersion: number | null = null
+    const authorized = []
     let nextCont: string | null = null
     let completeness: 'complete' | 'partial' | 'unknown' = 'complete'
     try {
@@ -222,19 +227,22 @@ class MemorySurfaceHandler {
         })
         if (workspaces.length === 1) nextCont = page.continuation
         if (page.completeness !== 'complete') completeness = page.completeness
-        const auth = this.acl !== undefined
-          ? this.acl.filterAuthorizedMemories({ kind: 'owner_admin', scope }, page.items)
-          : { allowed: page.items, grantVersion: null }
-        if (auth.grantVersion !== null) grantVersion = auth.grantVersion
-        const wsScope = scopeForWorkspace(workspaceId)
-        for (const cand of auth.allowed) {
-          upsertMemoryWorkspaceEntry(this.store, { memoryRef: cand.memoryRef, workspaceId, scope: wsScope, sourceRefs: cand.sourceRefs })
-          items.push({ memoryRef: cand.memoryRef, scope: wsScope, excerpt: cand.excerpt, updatedAt: cand.updatedAt, sourceCount: cand.sourceRefs.length })
-          if (items.length >= limit) break
+        for (const candidate of page.items) {
+          const sourceRefs = authorizeAlayaMemory(this.store, this.acl, { kind: 'owner_admin', scope },
+            workspaceId, candidate.memoryRef, candidate.sourceRefs)
+          if (sourceRefs !== null) authorized.push({ ...candidate, sourceRefs })
         }
-        if (items.length >= limit) break
+        if (authorized.length >= limit) break
       }
-      return { status: 'ok', dataSource: 'live', value: { items, continuation: nextCont, completeness, grantVersion } }
+      const final = this.acl.filterAuthorizedMemories({ kind: 'owner_admin', scope }, authorized)
+      for (const candidate of final.allowed.slice(0, limit)) {
+        const wsScope = scopeForAlayaWorkspace(candidate.workspaceId)
+        upsertMemoryWorkspaceEntry(this.store, { memoryRef: candidate.memoryRef, workspaceId: candidate.workspaceId,
+          scope: wsScope, sourceRefs: candidate.sourceRefs })
+        items.push({ memoryRef: candidate.memoryRef, scope: wsScope, excerpt: candidate.excerpt,
+          updatedAt: candidate.updatedAt, sourceCount: candidate.sourceRefs.length })
+      }
+      return { status: 'ok', dataSource: 'live', value: { items, continuation: nextCont, completeness, grantVersion: final.grantVersion } }
     } catch (error) { return mapBridgeFailure(error) }
   }
 
@@ -244,15 +252,9 @@ class MemorySurfaceHandler {
     try {
       const resolved = await this.resolveMemoryWorkspace(ref)
       if (resolved === null) return { status: 'denied', dataSource: 'live', reason: 'memory_not_found' }
-      const adminScope: MemoryScope = { kind: 'user_admin', lens: { kind: 'all' } }
-      const rawRefs = resolved.pointer.evidenceRefs.map(sourceRef)
-      const authorizedRefs = this.acl ? rawRefs.filter(sr => this.acl!.canCallerReadSource({ kind: 'owner_admin', scope: adminScope }, sr)) : rawRefs
-      const sources = this.acl ? this.acl.resolveSourceViews({ kind: 'owner_admin', scope: adminScope }, authorizedRefs) : []
-      const neighbors = await this.controller.bridge.exploreGraph({ workspaceId: resolved.workspaceId, memoryId: ref })
-      const nodes: GraphNodeView[] = [
-        { memoryRef: ref, label: resolved.pointer.body.slice(0, 64), updatedAt: resolved.pointer.updatedAt, layer: 'cognition', group: null },
-        ...neighbors.map(n => ({ memoryRef: memoryRef(n.memoryId), label: n.memoryId, updatedAt: null, layer: 'cognition' as const, group: null })),
-      ]
+      const graph = await this.focusedGraph(ownerMemoryCaller.scope, ref, resolved)
+      if (graph === null) return { status: 'denied', dataSource: 'live', reason: 'memory_not_found' }
+      const sources = this.acl.resolveSourceViews(ownerMemoryCaller, resolved.sourceRefs)
       return {
         status: 'ok',
         dataSource: 'live',
@@ -262,16 +264,9 @@ class MemorySurfaceHandler {
           body: resolved.pointer.body,
           updatedAt: resolved.pointer.updatedAt,
           sources,
-          graph: {
-            nodes,
-            edges: neighbors.map(n => mapAlayaEdgeToRelationEdge(ref, n)),
-            focus: ref,
-            continuation: null,
-            completeness: 'complete',
-            grantVersion: null,
-          },
-          grantVersion: null,
-          governance: { capabilities: governanceCapabilitiesView(), current: { state: 'idle' } },
+          graph,
+          grantVersion: graph.grantVersion,
+          governance: { capabilities: governanceCapabilitiesView(!ref.startsWith('src:')), current: { state: 'idle' } },
         },
       }
     } catch (error) { return mapBridgeFailure(error) }
@@ -282,24 +277,10 @@ class MemorySurfaceHandler {
     if (blocked !== null) return blocked
     try {
       if (focus !== null) {
-        const resolved = await this.resolveMemoryWorkspace(focus)
-        if (resolved === null) return { status: 'denied', dataSource: 'live', reason: 'memory_not_found' }
-        const neighbors = await this.controller.bridge.exploreGraph({ workspaceId: resolved.workspaceId, memoryId: focus })
-        return {
-          status: 'ok',
-          dataSource: 'live',
-          value: {
-            nodes: [
-              { memoryRef: focus, label: resolved.pointer.body.slice(0, 64), updatedAt: resolved.pointer.updatedAt, layer: 'cognition', group: null },
-              ...neighbors.map(n => ({ memoryRef: memoryRef(n.memoryId), label: n.memoryId, updatedAt: null, layer: 'cognition' as const, group: null })),
-            ],
-            edges: neighbors.map(n => mapAlayaEdgeToRelationEdge(focus, n)),
-            focus,
-            continuation: null,
-            completeness: 'complete',
-            grantVersion: null,
-          },
-        }
+        const resolved = await this.resolveMemoryWorkspace(focus, scope)
+        const value = resolved === null ? null : await this.focusedGraph(scope, focus, resolved)
+        return value === null ? { status: 'denied', dataSource: 'live', reason: 'memory_not_found' }
+          : { status: 'ok', dataSource: 'live', value }
       }
       const recent = await this.listRecent(scope, 24)
       if (recent.status !== 'ok') return recent
@@ -317,7 +298,6 @@ class MemorySurfaceHandler {
   async getSource(scope: MemoryScope, ref: SourceRef): Promise<SurfaceResult<ExternalSourceView>> {
     if (!this.controller.isEnabled()) return unavailable('alaya_not_configured')
     if (this.controller.getState() !== 'connected') return unavailable('alaya_not_connected')
-    if (this.acl === undefined) return { status: 'unavailable', dataSource: 'live', reason: 'service_unavailable' }
     const view = this.acl.readAuthorizedExternalSource(scope, ref)
     return view === null ? { status: 'denied', dataSource: 'live', reason: 'source_access_denied' } : { status: 'ok', dataSource: 'live', value: view }
   }
@@ -326,34 +306,48 @@ class MemorySurfaceHandler {
     if (!this.controller.isEnabled()) return unavailable('alaya_not_configured')
     if (this.controller.getState() !== 'connected') return unavailable('alaya_not_connected')
     if (view.kind === 'worker') return { status: 'denied', dataSource: 'live', reason: 'ephemeral_worker_has_no_memory' }
-    return { status: 'ok', dataSource: 'live', value: this.acl ? this.acl.readContextDelivery(view) : { status: 'no_request_yet' } }
+    return { status: 'ok', dataSource: 'live', value: this.acl.readContextDelivery(view) }
   }
 
   async submitGovernance(req: MemoryRpcRequests['submitGovernance']): Promise<SurfaceReceipt<MemoryRef>> {
-    if (!this.controller.isEnabled()) return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'alaya_not_configured' }
-    if (this.controller.getState() !== 'connected' || !this.controller.bridge.isEnabled()) {
-      return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'alaya_not_connected' }
-    }
     const payloadDigest = digestGovernancePayload({
       memoryRef: req.memoryRef, action: req.action,
       ...(req.note !== undefined ? { note: req.note } : {}),
       ...(req.correction !== undefined ? { correctedText: req.correction.correctedText } : {}),
     })
-    const existing = readStoredGovernanceReceipt(this.store, req.requestId)
-    if (existing !== null) {
-      return existing.payloadDigest === payloadDigest
+    const replay = () => {
+      const existing = readStoredGovernanceReceipt(this.store, req.requestId)
+      return existing === null ? null : existing.payloadDigest === payloadDigest
         ? existing.receipt
-        : { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'request_id_conflict' }
+        : { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'request_id_conflict' } as const
+    }
+    const existing = replay()
+    if (existing !== null) return existing
+    const readiness = this.ensureReady()
+    if (readiness?.status === 'unavailable') {
+      return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: readiness.reason }
     }
     if (req.action === 'remember') return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: GOVERNANCE_CAPABILITY_REASONS.remember }
     if (req.action === 'manage_grants') return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: GOVERNANCE_CAPABILITY_REASONS.manage_grants }
     if (req.action === 'correct' && !req.correction?.correctedText.trim()) {
       return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'correction_text_required' }
     }
+    if (req.memoryRef.startsWith('src:')) return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'source_governance_unavailable' }
     const resolved = await this.resolveMemoryWorkspace(req.memoryRef).catch(() => null)
-    if (resolved === null) return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'memory_not_found' }
+    const concurrent = replay()
+    if (concurrent !== null) return concurrent
+    if (resolved === null || isRetiredMemory(this.store, req.memoryRef)) {
+      return { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'memory_not_found' }
+    }
 
-    let receipt: SurfaceReceipt<MemoryRef>
+    const retirement = req.action === 'retire'
+    const pending = { status: 'unknown_pending_reconcile', dataSource: 'live', requestId: req.requestId } as const
+    this.store.transact(() => {
+      writeStoredGovernanceReceipt(this.store, { requestId: req.requestId, payloadDigest, receipt: pending,
+        ...(retirement ? { pendingRetireRef: req.memoryRef } : {}) })
+      if (retirement) advanceAlayaGrantVersion(this.store)
+    })
+    let receipt: SurfaceReceipt<MemoryRef> = pending
     try {
       const outcome = req.action === 'correct'
         ? await this.controller.bridge.proposeAndAcceptCorrection({
@@ -367,30 +361,57 @@ class MemorySurfaceHandler {
         ? { status: 'accepted', dataSource: 'live', requestId: req.requestId, ref: req.memoryRef }
         : { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: outcome.reason ?? 'proposal_rejected' }
     } catch (error) {
-      receipt = error instanceof AlayaBridgeError && error.kind === 'transport_error'
-        ? { status: 'unknown_pending_reconcile', dataSource: 'live', requestId: req.requestId }
-        : { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: error instanceof Error && error.message.trim() ? error.message : 'governance_failed' }
+      if (error instanceof AlayaBridgeError && error.kind === 'tool_error') {
+        receipt = { status: 'rejected', dataSource: 'live', requestId: req.requestId, reason: 'governance_failed' }
+      }
     }
-    if (receipt.status !== 'unknown_pending_reconcile') writeStoredGovernanceReceipt(this.store, { requestId: req.requestId, payloadDigest, receipt })
+    if (receipt.status !== 'unknown_pending_reconcile') this.store.transact(() => {
+      if (receipt.status === 'accepted' && retirement) retireMemory(this.store, req.memoryRef)
+      writeStoredGovernanceReceipt(this.store, { requestId: req.requestId, payloadDigest, receipt })
+    })
     return receipt
   }
 
-  private async resolveMemoryWorkspace(ref: MemoryRef) {
-    const cached = readMemoryWorkspaceEntry(this.store, ref)
-    if (cached !== null) {
-      const wsId = cached.workspaceId as AlayaWorkspaceId
-      const pointer = await this.controller.bridge.openPointer({ workspaceId: wsId, memoryId: ref })
-      if (pointer !== null) return { workspaceId: wsId, scope: cached.scope, pointer }
-    }
-    for (const wsId of workspacesForScope(this.store, { kind: 'user_admin', lens: { kind: 'all' } })) {
-      const pointer = await this.controller.bridge.openPointer({ workspaceId: wsId, memoryId: ref })
-      if (pointer !== null) {
-        const scope = scopeForWorkspace(wsId)
-        upsertMemoryWorkspaceEntry(this.store, { memoryRef: ref, workspaceId: wsId, scope, sourceRefs: pointer.evidenceRefs.map(sourceRef) })
-        return { workspaceId: wsId, scope, pointer }
+  private async resolveMemoryWorkspace(ref: MemoryRef, scope: MemoryScope = ownerMemoryCaller.scope): Promise<ResolvedMemory | null> {
+    if (isRetiredMemory(this.store, ref)) return null
+    const workspaces = workspacesForScope(this.store, scope)
+    const cached = workspaces.find(workspace => workspace === readMemoryWorkspaceEntry(this.store, ref)?.workspaceId)
+    for (const workspaceId of cached === undefined ? workspaces : [cached, ...workspaces.filter(ws => ws !== cached)]) {
+      const pointer = await this.controller.bridge.openPointer({ workspaceId, memoryId: ref })
+      if (pointer === null) continue
+      const sourceRefs = authorizeAlayaMemory(this.store, this.acl, { kind: 'owner_admin', scope }, workspaceId, ref, pointer.evidenceRefs)
+      if (sourceRefs !== null) {
+        const wsScope = scopeForAlayaWorkspace(workspaceId)
+        upsertMemoryWorkspaceEntry(this.store, { memoryRef: ref, workspaceId, scope: wsScope, sourceRefs })
+        return { workspaceId, scope: wsScope, pointer, sourceRefs }
       }
     }
     return null
+  }
+
+  private async focusedGraph(scope: MemoryScope, focus: MemoryRef, target: ResolvedMemory): Promise<GraphSlice | null> {
+    const workspaceId = target.workspaceId
+    const caller = { kind: 'owner_admin', scope } as const
+    const neighbors = focus.startsWith('src:') ? [] : await this.controller.bridge.exploreGraph({ workspaceId, memoryId: focus })
+    const candidates = await Promise.all(neighbors.map(async edge => {
+      const ref = memoryRef(edge.memoryId)
+      const pointer = isRetiredMemory(this.store, ref) ? null
+        : await this.controller.bridge.openPointer({ workspaceId, memoryId: ref })
+      return { edge, ref, pointer }
+    }))
+    if (authorizeAlayaMemory(this.store, this.acl, caller, workspaceId, focus, target.pointer.evidenceRefs) === null) return null
+    const nodes: GraphNodeView[] = [
+      { memoryRef: focus, label: target.pointer.body.slice(0, 64), updatedAt: target.pointer.updatedAt, layer: 'cognition', group: null },
+    ]
+    const edges: GraphSlice['edges'][number][] = []
+    for (const { edge, ref, pointer } of candidates) {
+      if (pointer === null || authorizeAlayaMemory(this.store, this.acl, caller, workspaceId, ref, pointer.evidenceRefs) === null) continue
+      if (!nodes.some(node => node.memoryRef === ref)) {
+        nodes.push({ memoryRef: ref, label: pointer.body.slice(0, 64), updatedAt: pointer.updatedAt, layer: 'cognition', group: null })
+      }
+      edges.push(mapAlayaEdgeToRelationEdge(focus, edge))
+    }
+    return { nodes, edges, focus, continuation: null, completeness: 'complete', grantVersion: currentAlayaGrantVersion(this.store) }
   }
 }
 
@@ -422,17 +443,21 @@ function memoryInvocation(method: MemoryRpcMethod): InvocationDescriptor {
 
 class ExodusMemoryRemote extends TypertRemoteService {
   private readonly handler: MemorySurfaceHandler
+  private readonly pending = new Set<Promise<unknown>>()
   constructor(ctx: Context, private readonly options: MemoryRemoteOptions) {
     super(ctx, 'exodusMemoryRemote', { namespace: 'exodus-memory' })
     this.handler = new MemorySurfaceHandler(options)
+    ctx.effect(() => async () => { await Promise.allSettled(this.pending) }, 'drain Exodus memory RPC calls')
   }
   async invokeMemory(request: unknown): Promise<unknown> {
     const invocation = this.ctx.invocation
     if (invocation?.peer.principal.kind !== 'owner') {
       throw new RemoteError('gateway/bad-request', 'trusted owner principal required', {})
     }
-    if (this.options.ready !== undefined) await this.options.ready
-    return dispatchMemoryRpc(this.handler, invocation.request.method as MemoryRpcMethod, request)
+    const call = Promise.resolve(this.options.ready)
+      .then(() => dispatchMemoryRpc(this.handler, invocation.request.method as MemoryRpcMethod, request))
+    this.pending.add(call)
+    try { return await call } finally { this.pending.delete(call) }
   }
 }
 

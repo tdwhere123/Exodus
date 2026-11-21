@@ -9,6 +9,7 @@ export async function withBrowser(
   chain: ExodusHostChain['chain'],
   run: (page: Page) => Promise<void>,
   initialize?: (page: Page) => Promise<void>,
+  liveHash = true,
 ) {
   process.env.PLAYWRIGHT_BROWSERS_PATH = resolve('.cache/browser')
   const { chromium } = await import('playwright')
@@ -26,7 +27,7 @@ export async function withBrowser(
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
     const url = new URL(entryUrl)
-    url.hash = 'mode=live'
+    if (liveHash) url.hash = 'mode=live'
     await initialize?.(page)
     await page.goto(url.toString())
     await page.locator('[data-exodus-shell][data-mode="live"]').waitFor({ timeout: 20_000 })

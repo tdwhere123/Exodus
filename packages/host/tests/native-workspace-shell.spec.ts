@@ -59,7 +59,8 @@ describe('live workspace shell over real ExodusHost and production client bundle
       await page.locator('[role="tab"]', { hasText: '用量分析' }).click()
       await page.getByRole('tabpanel').getByText('当前筛选条件下暂无记录', { exact: true }).waitFor()
       await page.locator('[role="tab"]', { hasText: '记忆' }).click()
-      await page.locator('[data-unwired-reason="alaya_not_connected"]').waitFor()
+      await page.locator('[data-memory-engine-card="true"][data-engine-state="not_configured"]').waitFor()
+      expect(await page.locator('[data-unwired-reason]').count()).toBe(0)
       await page.getByRole('button', { name: '返回会话' }).click()
       await page.locator('[data-readiness-gate="model_unavailable"]').waitFor()
 

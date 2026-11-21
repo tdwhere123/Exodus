@@ -128,11 +128,12 @@ it('explores bounded 1-hop memory graph, list fallback, source viewer, correctio
     await viewer.waitFor({ state: 'hidden' })
 
     // 5. Idempotent Correction governance + always-disabled deferred actions
-    for (const deferred of ['remember', 'retire', 'manage_grants']) {
+    for (const deferred of ['remember', 'manage_grants']) {
       const btn = drawer.locator(`[data-deferred-action="${deferred}"]`)
       expect(await btn.isDisabled()).toBe(true)
       expect(await btn.textContent()).toContain('待成本评估')
     }
+    expect(await drawer.locator('[data-action="open-retire-form"]').isEnabled()).toBe(true)
     await drawer.locator('[data-action="open-correction-form"]').click()
     const form = drawer.locator('[data-correction-form="true"]')
     const reqId = await form.getAttribute('data-request-id')

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -72,6 +72,7 @@ export function MemoryEngineCard({
   const [binaryPath, setBinaryPath] = useState(engine.binaryPath ?? engine.detectedBinaryPath ?? '')
   const [dataDir, setDataDir] = useState(engine.dataDir)
   const [busyAction, setBusyAction] = useState<'detect' | 'enable' | 'disable' | null>(null)
+  const actionPending = useRef(false)
   const [feedback, setFeedback] = useState<{ readonly tone: 'ok' | 'muted' | 'error'; readonly text: string } | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
@@ -85,7 +86,8 @@ export function MemoryEngineCard({
   const versionBadge = formatVersionBadge(engine)
 
   const handleDetect = async () => {
-    if (!memoryPort.detectEngine || busyAction !== null) return
+    if (!memoryPort.detectEngine || actionPending.current) return
+    actionPending.current = true
     setBusyAction('detect')
     setFeedback(null)
     try {
@@ -93,12 +95,14 @@ export function MemoryEngineCard({
       if (res.status !== 'ok') {
         setFeedback({
           tone: 'muted',
-          text: res.status === 'denied' ? res.reason : '当前环境暂未挂载本机 Alaya 检测服务，可手动填写可执行入口。',
+          text: res.status === 'denied' ? res.reason : '本机 Alaya 检测服务暂不可用。',
         })
         return
       }
       onEngineChanged(res.value)
-      if (res.value.detectedBinaryPath) {
+      if (res.value.message !== null) {
+        setFeedback({ tone: 'error', text: res.value.message })
+      } else if (res.value.detectedBinaryPath) {
         setBinaryPath(res.value.detectedBinaryPath)
         setFeedback({
           tone: 'ok',
@@ -107,28 +111,32 @@ export function MemoryEngineCard({
       } else {
         setFeedback({
           tone: 'muted',
-          text: '未在默认路径自动发现 alaya.mjs，请手动填写本机可执行入口路径。',
+          text: '未找到本机 Alaya。安装后可重新检测，自定义安装由宿主的 EXODUS_ALAYA_BIN 指定。',
         })
       }
+    } catch {
+      setFeedback({ tone: 'error', text: '未能完成本机 Alaya 检测。' })
     } finally {
+      actionPending.current = false
       setBusyAction(null)
     }
   }
 
   const handleSave = async (enabled: boolean) => {
-    if (!memoryPort.saveEngineConfig || busyAction !== null) return
+    if (!memoryPort.saveEngineConfig || actionPending.current) return
     const trimmedBinary = binaryPath.trim()
     const trimmedDataDir = dataDir.trim()
     if (enabled && !trimmedBinary) {
-      setFeedback({ tone: 'error', text: '请先检测或填写本机 Alaya 可执行入口（alaya.mjs）。' })
+      setFeedback({ tone: 'error', text: '请先检测本机 Alaya。' })
       return
     }
+    actionPending.current = true
     setBusyAction(enabled ? 'enable' : 'disable')
     setFeedback(null)
     try {
       const res = await memoryPort.saveEngineConfig({
         enabled,
-        binaryPath: trimmedBinary || null,
+        binaryPath: enabled ? trimmedBinary : null,
         ...(trimmedDataDir ? { dataDir: trimmedDataDir } : {}),
       })
       if (res.status !== 'ok') {
@@ -151,7 +159,10 @@ export function MemoryEngineCard({
           text: res.value.message ?? '已保存配置，但本机 Alaya 连接未就绪，请检查路径后重试。',
         })
       }
+    } catch {
+      setFeedback({ tone: 'error', text: '未能确认长期记忆引擎的配置结果。' })
     } finally {
+      actionPending.current = false
       setBusyAction(null)
     }
   }
