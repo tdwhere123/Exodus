@@ -54,8 +54,20 @@
   - 公共 `ephemeral_worker` 严格保持独立发现全局 + 自身 `cwd` 项目 Skills，不受调用方私人 `skillFilterPolicy` 污染；
   - 更新个人中心 `BotSkillFilter` 状态提示并补齐真实 Host 正反边界回归测试。
 
+### 切片 9.5 — 模型服务商、API Key（`ctx.credentials`）与自定义网关全链路配置（`exodus-models/*`）
+
+- **核心产品定位**：没有配置长期记忆前，Exodus 本身必须是一个**开箱即可配置真实模型、立即可聊、完整闭环**的产品，绝不能停留在只读目录展示（消除原 `dsh_key_write_not_wired` 断层）。
+- **可信宿主与凭据隔离（`packages/protocol/src/model-connections.ts` + `packages/host/src/{model-connections.ts,configurable-llm-adapter.ts,model-connections-remote.ts}`）**：
+  - 独立 `TypertRemoteService` 命名空间 `exodus-models`（要求可信 `owner` 主体）：
+  - **密钥只写不回传**：通过已锁定的 DSH `@deepseek-ai/dsh-credentials`（`ctx.credentials.set` / `unset` / `describe`）读写本机 `0600` 凭据库；SQLite `model_provider_routes` 仅存非机密路由配置（`providerId`、`displayName`、`protocol`、`baseURL`、`credentialRef` 变量名、`keylessAllowed`、`enabled`、`modelsJson`），客户端永远只拿到脱敏 `CredentialInfo { configured, source, writable, masked }`，**绝不落库或回传明文密钥**。
+  - **内置主流预设 + 自定义网关热加载**：内置 `DeepSeek`、`OpenAI`、`Anthropic`、`Google Gemini`、`OpenRouter` 开箱模板，并支持新增/编辑任意 `OpenAI-Compatible`（如 Ollama / vLLM / SiliconFlow / OneAPI）、`Anthropic Messages` 或 `Gemini` 自定义路由；基于 Node 原生 `fetch` SSE 实现 `ConfigurableLlmAdapter extends LlmAdapter`（不覆盖 `exodus-fake` 等既有适配器），修改密钥或路由后立即热更新 `ctx.llm` 目录并重算 Bot `readinessState`（`model_unavailable` → `ready` 实时生效，无需重启）。
+  - **连接测试与模型拉取**：`testConnection` 对目标路由执行带超时保护的 `/models` 探测，返回延迟与候选模型列表供一键采纳（自动化测试 100% 绑定本机 `127.0.0.1` 回环模拟服务，保持零外网请求）。
+- **客户端交互闭环（`packages/native-client/src/client/profile/profile-connections.tsx` + `first-bot-flow.tsx`）**：
+  - 对标 Linear / Cursor 模型设置页：展开服务商卡片即可录入/更新/清除 API Key、修改 `Base URL`、测试连接并采纳模型、增删模型 ID，以及新增自定义网关；
+  - 首次创建引导（`FirstBotFlow`）或会话模型未就绪横幅提供一键跳转「配置模型与 API Key」并在完成后按 `returnContext` 无缝返回原会话。
+
 ## 验收门禁（Done Means）
 
-1. 真实 `ExodusHost` + Chromium 测试覆盖：根路径 `/` 自动进入 `AppShell`（且 `E00` `browser.spec.ts` 保持全绿）；`#mode=live` 下发送消息实时流式渲染并展示真实 `TurnProcessRow` 工具折叠步骤；IDE `文件 / 预览 / 更改 / 终端 / PR` 与 Composer `@file` 菜单在真实临时 Git 工作区成功浏览文件、预览 Markdown/代码、渲染真实 `git diff` Hunks，并对 `../` 与符号链接越界请求 100% 拒绝。
+1. 真实 `ExodusHost` + Chromium 测试覆盖：根路径 `/` 自动进入 `AppShell`（且 `E00` `browser.spec.ts` 保持全绿）；在「个人中心 → 模型连接」写入 API Key（经 `ctx.credentials` 存储且不回传明文）、添加本机回环 OpenAI-Compatible 网关、测试连接拉取模型并绑定未就绪 Bot 后，该 Bot 立即转为 `ready` 并完成真实流式对话；`#mode=live` 下展示真实 `TurnProcessRow` 工具折叠步骤；IDE `文件 / 预览 / 更改 / 终端 / PR` 与 Composer `@file` 菜单在真实临时 Git 工作区成功浏览文件、预览 Markdown/代码、渲染真实 `git diff` Hunks，并对 `../` 与符号链接越界请求 100% 拒绝。
 2. 单 Bot `skillFilterPolicy` 在 `Main`/`Room` 生效过滤，同时 `Worker` 维持全局 + `cwd` Skills。
 3. 所有新增与改动源码单文件严格 `<500` 行，`tokens.css` 外零硬编码颜色，零卡号入码，通过 `pnpm build && TMPDIR=/tmp pnpm check`。

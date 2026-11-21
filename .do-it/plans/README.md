@@ -34,7 +34,8 @@
 | [`E05`](done/E05-visual-tokens-shell-nav-and-onboarding.md)–[`E08`](done/E08-personal-center-memory-graph-and-lifecycle-closeout.md)（含 [`交接快照`](done/E08-frontend-closeout-handover.md)） | `1402e02`..`9f20b8e` | Mint Mist Token、三栏壳层、会话控制带、受控 `exodus_ui` 11 类富组件与防越权数据集、个人中心只读账单/目录/生命周期 UI 与一跳图谱壳层 |
 | [`UI Craft Waves 1–3`](done/UI-craft-waves-1-to-3-baseline.md) | `488daa8` / `070141f` / `90288d7` | 静态版式与信息层级基线：前台主干与并行后台虚线轨、单栏画布预览、`LiquidPeerStage` 阶梯液态光球、6 级整数排版、静态路由全画布与个人中心/设置/导入版式精修 |
 
-> **上游基线摘要：** `DSH` 锁定 `39163dd30f703a79079e2d2446545cff3c453738`（MIT，148 项精确源码产物）；本地同级 `Do-SOUL-Alaya` 当前可用构建提交 `e4e458feee41dd7fb2f0024671f464f45e7f0035`（daemon `0.3.11` / protocol `41.1.0`，AGPL-3.0-only 进程隔离边界，由 `E04` 正式锁入 `pins.json`）。
+> **上游基线摘要：** `DSH` 锁定 `39163dd30f703a79079e2d2446545cff3c453738`（MIT，148 项精确源码产物，含原生 `@deepseek-ai/dsh-credentials-local` 本机凭据库与 `@deepseek-ai/dsh-llm` 适配器接口）；本地同级 `Do-SOUL-Alaya` 已核定提交 `e4e458feee41dd7fb2f0024671f464f45e7f0035`（daemon `0.3.11` / protocol **`44.0.0`**，AGPL-3.0-only 进程隔离边界）。
+> **核心产品渐进原则：** **「未配记忆先完整可用，配好记忆再无缝增强」**——不依赖 Alaya 时，模型/API Key/自定义网关配置、私聊流式、工具过程、五页签 IDE、Worker/Fork、Room 协作、用量与生命周期必须 100% 完整丝滑且零报错噪音；在「个人中心 → 记忆」开启 Alaya 后无缝激活长期记忆、ACL 隔离、导入提炼与一跳图谱。
 
 ---
 
@@ -42,8 +43,8 @@
 
 | 并行轨道 | 卡片 | 核心交付目标 | 独立远程命名空间 / 模块边界 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| **Track 1A · 实时会话与工作台全栈接线** | [`E09`](E09-live-session-streaming-workspace-and-ide-wiring.md) | `/` 自动进入工作台 + `pnpm dev`；`exodusTranscript` 实时流式增量、`TurnProcessRow` 与 `ConnectorDock` 遥测；受控只读五页签 IDE（`文件/预览/更改/终端/PR`）与 `@file` 候选；`skillFilterPolicy` 运行时过滤 | `exodus-workspace/*`（`WorkspaceSurfacePort`）+ `transcript-projection.ts` + `bot-skills.ts` | **进行中（Wave 1 并行启动）** |
-| **Track 1B · Alaya 记忆、ACL 与脱敏导入** | [`E04`](E04-alaya-integration-acl-and-import-pipeline.md) | `Codex CLI` / `Claude Code` 只读增量扫描与本地敏感遮盖导入；Alaya `e4e458fee` 独立进程桥接、`HostOccurrence` 多作者捕获、`(Bot 可读 ∩ Room 可交付)` ACL、受限委派、撤权防重放、`ContextDeliveryView`、真实 `MemorySurfacePort` / `ImportSurfacePort` 与生命周期清理收口 | `exodus-import/*`（`ImportSurfacePort`）+ `exodus-memory/*`（`MemorySurfacePort`）+ `alaya/` | **进行中（4.4 导入管线先行并行，紧接 4.1–4.5 Alaya 桥接）** |
+| **Track 1A · 模型配置、实时会话与工作台真接线** | [`E09`](E09-live-session-streaming-workspace-and-ide-wiring.md) | `/` 自动进工作台 + `pnpm dev`；**`exodus-models/*` 模型服务商/API Key（`ctx.credentials` 只写不回传）/自定义网关与实时 `ConfigurableLlmAdapter` 热加载**；`exodusTranscript` 实时流式增量、`TurnProcessRow` 与 `ConnectorDock`；`exodus-workspace/*` 五页签 IDE 与 `@file`；`skillFilterPolicy` 运行时生效 | `exodus-models/*` + `exodus-workspace/*` + `transcript-projection.ts` + `bot-skills.ts` | **进行中（`W1-A`、`W1-B`、`W1-E` 并行执行）** |
+| **Track 1B · 渐进式记忆开关、Alaya ACL 与脱敏导入** | [`E04`](E04-alaya-integration-acl-and-import-pipeline.md) | **未启用记忆时的静默完整可用态 + 个人中心 Alaya 引擎配置面板**；`Codex CLI` / `Claude Code` 只读增量脱敏导入；Alaya `e4e458fee` (`44.0.0`) 进程隔离桥接、多作者归属、`(Bot 可读 ∩ Room 可交付)` ACL、撤权防重放、`ContextDeliveryView`、一跳图谱与 `correct`+`retire` 治理 | `exodus-import/*` + `exodus-memory/*` + `alaya/` | **进行中（`W1-C` 导入先行，`W1-R` 协议已核，Wave 2 接通引擎）** |
 | **Track 2 · 前沿交互与有机动效系统** | [`E10`](E10-organic-motion-choreography-and-spatial-craft.md) | 伴侣栏开合 WAAPI FLIP 共享身份飞行 + 定宽 `名称 ⇅ 记忆`；长对话右侧 Kokonut 高斯波浪刻度条；Composer 同槽三态形变 + 队列弹簧抽屉/翻滚计数 + `TurnProcessRow` 弹簧折叠；滑动页签指示块 + `64px` 左栏流体提示胶囊 + Room 聚焦聚簇 + `usePresence` 双向退场与微光骨架 | `native-client/src/client/{shell,rail,theme,profile}/` 独立动效与交互层 | **进行中（Wave 1 并行启动）** |
 | **Convergence · 全链路零 Mock 总收口** | [`E11`](E11-end-to-end-zero-mock-closeout-and-ux-signoff.md) | `client/index.tsx` 四大端口全真挂载、`UNWIRED_LIFECYCLE_CONSUMERS` 清空、`#mode=live` 全旅程实机闭环、Opus 5.5 交互/动效签收与 Grok 4.6 xHigh 全量门禁 | 全仓联调与发行核验 | 待 `E09` + `E04` + `E10` 汇合 |
 
