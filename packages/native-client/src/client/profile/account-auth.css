@@ -1,0 +1,224 @@
+/* DeepSeek OAuth Account Card, Credential File Import & User Profile Editor — Mint Mist tokens only */
+
+.ex-oauth-card {
+  padding: 16px 18px;
+  border-radius: var(--ex-radius-md);
+  border: 1px solid var(--ex-hairline);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--ex-glaze-celadon) 28%, var(--ex-surface-raised)) 0%,
+    var(--ex-rich-surface-quiet) 100%
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ex-oauth-card--compact {
+  padding: 12px 14px;
+}
+
+.ex-oauth-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ex-oauth-card__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ex-oauth-card__glyph {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--ex-radius-sm);
+  background: color-mix(in srgb, var(--ex-glaze-celadon) 52%, var(--ex-surface-raised));
+  color: var(--ex-accent-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ex-oauth-card__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ex-oauth-card__title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ex-oauth-card__title {
+  font-size: var(--ex-text-ui);
+  font-weight: 600;
+  color: var(--ex-ink);
+}
+
+.ex-oauth-card__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-status-running-bg);
+  color: var(--ex-status-running-text);
+  font-size: var(--ex-text-micro);
+  font-weight: 500;
+}
+
+.ex-oauth-card__sub {
+  margin: 0;
+  font-size: var(--ex-text-meta);
+  line-height: 1.5;
+  color: var(--ex-ink-secondary);
+}
+
+.ex-oauth-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ex-oauth-card__pending {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--ex-radius-sm);
+  background: var(--ex-surface-raised);
+  border: 1px solid var(--ex-hairline-soft);
+  font-size: var(--ex-text-meta);
+  color: var(--ex-ink-secondary);
+}
+
+.ex-oauth-card__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ex-accent-strong);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ex-oauth-card__link:hover {
+  text-decoration: underline;
+}
+
+/* Credential File Import Row */
+.ex-cred-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ex-cred-import__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 3px 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: var(--ex-radius-xs);
+  background: transparent;
+  color: var(--ex-accent-strong);
+  font-size: var(--ex-text-meta);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ex-cred-import__toggle:hover:not(:disabled) {
+  background: var(--ex-selected);
+}
+
+.ex-cred-import__box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--ex-radius-sm);
+  background: var(--ex-rich-surface-quiet);
+}
+
+/* Reasoning effort toggle chip on model rows */
+.ex-conn-reasoning-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--ex-hairline);
+  border-radius: var(--ex-radius-full);
+  background: var(--ex-surface-raised);
+  color: var(--ex-ink-secondary);
+  font-size: var(--ex-text-micro);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out), border-color var(--ex-dur-micro) var(--ex-ease-out);
+}
+
+.ex-conn-reasoning-toggle[data-active='true'] {
+  background: var(--ex-accent-soft);
+  border-color: var(--ex-accent);
+  color: var(--ex-accent-strong);
+}
+
+/* User Profile Inline Editor */
+.ex-user-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: var(--ex-radius-md);
+  background: var(--ex-rich-surface-quiet);
+  border: 1px solid var(--ex-hairline-soft);
+}
+
+.ex-user-profile-card__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ex-user-profile-card__lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ex-user-profile-card__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ex-hairline-soft);
+}
+
+.ex-branch-banner__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ex-branch-banner__merge {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: var(--ex-text-meta);
+}

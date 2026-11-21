@@ -85,6 +85,65 @@ export function createMockHostController(): MockHostController {
       case 'lifecycleImpact': return mockLifecycleImpact(state, String(req.botId))
       case 'lifecycleOp': return lifecycleOps.get(`${String(req.kind)}:${String(req.botId)}`) ?? null
       case 'updateBotProfile': return mockUpdateBotProfile(state, req as HostCommandRequests['updateBotProfile'])
+      case 'setBindingCwd': {
+        const input = req as HostCommandRequests['setBindingCwd']
+        const existing = state.bindings.find(b => b.bindingId === input.bindingId)
+        if (!existing) throw new Error('binding not found')
+        const updated = { ...existing, cwd: input.cwd, version: existing.version + 1 }
+        state.bindings = state.bindings.map(b => (b.bindingId === updated.bindingId ? updated : b))
+        state.appendEvent('binding/updated', { bindingId: updated.bindingId, cwd: updated.cwd, version: updated.version })
+        return updated
+      }
+      case 'updateUserProfile': {
+        const input = req as HostCommandRequests['updateUserProfile']
+        if (input.expectedVersion !== null && input.expectedVersion !== state.settings.version) {
+          throw new Error(`version_conflict: settings version ${input.expectedVersion} does not match ${state.settings.version}`)
+        }
+        const updated = {
+          ...state.settings,
+          ...(input.userDisplayName !== undefined ? { userDisplayName: input.userDisplayName } : {}),
+          ...(input.userAvatarSpec !== undefined ? { userAvatarSpec: input.userAvatarSpec } : {}),
+          version: state.settings.version + 1,
+        }
+        state.settings = updated
+        state.appendEvent('settings/updated', { version: updated.version })
+        return updated
+      }
+      case 'readCharter': {
+        const input = req as HostCommandRequests['readCharter']
+        const key = input.botId === null ? 'shared' : `bot:${input.botId}`
+        return state.charters.get(key) ?? {
+          scope: input.botId === null ? 'shared' : 'bot',
+          botId: input.botId,
+          content: '',
+          updatedAt: null,
+          version: 0,
+        }
+      }
+      case 'saveCharter': {
+        const input = req as HostCommandRequests['saveCharter']
+        const key = input.botId === null ? 'shared' : `bot:${input.botId}`
+        const current = state.charters.get(key) ?? {
+          scope: input.botId === null ? 'shared' as const : 'bot' as const,
+          botId: input.botId,
+          content: '',
+          updatedAt: null,
+          version: 0,
+        }
+        if (input.expectedVersion !== null && input.expectedVersion !== current.version) {
+          throw new Error(`version_conflict: charter version ${input.expectedVersion} does not match ${current.version}`)
+        }
+        const saved = {
+          scope: current.scope,
+          botId: input.botId,
+          content: input.content,
+          updatedAt: Date.now(),
+          version: current.version + 1,
+        }
+        state.charters.set(key, saved)
+        state.appendEvent('charter/updated', { scope: saved.scope, botId: saved.botId, version: saved.version })
+        return saved
+      }
       case 'events':
         return buildEventsPage(state, req.cursor as HostEventCursor)
       case 'richUiViews':

@@ -72,6 +72,7 @@ export function buildForkTargetView(
   return {
     kind: 'fork' as const,
     branchId: binding.bindingId,
+    workItemId: binding.workItemId ?? workItem?.workItemId ?? null,
     title: workItem?.title ?? '同身份分支',
     sessionLabel: `Fork · ${cutPointTitle}`,
     parentBindingId: binding.parentBindingId,

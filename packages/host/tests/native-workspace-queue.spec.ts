@@ -56,7 +56,7 @@ it('shows acknowledged Inbox items, rejects a stale edit, and keeps the remainin
       const first = host.queue(binding.bindingId).remaining[0]!
       expect(first).toMatchObject({ text: firstText, target: 'next-turn' })
       const firstRow = strip.locator(`[data-queue-item="${first.itemId}"][data-queue-target="next-turn"]`)
-      await page.locator('[data-send-state="sending"]').waitFor()
+      await page.locator('[data-composer-floating] form[data-sending="true"]').waitFor()
       for (let poll = 0; poll < 2; poll++) {
         const response = await page.waitForResponse(res => res.url().endsWith('/api/exodus/queue'))
         expect(await response.text()).toContain(first.itemId)
@@ -163,7 +163,7 @@ it('reconciles a lost send receipt using the original request without sending ag
     await unknown.waitFor()
     expect(await page.locator('[data-queue-strip]').count()).toBe(0)
     await unknown.locator('[data-action="reconcile-send"]').click()
-    await page.locator('[data-send-state="native_accepted"]').waitFor()
+    await unknown.waitFor({ state: 'hidden' })
     expect(commands).toEqual(['/api/exodus/reconcile'])
     expect(await page.evaluate(key => localStorage.getItem(key), SEND_LEDGER_STORAGE_KEY)).toBeNull()
 

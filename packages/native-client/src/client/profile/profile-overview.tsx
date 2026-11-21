@@ -1,18 +1,22 @@
 import { useState } from 'react'
-import { Check, Pencil, X } from 'lucide-react'
-import { botId, type AvatarSpec, type BotRecord, type ExodusHostPort, type RoomRecord, type UsageTokenField } from '@exodus/protocol'
+import { Pencil, X } from 'lucide-react'
+import {
+  botId, type AvatarSpec, type BotRecord, type ExodusHostPort,
+  type RoomRecord, type UsageTokenField, type WorkspaceSettings,
+} from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
-import { AvatarPicker } from '../onboarding/avatar-picker.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
+import { CharterEditorPanel } from '../shell/charter-editor-panel.tsx'
 import {
   formatEffortLabel,
   formatModelDisplayName,
   formatProviderDisplayName,
 } from '../shell/model-label.ts'
-import { BotSkillFilter } from './bot-skill-filter.tsx'
+import { BotProfileEditor } from './bot-profile-editor.tsx'
 import { UsageHeatmap } from './usage-heatmap.tsx'
 import { formatReportedTokens, NO_USAGE_FILTERS } from './usage-ledger-model.ts'
 import { useUsageLedger } from './use-usage-ledger.ts'
+import { UserProfileEditor } from './user-profile-editor.tsx'
 
 const READINESS_LABELS: Record<BotRecord['readinessState'], string> = {
   ready: '已就绪',
@@ -43,11 +47,13 @@ function formatKpiTokens(field: UsageTokenField): { readonly text: string; reado
 
 export function ProfileOverview({
   bots,
+  settings,
   hostPort,
   onRefreshHost,
 }: {
   readonly mode: 'live' | 'mock'
   readonly bots: readonly BotRecord[]
+  readonly settings: WorkspaceSettings
   readonly rooms: readonly RoomRecord[]
   readonly hostPort: ExodusHostPort
   readonly onRefreshHost: () => Promise<void>
@@ -55,6 +61,8 @@ export function ProfileOverview({
   const [editingBotId, setEditingBotId] = useState<string | null>(null)
   const [draftName, setDraftName] = useState('')
   const [draftAvatar, setDraftAvatar] = useState<AvatarSpec>({ kind: 'hue', hueIndex: 0 })
+  const [draftSystemPrompt, setDraftSystemPrompt] = useState('')
+  const [draftDefaultCwd, setDraftDefaultCwd] = useState<string | null>(null)
   const [savingProfile, setSavingProfile] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
   const [savedBotId, setSavedBotId] = useState<string | null>(null)
@@ -74,6 +82,8 @@ export function ProfileOverview({
     setEditingBotId(bot.botId)
     setDraftName(bot.name)
     setDraftAvatar(bot.avatarSpec)
+    setDraftSystemPrompt(bot.systemPrompt ?? '')
+    setDraftDefaultCwd(bot.defaultCwd ?? null)
     setProfileError(null)
     setSavedBotId(null)
   }
@@ -92,11 +102,14 @@ export function ProfileOverview({
     setSavingProfile(true)
     setProfileError(null)
     try {
+      const promptValue = draftSystemPrompt.trim()
       await hostPort.request('updateBotProfile', {
         botId: botId(bot.botId),
         expectedVersion: bot.version,
         name: trimmed,
         avatarSpec: draftAvatar,
+        systemPrompt: promptValue.length > 0 ? draftSystemPrompt : null,
+        defaultCwd: draftDefaultCwd,
       })
       await onRefreshHost()
       setEditingBotId(null)
@@ -110,6 +123,8 @@ export function ProfileOverview({
 
   return (
     <div className="ex-profile-stack">
+      <UserProfileEditor settings={settings} hostPort={hostPort} onRefreshHost={onRefreshHost} />
+
       <section className="ex-profile-section" aria-label="关键指标">
         <div className="ex-profile-section__head">
           <h3 className="ex-profile-section__title">用量概览</h3>
@@ -171,11 +186,19 @@ export function ProfileOverview({
         )}
       </section>
 
+      <section className="ex-profile-section" aria-label="全局共用约定">
+        <div className="ex-profile-section__lead">
+          <h3 className="ex-profile-section__title">全局共用约定（AGENTS.md）</h3>
+          <p className="ex-profile-section__sub">写给所有伙伴的长期协作规范，无需开启 Alaya 即在每次对话中自动生效。</p>
+        </div>
+        <CharterEditorPanel hostPort={hostPort} botId={null} />
+      </section>
+
       <section className="ex-profile-section" aria-label="我的 Bot">
         <div className="ex-profile-section__head">
           <div className="ex-profile-section__lead">
             <h3 className="ex-profile-section__title">我的 Bot</h3>
-            <p className="ex-profile-section__sub">修改名称、身份光球色相或上传圆形照片，改动将同步更新至所有会话视图。</p>
+            <p className="ex-profile-section__sub">编辑名称、光球外观、角色人设、默认目录、技能权限与专属约定 AGENTS.md。</p>
           </div>
         </div>
 
@@ -228,44 +251,23 @@ export function ProfileOverview({
                 </div>
 
                 {isEditing && (
-                  <div className="ex-profile-bot__editor">
-                    <label className="ex-form-field">
-                      <span className="ex-ui-label">Bot 名称</span>
-                      <input
-                        type="text"
-                        className="ex-input"
-                        value={draftName}
-                        onChange={e => setDraftName(e.target.value)}
-                        aria-label="编辑 Bot 名称"
-                      />
-                    </label>
-                    <AvatarPicker
-                      value={draftAvatar}
-                      botName={draftName}
-                      previewBotId={bot.botId}
-                      onChange={setDraftAvatar}
-                    />
-                    <div className="ex-profile-bot__skills">
-                      <BotSkillFilter bot={bot} hostPort={hostPort} onRefreshHost={onRefreshHost} />
-                    </div>
-                    <div className="ex-profile-editor__foot">
-                      {profileError && <p className="ex-profile-editor__error" role="alert">{profileError}</p>}
-                      <div className="ex-profile-editor__btns">
-                        <button type="button" className="ex-btn ex-btn--ghost" onClick={cancelEditProfile}>
-                          取消
-                        </button>
-                        <button
-                          type="button"
-                          className="ex-btn ex-btn--primary"
-                          disabled={savingProfile || !draftName.trim()}
-                          onClick={() => void handleSaveProfile(bot)}
-                        >
-                          <Check size={15} strokeWidth={1.5} aria-hidden="true" />
-                          <span>{savingProfile ? '保存中…' : '保存修改'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                  <BotProfileEditor
+                    bot={bot}
+                    draftName={draftName}
+                    draftAvatar={draftAvatar}
+                    draftSystemPrompt={draftSystemPrompt}
+                    draftDefaultCwd={draftDefaultCwd}
+                    savingProfile={savingProfile}
+                    profileError={profileError}
+                    hostPort={hostPort}
+                    onChangeName={setDraftName}
+                    onChangeAvatar={setDraftAvatar}
+                    onChangeSystemPrompt={setDraftSystemPrompt}
+                    onChangeDefaultCwd={setDraftDefaultCwd}
+                    onCancel={cancelEditProfile}
+                    onSave={() => handleSaveProfile(bot)}
+                    onRefreshHost={onRefreshHost}
+                  />
                 )}
               </div>
             )

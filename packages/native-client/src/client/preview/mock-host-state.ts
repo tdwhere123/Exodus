@@ -2,6 +2,7 @@ import type {
   ActionRequiredItem,
   AlertCounts,
   BotRecord,
+  CharterDocumentView,
   HostEvent,
   HostEventResyncSnapshot,
   HostEventType,
@@ -64,6 +65,7 @@ export interface MockHostState {
   events: HostEvent[]
   queuesByBinding: Map<string, MockSessionQueueState>
   sendReceiptsByRequestId: Map<string, SendReceipt>
+  charters: Map<string, CharterDocumentView>
   nextSeq(): number
   appendEvent(type: HostEventType, payload: Readonly<Record<string, unknown>>): HostEvent
 }
@@ -103,6 +105,15 @@ export function createMockHostState(): MockHostState {
     events: [],
     queuesByBinding: new Map(),
     sendReceiptsByRequestId: new Map(),
+    charters: new Map([
+      ['shared', {
+        scope: 'shared',
+        botId: null,
+        content: '# 全局共用约定\n\n- 回答优先使用清晰简洁的中文。\n- 涉及文件修改前先说明计划。\n',
+        updatedAt: Date.now() - 3600_000,
+        version: 1,
+      }],
+    ]),
     nextSeq() {
       state.seq += 1
       return state.seq

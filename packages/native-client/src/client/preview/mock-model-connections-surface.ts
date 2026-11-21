@@ -1,5 +1,6 @@
 import {
   BUILTIN_MODEL_PROVIDER_TEMPLATES,
+  type DeepSeekAccountStateView,
   type ModelConnectionsSurfacePort,
   type ModelProviderConnectionView,
   type SurfaceResult,
@@ -46,6 +47,19 @@ export function createMockModelConnectionsSurface(): ModelConnectionsSurfacePort
       configError: null,
       updatedAt: preconfigured ? Date.now() - 3600_000 : null,
     })
+  }
+
+  let accountState: DeepSeekAccountStateView = {
+    available: true,
+    signedIn: false,
+    signingIn: false,
+    attemptId: null,
+    signInUrl: null,
+    userName: null,
+    contact: null,
+    avatarUrl: null,
+    balanceText: null,
+    error: null,
   }
 
   return {
@@ -138,6 +152,70 @@ export function createMockModelConnectionsSurface(): ModelConnectionsSurfacePort
         discoveredModels: discovered,
         message: `预览连接成功，发现 ${discovered.length} 个模型`,
       })
+    },
+
+    importCredentialFile({ providerId, filePath }) {
+      const current = state.get(providerId)
+      if (!current) return denied(`未找到服务商 ${providerId}`)
+      if (!filePath.trim().startsWith('/')) return denied('凭据文件路径必须为绝对路径')
+      const ref = current.credential.ref ?? `EXODUS_CUSTOM_${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
+      const next: ModelProviderConnectionView = {
+        ...current,
+        credential: { ref, configured: true, source: 'file', writable: true, masked: 'sk-••••file' },
+        registered: current.enabled,
+        updatedAt: Date.now(),
+      }
+      state.set(providerId, next)
+      return ok(next)
+    },
+
+    getAccountState() {
+      return ok(accountState)
+    },
+
+    startAccountSignIn({ callbackOrigin }) {
+      const attemptId = `mock-oauth-${Date.now()}`
+      accountState = {
+        available: true,
+        signedIn: false,
+        signingIn: true,
+        attemptId,
+        signInUrl: `${callbackOrigin.replace(/\/+$/, '')}/#mock-deepseek-signin=${attemptId}`,
+        userName: null,
+        contact: null,
+        avatarUrl: null,
+        balanceText: null,
+        error: null,
+      }
+      return ok(accountState)
+    },
+
+    cancelAccountSignIn({ attemptId }) {
+      if (accountState.attemptId === attemptId) {
+        accountState = {
+          ...accountState,
+          signingIn: false,
+          attemptId: null,
+          signInUrl: null,
+        }
+      }
+      return ok(accountState)
+    },
+
+    signOutAccount() {
+      accountState = {
+        available: true,
+        signedIn: false,
+        signingIn: false,
+        attemptId: null,
+        signInUrl: null,
+        userName: null,
+        contact: null,
+        avatarUrl: null,
+        balanceText: null,
+        error: null,
+      }
+      return ok(accountState)
     },
   }
 }

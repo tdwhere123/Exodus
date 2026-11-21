@@ -24,6 +24,7 @@ import { buildMainSpineItems, extractSpineLanes } from './center-stream-model.ts
 import { RoomChatStream } from './center-stream.tsx'
 import { CenterFloatingRoomHeader } from './center-topbar.tsx'
 import { Composer, type ComposerSubmitPayload } from './composer.tsx'
+import { useWorkspaceGitBranch } from './directory-picker-popover.tsx'
 import { InlineApprovalStack } from './inline-approval-card.tsx'
 import { formatModelDisplayName } from './model-label.ts'
 import {
@@ -346,6 +347,10 @@ export function CenterRoomWorkspace({
     : '未指定 Coordinator（仅 @ 提及可投递）'
 
   const showFloatingHeader = !sessionCardOpen
+  const roomGitBranch = useWorkspaceGitBranch({
+    dataSource: hostPort.dataSource,
+    cwd: activeBindingCwd,
+  })
   const roomPendingApprovals = useMemo(() => {
     const roomBindingIds = new Set(
       bindings.filter(b => b.roomId === activeRoom.roomId && b.status === 'active').map(b => b.bindingId),
@@ -436,7 +441,7 @@ export function CenterRoomWorkspace({
             error={sendError}
             roomCoordinatorLabel={roomReadonlyLabel}
             cwd={activeBindingCwd}
-            gitBranch={isMock ? 'main' : null}
+            gitBranch={roomGitBranch}
             dataSource={hostPort.dataSource}
             hostPort={hostPort}
             memoryPort={memoryPort}

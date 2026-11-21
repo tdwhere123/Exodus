@@ -9,9 +9,14 @@ import { AtSign, Check, ChevronDown, Plus } from 'lucide-react'
 import type { ExodusHostPort, MemorySurfacePort } from '@exodus/protocol'
 import { ContextUsageRing, type ContextUsageTarget } from './composer-context-popover.tsx'
 import { ComposerSendButton } from './composer-send-button.tsx'
-import { formatEffortLabel } from './model-label.ts'
+import {
+  formatEffortLabel,
+  normalizeComposerEffort,
+  resolveEffectiveEffortChoices,
+  type ComposerEffort,
+} from './model-label.ts'
 
-export type ComposerEffort = 'low' | 'medium' | 'high'
+export { normalizeComposerEffort, resolveEffectiveEffortChoices, type ComposerEffort }
 
 export interface ComposerModelOption {
   readonly value: string
@@ -23,10 +28,6 @@ interface PickOption {
   readonly value: string
   readonly label: string
   readonly disabled?: boolean | undefined
-}
-
-export function normalizeComposerEffort(effort: string | null | undefined): ComposerEffort | null {
-  return effort === 'low' || effort === 'medium' || effort === 'high' ? effort : null
 }
 
 /**
@@ -112,7 +113,7 @@ export function ComposerPick({
   }
 
   return (
-    <div ref={rootRef} className="ex-pick" data-picker={dataPicker} data-open={open ? 'true' : 'false'}>
+    <div ref={rootRef} className="ex-pick" data-picker={dataPicker} data-composer-pick={dataPicker} data-open={open ? 'true' : 'false'}>
       <button
         ref={triggerRef}
         type="button"
@@ -208,14 +209,15 @@ export function ComposerControlStrip({
 }: ComposerControlStripProps) {
   const isForkReadonly = forkExecutionMode === 'frozen-readonly'
   const modelCanSwitch = mode === 'bot' && !isForkReadonly && Boolean(onModelChange) && modelOptions.some(opt => !opt.disabled)
-  const effortOptions: readonly PickOption[] = effortChoices
+  const effectiveEfforts = resolveEffectiveEffortChoices(modelValue, effortChoices)
+  const effortOptions: readonly PickOption[] = effectiveEfforts
     .map(item => {
       const label = formatEffortLabel(item)
       return label ? { value: item, label } : null
     })
     .filter((item): item is PickOption => item !== null)
   const showEffort = mode === 'bot' && !isForkReadonly && effortOptions.length > 0
-  const effortShown = formatEffortLabel(effort) ?? effortOptions[0]?.label ?? '中'
+  const effortShown = formatEffortLabel(effort) ?? effortOptions[0]?.label ?? '默认'
 
   return (
     <div className="ex-composer__bar">
@@ -268,6 +270,7 @@ export function ComposerControlStrip({
         ) : (
           <span
             className="ex-composer__exec-group"
+            data-paired={showEffort ? 'true' : 'false'}
             {...(forkExecutionMode ? { 'data-fork-execution': forkExecutionMode } : {})}
           >
             <ComposerPick
@@ -283,20 +286,23 @@ export function ComposerControlStrip({
             />
 
             {showEffort && (
-              <ComposerPick
-                label="思考强度"
-                headerLabel={forkExecutionMode === 'override' ? '分支思考强度' : '思考强度'}
-                value={effort}
-                shown={effortShown}
-                options={effortOptions}
-                disabled={disabled}
-                readOnly={!onEffortChange}
-                dataPicker="effort"
-                onValueChange={next => {
-                  const normalized = normalizeComposerEffort(next)
-                  if (normalized) onEffortChange?.(normalized)
-                }}
-              />
+              <>
+                <span className="ex-composer__exec-divider" aria-hidden="true" />
+                <ComposerPick
+                  label="思考强度"
+                  headerLabel={forkExecutionMode === 'override' ? '分支思考强度' : '思考强度'}
+                  value={effort}
+                  shown={effortShown}
+                  options={effortOptions}
+                  disabled={disabled}
+                  readOnly={!onEffortChange}
+                  dataPicker="effort"
+                  onValueChange={next => {
+                    const normalized = normalizeComposerEffort(next)
+                    if (normalized) onEffortChange?.(normalized)
+                  }}
+                />
+              </>
             )}
           </span>
         )}

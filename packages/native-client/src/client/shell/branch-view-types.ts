@@ -16,6 +16,7 @@ export type ActiveBranchView =
   | {
       readonly kind: 'fork'
       readonly branchId: string
+      readonly workItemId?: string | null | undefined
       readonly title: string
       readonly sessionLabel?: string | undefined
       readonly parentBindingId?: string | null | undefined

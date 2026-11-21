@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { ArrowLeft, User } from 'lucide-react'
-import type { BotRecord, ExodusHostPort, ExodusMessageSourceView, MemorySurfacePort, ModelEntry, RoomRecord } from '@exodus/protocol'
+import type {
+  BotRecord, ExodusHostPort, ExodusMessageSourceView, MemorySurfacePort, ModelEntry, RoomRecord, WorkspaceSettings,
+} from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { useSurfaces } from '../data/surfaces.tsx'
+import { BotOrb } from '../orb/bot-orb.tsx'
 import type { MemoryFocus, ProfileTabTarget, ReturnContext } from '../shell/route-state.ts'
 import { ProfileConnections } from './profile-connections.tsx'
 import { ProfileMemory } from './profile-memory.tsx'
@@ -30,6 +33,7 @@ const PROFILE_TABS: readonly { readonly id: ProfileTabId; readonly label: string
 
 export function ProfileView({
   bots,
+  settings,
   catalog,
   hostPort,
   memoryPort,
@@ -37,6 +41,7 @@ export function ProfileView({
   onRefreshHost,
 }: {
   readonly bots: readonly BotRecord[]
+  readonly settings: WorkspaceSettings
   readonly catalog: readonly ModelEntry[]
   readonly hostPort: ExodusHostPort
   readonly memoryPort: MemorySurfacePort
@@ -99,11 +104,21 @@ export function ProfileView({
         )}
         <div className="ex-profile__header">
           <div className="ex-profile__identity">
-            <span className="ex-profile__avatar" aria-hidden="true">
-              <User size={24} strokeWidth={1.5} />
-            </span>
+            {settings.userAvatarSpec ? (
+              <BotOrb
+                botId="user-profile-self"
+                name={settings.userDisplayName?.trim() || '使用者'}
+                avatarSpec={settings.userAvatarSpec}
+                size={56}
+                decorative
+              />
+            ) : (
+              <span className="ex-profile__avatar" aria-hidden="true">
+                <User size={24} strokeWidth={1.5} />
+              </span>
+            )}
             <div className="ex-profile__identity-text">
-              <h2 className="ex-profile__name">使用者</h2>
+              <h2 className="ex-profile__name">{settings.userDisplayName?.trim() || '使用者'}</h2>
               <p className="ex-profile__sub">本地工作区 · 数据仅存本机</p>
             </div>
           </div>
@@ -164,6 +179,7 @@ export function ProfileView({
           <ProfileOverview
             mode={mode}
             bots={bots}
+            settings={settings}
             rooms={rooms}
             hostPort={hostPort}
             onRefreshHost={onRefreshHost}
@@ -175,6 +191,7 @@ export function ProfileView({
             mode={mode}
             bots={bots}
             rooms={rooms}
+            hostPort={hostPort}
             memoryPort={memoryPort}
             focus={memoryFocus}
             memoryEngineEpoch={memoryEngineEpoch}

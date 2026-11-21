@@ -43,5 +43,10 @@ export function createLiveModelConnectionsSurface(rpc: NativeRpcCaller): ModelCo
     saveRoute: request => invokeModelRpc(rpc, 'saveRoute', request),
     deleteCustomRoute: request => invokeModelRpc(rpc, 'deleteCustomRoute', request),
     testConnection: request => invokeModelRpc(rpc, 'testConnection', request),
+    importCredentialFile: request => invokeModelRpc(rpc, 'importCredentialFile', request),
+    getAccountState: () => invokeModelRpc(rpc, 'getAccountState', {}),
+    startAccountSignIn: request => invokeModelRpc(rpc, 'startAccountSignIn', request),
+    cancelAccountSignIn: request => invokeModelRpc(rpc, 'cancelAccountSignIn', request),
+    signOutAccount: () => invokeModelRpc(rpc, 'signOutAccount', {}),
   }
 }

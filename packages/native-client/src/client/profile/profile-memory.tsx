@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Search, ShieldAlert, X } from 'lucide-react'
 import type {
   BotRecord,
+  ExodusHostPort,
   ExodusMessageSourceView,
   MemoryEngineStatusView,
   MemorySurfacePort,
   RoomRecord,
 } from '@exodus/protocol'
 import { ProvenanceRibbon, UnwiredNotice } from '../data/provenance-ribbon.tsx'
+import { CharterEditorPanel } from '../shell/charter-editor-panel.tsx'
 import { formatMemoryTime } from '../shell/memory-popover-query.ts'
 import type { MemoryFocus } from '../shell/route-state.ts'
 import { MemoryDetailDrawer } from './memory-detail-drawer.tsx'
@@ -33,6 +35,7 @@ const DEFAULT_UNCONFIGURED_ENGINE: MemoryEngineStatusView = {
 export function ProfileMemory({
   bots,
   rooms,
+  hostPort,
   memoryPort,
   focus,
   memoryEngineEpoch = 0,
@@ -41,12 +44,14 @@ export function ProfileMemory({
   readonly mode: 'live' | 'mock'
   readonly bots: readonly BotRecord[]
   readonly rooms: readonly RoomRecord[]
+  readonly hostPort: ExodusHostPort
   readonly memoryPort: MemorySurfacePort
   readonly focus: MemoryFocus | undefined
   readonly memoryEngineEpoch?: number | undefined
   readonly onJumpToMessage: (location: ExodusMessageSourceView['location'], messageId: string) => void
 }) {
   const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph')
+  const [charterTarget, setCharterTarget] = useState<string>('shared')
   const [searchInput, setSearchInput] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const searchWrapRef = useRef<HTMLDivElement>(null)
@@ -152,9 +157,34 @@ export function ProfileMemory({
     )
   }
 
+  const charterBot = charterTarget === 'shared' ? null : (mg.activeBots.find(b => b.botId === charterTarget) ?? null)
+  const chartersSection = (
+    <section className="ex-profile-section" aria-label="明确约定 AGENTS.md">
+      <div className="ex-profile-section__head">
+        <div className="ex-profile-section__lead">
+          <h3 className="ex-profile-section__title">明确约定（AGENTS.md）</h3>
+          <p className="ex-profile-section__sub">始终注入对话上下文的显式协作文档，支持全局共用与伙伴专属两层维护。</p>
+        </div>
+        <select
+          className="ex-conn-select ex-select-quiet"
+          aria-label="选择要编辑的 AGENTS.md 作用域"
+          value={charterBot ? charterBot.botId : 'shared'}
+          onChange={e => setCharterTarget(e.target.value)}
+        >
+          <option value="shared">全局共用约定（charters/AGENTS.md）</option>
+          {mg.activeBots.map(b => (
+            <option key={b.botId} value={b.botId}>{b.name} 专属约定</option>
+          ))}
+        </select>
+      </div>
+      <CharterEditorPanel hostPort={hostPort} botId={charterBot?.botId ?? null} botName={charterBot?.name} />
+    </section>
+  )
+
   if (isOptionalNotConfigured || isDegradedEngine) {
     return (
       <div className="ex-profile-stack ex-memory-view" data-profile-memory="true">
+        {chartersSection}
         <MemoryEngineCard
           engine={engineStatus ?? DEFAULT_UNCONFIGURED_ENGINE}
           memoryPort={memoryPort}
@@ -166,6 +196,7 @@ export function ProfileMemory({
 
   return (
     <div className="ex-profile-stack ex-memory-view" data-profile-memory="true">
+      {chartersSection}
       {engineStatus && (
         <MemoryEngineCard
           engine={engineStatus}

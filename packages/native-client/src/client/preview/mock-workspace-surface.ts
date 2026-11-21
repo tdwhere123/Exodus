@@ -112,13 +112,14 @@ export function createMockWorkspaceSurface(): WorkspaceSurfacePort {
         },
       }
     },
-    async ideContext() {
+    async ideContext(request) {
+      const root = request.cwd ?? MOCK_IDE_WORKSPACE.rootLabel
       return {
         status: 'ok',
         dataSource: 'mock_unwired',
         value: {
-          cwdLabel: MOCK_IDE_WORKSPACE.rootLabel,
-          resolvedRoot: MOCK_IDE_WORKSPACE.rootLabel,
+          cwdLabel: root,
+          resolvedRoot: root,
           sandboxMode: 'Workspace Write · ask',
           terminalLogs: [],
           git: {
@@ -133,6 +134,54 @@ export function createMockWorkspaceSurface(): WorkspaceSurfacePort {
             totalDeleted,
             hasPullRequest: false,
           },
+        },
+      }
+    },
+    async listDirectories(request) {
+      const dirs: Readonly<Record<string, readonly { readonly name: string; readonly path: string }[]>> = {
+        '/': [{ name: 'workspace', path: '/workspace' }],
+        '/workspace': [
+          { name: 'notes', path: '/workspace/notes' },
+          { name: 'exodus', path: '/workspace/exodus' },
+          { name: 'papers', path: '/workspace/papers' },
+        ],
+        '/workspace/notes': [
+          { name: 'archive', path: '/workspace/notes/archive' },
+          { name: 'drafts', path: '/workspace/notes/drafts' },
+        ],
+        '/workspace/notes/archive': [],
+        '/workspace/notes/drafts': [],
+        '/workspace/exodus': [
+          { name: 'packages', path: '/workspace/exodus/packages' },
+          { name: 'docs', path: '/workspace/exodus/docs' },
+        ],
+        '/workspace/exodus/packages': [],
+        '/workspace/exodus/docs': [],
+        '/workspace/papers': [],
+      }
+      const raw = request.path?.trim() || MOCK_IDE_WORKSPACE.rootLabel
+      const normalized = raw.length > 1 ? raw.replace(/\/+$/, '') : raw
+      if (!Object.hasOwn(dirs, normalized)) {
+        return { status: 'denied', dataSource: 'mock_unwired', reason: 'workspace_root_missing' }
+      }
+      const parts = normalized.split('/').filter(Boolean)
+      const ancestors: { readonly name: string; readonly path: string }[] = [{ name: '/', path: '/' }]
+      let acc = ''
+      for (const part of parts) {
+        acc += `/${part}`
+        ancestors.push({ name: part, path: acc })
+      }
+      const parentPath = ancestors.length > 1 ? ancestors[ancestors.length - 2]!.path : null
+      return {
+        status: 'ok',
+        dataSource: 'mock_unwired',
+        value: {
+          defaultRoot: MOCK_IDE_WORKSPACE.rootLabel,
+          currentPath: normalized,
+          parentPath,
+          ancestors,
+          entries: dirs[normalized] ?? [],
+          truncated: false,
         },
       }
     },

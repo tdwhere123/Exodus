@@ -3,6 +3,7 @@ import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import {
   EMPTY_ALERT_COUNTS,
   type AlertCounts,
+  type AvatarSpec,
   type BotRecord,
   type ExodusHostPort,
   type LatestPreview,
@@ -33,6 +34,8 @@ export function LeftRail({
   hostPort,
   bots,
   primaryBotId,
+  userDisplayName,
+  userAvatarSpec,
   bindings,
   rooms,
   roomMembers,
@@ -56,6 +59,8 @@ export function LeftRail({
   readonly hostPort: ExodusHostPort
   readonly bots: readonly BotRecord[]
   readonly primaryBotId: string | null
+  readonly userDisplayName?: string | null | undefined
+  readonly userAvatarSpec?: AvatarSpec | null | undefined
   readonly bindings: readonly SessionBinding[]
   readonly rooms: readonly RoomRecord[]
   readonly roomMembers: readonly RoomMember[]
@@ -406,6 +411,8 @@ export function LeftRail({
       <RailFooter
         activeRoute={activeRoute}
         collapsed={collapsed}
+        displayName={userDisplayName?.trim() || '使用者'}
+        userAvatarSpec={userAvatarSpec ?? null}
         onSelectProfile={onSelectProfile}
         onSelectSettings={onSelectSettings}
         onTipEnter={showFluidTip}

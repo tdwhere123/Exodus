@@ -1,4 +1,19 @@
-import type { ModelEntry } from '@exodus/protocol'
+import {
+  bindingId as toBindingId,
+  botId as toBotId,
+  inferModelReasoningProfile,
+  type BotRecord,
+  type ExodusHostPort,
+  type ModelEntry,
+  type ModelProviderProtocol,
+  type ModelRouteModelSpec,
+} from '@exodus/protocol'
+
+export type ComposerEffort = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
+const COMPOSER_EFFORT_SET: ReadonlySet<string> = new Set([
+  'default', 'off', 'low', 'medium', 'high', 'xhigh', 'max',
+])
 
 type CatalogEntryWithOptionalDisplay = Pick<ModelEntry, 'providerId' | 'modelId'> & {
   readonly displayName?: string | null
@@ -45,6 +60,8 @@ const TOKEN_DISPLAY_MAP: Record<string, string> = {
 }
 
 const EFFORT_LABELS: Record<string, string> = {
+  default: '默认',
+  off: '关闭',
   low: '低',
   medium: '中',
   high: '高',
@@ -105,4 +122,60 @@ export function formatEffortLabel(effort: string | null | undefined): string | n
   const key = effort.trim().toLowerCase()
   if (!key) return null
   return EFFORT_LABELS[key] ?? effort
+}
+
+export function normalizeComposerEffort(effort: string | null | undefined): ComposerEffort | null {
+  if (!effort) return null
+  const normalized = effort.trim().toLowerCase()
+  return COMPOSER_EFFORT_SET.has(normalized) ? (normalized as ComposerEffort) : null
+}
+
+export function resolveEffectiveEffortChoices(
+  modelSpec: string | null | undefined,
+  explicitChoices: readonly string[],
+): readonly string[] {
+  if (explicitChoices.length > 0) return explicitChoices
+  if (!modelSpec) return []
+  const modelId = modelSpec.includes('/') ? modelSpec.slice(modelSpec.indexOf('/') + 1) : modelSpec
+  return inferModelReasoningProfile(modelId, null).efforts
+}
+
+export function buildInferredModelSpec(
+  rawId: string,
+  protocol: ModelProviderProtocol | null,
+): ModelRouteModelSpec {
+  const id = rawId.trim()
+  const profile = inferModelReasoningProfile(id, protocol)
+  return {
+    id,
+    name: id,
+    contextWindow: null,
+    efforts: [...profile.efforts],
+    defaultEffort: profile.defaultEffort,
+  }
+}
+
+export function formatDisplayCwd(cwd: string | null | undefined): string {
+  if (!cwd) return '纯对话 · 选择项目目录'
+  return cwd.replace(/^\/home\/[^/]+/, '~')
+}
+
+export async function bindCreatedBotCwd(
+  hostPort: ExodusHostPort,
+  bot: BotRecord,
+  pickedDir: string | null,
+): Promise<BotRecord> {
+  if (!pickedDir) return bot
+  const page = await hostPort.request('events', { cursor: { kind: 'resync' } })
+  const mainBinding = page.kind === 'resync'
+    ? page.snapshot.bindings.find(b => b.botId === bot.botId && b.kind === 'bot_main' && b.status === 'active')
+    : undefined
+  if (mainBinding) {
+    await hostPort.request('setBindingCwd', { bindingId: toBindingId(mainBinding.bindingId), cwd: pickedDir })
+  }
+  return hostPort.request('updateBotProfile', {
+    botId: toBotId(bot.botId),
+    expectedVersion: bot.version,
+    defaultCwd: pickedDir,
+  })
 }

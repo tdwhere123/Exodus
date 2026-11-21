@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { ArrowUpRight, BookOpen, FileCheck2, GitBranch } from 'lucide-react'
-import type { ActionRequiredItem, BotRecord, DataSource, ExodusHostPort, RoomMember, RoomRecord, WorkAttempt } from '@exodus/protocol'
+import type { ActionRequiredItem, BotRecord, DataSource, ExodusHostPort, RoomMember, RoomRecord, SessionBinding, WorkAttempt } from '@exodus/protocol'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { RespondActionInput } from './action-required-list.tsx'
 import { focusCompanionTracks, type ActiveBranchView, type TopologyGraphModel } from './branch-view-models.ts'
@@ -10,6 +10,7 @@ import { ConnectorDock } from './connector-dock.tsx'
 import { IdentityStage } from './identity-stage.tsx'
 import { requestRightPreview } from './right-preview-channel.ts'
 import type { CancelWorkItemInput } from './use-work-tracks.ts'
+import { WorkerDispatchButton } from './worker-dispatch-popover.tsx'
 
 export interface SessionBranchCardProps {
   readonly open: boolean
@@ -21,6 +22,8 @@ export interface SessionBranchCardProps {
   readonly bots: readonly BotRecord[]
   readonly activeBot?: BotRecord | null | undefined
   readonly activeRoom?: RoomRecord | null | undefined
+  readonly activeBinding?: SessionBinding | null | undefined
+  readonly activeBindingCwd?: string | null | undefined
   readonly roomMembers: readonly RoomMember[]
   readonly botActivity?: Readonly<Record<string, RailRuntimeStatus>> | undefined
   readonly focusedRoomBotId: string | null
@@ -78,6 +81,7 @@ function openWorkerResultPreview(view: WorkerView): void {
 
 export function SessionBranchCard({
   open, isOverlay, hasOverlayOpen = false, dataSource, hostPort, graph, bots, activeBot, activeRoom,
+  activeBinding = null, activeBindingCwd = null,
   roomMembers, botActivity, focusedRoomBotId, activeBranchView, onFocusRoomBot, onSelectBranchView,
   attemptsByWorkItem, actionRequired, pendingActionIds, onRespondAction, onCancelWorkItem, onRefreshHost,
   onOpenBotMemory, onOpenRoomMemory, onBotContextMenu, onClose,
@@ -222,6 +226,19 @@ export function SessionBranchCard({
           dataSource={dataSource}
           onPopoverOpenChange={setConnectorPopoverOpen}
         />
+
+        {!activeRoom && activeBot && activeBinding && activeBranchView.kind !== 'worker' && (
+          <WorkerDispatchButton
+            hostPort={hostPort}
+            bot={activeBot}
+            binding={activeBinding}
+            defaultCwd={activeBindingCwd}
+            onDispatched={async view => {
+              await onRefreshHost?.()
+              handleSelectBranch(view)
+            }}
+          />
+        )}
       </div>
 
       {/* Block 3: Recent Activity (Workers, Forks, Pending Actions) */}

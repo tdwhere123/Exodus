@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { AlertCircle, ArrowRight, Check, ChevronDown, Upload } from 'lucide-react'
 import type { AvatarSpec, BotRecord, ExodusHostPort, ModelEntry } from '@exodus/protocol'
+import { useOptionalSurfaces } from '../data/surfaces.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
+import { DeepSeekAccountCard } from '../profile/deepseek-account-card.tsx'
+import { bindCreatedBotCwd, DirectoryPickerField } from '../shell/directory-picker-popover.tsx'
 import { AvatarPicker, toHostAvatarSpec } from './avatar-picker.tsx'
 
 export function FirstBotFlow({
@@ -12,6 +15,7 @@ export function FirstBotFlow({
   onStartChat,
   onOpenModelSetup,
   onOpenImport,
+  onRefreshHost,
 }: {
   readonly hostPort: ExodusHostPort
   readonly catalog: readonly ModelEntry[]
@@ -20,9 +24,13 @@ export function FirstBotFlow({
   readonly onStartChat: (botId: string) => void
   readonly onOpenModelSetup: () => void
   readonly onOpenImport: () => void
+  readonly onRefreshHost?: (() => Promise<void>) | undefined
 }) {
+  const surfaces = useOptionalSurfaces()
+  const modelConnectionsPort = surfaces?.modelConnectionsPort ?? null
   const [name, setName] = useState('')
   const [avatar, setAvatar] = useState<AvatarSpec>({ kind: 'hue', hueIndex: 0 })
+  const [pickedCwd, setPickedCwd] = useState<string | null>(null)
   const [selectedModelIndex, setSelectedModelIndex] = useState<number>(catalog.length > 0 ? 0 : -1)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -43,12 +51,14 @@ export function FirstBotFlow({
       const bot = await hostPort.request('createBot', {
         requestId,
         name: trimmed,
+        cwd: null,
         avatarSpec: toHostAvatarSpec(avatar, hostPort.dataSource),
         defaultProviderId: chosenModel?.providerId ?? null,
         defaultModelId: chosenModel?.modelId ?? null,
         defaultEffort: chosenModel?.defaultEffort ?? null,
       })
-      onCreated(bot)
+      const finalBot = await bindCreatedBotCwd(hostPort, bot, pickedCwd)
+      onCreated(finalBot)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -178,6 +188,14 @@ export function FirstBotFlow({
           </div>
 
           <div className="ex-form-field">
+            <DirectoryPickerField
+              value={pickedCwd}
+              label="工作目录（可选，默认纯对话）"
+              onChange={setPickedCwd}
+            />
+          </div>
+
+          <div className="ex-form-field">
             <label className="ex-ui-label" htmlFor="ex-first-bot-model">
               可用模型连接
             </label>
@@ -199,15 +217,20 @@ export function FirstBotFlow({
                 <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" className="ex-select-wrap__icon" />
               </div>
             ) : (
-              <div className="ex-status-banner ex-status-banner--unknown" data-readiness-empty="true">
-                <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" className="ex-onboarding__banner-icon" />
-                <div className="ex-onboarding__banner-body">
-                  <div className="ex-ui-label">尚未检测到可用模型连接</div>
-                  <p className="ex-meta-text ex-onboarding__banner-desc">
-                    你仍可保存未就绪 Bot 配置，随后在个人中心完成模型连接。
-                  </p>
+              <>
+                {modelConnectionsPort && (
+                  <DeepSeekAccountCard port={modelConnectionsPort} compact onAuthChanged={onRefreshHost} />
+                )}
+                <div className="ex-status-banner ex-status-banner--unknown" data-readiness-empty="true">
+                  <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" className="ex-onboarding__banner-icon" />
+                  <div className="ex-onboarding__banner-body">
+                    <div className="ex-ui-label">尚未检测到可用模型连接</div>
+                    <p className="ex-meta-text ex-onboarding__banner-desc">
+                      你仍可保存未就绪 Bot 配置，随后在个人中心完成模型连接。
+                    </p>
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </div>
 
