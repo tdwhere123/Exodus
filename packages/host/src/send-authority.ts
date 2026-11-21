@@ -1,6 +1,7 @@
 import {
-  isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type SessionBinding,
+  isTerminalWorkAttemptStatus, isTerminalWorkItemStatus, type SessionBinding, type SkillFilterPolicy,
 } from '@exodus/protocol'
+import { resolveBindingSkillPolicy } from './bot-skills.ts'
 import type { DeliveryRow } from './delivery-port.ts'
 import { denied } from './errors.ts'
 import { resolveFileRefPath } from './path.ts'
@@ -46,9 +47,10 @@ export function settleRejectedWorkDelivery(store: HostStore, delivery: DeliveryR
 export function recheckInheritedEventPaths(
   store: HostStore,
   events: readonly { type: string, seq?: number, data?: unknown }[],
-  cutSeq: number, currentRoot: string | undefined,
+  cutSeq: number, currentRoot: string | undefined, binding?: SessionBinding,
 ): void {
   const roots = effectiveWorkspaceRoots(store, currentRoot)
+  const skillPolicy = binding === undefined ? null : resolveBindingSkillPolicy(store, binding)
   for (const event of events) {
     if (typeof event.seq === 'number' && event.seq > cutSeq) continue
     const call = event.data as { name?: unknown } | undefined
@@ -56,20 +58,33 @@ export function recheckInheritedEventPaths(
     visitResourcePaths(event.data, (path) => {
       if (roots.length === 0) throw denied('inherited resources have no current workspace authority')
       assertPublicWorkspacePath(store, path, resolveFileRefPath(roots, null, path))
-    })
+    }, skillPolicy)
   }
 }
 
-function visitResourcePaths(value: unknown, visit: (path: string) => void): void {
+function visitResourcePaths(value: unknown, visit: (path: string) => void, skillPolicy: SkillFilterPolicy | null): void {
   if (typeof value !== 'object' || value === null) return
-  if (Array.isArray(value)) { for (const item of value) visitResourcePaths(item, visit); return }
+  if (Array.isArray(value)) { for (const item of value) visitResourcePaths(item, visit, skillPolicy); return }
   const record = value as Record<string, unknown>
-  const source = record.source as { kind?: unknown } | undefined
-  if (source?.kind === 'skill-invocation' || source?.kind === 'skill-catalog') {
+  const source = record.source as { kind?: unknown, entries?: unknown } | undefined
+  if (source?.kind === 'skill-invocation') {
     throw denied('inherited Skill history has no verifiable provenance')
+  }
+  if (source?.kind === 'skill-catalog') {
+    if (!Array.isArray(source.entries) || source.entries.some(item => typeof item !== 'object' || item === null
+      || typeof (item as { name?: unknown }).name !== 'string' || !(item as { name: string }).name
+      || typeof (item as { description?: unknown }).description !== 'string')) {
+      throw denied('inherited Skill history has no verifiable provenance')
+    }
+    if (skillPolicy !== null && skillPolicy.mode === 'allow') {
+      const allowed = new Set(skillPolicy.skills)
+      if ((source.entries as { name: string }[]).some(entry => !allowed.has(entry.name))) {
+        throw denied('inherited Skill history is disallowed by current Bot Skill policy')
+      }
+    }
   }
   for (const [key, item] of Object.entries(record)) {
     if (PATH_KEYS.has(key) && typeof item === 'string' && item.startsWith('/')) visit(item)
-    else visitResourcePaths(item, visit)
+    else visitResourcePaths(item, visit, skillPolicy)
   }
 }

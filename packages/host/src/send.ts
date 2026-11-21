@@ -367,7 +367,7 @@ export function recheckHistoryAccess(
   assertForkAudience(store, parent, getWorkItem(store, binding.workItemId))
   const cut = parseForkCutPoint(binding.cutPointRef)
   recheckTurnBindings(store, parent.dshSessionId, cut?.cutTurn ?? null)
-  recheckInheritedEventPaths(store, events, cut?.cutSeq ?? -1, resourcePolicies.get(store)?.())
+  recheckInheritedEventPaths(store, events, cut?.cutSeq ?? -1, resourcePolicies.get(store)?.(), binding)
 }
 
 function recheckTurnBindings(store: HostStore, sessionId: string, maxTurn: number | null = null): void {
