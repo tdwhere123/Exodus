@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import type { BotRecord, RoomMember, RoomRecord, SessionBinding, WorkItem } from '@exodus/protocol'
 import {
   captureOriginSnapshot,
+  computeRestoredScrollTop,
   formatForkSessionLabel,
   prependWorkerSupplementDraft,
   resolveWorkerSupplementTarget,
@@ -17,20 +18,88 @@ export interface CenterScrollAnchor {
   readonly anchorOffset: number
 }
 
+function readTransformY(el: HTMLElement): number {
+  if (typeof window === 'undefined' || typeof DOMMatrixReadOnly === 'undefined') return 0
+  const transform = window.getComputedStyle(el).transform
+  if (!transform || transform === 'none') return 0
+  try {
+    const y = new DOMMatrixReadOnly(transform).m42
+    return Number.isFinite(y) ? y : 0
+  } catch {
+    return 0
+  }
+}
+
 export function readFirstVisibleTurnAnchor(scroller: HTMLElement, lane: HTMLElement): CenterScrollAnchor {
   const scrollerTop = scroller.getBoundingClientRect().top
+  const laneShiftY = readTransformY(lane)
   const turns = Array.from(lane.querySelectorAll<HTMLElement>('[data-turn-id]'))
   for (const el of turns) {
     const rect = el.getBoundingClientRect()
-    if (rect.bottom >= scrollerTop) {
+    if (rect.bottom - laneShiftY >= scrollerTop) {
       return {
         scrollTop: scroller.scrollTop,
         anchorTurnId: el.dataset.turnId ?? null,
-        anchorOffset: rect.top - scrollerTop,
+        anchorOffset: rect.top - laneShiftY - scrollerTop,
       }
     }
   }
   return { scrollTop: scroller.scrollTop, anchorTurnId: null, anchorOffset: 0 }
+}
+
+/**
+ * Restores a conversation's scrollTop with sub-pixel precision across entry animations
+ * (ignoring .ex-route-enter translateY) and next-frame height settling, stopping once the user interacts.
+ */
+export function applyRestoredScroll(
+  scroller: HTMLElement,
+  lane: HTMLElement,
+  restore: BranchOriginSnapshot,
+  onSynced: () => void,
+): () => void {
+  const applyOnce = () => {
+    const anchorEl = restore.anchorTurnId
+      ? lane.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(restore.anchorTurnId)}"]`)
+      : null
+    const laneShiftY = readTransformY(lane)
+    const nextTop = computeRestoredScrollTop({
+      currentScrollTop: scroller.scrollTop,
+      anchorViewportTop: anchorEl ? anchorEl.getBoundingClientRect().top - laneShiftY : null,
+      containerViewportTop: scroller.getBoundingClientRect().top,
+      savedAnchorOffset: restore.anchorOffset,
+      fallbackScrollTop: restore.scrollTop,
+    })
+    const prevBehavior = scroller.style.scrollBehavior
+    scroller.style.scrollBehavior = 'auto'
+    scroller.scrollTop = nextTop
+    scroller.style.scrollBehavior = prevBehavior
+    onSynced()
+  }
+
+  applyOnce()
+  if (typeof window === 'undefined') return () => {}
+
+  let userInteracted = false
+  const stopOnUserInput = () => { userInteracted = true }
+  scroller.addEventListener('wheel', stopOnUserInput, { passive: true, once: true })
+  scroller.addEventListener('touchstart', stopOnUserInput, { passive: true, once: true })
+  scroller.addEventListener('pointerdown', stopOnUserInput, { passive: true, once: true })
+
+  let raf2 = 0
+  const raf1 = window.requestAnimationFrame(() => {
+    if (!userInteracted) applyOnce()
+    raf2 = window.requestAnimationFrame(() => {
+      if (!userInteracted) applyOnce()
+    })
+  })
+
+  return () => {
+    window.cancelAnimationFrame(raf1)
+    window.cancelAnimationFrame(raf2)
+    scroller.removeEventListener('wheel', stopOnUserInput)
+    scroller.removeEventListener('touchstart', stopOnUserInput)
+    scroller.removeEventListener('pointerdown', stopOnUserInput)
+  }
 }
 
 interface CenterScrollBridge {

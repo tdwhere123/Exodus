@@ -210,7 +210,7 @@
 
 .ex-ctx-popover {
   --ex-morph-origin: bottom right; --ex-morph-radius: var(--ex-radius-md);
-  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 32;
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 60;
   width: 300px; max-width: calc(100vw - 32px); max-height: min(420px, 55dvh);
   overflow: auto; overscroll-behavior: contain; padding: 12px;
   border-radius: var(--ex-radius-md); background: var(--ex-popover-surface);
@@ -260,20 +260,21 @@
 
 .ex-pick__menu {
   --ex-morph-origin: bottom left; --ex-morph-radius: var(--ex-radius-md);
-  position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 30;
-  min-width: 180px; max-width: 280px; padding: 4px;
+  position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 60;
+  min-width: 180px; max-width: 280px; max-height: min(260px, calc(100vh - 180px));
+  overflow-y: auto; overscroll-behavior: contain; padding: 4px;
   border-radius: var(--ex-radius-md); background: var(--ex-popover-surface);
   border: 1px solid var(--ex-border); box-shadow: var(--ex-shadow-overlay);
   display: flex; flex-direction: column; gap: 2px;
 }
 
 .ex-pick__menu--end { --ex-morph-origin: bottom right; left: auto; right: 0; }
-.ex-composer-menu__empty { padding: 6px 8px; font-size: var(--ex-text-meta); color: var(--ex-ink-tertiary); }
+.ex-composer-menu__empty { flex-shrink: 0; padding: 6px 8px; font-size: var(--ex-text-meta); color: var(--ex-ink-tertiary); }
 .ex-composer-menu__sub { margin-left: auto; font-size: var(--ex-text-micro); color: var(--ex-ink-tertiary); }
-.ex-pick__header { padding: 4px 8px; font-size: var(--ex-text-meta); font-weight: 500; color: var(--ex-ink-tertiary); user-select: none; }
+.ex-pick__header { flex-shrink: 0; padding: 4px 8px; font-size: var(--ex-text-meta); font-weight: 500; color: var(--ex-ink-tertiary); user-select: none; }
 
 .ex-pick__item {
-  width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: var(--ex-radius-sm);
+  width: 100%; min-height: 30px; flex-shrink: 0; padding: 5px 8px; border: 0; border-radius: var(--ex-radius-sm);
   background: transparent; color: var(--ex-ink); font-size: var(--ex-text-ui); font-weight: 400; text-align: left;
   display: flex; align-items: center; gap: 7px; cursor: pointer;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out);

@@ -13,7 +13,6 @@ import type { ClusterMember } from '../orb/room-orb-cluster.tsx'
 import { ProfileView, type ProfileRoute } from '../profile/profile-view.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { RespondActionInput } from './action-required-list.tsx'
-import { computeRestoredScrollTop } from './branch-origin.ts'
 import { MOCK_WORKSPACE_FILES } from './branch-preview-fixtures.ts'
 import { BranchSpineRail } from './branch-spine-rail.tsx'
 import type { ActiveBranchView, TopologyGraphModel } from './branch-view-models.ts'
@@ -34,7 +33,7 @@ import type { RouteKind } from './route-state.ts'
 import { ScrollIndexRuler } from './scroll-index-ruler.tsx'
 import { SessionQueueStrip } from './session-queue-strip.tsx'
 import {
-  consumePendingScrollRestore, peekPendingScrollRestore,
+  applyRestoredScroll, consumePendingScrollRestore, peekPendingScrollRestore,
   readFirstVisibleTurnAnchor, registerCenterScrollBridge,
 } from './use-branch-navigation.ts'
 import { useSessionSend } from './use-session-send.ts'
@@ -199,18 +198,7 @@ export function CenterWorkspace({
     const lane = laneRef.current
     const restore = consumePendingScrollRestore('bot', authoritativeBot.botId)
     if (restore) {
-      const anchorEl = restore.anchorTurnId
-        ? lane.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(restore.anchorTurnId)}"]`)
-        : null
-      scroller.scrollTop = computeRestoredScrollTop({
-        currentScrollTop: scroller.scrollTop,
-        anchorViewportTop: anchorEl ? anchorEl.getBoundingClientRect().top : null,
-        containerViewportTop: scroller.getBoundingClientRect().top,
-        savedAnchorOffset: restore.anchorOffset,
-        fallbackScrollTop: restore.scrollTop,
-      })
-      syncFollowState()
-      return
+      return applyRestoredScroll(scroller, lane, restore, syncFollowState)
     }
     if (activeBranchView.kind === 'main' && activeBranchView.focusTurnId) {
       lane.querySelector(`[data-turn-id="${CSS.escape(activeBranchView.focusTurnId)}"]`)
