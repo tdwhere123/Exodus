@@ -28,13 +28,13 @@
 }
 
 .ex-bot-menu__name {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ex-text-meta);
+  font-weight: 500;
   color: var(--ex-ink);
 }
 
 .ex-bot-menu__model {
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   color: var(--ex-ink-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -52,7 +52,7 @@
   border-radius: var(--ex-radius-sm);
   background: transparent;
   color: var(--ex-ink);
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   font-weight: 400;
   text-align: left;
   cursor: pointer;
@@ -85,7 +85,7 @@
 }
 
 .ex-bot-menu__hint {
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   color: var(--ex-ink-tertiary);
   flex-shrink: 0;
 }
@@ -97,7 +97,7 @@
 }
 
 /* Lightweight Level-1 Memory Popover (360px, surface-raised, 12px radius) */
-.ex-stage__caption-name { font-size: 13px; color: var(--ex-ink); }
+.ex-stage__caption-name { font-size: var(--ex-text-ui); color: var(--ex-ink); }
 span.ex-center__identity-trigger { cursor: default; }
 
 .ex-memory-popover {
@@ -146,7 +146,7 @@ span.ex-center__identity-trigger { cursor: default; }
 }
 
 .ex-memory-popover__title {
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   font-weight: 600;
   color: var(--ex-ink);
   white-space: nowrap;
@@ -155,7 +155,7 @@ span.ex-center__identity-trigger { cursor: default; }
 }
 
 .ex-memory-popover__scope {
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   color: var(--ex-ink-secondary);
 }
 
@@ -201,7 +201,7 @@ span.ex-center__identity-trigger { cursor: default; }
   border: 1px solid var(--ex-border);
   background: var(--ex-surface-sunken);
   color: var(--ex-ink);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
 }
 
 .ex-memory-popover__input:focus {
@@ -249,7 +249,7 @@ span.ex-center__identity-trigger { cursor: default; }
 
 .ex-memory-popover__excerpt {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   line-height: 1.5;
   color: var(--ex-ink);
   overflow-wrap: anywhere;
@@ -259,7 +259,7 @@ span.ex-center__identity-trigger { cursor: default; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   color: var(--ex-ink-tertiary);
 }
 
@@ -282,7 +282,7 @@ span.ex-center__identity-trigger { cursor: default; }
   border-radius: var(--ex-radius-sm);
   background: transparent;
   color: var(--ex-accent-strong);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   cursor: pointer;
 }

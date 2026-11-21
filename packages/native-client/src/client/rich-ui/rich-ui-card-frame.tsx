@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertCircle, Check, Copy, Maximize2, Minimize2, MoreHorizontal, PanelRight, Quote, RefreshCw } from 'lucide-react'
+import { AlertCircle, Check, Copy, Maximize2, Minimize2, MoreHorizontal, PanelRight, PanelRightClose, Quote, RefreshCw } from 'lucide-react'
 import {
   RICH_UI_LIMITS,
   type QuoteRef,
@@ -9,24 +9,10 @@ import {
 } from '@exodus/protocol'
 import { QUOTE_ANCHOR_ATTRS } from '../shell/quote-anchor-attrs.ts'
 import { useQuoteSink } from '../shell/quote-sink.tsx'
+import { requestCloseRightPreview, requestRightPreview, useVisibleRightPreviewKey } from '../shell/right-preview-channel.ts'
 import { ACTION_REJECT_LABELS, type RichUiActionPhase } from './use-rich-ui-action.ts'
 
-export interface RightPreviewEventDetail {
-  readonly key: string
-  readonly title: string
-  readonly subtitle: string | null
-  readonly kind: 'rich_ui'
-  readonly content: string
-}
-
-export const RIGHT_PREVIEW_EVENT = 'exodus:open-right-preview'
-
 const RIGHT_PREVIEW_TYPES = new Set(['table', 'chart', 'document_preview', 'compare', 'excerpt'])
-
-export function dispatchRightPreview(detail: RightPreviewEventDetail): void {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent<RightPreviewEventDetail>(RIGHT_PREVIEW_EVENT, { detail }))
-}
 
 export const DEGRADE_REASON_LABELS: Readonly<Record<RichUiDegradeReason, string>> = {
   path_denied: '文件路径超出工作区授权范围',
@@ -80,6 +66,10 @@ export function RichUiCardFrame({
   const title = item.title ?? TYPE_LABELS[item.type] ?? item.type
   const effectiveDegrade = degradedReason ?? (item.status === 'degraded' ? item.degradedReason : null)
   const canRightPreview = !effectiveDegrade && (Boolean(previewContent) || RIGHT_PREVIEW_TYPES.has(item.type))
+  const previewKey = `${view.viewId}:${item.itemId}`
+  // Canvas behaviour: while the Right Preview shows this card, the inline copy
+  // folds to a calm indicator instead of rendering the same data twice.
+  const previewingRight = useVisibleRightPreviewKey() === previewKey && canRightPreview && !expanded
 
   useEffect(() => {
     if (!expanded) return
@@ -141,14 +131,14 @@ export function RichUiCardFrame({
       ? `${item.dataset.displayName}${item.dataset.rowCount !== null ? ` · ${item.dataset.rowCount} 行` : ''}`
       : (TYPE_LABELS[item.type] ?? item.type)
     const content = (previewContent ? previewContent() : (quoteSummary ? quoteSummary() : title)).trim()
-    dispatchRightPreview({
-      key: `${view.viewId}:${item.itemId}`,
+    requestRightPreview({
+      key: previewKey,
       title,
       subtitle,
       kind: 'rich_ui',
       content: content || title,
     })
-  }, [item.dataset, item.itemId, item.type, previewContent, quoteSummary, title, view.viewId])
+  }, [item.dataset, item.type, previewContent, previewKey, quoteSummary, title])
 
   const quoteAttrs = {
     [QUOTE_ANCHOR_ATTRS.source]: 'rich_ui',
@@ -177,6 +167,7 @@ export function RichUiCardFrame({
         data-rich-ui-card={item.type}
         data-rich-ui-key={item.key}
         data-rich-ui-status={effectiveDegrade ? 'degraded' : 'ready'}
+        data-previewing-right={previewingRight ? 'true' : 'false'}
         {...quoteAttrs}
       >
         <header className="ex-rui-card__header">
@@ -195,12 +186,15 @@ export function RichUiCardFrame({
                 type="button"
                 className="ex-rui-tool-btn"
                 data-rich-ui-action="right-preview"
-                aria-label="在右侧预览"
-                title="右侧预览"
-                onClick={handleRightPreview}
+                aria-label={previewingRight ? '收起右侧预览' : '在右侧预览'}
+                aria-pressed={previewingRight}
+                title={previewingRight ? '收起预览' : '右侧预览'}
+                onClick={previewingRight ? () => requestCloseRightPreview(previewKey) : handleRightPreview}
               >
-                <PanelRight size={14} strokeWidth={1.5} aria-hidden="true" />
-                <span className="ex-rui-tool-btn__label">右侧预览</span>
+                {previewingRight
+                  ? <PanelRightClose size={14} strokeWidth={1.5} aria-hidden="true" />
+                  : <PanelRight size={14} strokeWidth={1.5} aria-hidden="true" />}
+                <span className="ex-rui-tool-btn__label">{previewingRight ? '收起预览' : '右侧预览'}</span>
               </button>
             )}
             <button
@@ -271,7 +265,18 @@ export function RichUiCardFrame({
             </div>
           </div>
         ) : (
-          <div className="ex-rui-card__body">{children}</div>
+          <>
+            {previewingRight && (
+              <div className="ex-rui-previewing" role="status" data-rich-ui-previewing="right">
+                <span className="ex-rui-previewing__dot" aria-hidden="true" />
+                <span className="ex-rui-previewing__text">正在右侧预览</span>
+                <button type="button" className="ex-rui-inline-btn" onClick={() => requestCloseRightPreview(previewKey)}>
+                  在此展开
+                </button>
+              </div>
+            )}
+            <div className="ex-rui-card__body" hidden={previewingRight}>{children}</div>
+          </>
         )}
       </article>
     </div>

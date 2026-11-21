@@ -17,7 +17,7 @@
 .ex-msg-turn--same-speaker { margin-top: -16px; }
 .ex-msg-bot__attachment { margin-top: 0; }
 
-/* User bubble: quiet celadon fill, unified 14px / 1.75 body typography */
+/* User bubble: quiet celadon fill, unified body typography */
 .ex-msg-user {
   align-self: flex-end;
   max-width: min(78%, 480px);
@@ -27,6 +27,7 @@
   border-radius: var(--ex-radius-lg) var(--ex-radius-lg) var(--ex-radius-bubble-tail) var(--ex-radius-lg);
   font-size: var(--ex-text-body);
   line-height: var(--ex-leading-body);
+  letter-spacing: var(--ex-tracking-prose);
   white-space: pre-wrap;
   word-break: break-word;
   text-wrap: pretty;
@@ -46,6 +47,7 @@
   font-size: var(--ex-text-body);
   line-height: var(--ex-leading-body);
   color: var(--ex-ink-prose);
+  letter-spacing: var(--ex-tracking-prose);
   white-space: pre-wrap;
   word-break: break-word;
   text-wrap: pretty;
@@ -210,7 +212,7 @@
 }
 
 .ex-process__step-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ex-process__step-title { font-size: 12px; font-weight: 500; color: var(--ex-ink); }
+.ex-process__step-title { font-size: var(--ex-text-meta); font-weight: 500; color: var(--ex-ink); }
 .ex-process__step-detail { font-size: var(--ex-text-meta); color: var(--ex-ink-secondary); }
 .ex-process__step-dur { font-size: var(--ex-text-meta); color: var(--ex-ink-tertiary); flex-shrink: 0; }
 .ex-process__spin { animation: ex-spin-slow 1.1s linear infinite; }

@@ -1,4 +1,5 @@
-/* Sole left-edge conversation & branch track (ai-branches + ai-agent-lanes) */
+/* Left-edge conversation track: rest = current foreground spine only;
+   expanded = foreground lane graph (Main / Fork) + background work lanes (Worker). */
 
 .ex-spine-rail {
   position: absolute;
@@ -14,7 +15,7 @@
 }
 
 .ex-center__canvas[data-floating-header='true'] .ex-spine-rail {
-  top: 112px;
+  top: 124px;
 }
 
 /* Soft resting hover hit zone */
@@ -24,7 +25,7 @@
   left: -6px;
   top: 0;
   bottom: 0;
-  width: 36px;
+  width: 38px;
   pointer-events: auto;
 }
 
@@ -32,9 +33,10 @@
 .ex-spine-rail::after {
   content: '';
   position: absolute;
-  inset: -8px -10px -8px -8px;
+  inset: -10px -8px auto -8px;
+  height: calc(var(--ex-track-backing-h, 100%) + 20px);
   z-index: -1;
-  border-radius: var(--ex-radius-md);
+  border-radius: var(--ex-radius-lg);
   background: var(--ex-glass-strip-fill);
   -webkit-backdrop-filter: var(--ex-glass-blur-strip);
   backdrop-filter: var(--ex-glass-blur-strip);
@@ -45,13 +47,8 @@
   pointer-events: none;
 }
 
-.ex-spine-rail[data-expanded='true'] {
-  width: 248px;
-}
-
-.ex-spine-rail[data-expanded='true']::after {
-  opacity: 1;
-}
+.ex-spine-rail[data-expanded='true'] { width: 284px; }
+.ex-spine-rail[data-expanded='true']::after { opacity: 1; }
 
 .ex-spine-rail__track {
   position: relative;
@@ -60,22 +57,20 @@
 }
 
 .ex-spine-rail__canvas {
-  position: relative;
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 28px;
   -webkit-mask-image: var(--ex-track-fade-mask);
   mask-image: var(--ex-track-fade-mask);
   pointer-events: none;
 }
 
-.ex-spine-rail__svg {
-  display: block;
-  overflow: visible;
-}
+.ex-spine-rail__svg { display: block; overflow: visible; }
 
-/* Main vertical track line */
+/* Current foreground spine */
 .ex-spine-rail__main-line {
   stroke: var(--ex-track-line);
+  stroke-width: 1.25;
 }
 
 /* Spring-animated lit viewport bar (GPU transform only) */
@@ -93,76 +88,80 @@
   z-index: 1;
 }
 
-/* Turn nodes: hollow user, filled bot, active halo */
-.ex-spine-rail__node-halo {
-  fill: var(--ex-track-halo);
+/* Turn nodes: hollow user, filled bot, lit active */
+.ex-spine-rail__node-halo { fill: var(--ex-track-halo); }
+
+.ex-spine-rail__node {
+  transition: fill var(--ex-dur-micro) var(--ex-ease-track), stroke var(--ex-dur-micro) var(--ex-ease-track);
 }
 
-.ex-spine-rail__node-user {
-  fill: var(--ex-center-surface);
-  stroke: var(--ex-track-node);
-  transition: stroke var(--ex-dur-micro) var(--ex-ease-track);
+.ex-spine-rail__node--user { fill: var(--ex-center-surface); stroke: var(--ex-track-node); }
+.ex-spine-rail__node--user[data-state='in-view'] { stroke: var(--ex-ink-secondary); }
+.ex-spine-rail__node--user[data-state='active'] { stroke: var(--ex-track-lit); }
+.ex-spine-rail__node--bot { fill: var(--ex-track-node); }
+.ex-spine-rail__node--bot[data-state='in-view'] { fill: var(--ex-ink-secondary); }
+.ex-spine-rail__node--bot[data-state='active'] { fill: var(--ex-track-lit); }
+
+/* Fork mode: ghost parent lane and the cut-point this lane split off from */
+.ex-spine-rail__parent-lane {
+  stroke: var(--ex-track-line);
+  stroke-width: 1;
+  stroke-dasharray: 1.5 3;
 }
 
-.ex-spine-rail__node-user--in-view {
-  stroke: var(--ex-ink-secondary);
-}
-
-.ex-spine-rail__node-user--active {
-  stroke: var(--ex-track-lit);
-}
-
-.ex-spine-rail__node-bot {
-  fill: var(--ex-track-node);
-  transition: fill var(--ex-dur-micro) var(--ex-ease-track);
-}
-
-.ex-spine-rail__node-bot--in-view {
-  fill: var(--ex-ink-secondary);
-}
-
-.ex-spine-rail__node-bot--active {
-  fill: var(--ex-track-lit);
-}
-
-/* Fork cubic bezier stub */
-.ex-spine-rail__fork-path {
+.ex-spine-rail__parent-branch {
   stroke: var(--ex-track-fork);
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-  transition:
-    stroke var(--ex-dur-micro) var(--ex-ease-track),
-    stroke-dashoffset 280ms var(--ex-ease-track);
+  stroke-width: 1.25;
 }
 
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__fork-path {
-  animation: ex-track-draw-in 320ms var(--ex-ease-track) both;
+.ex-spine-rail__cut-dot {
+  fill: var(--ex-center-surface);
+  stroke: var(--ex-track-fork);
+  stroke-width: 1.25;
+}
+
+/* Foreground cut-point mark: hangs LEFT of the spine */
+.ex-spine-rail__fork-mark {
+  stroke: var(--ex-track-fork);
+  stroke-width: 1.15;
+  transition: stroke-width var(--ex-dur-micro) var(--ex-ease-track);
 }
 
 .ex-spine-rail__fork-tip {
-  fill: var(--ex-fork-icon-ink);
+  fill: var(--ex-center-surface);
+  stroke: var(--ex-fork-icon-ink);
+  stroke-width: 1.2;
 }
 
-/* Worker dashed stub + running flow + completed join-back */
-.ex-spine-rail__worker-path {
+[data-track-fork-mark][data-lit='true'] .ex-spine-rail__fork-mark { stroke-width: 1.6; }
+
+/* Background lane: splits RIGHT, runs parallel to the present, never joins until done */
+.ex-spine-rail__worker-out,
+.ex-spine-rail__worker-run {
   stroke: var(--ex-track-worker);
-  transition: stroke var(--ex-dur-micro) var(--ex-ease-track);
+  stroke-width: 1.15;
 }
 
-.ex-spine-rail__worker-path--running {
+[data-track-background-lane='running'] .ex-spine-rail__worker-out,
+[data-track-background-lane='running'] .ex-spine-rail__worker-run {
   stroke: var(--ex-status-running-icon);
-  animation: ex-track-dash-flow 1.4s linear infinite;
-}
-
-.ex-spine-rail__worker-join {
-  stroke: var(--ex-accent);
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
   opacity: 0.72;
 }
 
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__worker-join {
-  animation: ex-track-draw-in 360ms var(--ex-ease-track) both;
+[data-track-background-lane='running'] .ex-spine-rail__worker-run {
+  animation: ex-track-dash-flow 1.4s linear infinite;
+}
+
+[data-track-background-lane='waiting_user'] .ex-spine-rail__worker-out,
+[data-track-background-lane='waiting_user'] .ex-spine-rail__worker-run {
+  stroke: var(--ex-status-waiting-icon);
+  opacity: 0.66;
+}
+
+[data-track-background-lane][data-lit='true'] .ex-spine-rail__worker-out,
+[data-track-background-lane][data-lit='true'] .ex-spine-rail__worker-run {
+  opacity: 1;
+  stroke-width: 1.5;
 }
 
 .ex-spine-rail__worker-pulse {
@@ -172,32 +171,13 @@
   transform-origin: center;
 }
 
-.ex-spine-rail__worker-glyph--running {
-  fill: var(--ex-status-running-icon);
-}
-
-.ex-spine-rail__worker-glyph--waiting {
-  fill: var(--ex-status-waiting-icon);
-}
-
-.ex-spine-rail__worker-glyph--failed {
-  fill: var(--ex-center-surface);
-  stroke: var(--ex-status-failed-icon);
-}
-
-.ex-spine-rail__worker-glyph--reconcile {
-  fill: var(--ex-center-surface);
-  stroke: var(--ex-status-unknown-icon);
-}
-
-.ex-spine-rail__worker-glyph--completed {
-  fill: var(--ex-accent);
-}
-
-.ex-spine-rail__worker-glyph--inactive {
-  fill: var(--ex-center-surface);
-  stroke: var(--ex-track-worker);
-}
+/* Shared worker state glyphs (rest lane end + expanded panel rows) */
+.ex-track-worker-glyph[data-state='running'] { fill: var(--ex-status-running-icon); }
+.ex-track-worker-glyph[data-state='waiting_user'] { fill: var(--ex-status-waiting-icon); }
+.ex-track-worker-glyph[data-state='completed'] { fill: var(--ex-accent); }
+.ex-track-worker-glyph[data-state='failed'] { fill: var(--ex-center-surface); stroke: var(--ex-status-failed-icon); stroke-width: 1.5; }
+.ex-track-worker-glyph[data-state='unknown_pending_reconcile'] { fill: var(--ex-center-surface); stroke: var(--ex-status-unknown-icon); stroke-width: 1.35; }
+.ex-track-worker-glyph[data-state='inactive'] { fill: var(--ex-center-surface); stroke: var(--ex-track-worker); stroke-width: 1.25; }
 
 /* Accessible hit buttons over each turn node */
 .ex-spine-rail__node-btn {
@@ -214,106 +194,139 @@
   z-index: 3;
 }
 
-.ex-spine-rail__node-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--ex-focus-ring);
-}
+.ex-spine-rail__node-btn:focus-visible { outline: none; box-shadow: var(--ex-focus-ring); }
 
-/* Hovered turn snippet preview */
-.ex-spine-rail__preview {
+/* Expanded panel: readout + foreground lane graph + background lanes */
+.ex-track-panel {
   position: absolute;
   top: 0;
-  left: 60px;
-  max-width: 180px;
-  padding: 3px 8px;
-  border-radius: var(--ex-radius-xs);
-  background: var(--ex-popover-surface);
-  border: 1px solid var(--ex-hairline);
-  color: var(--ex-ink-secondary);
-  font-size: var(--ex-text-meta);
-  line-height: var(--ex-leading-meta);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-  z-index: 5;
-}
-
-/* Staggered branch & worker labels aligned at x=60 when expanded */
-.ex-spine-rail__lanes {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.ex-spine-rail__lane-item {
-  position: absolute;
-  top: 0;
-  left: 60px;
-  right: 0;
+  bottom: 0;
+  left: 40px;
+  right: 2px;
+  height: max-content;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  scrollbar-width: none;
   opacity: 0;
+  transform: translateX(-6px);
   pointer-events: none;
-  transition: opacity 180ms var(--ex-ease-track) var(--ex-branch-delay, 0ms);
+  transition: opacity 180ms var(--ex-ease-track), transform 240ms var(--ex-ease-track);
 }
 
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item {
-  opacity: 0.72;
+.ex-spine-rail[data-expanded='true'] .ex-track-panel {
+  opacity: 1;
+  transform: translateX(0);
   pointer-events: auto;
 }
 
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item[data-highlighted='true'],
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item:hover,
-.ex-spine-rail[data-expanded='true'] .ex-spine-rail__lane-item:focus-within {
-  opacity: 1;
-}
-
-.ex-spine-rail__lane-btn {
-  width: 100%;
-  min-width: 0;
-  padding: 3px 6px;
-  border: 0;
-  border-radius: var(--ex-radius-xs);
-  background: transparent;
+.ex-track-panel__readout {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--ex-dur-micro) var(--ex-ease-track);
-}
-
-.ex-spine-rail__lane-btn:hover,
-.ex-spine-rail__lane-btn:focus-visible {
-  background: var(--ex-surface-hover);
-}
-
-.ex-spine-rail__lane-title {
+  align-items: baseline;
+  gap: 8px;
+  min-height: 20px;
+  padding: 0 4px;
+  color: var(--ex-ink-secondary);
   font-size: var(--ex-text-meta);
+  line-height: var(--ex-leading-meta);
+}
+
+.ex-track-panel__readout-index { color: var(--ex-ink-tertiary); flex-shrink: 0; }
+
+.ex-track-panel__readout-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-track-panel__section { display: flex; flex-direction: column; }
+
+.ex-track-panel__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  padding: 0 4px;
+  font-size: var(--ex-text-micro);
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: var(--ex-ink-tertiary);
+}
+
+.ex-track-panel__count { color: var(--ex-ink-tertiary); font-weight: 400; }
+
+.ex-track-panel__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 6px 0 0;
+  border: 0;
+  border-radius: var(--ex-radius-sm);
+  background: transparent;
+  text-align: left;
+  color: inherit;
+}
+
+.ex-track-panel__row--action { cursor: pointer; transition: background-color var(--ex-dur-micro) var(--ex-ease-track); }
+
+.ex-track-panel__row--action:hover,
+.ex-track-panel__row--action:focus-visible,
+.ex-track-panel__row[data-highlighted='true'] { background: var(--ex-surface-hover); }
+
+.ex-track-panel__glyph { flex-shrink: 0; overflow: visible; }
+
+.ex-track-panel__copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+
+.ex-track-panel__title {
+  font-size: var(--ex-text-ui);
+  font-weight: 500;
+  line-height: 1.3;
   color: var(--ex-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.ex-spine-rail__lane-meta {
-  font-size: 11px;
+.ex-track-panel__row[data-current='true'] .ex-track-panel__title { color: var(--ex-accent-strong); }
+
+.ex-track-panel__meta {
+  font-size: var(--ex-text-micro);
   line-height: 1.3;
   color: var(--ex-ink-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.ex-spine-rail__lane-item[data-worker-state='waiting_user'] .ex-spine-rail__lane-meta {
-  color: var(--ex-status-waiting-text);
-}
+.ex-track-panel__row[data-worker-state='waiting_user'] .ex-track-panel__meta { color: var(--ex-status-waiting-text); }
+.ex-track-panel__row[data-worker-state='failed'] .ex-track-panel__meta { color: var(--ex-status-failed-text); }
+.ex-track-panel__row[data-worker-state='running'] .ex-track-panel__meta { color: var(--ex-status-running-text); }
 
-.ex-spine-rail__lane-item[data-worker-state='failed'] .ex-spine-rail__lane-meta {
-  color: var(--ex-status-failed-text);
-}
+/* Panel lane strokes */
+.ex-track-panel__spine { stroke: var(--ex-track-line); stroke-width: 1.25; }
+.ex-track-panel__branch { stroke: var(--ex-track-fork); stroke-width: 1.25; }
+.ex-track-panel__branch--current { stroke: var(--ex-track-lit); stroke-width: 1.5; }
+.ex-track-panel__halo { fill: var(--ex-track-halo); }
+.ex-track-panel__node { fill: var(--ex-center-surface); stroke: var(--ex-track-node); stroke-width: 1.4; }
+.ex-track-panel__node--current { fill: var(--ex-track-lit); stroke: var(--ex-track-lit); }
+.ex-track-panel__row[data-lane-kind='fork'] .ex-track-panel__node:not(.ex-track-panel__node--current) { stroke: var(--ex-fork-icon-ink); }
+.ex-track-panel__out { stroke: var(--ex-track-worker); stroke-width: 1.2; }
+.ex-track-panel__out[data-state='running'] { stroke: var(--ex-status-running-icon); }
+.ex-track-panel__out[data-state='waiting_user'] { stroke: var(--ex-status-waiting-icon); }
+.ex-track-panel__run { stroke: var(--ex-status-running-icon); stroke-width: 1.2; animation: ex-track-dash-flow 1.4s linear infinite; }
+.ex-track-panel__join { stroke: var(--ex-accent); stroke-width: 1.25; opacity: 0.78; }
 
-@keyframes ex-track-draw-in {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
+.ex-track-panel__pulse {
+  fill: var(--ex-track-halo);
+  animation: ex-thinking-pulse 2.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 @keyframes ex-track-dash-flow {
@@ -322,23 +335,21 @@
 }
 
 @container (max-width: 560px) {
-  .ex-spine-rail {
-    display: none;
-  }
+  .ex-spine-rail { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ex-spine-rail,
   .ex-spine-rail::after,
   .ex-spine-rail__lit-bar,
-  .ex-spine-rail__lane-item {
+  .ex-track-panel {
     transition: opacity 120ms var(--ex-ease-out);
   }
 
-  .ex-spine-rail__fork-path,
-  .ex-spine-rail__worker-path--running,
-  .ex-spine-rail__worker-join,
-  .ex-spine-rail__worker-pulse {
+  .ex-spine-rail__worker-run,
+  .ex-spine-rail__worker-pulse,
+  .ex-track-panel__run,
+  .ex-track-panel__pulse {
     animation: none !important;
   }
 }

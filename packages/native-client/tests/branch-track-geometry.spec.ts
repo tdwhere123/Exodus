@@ -1,216 +1,158 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildCubicForkPath,
-  buildCubicJoinPath,
+  buildBackgroundRows,
+  buildForegroundRows,
+  buildLaneCurve,
   buildTrackGeometry,
   classifyWorkerVisualState,
   computeLitViewportSegment,
-  LANE_PITCH_EXPANDED,
-  LANE_PITCH_REST,
+  FORK_MARK_X,
+  FORK_PAD_TOP,
+  layoutTrackNodes,
   MAIN_X,
-  mergeTrackNodes,
-  NODE_MERGE_GAP,
+  MAX_NODE_PITCH,
+  MIN_NODE_PITCH,
   PAD_Y,
-  STUB_DY,
+  WORKER_LANE_X,
   type RawTrackMeasurement,
+  type TrackWorkerInput,
 } from '../src/client/shell/branch-track-geometry.ts'
 
-function makeTurn(
-  turnId: string,
-  pos: number,
-  kind: 'user' | 'bot' = 'user',
-  at = Math.round(pos * 1000),
-): RawTrackMeasurement {
-  return {
-    turnId,
-    label: `Turn ${turnId}`,
-    kind,
-    at,
-    endAt: at + 120,
-    pos,
-  }
+function makeTurn(turnId: string, pos: number, kind: 'user' | 'bot' = 'user'): RawTrackMeasurement {
+  const at = Math.round(pos * 1000)
+  return { turnId, label: `Turn ${turnId}`, kind, at, endAt: at + 120, pos }
 }
 
-describe('branch track geometry', () => {
-  it('merges turns closer than NODE_MERGE_GAP (7px) while preserving turnIds and endAt', () => {
-    expect(NODE_MERGE_GAP).toBe(7)
-    // trackHeight = 224 -> usableHeight = 200 (PAD_Y = 12 top & bottom).
-    // pos 0.10 -> y = 32, pos 0.12 -> y = 36 (gap 4 < 7 -> merge), pos 0.20 -> y = 52 (gap 20 >= 7 -> distinct).
-    const nodes = mergeTrackNodes(
-      [
-        makeTurn('chat:m-1', 0.10, 'user', 100),
-        makeTurn('chat:m-2', 0.12, 'bot', 160),
-        makeTurn('chat:m-3', 0.20, 'user', 320),
-      ],
-      224,
-    )
+function worker(workItemId: string, originTurnId: string | null, status: TrackWorkerInput['status']): TrackWorkerInput {
+  return { workItemId, title: workItemId, originTurnId, status, statusLabel: status }
+}
 
-    expect(nodes).toHaveLength(2)
-    expect(nodes[0]?.turnId).toBe('chat:m-1')
-    expect(nodes[0]?.turnIds).toEqual(['chat:m-1', 'chat:m-2'])
-    expect(nodes[0]?.endAt).toBe(280)
-    expect(nodes[0]?.y).toBe(32)
-    expect(nodes[1]?.turnId).toBe('chat:m-3')
-    expect(nodes[1]?.turnIds).toEqual(['chat:m-3'])
-    expect(nodes[1]?.y).toBe(52)
+function pitches(ys: readonly number[]): number[] {
+  return ys.slice(1).map((y, i) => Math.round((y - ys[i]!) * 10) / 10)
+}
+
+describe('branch track rest layout', () => {
+  it('never clumps turns whose real tops are packed into the first slice of a long scroll', () => {
+    // Four short turns followed by one huge rich card: raw positions all sit near the top.
+    const measured = [0.01, 0.03, 0.05, 0.08, 0.12].map((pos, i) => makeTurn(`chat:m-${i}`, pos, i % 2 ? 'bot' : 'user'))
+    const nodes = layoutTrackNodes(measured, 360)
+    expect(nodes).toHaveLength(5)
+    expect(nodes[0]!.y).toBe(PAD_Y)
+    for (const pitch of pitches(nodes.map(n => n.y))) {
+      expect(pitch).toBeGreaterThanOrEqual(MIN_NODE_PITCH)
+    }
+    // The spine grows with the conversation instead of stretching to the full height.
+    expect(nodes[4]!.y).toBeLessThanOrEqual(PAD_Y + 4 * MAX_NODE_PITCH)
   })
 
-  it('generates smooth cubic bezier fork stubs at rest (12px) and expanded (18px) lane pitches', () => {
-    const restPath = buildCubicForkPath(MAIN_X, 40, MAIN_X + LANE_PITCH_REST, 40 + STUB_DY)
-    expect(restPath).toBe('M 12 40 C 12 48.4 24 52.6 24 61')
+  it('keeps proportional rhythm while honouring the minimum pitch', () => {
+    const nodes = layoutTrackNodes([makeTurn('a', 0), makeTurn('b', 0.02), makeTurn('c', 0.9), makeTurn('d', 1)], 400)
+    const gaps = pitches(nodes.map(n => n.y))
+    expect(gaps[0]).toBeGreaterThanOrEqual(MIN_NODE_PITCH)
+    // The real jump between b and c reads as a wider gap than a -> b.
+    expect(gaps[1]!).toBeGreaterThan(gaps[0]!)
+  })
 
+  it('merges into rank buckets only when the track physically cannot fit the minimum pitch', () => {
+    const measured = Array.from({ length: 40 }, (_, i) => makeTurn(`t-${i}`, i / 40))
+    const nodes = layoutTrackNodes(measured, 200)
+    const capacity = Math.floor((200 - 2 * PAD_Y) / MIN_NODE_PITCH) + 1
+    expect(nodes.length).toBeLessThanOrEqual(capacity)
+    expect(nodes.flatMap(n => n.turnIds)).toHaveLength(40)
+    expect(Math.min(...pitches(nodes.map(n => n.y)))).toBeGreaterThanOrEqual(MIN_NODE_PITCH)
+  })
+})
+
+describe('foreground vs background topology', () => {
+  const measured = [makeTurn('chat:m-1', 0.1), makeTurn('chat:m-2', 0.3, 'bot'), makeTurn('chat:m-3', 0.6), makeTurn('chat:m-4', 0.9, 'bot')]
+  const forks = [
+    { branchId: 'fork-a', title: '排版对照', cutPointTurnId: 'chat:m-2', turnCount: 4, updatedAtLabel: '10:15' },
+    { branchId: 'fork-b', title: '并行分支', cutPointTurnId: 'chat:m-2', turnCount: 2, updatedAtLabel: '10:18' },
+  ]
+
+  it('places fork cut-points left of the spine and live workers on a parallel right lane, never colliding', () => {
     const geometry = buildTrackGeometry({
-      trackHeight: 224,
-      measured: [
-        makeTurn('chat:m-1', 0.10, 'user'),
-        makeTurn('chat:m-2', 0.20, 'bot'),
-        makeTurn('chat:m-3', 0.50, 'user'),
-      ],
-      forks: [
-        {
-          branchId: 'fork-a',
-          title: '排版对照',
-          cutPointTurnId: 'chat:m-2',
-          turnCount: 4,
-          updatedAtLabel: '10:15',
-        },
-        {
-          branchId: 'fork-b',
-          title: '并行分支',
-          cutPointTurnId: 'chat:m-2',
-          turnCount: 2,
-          updatedAtLabel: '10:18',
-        },
-      ],
-      workers: [],
+      trackHeight: 360, measured, forks, mode: 'main',
+      workers: [worker('wi-run', 'chat:m-2', 'running'), worker('wi-done', 'chat:m-1', 'completed')],
     })
+    // Sibling forks off one turn share a single quiet mark.
+    expect(geometry.forkMarks).toHaveLength(1)
+    const mark = geometry.forkMarks[0]!
+    expect(mark.branchIds).toEqual(['fork-a', 'fork-b'])
+    expect(mark.tipX).toBe(FORK_MARK_X)
+    expect(mark.tipX).toBeLessThan(MAIN_X)
 
-    expect(geometry.forks).toHaveLength(2)
-    const [first, second] = geometry.forks
-    expect(first?.anchorTurnId).toBe('chat:m-2')
-    expect(first?.lane).toBe(1)
-    expect(first?.tipX).toBe(MAIN_X + LANE_PITCH_REST)
-    expect(first?.expandedTipX).toBe(MAIN_X + LANE_PITCH_EXPANDED)
-    expect(first?.pathD).toBe('M 12 52 C 12 60.4 24 64.6 24 73')
-    expect(first?.expandedPathD).toBe('M 12 52 C 12 60.4 30 64.6 30 73')
-
-    // Overlapping vertical span on the same anchor promotes the sibling fork to lane 2.
-    expect(second?.lane).toBe(2)
-    expect(second?.tipX).toBe(MAIN_X + 2 * LANE_PITCH_REST)
-    expect(second?.expandedTipX).toBe(MAIN_X + 2 * LANE_PITCH_EXPANDED)
+    const lane = geometry.backgroundLane!
+    expect(lane.workItemIds).toEqual(['wi-run'])
+    expect(lane.state).toBe('running')
+    expect(WORKER_LANE_X).toBeGreaterThan(MAIN_X)
+    // Running work extends to the present (latest turn) and has no join-back path.
+    expect(lane.endY).toBe(geometry.nodes[geometry.nodes.length - 1]!.y)
+    expect(lane.outPathD).toBe(buildLaneCurve(MAIN_X, mark.y, WORKER_LANE_X, mark.y + 12))
   })
 
-  it('anchors workers to merged turnIds and emits a join-back curve only when completed', () => {
+  it('shows no rest lane for settled work and prioritises waiting_user for the amber cue', () => {
+    const settled = buildTrackGeometry({ trackHeight: 360, measured, forks: [], workers: [worker('wi-done', 'chat:m-1', 'completed')] })
+    expect(settled.backgroundLane).toBeNull()
+
+    const waiting = buildTrackGeometry({
+      trackHeight: 360, measured, forks: [],
+      workers: [worker('wi-run', 'chat:m-3', 'running'), worker('wi-wait', 'chat:m-2', 'waiting_user')],
+    })
+    expect(waiting.backgroundLane?.state).toBe('waiting_user')
+    expect(waiting.backgroundLane?.originY).toBe(waiting.nodes[1]!.y)
+  })
+
+  it('draws the parent cut-point in a Fork and suppresses main-lane cues there', () => {
     const geometry = buildTrackGeometry({
-      trackHeight: 324,
-      measured: [
-        makeTurn('chat:m-1', 0.10, 'user'),
-        makeTurn('chat:m-2', 0.11, 'bot'), // merges into chat:m-1
-        makeTurn('chat:m-3', 0.55, 'bot'),
-      ],
-      forks: [],
-      workers: [
-        {
-          workItemId: 'wi-done',
-          title: '对比度校对',
-          originTurnId: 'chat:m-2',
-          status: 'completed',
-          statusLabel: '已完成',
-        },
-        {
-          workItemId: 'wi-run',
-          title: '字体扫描',
-          originTurnId: 'chat:m-3',
-          status: 'running',
-          statusLabel: '执行中',
-        },
-      ],
+      trackHeight: 360, measured, mode: 'fork', forks, workers: [worker('wi-run', 'chat:m-2', 'running')],
     })
-
-    const done = geometry.workers.find(w => w.workItemId === 'wi-done')
-    const running = geometry.workers.find(w => w.workItemId === 'wi-run')
-
-    expect(done).toBeDefined()
-    expect(done?.anchorTurnId).toBe('chat:m-1')
-    expect(done?.isCompleted).toBe(true)
-    expect(done?.visualState).toBe('completed')
-    expect(done?.joinPathD).toBe(buildCubicJoinPath(done!.tipX, done!.tipY, MAIN_X, done!.tipY + 16))
-    expect(done?.expandedJoinPathD).toBe(
-      buildCubicJoinPath(done!.expandedTipX, done!.tipY, MAIN_X, done!.tipY + 16),
-    )
-
-    expect(running).toBeDefined()
-    expect(running?.isCompleted).toBe(false)
-    expect(running?.visualState).toBe('running')
-    expect(running?.joinPathD).toBeNull()
-    expect(running?.expandedJoinPathD).toBeNull()
+    expect(geometry.nodes[0]!.y).toBe(FORK_PAD_TOP)
+    expect(geometry.parentCut).not.toBeNull()
+    expect(geometry.parentCut!.cutY).toBeLessThan(geometry.nodes[0]!.y)
+    expect(geometry.forkMarks).toEqual([])
+    expect(geometry.backgroundLane).toBeNull()
   })
 
-  it('never marks unknown_pending_reconcile as completed or attaches a join-back curve', () => {
+  it('builds an ai-branches row graph: current main lane first, forks branch into lane 1 by cut order', () => {
+    const nodes = layoutTrackNodes(measured, 360)
+    const rows = buildForegroundRows({ mode: 'main', nodes, forks, originLabel: '原对话', currentLabel: '当前分支' })
+    expect(rows.map(r => [r.kind, r.lane, r.current])).toEqual([['main', 0, true], ['fork', 1, false], ['fork', 1, false]])
+    expect(rows[0]!.spineBelow).toBe(true)
+    expect(rows[1]!.spineBelow).toBe(true)
+    expect(rows[2]!.spineBelow).toBe(false)
+
+    const forkRows = buildForegroundRows({ mode: 'fork', nodes, forks: [], originLabel: '原对话', currentLabel: '排版对照' })
+    expect(forkRows.map(r => [r.kind, r.current])).toEqual([['origin', false], ['fork', true]])
+    expect(forkRows[1]!.title).toBe('排版对照')
+  })
+
+  it('joins background rows back to the spine only after confirmed completion', () => {
+    const nodes = layoutTrackNodes(measured, 360)
+    const rows = buildBackgroundRows(nodes, [
+      worker('wi-done', 'chat:m-1', 'completed'),
+      worker('wi-reconcile', 'chat:m-2', 'unknown_pending_reconcile'),
+      worker('wi-wait', 'chat:m-3', 'waiting_user'),
+      worker('wi-fail', 'chat:m-4', 'failed'),
+    ])
+    expect(rows.map(r => [r.id, r.joined])).toEqual([
+      ['worker:wi-done', true],
+      ['worker:wi-reconcile', false],
+      ['worker:wi-wait', false],
+      ['worker:wi-fail', false],
+    ])
     expect(classifyWorkerVisualState('unknown_pending_reconcile')).toBe('unknown_pending_reconcile')
-
-    const geometry = buildTrackGeometry({
-      trackHeight: 280,
-      measured: [makeTurn('chat:m-1', 0.25, 'bot')],
-      forks: [],
-      workers: [
-        {
-          workItemId: 'wi-reconcile',
-          title: '重启回执核实',
-          originTurnId: 'chat:m-1',
-          status: 'unknown_pending_reconcile',
-          statusLabel: '结果未知，核实中',
-        },
-        {
-          workItemId: 'wi-wait',
-          title: '只读目录确认',
-          originTurnId: 'chat:m-1',
-          status: 'waiting_user',
-          statusLabel: '等待你处理',
-        },
-        {
-          workItemId: 'wi-fail',
-          title: '越界路径检查',
-          originTurnId: 'chat:m-1',
-          status: 'failed',
-          statusLabel: '执行失败',
-        },
-      ],
-    })
-
-    const reconcile = geometry.workers.find(w => w.workItemId === 'wi-reconcile')
-    expect(reconcile?.isCompleted).toBe(false)
-    expect(reconcile?.visualState).toBe('unknown_pending_reconcile')
-    expect(reconcile?.joinPathD).toBeNull()
-    expect(reconcile?.expandedJoinPathD).toBeNull()
-
-    const waiting = geometry.workers.find(w => w.workItemId === 'wi-wait')
-    expect(waiting?.isCompleted).toBe(false)
-    expect(waiting?.visualState).toBe('waiting_user')
-    expect(waiting?.joinPathD).toBeNull()
-
-    const failed = geometry.workers.find(w => w.workItemId === 'wi-fail')
-    expect(failed?.isCompleted).toBe(false)
-    expect(failed?.visualState).toBe('failed')
-    expect(failed?.joinPathD).toBeNull()
+    expect(classifyWorkerVisualState('cancelled')).toBe('inactive')
   })
+})
 
-  it('computes GPU-friendly lit viewport segment coordinates from in-view nodes', () => {
-    const nodes = mergeTrackNodes(
-      [
-        makeTurn('chat:m-1', 0.1, 'user'),
-        makeTurn('chat:m-2', 0.4, 'bot'),
-        makeTurn('chat:m-3', 0.8, 'bot'),
-      ],
-      224,
-    )
-
+describe('lit viewport segment', () => {
+  it('spans in-view nodes and hides on an empty track', () => {
+    const nodes = layoutTrackNodes([makeTurn('a', 0.1), makeTurn('b', 0.4, 'bot'), makeTurn('c', 0.8, 'bot')], 300)
     const segment = computeLitViewportSegment(nodes, new Set([0, 1]), 0)
     expect(segment.visible).toBe(true)
     expect(segment.y).toBe(nodes[0]!.y)
-    expect(segment.height).toBe(nodes[1]!.y - nodes[0]!.y)
-
-    const empty = computeLitViewportSegment([], new Set(), 0)
-    expect(empty).toEqual({ y: PAD_Y, height: 0, visible: false })
+    expect(segment.height).toBe(Math.round((nodes[1]!.y - nodes[0]!.y) * 10) / 10)
+    expect(computeLitViewportSegment([], new Set(), 0)).toEqual({ y: PAD_Y, height: 0, visible: false })
   })
 })

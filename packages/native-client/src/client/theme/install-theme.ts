@@ -12,9 +12,11 @@ import branchSpineRailCss from '../shell/branch-spine-rail.css'
 import composerCss from '../shell/composer.css'
 import rightPanelCss from '../shell/right-panel.css'
 import ideWorkbenchCss from '../shell/ide-workbench.css'
+import idePreviewCss from '../shell/ide-preview.css'
 import sessionBranchCardCss from '../shell/session-branch-card.css'
 import connectorDockCss from '../shell/connector-dock.css'
 import identityStageCss from '../shell/identity-stage.css'
+import liquidPeerStageCss from '../shell/liquid-peer-stage.css'
 import identityOverlaysCss from '../shell/identity-overlays.css'
 import centerBranchCss from '../shell/center-branch.css'
 import queueStripCss from '../shell/queue-strip.css'
@@ -67,9 +69,11 @@ export function installTheme(): void {
     composerCss,
     rightPanelCss,
     ideWorkbenchCss,
+    idePreviewCss,
     sessionBranchCardCss,
     connectorDockCss,
     identityStageCss,
+    liquidPeerStageCss,
     identityOverlaysCss,
     centerBranchCss,
     queueStripCss,

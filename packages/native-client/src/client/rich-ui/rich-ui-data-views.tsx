@@ -1,7 +1,8 @@
 import { useMemo, useReducer, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ExternalLink, FileText, Search } from 'lucide-react'
 import type { RichUiColumnSpec, RichUiItemView, RichUiScalar, RichUiView } from '@exodus/protocol'
-import { dispatchRightPreview, RichUiActionStatus, RichUiCardFrame } from './rich-ui-card-frame.tsx'
+import { RichUiActionStatus, RichUiCardFrame } from './rich-ui-card-frame.tsx'
+import { requestRightPreview } from '../shell/right-preview-channel.ts'
 import { useRichUiAction } from './use-rich-ui-action.ts'
 import { useRichUiDataset } from './use-rich-ui-dataset.ts'
 
@@ -395,7 +396,7 @@ export function RichUiDocumentPreviewView({
   }
 
   const openInRightPanel = () => {
-    dispatchRightPreview({
+    requestRightPreview({
       key: `${view.viewId}:${item.itemId}`,
       title: item.title ?? displayName,
       subtitle: rangeLabel,

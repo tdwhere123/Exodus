@@ -1,16 +1,11 @@
-import {
-  useEffect,
-  useId,
-  useState,
-  type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
-} from 'react'
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { Compass } from 'lucide-react'
 import type { BotRecord, RoomMember, RoomRecord } from '@exodus/protocol'
 import { BotOrb } from '../orb/bot-orb.tsx'
-import { WorkerOrb } from '../orb/worker-orb.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { ActiveBranchView, StageWorkerItem } from './branch-view-models.ts'
+import { COMPANION_STAGE_METRICS } from './liquid-peer-layout.ts'
+import { LiquidPeerStage } from './liquid-peer-stage.tsx'
 
 export interface IdentityStageProps {
   readonly activeBot?: BotRecord | null | undefined
@@ -35,7 +30,8 @@ export interface IdentityStageProps {
   ) => void
 }
 
-const MAX_EXPANDED_WORKERS = 3
+// Room primary orb rests at 56px (the cluster badge needs the room), opening to 50px.
+const ROOM_STAGE_METRICS = { ...COMPANION_STAGE_METRICS, primaryRest: 56, primaryOpen: 50 }
 
 function describeBotStatus(
   bot: BotRecord,
@@ -47,140 +43,6 @@ function describeBotStatus(
   if (runtime?.activity === 'running') return '思考中'
   if (runtime?.activity === 'failed') return '上次回复失败'
   return '空闲'
-}
-
-function LiquidWorkerStage({
-  gooId,
-  orbSize,
-  primaryOrb,
-  workers,
-  expanded,
-  activeBranchView,
-  hoveredWorkItemId,
-  onHoverWorkItem,
-  onSelectWorker,
-}: {
-  readonly gooId: string
-  readonly orbSize: number
-  readonly primaryOrb: React.ReactNode
-  readonly workers: readonly StageWorkerItem[]
-  readonly expanded: boolean
-  readonly activeBranchView: ActiveBranchView
-  readonly hoveredWorkItemId?: string | null | undefined
-  readonly onHoverWorkItem?: ((workItemId: string | null) => void) | undefined
-  readonly onSelectWorker: (view: Extract<ActiveBranchView, { kind: 'worker' }>) => void
-}) {
-  const visibleWorkers = workers.slice(0, MAX_EXPANDED_WORKERS)
-  const hasWorkers = visibleWorkers.length > 0
-  const isExpanded = expanded && hasWorkers
-
-  return (
-    <div
-      className="ex-stage__arena"
-      data-workers-expanded={isExpanded ? 'true' : 'false'}
-      data-has-workers={hasWorkers ? 'true' : 'false'}
-      style={{ '--ex-stage-orb-size': `${orbSize}px` } as CSSProperties}
-    >
-      {hasWorkers && (
-        <svg className="ex-stage__goo-defs" width="0" height="0" aria-hidden="true" focusable="false">
-          <defs>
-            <filter id={gooId} colorInterpolationFilters="sRGB">
-              <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur" />
-              <feColorMatrix
-                in="blur"
-                mode="matrix"
-                values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -8"
-                result="goo"
-              />
-            </filter>
-          </defs>
-        </svg>
-      )}
-
-      {/* Dedicated opaque pigment layer under SVG metaball filter (never touches crisp text) */}
-      {hasWorkers && (
-        <div
-          className="ex-stage__liquid-layer"
-          style={{ filter: `url(#${gooId})` }}
-          aria-hidden="true"
-        >
-          <span className="ex-stage__blob ex-stage__blob--anchor" />
-          <span className="ex-stage__blob ex-stage__blob--neck" />
-          {visibleWorkers.map((item, idx) => (
-            <span
-              key={item.workItem.workItemId}
-              className="ex-stage__blob ex-stage__blob--capsule"
-              style={{ '--ex-worker-idx': idx, '--ex-worker-count': visibleWorkers.length } as CSSProperties}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Crisp unfiltered primary orb — dead center at rest, glides left on worker expansion */}
-      <div className="ex-stage__primary-anchor">
-        {primaryOrb}
-      </div>
-
-      {/* Crisp unfiltered Worker capsules emerging organically to the right */}
-      {hasWorkers && (
-        <div
-          className="ex-stage__worker-list"
-          role="group"
-          aria-label="展开的子任务"
-          aria-hidden={!isExpanded}
-          data-stage-worker-cluster="true"
-        >
-          {visibleWorkers.map((item, idx) => {
-            const selected = activeBranchView.kind === 'worker'
-              && activeBranchView.workItemId === item.workItem.workItemId
-            const syncHovered = hoveredWorkItemId === item.workItem.workItemId
-            const isDone = item.workItem.status === 'completed' || item.workItem.status === 'cancelled'
-            return (
-              <button
-                key={item.workItem.workItemId}
-                type="button"
-                className="ex-stage__worker-capsule"
-                style={{ '--ex-worker-idx': idx } as CSSProperties}
-                tabIndex={isExpanded ? 0 : -1}
-                data-stage-worker={isExpanded ? item.workItem.workItemId : undefined}
-                data-selected={selected ? 'true' : 'false'}
-                data-sync-hovered={syncHovered ? 'true' : 'false'}
-                data-done={isDone ? 'true' : 'false'}
-                aria-label={`${item.workItem.title}（${item.statusLabel}）`}
-                title={`${item.workItem.title}（${item.statusLabel}）`}
-                onPointerEnter={() => onHoverWorkItem?.(item.workItem.workItemId)}
-                onPointerLeave={() => onHoverWorkItem?.(null)}
-                onFocus={() => onHoverWorkItem?.(item.workItem.workItemId)}
-                onBlur={() => onHoverWorkItem?.(null)}
-                onClick={() => onSelectWorker(item.targetView)}
-              >
-                <span className="ex-stage__worker-orb-slot" aria-hidden="true">
-                  <WorkerOrb
-                    {...(item.callerBot ? { callerAvatarSpec: item.callerBot.avatarSpec } : {})}
-                    running={item.workItem.status === 'running'}
-                    size={22}
-                    decorative
-                  />
-                  {item.statusTone === 'waiting' && (
-                    <span className="ex-stage__worker-dot ex-stage__worker-dot--waiting" />
-                  )}
-                  {item.statusTone === 'failed' && (
-                    <span className="ex-stage__worker-dot ex-stage__worker-dot--failed" />
-                  )}
-                </span>
-                <span className="ex-stage__worker-copy">
-                  <span className="ex-stage__worker-name">{item.shortName}</span>
-                  <span className={`ex-stage__worker-status ex-stage__worker-status--${item.statusTone}`}>
-                    {item.statusLabel}
-                  </span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
 }
 
 export function IdentityStage({
@@ -201,8 +63,6 @@ export function IdentityStage({
   onOpenRoomMemory,
   onBotContextMenu,
 }: IdentityStageProps) {
-  const rawId = useId()
-  const gooId = `ex-stage-goo-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const subjectId = activeRoom ? `room:${activeRoom.roomId}` : `bot:${activeBot?.botId ?? ''}`
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null)
   const workersExpanded = expandedSubject === subjectId && workers.length > 0
@@ -314,10 +174,10 @@ export function IdentityStage({
         aria-label={`${activeRoom.name} 成员与身份舞台`}
         data-identity-stage="room"
       >
-        <LiquidWorkerStage
-          gooId={gooId}
-          orbSize={56}
-          primaryOrb={primaryOrb}
+        <LiquidPeerStage
+          variant="companion"
+          metrics={ROOM_STAGE_METRICS}
+          primary={primaryOrb}
           workers={stageWorkers}
           expanded={workersExpanded}
           activeBranchView={activeBranchView}
@@ -450,10 +310,10 @@ export function IdentityStage({
       aria-label={`${activeBot.name} 身份与委派区`}
       data-identity-stage="bot"
     >
-      <LiquidWorkerStage
-        gooId={gooId}
-        orbSize={64}
-        primaryOrb={primaryOrb}
+      <LiquidPeerStage
+        variant="companion"
+        metrics={COMPANION_STAGE_METRICS}
+        primary={primaryOrb}
         workers={workers}
         expanded={workersExpanded}
         activeBranchView={activeBranchView}

@@ -1,11 +1,13 @@
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
+import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { PanelRight, UserRound } from 'lucide-react'
 import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
 import { ProvenanceRibbon } from '../data/provenance-ribbon.tsx'
 import { BotOrb } from '../orb/bot-orb.tsx'
 import { RoomOrbCluster, type ClusterMember } from '../orb/room-orb-cluster.tsx'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
-import type { ActiveBranchView } from './branch-view-models.ts'
+import type { ActiveBranchView, StageWorkerItem } from './branch-view-models.ts'
+import { FLOATING_STAGE_METRICS } from './liquid-peer-layout.ts'
+import { LiquidPeerStage } from './liquid-peer-stage.tsx'
 
 export interface CenterTopbarShellProps {
   readonly identity: ReactNode
@@ -64,62 +66,125 @@ export function CenterTopbarShell({
   )
 }
 
+type WorkerView = Extract<ActiveBranchView, { kind: 'worker' }>
+
+/** Floating-header peer expansion: local, resets per subject, Esc folds it back. */
+function useFloatingPeers(subjectKey: string) {
+  const [openSubject, setOpenSubject] = useState<string | null>(null)
+  const open = openSubject === subjectKey
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpenSubject(null)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [open])
+  return {
+    open,
+    toggle: () => setOpenSubject(prev => (prev === subjectKey ? null : subjectKey)),
+    close: () => setOpenSubject(null),
+  }
+}
+
+function FloatingPeerHeader({
+  kind, subjectKey, primary, workers, activeBranchView, onSelectWorker,
+}: {
+  readonly kind: 'bot' | 'room'
+  readonly subjectKey: string
+  readonly primary: ReactNode
+  readonly workers: readonly StageWorkerItem[]
+  readonly activeBranchView: ActiveBranchView
+  readonly onSelectWorker: (view: WorkerView) => void
+}) {
+  const peers = useFloatingPeers(subjectKey)
+  const metrics = kind === 'room'
+    ? { ...FLOATING_STAGE_METRICS, primaryRest: 48, primaryOpen: 48 }
+    : FLOATING_STAGE_METRICS
+  return (
+    <div
+      className="ex-floating-stage"
+      data-floating-bot-header={kind === 'bot' ? 'true' : undefined}
+      data-floating-room-header={kind === 'room' ? 'true' : undefined}
+      data-peers-open={peers.open ? 'true' : 'false'}
+    >
+      <div className="ex-floating-stage__inner">
+        <LiquidPeerStage
+          variant="floating" metrics={metrics} primary={primary} workers={workers}
+          expanded={peers.open} activeBranchView={activeBranchView}
+          onSelectWorker={view => { peers.close(); onSelectWorker(view) }}
+        />
+        {workers.length > 0 && (
+          <button
+            type="button"
+            className="ex-floating-stage__workers ex-tabular"
+            data-action="toggle-floating-workers"
+            aria-expanded={peers.open}
+            aria-label={peers.open ? '收起子任务' : `展开 ${workers.length} 个子任务`}
+            onClick={peers.toggle}
+          >
+            <span className="ex-floating-stage__droplet" aria-hidden="true" />
+            <span>{peers.open ? '收起子任务' : `${workers.length} 个子任务`}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function CenterFloatingBotHeader({
   bot,
   status,
-  workerCount,
+  workers,
+  activeBranchView,
   onOpenBotMemory,
   onBotContextMenu,
-  onOpenSessionCard,
+  onSelectWorker,
 }: {
   readonly bot: BotRecord
   readonly status?: RailRuntimeStatus | undefined
-  readonly workerCount: number
+  readonly workers: readonly StageWorkerItem[]
+  readonly activeBranchView: ActiveBranchView
   readonly onOpenBotMemory: (bot: BotRecord, anchorEl: HTMLElement | null) => void
   readonly onBotContextMenu: (
     event: ReactMouseEvent<HTMLElement>,
     bot: BotRecord,
     room: RoomRecord | null,
   ) => void
-  readonly onOpenSessionCard: () => void
+  readonly onSelectWorker: (view: WorkerView) => void
 }) {
+  const primary = (
+    <>
+      <button
+        type="button"
+        className="ex-floating-stage__orb"
+        aria-label={`${bot.name}，点击查看记忆，右键快捷菜单`}
+        data-action="center-bot-memory"
+        onClick={e => onOpenBotMemory(bot, e.currentTarget)}
+        onContextMenu={e => onBotContextMenu(e, bot, null)}
+      >
+        <BotOrb
+          botId={bot.botId}
+          name={bot.name}
+          avatarSpec={bot.avatarSpec}
+          lifecycle={bot.lifecycleState}
+          readiness={bot.readinessState}
+          activity={status?.activity}
+          attention={status?.attention}
+          size={56}
+        />
+      </button>
+      <span className="ex-peer-stage__primary-label">{bot.name}</span>
+    </>
+  )
   return (
-    <div className="ex-floating-stage" data-floating-bot-header="true">
-      <div className="ex-floating-stage__inner">
-        <button
-          type="button"
-          className="ex-floating-stage__trigger"
-          aria-label={`${bot.name}，点击查看记忆，右键快捷菜单`}
-          data-action="center-bot-memory"
-          onClick={e => onOpenBotMemory(bot, e.currentTarget)}
-          onContextMenu={e => onBotContextMenu(e, bot, null)}
-        >
-          <BotOrb
-            botId={bot.botId}
-            name={bot.name}
-            avatarSpec={bot.avatarSpec}
-            lifecycle={bot.lifecycleState}
-            readiness={bot.readinessState}
-            activity={status?.activity}
-            attention={status?.attention}
-            size={56}
-          />
-          <span className="ex-floating-stage__name">{bot.name}</span>
-        </button>
-        {workerCount > 0 && (
-          <button
-            type="button"
-            className="ex-floating-stage__workers ex-tabular"
-            data-action="open-session-card-from-chip"
-            aria-label={`展开 ${workerCount} 个子任务`}
-            onClick={onOpenSessionCard}
-          >
-            <span className="ex-floating-stage__droplet" aria-hidden="true" />
-            <span>{workerCount} 个子任务</span>
-          </button>
-        )}
-      </div>
-    </div>
+    <FloatingPeerHeader
+      kind="bot" subjectKey={`bot:${bot.botId}`} primary={primary} workers={workers}
+      activeBranchView={activeBranchView} onSelectWorker={onSelectWorker}
+    />
   )
 }
 
@@ -128,55 +193,49 @@ export function CenterFloatingRoomHeader({
   coordinator,
   members,
   botMap,
-  workerCount,
+  workers,
+  activeBranchView,
   onOpenRoomMemory,
   onBotContextMenu,
-  onOpenSessionCard,
+  onSelectWorker,
 }: {
   readonly room: RoomRecord
   readonly coordinator: ClusterMember | null
   readonly members: readonly ClusterMember[]
   readonly botMap: ReadonlyMap<string, BotRecord>
-  readonly workerCount: number
+  readonly workers: readonly StageWorkerItem[]
+  readonly activeBranchView: ActiveBranchView
   readonly onOpenRoomMemory: (room: RoomRecord, anchorEl: HTMLElement | null) => void
   readonly onBotContextMenu: (
     event: ReactMouseEvent<HTMLElement>,
     bot: BotRecord,
     room: RoomRecord | null,
   ) => void
-  readonly onOpenSessionCard: () => void
+  readonly onSelectWorker: (view: WorkerView) => void
 }) {
+  const primary = (
+    <>
+      <button
+        type="button"
+        className="ex-floating-stage__orb"
+        aria-label={`${room.name}，点击查看 Room 共享记忆`}
+        data-action="center-room-memory"
+        onClick={e => onOpenRoomMemory(room, e.currentTarget)}
+        onContextMenu={e => {
+          const coordBot = coordinator ? botMap.get(coordinator.botId) : undefined
+          if (coordBot) onBotContextMenu(e, coordBot, room)
+        }}
+      >
+        <RoomOrbCluster coordinator={coordinator} members={members} size={48} roomName={room.name} />
+      </button>
+      <span className="ex-peer-stage__primary-label">{room.name}</span>
+    </>
+  )
   return (
-    <div className="ex-floating-stage" data-floating-room-header="true">
-      <div className="ex-floating-stage__inner">
-        <button
-          type="button"
-          className="ex-floating-stage__trigger"
-          aria-label={`${room.name}，点击查看 Room 共享记忆`}
-          data-action="center-room-memory"
-          onClick={e => onOpenRoomMemory(room, e.currentTarget)}
-          onContextMenu={e => {
-            const coordBot = coordinator ? botMap.get(coordinator.botId) : undefined
-            if (coordBot) onBotContextMenu(e, coordBot, room)
-          }}
-        >
-          <RoomOrbCluster coordinator={coordinator} members={members} size={48} roomName={room.name} />
-          <span className="ex-floating-stage__name">{room.name}</span>
-        </button>
-        {workerCount > 0 && (
-          <button
-            type="button"
-            className="ex-floating-stage__workers ex-tabular"
-            data-action="open-session-card-from-chip"
-            aria-label={`展开 ${workerCount} 个子任务`}
-            onClick={onOpenSessionCard}
-          >
-            <span className="ex-floating-stage__droplet" aria-hidden="true" />
-            <span>{workerCount} 个子任务</span>
-          </button>
-        )}
-      </div>
-    </div>
+    <FloatingPeerHeader
+      kind="room" subjectKey={`room:${room.roomId}`} primary={primary} workers={workers}
+      activeBranchView={activeBranchView} onSelectWorker={onSelectWorker}
+    />
   )
 }
 

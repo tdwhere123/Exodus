@@ -385,7 +385,8 @@ export function CenterSubViewWorkspace({
           </div>
           <BranchSpineRail
             scrollRef={scrollRef} contentRef={laneRef} items={forkSpineItems} forks={[]} workers={[]}
-            mode="fork" originLabel={originLabel} scopeKey={`fork:${view.branchId}`} onReturnToOrigin={onReturnToOrigin}
+            mode="fork" originLabel={originLabel} currentLabel={view.title}
+            scopeKey={`fork:${view.branchId}`} onReturnToOrigin={onReturnToOrigin}
           />
           {forkOwnerBot && (
             <Composer

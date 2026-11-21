@@ -280,7 +280,7 @@ html[data-ex-window-hidden='true'] .ex-worker-orb[data-running='true'] .ex-worke
   background: var(--ex-surface-sunken);
   color: var(--ex-ink-secondary);
   font-family: var(--ex-font-mono);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -355,7 +355,7 @@ html[data-ex-window-hidden='true'] .ex-worker-orb[data-running='true'] .ex-worke
   border-radius: calc(var(--ex-radius-sm) - 2px);
   background: transparent;
   color: var(--ex-ink-secondary);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
@@ -373,7 +373,7 @@ html[data-ex-window-hidden='true'] .ex-worker-orb[data-running='true'] .ex-worke
 }
 
 .ex-avatar-picker__mood-note {
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   color: var(--ex-ink-tertiary);
 }
 

@@ -40,13 +40,13 @@
 .ex-gallery-bar__switch .ex-segmented__item {
   min-height: 22px;
   padding: 1px var(--ex-space-2);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
 }
 
 .ex-gallery-bar__action {
   min-height: 22px;
   padding: 1px var(--ex-space-2);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
 }
 
 .ex-gallery {
@@ -75,7 +75,7 @@
 
 .ex-gallery__eyebrow {
   display: block;
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   line-height: 1.5;
   letter-spacing: 0.06em;

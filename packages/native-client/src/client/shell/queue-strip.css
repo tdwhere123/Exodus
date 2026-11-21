@@ -21,7 +21,7 @@
   background: var(--ex-glass-strip-fill);
   -webkit-backdrop-filter: var(--ex-glass-blur-strip);
   backdrop-filter: var(--ex-glass-blur-strip);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   line-height: 1.4;
   color: var(--ex-ink-secondary);
 }
@@ -62,7 +62,7 @@
   border: 1px solid var(--ex-border);
   background: var(--ex-surface-raised);
   color: var(--ex-ink);
-  font-size: 11.5px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -100,7 +100,7 @@
   border-radius: var(--ex-radius-xs);
   background: transparent;
   color: var(--ex-ink-secondary);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   cursor: pointer;
 }
@@ -128,7 +128,7 @@
   border-radius: var(--ex-radius-full);
   background: var(--ex-status-waiting-bg);
   color: var(--ex-status-waiting-text);
-  font-size: 11.5px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
 }
 
@@ -161,7 +161,7 @@
 .ex-queue-item__text {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--ex-text-ui);
   line-height: 1.45;
   color: var(--ex-ink);
   overflow: hidden;
@@ -193,7 +193,7 @@
   border: 1px solid var(--ex-input-focus-border);
   background: var(--ex-surface-raised);
   color: var(--ex-ink);
-  font-size: 12.5px;
+  font-size: var(--ex-text-ui);
   outline: none;
 }
 
@@ -266,7 +266,7 @@
   border: 1px solid var(--ex-border);
   background: var(--ex-surface-raised);
   color: var(--ex-ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;

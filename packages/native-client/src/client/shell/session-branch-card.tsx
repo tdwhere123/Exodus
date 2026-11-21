@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { BookOpen, FileCheck2, FileText } from 'lucide-react'
+import { ArrowUpRight, BookOpen, FileCheck2, GitBranch } from 'lucide-react'
 import type { ActionRequiredItem, BotRecord, DataSource, RoomMember, RoomRecord, WorkAttempt } from '@exodus/protocol'
 import type { RailRuntimeStatus } from '../rail/left-rail.tsx'
 import type { RespondActionInput } from './action-required-list.tsx'
@@ -8,6 +8,7 @@ import { CompanionDelegationList } from './companion-delegation-list.tsx'
 import { CompanionDetailPopovers } from './companion-detail-popovers.tsx'
 import { ConnectorDock } from './connector-dock.tsx'
 import { IdentityStage } from './identity-stage.tsx'
+import { requestRightPreview } from './right-preview-channel.ts'
 import type { CancelWorkItemInput } from './use-work-tracks.ts'
 
 export interface SessionBranchCardProps {
@@ -44,6 +45,35 @@ interface CompanionOutputItem {
   readonly targetView: ActiveBranchView
 }
 
+type WorkerView = Extract<ActiveBranchView, { kind: 'worker' }>
+
+/** Read-only result document assembled strictly from the Worker projection (never invented). */
+function buildWorkerResultDocument(view: WorkerView): string {
+  const sections = [
+    '## 结论',
+    view.resultSummary?.trim() || '结果摘要尚未回传。',
+    '',
+    '## 目标',
+    view.goal.trim() || '未记录目标。',
+  ]
+  if (view.acceptanceCriteria.trim()) sections.push('', '## 验收标准', view.acceptanceCriteria.trim())
+  if (view.steps.length > 0) {
+    sections.push('', '## 过程')
+    for (const step of view.steps) sections.push(`- **${step.title}**${step.detail ? ` — ${step.detail}` : ''}`)
+  }
+  return sections.join('\n')
+}
+
+function openWorkerResultPreview(view: WorkerView): void {
+  requestRightPreview({
+    key: `worker-result:${view.workItemId}`,
+    title: view.title,
+    subtitle: view.retryMeta ? `子任务结论 · ${view.retryMeta}` : '子任务结论 · 只读',
+    kind: 'markdown',
+    content: buildWorkerResultDocument(view),
+  })
+}
+
 export function SessionBranchCard({
   open, isOverlay, hasOverlayOpen = false, dataSource, graph, bots, activeBot, activeRoom,
   roomMembers, botActivity, focusedRoomBotId, activeBranchView, onFocusRoomBot, onSelectBranchView,
@@ -69,7 +99,7 @@ export function SessionBranchCard({
         id: `out-worker:${worker.workItem.workItemId}`,
         kind: 'worker_result',
         title: worker.workItem.title,
-        meta: worker.targetView.resultSummary ? '产出结论' : '已完成',
+        meta: worker.targetView.resultSummary ? '结论文档 · 点击预览' : '已完成 · 点击预览',
         targetView: worker.targetView,
       })
     }
@@ -213,25 +243,42 @@ export function SessionBranchCard({
         <div className="ex-companion-section__label">输出内容</div>
         {recentOutputs.length > 0 ? (
           <div className="ex-companion-list">
-            {recentOutputs.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                className="ex-companion-row ex-companion-row--output"
-                data-companion-output={item.id}
-                onClick={() => handleSelectBranch(item.targetView)}
-              >
-                <span className="ex-companion-row__icon" aria-hidden="true">
-                  {item.kind === 'worker_result'
-                    ? <FileCheck2 size={14} strokeWidth={1.5} />
-                    : <FileText size={14} strokeWidth={1.5} />}
-                </span>
-                <span className="ex-companion-row__body">
-                  <span className="ex-companion-row__label">{item.title}</span>
-                  <span className="ex-companion-row__sub">{item.meta}</span>
-                </span>
-              </button>
-            ))}
+            {recentOutputs.map(item => {
+              const target = item.targetView
+              // Documents open in the Right Preview canvas; a Fork is a conversation, so it navigates.
+              const isDocument = item.kind === 'worker_result' && target.kind === 'worker'
+              return (
+                <div key={item.id} className="ex-companion-output" data-output-kind={item.kind}>
+                  <button
+                    type="button"
+                    className="ex-companion-row ex-companion-row--output"
+                    data-companion-output={item.id}
+                    title={isDocument ? '在右侧预览中阅读结论' : '切换到该分支'}
+                    onClick={() => (isDocument ? openWorkerResultPreview(target) : handleSelectBranch(target))}
+                  >
+                    <span className="ex-companion-row__icon" aria-hidden="true">
+                      {isDocument ? <FileCheck2 size={14} strokeWidth={1.5} /> : <GitBranch size={14} strokeWidth={1.5} />}
+                    </span>
+                    <span className="ex-companion-row__body">
+                      <span className="ex-companion-row__label">{item.title}</span>
+                      <span className="ex-companion-row__sub">{item.meta}</span>
+                    </span>
+                  </button>
+                  {isDocument && (
+                    <button
+                      type="button"
+                      className="ex-companion-output__jump"
+                      aria-label={`进入子任务：${item.title}`}
+                      title="进入子任务视图"
+                      data-action="open-output-source"
+                      onClick={() => handleSelectBranch(target)}
+                    >
+                      <ArrowUpRight size={13} strokeWidth={1.5} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
           </div>
         ) : (
           <div className="ex-companion-empty">本次对话尚无归档输出</div>

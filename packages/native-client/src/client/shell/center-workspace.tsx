@@ -385,8 +385,8 @@ export function CenterWorkspace({
         <div className="ex-center__canvas" data-floating-header={showFloatingHeader ? 'true' : 'false'}>
           {showFloatingHeader && authoritativeBot && (
             <CenterFloatingBotHeader
-              bot={authoritativeBot} status={activeStatus} workerCount={workerCount}
-              onOpenBotMemory={onOpenBotMemory} onBotContextMenu={onBotContextMenu} onOpenSessionCard={onToggleSessionCard}
+              bot={authoritativeBot} status={activeStatus} workers={topologyGraph.workers} activeBranchView={activeBranchView}
+              onOpenBotMemory={onOpenBotMemory} onBotContextMenu={onBotContextMenu} onSelectWorker={onSelectBranchView}
             />
           )}
           <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>

@@ -356,10 +356,11 @@ export function CenterRoomWorkspace({
               coordinator={coord}
               members={members}
               botMap={botMap}
-              workerCount={workerCount}
+              workers={topologyGraph.workers}
+              activeBranchView={activeBranchView}
               onOpenRoomMemory={onOpenRoomMemory}
               onBotContextMenu={onBotContextMenu}
-              onOpenSessionCard={onOpenSessionCard}
+              onSelectWorker={onSelectBranchView}
             />
           )}
           <div ref={scrollRef} className="ex-center__scroll" data-follow-state={followState}>

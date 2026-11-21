@@ -65,7 +65,7 @@
 
 .ex-lifecycle-progress__items {
   margin: 0 0 var(--ex-space-2);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
 }
 
 .ex-lifecycle-progress__items > div {

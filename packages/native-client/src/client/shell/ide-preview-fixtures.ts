@@ -395,26 +395,3 @@ export function mockPreviewResource(
     origin,
   }
 }
-
-export type ExternalPreviewKind = 'rich_ui' | 'markdown' | 'code'
-
-export interface ExternalPreviewPayload {
-  readonly key: string
-  readonly title: string
-  readonly subtitle?: string | undefined
-  readonly kind: ExternalPreviewKind
-  readonly content: string
-}
-
-export function isExternalPreviewPayload(value: unknown): value is ExternalPreviewPayload {
-  if (!value || typeof value !== 'object') return false
-  const candidate = value as Record<string, unknown>
-  const validKind = candidate.kind === 'rich_ui' || candidate.kind === 'markdown' || candidate.kind === 'code'
-  return typeof candidate.key === 'string'
-    && candidate.key.trim().length > 0
-    && typeof candidate.title === 'string'
-    && candidate.title.trim().length > 0
-    && validKind
-    && typeof candidate.content === 'string'
-    && (candidate.subtitle === undefined || typeof candidate.subtitle === 'string')
-}

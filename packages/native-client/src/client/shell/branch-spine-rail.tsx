@@ -1,11 +1,13 @@
 import {
-  useCallback, useEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties, type KeyboardEvent, type RefObject,
 } from 'react'
 import {
-  buildTrackGeometry, computeLitViewportSegment, MAIN_X,
-  type RawTrackMeasurement, type TrackGeometry, type TrackWorkerStub,
+  buildBackgroundRows, buildForegroundRows, buildTrackGeometry, computeLitViewportSegment,
+  MAIN_X, PARENT_LANE_X, WORKER_LANE_X,
+  type RawTrackMeasurement, type TrackGeometry,
 } from './branch-track-geometry.ts'
+import { BranchTrackPanel, type TrackPanelReadout } from './branch-track-panel.tsx'
 import type { ActiveBranchView } from './branch-view-models.ts'
 import type { SpineForkItem, SpineTurnItem, SpineWorkerItem } from './center-stream-model.ts'
 
@@ -17,19 +19,11 @@ export interface BranchSpineRailProps {
   readonly workers?: readonly SpineWorkerItem[] | undefined
   readonly mode: 'main' | 'fork' | 'room'
   readonly originLabel?: string | undefined
+  /** Fork mode: title of the foreground lane the user is currently walking. */
+  readonly currentLabel?: string | undefined
   readonly scopeKey: string
   readonly onSelectBranchView?: ((view: ActiveBranchView) => void) | undefined
   readonly onReturnToOrigin?: (() => void) | undefined
-}
-
-interface SideActionItem {
-  readonly id: string
-  readonly kind: 'fork' | 'worker' | 'origin'
-  readonly title: string
-  readonly meta: string
-  readonly y: number
-  readonly workerState?: TrackWorkerStub['visualState'] | undefined
-  readonly onActivate: () => void
 }
 
 const SCROLL_OFFSET_PX = 18
@@ -39,110 +33,66 @@ function easeInOutQuart(t: number): number {
   return t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2
 }
 
-function WorkerEndpointGlyph({ x, y, state }: {
-  readonly x: number; readonly y: number; readonly state: TrackWorkerStub['visualState']
-}) {
-  if (state === 'waiting_user') {
-    return <circle cx={x} cy={y} r={3} className="ex-spine-rail__worker-glyph ex-spine-rail__worker-glyph--waiting" />
-  }
-  if (state === 'failed') {
-    return <circle cx={x} cy={y} r={3} strokeWidth={1.5} className="ex-spine-rail__worker-glyph ex-spine-rail__worker-glyph--failed" />
-  }
-  if (state === 'unknown_pending_reconcile') {
-    return (
-      <circle
-        cx={x} cy={y} r={3} strokeWidth={1.35} strokeDasharray="2 1.5"
-        className="ex-spine-rail__worker-glyph ex-spine-rail__worker-glyph--reconcile"
-      />
-    )
-  }
-  if (state === 'running') {
-    return (
-      <g>
-        <circle cx={x} cy={y} r={5.5} className="ex-spine-rail__worker-pulse" />
-        <circle cx={x} cy={y} r={2.5} className="ex-spine-rail__worker-glyph ex-spine-rail__worker-glyph--running" />
-      </g>
-    )
-  }
-  if (state === 'completed') {
-    return <circle cx={x} cy={y} r={2.25} className="ex-spine-rail__worker-glyph ex-spine-rail__worker-glyph--completed" />
-  }
-  return <circle cx={x} cy={y} r={2.25} strokeWidth={1.25} className="ex-spine-rail__worker-glyph ex-spine-rail__worker-glyph--inactive" />
-}
-
+/** Rest layer: the current foreground spine plus at most two non-colliding cues. */
 function TrackSvgLayer({
-  geometry, mode, expanded, activeIndex, hoveredNodeIndex, hoveredSideId, inViewIndices,
+  geometry, activeIndex, focusNodeIndex, highlightTurnId, hoveredSideId, inViewIndices,
 }: {
   readonly geometry: TrackGeometry
-  readonly mode: 'main' | 'fork' | 'room'
-  readonly expanded: boolean
   readonly activeIndex: number
-  readonly hoveredNodeIndex: number | null
+  readonly focusNodeIndex: number | null
+  readonly highlightTurnId: string | null
   readonly hoveredSideId: string | null
   readonly inViewIndices: ReadonlySet<number>
 }) {
-  const svgWidth = expanded ? 72 : 40
+  const lane = geometry.backgroundLane
+  const laneLit = Boolean(lane && hoveredSideId && lane.workItemIds.some(id => hoveredSideId === `worker:${id}`))
   return (
-    <svg className="ex-spine-rail__svg" width={svgWidth} height={geometry.height} viewBox={`0 0 ${svgWidth} ${geometry.height}`} fill="none">
+    <svg className="ex-spine-rail__svg" width={28} height={geometry.height} viewBox={`0 0 28 ${geometry.height}`} fill="none">
+      {geometry.parentCut && (
+        <g data-track-parent-cut="true">
+          <path d={geometry.parentCut.parentPathD} className="ex-spine-rail__parent-lane" />
+          <path d={geometry.parentCut.branchPathD} className="ex-spine-rail__parent-branch" />
+          <circle cx={PARENT_LANE_X} cy={geometry.parentCut.cutY} r={2.25} className="ex-spine-rail__cut-dot" />
+        </g>
+      )}
       <line
         x1={MAIN_X} y1={geometry.mainLineStartY} x2={MAIN_X} y2={geometry.mainLineEndY}
-        strokeWidth={1.25} strokeLinecap="round" className="ex-spine-rail__main-line"
+        strokeLinecap="round" className="ex-spine-rail__main-line"
       />
-      {mode === 'fork' && (
-        <path
-          d={`M 3 4 C 3 10 ${MAIN_X} 10 ${MAIN_X} ${geometry.mainLineStartY}`}
-          strokeWidth={1.25} strokeLinecap="round" className="ex-spine-rail__fork-path"
-        />
+      {geometry.forkMarks.map(mark => {
+        const lit = Boolean(hoveredSideId && mark.branchIds.some(id => hoveredSideId === `fork:${id}`))
+        return (
+          <g key={mark.anchorTurnId} data-track-fork-mark={mark.anchorTurnId} data-lit={lit ? 'true' : 'false'}>
+            <path d={mark.pathD} strokeLinecap="round" className="ex-spine-rail__fork-mark" />
+            <circle cx={mark.tipX} cy={mark.tipY} r={lit ? 2.6 : 2} className="ex-spine-rail__fork-tip" />
+          </g>
+        )
+      })}
+      {lane && (
+        <g data-track-background-lane={lane.state} data-lit={laneLit ? 'true' : 'false'}>
+          <path d={lane.outPathD} strokeDasharray="2 2" strokeLinecap="round" className="ex-spine-rail__worker-out" />
+          <path d={lane.runPathD} strokeDasharray="2 2" strokeLinecap="round" className="ex-spine-rail__worker-run" />
+          {lane.state === 'running' && <circle cx={WORKER_LANE_X} cy={lane.endY} r={5} className="ex-spine-rail__worker-pulse" />}
+          <circle
+            cx={WORKER_LANE_X} cy={lane.endY} r={2.5}
+            strokeDasharray={lane.state === 'unknown_pending_reconcile' ? '2 1.5' : undefined}
+            className="ex-track-worker-glyph" data-state={lane.state}
+          />
+        </g>
       )}
-      {geometry.forks.map(fork => {
-        const tipX = expanded ? fork.expandedTipX : fork.tipX
-        const d = expanded ? fork.expandedPathD : fork.pathD
-        const lit = hoveredSideId === `fork:${fork.branchId}`
-        return (
-          <g key={fork.branchId} data-lit={lit ? 'true' : 'false'}>
-            <path d={d} pathLength={1} strokeWidth={lit ? 1.6 : 1.25} strokeLinecap="round" className="ex-spine-rail__fork-path" />
-            <circle cx={tipX} cy={fork.tipY} r={lit ? 3 : 2.25} className="ex-spine-rail__fork-tip" />
-          </g>
-        )
-      })}
-      {geometry.workers.map(worker => {
-        const tipX = expanded ? worker.expandedTipX : worker.tipX
-        const outD = expanded ? worker.expandedOutPathD : worker.outPathD
-        const joinD = expanded ? worker.expandedJoinPathD : worker.joinPathD
-        const lit = hoveredSideId === `worker:${worker.workItemId}`
-        return (
-          <g key={worker.workItemId} data-worker-state={worker.visualState} data-lit={lit ? 'true' : 'false'}>
-            <path
-              d={outD} strokeWidth={lit ? 1.5 : 1.25} strokeLinecap="round" strokeDasharray="2 2"
-              className={worker.visualState === 'running' ? 'ex-spine-rail__worker-path ex-spine-rail__worker-path--running' : 'ex-spine-rail__worker-path'}
-            />
-            {worker.isCompleted && joinD && (
-              <path d={joinD} pathLength={1} strokeWidth={1.25} strokeLinecap="round" className="ex-spine-rail__worker-join" />
-            )}
-            <WorkerEndpointGlyph x={tipX} y={worker.tipY} state={worker.visualState} />
-          </g>
-        )
-      })}
       {geometry.nodes.map((node, index) => {
         const isCurrent = index === activeIndex
-        const isHovered = index === hoveredNodeIndex
-        const isInView = inViewIndices.has(index)
+        const isFocused = index === focusNodeIndex || (highlightTurnId !== null && node.turnIds.includes(highlightTurnId))
+        const state = isCurrent ? 'active' : inViewIndices.has(index) ? 'in-view' : 'rest'
         const botColor = !isCurrent && node.kind === 'bot' && node.speakerColor ? { fill: node.speakerColor } : undefined
-        const suffix = isCurrent ? '--active' : isInView ? '--in-view' : ''
         return (
           <g key={node.turnId}>
-            {(isCurrent || isHovered) && <circle cx={MAIN_X} cy={node.y} r={7} className="ex-spine-rail__node-halo" />}
-            {node.kind === 'user' ? (
-              <circle
-                cx={MAIN_X} cy={node.y} r={isCurrent ? 3.5 : 2.75} strokeWidth={1.5}
-                className={suffix ? `ex-spine-rail__node-user ex-spine-rail__node-user${suffix}` : 'ex-spine-rail__node-user'}
-              />
-            ) : (
-              <circle
-                cx={MAIN_X} cy={node.y} r={isCurrent ? 3.5 : 2.25} style={botColor}
-                className={suffix ? `ex-spine-rail__node-bot ex-spine-rail__node-bot${suffix}` : 'ex-spine-rail__node-bot'}
-              />
-            )}
+            {(isCurrent || isFocused) && <circle cx={MAIN_X} cy={node.y} r={6.5} className="ex-spine-rail__node-halo" />}
+            <circle
+              cx={MAIN_X} cy={node.y} r={isCurrent ? 3.25 : node.kind === 'user' ? 2.6 : 2.2}
+              strokeWidth={node.kind === 'user' ? 1.4 : 0} style={botColor}
+              className={`ex-spine-rail__node ex-spine-rail__node--${node.kind}`} data-state={state}
+            />
           </g>
         )
       })}
@@ -152,21 +102,23 @@ function TrackSvgLayer({
 
 export function BranchSpineRail({
   scrollRef, contentRef, items, forks, workers = EMPTY_WORKERS, mode,
-  originLabel = '原对话', scopeKey, onSelectBranchView, onReturnToOrigin,
+  originLabel = '原对话', currentLabel = '当前分支', scopeKey, onSelectBranchView, onReturnToOrigin,
 }: BranchSpineRailProps) {
   const navRef = useRef<HTMLElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
   const nodeBtnRefs = useRef<(HTMLButtonElement | null)[]>([])
-  const laneBtnRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const rowRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const panelRef = useRef<HTMLDivElement>(null)
   const tweenRef = useRef(0)
 
   const [measured, setMeasured] = useState<readonly RawTrackMeasurement[]>([])
   const [activeIndex, setActiveIndex] = useState(0)
   const [inViewIndices, setInViewIndices] = useState<ReadonlySet<number>>(() => new Set([0]))
   const [expanded, setExpanded] = useState(false)
-  const [hoveredNodeIndex, setHoveredNodeIndex] = useState<number | null>(null)
+  const [focusNodeIndex, setFocusNodeIndex] = useState<number | null>(null)
   const [hoveredSideId, setHoveredSideId] = useState<string | null>(null)
   const [trackHeight, setTrackHeight] = useState(280)
+  const [panelHeight, setPanelHeight] = useState(0)
 
   const visibleForks = useMemo(() => (mode === 'main' ? forks : []), [mode, forks])
   const visibleWorkers = useMemo(() => (mode === 'fork' ? EMPTY_WORKERS : workers), [mode, workers])
@@ -179,13 +131,11 @@ export function BranchSpineRail({
       setMeasured([])
       return
     }
-    const height = Math.max(track.clientHeight, 120)
-    setTrackHeight(height)
+    setTrackHeight(Math.max(track.clientHeight, 120))
     const scrollTop = box.scrollTop
     const maxScroll = Math.max(box.scrollHeight - box.clientHeight, 1)
     const boxTop = box.getBoundingClientRect().top - scrollTop
     const totalScrollHeight = Math.max(box.scrollHeight, 1)
-
     const nextMeasured: RawTrackMeasurement[] = []
     for (const item of items) {
       const el = content.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(item.turnId)}"]`)
@@ -199,20 +149,39 @@ export function BranchSpineRail({
         speakerColor: item.speakerColor,
         at: Math.min(Math.max(topAbs - SCROLL_OFFSET_PX, 0), maxScroll),
         endAt: topAbs + rect.height,
-        pos: Math.min(Math.max(topAbs / totalScrollHeight, 0.02), 0.96),
+        pos: Math.min(Math.max(topAbs / totalScrollHeight, 0), 1),
       })
     }
     setMeasured(nextMeasured)
   }, [scrollRef, contentRef, items])
 
   const geometry = useMemo(
-    () => buildTrackGeometry({ trackHeight, measured, forks: visibleForks, workers: visibleWorkers }),
-    [trackHeight, measured, visibleForks, visibleWorkers],
+    () => buildTrackGeometry({ trackHeight, measured, forks: visibleForks, workers: visibleWorkers, mode }),
+    [trackHeight, measured, visibleForks, visibleWorkers, mode],
   )
   const litSegment = useMemo(
     () => computeLitViewportSegment(geometry.nodes, inViewIndices, activeIndex),
     [geometry.nodes, inViewIndices, activeIndex],
   )
+  const foregroundRows = useMemo(
+    () => buildForegroundRows({ mode, nodes: geometry.nodes, forks: visibleForks, originLabel, currentLabel }),
+    [mode, geometry.nodes, visibleForks, originLabel, currentLabel],
+  )
+  const backgroundRows = useMemo(
+    () => buildBackgroundRows(geometry.nodes, visibleWorkers),
+    [geometry.nodes, visibleWorkers],
+  )
+  const actionableIds = useMemo(
+    () => [...foregroundRows.filter(row => !row.current).map(row => row.id), ...backgroundRows.map(row => row.id)],
+    [foregroundRows, backgroundRows],
+  )
+
+  // The frosted backing hugs whichever is taller: the spine or the panel content.
+  useLayoutEffect(() => {
+    if (!expanded) return
+    const panel = panelRef.current
+    if (panel) setPanelHeight(panel.scrollHeight)
+  }, [expanded, foregroundRows, backgroundRows])
 
   const syncViewportState = useCallback(() => {
     const box = scrollRef.current
@@ -279,73 +248,57 @@ export function BranchSpineRail({
     tweenRef.current = requestAnimationFrame(step)
   }, [scrollRef, geometry.nodes])
 
-  const sideActions = useMemo<readonly SideActionItem[]>(() => {
-    if (mode === 'fork') {
-      return [{
-        id: '__origin_main__', kind: 'origin', title: `返回 ${originLabel}`,
-        meta: '主线对话', y: 16, onActivate: () => onReturnToOrigin?.(),
-      }]
+  const activateRow = useCallback((id: string) => {
+    if (id === '__origin__') { onReturnToOrigin?.(); return }
+    if (id.startsWith('fork:')) {
+      const target = visibleForks.find(fork => `fork:${fork.branchId}` === id)
+      if (target) onSelectBranchView?.(target.targetView)
+      return
     }
-    const forkViewMap = new Map(visibleForks.map(fork => [fork.branchId, fork.targetView]))
-    const workerViewMap = new Map(visibleWorkers.map(worker => [worker.workItemId, worker.targetView]))
-    const combined: SideActionItem[] = []
-    for (const fork of geometry.forks) {
-      const targetView = forkViewMap.get(fork.branchId)
-      if (targetView) {
-        combined.push({
-          id: `fork:${fork.branchId}`, kind: 'fork', title: fork.title, meta: fork.meta,
-          y: fork.tipY, onActivate: () => onSelectBranchView?.(targetView),
-        })
-      }
+    if (id.startsWith('worker:')) {
+      const target = visibleWorkers.find(worker => `worker:${worker.workItemId}` === id)
+      if (target) onSelectBranchView?.(target.targetView)
     }
-    for (const worker of geometry.workers) {
-      const targetView = workerViewMap.get(worker.workItemId)
-      if (targetView) {
-        combined.push({
-          id: `worker:${worker.workItemId}`, kind: 'worker', title: worker.title, meta: worker.statusLabel,
-          y: worker.tipY, workerState: worker.visualState, onActivate: () => onSelectBranchView?.(targetView),
-        })
-      }
-    }
-    combined.sort((a, b) => a.y - b.y)
-    let lastLabelY = -Infinity
-    return combined.map(entry => {
-      const clampedY = Math.min(Math.max(entry.y, lastLabelY + 36, 14), Math.max(geometry.height - 34, 14))
-      lastLabelY = clampedY
-      return { ...entry, y: clampedY }
-    })
-  }, [mode, originLabel, onReturnToOrigin, geometry.forks, geometry.workers, geometry.height, visibleForks, visibleWorkers, onSelectBranchView])
+  }, [onReturnToOrigin, onSelectBranchView, visibleForks, visibleWorkers])
+
+  const collapse = () => { setExpanded(false); setFocusNodeIndex(null); setHoveredSideId(null) }
 
   const handleNodeKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      const next = Math.min(index + 1, geometry.nodes.length - 1)
-      nodeBtnRefs.current[next]?.focus(); setHoveredNodeIndex(next)
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      const next = Math.max(index - 1, 0)
-      nodeBtnRefs.current[next]?.focus(); setHoveredNodeIndex(next)
-    } else if (event.key === 'ArrowRight' && sideActions.length > 0) {
+      const next = event.key === 'ArrowDown'
+        ? Math.min(index + 1, geometry.nodes.length - 1)
+        : Math.max(index - 1, 0)
+      nodeBtnRefs.current[next]?.focus(); setFocusNodeIndex(next)
+    } else if (event.key === 'ArrowRight' && actionableIds.length > 0) {
       event.preventDefault(); setExpanded(true)
-      window.requestAnimationFrame(() => laneBtnRefs.current[0]?.focus())
+      window.requestAnimationFrame(() => rowRefs.current[0]?.focus())
     } else if (event.key === 'Escape') {
-      event.preventDefault(); setExpanded(false); setHoveredNodeIndex(null); setHoveredSideId(null)
+      event.preventDefault(); collapse()
     }
   }
 
-  const handleLaneKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+  const handleRowKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === 'ArrowDown') {
-      event.preventDefault(); laneBtnRefs.current[Math.min(index + 1, sideActions.length - 1)]?.focus()
+      event.preventDefault(); rowRefs.current[Math.min(index + 1, actionableIds.length - 1)]?.focus()
     } else if (event.key === 'ArrowUp') {
-      event.preventDefault(); laneBtnRefs.current[Math.max(index - 1, 0)]?.focus()
+      event.preventDefault(); rowRefs.current[Math.max(index - 1, 0)]?.focus()
     } else if (event.key === 'ArrowLeft' || event.key === 'Escape') {
-      event.preventDefault(); setExpanded(false); setHoveredSideId(null)
+      event.preventDefault(); setHoveredSideId(null)
       nodeBtnRefs.current[Math.max(0, activeIndex)]?.focus()
+      if (event.key === 'Escape') collapse()
     }
   }
 
   if (items.length === 0) return null
-  const hoveredNode = hoveredNodeIndex !== null ? geometry.nodes[hoveredNodeIndex] : null
+  const readoutIndex = focusNodeIndex ?? activeIndex
+  const readoutNode = geometry.nodes[readoutIndex]
+  const readout: TrackPanelReadout | null = readoutNode
+    // Chat labels already lead with their ordinal ("3 · 你：…"); the readout shows it once.
+    ? { index: readoutIndex + 1, total: geometry.nodes.length, label: readoutNode.label.replace(/^\d+\s*·\s*/, '') }
+    : null
+  const hoveredRow = [...foregroundRows, ...backgroundRows].find(row => row.id === hoveredSideId)
+  const backingHeight = Math.min(geometry.height, Math.max(geometry.mainLineEndY + 16, panelHeight))
 
   return (
     <nav
@@ -355,12 +308,11 @@ export function BranchSpineRail({
       data-branch-spine-rail="true"
       data-mode={mode}
       data-expanded={expanded ? 'true' : 'false'}
+      style={{ '--ex-track-backing-h': `${backingHeight}px` } as CSSProperties}
       onPointerEnter={() => setExpanded(true)}
-      onPointerLeave={() => { setExpanded(false); setHoveredNodeIndex(null); setHoveredSideId(null) }}
+      onPointerLeave={collapse}
       onBlur={event => {
-        if (!navRef.current?.contains(event.relatedTarget as Node | null)) {
-          setExpanded(false); setHoveredNodeIndex(null); setHoveredSideId(null)
-        }
+        if (!navRef.current?.contains(event.relatedTarget as Node | null)) collapse()
       }}
     >
       <div ref={trackRef} className="ex-spine-rail__track">
@@ -372,73 +324,38 @@ export function BranchSpineRail({
             />
           )}
           <TrackSvgLayer
-            geometry={geometry} mode={mode} expanded={expanded} activeIndex={activeIndex}
-            hoveredNodeIndex={hoveredNodeIndex} hoveredSideId={hoveredSideId} inViewIndices={inViewIndices}
+            geometry={geometry} activeIndex={activeIndex} focusNodeIndex={focusNodeIndex}
+            highlightTurnId={hoveredRow?.anchorTurnId ?? null} hoveredSideId={hoveredSideId} inViewIndices={inViewIndices}
           />
         </div>
 
         {geometry.nodes.map((node, index) => {
           const isCurrent = index === activeIndex
-          const state = isCurrent ? 'active' : inViewIndices.has(index) ? 'in-view' : 'rest'
           return (
             <button
               key={node.turnId}
               ref={el => { nodeBtnRefs.current[index] = el }}
               type="button"
               className="ex-spine-rail__node-btn"
-              data-state={state}
+              data-state={isCurrent ? 'active' : inViewIndices.has(index) ? 'in-view' : 'rest'}
               data-track-node-index={index}
-              aria-label={`定位到第 ${index + 1} 轮：${node.label}`}
+              aria-label={`定位到第 ${index + 1} 处：${node.label}`}
               aria-current={isCurrent ? 'location' : undefined}
               tabIndex={isCurrent ? 0 : -1}
               style={{ transform: `translateY(${node.y}px) translateY(-50%)` }}
-              onPointerEnter={() => setHoveredNodeIndex(index)}
-              onFocus={() => { setExpanded(true); setHoveredNodeIndex(index) }}
+              onPointerEnter={() => setFocusNodeIndex(index)}
+              onFocus={() => { setExpanded(true); setFocusNodeIndex(index) }}
               onKeyDown={event => handleNodeKeyDown(index, event)}
               onClick={() => jumpToNode(index)}
             />
           )
         })}
 
-        {expanded && hoveredNode && hoveredSideId === null && (
-          <div
-            className="ex-spine-rail__preview"
-            style={{ transform: `translateY(${Math.min(Math.max(hoveredNode.y, 16), Math.max(geometry.height - 24, 16))}px) translateY(-50%)` }}
-            aria-hidden="true"
-          >
-            {hoveredNode.label}
-          </div>
-        )}
-
-        {sideActions.length > 0 && (
-          <div className="ex-spine-rail__lanes" aria-hidden={!expanded}>
-            {sideActions.map((entry, idx) => (
-              <div
-                key={entry.id}
-                className="ex-spine-rail__lane-item"
-                data-lane-kind={entry.kind}
-                data-worker-state={entry.workerState}
-                data-highlighted={hoveredSideId === entry.id ? 'true' : 'false'}
-                style={{ transform: `translateY(${entry.y}px) translateY(-50%)`, '--ex-branch-delay': `${idx * 32}ms` } as CSSProperties}
-              >
-                <button
-                  ref={el => { laneBtnRefs.current[idx] = el }}
-                  type="button"
-                  className="ex-spine-rail__lane-btn"
-                  tabIndex={expanded ? 0 : -1}
-                  onPointerEnter={() => setHoveredSideId(entry.id)}
-                  onPointerLeave={() => setHoveredSideId(null)}
-                  onFocus={() => { setExpanded(true); setHoveredSideId(entry.id) }}
-                  onKeyDown={event => handleLaneKeyDown(idx, event)}
-                  onClick={entry.onActivate}
-                >
-                  <span className="ex-spine-rail__lane-title">{entry.title}</span>
-                  <span className="ex-spine-rail__lane-meta ex-tabular">{entry.meta}</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <BranchTrackPanel
+          expanded={expanded} readout={readout} foreground={foregroundRows} background={backgroundRows}
+          hoveredId={hoveredSideId} rowRefs={rowRefs} panelRef={panelRef} onHover={setHoveredSideId}
+          onActivate={activateRow} onRowKeyDown={handleRowKeyDown}
+        />
       </div>
     </nav>
   )

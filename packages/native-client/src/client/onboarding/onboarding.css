@@ -38,7 +38,7 @@
 }
 
 .ex-onboarding__hero-copy { display: flex; flex-direction: column; gap: var(--ex-space-1); min-width: 0; }
-.ex-onboarding__eyebrow { font-size: 12px; font-weight: 500; letter-spacing: 0.04em; color: var(--ex-accent-strong); }
+.ex-onboarding__eyebrow { font-size: var(--ex-text-meta); font-weight: 500; letter-spacing: 0.04em; color: var(--ex-accent-strong); }
 .ex-onboarding__sub { margin: var(--ex-space-1) 0 0; }
 .ex-onboarding__body { display: flex; flex-direction: column; gap: var(--ex-space-6); }
 .ex-onboarding__banner { margin: 0; align-items: center; }
@@ -147,7 +147,7 @@
   padding: var(--ex-space-1) var(--ex-space-3);
   min-height: 32px;
   border-radius: calc(var(--ex-radius-md) - 3px);
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   color: var(--ex-ink-secondary);
   cursor: pointer;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out);
@@ -254,7 +254,7 @@
   gap: var(--ex-space-2);
   padding: var(--ex-space-1) var(--ex-space-2);
   border-radius: var(--ex-radius-xs);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   line-height: 1.4;
 }
@@ -285,7 +285,7 @@
 .ex-member-check[data-checked='true'] { background: color-mix(in srgb, var(--ex-selected) 72%, var(--ex-canvas)); }
 .ex-member-check input { accent-color: var(--ex-accent); }
 .ex-member-check__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-member-check__coord { margin-left: auto; padding: var(--ex-space-1) var(--ex-space-2); font-size: 12px; }
+.ex-member-check__coord { margin-left: auto; padding: var(--ex-space-1) var(--ex-space-2); font-size: var(--ex-text-meta); }
 .ex-member-check__coord[data-active='true'] { background: var(--ex-accent-soft); color: var(--ex-accent-strong); }
 
 /* Flat Single-Layer Border-Only CreationResultCard (40px rows, 12px inset hairlines, zero shadow) */
@@ -334,11 +334,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   color: var(--ex-ink-secondary);
 }
 
-.ex-result-card__title { flex: 1; text-align: left; font-size: 13px; font-weight: 500; color: var(--ex-ink); }
+.ex-result-card__title { flex: 1; text-align: left; font-size: var(--ex-text-ui); font-weight: 500; color: var(--ex-ink); }
 
 .ex-result-card__chevron {
   display: inline-flex;
@@ -386,8 +386,8 @@
 
 .ex-result-card__row:hover { background: var(--ex-surface-hover); }
 .ex-result-card__row-info { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.ex-result-card__row-name { font-size: 13px; font-weight: 500; color: var(--ex-ink); }
-.ex-result-card__row-model { font-size: 12px; color: var(--ex-ink-tertiary); }
+.ex-result-card__row-name { font-size: var(--ex-text-ui); font-weight: 500; color: var(--ex-ink); }
+.ex-result-card__row-model { font-size: var(--ex-text-meta); color: var(--ex-ink-tertiary); }
 
 .ex-result-card__link,
 .ex-result-card__retry {
@@ -399,7 +399,7 @@
   border: 0;
   border-radius: var(--ex-radius-sm);
   background: transparent;
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   color: var(--ex-ink-secondary);
   cursor: pointer;
@@ -428,7 +428,7 @@
 .ex-result-card__link-arrow { flex-shrink: 0; }
 .ex-result-card__failures { display: flex; flex-direction: column; }
 .ex-result-card__failure-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; color: var(--ex-status-failed-icon); flex-shrink: 0; }
-.ex-result-card__failure-reason { font-size: 12px; color: var(--ex-ink-secondary); }
+.ex-result-card__failure-reason { font-size: var(--ex-text-meta); color: var(--ex-ink-secondary); }
 .ex-result-card__failure-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--ex-space-2); padding: 6px 12px 10px; flex-wrap: wrap; }
 .ex-result-card__retry { color: var(--ex-status-failed-text); }
 .ex-result-card__retry:hover:not(:disabled) { background: var(--ex-status-failed-bg); }

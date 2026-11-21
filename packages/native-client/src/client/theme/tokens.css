@@ -82,17 +82,22 @@
   --ex-status-unknown-bg: #EEF1F2;
   --ex-status-unknown-rim: color-mix(in srgb, var(--ex-status-unknown-icon) 20%, transparent);
 
-  /* 5-tier semantic typography scale (unified across workspace) */
+  /* 6-tier semantic typography scale (unified across workspace).
+     Body matches the document root so prose, bubbles, and Composer share one
+     reading size; integer steps only, no stray half-pixel sizes. */
   --ex-text-title: 18px;
   --ex-text-heading: 15px;
-  --ex-text-body: 14px;
+  --ex-text-body: 15px;
   --ex-text-ui: 13px;
-  --ex-text-meta: 11.5px;
+  --ex-text-meta: 12px;
+  --ex-text-micro: 11px;
   --ex-leading-title: 1.35;
   --ex-leading-heading: 1.45;
-  --ex-leading-body: 1.75;
+  --ex-leading-body: 1.78;
   --ex-leading-ui: 1.45;
-  --ex-leading-meta: 1.4;
+  --ex-leading-meta: 1.45;
+  /* Gentle CJK breathing room for long-form prose only (never UI labels). */
+  --ex-tracking-prose: 0.008em;
 
   /* Spacing scale (strict multiples of 4px) */
   --ex-space-1: 4px;
@@ -127,7 +132,8 @@
   --ex-track-fork: color-mix(in srgb, var(--ex-fork-icon-ink) 64%, transparent);
   --ex-track-worker: color-mix(in srgb, var(--ex-ink-tertiary) 70%, transparent);
   --ex-track-fade-mask: linear-gradient(to bottom, transparent 0, black 16px, black calc(100% - 16px), transparent 100%);
-  --ex-top-bot-fade: linear-gradient(to bottom, var(--ex-center-surface) 0%, var(--ex-center-surface) 70%, color-mix(in srgb, var(--ex-center-surface) 72%, transparent) 86%, transparent 100%);
+  /* Solid until just below the worker chip, so scrolled bubbles never ghost through the header. */
+  --ex-top-bot-fade: linear-gradient(to bottom, var(--ex-center-surface) 0, var(--ex-center-surface) calc(100% - 24px), color-mix(in srgb, var(--ex-center-surface) 64%, transparent) calc(100% - 12px), transparent 100%);
 
   /* Layout metrics */
   --ex-chrome-height: 48px;
@@ -149,7 +155,8 @@
   --ex-radius-composer: 22px;
   --ex-composer-fade-h: 64px;
   --ex-center-surface: #FFFFFF;
-  --ex-ink-prose: #18211D;
+  /* Prose ink equals the soft mineral ink; jet-black prose read harsh on Mint Mist. */
+  --ex-ink-prose: var(--ex-ink);
   --ex-process-ink: #8A968F;
   --ex-delegation-hover: color-mix(in srgb, var(--ex-selected) 36%, var(--ex-center-surface));
   --ex-glass-blur: blur(18px) saturate(1.22);

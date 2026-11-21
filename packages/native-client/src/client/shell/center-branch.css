@@ -37,8 +37,8 @@
 }
 
 .ex-branch-banner__kind {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ex-text-meta);
+  font-weight: 500;
   color: var(--ex-ink);
   white-space: nowrap;
   flex-shrink: 0;
@@ -50,7 +50,7 @@
 }
 
 .ex-branch-banner__title {
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   font-weight: 500;
   color: var(--ex-ink);
   white-space: nowrap;
@@ -60,7 +60,7 @@
 }
 
 .ex-branch-banner__cut {
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   color: var(--ex-ink-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -73,7 +73,7 @@
   align-items: center;
   padding: 1px 8px;
   border-radius: var(--ex-radius-full);
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   font-weight: 500;
   line-height: 1.5;
   white-space: nowrap;
@@ -115,7 +115,7 @@
   border: 1px solid var(--ex-border);
   background: var(--ex-surface-raised);
   color: var(--ex-ink);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -139,7 +139,7 @@
   border: 1px solid var(--ex-hairline);
   background: var(--ex-surface-sunken-subtle);
   color: var(--ex-ink-secondary);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   line-height: 1.5;
   align-self: flex-start;
 }
@@ -180,7 +180,7 @@
   border: 1px dashed var(--ex-glaze-sage);
   background: var(--ex-surface-sunken);
   color: var(--ex-ink-secondary);
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   line-height: 1.5;
 }
 
@@ -226,7 +226,7 @@
 }
 
 .ex-worker-section__eyebrow {
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   color: var(--ex-ink-secondary);
 }
@@ -240,8 +240,9 @@
 
 .ex-worker-delegation__text {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.68;
+  font-size: var(--ex-text-body);
+  line-height: var(--ex-leading-body);
+  letter-spacing: var(--ex-tracking-prose);
   color: var(--ex-ink-prose);
 }
 
@@ -323,20 +324,20 @@
 }
 
 .ex-worker-step__title {
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   font-weight: 500;
   color: var(--ex-ink);
 }
 
 .ex-worker-step__meta {
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   color: var(--ex-ink-tertiary);
   flex-shrink: 0;
 }
 
 .ex-worker-step__detail {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   line-height: 1.6;
   color: var(--ex-ink-secondary);
 }
@@ -352,15 +353,16 @@
 }
 
 .ex-worker-result__label {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--ex-text-meta);
+  font-weight: 500;
   color: var(--ex-accent-strong);
 }
 
 .ex-worker-result__text {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.68;
+  font-size: var(--ex-text-body);
+  line-height: var(--ex-leading-body);
+  letter-spacing: var(--ex-tracking-prose);
   color: var(--ex-ink-prose);
 }
 
@@ -389,14 +391,14 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   color: var(--ex-ink-secondary);
 }
 
 .ex-worker-foot__action {
   min-height: 30px;
   padding: 0 12px;
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
 }
 
 /* Center topbar quiet title when identity block migrated to Right Panel */
@@ -408,7 +410,7 @@
 }
 
 .ex-center__migrated-cue {
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   color: var(--ex-ink-tertiary);
   white-space: nowrap;
 }

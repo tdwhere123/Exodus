@@ -3,14 +3,14 @@ import { Eye, Folder, GitCompare, GitPullRequest, Maximize2, Minimize2, RefreshC
 import type { BotRecord, DataSource, RoomRecord } from '@exodus/protocol'
 import type { ActiveBranchView } from './branch-view-types.ts'
 import {
-  isExternalPreviewPayload, MOCK_IDE_DIFFS, MOCK_IDE_TREE, MOCK_IDE_WORKSPACE, mockPreviewResource,
-  type ExternalPreviewPayload, type IdeTreeNode,
+  MOCK_IDE_DIFFS, MOCK_IDE_TREE, MOCK_IDE_WORKSPACE, mockPreviewResource, type IdeTreeNode,
 } from './ide-preview-fixtures.ts'
+import { IdePreviewView } from './ide-preview-view.tsx'
 import {
   createInitialTerminals, createTerminalTab, IdePrView, IdeTerminalView, MAX_TERMINAL_TABS,
   type TerminalSessionTab,
 } from './ide-terminal-pr-views.tsx'
-import { IdeChangesView, IdeContextBar, IdeFilesView, IdePreviewView } from './ide-workbench-views.tsx'
+import { IdeChangesView, IdeContextBar, IdeFilesView } from './ide-workbench-views.tsx'
 import {
   clampRightPanelWidth, getDefaultRightPanelWidth, getRightPanelMaxWidth, readRailCollapsedFromDom,
   RIGHT_PANEL_DEFAULT, RIGHT_PANEL_MIN, useElasticOvershoot,
@@ -19,6 +19,10 @@ import {
   closePreview, emptyPreviewTabs, openPreview, previewResourceKey,
   type PreviewRegistry, type PreviewResource, type PreviewTabs,
 } from './preview-resource-key.ts'
+import {
+  isRightPreviewRequest, publishVisibleRightPreview, RIGHT_PREVIEW_CLOSE_EVENT, RIGHT_PREVIEW_OPEN_EVENT,
+  type RightPreviewRequest,
+} from './right-preview-channel.ts'
 import type { IdePanelTab, RightPanelTab } from './route-state.ts'
 
 const IDE_TABS: readonly {
@@ -80,7 +84,7 @@ export function RightPanel({
     () => collectDefaultOpenDirs(MOCK_IDE_TREE, new Set()),
   )
   const [previewRegistry, setPreviewRegistry] = useState<PreviewRegistry>(() => new Map())
-  const [externalPreviews, setExternalPreviews] = useState<ReadonlyMap<string, ExternalPreviewPayload>>(() => new Map())
+  const [externalPreviews, setExternalPreviews] = useState<ReadonlyMap<string, RightPreviewRequest>>(() => new Map())
   const [terminals, setTerminals] = useState<readonly TerminalSessionTab[]>(() => createInitialTerminals(isMock, workspaceLabel))
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>('term-1')
   const nextTerminalSeqRef = useRef(isMock ? 3 : 2)
@@ -106,7 +110,7 @@ export function RightPanel({
   useEffect(() => {
     const onOpenRightPreview = (event: Event) => {
       const detail = (event as CustomEvent<unknown>).detail
-      if (!isExternalPreviewPayload(detail)) return
+      if (!isRightPreviewRequest(detail)) return
       const resource: PreviewResource = {
         executionTarget: detail.kind,
         workspace: workspaceLabel,
@@ -127,9 +131,34 @@ export function RightPanel({
         if (toggle && toggle.getAttribute('aria-pressed') !== 'true') toggle.click()
       }
     }
-    window.addEventListener('exodus:open-right-preview', onOpenRightPreview)
-    return () => window.removeEventListener('exodus:open-right-preview', onOpenRightPreview)
+    window.addEventListener(RIGHT_PREVIEW_OPEN_EVENT, onOpenRightPreview)
+    return () => window.removeEventListener(RIGHT_PREVIEW_OPEN_EVENT, onOpenRightPreview)
   }, [open, subjectKey, workspaceLabel, resourceOrigin, onSelectTab])
+
+  // Inline cards may ask to fold their own preview back into the conversation.
+  useEffect(() => {
+    const onCloseRightPreview = (event: Event) => {
+      const requested = (event as CustomEvent<{ readonly key?: unknown }>).detail?.key
+      if (typeof requested !== 'string') return
+      const registryKey = [...externalPreviews].find(([, payload]) => payload.key === requested)?.[0]
+      if (!registryKey) return
+      setPreviewRegistry(prev => new Map(prev).set(subjectKey, closePreview(prev.get(subjectKey) ?? emptyPreviewTabs, registryKey)))
+      setExternalPreviews(prev => {
+        const next = new Map(prev)
+        next.delete(registryKey)
+        return next
+      })
+    }
+    window.addEventListener(RIGHT_PREVIEW_CLOSE_EVENT, onCloseRightPreview)
+    return () => window.removeEventListener(RIGHT_PREVIEW_CLOSE_EVENT, onCloseRightPreview)
+  }, [externalPreviews, subjectKey])
+
+  // Publish only what is genuinely visible so inline cards never claim a hidden preview.
+  const visibleExternalKey = open && activeTab === 'preview' ? activeExternalPreview?.key ?? null : null
+  useEffect(() => {
+    publishVisibleRightPreview(visibleExternalKey)
+  }, [visibleExternalKey])
+  useEffect(() => () => publishVisibleRightPreview(null), [])
 
   useEffect(() => {
     if (!open || hasOverlayOpen) return
@@ -314,12 +343,9 @@ export function RightPanel({
           <IdeContextBar
             activeTab={activeTab} isMock={isMock} subjectName={subjectName} workspaceLabel={contextWorkspace}
             resourceOrigin={contextOrigin} totalAdded={totalDiffStats.added} totalDeleted={totalDiffStats.deleted}
-            allDiffsExpanded={allDiffsExpanded} fileFilter={fileFilter} previewTabs={previewTabs}
-            externalPreviews={externalPreviews}
+            allDiffsExpanded={allDiffsExpanded} fileFilter={fileFilter}
             activePreviewPath={activeTab === 'files' ? fileFromCurrentScope : activeResource?.resourceId ?? null}
             onToggleAllDiffs={handleToggleAllDiffs} onChangeFilter={setFileFilter}
-            onSelectPreviewKey={key => updatePreview(tabs => ({ ...tabs, activeKey: key }))}
-            onClosePreviewTab={handleClosePreviewTab}
           />
         )}
 
@@ -366,8 +392,9 @@ export function RightPanel({
             <IdePrView dataSource={dataSource} workspaceLabel={workspaceLabel} />
           ) : (
             <IdePreviewView
-              dataSource={dataSource} activeFilePath={activeResource?.resourceId ?? null}
-              externalPreview={activeExternalPreview}
+              dataSource={dataSource} previewTabs={previewTabs} externalPreviews={externalPreviews}
+              onSelectKey={key => updatePreview(tabs => ({ ...tabs, activeKey: key }))}
+              onCloseKey={handleClosePreviewTab}
             />
           )}
         </div>

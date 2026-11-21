@@ -28,7 +28,7 @@
   border: 1px solid var(--ex-delivery-chip-border);
   background: var(--ex-delivery-chip-bg);
   color: var(--ex-delivery-chip-ink);
-  font-size: 11.5px;
+  font-size: var(--ex-text-meta);
   line-height: 1;
   cursor: pointer;
   transition:
@@ -101,13 +101,13 @@
 }
 
 .ex-delivery-popover__title {
-  font-size: 12.5px;
+  font-size: var(--ex-text-ui);
   font-weight: 600;
   color: var(--ex-ink);
 }
 
 .ex-delivery-popover__state {
-  font-size: 11.5px;
+  font-size: var(--ex-text-meta);
   color: var(--ex-ink-secondary);
 }
 
@@ -125,7 +125,7 @@
   border-radius: var(--ex-radius-sm);
   background: transparent;
   color: var(--ex-ink);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -152,7 +152,7 @@
 }
 
 .ex-delivery-popover__note {
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   color: var(--ex-ink-tertiary);
 }
 
@@ -160,7 +160,7 @@
   margin: 0;
   padding-top: 6px;
   border-top: 1px solid var(--ex-hairline-soft);
-  font-size: 11.5px;
+  font-size: var(--ex-text-meta);
   color: var(--ex-ink-secondary);
 }
 
@@ -170,7 +170,7 @@
   border-radius: var(--ex-radius-sm);
   border: 1px dashed var(--ex-hairline);
   background: var(--ex-surface-sunken-subtle);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   line-height: 1.5;
   color: var(--ex-ink-tertiary);
 }
@@ -192,7 +192,7 @@
   background: var(--ex-jump-latest-bg);
   box-shadow: var(--ex-jump-latest-shadow);
   color: var(--ex-ink);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out);

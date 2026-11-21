@@ -8,7 +8,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ex-space-2);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -25,7 +25,7 @@
   border: 1px solid var(--ex-border);
   box-shadow: var(--ex-shadow-overlay);
   color: var(--ex-ink);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -52,7 +52,7 @@
 
 .ex-rail__fluid-tip-meta {
   font-family: var(--ex-font-mono);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 400;
   color: var(--ex-ink-secondary);
   font-variant-numeric: tabular-nums;
@@ -70,7 +70,7 @@
   border: 1px solid var(--ex-border);
   box-shadow: var(--ex-shadow-overlay);
   color: var(--ex-ink);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -170,7 +170,7 @@
   border: 0;
   outline: none;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   line-height: 1.4;
   color: var(--ex-ink);
   opacity: 0;
@@ -282,7 +282,7 @@
 
 .ex-seek__group-label {
   padding: var(--ex-space-2) var(--ex-space-2) var(--ex-space-1);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   font-weight: 500;
   color: var(--ex-ink-secondary);
 }
@@ -341,7 +341,7 @@
 
 .ex-seek__status {
   margin: var(--ex-space-2);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
 }
 
 /* ── bencho:liq-create single-body concentric create menu ─────────────── */
@@ -460,7 +460,7 @@
 
 .ex-crt__hint {
   font-family: var(--ex-font-mono);
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   color: var(--ex-ink-tertiary);
 }
 

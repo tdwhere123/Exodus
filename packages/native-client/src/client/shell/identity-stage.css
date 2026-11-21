@@ -1,4 +1,4 @@
-/* Companion Column Block 1: Dead-Center Bot Orb & Liquid Rightward Worker Stage */
+/* Companion Column Block 1: dead-center identity (peer liquid orbs live in liquid-peer-stage.css) */
 
 .ex-stage {
   --ex-stage-cut: var(--ex-companion-surface);
@@ -8,103 +8,6 @@
   align-items: center;
   text-align: center;
   gap: 10px;
-}
-
-.ex-stage__goo-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-/* Centered arena: dead-center primary orb at rest; glides left when workers emerge right */
-.ex-stage__arena {
-  position: relative;
-  width: 100%;
-  min-height: calc(var(--ex-stage-orb-size, 64px) + 12px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: visible;
-  transition: min-height var(--ex-dur-spatial) var(--ex-ease-spring);
-}
-
-.ex-stage__arena[data-workers-expanded='true'] {
-  min-height: 112px;
-}
-
-/* Dedicated opaque pigment layer carrying the SVG metaball goo filter */
-.ex-stage__liquid-layer {
-  position: absolute;
-  inset: -6px;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.ex-stage__blob {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  background: var(--ex-liquid-bridge);
-  border-radius: var(--ex-radius-full);
-  transition:
-    transform var(--ex-dur-spatial) var(--ex-ease-spring),
-    opacity var(--ex-dur-component) var(--ex-ease-out);
-}
-
-.ex-stage__blob--anchor {
-  width: calc(var(--ex-stage-orb-size, 64px) - 8px);
-  height: calc(var(--ex-stage-orb-size, 64px) - 8px);
-  transform: translate(-50%, -50%) scale(0.82);
-  opacity: 0;
-}
-
-.ex-stage__arena[data-workers-expanded='true'] .ex-stage__blob--anchor {
-  transform: translate(calc(-50% - 82px), -50%) scale(0.96);
-  opacity: 1;
-}
-
-.ex-stage__blob--neck {
-  width: 44px;
-  height: 16px;
-  transform: translate(-50%, -50%) scaleX(0.2);
-  opacity: 0;
-}
-
-.ex-stage__arena[data-workers-expanded='true'] .ex-stage__blob--neck {
-  transform: translate(calc(-50% - 42px), -50%) scaleX(1.1);
-  opacity: 1;
-}
-
-.ex-stage__blob--capsule {
-  width: 136px;
-  height: 30px;
-  transform: translate(-50%, -50%) scale(0.32);
-  opacity: 0;
-}
-
-.ex-stage__arena[data-workers-expanded='true'] .ex-stage__blob--capsule {
-  transform: translate(
-    calc(-50% + 44px),
-    calc(-50% + (var(--ex-worker-idx, 0) - (var(--ex-worker-count, 1) - 1) / 2) * 38px)
-  ) scale(1);
-  opacity: 1;
-  transition-delay: calc(var(--ex-worker-idx, 0) * 35ms);
-}
-
-/* Primary orb anchor — 100% dead-center at rest, slides smoothly left when expanded */
-.ex-stage__primary-anchor {
-  position: relative;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transform: translateX(0);
-  transition: transform var(--ex-dur-spatial) var(--ex-ease-spring);
-}
-
-.ex-stage__arena[data-workers-expanded='true'] .ex-stage__primary-anchor {
-  transform: translateX(-82px);
 }
 
 .ex-stage__primary-slot {
@@ -165,128 +68,6 @@
   height: 14px;
 }
 
-/* Crisp unfiltered Worker capsules emerging on the right */
-.ex-stage__worker-list {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  width: 152px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transform: translate(-36px, -50%) scale(0.82);
-  opacity: 0;
-  pointer-events: none;
-  z-index: 7;
-  transition:
-    transform var(--ex-dur-spatial) var(--ex-ease-spring),
-    opacity var(--ex-dur-component) var(--ex-ease-out);
-}
-
-.ex-stage__arena[data-workers-expanded='true'] .ex-stage__worker-list {
-  transform: translate(0, -50%) scale(1);
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.ex-stage__worker-capsule {
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 10px 4px 6px;
-  border: 0;
-  border-radius: var(--ex-radius-full);
-  background: var(--ex-companion-pill-bg);
-  box-shadow: var(--ex-card-shadow-subtle);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  text-align: left;
-  cursor: pointer;
-  transform: translateX(-12px);
-  opacity: 0;
-  transition:
-    transform var(--ex-dur-spatial) var(--ex-ease-spring) calc(var(--ex-worker-idx, 0) * 40ms),
-    opacity var(--ex-dur-component) var(--ex-ease-out) calc(var(--ex-worker-idx, 0) * 40ms),
-    background-color var(--ex-dur-micro) var(--ex-ease-out);
-}
-
-.ex-stage__arena[data-workers-expanded='true'] .ex-stage__worker-capsule {
-  transform: translateX(0);
-  opacity: 1;
-}
-
-.ex-stage__worker-capsule:hover,
-.ex-stage__worker-capsule:focus-visible,
-.ex-stage__worker-capsule[data-selected='true'],
-.ex-stage__worker-capsule[data-sync-hovered='true'] {
-  background: var(--ex-companion-pill-hover);
-}
-
-.ex-stage__worker-capsule[data-selected='true'] {
-  box-shadow: 0 0 0 1.5px var(--ex-accent);
-}
-
-.ex-stage__worker-capsule[data-done='true'] {
-  opacity: 0.82;
-}
-
-.ex-stage__worker-capsule[data-done='true']:hover,
-.ex-stage__worker-capsule[data-done='true'][data-selected='true'] {
-  opacity: 1;
-}
-
-.ex-stage__worker-orb-slot {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.ex-stage__worker-dot {
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--ex-radius-full);
-  border: 1.5px solid var(--ex-surface-raised);
-}
-
-.ex-stage__worker-dot--waiting { background: var(--ex-status-waiting-icon); }
-.ex-stage__worker-dot--failed { background: var(--ex-status-failed-icon); }
-
-.ex-stage__worker-copy {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.ex-stage__worker-name {
-  font-size: var(--ex-text-meta);
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--ex-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ex-stage__worker-status {
-  font-size: 10.5px;
-  line-height: 1.2;
-  color: var(--ex-ink-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ex-stage__worker-status--running { color: var(--ex-status-running-text); }
-.ex-stage__worker-status--waiting { color: var(--ex-status-waiting-text); }
-.ex-stage__worker-status--failed { color: var(--ex-status-failed-text); }
-
 /* Centered Bot/Room name + quiet status line */
 .ex-stage__identity-copy {
   display: flex;
@@ -329,7 +110,7 @@
   border: 0;
   background: var(--ex-companion-pill-bg);
   color: var(--ex-accent-strong);
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
@@ -419,17 +200,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ex-stage__liquid-layer {
-    filter: none !important;
-  }
-
-  .ex-stage__primary-anchor,
-  .ex-stage__worker-list,
-  .ex-stage__worker-capsule,
-  .ex-stage__blob {
-    transition: opacity 120ms var(--ex-ease-out) !important;
-  }
-
   .ex-stage__droplet {
     animation: none !important;
   }

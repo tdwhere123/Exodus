@@ -17,9 +17,10 @@ body {
   background-color: var(--ex-canvas);
   color: var(--ex-ink);
   font-family: var(--ex-font-sans);
-  font-size: 15px;
+  font-size: var(--ex-text-body);
   font-weight: 400;
-  line-height: 1.75;
+  line-height: var(--ex-leading-body);
+  font-kerning: normal;
   text-autospace: normal;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -88,7 +89,7 @@ select {
 
 .ex-mono {
   font-family: var(--ex-font-mono);
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   line-height: 1.6;
   font-variant-numeric: tabular-nums;
 }
@@ -113,7 +114,7 @@ select {
 
 .ex-eyebrow {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   line-height: 1.5;
   font-weight: 500;
   letter-spacing: 0.03em;
@@ -121,19 +122,19 @@ select {
 }
 
 .ex-ui-text {
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   line-height: 1.5;
   font-weight: 400;
 }
 
 .ex-ui-label {
-  font-size: 13px;
+  font-size: var(--ex-text-ui);
   line-height: 1.5;
   font-weight: 500;
 }
 
 .ex-meta-text {
-  font-size: 12px;
+  font-size: var(--ex-text-meta);
   line-height: 1.5;
   font-weight: 400;
   color: var(--ex-ink-secondary);
@@ -162,7 +163,7 @@ select {
   border-left: 2px solid var(--ex-accent);
   background: var(--ex-quote-wash);
   border-radius: 0 var(--ex-radius-sm) var(--ex-radius-sm) 0;
-  font-size: 15.5px;
+  font-size: 16px;
   line-height: 1.85;
 }
 

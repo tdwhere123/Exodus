@@ -42,6 +42,20 @@
 }
 .ex-rui-card__meta { font-size: var(--ex-text-meta); color: var(--ex-ink-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .ex-rui-card__body { padding: 0; min-width: 0; }
+.ex-rui-card__body[hidden] { display: none; }
+
+/* Canvas fold: the card is open in the Right Preview, so the inline copy rests as one calm line */
+.ex-rui-previewing {
+  display: flex; align-items: center; gap: var(--ex-space-2);
+  padding: 10px 12px; border-radius: var(--ex-radius-md);
+  background: var(--ex-rich-surface-quiet); color: var(--ex-ink-secondary);
+  font-size: var(--ex-text-ui); line-height: var(--ex-leading-ui);
+}
+.ex-rui-previewing__dot {
+  width: 6px; height: 6px; flex-shrink: 0; border-radius: var(--ex-radius-full);
+  background: var(--ex-accent); box-shadow: var(--ex-connector-live-glow);
+}
+.ex-rui-previewing__text { flex: 1; min-width: 0; }
 
 .ex-rui-toolbar {
   display: flex; align-items: center; gap: 2px; opacity: 0;
@@ -71,7 +85,7 @@
 .ex-rui-more__item {
   display: flex; align-items: center; gap: var(--ex-space-2); width: 100%; padding: 6px var(--ex-space-2);
   border: 0; border-radius: var(--ex-radius-xs); background: transparent; color: var(--ex-ink);
-  font-size: 12px; text-align: left; cursor: pointer;
+  font-size: var(--ex-text-meta); text-align: left; cursor: pointer;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out);
 }
 .ex-rui-more__item:hover { background: var(--ex-surface-hover); }
@@ -79,21 +93,21 @@
 .ex-rui-degraded {
   display: flex; align-items: center; gap: var(--ex-space-2); padding: var(--ex-space-3);
   border-radius: var(--ex-radius-sm); background: var(--ex-rich-degraded-bg);
-  color: var(--ex-status-unknown-text); font-size: 12.5px;
+  color: var(--ex-status-unknown-text); font-size: var(--ex-text-ui);
 }
 .ex-rui-degraded__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ex-rui-degraded__reason { color: var(--ex-ink); font-weight: 500; }
-.ex-rui-degraded__code { font-size: 11px; color: var(--ex-ink-tertiary); }
+.ex-rui-degraded__code { font-size: var(--ex-text-micro); color: var(--ex-ink-tertiary); }
 
 .ex-rui-dup-chip {
   display: inline-flex; align-items: center; gap: var(--ex-space-1); padding: 4px var(--ex-space-2);
   border-radius: var(--ex-radius-sm); background: var(--ex-status-waiting-bg);
-  color: var(--ex-status-waiting-text); font-size: 12px; align-self: flex-start;
+  color: var(--ex-status-waiting-text); font-size: var(--ex-text-meta); align-self: flex-start;
 }
 
 .ex-rui-others { display: flex; flex-direction: column; gap: var(--ex-space-2); padding-top: var(--ex-space-2); }
 .ex-rui-others__title { font-size: var(--ex-text-meta); font-weight: 500; color: var(--ex-ink-tertiary); }
-.ex-rui-empty { padding: var(--ex-space-5) var(--ex-space-2); text-align: center; font-size: 12.5px; color: var(--ex-ink-tertiary); }
+.ex-rui-empty { padding: var(--ex-space-5) var(--ex-space-2); text-align: center; font-size: var(--ex-text-ui); color: var(--ex-ink-tertiary); }
 
 /* Borderless Editorial Tables & Compare */
 .ex-rui-table-toolbar, .ex-rui-chart__controls, .ex-rui-doc__head, .ex-rui-footer {
@@ -106,16 +120,16 @@
   transition: border-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out);
 }
 .ex-rui-filter-box:focus-within { border-bottom-color: var(--ex-accent); color: var(--ex-ink-secondary); }
-.ex-rui-filter-input { width: 100%; border: 0; background: transparent; color: var(--ex-ink); font-size: 12.5px; outline: none; min-width: 0; }
+.ex-rui-filter-input { width: 100%; border: 0; background: transparent; color: var(--ex-ink); font-size: var(--ex-text-ui); outline: none; min-width: 0; }
 .ex-rui-filter-input::placeholder { color: var(--ex-ink-tertiary); }
 .ex-rui-table-count, .ex-rui-pager__info, .ex-rui-hint, .ex-rui-range-bound { font-size: var(--ex-text-meta); color: var(--ex-ink-tertiary); }
 
 .ex-rui-table-scroll { width: 100%; overflow-x: auto; border: 0; border-radius: 0; }
-.ex-rui-table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ex-ink); }
+.ex-rui-table { width: 100%; border-collapse: collapse; font-size: var(--ex-text-ui); color: var(--ex-ink); }
 .ex-rui-table th, .ex-rui-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--ex-hairline-soft); white-space: nowrap; }
 .ex-rui-table th {
   background: var(--ex-rich-surface-quiet); color: var(--ex-ink-secondary);
-  font-size: 12px; font-weight: 500; border-bottom: 0;
+  font-size: var(--ex-text-meta); font-weight: 500; border-bottom: 0;
 }
 .ex-rui-table th:first-child { border-radius: var(--ex-radius-sm) 0 0 var(--ex-radius-sm); }
 .ex-rui-table th:last-child { border-radius: 0 var(--ex-radius-sm) var(--ex-radius-sm) 0; }
@@ -133,7 +147,7 @@
   display: flex; flex-direction: column; gap: var(--ex-space-1); padding: 12px 14px;
   border-radius: 10px; background: var(--ex-rich-surface-quiet); border: 0;
 }
-.ex-rui-metric__label { font-size: 12px; color: var(--ex-ink-secondary); }
+.ex-rui-metric__label { font-size: var(--ex-text-meta); color: var(--ex-ink-secondary); }
 .ex-rui-metric__value { font-size: 22px; font-weight: 600; color: var(--ex-ink); line-height: 1.25; letter-spacing: -0.02em; }
 .ex-rui-metric__note { font-size: var(--ex-text-meta); color: var(--ex-ink-tertiary); }
 
@@ -146,12 +160,12 @@
   margin: 0; font-family: var(--ex-font-quote); font-size: var(--ex-text-body);
   line-height: 1.75; color: var(--ex-ink-prose); white-space: pre-wrap;
 }
-.ex-rui-doc__file { display: inline-flex; align-items: center; gap: var(--ex-space-2); color: var(--ex-ink); font-size: 13px; font-weight: 500; min-width: 0; }
+.ex-rui-doc__file { display: inline-flex; align-items: center; gap: var(--ex-space-2); color: var(--ex-ink); font-size: var(--ex-text-ui); font-weight: 500; min-width: 0; }
 .ex-rui-doc__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-rui-doc__range { font-size: var(--ex-text-meta); font-weight: 400; color: var(--ex-ink-tertiary); }
 .ex-rui-doc__snippet {
   margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--ex-rich-surface-quiet);
-  border: 0; font-size: 12px; line-height: 1.55; color: var(--ex-ink); overflow-x: auto;
+  border: 0; font-size: var(--ex-text-meta); line-height: 1.55; color: var(--ex-ink); overflow-x: auto;
 }
 .ex-rui-doc__line { display: flex; gap: var(--ex-space-3); }
 .ex-rui-doc__ln { min-width: 24px; text-align: right; color: var(--ex-ink-tertiary); user-select: none; }
@@ -160,7 +174,7 @@
 .ex-rui-chart__legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ex-rui-legend-btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: var(--ex-radius-xs);
-  border: 0; background: transparent; color: var(--ex-ink-secondary); font-size: 12px; cursor: pointer;
+  border: 0; background: transparent; color: var(--ex-ink-secondary); font-size: var(--ex-text-meta); cursor: pointer;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out), opacity var(--ex-dur-micro) var(--ex-ease-out);
 }
 .ex-rui-legend-btn:hover { background: var(--ex-rich-surface-quiet); color: var(--ex-ink); }
@@ -186,7 +200,7 @@
 .ex-rui-svg__bar:hover, .ex-rui-svg__slice:hover { opacity: 0.84; }
 .ex-rui-pie-layout { display: flex; align-items: center; gap: var(--ex-space-5); flex-wrap: wrap; }
 .ex-rui-pie-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 140px; flex: 1 1 140px; }
-.ex-rui-pie-list__item { display: flex; align-items: center; gap: var(--ex-space-2); font-size: 12.5px; color: var(--ex-ink); }
+.ex-rui-pie-list__item { display: flex; align-items: center; gap: var(--ex-space-2); font-size: var(--ex-text-ui); color: var(--ex-ink); }
 .ex-rui-pie-list__label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-rui-pie-list__val { color: var(--ex-ink-secondary); }
 .ex-rui-chart__hover {
@@ -228,12 +242,12 @@
 .ex-rui-range-readout {
   min-width: 44px; padding: 3px 8px; border-radius: var(--ex-radius-sm);
   background: var(--ex-rich-surface-quiet); text-align: center;
-  font-size: 13px; font-weight: 600; color: var(--ex-accent-strong);
+  font-size: var(--ex-text-ui); font-weight: 600; color: var(--ex-accent-strong);
 }
 
 .ex-rui-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--ex-space-3); }
 .ex-rui-field { display: flex; flex-direction: column; gap: 6px; }
-.ex-rui-field__label { font-size: 12px; color: var(--ex-ink-secondary); }
+.ex-rui-field__label { font-size: var(--ex-text-meta); color: var(--ex-ink-secondary); }
 .ex-rui-input {
   padding: 9px 12px; border: 0; border-radius: 10px;
   background: var(--ex-rich-option-bg); color: var(--ex-ink); font-size: var(--ex-text-ui);
@@ -267,7 +281,7 @@
 .ex-rui-btn-primary {
   padding: 6px 12px; border: 0; border-radius: var(--ex-radius-sm);
   background: var(--ex-rich-surface-quiet); color: var(--ex-ink-secondary);
-  font-size: 12px; font-weight: 500; cursor: pointer; box-shadow: none;
+  font-size: var(--ex-text-meta); font-weight: 500; cursor: pointer; box-shadow: none;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out), transform var(--ex-dur-micro) var(--ex-ease-out);
 }
 .ex-rui-btn-primary:hover:not(:disabled) { background: var(--ex-rich-option-hover); color: var(--ex-accent-strong); }
@@ -276,7 +290,7 @@
 .ex-rui-btn-ghost {
   display: inline-flex; align-items: center; gap: var(--ex-space-1); padding: 5px 8px;
   border: 0; border-radius: var(--ex-radius-sm); background: transparent;
-  color: var(--ex-ink-secondary); font-size: 12px; cursor: pointer;
+  color: var(--ex-ink-secondary); font-size: var(--ex-text-meta); cursor: pointer;
   transition: background-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out);
 }
 .ex-rui-btn-ghost:hover:not(:disabled) { background: var(--ex-rich-surface-quiet); color: var(--ex-ink); }
@@ -285,7 +299,7 @@
 .ex-rui-status--pending, .ex-rui-status--reconcile { background: var(--ex-status-unknown-bg); color: var(--ex-reconcile-ink); }
 .ex-rui-status--accepted { background: var(--ex-status-running-bg); color: var(--ex-status-running-text); }
 .ex-rui-status--rejected { background: var(--ex-status-failed-bg); color: var(--ex-status-failed-text); }
-.ex-rui-inline-btn { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border: 0; border-radius: var(--ex-radius-xs); background: var(--ex-chip-bg); color: inherit; font-size: 11px; cursor: pointer; }
+.ex-rui-inline-btn { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border: 0; border-radius: var(--ex-radius-xs); background: var(--ex-chip-bg); color: inherit; font-size: var(--ex-text-micro); cursor: pointer; }
 
 @media (max-width: 600px) {
   .ex-rui-tool-btn__label { display: none; }

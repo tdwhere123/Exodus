@@ -280,6 +280,21 @@ UI (`import/`).
 - Preview mode (`#mode=mock`, `client-preview.js`) verifies Mint Mist tokens, offline
   fonts, zero external requests, orb states, responsive `1440`/`860`/`390` layouts,
   rail FLIP freeze, `AvatarPicker`, and Import Wizard (`packages/native-chain/tests/workspace-shell.spec.ts`).
+- Conversation track (`branch-track-geometry.ts`): at rest only the current
+  foreground spine renders (minimum node pitch, no clumping); foreground Fork
+  cut-points hang left of the spine, live background Workers run as one parallel
+  lane on the right, and only a confirmed `completed` Worker joins back
+  (`unknown_pending_reconcile` never does). Expanded, foreground lanes and background
+  lanes are separate sections (`packages/native-client/tests/branch-track-geometry.spec.ts`).
+- Right Preview channel (`right-preview-channel.ts`): inline cards and Companion
+  outputs only *request* open/close; the Right panel alone publishes the visible
+  external preview key, which inline Rich UI cards use to fold into a
+  "previewing on the right" line. Companion Worker outputs open read-only documents
+  assembled strictly from the Worker projection.
+- Typography: one scale in `tokens.css` (`--ex-text-body` equals the document root;
+  integer steps only); prose ink equals `--ex-ink`. Offline `@font-face` families
+  match the stacks exactly (`Inter Variable`, `Noto Sans SC Variable`,
+  `JetBrains Mono Variable`, `LXGW WenKai`).
 
 ## Live session controls, work tracks & Room collaboration UI (E06)
 

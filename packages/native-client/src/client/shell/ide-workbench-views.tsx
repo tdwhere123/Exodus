@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo } from 'react'
 import {
-  Check, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, ExternalLink,
-  Eye, FileBraces, FileCode2, FileText, Folder, FolderGit2, FolderOpen, GitCompare, Search, X,
+  ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ExternalLink,
+  FileBraces, FileCode2, FileText, Folder, FolderGit2, FolderOpen, GitCompare, Search, X,
 } from 'lucide-react'
 import type { DataSource } from '@exodus/protocol'
 import {
-  buildIdeBreadcrumb, filterIdeTreeNodes, flattenIdeTree, getPreviewDocument,
+  buildIdeBreadcrumb, filterIdeTreeNodes, flattenIdeTree,
   MOCK_IDE_DIFFS, MOCK_IDE_TREE, MOCK_IDE_WORKSPACE,
-  type ExternalPreviewPayload, type IdeDiffFile, type IdeTreeNode,
+  type IdeDiffFile, type IdeTreeNode,
 } from './ide-preview-fixtures.ts'
-import type { PreviewTabs } from './preview-resource-key.ts'
 import type { IdePanelTab } from './route-state.ts'
 
 export interface IdeContextBarProps {
@@ -22,21 +21,17 @@ export interface IdeContextBarProps {
   readonly totalDeleted: number
   readonly allDiffsExpanded: boolean
   readonly fileFilter: string
-  readonly previewTabs: PreviewTabs
-  readonly externalPreviews: ReadonlyMap<string, ExternalPreviewPayload>
   readonly activePreviewPath: string | null
   readonly onToggleAllDiffs: () => void
   readonly onChangeFilter: (value: string) => void
-  readonly onSelectPreviewKey: (key: string) => void
-  readonly onClosePreviewTab: (key: string) => void
 }
 
 export function IdeContextBar({
   activeTab, isMock, subjectName, workspaceLabel, resourceOrigin, totalAdded, totalDeleted,
-  allDiffsExpanded, fileFilter, previewTabs, externalPreviews, activePreviewPath,
-  onToggleAllDiffs, onChangeFilter, onSelectPreviewKey, onClosePreviewTab,
+  allDiffsExpanded, fileFilter, activePreviewPath, onToggleAllDiffs, onChangeFilter,
 }: IdeContextBarProps) {
-  if (activeTab === 'terminal' || activeTab === 'pr') return null
+  // Terminal/PR own their sub-bars; Preview renders its single tab bar itself.
+  if (activeTab === 'terminal' || activeTab === 'pr' || activeTab === 'preview') return null
 
   const origin = (
     <span className="ex-ide-resource-origin" title={workspaceLabel}>
@@ -113,49 +108,7 @@ export function IdeContextBar({
     )
   }
 
-  const hasOpenTabs = previewTabs.resources.size > 0 && (isMock || externalPreviews.size > 0)
-  return (
-    <div className="ex-ide-context-bar ex-ide-context-bar--preview" data-ide-context-bar="preview">
-      {hasOpenTabs ? (
-        <div className="ex-ide-preview-tabs" role="tablist" aria-label="已打开的预览项">
-          {[...previewTabs.resources].map(([key, resource]) => {
-            const external = externalPreviews.get(key)
-            if (!isMock && !external) return null
-            const name = external?.title ?? resource.resourceId.split('/').pop() ?? resource.resourceId
-            const isCurrent = key === previewTabs.activeKey
-            const source = external
-              ? (external.subtitle ? `${external.title} · ${external.subtitle}` : external.title)
-              : `${resource.workspace}/${resource.resourceId} · ${resource.version}`
-            return (
-              <span key={key} data-preview-tab={key} className={`ex-ide-preview-tab${isCurrent ? ' ex-ide-preview-tab--active' : ''}`}>
-                <button
-                  type="button" role="tab" aria-selected={isCurrent} className="ex-ide-preview-tab__btn"
-                  data-preview-key={key} data-resource-origin={resource.origin} title={source}
-                  onClick={() => onSelectPreviewKey(key)}
-                >
-                  {name}
-                </button>
-                <button
-                  type="button" className="ex-ide-preview-tab__close" aria-label={`关闭 ${name}`}
-                  onClick={() => onClosePreviewTab(key)}
-                >
-                  <X size={10} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              </span>
-            )
-          })}
-        </div>
-      ) : (
-        <span className="ex-ide-scope__path">
-          {isMock ? (activePreviewPath ?? '未选择文件') : `${subjectName} · ${workspaceLabel}`}
-        </span>
-      )}
-      <div className="ex-ide-ctx-right">
-        {origin}
-        <span className="ex-ide-readonly-pill">只读快照</span>
-      </div>
-    </div>
-  )
+  return null
 }
 
 function IdeUnwiredNotice({ icon: Icon, title, description }: {
@@ -344,151 +297,6 @@ export function IdeFilesView({ dataSource, filterQuery, openDirs, selectedFilePa
       <footer className="ex-ide-footer">
         <span className="ex-ide-footer__left">只读工作区树 · 点击查看预览</span>
         <span className="ex-ide-branch-pill">{MOCK_IDE_WORKSPACE.branch}</span>
-      </footer>
-    </div>
-  )
-}
-
-function parsePipeRow(line: string): readonly string[] {
-  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim())
-}
-
-function isTableRule(line: string): boolean {
-  const cells = parsePipeRow(line)
-  return cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c))
-}
-
-function renderProseContent(content: string) {
-  const lines = content.split('\n')
-  const nodes: ReactNode[] = []
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = (lines[i] ?? '').trimEnd()
-    const next = (lines[i + 1] ?? '').trimEnd()
-    if (line.includes('|') && next.includes('|') && isTableRule(next)) {
-      const headers = parsePipeRow(line)
-      const bodyRows: (readonly string[])[] = []
-      let j = i + 2
-      while (j < lines.length && (lines[j] ?? '').includes('|') && (lines[j] ?? '').trim().length > 0) {
-        bodyRows.push(parsePipeRow(lines[j] ?? ''))
-        j += 1
-      }
-      nodes.push(
-        <div key={`tbl-${i}`} className="ex-rich-table-wrap">
-          <table className="ex-rich-table">
-            <thead><tr>{headers.map((h, ci) => <th key={ci}>{h}</th>)}</tr></thead>
-            <tbody>
-              {bodyRows.map((row, ri) => (
-                <tr key={ri}>{headers.map((_, ci) => <td key={ci}>{row[ci] ?? ''}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      )
-      i = j - 1
-      continue
-    }
-    if (!line.trim()) { nodes.push(<div key={i} className="ex-ide-preview-prose__gap" aria-hidden="true" />); continue }
-    if (line.startsWith('### ')) { nodes.push(<h4 key={i} className="ex-ide-preview-prose__h3">{line.slice(4)}</h4>); continue }
-    if (line.startsWith('## ')) { nodes.push(<h3 key={i} className="ex-ide-preview-prose__h2">{line.slice(3)}</h3>); continue }
-    if (line.startsWith('# ')) { nodes.push(<h2 key={i} className="ex-ide-preview-prose__h1">{line.slice(2)}</h2>); continue }
-    if (line.startsWith('- ') || line.startsWith('* ')) { nodes.push(<p key={i} className="ex-ide-preview-prose__li">{line.slice(2)}</p>); continue }
-    nodes.push(<p key={i} className="ex-ide-preview-prose__p">{line}</p>)
-  }
-  return <div className="ex-ide-preview-prose">{nodes}</div>
-}
-
-export function IdePreviewView({ dataSource, activeFilePath, externalPreview }: {
-  readonly dataSource: DataSource
-  readonly activeFilePath: string | null
-  readonly externalPreview?: ExternalPreviewPayload | null | undefined
-}) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => { setCopied(false) }, [activeFilePath, externalPreview?.key])
-
-  const doc = !externalPreview && dataSource === 'mock_unwired' && activeFilePath
-    ? getPreviewDocument(activeFilePath)
-    : null
-
-  if (!externalPreview && dataSource !== 'mock_unwired') {
-    return (
-      <IdeUnwiredNotice
-        icon={Eye}
-        title="当前未接入实时工作区文件/Diff 投影"
-        description="点击消息中的真实文件或产物引用后，将在此安全渲染 Markdown 或只读代码快照。"
-      />
-    )
-  }
-
-  if (!externalPreview && !doc) {
-    return (
-      <IdeUnwiredNotice
-        icon={Eye}
-        title="尚未选中预览文件"
-        description="在「文件」树、「更改」列表或对话产物中打开任意项，即可在此以轻盈画布查看。"
-      />
-    )
-  }
-
-  const isProse = externalPreview
-    ? externalPreview.kind === 'markdown' || externalPreview.kind === 'rich_ui'
-    : doc?.language === 'markdown'
-  const rawText = externalPreview ? externalPreview.content : (doc?.lines.join('\n') ?? '')
-  const codeLines = externalPreview ? externalPreview.content.split('\n') : (doc?.lines ?? [])
-  const title = externalPreview ? externalPreview.title : (doc?.path ?? '')
-  const subtitle = externalPreview
-    ? (externalPreview.subtitle ?? (externalPreview.kind === 'rich_ui' ? '会话卡片预览' : externalPreview.kind === 'markdown' ? 'Markdown 阅读' : '代码快照'))
-    : (doc?.meta ?? '')
-  const footerLeft = externalPreview ? externalPreview.title : (doc?.filename ?? '')
-  const footerRight = externalPreview
-    ? (dataSource === 'mock_unwired' ? '模拟预览 · 会话画布' : '会话预览 · 只读快照')
-    : '模拟预览 · 只读快照'
-
-  const handleCopy = () => {
-    void navigator.clipboard?.writeText(rawText)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1600)
-  }
-
-  return (
-    <div
-      className="ex-ide-view ex-ide-view--preview"
-      data-ide-pane="preview"
-      data-preview-path={externalPreview?.key ?? doc?.path ?? ''}
-      data-preview-kind={externalPreview?.kind ?? (isProse ? 'markdown' : 'code')}
-    >
-      <div className="ex-ide-preview-canvas">
-        <header className="ex-ide-preview-head">
-          <div className="ex-ide-preview-head__copy">
-            <span className={`ex-ide-preview-head__title${isProse ? '' : ' ex-mono'}`} title={title}>{title}</span>
-            {subtitle && <span className="ex-ide-preview-head__meta">{subtitle}</span>}
-          </div>
-          <button
-            type="button" className="ex-ide-preview-copy"
-            aria-label={copied ? '已复制预览内容' : '复制预览内容'}
-            data-action="copy-preview" onClick={handleCopy}
-          >
-            {copied ? <Check size={13} strokeWidth={1.5} aria-hidden="true" /> : <Copy size={13} strokeWidth={1.5} aria-hidden="true" />}
-            <span>{copied ? '已复制' : '复制'}</span>
-          </button>
-        </header>
-
-        <div className="ex-ide-preview-reading" role="region" aria-label={`${footerLeft} 只读内容`}>
-          {isProse ? renderProseContent(rawText) : (
-            <div className="ex-ide-preview-code">
-              {codeLines.map((line, idx) => (
-                <div key={idx} className="ex-ide-preview-line">
-                  <span className="ex-ide-preview-ln ex-tabular" aria-hidden="true">{idx + 1}</span>
-                  <span className="ex-ide-preview-text">{line || ' '}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <footer className="ex-ide-footer">
-        <span className="ex-ide-footer__left ex-mono">{footerLeft}</span>
-        <span className="ex-ide-footer__right">{footerRight}</span>
       </footer>
     </div>
   )
