@@ -143,6 +143,27 @@ function openAiFinishReason(reason: unknown, hadToolCalls: boolean): FinishReaso
   return { kind: 'stop' }
 }
 
+function applyOpenAiReasoningEffort(
+  route: WireRoute,
+  options: GenerateOptions,
+  body: Record<string, unknown>,
+): void {
+  if (options.reasoningEffort === undefined) return
+  const effort = String(options.reasoningEffort).trim().toLowerCase()
+  if (!effort) return
+  if (route.providerId === 'deepseek' || /deepseek/i.test(options.model)) {
+    body.thinking = { type: effort === 'off' ? 'disabled' : 'enabled' }
+    return
+  }
+  if (effort === 'off') {
+    body.reasoning_effort = 'none'
+  } else if (effort === 'max') {
+    body.reasoning_effort = 'high'
+  } else {
+    body.reasoning_effort = effort
+  }
+}
+
 async function* streamOpenAiCompatible(
   route: WireRoute,
   apiKey: string | null,
@@ -168,7 +189,7 @@ async function* streamOpenAiCompatible(
   if (options.temperature !== undefined) body.temperature = options.temperature
   if (options.maxTokens !== undefined) body.max_tokens = options.maxTokens
   if (options.stop && options.stop.length > 0) body.stop = options.stop
-  if (options.reasoningEffort !== undefined) body.reasoning_effort = String(options.reasoningEffort)
+  applyOpenAiReasoningEffort(route, options, body)
 
   const response = await fetch(`${trimSlash(route.baseURL)}/chat/completions`, {
     method: 'POST', headers, body: JSON.stringify(body),

@@ -149,7 +149,7 @@ it('refuses native create of a purged managed ID while live, unloaded and reload
   expect(await ctx.sessionPersistence.stat(binding.dshSessionId as never)).toBeUndefined()
   expect(ctx.agents.get(binding.dshSessionId as never)).toBeUndefined()
   await dispose()
-  const cold = await bootExodusHost(home)
+  const cold = await bootExodusHost(home, { testFakeProvider: true })
   try {
     await expect(cold.chain.ctx.sessionController.create({ sessionId: binding.dshSessionId as never })).rejects.toMatchObject({ code: 'session/agent-busy' })
     expect(await cold.chain.ctx.sessionPersistence.stat(binding.dshSessionId as never)).toBeUndefined()

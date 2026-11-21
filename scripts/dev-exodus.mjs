@@ -13,10 +13,9 @@ if (!process.execArgv.includes('--experimental-transform-types')) {
   process.exit(result.status ?? 1)
 }
 
-const [{ mountExodusHost }, { mountNativeBrowser }, { FAKE_MODEL, FAKE_PROVIDER }, { bootHost }] = await Promise.all([
+const [{ mountExodusHost }, { mountNativeBrowser }, { bootHost }] = await Promise.all([
   import('../packages/host/src/index.ts'),
   import('../packages/native-chain/src/browser-host.ts'),
-  import('../packages/native-chain/src/fake-llm.ts'),
   import('../packages/native-chain/src/host-boot.ts'),
 ])
 
@@ -74,17 +73,8 @@ try {
   })
   await plugin.host.ready
 
-  let seededNote = 'reused existing Bots'
-  if (plugin.host.listBots().length === 0) {
-    const bot = await plugin.host.createBot({
-      requestId: 'dev-seed-bot-moss',
-      name: 'Moss',
-      defaultProviderId: FAKE_PROVIDER,
-      defaultModelId: FAKE_MODEL,
-      defaultEffort: 'low',
-    })
-    seededNote = `seeded initial Bot ${bot.name} (${bot.botId})`
-  }
+  const botCount = plugin.host.listBots().length
+  const seededNote = botCount === 0 ? '0-Bot onboarding ready' : 'reused existing Bots'
 
   const { origin, entryUrl } = await mountNativeBrowser(chain, { port })
   const liveUrl = withMode(entryUrl, 'live')
@@ -92,7 +82,7 @@ try {
   console.log(`Exodus dev ready (${origin})`)
   console.log(`Home:      ${home}`)
   console.log(`Workspace: ${workspaceRoot}`)
-  console.log(`Bots:      ${plugin.host.listBots().length} (${seededNote})`)
+  console.log(`Bots:      ${botCount} (${seededNote})`)
   console.log(`Direct URL: ${entryUrl}`)
   console.log(`Live URL:   ${liveUrl}`)
   if (preview) {

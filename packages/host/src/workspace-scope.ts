@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { WorkspaceScopeRequest } from '@exodus/protocol'
 import type { ExodusHost } from './plugin.ts'
+import { listAuthorizedWorkspaceRoots } from './workspace-roots-schema.ts'
 
 export type AuthorizedWorkspaceScope =
   | {
@@ -152,16 +153,30 @@ export function resolveAuthorizedWorkspaceScope(
   const candidateRaw = rawRequestedCwd ?? bindingCwd ?? baseRoot
   const candidateAbs = isAbsolute(candidateRaw) ? resolve(candidateRaw) : resolve(baseRoot, candidateRaw)
 
-  if (!isContainedLexical(baseRoot, candidateAbs)) {
+  const allowedRoots = [baseRoot]
+  for (const extra of listAuthorizedWorkspaceRoots(host.store)) {
+    try {
+      const realExtra = realpathSync(resolve(extra))
+      if (lstatSync(realExtra).isDirectory() && !allowedRoots.includes(realExtra)) {
+        allowedRoots.push(realExtra)
+      }
+    } catch {
+      continue
+    }
+  }
+  const containingRoot = allowedRoots
+    .filter(root => isContainedLexical(root, candidateAbs))
+    .sort((a, b) => b.length - a.length)[0]
+  if (containingRoot === undefined) {
     return { ok: false, reason: 'path_outside_workspace' }
   }
-  const segCheck = verifyNoSymlinkSegments(baseRoot, candidateAbs)
+  const segCheck = verifyNoSymlinkSegments(containingRoot, candidateAbs)
   if (!segCheck.ok) {
     return { ok: false, reason: segCheck.reason === 'file_not_found' ? 'workspace_root_missing' : segCheck.reason }
   }
   try {
     const realDir = realpathSync(candidateAbs)
-    if (!isContainedLexical(baseRoot, realDir)) return { ok: false, reason: 'symlink_denied' }
+    if (!isContainedLexical(containingRoot, realDir)) return { ok: false, reason: 'symlink_denied' }
     if (!lstatSync(realDir).isDirectory()) return { ok: false, reason: 'workspace_root_missing' }
     return {
       ok: true,

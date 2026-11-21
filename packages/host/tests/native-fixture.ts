@@ -23,7 +23,7 @@ export function nativeFixture() {
     const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'host-boundary-'))
     const entry: (typeof entries)[number] = { home, chain: undefined }
     entries.push(entry)
-    const chain = await bootExodusHost(home)
+    const chain = await bootExodusHost(home, { testFakeProvider: true })
     entry.chain = chain
     const bot = await chain.host.createBot({ requestId: 'fixture-bot', name: 'Private identity', defaultProviderId: FAKE_PROVIDER, defaultModelId: FAKE_MODEL, defaultEffort: 'low' })
     const binding = mainBindingForBot(chain.host.store, bot.botId)!
@@ -32,7 +32,7 @@ export function nativeFixture() {
     async function restart() {
       await entry.chain?.dispose()
       entry.chain = undefined
-      const next = await bootExodusHost(home)
+      const next = await bootExodusHost(home, { testFakeProvider: true })
       entry.chain = next
       return next
     }

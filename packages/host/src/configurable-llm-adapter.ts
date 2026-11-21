@@ -1,33 +1,34 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { brandString } from '@deepseek-ai/dsh-brand'
 import { credentialRef, isCredentialRefName, type CredentialInfo } from '@deepseek-ai/dsh-credentials'
-import {
-  LlmAdapter,
-  LlmError,
-  type AdapterRegistrationHandle,
-  type GenerateOptions,
-  type LlmModelInfo,
-  type LlmProviderInfo,
-  type LlmResolvedModelInfo,
-  type ReasoningEffortId,
-  type StreamChunk,
-} from '@deepseek-ai/dsh-llm'
+import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
 import {
   BUILTIN_MODEL_PROVIDER_TEMPLATES,
+  type CancelAccountSignInRequest,
   type ClearModelApiKeyRequest,
+  type DeepSeekAccountStateView,
   type DeleteCustomModelRouteRequest,
   type DeleteCustomModelRouteResult,
+  type ImportCredentialFileRequest,
   type ModelEntry,
   type ModelProviderConnectionView,
   type ModelProviderCredentialView,
   type ModelProviderProtocol,
-  type ModelRouteModelSpec,
   type SaveModelRouteRequest,
   type SetModelApiKeyRequest,
+  type StartAccountSignInRequest,
   type TestModelConnectionRequest,
   type TestModelConnectionResult,
 } from '@exodus/protocol'
-import { probeProviderModels, streamRouteResponse, type WireRoute } from './configurable-llm-wire.ts'
+import {
+  ConfigurableLlmAdapter,
+  normalizeBaseUrl,
+  withInferredReasoning,
+  type ActiveConfigurableRoute,
+  type ResolvedRouteCredential,
+} from './configurable-llm-runtime.ts'
+import { probeProviderModels } from './configurable-llm-wire.ts'
+import { readCredentialFromFile } from './credential-file-import.ts'
+import { DeepSeekAccountBridge, type DeepSeekAccountBridgeConfig } from './deepseek-account-bridge.ts'
 import { denied, invalid, notFound } from './errors.ts'
 import { listBots } from './identity.ts'
 import {
@@ -40,30 +41,11 @@ import {
 import type { NativeRuntime } from './native-runtime.ts'
 import type { HostStore } from './store.ts'
 
-export type ActiveConfigurableRoute = {
-  readonly providerId: string
-  readonly protocol: ModelProviderProtocol
-  readonly baseURL: string | null
-  readonly displayName: string
-  readonly credentialRef: string | null
-  readonly keylessAllowed: boolean
-  readonly models: readonly ModelRouteModelSpec[]
-}
+export { ConfigurableLlmAdapter, type ActiveConfigurableRoute } from './configurable-llm-runtime.ts'
 
 const BUILTIN_TEMPLATE_MAP = new Map(
   BUILTIN_MODEL_PROVIDER_TEMPLATES.map(template => [template.providerId, template] as const),
 )
-
-function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, '')
-}
-
-function resolveEffectiveBaseUrl(route: { readonly providerId: string, readonly baseURL: string | null }): string | null {
-  if (route.baseURL && route.baseURL.trim().length > 0) return normalizeBaseUrl(route.baseURL)
-  const envName = `${route.providerId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_BASE_URL`
-  const fromEnv = process.env[envName]
-  return fromEnv && fromEnv.trim().length > 0 ? normalizeBaseUrl(fromEnv) : null
-}
 
 function defaultCredentialRefForCustom(providerId: string): string {
   const token = providerId.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
@@ -71,79 +53,9 @@ function defaultCredentialRefForCustom(providerId: string): string {
   return isCredentialRefName(candidate) ? candidate : 'EXODUS_CUSTOM_API_KEY'
 }
 
-export class ConfigurableLlmAdapter extends LlmAdapter {
-  private routes = new Map<string, ActiveConfigurableRoute>()
-
-  constructor(private readonly resolveKey: (ref: string) => Promise<string | null>) {
-    super()
-  }
-
-  setRoutes(next: readonly ActiveConfigurableRoute[]): void {
-    this.routes = new Map(next.map(route => [route.providerId, route]))
-  }
-
-  override providerInfo(provider: string): LlmProviderInfo {
-    const route = this.routes.get(provider)
-    if (route === undefined) throw new LlmError(`unknown provider "${provider}"`, 'NO_ADAPTER')
-    return { id: route.providerId, name: route.displayName }
-  }
-
-  override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    const route = this.routes.get(provider)
-    if (route === undefined) return Promise.resolve([])
-    return Promise.resolve(route.models.map(model => ({
-      provider,
-      id: model.id,
-      name: model.name,
-      inputModalities: ['text'] as const,
-    })))
-  }
-
-  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    const route = this.routes.get(provider)
-    const spec = route?.models.find(item => item.id === model)
-    const efforts = spec?.efforts ?? []
-    return Promise.resolve({
-      provider,
-      id: model,
-      name: spec?.name ?? model,
-      inputModalities: ['text'],
-      ...(spec?.contextWindow ? { context: { contextWindow: spec.contextWindow } } : {}),
-      ...(efforts.length > 0 ? {
-        reasoning: {
-          efforts: efforts.map(id => ({ id: brandString<ReasoningEffortId>(id), name: id })),
-          ...(spec?.defaultEffort ? { defaultEffort: brandString<ReasoningEffortId>(spec.defaultEffort) } : {}),
-        },
-      } : {}),
-    })
-  }
-
-  async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    const route = this.routes.get(options.provider)
-    if (route === undefined) {
-      throw new LlmError(`provider "${options.provider}" is not active`, 'NO_ADAPTER')
-    }
-    const apiKey = route.credentialRef ? await this.resolveKey(route.credentialRef) : null
-    if (!apiKey && !route.keylessAllowed) {
-      throw new LlmError(
-        `API key for provider "${route.providerId}" (${route.credentialRef ?? 'unset'}) is not configured`,
-        'MISSING_CREDENTIAL',
-      )
-    }
-    const baseURL = resolveEffectiveBaseUrl(route)
-    if (!baseURL) {
-      throw new LlmError(
-        `Base URL for provider "${route.providerId}" is not configured`,
-        'INVALID_REQUEST',
-      )
-    }
-    const wire: WireRoute = { providerId: route.providerId, protocol: route.protocol, baseURL }
-    yield* streamRouteResponse(wire, apiKey, options)
-  }
-}
-
 export class ModelConnectionsController {
   private readonly adapter: ConfigurableLlmAdapter
+  private readonly accountBridge: DeepSeekAccountBridge
   private registration: AdapterRegistrationHandle | undefined
   private ownedProviders = new Set<string>()
   private syncChain: Promise<void> = Promise.resolve()
@@ -155,12 +67,19 @@ export class ModelConnectionsController {
     private readonly ctx: Context,
     private readonly store: HostStore,
     private readonly native: NativeRuntime,
+    accountConfig?: DeepSeekAccountBridgeConfig,
   ) {
-    this.adapter = new ConfigurableLlmAdapter(ref => this.resolveCredentialValue(ref))
+    this.accountBridge = new DeepSeekAccountBridge(ctx, accountConfig, () => {
+      if (!this.disposed) void this.sync('account-updated')
+    })
+    this.adapter = new ConfigurableLlmAdapter(
+      route => this.resolveRouteAuth(route),
+      token => this.accountBridge.rejectInferenceToken(token),
+    )
     this.stopCredWatch = ctx.on('credentials/reference-updated', () => {
       if (!this.disposed) void this.sync('credential-updated')
     })
-    this.ready = this.sync('boot')
+    this.ready = this.accountBridge.ready.then(() => this.sync('boot'))
   }
 
   async dispose(): Promise<void> {
@@ -171,6 +90,7 @@ export class ModelConnectionsController {
     this.registration?.()
     this.registration = undefined
     this.ownedProviders.clear()
+    await this.accountBridge.dispose()
   }
 
   private async resolveCredentialValue(ref: string): Promise<string | null> {
@@ -180,22 +100,60 @@ export class ModelConnectionsController {
     return resolved?.value ?? null
   }
 
-  private async describeCredential(ref: string | null): Promise<ModelProviderCredentialView> {
-    if (ref === null || !isCredentialRefName(ref)) {
-      return { ref, configured: false, source: null, writable: Boolean(this.ctx.get('credentials')), masked: null }
+  private async resolveEffectiveBaseUrl(route: { readonly providerId: string, readonly baseURL: string | null }): Promise<string | null> {
+    if (route.baseURL && route.baseURL.trim().length > 0) return normalizeBaseUrl(route.baseURL)
+    const envName = `${route.providerId.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_BASE_URL`
+    const fromEnv = process.env[envName]
+    if (fromEnv && fromEnv.trim().length > 0) return normalizeBaseUrl(fromEnv)
+    if (route.providerId === 'deepseek' && await this.accountBridge.hasGrant()) {
+      return normalizeBaseUrl(this.accountBridge.defaultBaseUrl())
     }
+    return null
+  }
+
+  private async resolveRouteAuth(route: {
+    readonly providerId: string
+    readonly baseURL: string | null
+    readonly credentialRef: string | null
+  }): Promise<{ readonly baseURL: string | null, readonly credential: ResolvedRouteCredential }> {
+    const baseURL = await this.resolveEffectiveBaseUrl(route)
+    const manualKey = route.credentialRef ? await this.resolveCredentialValue(route.credentialRef) : null
+    if (manualKey) {
+      return { baseURL, credential: { token: manualKey, isAccountToken: false } }
+    }
+    if (route.providerId === 'deepseek' && baseURL !== null) {
+      const accountToken = await this.accountBridge.resolveInferenceToken(baseURL)
+      if (accountToken) {
+        return { baseURL, credential: { token: accountToken, isAccountToken: true } }
+      }
+    }
+    return { baseURL, credential: { token: null, isAccountToken: false } }
+  }
+
+  private async describeCredential(providerId: string, ref: string | null): Promise<ModelProviderCredentialView> {
     const creds = this.ctx.get('credentials')
-    if (creds === undefined) {
-      return { ref, configured: false, source: null, writable: false, masked: null }
+    if (ref !== null && isCredentialRefName(ref) && creds !== undefined) {
+      const info: CredentialInfo = await creds.describe(credentialRef(ref))
+      if (info.configured) {
+        return {
+          ref,
+          configured: true,
+          source: info.source ?? null,
+          writable: info.writable,
+          masked: info.masked ?? null,
+        }
+      }
     }
-    const info: CredentialInfo = await creds.describe(credentialRef(ref))
-    return {
-      ref,
-      configured: info.configured,
-      source: info.source ?? null,
-      writable: info.writable,
-      masked: info.masked ?? null,
+    if (providerId === 'deepseek' && await this.accountBridge.hasGrant()) {
+      return {
+        ref,
+        configured: true,
+        source: 'deepseek_account',
+        writable: true,
+        masked: 'DeepSeek Account',
+      }
     }
+    return { ref, configured: false, source: null, writable: Boolean(creds), masked: null }
   }
 
   private externalProviderIds(): Set<string> {
@@ -213,7 +171,11 @@ export class ModelConnectionsController {
       const saved = storedById.get(tpl.providerId)
       storedById.delete(tpl.providerId)
       if (saved !== undefined) {
-        result.push({ ...saved, isCustom: false })
+        result.push({
+          ...saved,
+          isCustom: false,
+          models: saved.models.map(model => withInferredReasoning(model, saved.protocol)),
+        })
       } else {
         result.push({
           providerId: tpl.providerId,
@@ -229,7 +191,12 @@ export class ModelConnectionsController {
         })
       }
     }
-    for (const custom of storedById.values()) result.push(custom)
+    for (const custom of storedById.values()) {
+      result.push({
+        ...custom,
+        models: custom.models.map(model => withInferredReasoning(model, custom.protocol)),
+      })
+    }
     return result
   }
 
@@ -241,7 +208,7 @@ export class ModelConnectionsController {
       const active: ActiveConfigurableRoute[] = []
       for (const route of routes) {
         if (external.has(route.providerId) || !route.enabled) continue
-        const cred = await this.describeCredential(route.credentialRef)
+        const cred = await this.describeCredential(route.providerId, route.credentialRef)
         if (!route.keylessAllowed && !cred.configured) continue
         active.push({
           providerId: route.providerId,
@@ -339,7 +306,7 @@ export class ModelConnectionsController {
 
     for (const route of managed) {
       const isExternal = externalIds.has(route.providerId)
-      const cred = await this.describeCredential(route.credentialRef)
+      const cred = await this.describeCredential(route.providerId, route.credentialRef)
       views.push({
         providerId: route.providerId,
         displayName: route.displayName,
@@ -366,17 +333,14 @@ export class ModelConnectionsController {
     return match
   }
 
-  async setApiKey(request: SetModelApiKeyRequest): Promise<ModelProviderConnectionView> {
-    await this.ready
-    const apiKey = request.apiKey.trim()
-    if (!apiKey) throw invalid('apiKey must be non-empty')
+  private async storeRouteSecret(providerId: string, secret: string, syncReason: string): Promise<ModelProviderConnectionView> {
     const creds = this.ctx.get('credentials')
     if (creds === undefined) throw denied('local credential store is unavailable')
-    if (this.externalProviderIds().has(request.providerId)) {
-      throw denied(`provider "${request.providerId}" is managed externally by DSH`)
+    if (this.externalProviderIds().has(providerId)) {
+      throw denied(`provider "${providerId}" is managed externally by DSH`)
     }
-    const route = this.managedRoutes().find(item => item.providerId === request.providerId)
-    if (route === undefined) throw notFound('model_provider', request.providerId)
+    const route = this.managedRoutes().find(item => item.providerId === providerId)
+    if (route === undefined) throw notFound('model_provider', providerId)
     let ref = route.credentialRef
     if (ref === null) {
       ref = defaultCredentialRefForCustom(route.providerId)
@@ -385,9 +349,27 @@ export class ModelConnectionsController {
       })
     }
     if (!isCredentialRefName(ref)) throw invalid(`invalid credentialRef "${ref}"`)
-    await creds.set(credentialRef(ref), apiKey)
-    await this.sync('setApiKey')
-    return this.getViewOrThrow(request.providerId)
+    await creds.set(credentialRef(ref), secret)
+    await this.sync(syncReason)
+    return this.getViewOrThrow(providerId)
+  }
+
+  async setApiKey(request: SetModelApiKeyRequest): Promise<ModelProviderConnectionView> {
+    await this.ready
+    const apiKey = request.apiKey.trim()
+    if (!apiKey) throw invalid('apiKey must be non-empty')
+    return this.storeRouteSecret(request.providerId, apiKey, 'setApiKey')
+  }
+
+  async importCredentialFile(request: ImportCredentialFileRequest): Promise<ModelProviderConnectionView> {
+    await this.ready
+    if (this.externalProviderIds().has(request.providerId)) {
+      throw denied(`provider "${request.providerId}" is managed externally by DSH`)
+    }
+    const route = this.managedRoutes().find(item => item.providerId === request.providerId)
+    if (route === undefined) throw notFound('model_provider', request.providerId)
+    const secret = readCredentialFromFile(request.filePath, route.credentialRef)
+    return this.storeRouteSecret(request.providerId, secret, 'importCredentialFile')
   }
 
   async clearApiKey(request: ClearModelApiKeyRequest): Promise<ModelProviderConnectionView> {
@@ -412,22 +394,23 @@ export class ModelConnectionsController {
       throw denied(`provider "${request.providerId}" is managed externally by DSH`)
     }
     const isCustom = !BUILTIN_TEMPLATE_MAP.has(request.providerId)
+    const protocol = request.protocol as ModelProviderProtocol
     const next: StoredModelRoute = {
       providerId: request.providerId,
       displayName: request.displayName.trim(),
-      protocol: request.protocol as ModelProviderProtocol,
+      protocol,
       baseURL: normalizeBaseUrl(request.baseURL),
       credentialRef: request.credentialRef,
       keylessAllowed: request.keylessAllowed,
       enabled: request.enabled,
       isCustom,
-      models: request.models.map(model => ({
+      models: request.models.map(model => withInferredReasoning({
         id: model.id.trim(),
         name: model.name.trim() || model.id.trim(),
         contextWindow: model.contextWindow,
         efforts: [...model.efforts],
         defaultEffort: model.defaultEffort,
-      })),
+      }, protocol)),
       updatedAt: Date.now(),
     }
     this.store.transact(() => { upsertStoredModelRoute(this.store, next) })
@@ -464,8 +447,8 @@ export class ModelConnectionsController {
     }
     const route = this.managedRoutes().find(item => item.providerId === request.providerId)
     if (route === undefined) throw notFound('model_provider', request.providerId)
-    const apiKey = route.credentialRef ? await this.resolveCredentialValue(route.credentialRef) : null
-    if (!apiKey && !route.keylessAllowed) {
+    const { baseURL, credential } = await this.resolveRouteAuth(route)
+    if (!credential.token && !route.keylessAllowed) {
       return {
         ok: false,
         latencyMs: 0,
@@ -473,7 +456,6 @@ export class ModelConnectionsController {
         message: `尚未配置凭据 ${route.credentialRef ?? ''}，请先保存 API Key 后再测试连接。`,
       }
     }
-    const baseURL = resolveEffectiveBaseUrl(route)
     if (!baseURL) {
       return {
         ok: false,
@@ -482,6 +464,28 @@ export class ModelConnectionsController {
         message: '尚未配置接口地址（Base URL），请填写并点击「保存配置」后再测试连接。',
       }
     }
-    return probeProviderModels({ providerId: route.providerId, protocol: route.protocol, baseURL }, apiKey)
+    return probeProviderModels({ providerId: route.providerId, protocol: route.protocol, baseURL }, credential.token)
+  }
+
+  async getAccountState(): Promise<DeepSeekAccountStateView> {
+    await this.ready
+    return this.accountBridge.getState()
+  }
+
+  async startAccountSignIn(request: StartAccountSignInRequest): Promise<DeepSeekAccountStateView> {
+    await this.ready
+    return this.accountBridge.startSignIn(request)
+  }
+
+  async cancelAccountSignIn(request: CancelAccountSignInRequest): Promise<DeepSeekAccountStateView> {
+    await this.ready
+    return this.accountBridge.cancelSignIn(request)
+  }
+
+  async signOutAccount(): Promise<DeepSeekAccountStateView> {
+    await this.ready
+    const state = await this.accountBridge.signOut()
+    await this.sync('signOutAccount')
+    return state
   }
 }

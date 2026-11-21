@@ -10,7 +10,7 @@ import { deferred } from './native-fixture.ts'
 
 it('records the native request evidence, refuses old Room replay, and accepts the next clean Session', async () => {
   const home = mkdtempSync(join(tmpdir(), 'native-room-context-'))
-  const chain = await bootExodusHost(home)
+  const chain = await bootExodusHost(home, { testFakeProvider: true })
   try {
     const { host } = chain
     const { ctx, adapter } = chain.chain

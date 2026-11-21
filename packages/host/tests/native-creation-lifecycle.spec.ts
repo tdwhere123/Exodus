@@ -38,7 +38,7 @@ for (const boundary of ['before_native_entry', 'before_writer_acquisition']) {
     expect(ctx.sessions.get(id as never)).toBeUndefined()
     expect(await ctx.sessionPersistence.stat(id as never)).toBeUndefined()
     await f.dispose()
-    const restarted = await bootExodusHost(home)
+    const restarted = await bootExodusHost(home, { testFakeProvider: true })
     try {
       expect(await restarted.chain.ctx.sessionPersistence.stat(id as never)).toBeUndefined()
       await expect(restarted.chain.ctx.sessionController.prompt({ sessionId: id as never, requestId: 'late' as never, mode: 'queue', content: [{ type: 'text', text: 'must not execute' }] }, AbortSignal.timeout(10_000))).rejects.toMatchObject({ code: 'session/agent-busy' })

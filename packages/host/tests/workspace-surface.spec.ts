@@ -56,7 +56,7 @@ function createTempGitWorkspace(baseTempDir: string): {
 }
 
 async function bootTempWorkspaceHost(homeDir: string, workspaceDir: string) {
-  const chain = await bootHost(homeDir)
+  const chain = await bootHost(homeDir, { testFakeProvider: true })
   const plugin = await mountExodusHost(chain.ctx, {
     databasePath: join(homeDir, 'exodus.sqlite'),
     workspaceRoot: workspaceDir,

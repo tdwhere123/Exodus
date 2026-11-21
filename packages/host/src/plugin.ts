@@ -50,6 +50,8 @@ import { dispatchWorker } from './worker-dispatch.ts'
 import { registerWorkerPreset } from './worker-preset.ts'
 import { mountWorkspaceRemote } from './workspace-remote.ts'
 import { mountHostMemoryRuntime } from './host-memory-runtime.ts'
+import type { DeepSeekAccountBridgeConfig } from './deepseek-account-bridge.ts'
+import { setBindingCwd } from './workspace-directories.ts'
 
 export type HostPluginConfig = {
   readonly databasePath: string
@@ -57,6 +59,7 @@ export type HostPluginConfig = {
   readonly contextAuthorization?: ContextAuthorizationPort | undefined
   readonly roomContextInjection?: boolean
   readonly importCaptureSink?: ImportCaptureSink
+  readonly accountConfig?: DeepSeekAccountBridgeConfig
 }
 
 export class ExodusHost {
@@ -67,6 +70,7 @@ export class ExodusHost {
   readonly memory: ReturnType<typeof mountHostMemoryRuntime>
   readonly importCaptureSink: ImportCaptureSink
   private readonly creations = new Set<Promise<unknown>>()
+  private readonly bindingWritableRoots = new Map<string, () => void>()
   private contextAuthorization: ContextAuthorizationPort | undefined
   private roomContextInjection: boolean
   private closed = false
@@ -94,7 +98,7 @@ export class ExodusHost {
     const unremote = mountExodusRemote(ctx, this)
     const unimport = mountImportRemote(ctx, this)
     const unworkspace = mountWorkspaceRemote(ctx, this)
-    const unmodels = mountModelConnections(ctx, this.store, native)
+    const unmodels = mountModelConnections(ctx, this.store, native, config.accountConfig)
     const untool = mountCreationTool(ctx, this)
     const unrichUiTool = mountRichUiTool(ctx, this)
     const unprojection = mountNativeProjection(ctx, this.store, turns)
@@ -111,6 +115,8 @@ export class ExodusHost {
       await remoteDisposal
       await Promise.allSettled([...this.creations])
       stopExecution()
+      for (const release of this.bindingWritableRoots.values()) release()
+      this.bindingWritableRoots.clear()
       unstream()
       await unprojection()
       unpreset()
@@ -182,6 +188,18 @@ export class ExodusHost {
       const skillFilterPolicy = await validateBotSkillPolicy(this.store, this.native, input.botId, policy)
       return updateBotProfile(this.store, { ...input, skillFilterPolicy })
     })
+  }
+
+  setBindingCwd(input: { readonly bindingId: string, readonly cwd: string | null, readonly expectedVersion?: number }) {
+    const updated = setBindingCwd(this, input)
+    this.bindingWritableRoots.get(updated.bindingId)?.()
+    this.bindingWritableRoots.delete(updated.bindingId)
+    const sandboxPolicy = this.ctx.get('sandboxPolicy')
+    const agent = updated.cwd !== null ? this.ctx.agents.get(updated.dshSessionId as never) : undefined
+    if (sandboxPolicy !== undefined && agent !== undefined && updated.cwd !== null) {
+      this.bindingWritableRoots.set(updated.bindingId, sandboxPolicy.registerWritableRoot(agent.session, updated.cwd))
+    }
+    return updated
   }
 
   batchCreate(

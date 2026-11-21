@@ -78,7 +78,7 @@ describe('live workspace shell over real ExodusHost and production client bundle
 
   it('reads live profile projections and validates lifecycle receipts at the owner boundary', async () => {
     const home = mkdtempSync(join(process.env.DSH_HOME ?? tmpdir(), 'exodus-profile-reads-'))
-    const fixture = await bootExodusHost(home)
+    const fixture = await bootExodusHost(home, { testFakeProvider: true })
     const { ctx } = fixture.chain
     const owner = ctx.connection.createPeer({ principal: { kind: 'owner' } })
     const guest = ctx.connection.createPeer({ principal: guestPrincipal() })
