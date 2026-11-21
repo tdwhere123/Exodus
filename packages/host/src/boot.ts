@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { bootHost, type HostChain } from '@exodus/native-chain'
-import { mountExodusHost, type ExodusHost } from './plugin.ts'
+import { mountExodusHost, type ExodusHost, type HostPluginConfig } from './plugin.ts'
 
 export type ExodusHostChain = {
   readonly chain: HostChain
@@ -9,11 +9,15 @@ export type ExodusHostChain = {
   unloadHost(): Promise<void>
 }
 
-export async function bootExodusHost(home: string): Promise<ExodusHostChain> {
+export async function bootExodusHost(
+  home: string,
+  options: Pick<HostPluginConfig, 'importCaptureSink'> = {},
+): Promise<ExodusHostChain> {
   const chain = await bootHost(home)
   const plugin = await mountExodusHost(chain.ctx, {
     databasePath: join(home, 'exodus.sqlite'),
     workspaceRoot: home,
+    ...options,
   })
   const host = plugin.host
   return {

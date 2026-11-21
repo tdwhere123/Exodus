@@ -51,7 +51,7 @@ describe('live workspace shell over real ExodusHost and production client bundle
       expect(await page.locator('[data-action="send-message"]').isDisabled()).toBe(true)
 
       await page.locator('button[aria-label="设置"]').click()
-      await page.locator('[data-unwired-reason="alaya_not_connected"]').waitFor()
+      await page.getByText('暂无后台导入批次记录。', { exact: true }).waitFor()
       expect(await page.locator('[data-action="settings-open-import"]').count()).toBe(0)
 
       await page.locator('button[aria-label="个人中心"]').click()
