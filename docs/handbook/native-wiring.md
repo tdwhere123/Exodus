@@ -406,6 +406,87 @@ UI (`import/`).
   stroke checkmarks, sliding tab indicators, `rail-fluid-tooltip.tsx`, `usePresence`
   non-blocking exits, mint-mist shimmer skeletons, and `prefers-reduced-motion` degradation.
 
+## Wave 4 live runtime, workspace tools, charters & controls
+
+- **Zero-fake default Host boot** (`packages/native-chain/src/host-boot.ts`,
+  `packages/host/src/boot.ts`, `scripts/dev-exodus.mjs`, `packages/host/tests/zero-fake-default.spec.ts`):
+  `bootHost` and `bootExodusHost` default `testFakeProvider` to `false` (leaving
+  `AgentDefaultModel` unset with `{ provider: '', model: '' }`), so `pnpm dev` launches
+  without `exodus-fake` / `fake-model` in clean 0-Bot onboarding. `testFakeProvider: true`
+  is restricted to deterministic test harnesses (`bootNativeChain` in
+  `packages/native-chain/src/boot.ts`) and `scripts/preview-client.mjs` (`--preview`).
+- **DeepSeek Official Account OAuth & local credential file import**
+  (`packages/host/src/deepseek-account-bridge.ts`, `packages/host/src/credential-file-import.ts`,
+  `packages/host/src/model-connections-remote.ts`, `packages/host/tests/deepseek-account-oauth.spec.ts`):
+  - `DeepSeekAccountBridge` mounts DSH `@deepseek-ai/dsh-authorization` (`AuthorizationService`)
+    and `@deepseek-ai/dsh-deepseek-account` (`DeepSeekAccount`, credential key
+    `credentialKey('deepseek-account-platform', 'default')`), exposing `getAccountState`,
+    `startAccountSignIn`, `cancelAccountSignIn`, and `signOutAccount` on `exodus-models/*`
+    and resolving/rejecting inference tokens inside `ModelConnectionsController`.
+  - Owner-explicit `importCredentialFile` (`readCredentialFromFile`) reads an absolute UTF-8
+    regular file up to `65_536` bytes with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` via
+    `withScopedFile` (rejecting symlinks and control bytes), extracts JSON or
+    `KEY=VALUE`/single-token secrets, and stores them solely through DSH `ctx.credentials`.
+- **Multi-protocol `reasoningEffort` wire mapping** (`packages/protocol/src/model-reasoning-profile.ts`,
+  `packages/host/src/configurable-llm-wire.ts`, `packages/host/src/configurable-llm-alt-wire.ts`,
+  `packages/host/tests/reasoning-effort-wire.spec.ts`):
+  `inferModelReasoningProfile` normalizes per-model effort options (`off`, `low`, `medium`,
+  `high`, `xhigh`) and defaults. At the wire boundary, OpenAI-compatible routes map
+  `reasoning_effort` (`off` → `'none'`, `max` → `'high'`) and DeepSeek routes map
+  `thinking: { type: 'enabled' | 'disabled' }`; Anthropic maps `thinking: { type: 'enabled', budget_tokens }`
+  / `{ type: 'disabled' }` with `max_tokens >= budget + 4096`; Gemini maps
+  `generationConfig.thinkingConfig` (`thinkingBudget`, `includeThoughts: true`) and emits
+  `reasoning-delta` chunks when `part.thought === true`.
+- **Dynamic directory browsing, live `cwd` binding & private path protection**
+  (`packages/host/src/workspace-directories.ts`, `packages/host/src/workspace-roots-schema.ts`,
+  `packages/host/src/workspace-private-paths.ts`, `packages/host/src/execution.ts`,
+  `packages/host/tests/workspace-cwd-binding.spec.ts`):
+  - `exodus-workspace/*` `listDirectories` enforces symlink-free absolute directory listing via
+    `requireRealWorkspaceDirectory` + `withScopedDirectory` + `assertPublicWorkspacePath`.
+  - `exodus/*` `setBindingCwd` updates active `bot_main` / `room_member` `session_bindings.cwd`
+    with optimistic `expectedVersion` CAS, persists newly selected roots in SQLite
+    `authorized_workspace_roots`, and updates `sandboxPolicy.registerWritableRoot`;
+    `execution.ts` (`syncBindingWritableRoot` on `session/created`, live agents, and
+    `agentTurnSelection`/`agentWorkingDirectory`) restores writable roots across cold Host restarts
+    from `effectiveWorkspaceRoots`.
+  - `workspace-private-paths.ts` excludes `$EXODUS_HOME` private state (`charters`, `sessions`,
+    `storage`, `.dsh`, `.agents`, `attachments`, `exodus.sqlite*`, `session-query.sqlite*`, or
+    the entire data home when enclosed by a workspace) from native tools, `@file` reads,
+    directory browsing, and `exodus-workspace/*` IDE surfaces.
+- **Six native workspace tools & Bubblewrap shell isolation**
+  (`packages/host/src/workspace-native-tools.ts`, `packages/host/src/workspace-shell.ts`,
+  `packages/host/src/workspace-tool-access.ts`, `packages/host/src/native-owner-approval.ts`,
+  `packages/host/tests/native-workspace-tools.spec.ts`):
+  `mountWorkspaceNativeTools` registers `read`, `glob`, `grep` (bounded `/usr/bin/rg` over
+  scoped UTF-8 text), `write`, `edit`, and `bash` (masked when `cwd === null` or overlapping
+  data/system roots). `write`, `edit`, and `bash` require live owner approval via
+  `requireOwnerApproval` (`ctx.get('approval').request`, `ctx.sessionPersistence.flush()`, and
+  pre/post-approval `requireToolWorkspace` authority rechecks). `bash` (`runWorkspaceShell`)
+  runs inside network-isolated `/usr/bin/bwrap` (`--unshare-all --unshare-user --die-with-parent
+  --disable-userns --as-pid-1`), binds the pinned directory descriptor (`--bind /proc/self/fd/3`),
+  masks private Host paths (`--tmpfs ... --remount-ro` / `--ro-bind /dev/null`), and bounds
+  output (`OUTPUT_LIMIT`) and timeout/abort `SIGKILL`.
+- **Modular system prompt, charters, transcript fold v3 & Fork `skill-catalog` policy**
+  (`packages/host/src/exodus-system-prompt.ts`, `packages/host/src/charters.ts`,
+  `packages/host/src/charter-profile-schema.ts`, `packages/protocol/src/transcript-fold.ts`,
+  `packages/host/src/fork-session.ts`, `packages/host/src/send-authority.ts`,
+  `packages/host/tests/native-system-prompt.spec.ts`, `packages/host/tests/native-charter-profile.spec.ts`):
+  - `mountExodusSystemPrompt` hooks `system-prompt/assemble` with `interpolate: false` sections
+    (`harness:identity`, `exodus:bot-persona`, `exodus:shared-charter`, `exodus:bot-charter`,
+    workspace `AGENTS.override.md` / `AGENTS.md` `exodus:project-instructions`, and
+    `exodus:capabilities`), isolating `ephemeral_worker` from personal persona and charters.
+  - `charters.ts` stores versioned shared (`$EXODUS_HOME/charters/AGENTS.md`) and per-Bot
+    (`$EXODUS_HOME/charters/bots/<botId>/AGENTS.md`) charters in `charter_documents` + disk
+    with external-edit version advancement, `readCharter` / `saveCharter` / `updateUserProfile`
+    RPCs, `exodus_charter_read` / `exodus_charter_write` tools (owner-approved writes, absent
+    from `ephemeral_worker`), and permanent-delete purge (`purgeBotCharterFile` + DB delete).
+  - `transcript-fold.ts` v3 suppresses synthetic `runtime-context`, `skill-catalog`, and
+    `skill-invocation` `user/message` frames plus empty `<system-reminder>` wrappers.
+  - `forkSession` accepts `cutMessageId` (resolved to a closed Turn's `turn/end` `cutSeq` via
+    `closedMessageCut`), and `recheckInheritedEventPaths` permits verified `skill-catalog`
+    history on Fork while enforcing the Bot's `skillFilterPolicy` and still denying
+    `skill-invocation` / `skill` tool calls.
+
 ## NOT_VERIFIED / outside this baseline
 
 - Native Client reconnect (the required alternative Host lifecycle test passes)
@@ -414,11 +495,13 @@ UI (`import/`).
   provider does not call the variant API. Awaited variant deletion tests do not prove
   this future concurrency boundary.
 - Full DSH product roster/CLI/desktop and other platform/native-addon targets
-- Paid external cloud LLM endpoints (verified via local loopback SSE & `/models` endpoints
-  plus DSH `0600` `ctx.credentials` storage; zero paid external calls by policy)
+- Paid remote external cloud LLM HTTP endpoints (verified via local loopback SSE & `/models`
+  endpoints plus DSH `0600` `ctx.credentials` storage; zero paid external calls by policy)
+- Real browser DeepSeek platform OAuth login flow on the public internet (verified via local
+  OAuth bridge tests against `@deepseek-ai/dsh-authorization` + `@deepseek-ai/dsh-deepseek-account`)
 - Unseeded LLM-driven Alaya Garden background memory formation (capture, recall,
   `explore_graph`, `Codec v2` delta decode, `correct` + `retire` governance, and Host
   ACL/revocation are verified against live `Do-SOUL-Alaya` `15a435d17` / `0.3.11` /
   protocol `44.0.0` subprocesses)
-- PTC nested `run_code` parity for `exec.callId` / `output.presentationMeta`, DSH
-  `ContextMeter` slot, and DSH OAuth/device-code sign-in verification
+- PTC nested `run_code` parity for `exec.callId` / `output.presentationMeta` and DSH
+  `ContextMeter` slot
