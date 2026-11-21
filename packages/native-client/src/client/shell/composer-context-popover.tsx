@@ -81,6 +81,13 @@ function DeliveryDetails({ result }: { readonly result: SurfaceResult<ContextDel
     return <p className="ex-ctx-popover__empty" role="status" data-delivery-status="denied">无权查看此范围</p>
   }
   if (result.status === 'unavailable') {
+    if (result.reason === 'alaya_not_configured') {
+      return (
+        <p className="ex-ctx-popover__empty" data-memory-optional="not_configured">
+          长期记忆未开启 · 本轮仅使用当前会话上下文
+        </p>
+      )
+    }
     return <UnwiredNotice reason={result.reason} title={result.reason === 'alaya_not_connected' ? 'Alaya 未连接' : '记忆快照暂不可用'}
       detail="无法读取最近一次实际请求的交付明细。" />
   }

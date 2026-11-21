@@ -232,7 +232,7 @@ span.ex-center__identity-trigger { cursor: default; }
 
 .ex-memory-popover__item {
   width: 100%;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-radius: var(--ex-radius-sm);
   border: 1px solid var(--ex-hairline-soft);
   background: var(--ex-surface-sunken-subtle);
@@ -242,10 +242,71 @@ span.ex-center__identity-trigger { cursor: default; }
   text-align: start;
   font: inherit;
   cursor: pointer;
+  transition: background-color var(--ex-dur-micro) var(--ex-ease-out), border-color var(--ex-dur-micro) var(--ex-ease-out), transform var(--ex-dur-micro) var(--ex-ease-out);
 }
 
 .ex-memory-popover__item:hover,
-.ex-memory-popover__item:focus-visible { background: var(--ex-selected); }
+.ex-memory-popover__item:focus-visible {
+  background: var(--ex-selected);
+  border-color: var(--ex-border);
+}
+
+.ex-memory-popover__item:active {
+  transform: scale(0.99);
+}
+
+.ex-memory-popover__optional {
+  padding: 14px 16px;
+  border-radius: var(--ex-radius-md);
+  border: 1px solid var(--ex-hairline-soft);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--ex-glaze-celadon) 22%, var(--ex-surface-raised)) 0%,
+      var(--ex-surface-sunken-subtle) 100%
+    );
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ex-memory-popover__optional-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ex-memory-popover__optional-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--ex-radius-sm);
+  background: color-mix(in srgb, var(--ex-glaze-celadon) 46%, var(--ex-surface-raised));
+  color: var(--ex-accent-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ex-memory-popover__optional-title {
+  font-size: var(--ex-text-ui);
+  font-weight: 600;
+  color: var(--ex-ink);
+}
+
+.ex-memory-popover__optional-copy {
+  margin: 0;
+  font-size: var(--ex-text-meta);
+  line-height: 1.62;
+  color: var(--ex-ink-secondary);
+}
+
+.ex-memory-popover__optional-cta {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: var(--ex-text-meta);
+}
 
 .ex-memory-popover__excerpt {
   margin: 0;
@@ -300,5 +361,10 @@ span.ex-center__identity-trigger { cursor: default; }
   .ex-memory-popover {
     animation: none !important;
     clip-path: none !important;
+  }
+
+  .ex-memory-popover__item {
+    transition: none !important;
+    transform: none !important;
   }
 }

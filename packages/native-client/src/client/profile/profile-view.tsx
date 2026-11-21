@@ -16,6 +16,7 @@ export type ProfileRoute = {
   readonly initialTab?: ProfileTabId | undefined
   readonly rooms: readonly RoomRecord[]
   readonly returnContext: ReturnContext | undefined
+  readonly memoryEngineEpoch?: number | undefined
   readonly onReturn: () => void
   readonly onJumpToMessage: (location: ExodusMessageSourceView['location'], messageId: string) => void
 }
@@ -43,7 +44,7 @@ export function ProfileView({
   readonly onRefreshHost: () => Promise<void>
 }) {
   const { mode } = useSurfaces()
-  const { memoryFocus, initialTab, rooms, returnContext, onReturn, onJumpToMessage } = profileRoute
+  const { memoryFocus, initialTab, rooms, returnContext, memoryEngineEpoch, onReturn, onJumpToMessage } = profileRoute
   const [activeTab, setActiveTab] = useState<ProfileTabId>(memoryFocus ? 'memory' : (initialTab ?? 'overview'))
   const tabListRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Partial<Record<ProfileTabId, HTMLButtonElement | null>>>({})
@@ -170,7 +171,15 @@ export function ProfileView({
         )}
         {activeTab === 'usage' && <ProfileUsage mode={mode} hostPort={hostPort} bots={bots} rooms={rooms} />}
         {activeTab === 'memory' && (
-          <ProfileMemory mode={mode} bots={bots} rooms={rooms} memoryPort={memoryPort} focus={memoryFocus} onJumpToMessage={onJumpToMessage} />
+          <ProfileMemory
+            mode={mode}
+            bots={bots}
+            rooms={rooms}
+            memoryPort={memoryPort}
+            focus={memoryFocus}
+            memoryEngineEpoch={memoryEngineEpoch}
+            onJumpToMessage={onJumpToMessage}
+          />
         )}
         {activeTab === 'connections' && (
           <ProfileConnections

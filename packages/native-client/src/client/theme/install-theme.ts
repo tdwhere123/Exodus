@@ -30,6 +30,7 @@ import railOverlaysCss from '../rail/rail-overlays.css'
 import profileCss from '../profile/profile.css'
 import profileUsageCss from '../profile/profile-usage.css'
 import profileMemoryCss from '../profile/profile-memory.css'
+import memoryEngineCardCss from '../profile/memory-engine-card.css'
 import profileConnectionsCss from '../profile/profile-connections.css'
 import lifecycleCss from '../lifecycle/lifecycle.css'
 import importCss from '../import/import.css'
@@ -88,6 +89,7 @@ export function installTheme(): void {
     profileCss,
     profileUsageCss,
     profileMemoryCss,
+    memoryEngineCardCss,
     profileConnectionsCss,
     lifecycleCss,
     importCss,

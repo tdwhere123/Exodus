@@ -52,6 +52,7 @@ export type MemoryGraphNoticeTarget = Exclude<SurfaceResult<unknown>, { readonly
 
 export function memoryGraphNotice(result: MemoryGraphNoticeTarget): string {
   if (result.status === 'denied') return '无权查看此范围'
+  if (result.reason === 'alaya_not_configured') return '长期记忆未开启'
   if (result.reason === 'alaya_not_connected') return 'Alaya 未连接'
   if (result.reason === 'version_mismatch') return '记忆授权或数据版本已变更'
   return '暂时无法读取记忆'
@@ -274,12 +275,11 @@ export const GOVERNANCE_PHASE_LABELS: Readonly<Record<Exclude<CorrectionPhase, '
 }
 
 export const DEFERRED_GOVERNANCE_ACTIONS: readonly {
-  readonly action: Exclude<GovernanceAction, 'correct'>
+  readonly action: Exclude<GovernanceAction, 'correct' | 'retire'>
   readonly label: string
   readonly statusLabel: string
 }[] = [
   { action: 'remember', label: '手动记住', statusLabel: '待成本评估' },
-  { action: 'retire', label: '软移除', statusLabel: '待成本评估' },
   { action: 'manage_grants', label: '撤回授权', statusLabel: '待成本评估' },
 ]
 
@@ -290,11 +290,33 @@ export function allocateCorrectionRequestId(ref: MemoryRef): RequestId {
   return toRequestId(`gov-correct-${ref}-${Date.now().toString(36)}-${correctionSeq}`)
 }
 
+export function allocateRetireRequestId(ref: MemoryRef): RequestId {
+  correctionSeq += 1
+  return toRequestId(`gov-retire-${ref}-${Date.now().toString(36)}-${correctionSeq}`)
+}
+
 export function isGovernanceActionEnabled(
   action: GovernanceAction,
   governance: GovernanceStatusView,
 ): boolean {
-  return action === 'correct' && governance.capabilities.correct.state === 'available'
+  if (action === 'correct') return governance.capabilities.correct.state === 'available'
+  if (action === 'retire') return governance.capabilities.retire.state === 'available'
+  return false
+}
+
+export type RetireDraft = {
+  readonly requestId: RequestId
+  readonly memoryRef: MemoryRef
+  readonly note: string
+  readonly phase: CorrectionPhase
+  readonly message: string | null
+}
+
+export function createRetireDraft(
+  ref: MemoryRef,
+  nextId: (ref: MemoryRef) => RequestId = allocateRetireRequestId,
+): RetireDraft {
+  return { requestId: nextId(ref), memoryRef: ref, note: '', phase: 'idle', message: null }
 }
 
 export function createCorrectionDraft(
@@ -362,6 +384,58 @@ export async function submitCorrectionDraft(
   } catch (error) {
     if (error instanceof MemoryUnavailableError) {
       return { draft: { ...draft, phase: 'failed', message: 'Alaya 未连接，当前无法提交纠错。' }, refreshedDetail: null }
+    }
+    return { draft: { ...draft, phase: 'retry_needed', message: '提交中断，需重试（将复用同一请求 ID 防重复）。' }, refreshedDetail: null }
+  }
+}
+
+export async function submitRetireDraft(
+  port: MemorySurfacePort,
+  draft: RetireDraft,
+): Promise<{ readonly draft: RetireDraft; readonly refreshedDetail: MemoryDetailView | null }> {
+  try {
+    const trimmedNote = draft.note.trim()
+    const receipt = await port.submitGovernance({
+      requestId: draft.requestId,
+      memoryRef: draft.memoryRef,
+      action: 'retire',
+      ...(trimmedNote ? { note: trimmedNote } : {}),
+    })
+    if (receipt.status === 'unknown_pending_reconcile') {
+      return {
+        draft: { ...draft, phase: 'unknown_pending_reconcile', message: 'Alaya 尚未返回确定终态（unknown_pending_reconcile），条目未本地移除；请复用同一请求 ID 核对。' },
+        refreshedDetail: null,
+      }
+    }
+    if (receipt.status === 'rejected') {
+      const retryable = isRetryableReason(receipt.reason)
+      return {
+        draft: {
+          ...draft,
+          phase: retryable ? 'retry_needed' : 'failed',
+          message: retryable ? `需重试（${receipt.reason}），重试将复用同一请求 ID。` : `未能受理（${receipt.reason}），原始记忆未改动。`,
+        },
+        refreshedDetail: null,
+      }
+    }
+    const detailRes = await port.getDetail(draft.memoryRef)
+    if (detailRes.status === 'ok') {
+      const current = detailRes.value.governance.current
+      if (current.state === 'completed') {
+        return { draft: { ...draft, phase: 'completed', message: '已完成软移除，该记忆已归入冷存墓碑，原始对话来源仍予以保留。' }, refreshedDetail: detailRes.value }
+      }
+      if (current.state === 'failed') {
+        return { draft: { ...draft, phase: 'failed', message: `Alaya 处理失败：${current.reason}` }, refreshedDetail: detailRes.value }
+      }
+      if (current.state === 'unknown_pending_reconcile') {
+        return { draft: { ...draft, phase: 'unknown_pending_reconcile', message: '回执待核实（unknown_pending_reconcile），请稍后复用同一请求 ID 核对。' }, refreshedDetail: detailRes.value }
+      }
+      return { draft: { ...draft, phase: 'accepted', message: '已受理（Alaya 异步软移除中，原始来源保持只读）。' }, refreshedDetail: detailRes.value }
+    }
+    return { draft: { ...draft, phase: 'accepted', message: '已受理软移除请求（详情暂不可刷新，等待后端同步）。' }, refreshedDetail: null }
+  } catch (error) {
+    if (error instanceof MemoryUnavailableError) {
+      return { draft: { ...draft, phase: 'failed', message: 'Alaya 未连接，当前无法提交软移除。' }, refreshedDetail: null }
     }
     return { draft: { ...draft, phase: 'retry_needed', message: '提交中断，需重试（将复用同一请求 ID 防重复）。' }, refreshedDetail: null }
   }

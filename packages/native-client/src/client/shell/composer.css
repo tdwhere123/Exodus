@@ -231,7 +231,8 @@
 .ex-ctx-popover__row { display: flex; align-items: center; justify-content: space-between; font-size: var(--ex-text-meta); color: var(--ex-ink-secondary); }
 .ex-ctx-popover__row dt,
 .ex-ctx-popover__row dd { margin: 0; }
-.ex-ctx-popover__empty { margin: 0; font-size: var(--ex-text-meta); line-height: 1.5; color: var(--ex-ink-tertiary); }
+.ex-ctx-popover__empty { margin: 0; font-size: var(--ex-text-meta); line-height: 1.55; color: var(--ex-ink-tertiary); }
+.ex-ctx-popover__empty[data-memory-optional='not_configured'] { padding-top: 6px; color: var(--ex-ink-secondary); }
 .ex-ctx-popover__entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .ex-ctx-popover__entry { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: var(--ex-radius-sm); background: var(--ex-rich-surface-quiet); }
 .ex-ctx-popover__entry-text { font-size: var(--ex-text-meta); line-height: 1.45; color: var(--ex-ink); }

@@ -303,12 +303,18 @@
 .ex-memory-source-row__excerpt { margin: 0; line-height: 1.6; }
 
 .ex-memory-gov { padding-top: 16px; border-top: 1px solid var(--ex-hairline-soft); display: flex; flex-direction: column; gap: 14px; }
-.ex-memory-gov__trigger { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--ex-hairline); border-radius: var(--ex-radius-full); background: var(--ex-surface-raised); color: var(--ex-ink); font-size: var(--ex-text-meta); font-weight: 500; cursor: pointer; transition: background-color var(--ex-dur-micro) var(--ex-ease-out), border-color var(--ex-dur-micro) var(--ex-ease-out); }
+.ex-memory-gov__trigger { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--ex-hairline); border-radius: var(--ex-radius-full); background: var(--ex-surface-raised); color: var(--ex-ink); font-size: var(--ex-text-meta); font-weight: 500; cursor: pointer; transition: background-color var(--ex-dur-micro) var(--ex-ease-out), border-color var(--ex-dur-micro) var(--ex-ease-out), color var(--ex-dur-micro) var(--ex-ease-out), transform var(--ex-dur-micro) var(--ex-ease-out); }
 .ex-memory-gov__trigger:hover:not(:disabled) { background: var(--ex-selected); border-color: var(--ex-border); }
+.ex-memory-gov__trigger:active:not(:disabled) { transform: scale(0.98); }
 .ex-memory-gov__trigger:disabled { opacity: 0.5; cursor: not-allowed; }
+.ex-memory-gov__trigger--retire:hover:not(:disabled) { background: var(--ex-status-failed-bg); border-color: var(--ex-status-failed-rim); color: var(--ex-status-failed-text); }
 .ex-memory-gov__deferred-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: var(--ex-radius-full); border: 1px dashed var(--ex-hairline); background: transparent; color: var(--ex-ink-tertiary); font-size: var(--ex-text-micro); cursor: not-allowed; }
 .ex-memory-gov__deferred-tag { color: var(--ex-status-unknown-text); }
 .ex-memory-gov__form { padding: 18px 20px; border-radius: var(--ex-radius-md); border: 1px solid var(--ex-hairline-soft); background: var(--ex-surface-raised); display: flex; flex-direction: column; gap: 14px; }
+.ex-memory-gov__form--retire { border-color: var(--ex-status-failed-rim); background: color-mix(in srgb, var(--ex-status-failed-bg) 28%, var(--ex-surface-raised)); }
+.ex-memory-gov__retire-note { margin: 0; font-size: var(--ex-text-meta); line-height: 1.6; color: var(--ex-ink-secondary); }
+.ex-memory-gov__retire-confirm { background: var(--ex-status-failed-bg); border-color: var(--ex-status-failed-rim); color: var(--ex-status-failed-text); }
+.ex-memory-gov__retire-confirm:hover:not(:disabled) { background: color-mix(in srgb, var(--ex-status-failed-icon) 18%, var(--ex-status-failed-bg)); border-color: var(--ex-status-failed-icon); }
 .ex-memory-gov__req-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .ex-memory-gov__req-id { font-size: var(--ex-text-micro); color: var(--ex-ink-tertiary); }
 .ex-memory-gov__textarea { min-height: 84px; padding: 10px 12px; line-height: 1.65; resize: vertical; }

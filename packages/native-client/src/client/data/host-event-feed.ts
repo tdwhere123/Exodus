@@ -155,6 +155,7 @@ export interface HostSnapshotState {
   readonly catalog: readonly ModelEntry[]
   readonly settings: WorkspaceSettings
   readonly primaryBotId: string | null
+  readonly memoryEngineEpoch: number
   readonly refreshHost: () => Promise<void>
 }
 
@@ -169,6 +170,7 @@ export function useHostSnapshot({
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [lastEvents, setLastEvents] = useState<readonly HostEvent[]>(EMPTY_EVENTS)
+  const [memoryEngineEpoch, setMemoryEngineEpoch] = useState(0)
   const [roomPages, setRoomPages] = useState<RoomPageCache>({})
 
   const cursorRef = useRef<{ seq: number; instanceId: string } | null>(null)
@@ -285,6 +287,9 @@ export function useHostSnapshot({
           cursorRef.current = { seq: page.nextSeq, instanceId: page.instanceId }
           if (page.events.length > 0) {
             setLastEvents(page.events)
+            if (page.events.some(ev => ev.type === 'memory/engine-updated')) {
+              setMemoryEngineEpoch(epoch => epoch + 1)
+            }
             const [resynced, models] = await Promise.all([
               hostPort.request('events', { cursor: { kind: 'resync' } }),
               page.events.some(ev => ev.type === 'models/updated') ? hostPort.request('catalog', {}) : Promise.resolve(undefined),
@@ -353,6 +358,7 @@ export function useHostSnapshot({
     catalog,
     settings,
     primaryBotId: settings.primaryBotId,
+    memoryEngineEpoch,
     refreshHost,
   }
 }
