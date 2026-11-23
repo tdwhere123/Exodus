@@ -32,7 +32,7 @@ export class EvidenceQuery extends Context.Service<
       caller: EvidenceCaller,
     ) => Effect.Effect<EvidenceQueryResponse, InternalFault>;
   }
->()("exodus/evidence/EvidenceQuery") {}
+>()("t3/exodus/evidence/EvidenceQuery") {}
 
 const internalFault: InternalFault = { _tag: "internal_fault" };
 const decodeResponse = Schema.decodeUnknownEffect(EvidenceQueryResponse);
@@ -69,7 +69,7 @@ interface BindingRow {
   readonly thread_id: string;
 }
 
-const make = Effect.gen(function* () {
+export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   // Nested reads share the EvidenceQuery.query span.
 
@@ -111,7 +111,8 @@ const make = Effect.gen(function* () {
       WHERE (
           ${request} <> ''
           AND (
-            correlation_id = ${request}
+            command_id = ${request}
+            OR correlation_id = ${request}
             OR json_extract(payload_json, '$.requestId') = ${request}
             OR json_extract(metadata_json, '$.requestId') = ${request}
           )
@@ -126,6 +127,15 @@ const make = Effect.gen(function* () {
             OR json_extract(metadata_json, '$.workAttemptId') = ${attempt}
           )
         )
+    `;
+  });
+
+  const readEventsByCommands = Effect.fnUntraced(function* (commandIds: ReadonlyArray<string>) {
+    if (commandIds.length === 0) return [] as ReadonlyArray<EventRow>;
+    return yield* sql<EventRow>`
+      SELECT command_id, aggregate_kind, stream_id, payload_json, metadata_json, correlation_id
+      FROM orchestration_events
+      WHERE command_id IN ${sql.in(commandIds)}
     `;
   });
 
@@ -197,37 +207,47 @@ const make = Effect.gen(function* () {
         }
       }
 
-      const commandIds = unique(
-        events.flatMap((event) => (event.command_id === null ? [] : [event.command_id])),
-      );
+      const commandIds = unique([
+        ...events.flatMap((event) => (event.command_id === null ? [] : [event.command_id])),
+        ...(receipt === undefined ? [] : [`server:exodus:receipt:${receipt.receipt_id}`]),
+      ]);
       const effects = yield* readEffects(
         receipt?.request_id ?? requestHint,
         attemptHint,
         commandIds,
       );
+      const nativeCommandIds = unique(
+        effects.flatMap((effect) => [
+          `server:exodus:dispatch:${effect.effect_id}`,
+          `server:exodus:create:${effect.thread_id}`,
+        ]),
+      );
+      const nativeEvents = yield* readEventsByCommands(nativeCommandIds);
+      const allEvents = [...events, ...nativeEvents];
       const candidateThreads = unique([
-        ...events.flatMap((event) => eventThreadIds(event)),
+        ...allEvents.flatMap((event) => eventThreadIds(event)),
         ...effects.map((effect) => effect.thread_id),
       ]);
       const bindings = yield* readBindings(candidateThreads);
 
-      if (receipt === undefined && events.length === 0 && effects.length === 0) {
+      if (receipt === undefined && allEvents.length === 0 && effects.length === 0) {
         return { kind: "not_found" } as const;
       }
 
       const outcome = receipt === undefined ? null : asRecord(receipt.outcome_json);
-      const foundAttempt = attemptIdFromReceipt(receipt) ?? attemptHint ?? firstAttemptId(events);
+      const foundAttempt =
+        attemptIdFromReceipt(receipt) ?? attemptHint ?? firstAttemptId(allEvents);
       return yield* decodeResponse({
         kind: "found",
         requestId: decodeId(
           asRequestId,
-          receipt?.request_id ?? requestHint ?? firstLinkedRequestId(events),
+          receipt?.request_id ?? requestHint ?? firstLinkedRequestId(allEvents),
         ),
         receiptId: decodeId(asReceiptId, receipt?.receipt_id ?? null),
         attemptId: decodeId(asAttemptId, foundAttempt),
         receiptOutcome: receiptOutcome(outcome),
         effects: projectEffects(effects),
-        native: projectNative(events, effects, bindings),
+        native: projectNative(allEvents, effects, bindings),
       });
     },
     Effect.mapError(() => internalFault),

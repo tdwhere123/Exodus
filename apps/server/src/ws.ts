@@ -1,5 +1,6 @@
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 import { EXODUS_WS_METHODS } from "@t3tools/contracts/exodus";
+import * as EvidenceQuery from "./exodus/evidence/EvidenceQuery.ts";
 import { makeProjectionSubscription } from "./exodus/projections/ProjectionStream.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -1455,6 +1456,7 @@ export const layerWsRpc = (
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
       const subscribeExodusProjection = yield* makeProjectionSubscription();
+      const evidenceQuery = yield* EvidenceQuery.make;
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -2010,8 +2012,8 @@ export const layerWsRpc = (
 
       const handlers = ServerWsRpcGroup.of({
         [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
-        [EXODUS_WS_METHODS.queryEvidence]: () =>
-          Effect.fail({ _tag: "configuration_unavailable" } as const),
+        [EXODUS_WS_METHODS.queryEvidence]: (input) =>
+          evidenceQuery.query(input, { kind: "authenticated" }),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

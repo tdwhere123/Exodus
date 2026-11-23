@@ -8,7 +8,7 @@ export class ExperiencePort extends Context.Service<
   {
     readonly retrieve: (query: ExperienceQuery) => Effect.Effect<ExperienceResult, InternalFault>;
   }
->()("exodus/experience/ExperiencePort") {}
+>()("t3/exodus/experience/ExperiencePort") {}
 
 const retrieve = Effect.fn("ExperiencePort.retrieve")((_query: ExperienceQuery) =>
   Effect.succeed<ExperienceResult>({ kind: "disabled" }),

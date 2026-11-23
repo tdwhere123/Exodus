@@ -2,6 +2,7 @@ import { EvidenceQueryRequest } from "@t3tools/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -98,7 +99,7 @@ const seedLinkedEvidence = Effect.fn("EvidenceQueryTest.seedLinkedEvidence")(fun
 
 const withEvidence = <A, E>(
   effect: Effect.Effect<A, E, SqlClient.SqlClient | Evidence.EvidenceQuery>,
-) => effect.pipe(Effect.provide(Evidence.layer), Effect.provide(sqlite));
+) => effect.pipe(Effect.provide(Layer.provideMerge(Evidence.layer, sqlite)));
 
 const expectRedacted = (response: unknown) => {
   const encoded = JSON.stringify(response);
@@ -154,6 +155,68 @@ describe("restricted evidence query", () => {
           { kind: "unauthenticated" },
         );
         expect(response).toEqual({ kind: "unauthorized" });
+        expectRedacted(response);
+      }),
+    ),
+  );
+
+  it.effect("resolves admitted receipt outbox rows and native dispatch events", () =>
+    withEvidence(
+      Effect.gen(function* () {
+        const { sql, evidence } = yield* setup;
+        yield* sql`
+          INSERT INTO exodus_command_receipts
+            (request_id, receipt_id, command, request_digest, payload_hash, outcome_json, created_at)
+          VALUES (
+            'request-admitted', 'receipt-admitted', 'main.send', 'digest-admitted', 'hash-admitted',
+            ${JSON.stringify({ kind: "success", value: { ok: true, prompt: PROMPT } })}, ${timestamp}
+          )
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_effect_outbox (
+            effect_id, command_id, thread_id, effect_type, payload_json, status,
+            available_at, created_at, updated_at
+          ) VALUES (
+            'receipt-admitted:0', 'server:exodus:receipt:receipt-admitted', 'thread-admitted',
+            'exodus.native.dispatch', ${JSON.stringify({ type: "exodus.native.dispatch" })},
+            'succeeded', ${timestamp}, ${timestamp}, ${timestamp}
+          )
+        `;
+        yield* sql`
+          INSERT INTO orchestration_events (
+            event_id, aggregate_kind, stream_id, stream_version, event_type,
+            occurred_at, command_id, correlation_id, actor_kind, payload_json, metadata_json,
+            application_event_version
+          ) VALUES (
+            'native-event-admitted', 'thread', 'thread-admitted', 1, 'run.started',
+            ${timestamp}, 'server:exodus:dispatch:receipt-admitted:0', NULL, 'server',
+            ${JSON.stringify({ runId: "run-admitted", prompt: EVENT_PROMPT })}, '{}', 2
+          )
+        `;
+        const response = yield* evidence.query(
+          decodeQuery({ kind: "receipt", receiptId: "receipt-admitted" }),
+          { kind: "authenticated" },
+        );
+        expect(response).toEqual({
+          kind: "found",
+          requestId: "request-admitted",
+          receiptId: "receipt-admitted",
+          attemptId: null,
+          receiptOutcome: "success",
+          effects: [{ effectId: "receipt-admitted:0", status: "succeeded" }],
+          native: [
+            {
+              commandId: "server:exodus:dispatch:receipt-admitted:0",
+              threadId: "thread-admitted",
+              runId: "run-admitted",
+            },
+            {
+              commandId: "server:exodus:receipt:receipt-admitted",
+              threadId: "thread-admitted",
+              runId: null,
+            },
+          ],
+        });
         expectRedacted(response);
       }),
     ),
