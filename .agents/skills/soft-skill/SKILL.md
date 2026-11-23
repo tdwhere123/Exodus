@@ -6,7 +6,10 @@ description: "Repository-local calm visual design & organic motion skill for Exo
 # Agent Skill: Calm Painterly UI & Motion Choreographer (`soft-skill`)
 
 > **EXODUS SPECIFICATION PRECEDENCE (MANDATORY):**
-> `.do-it/ui-ux/visual-spec.md` and `.do-it/ui-ux/ux-ui-design.md` ALWAYS override conflicting generic bans below:
+> This skill applies only after F0 design approval. Until then, do not use it
+> to invent layouts or visuals. Current constraints live in
+> `.do-it/ui-ux/README.md`. The DSH-era files `visual-spec.md` and
+> `ux-ui-design.md` were deleted and are not current requirements.
 > - **Keep** the authorized offline OFL font stack (**Inter**, **思源黑体**, **JetBrains Mono**, **霞鹜文楷**) and thin-stroke **Lucide** icons (override the generic Inter/Lucide ban below).
 > - **Adopt** the soft mineral contrast, ultra-diffuse low-opacity shadows, spring/magnetic micro-motion (`prefers-reduced-motion`), generous Japanese Zen *Ma* whitespace, and layered **Impressionist oil-painting green** optical depth (especially for Bot Identity Orbs and quiet Mint Mist surface warmth).
 > - **Keep** the 3-column workspace structure without marketing heroes or dark-mode drift.

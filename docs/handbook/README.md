@@ -1,55 +1,39 @@
 # Exodus handbook
 
-Code-level invariants, pinned versions, and verified commands. Product
-requirements stay in `.do-it/specs/` and `.do-it/plans/`; this directory
-does not copy them. Product `build`, `typecheck`, and `test` must not
-import `.do-it/`.
+Code-level entry for this snapshot fork. Product requirements stay in
+`.do-it/specs/` and `.do-it/plans/`. This directory does not copy them.
+Product `build`, `typecheck`, and `test` must not import `.do-it/`.
+
+Pinned toolchain and T3 SHA live in [`pins.json`](../../pins.json). Do not
+duplicate version numbers here.
 
 | Page | Owns |
 | --- | --- |
-| [versions.md](versions.md) | DSH and Alaya pins, engines, package manager |
-| [source-build.md](source-build.md) | Coherent source artifacts, bootstrap and browser acquisition |
-| [isolation.md](isolation.md) | Provider-free / user-data-free test runner |
-| [native-wiring.md](native-wiring.md) | Cordis → Session → Gateway → Client evidence |
+| [fork-baseline.md](fork-baseline.md) | T3 baseline SHA, module map, T3/Pi core-change ledger |
 
-## Handoff
+## Full verification gates
 
-- **E01** has a real Cordis business plugin on `packages/native-chain`, with
-  native Session Controller/Gateway/Inbox/JSONL, SQLite, strict shared RPC and
-  explicit creation admission. See [native-wiring.md](native-wiring.md).
-  Its completion does not authorize E02 or later implementation.
-- **E05** (when unpaused) extends the native Client roster for product UI. Mock adapters must
-  keep `dataSource: "mock_unwired"` on `ExodusDataPort`.
-- Shared leaf: `@exodus/protocol` — branded ids, command envelope
-  `requestId` / `expectedVersion`, event cursor `seq` | `resync`, `DataSource`,
-  unknown Usage, `TurnState` exclusions, `ExodusDataPort`, Bot/binding/freeze/
-  delivery/lifecycle/event contracts, `ExodusHostPort` and runtime RPC codecs.
-- Host: `@exodus/host` — SQLite WAL store, Bot identity, Main bindings,
-  frozen send, native Session Controller gate, lifecycle barriers.
-
-## Verified commands
-
-First complete [source acquisition and installation](source-build.md), then:
+Use Node `26.13.1` and pnpm `12.14.0` (`pins.json`). From the repository
+root:
 
 ```sh
+pnpm install
 pnpm build
 pnpm typecheck
-pnpm check:structure
-pnpm check:isolation-policy
-pnpm check:isolation-guard
+pnpm lint
 pnpm test
-pnpm check
 ```
 
-## Explicit exclusions / NOT_VERIFIED
+`pnpm check:changed` is the fast changed-file gate (format, lint, knip,
+affected typecheck and tests). Use it while iterating on a slice. It is not
+a substitute for the full commands above after integration.
 
-- Queued-item → Steer conversion (explicitly unavailable; native remove-then-steer
-  is not atomically recoverable; keep explicit new Steer)
-- npm `@deepseek-ai/dsh` tarball ≡ git `39163dd`
-- Full product CLI/desktop and Client reconnect (Host unload/reload is proven)
-- Alaya runtime (candidate metadata only)
-- Native Session-query SQLite index opening (`openAt: 'never'`); authorized
-  cold Main search uses native JSONL, not a claimed SQLite search index.
-- One native browser bootstrap run returned 401 before Session readiness;
-  subsequent full-suite and three isolated browser checks passed. Its cause is
-  `NOT_VERIFIED`; diagnostics record paths/cookie metadata, never credentials.
+Iterate on a few files with `vp test run <files>`. Typecheck a package
+through `vp run typecheck` (each package runs `effect-tsgo tsrs --noEmit`).
+
+## Isolation
+
+Never read, write, or bind the data directories, ports, or services of the
+user's installed T3 Code. Tests must not read `~/.t3`, `~/.pi`, `~/.codex`,
+`~/.claude`, or `.env` secrets, and must not call paid models. Isolation
+owners and the change ledger are in [fork-baseline.md](fork-baseline.md).

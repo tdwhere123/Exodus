@@ -1,45 +1,69 @@
-# Dependencies and build outputs
-packages/native-client/lib/
-node_modules/
-.pnpm-store/
-dist/
-build/
-coverage/
+node_modules
+.bun
+.turbo
+.DS_Store
+*.log
 *.tsbuildinfo
-.turbo/
-.next/
-.cache/
-
-# Secrets / local env (.env.example stays trackable)
+apps/*/dist
+apps/*/dist-exe
+infra/*/dist
+.astro
+packages/*/dist
+.env
+.env.local
+build/
+.logs/
+release/
+release-mock/
+.t3
+.idea/
+apps/web/.playwright
+apps/web/playwright-report
+apps/web/src/components/__screenshots__
+.vitest-*
+__screenshots__/
+.tanstack
+squashfs-root/
+.vercel
+.gstack/
+.plans/
+/audits/
+dist-electron/
+.electron-runtime/
+.showcase/
+apps/mobile/.showcase/
+apps/mobile/.generated/
+apps/mobile/.android-cache/
+/.generated/
+artifacts/app-store/screenshots/
+artifacts/mobile-e2e/
+artifacts/mobile-behavior/
+scripts/.e2e/
+.github/pr-assets/
+native/**/target/
+node_modules/
+.alchemy/
+*.log
 .env*
 !.env.example
 
-# Local runtime data
-.local/
-/var/
-/data/
-*.db
-*.db-journal
-*.db-wal
-*.db-shm
+# pnpm content-addressable store; never belongs in the repo.
+.pnpm-store/
 
-# Editor / OS / local agent configuration
-.claude/
-.vscode/
-.agent/
-.DS_Store
-Thumbs.db
-*.swp
-*.swo
+/packages/ssh/.ssh-launcher-test-*/
+
+# Exodus worktree-local data (isolated from ~/.t3)
+.exodus/
 
 # Per-worktree tooling and generated artifacts
 .worktrees/
 .gitnexus
 .codegraph/
 .pi-subagents/
+coverage/
 
-# Shared specs, UI contracts and plans stay versioned.
-# Ignore only local records/generated files; existing tracked history stays tracked.
+# Specs, UI contracts and plans stay versioned.
+# Ignore only local records and generated files.
 .do-it/worklog/
 .do-it/tmp/
 .do-it/generated/

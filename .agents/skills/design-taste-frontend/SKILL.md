@@ -6,11 +6,14 @@ description: "Repository-local anti-slop frontend craft skill for Exodus (adapte
 # Exodus Frontend Craft Skill (`design-taste-frontend`)
 
 > **EXODUS SPECIFICATION PRECEDENCE (MANDATORY):**
-> `.do-it/ui-ux/visual-spec.md` and `.do-it/ui-ux/ux-ui-design.md` ALWAYS win over generic defaults below.
-> - **Palette & Atmosphere:** Light-only **Mint Mist** semantic tokens infused with **Impressionist oil-painting greens** (layered celadon, Giverny sage, moss, pale jade, warm mineral-paper ground, painterly glazed light diffusion inside Bot Orbs — never flat neon green, purple AI gradients, or unrequested dark themes).
+> This skill applies only after F0 design approval. Until then, do not use it
+> to invent layouts or visuals. Current constraints live in
+> `.do-it/ui-ux/README.md`. The DSH-era files `visual-spec.md` and
+> `ux-ui-design.md` were deleted and are not current requirements.
+> - **Palette & Atmosphere:** Light-only **Mint Mist** semantic tokens infused with **Impressionist oil-painting greens** (layered celadon, Giverny sage, moss, pale jade, warm mineral-paper ground, painterly glazed light diffusion inside Bot Orbs — never flat neon green, purple AI gradients, or unrequested dark themes). F0 may replace this.
 > - **Spatial Poise (Japanese Zen *Ma*):** Generous quiet negative space, whisper-thin ink-mist hairlines rather than heavy SaaS boxes, calm 3-column workspace with NO Dashboard/Bento marketing grids.
-> - **Typography & Icons:** Use the specified offline OFL stack (**Inter**, **Noto Sans SC / 思源黑体**, **JetBrains Mono**, **LXGW WenKai / 霞鹜文楷**) with `tabular-nums` for numbers and crisp thin-stroke **Lucide** icons. Never add external CDN `<link>` fonts or images (builds/tests run offline inside `bwrap`).
-> - **Stack:** Exodus mounts inside DSH Client UI (`React` + `Client Slots`), NOT Next.js App Router (`"use client"` / RSC boilerplate is unnecessary).
+> - **Typography & Icons:** Use the specified offline OFL stack (**Inter**, **Noto Sans SC / 思源黑体**, **JetBrains Mono**, **LXGW WenKai / 霞鹜文楷**) with `tabular-nums` for numbers and crisp thin-stroke **Lucide** icons. Never add external CDN `<link>` fonts or images.
+> - **Stack:** Exodus personal-agent UI mounts in T3 `apps/web` (React 19 + React Compiler, Tailwind v4, Base UI, TanStack Router). Do not target the retired DSH Client.
 > - **Recommended Exodus Dials:** `DESIGN_VARIANCE: 3–4` (serene architectural poise), `MOTION_INTENSITY: 5` (organic spring/magnetic motion strictly honoring `prefers-reduced-motion`), `VISUAL_DENSITY: 3–4` (breathable gallery-like workspace).
 > - **Included craft references:** `references/motion.md`, `references/copy-voice.md`, `references/copy-tells.md`, `references/perf.md`.
 

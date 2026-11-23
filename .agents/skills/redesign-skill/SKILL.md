@@ -6,9 +6,10 @@ description: "Repository-local UI audit, detail polish, and refinement skill for
 # Exodus UI Audit & Detail Polish Skill (`redesign-skill`)
 
 > **EXODUS POLISH PROTOCOL (MANDATORY):**
-> Use this skill during post-implementation UI refinement passes (e.g. Cursor Opus 5.5 High and Gemini 4 Neon High polish & comparison).
-> 1. **Audit before editing:** Inspect the actual rendered DOM/CSS and viewport screenshots (desktop 1440px + narrow responsive) against `.do-it/ui-ux/visual-spec.md` and `.do-it/ui-ux/ux-ui-design.md`.
-> 2. **Preserve functional contracts:** Never break Host RPC bindings, `mock_unwired` provenance indicators, accessibility landmarks, keyboard focus order, Chinese IME composition safety, or `prefers-reduced-motion`.
+> This skill applies only after F0 design approval and a first frontend
+> implementation. Until then, do not use it to invent layouts or visuals.
+> 1. **Audit before editing:** Inspect the actual rendered DOM/CSS and viewport screenshots (desktop 1440px + narrow responsive) against the approved F0 spec. The DSH-era files `.do-it/ui-ux/visual-spec.md` and `ux-ui-design.md` were deleted and are not current requirements. Until F0, `.do-it/ui-ux/README.md` is the constraint source.
+> 2. **Preserve functional contracts:** Never break T3 RPC bindings, client-runtime projections, accessibility landmarks, keyboard focus order, Chinese IME composition safety, or `prefers-reduced-motion`.
 > 3. **Keep authorized Exodus assets:** Override generic Inter/Lucide bans below — keep Exodus's offline OFL stack (**Inter**, **思源黑体**, **JetBrains Mono**, **霞鹜文楷** with `tabular-nums`) and crisp thin-stroke **Lucide** icons.
 > 4. **Elevate the signature aesthetic:**
 >    - **Impressionist Oil-Painting Green:** refine Bot Orbs (20/28/40/64px & all 6 states) and subtle accent/surface glazing with layered Giverny celadon, sage, moss, and warm mineral pigment light rather than flat digital fills.

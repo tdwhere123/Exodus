@@ -25,15 +25,11 @@ into task, plan, or review workflows.
   and model selection remain available.
 - **Memory:** Alaya (long-term memory) is phase 2. Phase 1 keeps stable source
   identities and a disabled `ExperiencePort` only.
-- **Transition:** until card B0 lands, the working tree still contains the
-  retired DSH implementation (`packages/host`, `native-chain`, `native-client`,
-  `protocol`, `test-isolation`). It is superseded and is not a requirement
-  source; the last DSH state is tag `dsh-v1-final`. B0 merges T3's own build,
-  Effect, and web conventions into this file.
-- **Frontend skills:** `design-taste-frontend`, `redesign-skill`, and `soft-skill`
-  under `.agents/skills/` still refer to deleted DSH documents and the DSH Client.
-  B0 cleans up the stale references, and these skills only apply after F0 design
-  approval.
+- **Archive:** the last DSH implementation is tag `dsh-v1-final` (branch
+  `archive/dsh-v1`). It is not a requirement source.
+- **Frontend skills:** `design-taste-frontend`, `redesign-skill`, and
+  `soft-skill` under `.agents/skills/` apply only after F0 design approval.
+  Stale DSH Client and deleted DSH UI-spec references were removed in B0.
 
 Required references before making changes:
 
@@ -47,6 +43,9 @@ Required references before making changes:
   [`.do-it/plans/README.md`](.do-it/plans/README.md)
 - Frontend work: [`.do-it/ui-ux/README.md`](.do-it/ui-ux/README.md) (design
   pending; do not invent layouts or visuals beyond its stated constraints)
+- T3 internals in this snapshot: `docs/internals/` (architecture, Effect
+  services, web UI, testing). User and operator guides: `docs/user/`,
+  `docs/operations/`.
 
 ## Working scope
 
@@ -89,14 +88,53 @@ Required references before making changes:
   speculative abstraction, no empty interfaces or placeholder services, no
   duplicated logic. Complete replacements and remove superseded code in scope.
 
+## Where code lives
+
+- `apps/server` — WebSocket, orchestration, providers, checkpointing.
+  Effect-heavy: read `docs/internals/effect-services.md` before adding server
+  code.
+- `apps/web` — React/Vite UI. `apps/desktop` wraps it, `apps/mobile` is React
+  Native, `apps/marketing` is the upstream site (not an Exodus product surface).
+- `packages/contracts` — Effect/Schema contracts plus small derived helpers. No
+  heavy runtime logic.
+- `packages/shared` — shared runtime utils, subpath exports, no barrel.
+- `packages/client-runtime` — client code shared by web and mobile.
+- `apps/server/src/exodus/`, `packages/contracts` Exodus subpaths, and
+  `packages/client-runtime/src/exodus/` — Exodus domain (from B2). Do not grow
+  large T3 files with new Exodus domains.
+- T3's `.repos/` (vendored Effect/Alchemy references) was **not imported**
+  (size). Do not edit or import from it if a later checkout adds it.
+
 ## T3 conventions
 
 - Follow T3's Effect service, lifecycle, cancellation, and error patterns; do
   not introduce a parallel async framework.
+- Reusable Effect functions use `Effect.fn("Service.operation")` with a stable
+  span name, not a function wrapping `Effect.gen`. Keep `Effect.gen` for inline
+  programs and layer construction. Use `Effect.fnUntraced` only when spans
+  would be too frequent or duplicate an existing tracing boundary; explain that
+  choice nearby.
+- Complexity belongs at the adapter boundary. Orchestration stays pure, UI
+  stays dumb. Server features are services; transports stay thin.
+- Client mutations use `createEnvironmentRpcCommand`. Keep raw RPC clients
+  inside `rpc/`.
 - Web: React 19 with React Compiler (no `useMemo`, `useCallback`, or hookless
   `use*` functions), Tailwind v4 with Base UI, TanStack Router, client-runtime
   projections as the only state source, `gt-react` for all user-visible copy.
-- Read `docs/internals/` in the T3 snapshot before changing a subsystem.
+  `apps/web/src/components/ui` exports own their look; do not restyle one with
+  `className`. See `docs/internals/web-ui.md`.
+- Inferred types over annotations. Default to no comment. Write one only for a
+  constraint, an external quirk, or an invariant the code cannot show.
+- Install with `vp i`. Typecheck with `vp run typecheck` (caches per package;
+  each package runs `effect-tsgo tsrs --noEmit`). Iterate with
+  `vp test run <files>`. `pnpm check:changed` runs the fast changed-file
+  checks (format, lint, knip, affected typecheck and tests). Full
+  `build` / `typecheck` / `lint` / `test` gates are defined in
+  `docs/handbook/README.md` and run after integration.
+- Never `pkill -f` or kill a PID found by matching a name or worktree path.
+  Stop only a PID captured at spawn, or the owner of a port after confirming
+  `/proc/<pid>/cwd` is this worktree.
+- Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev.
 
 ## Naming and comments
 
@@ -131,7 +169,8 @@ Required references before making changes:
   boundary correctness.
 - Tests are provider-free and user-data-free: Pi talks to the repository's
   local programmable test endpoint; never call paid models; never read `~/.t3`,
-  `~/.pi`, `~/.codex`, `~/.claude`, or `.env` secrets.
+  `~/.pi`, `~/.codex`, `~/.claude`, or `.env` secrets. Do not seed a database
+  from the user's installed T3 Code.
 - Never read, write, or bind the data directories, ports, or services of the
   user's installed T3 Code.
 - Report exact commands and outcomes; mark unchecked seams `NOT_VERIFIED`.

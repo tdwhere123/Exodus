@@ -1,97 +1,16 @@
-Third-party notices
-===================
+Exodus is a snapshot fork of T3 Code.
 
-This file records licenses of software Exodus pins or intends to consume.
-It does not grant rights beyond those licenses. Exact versions live in
-`pins.json`.
-
-DeepSeek Harness (DSH)
-----------------------
-Package: @deepseek-ai/dsh and the DeepSeek Harness workspace
-Source: https://github.com/deepseek-ai/deepseek-harness.git
-Pinned commit: 39163dd30f703a79079e2d2446545cff3c453738
-Declared version: 0.2.2-rc.3
+Source: https://github.com/pingdotgg/t3code
+Pinned commit: b9c310971001a4b0ca3010ddb13af4d028c60acc
 License: MIT
-Copyright (c) 2026 DeepSeek
+Copyright (c) 2026 T3 Tools Inc.
 
-This repository builds the pinned DSH/Cordis source tree into ignored local
-package artifacts; `source-artifacts.json` and `pnpm-lock.yaml` record their
-integrity. It does not rely on registry/source equivalence. E01 may apply
-`patches/dsh/` to a disposable build copy of commit `39163dd` before packing;
-the sibling deepseek-harness checkout is never mutated.
-Vendored Cordis/cosmokit/schemastery/Loader packages retain their upstream MIT
-LICENSE files. DSH's complete upstream dependency notices are available in
-THIRD_PARTY_NOTICES.md at the pinned source commit. Build caches and browser
-binaries are not committed or published.
+The T3 Code MIT license text is in LICENSE. That copyright notice applies to
+the imported snapshot. Exodus modifications (local isolation, later domain
+work, and other changes recorded in docs/handbook/fork-baseline.md) are
+original to this repository.
 
-Native system addon
--------------------
-Package: @deepseek-ai/node-addon-system 0.1.2 (same source commit)
-License: BSD-3-Clause
-Copyright (c) 2026, node-addon-landlock-run contributors
-The source and platform packages carry the license; only the Linux/glibc
-flock target is built for this baseline, not a full-platform release.
-
-Native browser shell
---------------------
-React / ReactDOM 18.3.1: MIT, Copyright (c) Facebook, Inc. and its affiliates.
-KaTeX (upstream locked dependency, including its font assets): MIT,
-Copyright (c) 2013-2020 Khan Academy and other contributors.
-Montserrat font: SIL Open Font License 1.1,
-Copyright 2024 The Montserrat.Git Project Authors
-(https://github.com/JulietaUla/Montserrat.git).
-These are unchanged upstream shell inputs, not Exodus product font adoption.
-The upstream web build preserves Montserrat-OFL.txt beside the font assets;
-package LICENSE files and upstream notices retain their original terms.
-
-Build / verification tools
---------------------------
-esbuild 0.27.4: MIT, Copyright (c) 2020 Evan Wallace.
-Playwright 1.59.1: Apache-2.0; its package includes LICENSE and NOTICE.
-Chromium is acquired only for confined local verification; it and its bundled
-third-party notices are not redistributed by this repository.
-
-Product icons, OFL typography & repo-local development skills
--------------------------------------------------------------
-lucide-react 1.75.0: ISC License, Copyright (c) Lucide Contributors.
-@fontsource-variable/inter 5.3.0 (Inter): SIL Open Font License 1.1,
-Copyright 2020 The Inter Project Authors.
-@fontsource-variable/jetbrains-mono 5.3.0 (JetBrains Mono): SIL Open Font License 1.1,
-Copyright 2020 The JetBrains Mono Project Authors.
-@fontsource-variable/noto-sans-sc 5.3.1 (Noto Sans SC / Source Han Sans SC):
-SIL Open Font License 1.1, Copyright 2014–2024 Adobe / Google Noto Project Authors.
-lxgw-wenkai-webfont 1.7.0 (LXGW WenKai / 霞鹜文楷): SIL Open Font License 1.1,
-Copyright (c) LXGW.
-GFS Didot (wordmark glyph outlines for "Exodus"): SIL Open Font License 1.1,
-Copyright (c) Greek Font Society (GFS).
-Repository-local frontend development skills in `.agents/skills/`: adapted from
-Leonxlnx/taste-skill and Leonxlnx/taste-skill-classics under MIT License,
-Copyright (c) 2026 Leonxlnx (full license retained in `.agents/skills/LICENSE`).
-
-Adapted MIT frontend interaction & layout components (`packages/native-client`)
--------------------------------------------------------------------------------
-Solid Glass (`composer`, `agent-workspace` background tasks): MIT License,
-Copyright (c) 2026 DeepLethe (source via UI-Vault `batches/solidglass-01/LICENSE`).
-Kokonut UI (`scroll-index` mechanics, `ai-branches`, `ai-agent-lanes`, `detent-dial` physics): MIT License,
-Copyright (c) 2025 kokonutUI (https://github.com/kokonut-labs/kokonutui,
-upstream rev `a16d64c0d99ab5c6304ebcb88860d8d8bf201fd0`).
-Motion Primitives (`morphing-popover` semantics): MIT License,
-Copyright (c) 2024 ibelick (source via UI-Vault `batches/motion-source/LICENSE.md`).
-Bencho (`seek`, `liq-create` spring & single-body geometry): MIT License,
-Copyright (c) Bencho contributors (recorded in UI-Vault `apps/atlas-sample/LICENSES.md`).
-No Leibox code, stylesheets, or assets are copied or redistributed.
-
-Alaya (Do-SOUL Alaya)
----------------------
-Source: https://github.com/tdwhere123/Do-SOUL-Alaya.git
-Pinned commit: 15a435d17c88aad38b681d22e695a3ae09c137e7
-Protocol: @do-soul/alaya-protocol 44.0.0
-Daemon: @do-soul/alaya 0.3.11
-License: AGPL-3.0-only
-Distribution: unpublished; not installed from npm; sources and packages are
-never copied, linked, or bundled into Exodus MIT artifacts.
-
-Exodus interacts with an external user-installed or sibling Alaya binary
-strictly across an OS subprocess boundary (`alaya mcp stdio` / CLI JSON).
-This file is not a redistribution of Alaya and makes no AGPL redistribution
-claim.
+Third-party notices for bundled JavaScript dependencies are generated at
+build time from third-party-licenses.config.json. See
+docs/internals/open-source-licenses.md. Builds do not fetch SPDX data from
+the network; committed copies live under third-party-licenses/spdx/.

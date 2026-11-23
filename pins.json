@@ -1,39 +1,18 @@
 {
-  "dsh": {
-    "git": "https://github.com/deepseek-ai/deepseek-harness.git",
-    "commit": "39163dd30f703a79079e2d2446545cff3c453738",
-    "version": "0.2.2-rc.3",
-    "acquisition": "source-built",
-    "artifactManifest": "source-artifacts.json",
-    "buildPlatform": "linux-x64-glibc",
-    "sourceWorkspacePackageManager": "pnpm@11.28.5",
-    "sourceToolchainIntegrity": "sha512-SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==",
-    "registrySourceEquivalence": "NOT_VERIFIED",
-    "engines": {
-      "node": ">=24.9.0"
-    },
-    "license": "MIT"
-  },
-  "alaya": {
-    "git": "https://github.com/tdwhere123/Do-SOUL-Alaya.git",
-    "commit": "15a435d17c88aad38b681d22e695a3ae09c137e7",
-    "protocolPackage": "@do-soul/alaya-protocol",
-    "protocolVersion": "44.0.0",
-    "daemonPackage": "@do-soul/alaya",
-    "daemonVersion": "0.3.11",
-    "unpublished": true,
-    "license": "AGPL-3.0-only",
-    "packageManager": "pnpm@12.3.4",
-    "engines": {
-      "node": ">=24.0.0",
-      "pnpm": ">=12.3.4 <13"
-    }
+  "t3": {
+    "git": "https://github.com/pingdotgg/t3code.git",
+    "commit": "b9c310971001a4b0ca3010ddb13af4d028c60acc",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2026 T3 Tools Inc."
   },
   "exodus": {
-    "packageManager": "pnpm@12.3.4",
+    "packageManager": "pnpm@12.14.0",
     "engines": {
-      "node": ">=24.9.0",
-      "pnpm": ">=12.3.4 <13"
+      "node": "26.13.1"
     }
+  },
+  "pi": {
+    "artifacts": null,
+    "note": "Pi artifact fields are filled by card B1."
   }
 }
