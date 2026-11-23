@@ -1,8 +1,8 @@
 # B1 — 只保留 Pi
 
-| 状态    | 依赖 | 实现                                            | 评审 |
-| ------- | ---- | ----------------------------------------------- | ---- |
-| planned | B0   | 3×Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Neon |
+| 状态 | 依赖 | 实现                                            | 评审 |
+| ---- | ---- | ----------------------------------------------- | ---- |
+| done | B0   | 3×Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Neon |
 
 **规范**：[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)、[architecture §13](../../specs/architecture.md#13-本机隔离与发行)。
 
@@ -55,4 +55,20 @@
 
 ## 完成记录
 
-（待填写）
+- **已合入本地 `main`**（最终验证基线 `0a54447`，独立全量门禁 R2 `PASS`）：
+  - `14af38f`（B1a）：反向依赖审计并删除 10 个独立非 Pi 包（266 文件）。
+  - `c0a5265`（B1b）：删除 `apps/server/src/` 内联非 Pi 驱动、适配器、登录/安装代码与夹具（634 文件），保留 `IdleCompaction` 链、T3 Connect 与历史迁移。
+  - `ca0bfd2`（B1c）：Web / Desktop / Mobile 最小 Pi-only 清理（74 文件）。
+  - `aed76c3`（B1d）：`pins.json` 固定 Pi `1.6.0`（源码 `earendil-works/pi@69a6993486acee850d14a4a1547daa4a167228ad`，Linux x64 `cli.js` SHA-256 `e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774`）、新增本地可编程测试端点 `apps/server/src/exodus/testkit/localModelEndpoint.ts` 与真实 Pi 1.6.0 兼容合同测试。
+  - `81b1d4a`（B1e）+ `86ec8cf`（R1 修复）+ `c2ca395`（合入 `main`）+ `3345186`（注释去卡号）：全局收口 `builtInDrivers.ts` / `providerClients.ts` / `settings.ts`（默认启用 Pi、禁用非 Pi 项目覆盖与设置 RPC 写入）、`pnpm-workspace.yaml` / `pnpm-lock.yaml` / `evals`，恢复 MCP Apps 与 Claude-only `IdleCompaction`，移植 `pins.json` 为 `~/` 路径。
+  - `d3e4ce6` / `a66ff22` / `6a3657f`（门禁补齐）：将 39 个继承 T3 测试文件迁至 Pi-only，顺带修复 4 处真实生产问题（`apps/mobile/src/lib/modelOptions.ts`、`apps/web/src/composerDraftStore.ts`、`apps/server/scripts/migrate-dev-db.ts`、`apps/server/src/usage/cliproxyUsageParsers.ts`）。
+- **评审结论**：Neon R2 `APPROVE`（0 Critical / 0 Major；Minor 注释卡号已于 `3345186` 清零）。
+- **独立全量门禁结果（R1 `3345186` + R2 `0a54447`，WSL2 Linux x64 / Node `26.13.1` / pnpm `12.14.0`）**：
+  - `pnpm install --frozen-lockfile`：通过（0）。
+  - `pnpm build`：通过（8/8），且审计构建产物 `apps/server/dist/`、`pnpm-lock.yaml`、`node_modules/` 零退役非 Pi 运行时/SDK。
+  - `pnpm typecheck`：通过（33/33），`apps/server` 与 `apps/desktop` `effect-tsgo tsrs --noEmit` 均 exit 0。
+  - `pnpm lint`：通过（0 errors，15 条上游既有警告）；`vp run --concurrency-limit 1 knip:check`：通过（3/3）。
+  - 单元测试（分包串行）：24 个未改包在 `3345186` 全绿 + 5 个修复包在 `0a54447` 全绿（`@t3tools/evals` 496/496、`@t3tools/client-runtime` 2424/2424、`@t3tools/mobile` 3735/3735、`@t3tools/web` unit 5810/5810、`apps/server` 479 文件 7167/7167 通过、17 条主机/平台条件跳过）。
+  - S02（`runtimeRegistry.test.ts` 8/8）、S03（`piProductionDriver.integration.test.ts` 2/2）、Pi 1.6.0 兼容合同（`piCompatibility.integration.test.ts` 5/5）、`PiReplayFixtures`（8/8）全通过。
+- **T3/Pi 核心改动台账**：已登记于 [`docs/handbook/fork-baseline.md`](../../../docs/handbook/fork-baseline.md)。
+- **`NOT_VERIFIED`**：`apps/web` 完整 ~250 文件 browser 测试套件（沿用 B0 上游 Vitest browser mocker 跨文件异常）；打包后的桌面安装包/独立安装器端到端运行未实测；根部并发 `pnpm test` 因 WSL2 ~11 GB 内存改由全包串行验证替代。

@@ -1,8 +1,8 @@
 # B3 — Pi 执行边界：冻结、工具上限、发送屏障、准入
 
-| 状态    | 依赖   | 实现                                           | 评审                   |
-| ------- | ------ | ---------------------------------------------- | ---------------------- |
-| planned | B1, B2 | 2×GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | 双评审（Astra + Neon） |
+| 状态        | 依赖   | 实现                                           | 评审                   |
+| ----------- | ------ | ---------------------------------------------- | ---------------------- |
+| in_progress | B1, B2 | 2×GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | 双评审（Astra + Neon） |
 
 **规范**：[architecture §8–§10](../../specs/architecture.md#8-接受时冻结)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)。
 
