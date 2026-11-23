@@ -666,6 +666,10 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./exodus": {
+      "types": "./src/exodus/index.ts",
+      "default": "./src/exodus/index.ts"
     }
   },
   "scripts": {

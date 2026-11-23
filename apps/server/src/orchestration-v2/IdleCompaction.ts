@@ -86,7 +86,7 @@ export function idleCompactionWindow(
   const providerThread = providerThreads.find(
     (candidate) => candidate.id === thread.activeProviderThreadId,
   );
-  // B6 promotes idle compaction to Pi. Until then only a Claude session receives /compact.
+  // Idle compaction currently targets legacy Claude sessions only; Pi idle compaction is deferred.
   if (
     providerThread?.driver !== "claudeAgent" ||
     providerThread.id !== latestRun.providerThreadId ||

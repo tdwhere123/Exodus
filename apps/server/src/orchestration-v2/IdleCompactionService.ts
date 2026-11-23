@@ -23,9 +23,9 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /**
- * S02 keeps non-Pi instances out of the production registry. Idle compaction
- * still targets leftover Claude sessions until B6, so eligibility uses the
- * instance/project enabled flags without that Pi-only gate.
+ * The production runtime registry is Pi-only, while idle compaction currently
+ * targets legacy Claude sessions only. Eligibility therefore checks the stored
+ * instance and project enabled flags without applying the Pi-only runtime gate.
  */
 function isClaudeIdleCompactionEnabled(
   settings: Pick<ServerSettingsData, "providerInstances" | "projectSettingsOverrides">,
@@ -46,8 +46,9 @@ function isClaudeIdleCompactionEnabled(
 }
 
 /**
- * Compacts leftover Claude sessions before cache expiry. B6 promotes this to
- * Pi; until then Pi threads are not compacted. Timers are in-memory.
+ * Compacts legacy Claude sessions before prompt-cache expiry. Pi idle
+ * compaction is deferred, so Pi threads are not compacted yet. Timers are
+ * in-memory.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
