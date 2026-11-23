@@ -3715,42 +3715,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect("includes CLAUDE.md for Claude writers only when it differs from AGENTS.md", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("t3code-git-manager-");
-      yield* initRepo(repoDir);
-      NodeFS.writeFileSync(NodePath.join(repoDir, "AGENTS.md"), "Use imperative subjects.\n");
-      NodeFS.copyFileSync(NodePath.join(repoDir, "AGENTS.md"), NodePath.join(repoDir, "CLAUDE.md"));
-      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\n");
-      const commitInstructions: Array<string | undefined> = [];
-
-      const { manager } = yield* makeManager({
-        serverSettings: {
-          textGenerationModelSelection: {
-            instanceId: ProviderInstanceId.make("claudeAgent"),
-            model: "claude-sonnet-4-5",
-          },
-        },
-        textGeneration: {
-          generateCommitMessage: (input) => {
-            commitInstructions.push(input.policy?.commitInstructions);
-            return Effect.succeed({ subject: "Update readme", body: "" });
-          },
-        },
-      });
-
-      yield* runStackedAction(manager, { cwd: repoDir, action: "commit" });
-
-      NodeFS.writeFileSync(NodePath.join(repoDir, "CLAUDE.md"), "Mention the Claude provider.\n");
-      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello again\n");
-      yield* runStackedAction(manager, { cwd: repoDir, action: "commit" });
-
-      expect(commitInstructions[0]).toContain("Local AGENTS.md:\nUse imperative subjects.");
-      expect(commitInstructions[0]).not.toContain("Local CLAUDE.md:");
-      expect(commitInstructions[1]).toContain("Local CLAUDE.md:\nMention the Claude provider.");
-    }),
-  );
-
   it.effect("keeps signature output out of recent commit subjects", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -3796,7 +3760,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
       yield* initRepo(repoDir);
       NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\nworld\n");
-      const missingInstanceId = ProviderInstanceId.make("missing_writer");
+      const missingInstanceId = ProviderInstanceId.make("pi_unavailable");
       let generatedModelSelection:
         | TextGeneration.CommitMessageGenerationInput["modelSelection"]
         | undefined;
@@ -3805,7 +3769,8 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         serverSettings: {
           providerInstances: {
             [missingInstanceId]: {
-              driver: ProviderDriverKind.make("missing-driver"),
+              driver: ProviderDriverKind.make("pi"),
+              enabled: false,
               config: {},
             },
           },
@@ -3838,12 +3803,16 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\nproject\n");
       const projectId = ProjectId.make("project:git-action-settings");
       const disabledInstanceId = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.instanceId;
+      const fallbackInstanceId = ProviderInstanceId.make("pi_work");
       let generatedModelSelection:
         | TextGeneration.CommitMessageGenerationInput["modelSelection"]
         | undefined;
 
       const { manager } = yield* makeManager({
         serverSettings: {
+          providerInstances: {
+            [fallbackInstanceId]: { driver: ProviderDriverKind.make("pi") },
+          },
           projectSettingsOverrides: {
             [projectId]: {
               providerInstances: { [disabledInstanceId]: { enabled: false } },
@@ -3865,7 +3834,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         projectId,
       });
 
-      expect(generatedModelSelection?.instanceId).toBe(ProviderInstanceId.make("claudeAgent"));
+      expect(generatedModelSelection?.instanceId).toBe(fallbackInstanceId);
     }),
   );
 
@@ -3877,10 +3846,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       const projectId = ProjectId.make("project:git-settings");
       const threadId = ThreadId.make("thread:git-settings");
       const projectModel: ModelSelection = {
-        instanceId: ProviderInstanceId.make("codex"),
+        instanceId: ProviderInstanceId.make("pi"),
         model: "gpt-project-writer",
       };
-      const providerInstanceId = ProviderInstanceId.make("codex");
+      const providerInstanceId = ProviderInstanceId.make("pi");
       const createdAt = DateTime.makeUnsafe("2026-09-27T00:00:00.000Z");
       let generatedModelSelection:
         | TextGeneration.CommitMessageGenerationInput["modelSelection"]
@@ -4719,7 +4688,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       const remoteDir = yield* createBareRemote();
       yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
       const threadId = ThreadId.make("thread:pr-thread-context");
-      const providerInstanceId = ProviderInstanceId.make("codex");
+      const providerInstanceId = ProviderInstanceId.make("pi");
       const createdAt = DateTime.makeUnsafe("2026-09-27T00:00:00.000Z");
       const run = (ordinal: number, status: "completed" | "rolled_back") => ({
         id: RunId.make(`run:pr-thread-context:${ordinal}`),

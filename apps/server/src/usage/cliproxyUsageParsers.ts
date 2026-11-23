@@ -1,7 +1,4 @@
-import type {
-  ServerProviderUsageLimits,
-  ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+import type { ServerProviderUsageLimits, ServerProviderUsageWindow } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -138,12 +135,56 @@ function percentFromAmounts(used: number | null | undefined, limit: number | nul
   return Number.isFinite(percent) ? clampPercent(percent) : undefined;
 }
 
+const SpendMoney = Schema.Struct({
+  amount_minor: Schema.Natural,
+  currency: Schema.NonEmptyString,
+  exponent: Schema.Natural,
+});
+const decodeSpendBudget = Schema.decodeUnknownOption(
+  Schema.Struct({ enabled: Schema.Boolean, used: SpendMoney, limit: SpendMoney }),
+);
+
+function readSpendPercent(rateLimits: {
+  readonly spend?: unknown;
+  readonly extra_usage?: {
+    readonly is_enabled: boolean;
+    readonly monthly_limit: number | null;
+    readonly used_credits: number | null;
+    readonly utilization: number | null;
+  } | null;
+}): number | undefined {
+  const spend = Option.getOrUndefined(decodeSpendBudget(rateLimits.spend));
+  // Minor-unit ratios require matching currency and scale; spend.percent is rounded.
+  if (
+    spend?.enabled &&
+    spend.used.currency.trim().length > 0 &&
+    spend.used.currency.trim() === spend.limit.currency.trim() &&
+    spend.used.exponent === spend.limit.exponent
+  ) {
+    const percent = percentFromAmounts(spend.used.amount_minor, spend.limit.amount_minor);
+    if (percent !== undefined) return percent;
+  }
+
+  const extra = rateLimits.extra_usage;
+  if (extra?.is_enabled !== true) return undefined;
+  const percent = percentFromAmounts(extra.used_credits, extra.monthly_limit) ?? extra.utilization;
+  return typeof percent === "number" && Number.isFinite(percent) && percent >= 0
+    ? clampPercent(percent)
+    : undefined;
+}
+
 export function claudeUsageResponseToLimits(input: {
   readonly response: {
     readonly rate_limits_available?: boolean;
     readonly rate_limits?: {
-      readonly five_hour?: { readonly utilization: number | null; readonly resets_at: string | null } | null;
-      readonly seven_day?: { readonly utilization: number | null; readonly resets_at: string | null } | null;
+      readonly five_hour?: {
+        readonly utilization: number | null;
+        readonly resets_at: string | null;
+      } | null;
+      readonly seven_day?: {
+        readonly utilization: number | null;
+        readonly resets_at: string | null;
+      } | null;
       readonly model_scoped?: ReadonlyArray<{
         readonly display_name: string;
         readonly utilization: number | null;
@@ -195,16 +236,13 @@ export function claudeUsageResponseToLimits(input: {
     });
   }
   const extra = response.rate_limits.extra_usage;
-  const spendPercent =
-    extra?.is_enabled === true
-      ? (percentFromAmounts(extra.used_credits, extra.monthly_limit) ?? extra.utilization)
-      : undefined;
-  if (typeof spendPercent === "number" && Number.isFinite(spendPercent) && spendPercent >= 0) {
+  const spendPercent = readSpendPercent(response.rate_limits);
+  if (spendPercent !== undefined) {
     windows.push({
       id: "monthly_spend",
       kind: "monthly",
       label: "Monthly spend",
-      usedPercent: clampPercent(spendPercent),
+      usedPercent: spendPercent,
     });
   }
   return {

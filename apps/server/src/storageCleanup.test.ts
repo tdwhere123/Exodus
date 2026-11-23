@@ -26,9 +26,7 @@ import {
   type TerminalMetadataStreamEvent,
   type TerminalSummary,
 } from "@t3tools/contracts";
-import {
-  CodexProviderCapabilitiesV2,
-} from "./orchestration-v2/testkit/testProviderCapabilities.ts";
+import { CodexProviderCapabilitiesV2 } from "./orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
@@ -81,8 +79,8 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     id: ThreadId.make("thread-1"),
     projectId: ProjectId.make("project-1"),
     title: "Thread",
-    providerInstanceId: ProviderInstanceId.make("codex"),
-    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    providerInstanceId: ProviderInstanceId.make("pi"),
+    modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "default" },
     runtimeMode: "full-access",
     interactionMode: "default",
     worktreePath: null,
@@ -346,8 +344,13 @@ const cleanupFixture = (
     const config = yield* ServerConfig.ServerConfig;
     const git = yield* GitVcsDriver.GitVcsDriver;
     const repo = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "cleanup-repo-" }));
-    const command = (cwd: string, args: string[]) =>
-      git.execute({ operation: "cleanup-test", cwd, args });
+    const command = (cwd: string, args: string[], env?: NodeJS.ProcessEnv) =>
+      git.execute({
+        operation: "cleanup-test",
+        cwd,
+        args,
+        ...(env === undefined ? {} : { env }),
+      });
     yield* command(repo, ["init", "-b", "main"]);
     yield* command(repo, ["config", "user.email", "cleanup@example.test"]);
     yield* command(repo, ["config", "user.name", "Cleanup test"]);
@@ -496,8 +499,8 @@ const cleanupFixture = (
                       {
                         payload_json: JSON.stringify({
                           id: "session-1",
-                          driver: "codex",
-                          providerInstanceId: "codex",
+                          driver: "pi",
+                          providerInstanceId: "pi",
                           status: "ready",
                           cwd: openSessionCwd,
                           model: null,
@@ -719,7 +722,7 @@ const checkpointCleanupFixture = Effect.fn("test.checkpointCleanupFixture")(func
       thread_id: id,
       project_id: "project-1",
       title: id,
-      default_provider: "codex",
+      default_provider: "pi",
       runtime_mode: "full-access",
       interaction_mode: "default",
       created_at: timestamp,
@@ -1826,8 +1829,8 @@ describe("deleted thread worktrees", () => {
         occurredAt: at(0),
         payload: {
           id: ProviderSessionId.make("session-1"),
-          driver: ProviderDriverKind.make("codex"),
-          providerInstanceId: ProviderInstanceId.make("codex"),
+          driver: ProviderDriverKind.make("pi"),
+          providerInstanceId: ProviderInstanceId.make("pi"),
           status: "stopped",
           cwd,
           model: null,
@@ -2080,8 +2083,8 @@ describe("deleted thread worktrees", () => {
           occurredAt: at(0),
           payload: {
             id: ProviderSessionId.make("session-1"),
-            driver: ProviderDriverKind.make("codex"),
-            providerInstanceId: ProviderInstanceId.make("codex"),
+            driver: ProviderDriverKind.make("pi"),
+            providerInstanceId: ProviderInstanceId.make("pi"),
             status: "stopped",
             cwd: fixture.worktree,
             model: null,
@@ -2369,7 +2372,7 @@ describe("orphan worktree reports", () => {
           const config = yield* ServerConfig.ServerConfig;
           const checkout = yield* fs.makeTempDirectoryScoped({ prefix: "cleanup-dev-checkout-" });
           yield* fs.writeFileString(`${checkout}/.git`, "gitdir: /repo/.git/worktrees/dev\n");
-          const baseDir = worktreeHome ? `${checkout}/.t3` : config.baseDir;
+          const baseDir = worktreeHome ? `${checkout}/.exodus` : config.baseDir;
           const fixture = yield* cleanupFixture().pipe(
             Effect.provideService(ServerConfig.ServerConfig, {
               ...config,
@@ -3423,7 +3426,9 @@ describe("storage cleanup reports and local file policies", () => {
         yield* command(worktree, ["commit", "-am", "unpushed"]);
         expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
         yield* command(worktree, ["checkout", "--detach", "main"]);
-        yield* command(worktree, ["-c", "sequence.editor=echo break >>", "rebase", "-i", "--root"]);
+        yield* command(worktree, ["rebase", "-i", "--root"], {
+          GIT_SEQUENCE_EDITOR: "sh -c 'echo break > \"$1\"' --",
+        });
         expect((yield* service.runNow).entries[0]).toMatchObject({ outcome: "kept" });
         yield* command(worktree, ["rebase", "--abort"]);
         yield* command(worktree, ["checkout", "-b", "topic", "main"]);

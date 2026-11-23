@@ -470,8 +470,11 @@ it.effect("resolves a link at its answering address without waiting out a sleepi
         Effect.flatMap((response) => response.text),
         Effect.provide(FetchHttpClient.layer),
       );
+      const answered = yield* Deferred.make<void>();
       const elsewhere = yield* serveRaw(() =>
-        Effect.succeed(HttpServerResponse.text(described, { contentType: "application/json" })),
+        Deferred.succeed(answered, undefined).pipe(
+          Effect.as(HttpServerResponse.text(described, { contentType: "application/json" })),
+        ),
       );
       const a = yield* makeA(laptop);
       const pairing = yield* b.auth.issuePairingCredential();
@@ -485,7 +488,9 @@ it.effect("resolves a link at its answering address without waiting out a sleepi
       yield* Ref.set(b.asleep, true);
       const first = yield* a.links.resolve(box.environmentId).pipe(Effect.forkScoped);
       yield* Queue.take(b.unanswered);
-      yield* TestClock.adjust(Duration.seconds(3));
+      // Advancing the clock by the probe timeout would also time out the
+      // answering address whose HTTP response is still in the event loop.
+      yield* Deferred.await(answered);
       expect((yield* Fiber.join(first)).url).toBe(elsewhere);
 
       // The clock no longer moves: a resolve that probes the sleeping address first never returns.
