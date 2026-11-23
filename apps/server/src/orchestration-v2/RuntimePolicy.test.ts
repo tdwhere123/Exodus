@@ -16,7 +16,6 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
-import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -26,7 +25,7 @@ import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 
 const projectId = ProjectId.make("project:runtime-policy");
-const providerInstanceId = ProviderInstanceId.make("codex");
+const providerInstanceId = ProviderInstanceId.make("pi");
 const modelSelection = {
   instanceId: providerInstanceId,
   model: "gpt-5.5",
@@ -175,16 +174,10 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
           thread: makeThread({ now, worktreePath: null, runtimeMode }),
           modelSelection: { instanceId: antigravityInstanceId, model: "test-model" },
         });
-      const request = {
-        sessionId: "session-1",
-        toolCall: { toolCallId: "command-1", title: "Run command", kind: "execute" as const },
-        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" as const }],
-      };
       const auto = yield* resolve("auto");
       assert.equal(auto.runtimeMode, "approval-required");
-      assert.equal(acpPermissionDisposition(auto, request), "ask");
-      assert.equal(acpPermissionDisposition(yield* resolve("auto-accept-edits"), request), "ask");
-      assert.equal(acpPermissionDisposition(yield* resolve("full-access"), request), "allow");
+      assert.equal((yield* resolve("auto-accept-edits")).runtimeMode, "auto-accept-edits");
+      assert.equal((yield* resolve("full-access")).runtimeMode, "full-access");
     }),
   );
 

@@ -28,7 +28,7 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
 
-import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapterV2.testkit.ts";
+import { PiOrchestratorReplayHarness } from "../orchestration-v2/Adapters/PiAdapterV2.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -214,7 +214,7 @@ describe("orchestrator MCP toolkit", () => {
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("delegated-task-status");
       const rawTranscript = yield* readDelegatedTaskStatusTranscript(result);
-      const transcript = yield* CodexOrchestratorReplayHarness.decodeTranscript(
+      const transcript = yield* PiOrchestratorReplayHarness.decodeTranscript(
         materializeReplayTranscriptWorkspace(rawTranscript, cwd),
       );
       const layerOrchestrator = ProviderReplayHarness.layerProviderReplay(
@@ -224,7 +224,7 @@ describe("orchestrator MCP toolkit", () => {
           commands: [],
           runtimePolicyOverride: { cwd },
         },
-        CodexOrchestratorReplayHarness,
+        PiOrchestratorReplayHarness,
       );
       // SQL spans carry no bound parameters, so this records which thread each tool read.
       const threadRecordReads: Array<{
@@ -268,7 +268,7 @@ describe("orchestrator MCP toolkit", () => {
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(layerOrchestration),
         Layer.provide(
-          CodexOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(transcript).pipe(
+          PiOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(transcript).pipe(
             Layer.provide(McpProviderSessions.layer),
           ),
         ),

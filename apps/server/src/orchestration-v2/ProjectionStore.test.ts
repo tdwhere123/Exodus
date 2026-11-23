@@ -1,4 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
+import {
+  CodexProviderCapabilitiesV2,
+} from "./testkit/testProviderCapabilities.ts";
 
 import { assert, it, vi } from "@effect/vitest";
 import {
@@ -47,7 +50,7 @@ import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+
 import * as ProjectionStore from "./ProjectionStore.ts";
 import {
   buildBoundedThreadProjection,

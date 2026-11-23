@@ -31,8 +31,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { OrchestrationEffectRequestV2 } from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -1369,10 +1368,10 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
       const subagent = {
         ...before.subagents[0]!,
         origin: "provider_native" as const,
-        driver: CLAUDE_PROVIDER,
+        driver: "claudeAgent",
         providerInstanceId: ProviderInstanceId.make("claudeAgent"),
         nativeTaskRef: {
-          driver: CLAUDE_PROVIDER,
+          driver: "claudeAgent",
           nativeId: "claude-task",
           strength: "strong" as const,
         },
@@ -1460,7 +1459,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
         occurredAt: now,
         payload: {
           ...providerThread,
-          driver: CLAUDE_PROVIDER,
+          driver: "claudeAgent",
           providerInstanceId: ProviderInstanceId.make("claudeAgent"),
           providerSessionId: ProviderSessionId.make("session:native-child-stop"),
         },

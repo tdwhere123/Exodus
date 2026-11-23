@@ -19,7 +19,7 @@ import { vi } from "vite-plus/test";
 import { makeCli } from "../binCli.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { FEEDBACK_OFF_MESSAGE, T3_CLI_COMMANDS } from "../feedback/FeedbackReport.ts";
-import * as McpBridge from "../mcp/AcpMcpStdioBridge.ts";
+import * as McpBridge from "../mcp/McpToolSession.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,

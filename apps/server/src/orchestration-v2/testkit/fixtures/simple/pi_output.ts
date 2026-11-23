@@ -2,8 +2,36 @@ import { assert } from "@effect/vitest";
 import type { ProviderReplayTranscript } from "@t3tools/contracts";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
-import { projectionFor } from "../shared.ts";
-import { assertSimpleOutput } from "./codex_output.ts";
+import {
+  assertAssistantTextIncludes,
+  assertBaseProjection,
+  assertConversationMessageRoles,
+  assertExecutionNodeKinds,
+  assertRunOrdinals,
+  assertSemanticProjectionIntegrity,
+  assertTurnItemTypes,
+  assertUserMessagesInclude,
+  assertVisibleTurnItemsMirrorLocalTurnItems,
+  projectionFor,
+  SIMPLE_PROMPT,
+} from "../shared.ts";
+
+function assertSimpleOutput(
+  result: OrchestratorV2ScenarioResult,
+  transcript: ProviderReplayTranscript,
+) {
+  assertBaseProjection({ result, transcript, runCount: 1, runStatuses: ["completed"] });
+
+  const projection = projectionFor(result, transcript.scenario);
+  assertSemanticProjectionIntegrity(projection);
+  assertVisibleTurnItemsMirrorLocalTurnItems(projection);
+  assertRunOrdinals(projection, [1]);
+  assertExecutionNodeKinds(projection, ["root_turn", "assistant_message"]);
+  assertConversationMessageRoles(projection, ["user", "assistant"]);
+  assertTurnItemTypes(projection, ["user_message", "assistant_message"]);
+  assertUserMessagesInclude(projection, [SIMPLE_PROMPT]);
+  assertAssistantTextIncludes(projection, "fixture simple ok");
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

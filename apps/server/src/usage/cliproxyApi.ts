@@ -19,15 +19,13 @@ import {
   GROK_USAGE_URL,
   GrokUsageResponse,
   grokUsageResponseToLimits,
-} from "@t3tools/provider-grok/server";
-import { codexPlanLabel } from "../provider/CodexProvider.ts";
-import { codexRateLimitsToLimits } from "../provider/codexUsageLimits.ts";
-import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
-import {
+  codexPlanLabel,
+  codexRateLimitsToLimits,
+  claudeUsageResponseToLimits,
   antigravityAccountFingerprint,
   antigravitySummaryWindows,
   antigravityUserAgent,
-} from "../provider/antigravityUsageLimits.ts";
+} from "./cliproxyUsageParsers.ts";
 import {
   makeUnavailableUsageLimits,
   makeUsageLimits,
