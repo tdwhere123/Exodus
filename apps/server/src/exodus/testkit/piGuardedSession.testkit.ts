@@ -40,7 +40,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     readonly mcpTools?: Layer.Layer<
       never,
       never,
-      McpServer.McpRequest<"Requires", McpInvocationContext>
+      McpServer.McpServer | McpServer.McpRequest<"Requires", McpInvocationContext>
     >;
   } = {},
 ) {

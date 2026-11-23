@@ -1556,7 +1556,7 @@ const make = Effect.gen(function* () {
   ) {
     const { parent } = yield* loadCaller(scope, []);
     const shell = yield* threadManagement
-      .getThreadShell(threadId)
+      .getThreadShell(threadId, { includeInheritedItems: false })
       .pipe(Effect.mapError(threadManagementFailure));
     if (shell === null || shell.deletedAt !== null) {
       return yield* threadNotFound(
@@ -1604,6 +1604,46 @@ const make = Effect.gen(function* () {
     const target = { ...records, providerTurns, contextTransfers: [] };
     return { parent, target, shell, runCount } as const;
   });
+
+  const resolveAuthorizedAncestry = Effect.fn("OrchestratorMcpService.resolveAuthorizedAncestry")(
+    function* (
+      scope: McpInvocationScope,
+      thread: Pick<OrchestrationV2ThreadShell, "id" | "projectId" | "forkedFrom" | "lineage">,
+    ) {
+      if (scope.thread === undefined) return { sourceProjects: undefined, parentVisible: true };
+      const readAncestor = Effect.fn("OrchestratorMcpService.readAncestor")(function* (
+        threadId: ThreadId,
+      ) {
+        const source = yield* threadManagement
+          .findThread(threadId)
+          .pipe(Effect.mapError(threadManagementFailure));
+        return source?.deletedAt === null ? source : null;
+      });
+      const sourceVisible = ({
+        id,
+        projectId,
+      }: Pick<OrchestrationV2ThreadShell, "id" | "projectId">) =>
+        ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId });
+      const sourceProjects = new Map<ThreadId, ProjectId>([[thread.id, thread.projectId]]);
+      const seen = new Set([thread.id]);
+      let fork = inheritedRunFork(thread);
+      while (fork !== null && !seen.has(fork.threadId)) {
+        seen.add(fork.threadId);
+        const source = yield* readAncestor(fork.threadId);
+        if (source === null) break;
+        if (yield* sourceVisible(source)) sourceProjects.set(source.id, source.projectId);
+        fork = inheritedRunFork(source);
+      }
+      const parentId = thread.lineage.parentThreadId;
+      const parent =
+        parentId !== null && !seen.has(parentId) ? yield* readAncestor(parentId) : null;
+      const parentVisible =
+        parentId === null ||
+        sourceProjects.has(parentId) ||
+        (parent !== null && (yield* sourceVisible(parent)));
+      return { sourceProjects, parentVisible };
+    },
+  );
 
   const loadProviders = providerRegistry.getProviders;
 
@@ -2414,17 +2454,12 @@ const make = Effect.gen(function* () {
 
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
+      yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
       const bindToCurrentThread =
         input.bindToCurrentThread ??
         (parent !== undefined && parent.thread.projectId === projectId);
-      if (scope.thread?.execution !== undefined && !bindToCurrentThread) {
-        return yield* failure(
-          "capability_denied",
-          "A protected execution must schedule work in a bound thread.",
-        );
-      }
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
       const project = yield* requireProject(projectId);
@@ -2503,10 +2538,13 @@ const make = Effect.gen(function* () {
             (projectId === undefined || task.projectId === projectId) &&
             (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
         );
-        const visible = yield* Effect.filter(matching, ({ projectId, threadId }) =>
-          ExodusMcpAccess.targetVisible(
-            scope,
-            threadId === null ? { projectId } : { threadId, projectId },
+        const visible = yield* Effect.filter(matching, (task) =>
+          ExodusMcpAccess.authorizeScheduledTask(scope, task).pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (error) => error.code === "capability_denied",
+              () => Effect.succeed(false),
+            ),
           ),
         );
         return { tasks: visible.map((task) => scheduledTaskSummary(task, false)) };
@@ -2514,19 +2552,10 @@ const make = Effect.gen(function* () {
     ),
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
       function* (scope, input) {
+        yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
-        if (
-          scope.thread?.execution !== undefined &&
-          (input.bindToCurrentThread === false ||
-            (existing.threadId === null && input.bindToCurrentThread !== true))
-        ) {
-          return yield* failure(
-            "capability_denied",
-            "A protected execution must schedule work in a bound thread.",
-          );
-        }
         if (
           input.bindToCurrentThread === true &&
           (parent === undefined || parent.thread.projectId !== existing.projectId)
@@ -2607,6 +2636,7 @@ const make = Effect.gen(function* () {
     ),
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
       function* (scope, input) {
+        yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
@@ -3565,15 +3595,24 @@ const make = Effect.gen(function* () {
             (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs),
         );
       // Shells are the costly part, so build them only for the threads the page needs.
-      const shellsOf = (threads: ReadonlyArray<{ readonly id: ThreadId }>) =>
+      const shellsOf = (
+        threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id" | "projectId">>,
+      ) =>
         threads.length === 0
           ? Effect.succeed([])
           : threadManagement
-              .getShellSnapshot({ location: "active", threadIds: threads.map(({ id }) => id) })
+              .getShellSnapshot({
+                location: "active",
+                threadIds: threads.map(({ id }) => id),
+                includeInheritedItems: scope.thread === undefined,
+              })
               .pipe(
                 Effect.map((snapshot) => {
                   const shellsById = new Map(snapshot.threads.map((shell) => [shell.id, shell]));
-                  return threads.flatMap(({ id }) => shellsById.get(id) ?? []);
+                  return threads.flatMap(({ id, projectId }) => {
+                    const shell = shellsById.get(id);
+                    return shell?.projectId === projectId ? [shell] : [];
+                  });
                 }),
                 Effect.mapError(listFailure),
               );
@@ -3595,10 +3634,27 @@ const make = Effect.gen(function* () {
         page = filtered.slice(cursor, cursor + limit);
       }
       const nextCursor = cursor + limit < total ? cursor + limit : null;
+      const threads = yield* Effect.forEach(page, (shell) =>
+        Effect.gen(function* () {
+          const { sourceProjects, parentVisible } = yield* resolveAuthorizedAncestry(scope, shell);
+          const item = listItemFromShell(scope, shell, nowMs);
+          const itemCount =
+            sourceProjects !== undefined && inheritedRunFork(shell) !== null
+              ? (yield* threadManagement
+                  .getTimelinePage(shell.id, { sourceProjects, limit: 0 })
+                  .pipe(Effect.mapError(listFailure))).totalItems
+              : item.itemCount;
+          return {
+            ...item,
+            itemCount,
+            ...(parentVisible ? {} : { parentThreadId: null, relationshipToParent: null }),
+          };
+        }),
+      );
       return {
         projectId,
         currentThreadId: parent?.thread.id ?? null,
-        threads: page.map((shell) => listItemFromShell(scope, shell, nowMs)),
+        threads,
         nextCursor,
         total,
       } satisfies OrchestratorMcpThreadListResult;
@@ -3618,33 +3674,10 @@ const make = Effect.gen(function* () {
         input.beforePosition !== undefined ||
         (input.afterPosition === undefined &&
           (scope.thread !== undefined || scope.client?.linked === true));
-      const sourceProjects =
-        scope.thread === undefined
-          ? undefined
-          : new Map<ThreadId, ProjectId>([[shell.id, shell.projectId]]);
-      if (sourceProjects !== undefined) {
-        // The timeline index can include every run-fork ancestor, including its
-        // synthetic fork marker. Authorize them before the index counts or pages rows.
-        const seen = new Set([shell.id]);
-        let fork = inheritedRunFork(shell);
-        while (fork !== null && !seen.has(fork.threadId)) {
-          seen.add(fork.threadId);
-          const source = yield* threadManagement
-            .getThreadShell(fork.threadId)
-            .pipe(Effect.mapError(threadManagementFailure));
-          if (source === null) break;
-          if (
-            source.deletedAt === null &&
-            (yield* ExodusMcpAccess.targetVisible(scope, {
-              threadId: source.id,
-              projectId: source.projectId,
-            }))
-          ) {
-            sourceProjects.set(source.id, source.projectId);
-          }
-          fork = inheritedRunFork(source);
-        }
-      }
+      const { sourceProjects, parentVisible } = yield* resolveAuthorizedAncestry(
+        scope,
+        target.thread,
+      );
       const timeline = yield* threadManagement
         .getTimelinePage(input.threadId, {
           ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
@@ -3695,11 +3728,9 @@ const make = Effect.gen(function* () {
           input.itemId === undefined &&
           (input.beforePosition === undefined || input.beforePosition >= timeline.totalItems),
       );
-      const fork = inheritedRunFork(shell);
-      const thread =
-        fork !== null && sourceProjects !== undefined && !sourceProjects.has(fork.threadId)
-          ? { ...detail, parentThreadId: null, relationshipToParent: null }
-          : detail;
+      const thread = parentVisible
+        ? detail
+        : { ...detail, parentThreadId: null, relationshipToParent: null };
       const recentRuns = target.runs
         .toSorted((left, right) => right.ordinal - left.ordinal)
         .slice(0, runLimit)

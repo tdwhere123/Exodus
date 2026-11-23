@@ -59,6 +59,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ScheduledTasksTestkit from "../scheduledTasks/ScheduledTaskService.testkit.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -392,7 +393,7 @@ it.effect.each(
   "attributes $createdBy-configured automations in $target threads without changing their prompt",
   ({ target, createdBy }) => {
     const harness = makeHarness();
-    const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    const layerScheduledTasks = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           harness.layer,
@@ -459,7 +460,7 @@ it.effect(
   "returns no dispatched thread when sending an automation to a missing thread fails",
   () => {
     const harness = makeHarness();
-    const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    const layerScheduledTasks = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           harness.layer,
@@ -554,7 +555,7 @@ it.effect("runs a thread-bound automation on the provider the thread uses now", 
       providerInstances: { [alternateModelSelection.instanceId]: { driver: "pi", enabled: true } },
     },
   });
-  const layerScheduledTasks = ScheduledTasks.layer.pipe(
+  const layerScheduledTasks = ScheduledTasksTestkit.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
@@ -1176,7 +1177,7 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
             },
           } as never),
   });
-  const layerScheduledTasks = ScheduledTasks.layer.pipe(
+  const layerScheduledTasks = ScheduledTasksTestkit.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         harness.layer,

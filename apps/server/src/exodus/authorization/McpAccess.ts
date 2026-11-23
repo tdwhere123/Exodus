@@ -62,6 +62,17 @@ export const authorizeScheduledTask = Effect.fn("ExodusMcpAccess.authorizeSchedu
   },
 );
 
+export const requireNativeScheduledTaskMutation = Effect.fn(
+  "ExodusMcpAccess.requireNativeScheduledTaskMutation",
+)(function* (scope: McpInvocationScope) {
+  if (scope.thread?.execution !== undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Protected executions can only list scheduled tasks.",
+    });
+  }
+});
+
 export const requireNativeProjectCreation = Effect.fn(
   "ExodusMcpAccess.requireNativeProjectCreation",
 )(function* (scope: McpInvocationScope) {

@@ -3,6 +3,8 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
+import * as Schema from "effect/Schema";
+import { McpServer } from "effect/ai";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeFS from "node:fs";
@@ -11,7 +13,7 @@ import * as NodeHttps from "node:https";
 
 import { revokeProject } from "../authorization/Authorization.testkit.ts";
 import { fixture, guardedCommand, launch, layer } from "./piGuardedSession.testkit.ts";
-import { requirePinnedPiExecutable } from "./piTestHarness.ts";
+import { piTestExecutable, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -192,6 +194,92 @@ it.live("rejects custom connection routes on the Run MCP endpoint", () =>
     );
     const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
     expect(yield* probe.exitCode, diagnostic).toBe(0);
+    expect(pi.harness.endpoint.requestCount).toBe(0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.live("keeps authenticated MCP fetches on loopback with Request and global dispatchers", () =>
+  Effect.gen(function* () {
+    const streamEnded = yield* Deferred.make<void>();
+    const pi = yield* fixture([], {
+      mcpTools: McpServer.event({
+        name: "fixture.stream",
+        payload: Schema.Struct({}),
+        stream: () =>
+          Effect.succeed({
+            cursor: null,
+            items: Stream.never.pipe(Stream.onExit(() => Deferred.succeed(streamEnded, undefined))),
+          }),
+      }),
+    });
+    const session = yield* launch(pi);
+    const { config } = yield* pi.http.issue(session.runId, pi.harness.instanceId);
+    const probe = yield* spawnProbe(
+      guardedCommand(pi.harness),
+      `
+      import assert from "node:assert/strict";
+      import { createRequire } from "node:module";
+      const undici = createRequire(${JSON.stringify(piTestExecutable)})("undici");
+      const guard = globalThis.__exodusTransportGuard;
+      guard.installTransport(undici);
+      const url = ${JSON.stringify(config.endpoint)};
+      const options = {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + guard.bridgeToken(),
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0", id: 1, method: "initialize",
+          params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "probe", version: "1" } },
+        }),
+      };
+      let attempts = 0;
+      const dispatcher = { dispatch() { attempts++; throw new Error("Unexpected dispatcher"); } };
+      const withRequestDispatcher = await fetch(new Request(url, { ...options, dispatcher }));
+      assert.equal(withRequestDispatcher.status, 200);
+      assert.ok(withRequestDispatcher.headers.get("mcp-session-id"));
+      assert.match(await withRequestDispatcher.text(), /protocolVersion/);
+      undici.setGlobalDispatcher(dispatcher);
+      const withGlobalDispatcher = await fetch(url, options);
+      assert.equal(withGlobalDispatcher.status, 200);
+      const mcpSession = withGlobalDispatcher.headers.get("mcp-session-id");
+      assert.ok(mcpSession);
+      assert.match(await withGlobalDispatcher.text(), /protocolVersion/);
+      const notified = await fetch(url, {
+        ...options,
+        headers: { ...options.headers, "mcp-session-id": mcpSession },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      });
+      assert.equal(notified.status, 202);
+      assert.equal(await notified.text(), "");
+      const controller = new AbortController();
+      const streamed = await fetch(url, {
+        ...options, signal: controller.signal,
+        headers: { ...options.headers, "mcp-protocol-version": "2026-07-28", "mcp-method": "events/stream", "mcp-name": "fixture.stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "events/stream", id: 2, params: {
+          name: "fixture.stream",
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": { extensions: { "io.modelcontextprotocol/events": {} } },
+            "io.modelcontextprotocol/clientInfo": { name: "probe", version: "1" },
+          },
+        } }),
+      });
+      assert.equal(streamed.status, 200);
+      assert.ok(streamed.headers.get("content-type")?.includes("text/event-stream"));
+      const reader = streamed.body.getReader();
+      const first = await reader.read();
+      assert.ok(new TextDecoder().decode(first.value).includes("notifications/events/active"));
+      controller.abort();
+      await assert.rejects(reader.closed);
+      assert.equal(attempts, 0);
+    `,
+    );
+    const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+    expect(yield* probe.exitCode, diagnostic).toBe(0);
+    yield* Deferred.await(streamEnded);
     expect(pi.harness.endpoint.requestCount).toBe(0);
   }).pipe(Effect.provide(layer)),
 );

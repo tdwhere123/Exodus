@@ -35,6 +35,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import * as ScheduledTasksTestkit from "./ScheduledTaskService.testkit.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
@@ -199,7 +200,7 @@ it.effect(
         Effect.gen(function* () {
           yield* Layer.build(
             Layer.provideMerge(
-              ScheduledTaskService.layer,
+              ScheduledTasksTestkit.layer,
               Layer.mergeAll(
                 ManagedPolicy.layerTest(),
                 Layer.mock(ThreadLaunchService.ThreadLaunchService)({
@@ -293,7 +294,7 @@ it.effect(
         Effect.gen(function* () {
           yield* Layer.build(
             Layer.provideMerge(
-              ScheduledTaskService.layer,
+              ScheduledTasksTestkit.layer,
               Layer.mergeAll(
                 ManagedPolicy.layerTest(),
                 Layer.mock(ThreadLaunchService.ThreadLaunchService)({
@@ -357,7 +358,7 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
     const subscribed = yield* Deferred.make<void>();
     const running = yield* Deferred.make<void>();
     const removed = yield* Deferred.make<void>();
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -415,7 +416,10 @@ it.effect("thread cleanup notifies subscribers and a finishing run cannot recrea
       yield* service.deleteForThread(threadId);
       yield* Deferred.await(removed);
       yield* Deferred.succeed(release, undefined);
-      yield* Fiber.join(run);
+      assert.include(
+        (yield* Fiber.join(run).pipe(Effect.flip)).message,
+        "authorized schedule task target changed",
+      );
       assert.lengthOf((yield* service.list()).tasks, 0);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
@@ -432,7 +436,7 @@ it.effect.each([
     const ended = yield* Deferred.make<void>();
     const sent = yield* Ref.make("");
     const run = { id: "run:2", status: outcome.status, rootNodeId: "node:root" };
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -523,7 +527,7 @@ it.effect("a one-time task is removed once its turn completes", () =>
     const ended = yield* Deferred.make<void>();
     const sent = yield* Ref.make("");
     const run = { id: "run:1", status: "completed", rootNodeId: "node:root" };
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -595,7 +599,7 @@ it.effect("a paused one-time task run by hand before its time is kept", () =>
     const outcomeRead = yield* Deferred.make<void>();
     const sent = yield* Ref.make("");
     const run = { id: "run:1", status: "completed", rootNodeId: "node:root" };
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -659,7 +663,7 @@ it.effect("a reserved bound run refuses to follow its thread into a different pr
     const promoted = ProjectId.make("project:promoted");
     const sends = yield* Ref.make(0);
     const sql = yield* SqlClient.SqlClient;
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -718,7 +722,7 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
     const launches = yield* Ref.make(0);
     const sends = yield* Ref.make<Array<{ threadId: ThreadId; freshContext?: boolean }>>([]);
     const launched = ThreadId.make("thread:fresh-session-task");
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -827,7 +831,7 @@ it.effect("a refused dispatch records its refusal, and opaque causes stay generi
       [new Error("private-nested-secret"), generic],
     ] as const;
     const failure = yield* Ref.make<unknown>(undefined);
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -874,7 +878,7 @@ it.effect("a refused dispatch records its refusal, and opaque causes stay generi
 
 it.effect("a first run whose thread was deleted before it bound removes the task", () =>
   Effect.gen(function* () {
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -915,7 +919,8 @@ it.effect("a first run whose thread was deleted before it bound removes the task
         runtimeMode: "full-access",
         interactionMode: "default",
       });
-      yield* service.runNow({ id: task.id });
+      const result = yield* service.runNow({ id: task.id }).pipe(Effect.flip);
+      assert.include(result.message, "authorized schedule task target changed");
       assert.deepEqual((yield* service.list()).tasks, []);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
@@ -927,7 +932,7 @@ it.effect.each(["recreated under the same id", "moved to another project"] as co
     Effect.gen(function* () {
       const launching = yield* Deferred.make<void>();
       const proceed = yield* Deferred.make<void>();
-      const layer = ScheduledTaskService.layer.pipe(
+      const layer = ScheduledTasksTestkit.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
             ManagedPolicy.layerTest(),
@@ -968,7 +973,9 @@ it.effect.each(["recreated under the same id", "moved to another project"] as co
           interactionMode: "default",
         } as const;
         const { task: authorized } = yield* service.upsert(input);
-        const run = yield* Effect.forkChild(service.runNow({ id: input.id }));
+        const run = yield* Effect.forkChild(
+          service.runNow({ id: input.id }, authorized).pipe(Effect.flip),
+        );
         yield* Deferred.await(launching);
         if (change === "recreated under the same id") {
           yield* service.delete({ id: input.id });
@@ -977,8 +984,10 @@ it.effect.each(["recreated under the same id", "moved to another project"] as co
         } else {
           yield* service.upsert({ ...input, projectId: ProjectId.make("project:moved") });
         }
+        const before = (yield* service.list()).tasks;
         yield* Deferred.succeed(proceed, undefined);
-        yield* Fiber.await(run);
+        assert.include((yield* Fiber.join(run)).message, "authorized schedule task target changed");
+        assert.deepEqual((yield* service.list()).tasks, before);
 
         const replacement = (yield* service.list()).tasks.find((task) => task.id === input.id);
         assert.equal(replacement?.threadId, null);
@@ -1008,7 +1017,7 @@ it.effect.each(["recreated under the same id", "moved to another project"] as co
 
 it.effect("refuses saving an enabled task above the policy ceiling", () =>
   Effect.gen(function* () {
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest({
@@ -1091,7 +1100,7 @@ it.effect("checks a task's destination thread only when the destination changes"
       ]),
     );
     const consumed = yield* Ref.make(0);
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
@@ -1169,7 +1178,7 @@ it.effect("checks a task's destination thread only when the destination changes"
 it.effect("a run interrupted right after it reserves the task does not block the next run", () =>
   Effect.gen(function* () {
     const launches = yield* Ref.make(0);
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),

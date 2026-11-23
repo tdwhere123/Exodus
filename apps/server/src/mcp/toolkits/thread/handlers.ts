@@ -15,6 +15,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   authorizeScheduledTask,
+  requireNativeScheduledTaskMutation,
   authorizeTarget,
   targetVisible,
 } from "../../../exodus/authorization/McpAccess.ts";
@@ -115,6 +116,8 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* requireNativeScheduledTaskMutation(scope);
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
       const target = tasks.find((task) => task.id === input.taskId);
@@ -123,7 +126,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           code: "invalid_request",
           message: "The scheduled task was not found.",
         });
-      const scope = yield* McpInvocationContext.McpInvocationContext;
       yield* authorizeScheduledTask(scope, target);
       const { task, threadId } = yield* scheduler
         .runNow({ id: input.taskId }, target)

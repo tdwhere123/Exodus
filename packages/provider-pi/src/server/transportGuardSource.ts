@@ -10,6 +10,7 @@ import https from "node:https";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { fileURLToPath, pathToFileURL, urlToHttpOptions } from "node:url";
 import { once } from "node:events";
+import { Readable, pipeline } from "node:stream";
 
 const localRequest = http.request;
 
@@ -50,6 +51,7 @@ if (mcp.origin !== endpoint.origin || mcp.pathname !== "/mcp" ||
 let transportFetch = globalThis.fetch.bind(globalThis);
 let TransportWebSocket = globalThis.WebSocket;
 let TransportRequest = globalThis.Request;
+const LoopbackResponse = globalThis.Response;
 let installingTransport = false;
 let installedTransport = false;
 const signalTimeout = AbortSignal.timeout.bind(AbortSignal);
@@ -86,10 +88,49 @@ async function guardedFetch(input, init) {
         (request.headers.has("host") && request.headers.get("host") !== mcp.host)) {
       throw new Error("Pi MCP requests require the local bridge route.");
     }
-    return transportFetch(request);
+    return fetchMcpLoopback(request);
   }
   await guard.permit(request.signal);
   return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
+}
+
+function fetchMcpLoopback(request) {
+  request.signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const outgoing = localRequest({
+      ...mcpOptions,
+      method: "POST",
+      headers: Object.fromEntries(request.headers),
+      agent: mcpAgent,
+      signal: request.signal,
+    }, (incoming) => {
+      const status = incoming.statusCode;
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        incoming.destroy();
+        reject(new TypeError("Pi MCP requests cannot follow redirects."));
+        return;
+      }
+      const headers = [];
+      for (let i = 0; i < incoming.rawHeaders.length; i += 2) {
+        headers.push(incoming.rawHeaders.slice(i, i + 2));
+      }
+      const bodyless = status === 204 || status === 205 || status === 304;
+      if (bodyless) incoming.resume();
+      try {
+        resolve(new LoopbackResponse(bodyless ? null : Readable.toWeb(incoming), {
+          status, statusText: incoming.statusMessage, headers,
+        }));
+      } catch (error) {
+        incoming.destroy();
+        reject(error);
+      }
+    });
+    outgoing.once("error", (error) => reject(request.signal.reason ?? error));
+    if (request.body === null) outgoing.end();
+    else pipeline(Readable.fromWeb(request.body), outgoing, (error) => {
+      if (error) reject(request.signal.reason ?? error);
+    });
+  });
 }
 
 // Node invokes the writable implementation for both individual and corked

@@ -168,7 +168,6 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       layerProviderEventIngestorProvided,
       ProjectionStore.layer,
       ProviderInstallationGate.layer,
-      SourceAuthorization.layer,
     ),
   ),
 );
@@ -256,7 +255,6 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerCheckpointServiceProvided,
       CommandPolicy.layer,
       layerStores,
-      SourceAuthorization.layer,
       layerEventSink,
       layerCommandReceiptStoreProvided,
       layerContextHandoffServiceProvided,
@@ -348,6 +346,7 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerThreadManagementProvided,
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
+      layerSourceAuthorization,
     ),
   ),
 );
@@ -438,13 +437,11 @@ export const layer = Layer.mergeAll(
 );
 
 export const layerProduction = Layer.mergeAll(
-  layerSourceAuthorization,
   CommandAdmission.layer.pipe(Layer.provide(layerStores)),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),
-  layer.pipe(Layer.provide(layerManagedProjectFoldersProvided)),
-  layerManagedProjectFoldersProvided,
+  layer,
   layerThreadLaunchProvided,
   layerScheduledTaskProvided,
   layerWorkflowsProvided,
@@ -469,6 +466,9 @@ export const layerProduction = Layer.mergeAll(
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
+  // Cleanup constructs the scheduler and its orchestration dependencies in the same MemoMap.
+  Layer.provideMerge(layerSourceAuthorization),
+  Layer.provideMerge(layerManagedProjectFoldersProvided),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),

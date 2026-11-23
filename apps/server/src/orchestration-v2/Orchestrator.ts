@@ -551,7 +551,11 @@ export interface OrchestratorV2Shape {
   >;
   readonly getThreadShell: (
     threadId: ThreadId,
+    options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, OrchestratorV2Error>;
+  readonly findThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2AppThread | null, OrchestratorV2Error>;
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
@@ -16033,14 +16037,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
-        const targetProject = yield* DispatchTargetProject;
-        if (targetProject !== undefined && targetProject !== thread.projectId) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "The destination thread belongs to a different project.",
-          });
-        }
         const guestSend =
           command.guestMessageId === undefined
             ? undefined
@@ -16360,6 +16356,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     if (Option.isSome(existingReceipt)) {
       return yield* replayCommandReceipt(command, existingReceipt.value);
+    }
+
+    if (command.type === "message.dispatch") {
+      const targetProject = yield* DispatchTargetProject;
+      if (targetProject !== undefined) {
+        const thread = yield* projectionStore
+          .getThread(command.threadId)
+          .pipe(mapDispatchError(command));
+        if (targetProject !== thread.projectId) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The destination thread belongs to a different project.",
+          });
+        }
+      }
     }
 
     const execution = yield* prepareExecutionDispatch(
@@ -17437,11 +17449,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           Effect.map(Effect.mapError(shellProjectionError)),
         );
     }),
-    getThreadShell: Effect.fn("OrchestratorV2.getThreadShell")(function (threadId) {
+    getThreadShell: Effect.fn("OrchestratorV2.getThreadShell")(function (threadId, options) {
       return projectionStore
-        .getThreadShell(threadId)
+        .getThreadShell(threadId, options)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
+    findThread,
     findGuestShareThreadId: Effect.fn("OrchestratorV2.findGuestShareThreadId")(function (shareId) {
       return projectionStore
         .findGuestShareThreadId(shareId)

@@ -34,7 +34,7 @@ const hostArchitecture = Effect.runSync(HostProcess.Architecture);
 const artifactKey = `${hostPlatform}-${hostArchitecture}` as keyof typeof pins.pi.artifacts;
 const piTestArtifact: PiArtifact | undefined = pins.pi.artifacts[artifactKey];
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const piTestExecutable =
+export const piTestExecutable =
   process.env.EXODUS_TEST_PI_EXECUTABLE ||
   (piTestArtifact === undefined ? "" : expandHome(piTestArtifact.executablePath));
 

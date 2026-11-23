@@ -23,6 +23,7 @@ import {
   insertConversation,
   insertSource,
   layer,
+  layerWithManagedFolders,
   mainCaller,
   privateSourceId,
   projectA,
@@ -81,13 +82,11 @@ it.effect("denies a scratch binding after its backing thread moves even before i
     assert.deepEqual(yield* auth.authorizeThreadOrProjectTool(threadId, { threadId }), denied);
   }).pipe(
     Effect.provide(
-      layer.pipe(
-        Layer.provide(
-          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-            namedProjectsRoot: "/projects",
-            isScratchProject: (id) => Effect.succeed(id === projectA),
-          }),
-        ),
+      layerWithManagedFolders(
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+          isScratchProject: (id) => Effect.succeed(id === projectA),
+        }),
       ),
     ),
   ),

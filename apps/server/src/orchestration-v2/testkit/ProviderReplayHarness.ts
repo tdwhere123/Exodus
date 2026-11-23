@@ -27,6 +27,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
+import { layerNoScratchProjects } from "../../exodus/authorization/Authorization.testkit.ts";
 import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
@@ -327,7 +328,9 @@ export function layerWithRegistry<Error>(
   const layerAuthorization =
     options.executionMcp === undefined
       ? Layer.empty
-      : SourceAuthorization.layer.pipe(Layer.provide(layerDatabase));
+      : SourceAuthorization.layer.pipe(
+          Layer.provide(Layer.merge(layerDatabase, layerNoScratchProjects)),
+        );
   const layerMcpSessions =
     options.executionMcp === undefined
       ? McpProviderSessions.layer

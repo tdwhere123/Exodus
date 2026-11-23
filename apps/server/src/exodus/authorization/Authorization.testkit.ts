@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { admissionLayer } from "../admission/Admission.testkit.ts";
 import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
@@ -38,9 +39,19 @@ export const roomId = RoomId.make("room:authz");
 export const sourceId = SourceId.make("source:project");
 export const privateSourceId = SourceId.make("source:private");
 
-export const layer = Layer.mergeAll(SourceAuthorization.layer, admissionLayer).pipe(
-  Layer.provideMerge(layerReaderDatabase),
-);
+export const layerNoScratchProjects = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+  namedProjectsRoot: "/fixture",
+  isScratchProject: () => Effect.succeed(false),
+});
+
+export const layerWithManagedFolders = (
+  folders: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>,
+) =>
+  Layer.mergeAll(SourceAuthorization.layer.pipe(Layer.provide(folders)), admissionLayer).pipe(
+    Layer.provideMerge(layerReaderDatabase),
+  );
+
+export const layer = layerWithManagedFolders(layerNoScratchProjects);
 
 export const insertBot = Effect.fn("AuthorizationFixture.insertBot")(function* (
   id: BotId,

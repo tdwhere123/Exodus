@@ -16,7 +16,6 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -362,11 +361,7 @@ export class SourceAuthorization extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const managedFolders = Option.getOrUndefined(
-    yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
-  );
-  const isScratchProject: ScratchProjectCheck =
-    managedFolders?.isScratchProject ?? (() => Effect.succeed(false));
+  const { isScratchProject } = yield* ManagedProjectFolders.ManagedProjectFolders;
   const run = <A>(effect: Effect.Effect<A, SqlError | InternalFault, SqlClient.SqlClient>) =>
     sql
       .withTransaction(effect)

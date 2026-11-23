@@ -8,10 +8,8 @@ import {
   CommandId,
   ProviderInstanceId,
   RunId,
-  ScheduledTaskId,
   ThreadId,
   TurnItemId,
-  type ScheduledTask,
 } from "@t3tools/contracts";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
@@ -299,20 +297,16 @@ const layerProjectServices = RuntimeLayer.layerProjectService.pipe(
 );
 
 it.live(
-  "refuses unbound protected schedules and stops a bound schedule after grant revocation",
+  "lists authorized schedules, refuses protected mutations and denies a firing after revocation",
   () =>
     Effect.gen(function* () {
       yield* seedMainBot();
+      yield* seedOtherBot();
       yield* grantProject("grant-bound-schedule");
-      let sends = 0;
+      const nativeId = ThreadId.make("thread:native-schedule");
       const threadLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) => Effect.succeed(shellFor(id)),
         getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
-        sendToThread: () =>
-          Effect.sync(() => {
-            sends++;
-            return {} as never;
-          }),
       });
       const services = yield* Layer.build(
         Layer.merge(
@@ -332,7 +326,7 @@ it.live(
         workspaceRoot: yield* fs.makeTempDirectoryScoped(),
       });
       const http = yield* makeExecutionHttp(
-        McpHttpServer.layerOrchestratorToolkit.pipe(
+        Layer.merge(McpHttpServer.layerOrchestratorToolkit, McpHttpServer.layerThreadToolkit).pipe(
           Layer.provide(Layer.mergeAll(layerTargets, threadLayer, Layer.succeedContext(services))),
         ),
       );
@@ -342,27 +336,64 @@ it.live(
         ordinal: 1,
         cwd: "/workspace",
         modelSelection,
-        allowedToolIds: ["mcp__t3-code__schedule_task"],
+        allowedToolIds: [
+          "schedule_task",
+          "list_scheduled_tasks",
+          "delete_scheduled_task",
+          "run_scheduled_task_now",
+        ].map((name) => `mcp__t3-code__${name}`),
       });
       const { config } = yield* http.issue(runId, instanceId);
       const session = yield* initializeMcp(config);
-      const schedule = { prompt: "Check in", schedule: { type: "interval", everyMs: 60_000 } };
-      const unbound = yield* invoke(config, session, "schedule_task", {
-        ...schedule,
-        bindToCurrentThread: false,
-      });
-      expect(unbound).toContain("capability_denied");
-      expect((yield* tasks.list()).tasks).toEqual([]);
-      expect(yield* invoke(config, session, "schedule_task", schedule)).toContain("Check in");
-      const [task] = (yield* tasks.list()).tasks;
-      if (task === undefined) return yield* Effect.die("Expected a saved bound schedule");
-      expect(task.threadId).toBe(threadId);
+      const schedule = { type: "interval", everyMs: 60_000 } as const;
+      const save = (title: string, target: ThreadId) =>
+        tasks.upsert({
+          title,
+          prompt: title,
+          projectId: projectA,
+          threadId: target,
+          enabled: false,
+          schedule,
+          workspaceStrategy: { type: "root" },
+          modelSelection: shellFor(target).modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        });
+      const { task } = yield* save("Own schedule", threadId);
+      const { task: native } = yield* save("Native schedule", nativeId);
+      const { task: peer } = yield* save("Private peer schedule", otherThreadId);
+      const saved = yield* tasks.list();
+      const list = yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectA });
+      expect(list).toContain(task.title);
+      expect(list).toContain(native.title);
+      expect(list).not.toContain(peer.title);
       expect(
-        yield* invoke(config, session, "schedule_task", {
-          scheduledTaskId: task.id,
-          bindToCurrentThread: false,
-        }),
-      ).toContain("capability_denied");
+        yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectB }),
+      ).toContain("project_grant_missing");
+      for (const bindToCurrentThread of [true, false]) {
+        expect(
+          yield* invoke(config, session, "schedule_task", {
+            prompt: "Check in",
+            schedule,
+            bindToCurrentThread,
+          }),
+        ).toContain("capability_denied");
+      }
+      for (const target of [task, native, peer]) {
+        expect(
+          yield* invoke(config, session, "schedule_task", {
+            scheduledTaskId: target.id,
+            enabled: true,
+          }),
+        ).toContain("capability_denied");
+        expect(
+          yield* invoke(config, session, "delete_scheduled_task", { scheduledTaskId: target.id }),
+        ).toContain("capability_denied");
+        expect(
+          yield* invoke(config, session, "run_scheduled_task_now", { taskId: target.id }),
+        ).toContain("capability_denied");
+      }
+      expect(yield* tasks.list()).toEqual(saved);
       yield* revokeProject("revoke-bound-schedule");
       const result = yield* tasks.runNow({ id: task.id });
       expect(result.threadId).toBeNull();
@@ -370,7 +401,6 @@ it.live(
         lastRunStatus: "failed",
         lastRunError: expect.stringContaining("binding_invalidated"),
       });
-      expect(sends).toBe(0);
     }).pipe(
       Effect.provide(Layer.mergeAll(authorizationLayer, NodeServices.layer, NodeCrypto.layer)),
     ),
@@ -452,30 +482,32 @@ it.live(
         });
       }
       const sourceMessageId = MessageId.make("inherited-message");
-      yield* store.apply({
-        id: EventId.make("created:inherited-run"),
-        type: "run.created",
-        threadId: sourceId,
-        runId: sourceRunId,
-        occurredAt: now,
-        payload: {
-          id: sourceRunId,
-          threadId: sourceId,
-          ordinal: 1,
-          modelSelection: parentThread.modelSelection,
-          providerInstanceId: instanceId,
-          providerThreadId: null,
-          userMessageId: sourceMessageId,
-          rootNodeId: null,
-          activeAttemptId: null,
-          status: "completed",
-          requestedAt: now,
-          startedAt: now,
-          completedAt: now,
-          checkpointId: null,
-          contextHandoffId: null,
-        },
-      });
+      const addRun = (id: ThreadId, runId: RunId) =>
+        store.apply({
+          id: EventId.make(`created:${runId}`),
+          type: "run.created",
+          threadId: id,
+          runId,
+          occurredAt: now,
+          payload: {
+            id: runId,
+            threadId: id,
+            ordinal: 1,
+            modelSelection: parentThread.modelSelection,
+            providerInstanceId: instanceId,
+            providerThreadId: null,
+            userMessageId: sourceMessageId,
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: now,
+            startedAt: now,
+            completedAt: now,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+      yield* addRun(sourceId, sourceRunId);
       const addItem = (
         owner: ThreadId,
         runId: RunId | null,
@@ -517,7 +549,11 @@ it.live(
             layerTargets,
             Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
             Layer.mock(ThreadManagement.ThreadManagementService)({
-              getThreadShell: (id) => store.getThreadShell(id).pipe(Effect.orDie),
+              getThreadShell: (id, options) => store.getThreadShell(id, options).pipe(Effect.orDie),
+              findThread: (id) => store.findThread(id).pipe(Effect.orDie),
+              listProjectThreads: ({ projectId }) =>
+                store.listActiveThreads(projectId).pipe(Effect.orDie),
+              getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
               getThreadRecords: (id, fields, filter) =>
                 store.getThreadRecords(id, fields, filter).pipe(Effect.orDie),
               getProjectThreadRecords: ({ threadId }, fields, filter) =>
@@ -537,7 +573,7 @@ it.live(
         ordinal: 1,
         cwd: "/workspace",
         modelSelection,
-        allowedToolIds: ["mcp__t3-code__t3_thread_read"],
+        allowedToolIds: ["mcp__t3-code__t3_thread_read", "mcp__t3-code__t3_thread_list"],
       });
       const { config } = yield* http.issue(runId, instanceId);
       const session = yield* initializeMcp(config);
@@ -545,6 +581,16 @@ it.live(
         threadId: forkId,
         view: "activity",
       });
+      const list = invoke(config, session, "t3_thread_list", {});
+      const sql = yield* SqlClient.SqlClient;
+      // Reading the denied ancestor's message index would fail on this payload.
+      yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = 'invalid-json'
+        WHERE thread_id = ${sourceId} AND turn_item_id = 'inherited-answer'`;
+      const hiddenList = yield* list;
+      expect(hiddenList).not.toContain(sourceId);
+      expect(JSON.parse(hiddenList).result.structuredContent.threads).toContainEqual(
+        expect.objectContaining({ threadId: forkId, parentThreadId: null, itemCount: 1 }),
+      );
       const hidden = yield* read;
       expect(hidden).toContain("local-answer");
       expect(hidden).not.toContain(sourceId);
@@ -557,113 +603,54 @@ it.live(
         hasMore: false,
         earlierPosition: null,
       });
+      const olderId = ThreadId.make("thread:authorized-older-ancestor");
+      const olderRun = RunId.make("authorized-older-run");
+      yield* store.apply({
+        id: EventId.make("created:authorized-older-thread"),
+        type: "thread.created",
+        threadId: olderId,
+        occurredAt: now,
+        payload: idleThreadProjection(shellFor(olderId)).thread,
+      });
+      yield* addRun(olderId, olderRun);
+      yield* addItem(olderId, olderRun, "assistant_message", "authorized-older-answer", 1);
+      yield* store.apply({
+        id: EventId.make("made-intermediate-fork"),
+        type: "thread.metadata-updated",
+        threadId: sourceId,
+        occurredAt: now,
+        payload: {
+          ...parentThread,
+          lineage: { rootThreadId: olderId, parentThreadId: olderId, relationshipToParent: "fork" },
+          forkedFrom: { type: "run", threadId: olderId, runId: olderRun },
+        },
+      });
+      const throughDenied = yield* read;
+      expect(throughDenied).toContain("authorized-older-answer");
+      expect(throughDenied).not.toContain(sourceId);
+      expect(throughDenied).not.toContain(sourceRunId);
+      expect(JSON.parse(throughDenied).result.structuredContent).toMatchObject({
+        thread: { parentThreadId: null, itemCount: 2 },
+        items: [{ sourceThreadId: olderId }, { sourceThreadId: forkId }],
+      });
+      yield* addItem(sourceId, sourceRunId, "assistant_message", "inherited-answer", 1);
       yield* grantProject("grant-fork-ancestor", { projectId: projectB });
+      expect(JSON.parse(yield* list).result.structuredContent.threads).toContainEqual(
+        expect.objectContaining({ threadId: forkId, parentThreadId: sourceId, itemCount: 6 }),
+      );
+      expect(
+        yield* sql`SELECT 1 FROM exodus_binding_source_dependencies
+        WHERE binding_id = ${mainCaller.bindingId} AND project_id = ${projectB}`,
+      ).toHaveLength(1);
       const visible = yield* read;
       expect(visible).toContain("inherited-answer");
       expect(visible).toContain("inherited-activity");
       expect(visible).toContain(sourceId);
       yield* revokeProject("revoke-fork-ancestor", { projectId: projectB });
-      const sql = yield* SqlClient.SqlClient;
       expect(
         yield* sql`SELECT status, invalidation_reason FROM exodus_execution_bindings WHERE binding_id = ${mainCaller.bindingId}`,
       ).toEqual([{ status: "invalidated", invalidation_reason: "grant_revoked" }]);
     }).pipe(Effect.provide(ProjectionStore.layer.pipe(Layer.provideMerge(authorizationLayer)))),
-);
-
-it.live("checks project grants and thread privacy before listing or mutating scheduled tasks", () =>
-  Effect.gen(function* () {
-    yield* seedMainBot();
-    yield* seedOtherBot();
-    yield* grantProject("grant-scheduled-tasks");
-    const time = "2026-11-20T00:00:00.000Z";
-    const own: ScheduledTask = {
-      id: ScheduledTaskId.make("own-task"),
-      title: "Own task",
-      prompt: "Own scheduled work",
-      projectId: projectA,
-      threadId,
-      enabled: true,
-      schedule: { type: "interval", everyMs: 60_000 },
-      workspaceStrategy: { type: "root" },
-      modelSelection: shellFor(threadId).modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      createdBy: "user",
-      creationSource: "web",
-      createdAt: time,
-      updatedAt: time,
-      nextRunAt: null,
-      lastRunAt: null,
-      lastRunStatus: "never",
-      lastRunError: null,
-      runCount: 0,
-    };
-    const privateTask: ScheduledTask = {
-      ...own,
-      id: ScheduledTaskId.make("peer-task"),
-      title: "Peer's private schedule",
-      threadId: otherThreadId,
-    };
-    const otherProject: ScheduledTask = {
-      ...own,
-      id: ScheduledTaskId.make("other-project-task"),
-      projectId: projectB,
-      threadId: foreignThreadId,
-    };
-    const tasks = [own, privateTask, otherProject];
-    const registrations = Layer.merge(
-      McpHttpServer.layerThreadToolkit,
-      McpHttpServer.layerOrchestratorToolkit,
-    ).pipe(
-      Layer.provide(
-        Layer.merge(
-          layerTargets,
-          Layer.mock(ScheduledTasks.ScheduledTaskService)({
-            list: () => Effect.succeed({ tasks }),
-          }),
-        ),
-      ),
-    );
-    const http = yield* makeExecutionHttp(registrations);
-    const runId = RunId.make("scheduled-tools");
-    yield* seedExecutionRun({
-      runId,
-      ordinal: 1,
-      cwd: "/workspace",
-      modelSelection,
-      allowedToolIds: [
-        "list_scheduled_tasks",
-        "schedule_task",
-        "delete_scheduled_task",
-        "run_scheduled_task_now",
-      ].map((name) => `mcp__t3-code__${name}`),
-    });
-    const { config } = yield* http.issue(runId, instanceId);
-    const session = yield* initializeMcp(config);
-    const list = yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectA });
-    expect(list).toContain("Own scheduled work");
-    expect(list).not.toContain("Peer's private schedule");
-    expect(
-      yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectB }),
-    ).toContain("project_grant_missing");
-    for (const [target, reason] of [
-      [privateTask, "cross_conversation_denied"],
-      [otherProject, "project_grant_missing"],
-    ] as const) {
-      expect(
-        yield* invoke(config, session, "schedule_task", {
-          scheduledTaskId: target.id,
-          enabled: false,
-        }),
-      ).toContain(reason);
-      expect(
-        yield* invoke(config, session, "delete_scheduled_task", { scheduledTaskId: target.id }),
-      ).toContain(reason);
-      expect(
-        yield* invoke(config, session, "run_scheduled_task_now", { taskId: target.id }),
-      ).toContain(reason);
-    }
-  }).pipe(Effect.provide(authorizationLayer)),
 );
 
 it.live("applies project grants to issue, pull request and project MCP tools", () =>
