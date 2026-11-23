@@ -12,25 +12,25 @@
 
 状态取值：`planned` / `in_progress` / `in_review` / `done` / `blocked`。完成时在卡片“完成记录”写提交与验证结果，并更新本表。
 
-| 卡                                                     | 名称                                        | 状态    | 依赖        | 实现（分片配比）          | 评审       |
-| ------------------------------------------------------ | ------------------------------------------- | ------- | ----------- | ------------------------- | ---------- |
-| [B0](backend/B0-repo-import-and-isolation.md)          | 仓库导入与本机隔离                          | done    | —           | Grok + Sol 收尾           | 协调者检查 |
-| [B1](backend/B1-pi-only-runtime.md)                    | 只保留 Pi                                   | planned | B0          | 3×Grok + Sol → Grok 收口  | Neon       |
-| [B2](backend/B2-domain-skeleton-and-admission.md)      | 领域骨架、接纳与投影                        | planned | B0          | Sol 基座 → Sol + Grok     | 双评审     |
-| [B3](backend/B3-execution-boundary.md)                 | Pi 执行边界：冻结、工具上限、发送屏障、准入 | planned | B1, B2      | 2×Sol + Grok → Sol 收口   | 双评审     |
-| [B4](backend/B4-persona.md)                            | 人格与上下文装配                            | planned | B2, B3      | Grok + Sol → Grok 收口    | Astra      |
-| [B5](backend/B5-bot-and-main.md)                       | Bot 与 Main 发送、队列、停止                | planned | B3, B4      | Grok + Sol → Sol 收口     | 双评审     |
-| [B6](backend/B6-segments-and-continuity.md)            | 执行段、空闲压缩、交接与轨道投影            | planned | B5          | 2×Sol + Grok → Sol 收口   | 双评审     |
-| [B7](backend/B7-room.md)                               | Room                                        | planned | B6, B8      | Grok + Sol → Sol 收口     | 双评审     |
-| [B8](backend/B8-worker.md)                             | Worker 与完成不唤醒                         | planned | B5          | Grok + Sol → Sol 收口     | 双评审     |
-| [B9](backend/B9-fork.md)                               | 严格 Fork 与带摘要续接                      | planned | B6, B8      | Sol + Grok → Sol 收口     | Astra      |
-| [B10](backend/B10-rich-content-and-artifacts.md)       | 富内容与产物                                | planned | B5, B7      | Grok + Sol → Grok 收口    | 双评审     |
-| [B11](backend/B11-lifecycle-and-recovery.md)           | 生命周期与恢复                              | planned | B5–B10, B12 | Grok + Sol → Sol 收口     | Astra      |
-| [B12](backend/B12-inherited-features-bot-ownership.md) | 继承功能的后端 Bot 化                       | planned | B5, B7, B8  | 2×Grok + Sol → Grok 收口  | 双评审     |
-| [B13](backend/B13-backend-acceptance.md)               | 后端整体验收与调试检查条                    | planned | B0–B12      | 2×Grok + Sol → 协调者收口 | 协调者检查 |
-| [F0](frontend/F0-frontend-design.md)                   | 前端设计                                    | planned | —           | 协调者 + 用户             | Neon       |
-| F1                                                     | personal agent Web 实现                     | planned | F0, B13     | F0 后拆卡                 | F0 后定    |
-| F2                                                     | ui-craft 收尾                               | planned | F1          | F0 后拆卡                 | F0 后定    |
+| 卡                                                     | 名称                                        | 状态        | 依赖        | 实现（分片配比）          | 评审       |
+| ------------------------------------------------------ | ------------------------------------------- | ----------- | ----------- | ------------------------- | ---------- |
+| [B0](backend/B0-repo-import-and-isolation.md)          | 仓库导入与本机隔离                          | done        | —           | Grok + Sol 收尾           | 协调者检查 |
+| [B1](backend/B1-pi-only-runtime.md)                    | 只保留 Pi                                   | in_progress | B0          | 3×Grok + Sol → Grok 收口  | Neon       |
+| [B2](backend/B2-domain-skeleton-and-admission.md)      | 领域骨架、接纳与投影                        | in_progress | B0          | Sol 基座 → Sol + Grok     | 双评审     |
+| [B3](backend/B3-execution-boundary.md)                 | Pi 执行边界：冻结、工具上限、发送屏障、准入 | planned     | B1, B2      | 2×Sol + Grok → Sol 收口   | 双评审     |
+| [B4](backend/B4-persona.md)                            | 人格与上下文装配                            | planned     | B2, B3      | Grok + Sol → Grok 收口    | Astra      |
+| [B5](backend/B5-bot-and-main.md)                       | Bot 与 Main 发送、队列、停止                | planned     | B3, B4      | Grok + Sol → Sol 收口     | 双评审     |
+| [B6](backend/B6-segments-and-continuity.md)            | 执行段、空闲压缩、交接与轨道投影            | planned     | B5          | 2×Sol + Grok → Sol 收口   | 双评审     |
+| [B7](backend/B7-room.md)                               | Room                                        | planned     | B6, B8      | Grok + Sol → Sol 收口     | 双评审     |
+| [B8](backend/B8-worker.md)                             | Worker 与完成不唤醒                         | planned     | B5          | Grok + Sol → Sol 收口     | 双评审     |
+| [B9](backend/B9-fork.md)                               | 严格 Fork 与带摘要续接                      | planned     | B6, B8      | Sol + Grok → Sol 收口     | Astra      |
+| [B10](backend/B10-rich-content-and-artifacts.md)       | 富内容与产物                                | planned     | B5, B7      | Grok + Sol → Grok 收口    | 双评审     |
+| [B11](backend/B11-lifecycle-and-recovery.md)           | 生命周期与恢复                              | planned     | B5–B10, B12 | Grok + Sol → Sol 收口     | Astra      |
+| [B12](backend/B12-inherited-features-bot-ownership.md) | 继承功能的后端 Bot 化                       | planned     | B5, B7, B8  | 2×Grok + Sol → Grok 收口  | 双评审     |
+| [B13](backend/B13-backend-acceptance.md)               | 后端整体验收与调试检查条                    | planned     | B0–B12      | 2×Grok + Sol → 协调者收口 | 协调者检查 |
+| [F0](frontend/F0-frontend-design.md)                   | 前端设计                                    | planned     | —           | 协调者 + 用户             | Neon       |
+| F1                                                     | personal agent Web 实现                     | planned     | F0, B13     | F0 后拆卡                 | F0 后定    |
+| F2                                                     | ui-craft 收尾                               | planned     | F1          | F0 后拆卡                 | F0 后定    |
 
 ## 3. 依赖与并行车道
 

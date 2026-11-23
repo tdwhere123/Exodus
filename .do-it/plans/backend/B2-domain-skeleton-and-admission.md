@@ -1,8 +1,8 @@
 # B2 — 领域骨架、接纳与投影
 
-| 状态    | 依赖 | 实现                                              | 评审                   |
-| ------- | ---- | ------------------------------------------------- | ---------------------- |
-| planned | B0   | GPT-6.2 Sol high 基座 → Sol + Grok 4.6 xhigh 并行 | 双评审（Astra + Neon） |
+| 状态        | 依赖 | 实现                                              | 评审                   |
+| ----------- | ---- | ------------------------------------------------- | ---------------------- |
+| in_progress | B0   | GPT-6.2 Sol high 基座 → Sol + Grok 4.6 xhigh 并行 | 双评审（Astra + Neon） |
 
 **规范**：[architecture §1–§6](../../specs/architecture.md#1-运行结构与目录)、[architecture §10](../../specs/architecture.md#10-项目准入与来源授权)、[architecture §12](../../specs/architecture.md#12-alaya-二期合同)。
 
@@ -53,4 +53,18 @@ Exodus 的身份、合同、表、业务回执、effect、领域投影与订阅�
 
 ## 完成记录
 
-（待填写）
+- **已合入本地 `main`**（双评审通过，待同车道 B1 合入后补挂 `packages/client-runtime/package.json` `./exodus` 导出并跑独立全量门禁，门禁通过后置 `done`）：
+  - `81412e2`（B2a）：`@t3tools/contracts/exodus` 独立合同子路径与 SQLite 迁移 `111_ExodusDomainFoundation.ts`。
+  - `25f4331`（B2b）：`CommandAdmission` 规范化回执与同事务提交、Exodus 事件解码、`EffectOutbox`/`EffectWorker` 独立通道与懒建线程、`SourceReader`、WS 投影流与真实 `SIGKILL` 崩溃恢复实测。
+  - `e481e2d`（B2c）+ `a2d8212`（合流接线）：客户端投影 reducer/订阅、`DisabledExperiencePort`、`EvidenceQuery` 挂载 `ws.ts`。
+  - `456bdc3`（R1 修复）+ `c3fcade`（R2 修复）：补齐认证命令入口 `exodus.command.dispatch` 与 `createEnvironmentRpcCommand` 绑定、T3 监管流订阅（断线/空 EOF 退避恢复与游标续订）、防冒号碰撞复合键、keyset 分页一致快照、瘦身并改用只读索引与持久 T3 回执关联 `messageId` 的 `EvidenceQuery`、专用类型化 `attempt_id` 列、`exodus_source_refs` `STRICT, WITHOUT ROWID` 墓碑防线、Admission testkit 切 Pi。
+- **双评审结论**：Astra R3 `APPROVE`（0 Critical/Major/Minor/Nit），Neon R3 `APPROVE`（0 Critical/Major/Minor）。
+- **验证结果（提交 `c3fcade`，WSL2 Linux x64 / Node `26.13.1` / pnpm `12.14.0`）**：
+  - `pnpm --filter @t3tools/contracts run typecheck`、`pnpm --filter @t3tools/client-runtime run typecheck`、`pnpm --filter t3 exec effect-tsgo tsrs --noEmit`：全部通过。
+  - 定向测试（`--maxWorkers 2`）：`packages/contracts` `src/exodus/` **8/8 通过**；`packages/client-runtime` `src/exodus/` + `src/rpc/` **57/57 通过**；`apps/server` `src/exodus/`（含 S04 三断点真杀子进程恢复、S05、S31 存储层、EvidenceQuery 全生命周期与裁剪后查询、5 表分页快照）、`Migrations.test.ts`、`111_ExodusDomainFoundation.test.ts`、`ws.test.ts`、`RpcAuthorization.test.ts` **99/99 通过**。
+  - `vp fmt --check` / `vp lint`（0 errors / 0 warnings）与串行 `vp run --concurrency-limit 1 knip:check`（3/3）均通过。
+- **T3 核心改动台账**：已登记于 [`docs/handbook/fork-baseline.md`](../../../docs/handbook/fork-baseline.md)。
+- **`NOT_VERIFIED` 与待收尾项**：
+  - 全量门禁（`pnpm install` / `build` / `typecheck` / `lint` / `test`）：待 B1 合入后同车道合并执行一次独立全量门禁。
+  - `packages/client-runtime/package.json` 的 `"./exodus"` 导出：因并行期间该 manifest 归 B1e，待 B1 合入 `main` 后一并补充。
+  - S31 实时项目/Room 来源授权归 B3、Room 多份投递同来源归 B7；浏览器端真实 WS 套接字重连与 F1 React 消费归 F1/B13。
