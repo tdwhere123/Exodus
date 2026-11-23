@@ -124,6 +124,12 @@ export const layerProjectService = ProjectService.layer.pipe(
     ),
   ),
 );
+const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
+  Layer.provide(layerProjectService),
+);
+export const layerSourceAuthorization = SourceAuthorization.layer.pipe(
+  Layer.provide(layerManagedProjectFoldersProvided),
+);
 
 const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
   Layer.provide(
@@ -305,9 +311,6 @@ export const layerProjectSetupScriptRunner = ProjectSetupScriptRunner.layer.pipe
   // Whether a thread came from a linked environment, which skips setup.
   Layer.provide(ProjectionStore.layer),
 );
-const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
-  Layer.provide(layerProjectService),
-);
 const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -435,12 +438,12 @@ export const layer = Layer.mergeAll(
 );
 
 export const layerProduction = Layer.mergeAll(
-  SourceAuthorization.layer,
+  layerSourceAuthorization,
   CommandAdmission.layer.pipe(Layer.provide(layerStores)),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),
-  layer,
+  layer.pipe(Layer.provide(layerManagedProjectFoldersProvided)),
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
   layerScheduledTaskProvided,

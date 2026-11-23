@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -230,6 +231,7 @@ const make = Effect.gen(function* () {
   const gitWorkflow = yield* GitWorkflow.GitWorkflowService;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const projects = yield* ProjectService.ProjectService;
+  const projectStore = yield* ProjectStore.ProjectStoreV2;
   const random = yield* SecureRandom.SecureRandom;
 
   // Non-recursive mkdir atomically claims a name; racers move on after AlreadyExists.
@@ -286,8 +288,8 @@ const make = Effect.gen(function* () {
       Effect.flatMap((target) =>
         target === root
           ? Effect.succeed(root)
-          : projects
-              .getByWorkspaceRoot(target)
+          : projectStore
+              .findActiveByWorkspaceRoot(target)
               .pipe(Effect.map((project) => (Option.isSome(project) ? target : root))),
       ),
       Effect.orElseSucceed(() => root),
@@ -346,7 +348,7 @@ const make = Effect.gen(function* () {
   );
 
   const isScratchRoot = (projectId: ProjectId, root: string) =>
-    projects.getById(projectId).pipe(
+    projectStore.get(projectId).pipe(
       Effect.map(
         Option.exists((project) => path.resolve(project.workspaceRoot) === path.resolve(root)),
       ),
@@ -518,4 +520,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(ManagedProjectFolders, make);
+export const layer = Layer.effect(ManagedProjectFolders, make).pipe(
+  Layer.provide(ProjectStore.layer),
+);

@@ -1,41 +1,18 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs artifact availability synchronously.
 import { describe, expect, it } from "@effect/vitest";
-import {
-  MessageId,
-  NodeId,
-  PI_DRIVER_KIND,
-  ProviderSessionId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
-import {
-  BindingId,
-  Revision,
-  SkillId,
-  SourceId,
-  type ExecutionCallerContext,
-  type ExplicitPiModelSelection,
-} from "@t3tools/contracts/exodus";
+import { PI_DRIVER_KIND, ThreadId, type OrchestrationV2ProviderThread } from "@t3tools/contracts";
+import { BindingId, Revision, SkillId, SourceId } from "@t3tools/contracts/exodus";
 import { PiDriver } from "@t3tools/provider-pi/server";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type { McpServer } from "effect/ai";
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
-import type { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
@@ -45,195 +22,18 @@ import {
   grantProject,
   insertBinding,
   insertSource,
-  layer as authorizationLayer,
   mainCaller,
   projectA,
   projectB,
   revokeProject,
-  seedMainBot,
 } from "../authorization/Authorization.testkit.ts";
-import { executionDispatchSelection } from "../runtime/executionStart.ts";
-import { resolveExecutionSkills } from "../runtime/skillResolution.ts";
 import { openSourceReader } from "../sources/SourceReader.ts";
-import {
-  initializeMcp,
-  makeExecutionHttp,
-  mcpRequest,
-  seedExecutionRun,
-} from "./executionHttpTestkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
-import { startLocalCodexEndpoint, type ModelReply } from "./localModelEndpoint.ts";
+import { initializeMcp, mcpRequest } from "./executionHttpTestkit.ts";
+import { requirePinnedPiExecutable } from "./piTestHarness.ts";
+import { startLocalCodexEndpoint } from "./localModelEndpoint.ts";
+import { fixture, launch, guardedCommand, layer } from "./piGuardedSession.testkit.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
-
-const layer = Layer.merge(piTestServices, authorizationLayer);
-
-const fixture = Effect.fn("GuardedPiFixture.make")(function* (
-  replies: readonly ModelReply[],
-  options: {
-    readonly failPermit?: boolean;
-    readonly cacheWarmer?: boolean;
-    readonly codexBaseUrl?: string;
-    readonly mcpTools?: Layer.Layer<
-      never,
-      never,
-      McpServer.McpRequest<"Requires", McpInvocationContext>
-    >;
-  } = {},
-) {
-  const harness = yield* makePiTestHarness({
-    replies,
-    ...(options.codexBaseUrl === undefined ? {} : { codexBaseUrl: options.codexBaseUrl }),
-    ...(options.cacheWarmer
-      ? {
-          modelOptions: {
-            promptCache: { short: 11 },
-            cost: { input: 100_000, output: 0, cacheRead: 0, cacheWrite: 100_000 },
-          },
-        }
-      : {}),
-  });
-  yield* seedMainBot();
-  yield* grantProject("grant-for-production-driver");
-  return { harness, http: yield* makeExecutionHttp(options.mcpTools ?? Layer.empty, options) };
-});
-
-const openExecution = Effect.fn("GuardedPiFixture.openExecution")(function* (
-  { harness, http }: Effect.Success<ReturnType<typeof fixture>>,
-  options: {
-    readonly ordinal?: number;
-    readonly tools?: readonly string[];
-    readonly catalog?: Parameters<typeof resolveExecutionSkills>[1];
-    readonly cwd?: string;
-    readonly selection?: ExplicitPiModelSelection;
-    readonly caller?: ExecutionCallerContext;
-    readonly existing?: OrchestrationV2ProviderThread;
-    readonly missingCredential?: boolean;
-  } = {},
-) {
-  const ordinal = options.ordinal ?? 1;
-  const caller = options.caller ?? mainCaller;
-  const { threadId } = caller;
-  const cwd = options.cwd ?? harness.cwd;
-  const runId = RunId.make(`${threadId}-run-${ordinal}`);
-  const snapshot = yield* seedExecutionRun({
-    runId,
-    ordinal,
-    cwd,
-    caller,
-    allowedToolIds: options.tools ?? [],
-    allowedSkillIds: options.catalog?.map((skill) => skill.id) ?? [],
-    modelSelection: options.selection ?? {
-      instanceId: harness.instanceId,
-      model: harness.model,
-      effort: "high",
-    },
-  });
-  const skills = yield* resolveExecutionSkills(snapshot, options.catalog ?? []);
-  const { config } = yield* http.issue(runId, harness.instanceId, caller);
-  if (!options.missingCredential) {
-    yield* (yield* McpProviderSessions.McpProviderSessions).set(config);
-  }
-  const modelSelection = executionDispatchSelection(snapshot.modelSelection);
-  const runtimePolicy = {
-    cwd,
-    runtimeMode: "full-access",
-    interactionMode: "default",
-  } as const;
-  const nativeId = options.existing?.nativeThreadRef?.nativeId;
-  const runtime = yield* harness.adapter.openSession({
-    threadId,
-    providerSessionId: ProviderSessionId.make(`local-pi-session-${threadId}`),
-    modelSelection,
-    runtimePolicy,
-    ...(nativeId == null ? {} : { initialNativeThreadId: nativeId }),
-    execution: {
-      identity: {
-        runId,
-        bindingId: snapshot.bindingId,
-        bindingGeneration: snapshot.bindingGeneration,
-      },
-      projectId: caller.projectId,
-      allowedToolIds: snapshot.allowedToolIds,
-      skills,
-    },
-  });
-  const thread =
-    options.existing === undefined
-      ? yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy })
-      : yield* runtime.resumeThread({
-          providerThread: options.existing,
-          modelSelection,
-          runtimePolicy,
-        });
-  return { runtime, thread, modelSelection, runtimePolicy, runId, threadId, ordinal, caller };
-});
-
-const launch = Effect.fn("GuardedPiFixture.launch")(function* (
-  fixture: Parameters<typeof openExecution>[0],
-  options?: Parameters<typeof openExecution>[1],
-) {
-  const { runtime, thread, modelSelection, runtimePolicy, runId, threadId, ordinal, caller } =
-    yield* openExecution(fixture, options);
-  const now = yield* DateTime.now;
-  const appThread = {
-    id: threadId,
-    projectId: caller.projectId ?? projectA,
-    title: "Local Pi production driver",
-    createdBy: "user",
-    creationSource: "web",
-    providerInstanceId: runtime.instanceId,
-    modelSelection,
-    runtimeMode: runtimePolicy.runtimeMode,
-    interactionMode: runtimePolicy.interactionMode,
-    branch: null,
-    worktreePath: null,
-    activeProviderThreadId: thread.id,
-    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-    forkedFrom: null,
-    createdAt: now,
-    updatedAt: now,
-    archivedAt: null,
-    settledOverride: null,
-    settledAt: null,
-    lastVisitedAt: null,
-    deletedAt: null,
-  } satisfies OrchestrationV2AppThread;
-  const start = (text: string) =>
-    runtime.startTurn({
-      appThread,
-      threadId,
-      providerThread: thread,
-      runId,
-      runOrdinal: ordinal,
-      providerTurnOrdinal: ordinal,
-      attemptId: RunAttemptId.make(`${runId}-attempt`),
-      rootNodeId: NodeId.make(`${runId}-root`),
-      message: {
-        messageId: MessageId.make(`${runId}-message`),
-        text,
-        attachments: [],
-        createdBy: "user",
-        creationSource: "web",
-      },
-      modelSelection,
-      runtimePolicy,
-    });
-  const settle = runtime.events.pipe(
-    Stream.takeUntil((event) => event.type === "turn.terminal"),
-    Stream.runCollect,
-    Effect.map((events) => events.at(-1)),
-  );
-  return { runId, runtime, thread, start, settle };
-});
-
-function guardedCommand(harness: Effect.Success<ReturnType<typeof makePiTestHarness>>) {
-  const command = harness.launches.at(-1)?.command;
-  if (command === undefined || !ChildProcess.isStandardCommand(command)) {
-    throw new Error("Expected the actual guarded Pi launch command");
-  }
-  return command;
-}
 
 const writeProjectSkills = Effect.fn("GuardedPiFixture.writeProjectSkills")(function* ({
   harness,
@@ -409,54 +209,6 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* session.start(title);
       expect(yield* session.settle).toMatchObject({ status: "failed" });
       expect(pi.http.permits).toContain(403);
-      expect(pi.harness.endpoint.requestCount).toBe(0);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.live("blocks direct Node HTTP requests after the Run loses its permit", () =>
-    Effect.gen(function* () {
-      const pi = yield* fixture([]);
-      yield* launch(pi);
-      const command = guardedCommand(pi.harness);
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const release = yield* Deferred.make<Uint8Array>();
-      const probe = yield* spawner.spawn(
-        ChildProcess.make(
-          command.command,
-          [
-            ...command.args.slice(0, 2),
-            "--input-type=module",
-            "--eval",
-            `import { request } from "node:http";
-        const guard = globalThis.__exodusTransportGuard;
-        guard.enableBridge(guard.bridgeToken());
-        process.stdout.write("ready\\n");
-        for await (const _ of process.stdin) {
-          const requestUrl = ${JSON.stringify(pi.harness.endpoint.baseUrl + "/chat/completions")};
-          const call = request(requestUrl, { method: "POST" }, (response) => {
-            response.resume();
-            process.stdout.write("unexpected-egress\\n");
-          });
-          call.once("error", (error) => process.stdout.write(error.message + "\\n"));
-          call.end("{}");
-        }`,
-          ],
-          { ...command.options, stdin: Stream.fromEffect(Deferred.await(release)) },
-        ),
-      );
-      const output = yield* probe.stdout.pipe(
-        Stream.decodeText(),
-        Stream.splitLines,
-        Stream.tap((line) =>
-          line === "ready"
-            ? revokeProject("revoke-before-node-request").pipe(
-                Effect.andThen(Deferred.succeed(release, new TextEncoder().encode("go\n"))),
-              )
-            : Effect.void,
-        ),
-        Stream.runCollect,
-      );
-      expect(output).toEqual(["ready", "Exodus denied this Pi execution send."]);
       expect(pi.harness.endpoint.requestCount).toBe(0);
     }).pipe(Effect.provide(layer)),
   );

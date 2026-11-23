@@ -985,7 +985,7 @@ const make = Effect.gen(function* () {
       ...(mode === "auto" ? { deliveryIntent: "auto" } : {}),
       createdBy: input.createdBy,
       creationSource: input.creationSource,
-    });
+    }).pipe(Effect.provideService(Orchestrator.DispatchTargetProject, input.projectId));
     const projection = yield* getProjectThreadRecords(input, ["runs", "messages", "turnItems"], {
       messageIds: [input.messageId],
       turnItemTypes: ["user_message"],

@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -21,6 +21,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as Git from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
+import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
+
+const projectId = ProjectId.make("project");
 
 const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
@@ -57,7 +60,7 @@ const fixture = Effect.gen(function* () {
   const { task } = yield* schedules.upsert({
     title: "Scheduled review",
     prompt: "Review",
-    projectId: ProjectId.make("project"),
+    projectId,
     schedule: { type: "interval", everyMs: 60_000 },
     enabled: true,
     workspaceStrategy: { type: "root" },
@@ -88,4 +91,58 @@ it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
     expect((yield* schedules.list()).tasks).toEqual([]);
     expect(result._tag).toBe("Failure");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["edit", "delete"] as const)(
+  "a native thread cannot %s a schedule after its destination changes",
+  (operation) =>
+    Effect.gen(function* () {
+      const { schedules, id } = yield* fixture;
+      const moved = ProjectId.make("project:moved");
+      const moving = {
+        ...schedules,
+        list: () =>
+          schedules
+            .list()
+            .pipe(
+              Effect.tap(({ tasks }) =>
+                tasks[0] === undefined
+                  ? Effect.void
+                  : schedules.upsert({ ...tasks[0], projectId: moved }).pipe(Effect.asVoid),
+              ),
+            ),
+      };
+      const threadId = ThreadId.make("thread:native-schedule-editor");
+      const shell = { ...liveThreadShell(threadId), projectId };
+      const scope = {
+        ...client,
+        client: undefined,
+        thread: {
+          threadId,
+          providerInstanceId: shell.providerInstanceId,
+          providerSessionId: "session",
+        },
+      };
+      const result = yield* Mcp.OrchestratorMcpService.pipe(
+        Effect.flatMap((mcp) =>
+          operation === "edit"
+            ? mcp
+                .updateScheduledTask(scope, { scheduledTaskId: id, prompt: "Stale prompt" })
+                .pipe(Effect.asVoid)
+            : mcp.deleteScheduledTask(scope, { scheduledTaskId: id }).pipe(Effect.asVoid),
+        ),
+        Effect.provide(Mcp.layer),
+        Effect.provideService(Schedules.ScheduledTaskService, moving),
+        Effect.provide(
+          Layer.mock(Threads.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
+          }),
+        ),
+        Effect.flip,
+      );
+      expect(result.code).toBe("orchestration_error");
+      expect((yield* schedules.list()).tasks).toMatchObject([
+        { id, projectId: moved, prompt: "Review" },
+      ]);
+    }).pipe(Effect.provide(layer)),
 );

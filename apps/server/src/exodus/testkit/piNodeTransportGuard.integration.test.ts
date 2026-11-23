@@ -1,0 +1,197 @@
+// @effect-diagnostics nodeBuiltinImport:off - the fixture measures actual loopback socket traffic.
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
+
+import { revokeProject } from "../authorization/Authorization.testkit.ts";
+import { fixture, guardedCommand, launch, layer } from "./piGuardedSession.testkit.ts";
+import { requirePinnedPiExecutable } from "./piTestHarness.ts";
+
+requirePinnedPiExecutable(NodeFS.existsSync);
+
+const startEndpoint = Effect.fn("NodeTransportFixture.startEndpoint")(function* (secure: boolean) {
+  let requests = 0;
+  let bytes = 0;
+  const reply: NodeHttp.RequestListener = (incoming, response) => {
+    requests++;
+    incoming.resume();
+    incoming.once("end", () => response.writeHead(204).end());
+  };
+  const server = yield* Effect.acquireRelease(
+    Effect.promise(async () => {
+      const listener = secure
+        ? NodeHttps.createServer(
+            {
+              cert: NodeFS.readFileSync(
+                new URL("../../peer/fixtures/localhost-cert.pem", import.meta.url),
+              ),
+              key: NodeFS.readFileSync(
+                new URL("../../peer/fixtures/localhost-key.pem", import.meta.url),
+              ),
+            },
+            reply,
+          )
+        : NodeHttp.createServer(reply);
+      listener.on(secure ? "secureConnection" : "connection", (socket) => {
+        socket.on("data", (chunk: Buffer) => {
+          bytes += chunk.length;
+        });
+      });
+      await new Promise<void>((resolve, reject) => {
+        listener.once("error", reject);
+        listener.listen(0, "127.0.0.1", resolve);
+      });
+      return listener;
+    }),
+    (listener) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            listener.close(() => resolve());
+            listener.closeAllConnections();
+          }),
+      ),
+  );
+  const address = server.address();
+  if (address === null || typeof address === "string")
+    return yield* Effect.die("Expected a TCP listener.");
+  return {
+    url: `${secure ? "https" : "http"}://127.0.0.1:${address.port}/model`,
+    traffic: () => ({ requests, bytes }),
+  };
+});
+
+const spawnProbe = Effect.fn("NodeTransportFixture.spawnProbe")(function* (
+  command: ReturnType<typeof guardedCommand>,
+  source: string,
+  stdin?: Stream.Stream<Uint8Array>,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* spawner.spawn(
+    ChildProcess.make(
+      command.command,
+      [...command.args.slice(0, 2), "--input-type=module", "--eval", source],
+      { ...command.options, ...(stdin === undefined ? {} : { stdin }) },
+    ),
+  );
+});
+
+it.live.each([
+  { transport: "http", secure: false },
+  { transport: "https", secure: true },
+])(
+  "sends permitted $transport requests and blocks new bytes after revocation on an assigned socket",
+  ({ transport, secure }) =>
+    Effect.gen(function* () {
+      const endpoint = yield* startEndpoint(secure);
+      const deniedEndpoint = yield* startEndpoint(secure);
+      const pi = yield* fixture([]);
+      yield* launch(pi);
+      const release = yield* Deferred.make<Uint8Array>();
+      const probe = yield* spawnProbe(
+        guardedCommand(pi.harness),
+        `
+      import { get, request } from "node:${transport}";
+      import { once } from "node:events";
+      const guard = globalThis.__exodusTransportGuard;
+      guard.enableBridge(guard.bridgeToken());
+      const options = ${JSON.stringify(secure ? { rejectUnauthorized: false } : {})};
+      const url = ${JSON.stringify(endpoint.url)};
+      function discard(response) {
+        if (response.statusCode !== 204) throw new Error("Expected success");
+        response.resume();
+        return once(response, "end");
+      }
+      await discard((await once(get(url, options), "response"))[0]);
+      const post = request(url, { ...options, method: "POST" });
+      post.flushHeaders();
+      post.write("body");
+      post.end();
+      await discard((await once(post, "response"))[0]);
+      const call = request(${JSON.stringify(deniedEndpoint.url)}, { ...options, method: "POST" });
+      const [socket] = await once(call, "socket");
+      if (${secure} ? socket.secureConnecting : socket.connecting) {
+        await once(socket, ${JSON.stringify(secure ? "secureConnect" : "connect")});
+      }
+      const denied = new Promise((resolve, reject) => {
+        call.once("error", resolve);
+        call.once("response", () => reject(new Error("Unexpected egress")));
+      });
+      process.stdout.write("socket-ready\\n");
+      for await (const _ of process.stdin) {
+        call.write("protected body");
+        call.end();
+        process.stdout.write((await denied).message + "\\n");
+        break;
+      }
+    `,
+        Stream.fromEffect(Deferred.await(release)),
+      );
+      const output = yield* probe.stdout.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.tap((line) =>
+          line === "socket-ready"
+            ? revokeProject("revoke-before-first-socket-write").pipe(
+                Effect.andThen(Deferred.succeed(release, new TextEncoder().encode("go\n"))),
+              )
+            : Effect.void,
+        ),
+        Stream.runCollect,
+      );
+      expect(yield* probe.exitCode).toBe(0);
+      expect(output).toEqual(["socket-ready", "Exodus denied this Pi execution send."]);
+      expect(endpoint.traffic()).toEqual({ requests: 2, bytes: expect.any(Number) });
+      expect(endpoint.traffic().bytes).toBeGreaterThan(0);
+      expect(deniedEndpoint.traffic()).toEqual({ requests: 0, bytes: 0 });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.live("rejects custom connection routes on the Run MCP endpoint", () =>
+  Effect.gen(function* () {
+    const pi = yield* fixture([]);
+    const session = yield* launch(pi);
+    const { config } = yield* pi.http.issue(session.runId, pi.harness.instanceId);
+    const probe = yield* spawnProbe(
+      guardedCommand(pi.harness),
+      `
+      import assert from "node:assert/strict";
+      import { Agent, request } from "node:http";
+      const guard = globalThis.__exodusTransportGuard;
+      guard.enableBridge(guard.bridgeToken());
+      const url = ${JSON.stringify(config.endpoint)};
+      let attempts = 0;
+      const route = () => { attempts++; throw new Error("Custom route was invoked"); };
+      const options = { method: "POST", headers: { authorization: "Bearer " + guard.bridgeToken() } };
+      const denied = /require the local bridge route/;
+      await assert.rejects(fetch(url, { ...options, dispatcher: { dispatch: route } }), denied);
+      await assert.rejects(fetch(url, { ...options, agent: new Agent() }), denied);
+      const agent = new Agent();
+      agent.createConnection = route;
+      for (const override of [
+        { agent }, { createConnection: route }, { lookup: route },
+        { socketPath: "/unused" }, { localAddress: "127.0.0.1" },
+        { host: "localhost" }, { hostname: "localhost" },
+        { headers: { ...options.headers, host: "localhost" } },
+      ]) {
+        assert.throws(() => request(url, { ...options, ...override }).end(), denied);
+      }
+      assert.equal(attempts, 0);
+      await new Promise((resolve, reject) => {
+        const call = request(url, options, (response) => { response.resume(); resolve(); });
+        call.once("error", reject);
+        call.end();
+      });
+    `,
+    );
+    const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+    expect(yield* probe.exitCode, diagnostic).toBe(0);
+    expect(pi.harness.endpoint.requestCount).toBe(0);
+  }).pipe(Effect.provide(layer)),
+);

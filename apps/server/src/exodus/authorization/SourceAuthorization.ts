@@ -16,11 +16,13 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 
 const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
 
@@ -211,9 +213,35 @@ const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSource
   }
 });
 
+type ScratchProjectCheck =
+  ManagedProjectFolders.ManagedProjectFolders["Service"]["isScratchProject"];
+
+const authorizeScratchBinding = Effect.fn("ExodusSourceAuthorization.authorizeScratchBinding")(
+  function* (
+    threadId: ThreadId,
+    isScratchProject: ScratchProjectCheck,
+    targetProjectId?: ProjectId,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const [thread] = yield* sql<{ projectId: ProjectId }>`
+      SELECT project_id AS projectId FROM orchestration_v2_projection_threads
+      WHERE thread_id = ${threadId} AND deleted_at IS NULL
+    `;
+    return thread !== undefined &&
+      (targetProjectId === undefined || targetProjectId === thread.projectId) &&
+      (yield* isScratchProject(thread.projectId))
+      ? allowExodus
+      : deny("binding_invalidated");
+  },
+);
+
 const authorizeThreadOrProjectTool = Effect.fn(
   "ExodusSourceAuthorization.authorizeThreadOrProjectTool",
-)(function* (callerThreadId: ThreadId, target: ThreadOrProjectTarget) {
+)(function* (
+  callerThreadId: ThreadId,
+  target: ThreadOrProjectTarget,
+  isScratchProject: ScratchProjectCheck,
+) {
   const live = yield* loadLiveCallerByThread(callerThreadId);
   if (live === undefined) {
     return "threadId" in target && (yield* loadLiveCallerByThread(target.threadId)) !== undefined
@@ -224,7 +252,9 @@ const authorizeThreadOrProjectTool = Effect.fn(
   if (!current.ok) return current.decision;
   if ("threadId" in target && target.threadId === callerThreadId) {
     const { projectId } = current.caller;
-    if (projectId === null) return allowExodus;
+    if (projectId === null) {
+      return yield* authorizeScratchBinding(callerThreadId, isScratchProject, target.projectId);
+    }
     if (target.projectId !== undefined && target.projectId !== projectId) {
       return deny("source_scope_denied");
     }
@@ -261,11 +291,10 @@ type ExecutionCredential = {
   readonly execution?: ExecutionRunIdentity;
 };
 
-const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* ({
-  threadId,
-  providerInstanceId,
-  execution,
-}: ExecutionCredential) {
+const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* (
+  { threadId, providerInstanceId, execution }: ExecutionCredential,
+  isScratchProject: ScratchProjectCheck,
+) {
   const live = yield* loadLiveCallerByThread(threadId);
   if (execution === undefined) {
     return live === undefined ? allowNative : deny("binding_invalidated");
@@ -302,7 +331,7 @@ const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecuti
     `;
   if (run?.run_id !== execution.runId) return deny("binding_invalidated");
   return caller.projectId === null
-    ? allowExodus
+    ? yield* authorizeScratchBinding(threadId, isScratchProject)
     : yield* authorizeGrant(caller.botId, caller.projectId);
 });
 
@@ -333,6 +362,11 @@ export class SourceAuthorization extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const managedFolders = Option.getOrUndefined(
+    yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+  );
+  const isScratchProject: ScratchProjectCheck =
+    managedFolders?.isScratchProject ?? (() => Effect.succeed(false));
   const run = <A>(effect: Effect.Effect<A, SqlError | InternalFault, SqlClient.SqlClient>) =>
     sql
       .withTransaction(effect)
@@ -353,20 +387,20 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             if (credential !== undefined) {
               if (credential.threadId !== threadId) return deny("binding_invalidated");
-              const caller = yield* authorizeExecution(credential);
+              const caller = yield* authorizeExecution(credential, isScratchProject);
               if (caller.decision === "deny") return caller;
             }
-            return yield* authorizeThreadOrProjectTool(threadId, target);
+            return yield* authorizeThreadOrProjectTool(threadId, target, isScratchProject);
           }),
         ),
     ),
     authorizeExecution: Effect.fn("SourceAuthorization.authorizeExecution")((credential) =>
-      run(authorizeExecution(credential)).pipe(NodeSqliteClient.readOnly),
+      run(authorizeExecution(credential, isScratchProject)).pipe(NodeSqliteClient.readOnly),
     ),
     readAuthorizedToolIds: Effect.fn("SourceAuthorization.readAuthorizedToolIds")((credential) =>
       run(
         Effect.gen(function* () {
-          const decision = yield* authorizeExecution(credential);
+          const decision = yield* authorizeExecution(credential, isScratchProject);
           if (decision.decision === "deny") return undefined;
           const snapshot = yield* readExecutionSnapshot({ runId: credential.execution.runId }).pipe(
             Effect.catchTags({ SchemaError: asFault }),

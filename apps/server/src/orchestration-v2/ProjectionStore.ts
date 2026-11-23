@@ -479,6 +479,7 @@ export interface ProjectionTimelinePageOptions {
   readonly itemId?: TurnItemId;
   readonly attachmentId?: string;
   readonly view?: "messages" | "activity";
+  readonly sourceProjects?: ReadonlyMap<ThreadId, ProjectId>;
   readonly limit: number;
 }
 export interface ProjectionTimelinePage {
@@ -1750,7 +1751,7 @@ function visibleTurnItemsThroughRun(input: {
 }
 
 // Side chats show only their own rows; the fork transfer carries the parent's context to the model.
-function inheritedRunFork(thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">) {
+export function inheritedRunFork(thread: Pick<OrchestrationV2AppThread, "forkedFrom" | "lineage">) {
   return thread.forkedFrom?.type === "run" && thread.lineage.sideChat !== true
     ? thread.forkedFrom
     : null;
@@ -7175,7 +7176,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           fork.threadId,
           new Set([...seen, threadId]),
           includeAttempts,
+        ).pipe(
+          Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
         );
+        if (source === null)
+          return { records, threadIds: [threadId, fork.threadId], local, visible };
         const sourceRun = source.records.runs.find((run) => run.id === fork.runId);
         let inherited: Array<TimelineIndexRow> = [];
         if (sourceRun !== undefined) {
@@ -8116,23 +8121,63 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 Number.isSafeInteger(options.beforePosition))
                 ? yield* openLocalTimeline(threadId)
                 : null;
+            const sourceProjects = options.sourceProjects;
+            if (
+              local !== null &&
+              sourceProjects !== undefined &&
+              sourceProjects.get(threadId) !== local.records.thread.projectId
+            ) {
+              return yield* new ProjectionStoreReadError({
+                threadId,
+                cause: "Timeline target project changed.",
+              });
+            }
             const whole = Effect.gen(function* () {
               const index = yield* readSnapshotTimelineIndex(threadId, false);
+              const visible =
+                sourceProjects === undefined
+                  ? index.visible
+                  : yield* Effect.gen(function* () {
+                      const projects = yield* sql<{ thread_id: ThreadId; project_id: ProjectId }>`
+                      SELECT thread_id, project_id FROM orchestration_v2_projection_threads
+                      WHERE thread_id IN ${sql.in(index.threadIds)} AND deleted_at IS NULL
+                    `;
+                      const permitted = new Set(
+                        projects
+                          .filter(
+                            ({ thread_id, project_id }) =>
+                              sourceProjects.get(thread_id) === project_id,
+                          )
+                          .map(({ thread_id }) => thread_id),
+                      );
+                      if (!permitted.has(threadId)) {
+                        return yield* new ProjectionStoreReadError({
+                          threadId,
+                          cause: "Timeline target project changed.",
+                        });
+                      }
+                      return index.visible.filter(
+                        (row) =>
+                          permitted.has(row.sourceThreadId) &&
+                          (row.synthetic?.type !== "fork" ||
+                            permitted.has(row.synthetic.targetThreadId)),
+                      );
+                    });
               const attachmentOwners =
-                options.attachmentId === undefined
+                options.attachmentId === undefined || visible.length === 0
                   ? undefined
                   : new Set(
                       (yield* sql<{ thread_id: string; turn_item_id: string }>`
           SELECT item.thread_id, item.turn_item_id
           FROM orchestration_v2_projection_turn_items AS item,
             json_each(item.payload_json, '$.attachments') AS attachment
-          WHERE item.thread_id IN ${sql.in([...new Set(index.visible.map((row) => row.sourceThreadId))])}
+          WHERE item.thread_id IN ${sql.in([...new Set(visible.map((row) => row.sourceThreadId))])}
             AND item.type = 'user_message'
             AND json_extract(attachment.value, '$.id') = ${options.attachmentId}`).map(
                         (row) => `${row.thread_id}:${row.turn_item_id}`,
                       ),
                     );
-              const inView = index.visible
+              const inView = visible
                 .map((row, position) => ({ ...row, position }))
                 .filter((row) =>
                   options.itemId === undefined
@@ -8159,7 +8204,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               const pageStart = page[0]?.position ?? (options.afterPosition ?? -1) + 1;
               return {
                 page,
-                totalItems: index.visible.length,
+                totalItems: visible.length,
                 hasMore:
                   options.beforePosition === undefined
                     ? matching.length > page.length

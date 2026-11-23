@@ -653,38 +653,28 @@ it.effect("a paused one-time task run by hand before its time is kept", () =>
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect("a bound run follows its thread when promotion moves it mid-send", () =>
+it.effect("a reserved bound run refuses to follow its thread into a different project", () =>
   Effect.gen(function* () {
     const scratch = ProjectId.make("project:scratch");
     const promoted = ProjectId.make("project:promoted");
-    const sends = yield* Ref.make<Array<{ projectId: ProjectId; commandId: string }>>([]);
-    // Saving reads it first. Then the rebind lands, and the promotion commits between the shell
-    // read and the retry.
-    const shellProjects = yield* Ref.make([promoted, scratch, promoted]);
+    const sends = yield* Ref.make(0);
+    const sql = yield* SqlClient.SqlClient;
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
-            sendToThread: (input) =>
-              Ref.updateAndGet(sends, (all) => [
-                ...all,
-                { projectId: input.projectId, commandId: input.commandId },
-              ]).pipe(
-                Effect.flatMap((all) =>
-                  all.length < 3
-                    ? Effect.fail(
-                        new ThreadManagementService.ThreadManagementThreadNotFoundError({
-                          projectId: input.projectId,
-                          threadId: input.threadId,
-                        }),
-                      )
-                    : Effect.succeed({} as never),
-                ),
-              ),
+            sendToThread: () =>
+              Ref.update(sends, (count) => count + 1).pipe(Effect.as({} as never)),
             getThreadShell: () =>
-              Ref.modify(shellProjects, ([next, ...rest]) => [threadShell(next ?? promoted), rest]),
+              Effect.gen(function* () {
+                const [running] =
+                  yield* sql`SELECT 1 FROM scheduled_tasks WHERE last_run_status = 'running'`.pipe(
+                    Effect.orDie,
+                  );
+                return threadShell(running === undefined ? scratch : promoted);
+              }),
           }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
@@ -705,7 +695,7 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
         prompt: "Check progress",
         enabled: true,
         schedule: { type: "interval", everyMs: 60_000 },
-        projectId: promoted,
+        projectId: scratch,
         threadId,
         workspaceStrategy: { type: "root" },
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
@@ -715,13 +705,10 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
 
       const result = yield* service.runNow({ id: task.id });
 
-      assert.equal(result.threadId, threadId);
-      const attempts = yield* Ref.get(sends);
-      assert.deepEqual(
-        attempts.map((attempt) => attempt.projectId),
-        [promoted, scratch, promoted],
-      );
-      assert.equal(new Set(attempts.map((attempt) => attempt.commandId)).size, 1);
+      assert.isNull(result.threadId);
+      assert.equal(result.task.lastRunStatus, "failed");
+      assert.include(result.task.lastRunError, "different project");
+      assert.equal(yield* Ref.get(sends), 0);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

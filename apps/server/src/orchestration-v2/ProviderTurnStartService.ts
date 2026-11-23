@@ -50,6 +50,7 @@ import * as ServerConfig from "../config.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeRestoreMissingWorktree } from "../workspace/restoreMissingWorktree.ts";
@@ -320,6 +321,9 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
+    const managedFolders = Option.getOrUndefined(
+      yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+    );
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     const instances = yield* Effect.serviceOption(
       ProviderInstanceRegistry.ProviderInstanceRegistry,
@@ -935,7 +939,11 @@ export const layer: Layer.Layer<
                       reason: "provider_unavailable",
                     }),
                   )
-                : validateExecutionStart(snapshot, projection.thread).pipe(
+                : validateExecutionStart(
+                    snapshot,
+                    projection.thread,
+                    managedFolders?.isScratchProject,
+                  ).pipe(
                     Effect.provideService(RuntimePolicy.RuntimePolicyV2, runtimePolicy),
                     Effect.provideService(
                       ProviderInstanceRegistry.ProviderInstanceRegistry,

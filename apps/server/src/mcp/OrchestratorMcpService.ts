@@ -102,9 +102,10 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
-import type {
-  ProjectionRecordField,
-  ProjectionRecordFilter,
+import {
+  inheritedRunFork,
+  type ProjectionRecordField,
+  type ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
 import {
   delegatedTaskAwaitsWork,
@@ -2150,6 +2151,7 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    yield* PeerForwarding.assertForwardable(scope);
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
         ? (yield* remoteDelegation.runStatus(scope, task)) === "starting"
@@ -2414,12 +2416,18 @@ const make = Effect.gen(function* () {
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
-      yield* assertLiveCallerForOtherProject(scope, parent, projectId);
-      yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
-      const project = yield* requireProject(projectId);
       const bindToCurrentThread =
         input.bindToCurrentThread ??
         (parent !== undefined && parent.thread.projectId === projectId);
+      if (scope.thread?.execution !== undefined && !bindToCurrentThread) {
+        return yield* failure(
+          "capability_denied",
+          "A protected execution must schedule work in a bound thread.",
+        );
+      }
+      yield* assertLiveCallerForOtherProject(scope, parent, projectId);
+      yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
+      const project = yield* requireProject(projectId);
       if (bindToCurrentThread && (parent === undefined || parent.thread.projectId !== projectId)) {
         return yield* failure(
           "invalid_request",
@@ -2510,6 +2518,16 @@ const make = Effect.gen(function* () {
         const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (
+          scope.thread?.execution !== undefined &&
+          (input.bindToCurrentThread === false ||
+            (existing.threadId === null && input.bindToCurrentThread !== true))
+        ) {
+          return yield* failure(
+            "capability_denied",
+            "A protected execution must schedule work in a bound thread.",
+          );
+        }
+        if (
           input.bindToCurrentThread === true &&
           (parent === undefined || parent.thread.projectId !== existing.projectId)
         ) {
@@ -2578,7 +2596,7 @@ const make = Effect.gen(function* () {
           creationSource: existing.creationSource,
         };
         const { task } = yield* scheduledTasks
-          .upsert(upsertInput, scope.thread?.execution === undefined ? undefined : existing)
+          .upsert(upsertInput, existing)
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
@@ -2593,7 +2611,7 @@ const make = Effect.gen(function* () {
         const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         yield* scheduledTasks
-          .delete({ id: existing.id }, scope.thread?.execution === undefined ? undefined : existing)
+          .delete({ id: existing.id }, existing)
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not delete scheduled task: ${error.message}`),
@@ -3600,6 +3618,33 @@ const make = Effect.gen(function* () {
         input.beforePosition !== undefined ||
         (input.afterPosition === undefined &&
           (scope.thread !== undefined || scope.client?.linked === true));
+      const sourceProjects =
+        scope.thread === undefined
+          ? undefined
+          : new Map<ThreadId, ProjectId>([[shell.id, shell.projectId]]);
+      if (sourceProjects !== undefined) {
+        // The timeline index can include every run-fork ancestor, including its
+        // synthetic fork marker. Authorize them before the index counts or pages rows.
+        const seen = new Set([shell.id]);
+        let fork = inheritedRunFork(shell);
+        while (fork !== null && !seen.has(fork.threadId)) {
+          seen.add(fork.threadId);
+          const source = yield* threadManagement
+            .getThreadShell(fork.threadId)
+            .pipe(Effect.mapError(threadManagementFailure));
+          if (source === null) break;
+          if (
+            source.deletedAt === null &&
+            (yield* ExodusMcpAccess.targetVisible(scope, {
+              threadId: source.id,
+              projectId: source.projectId,
+            }))
+          ) {
+            sourceProjects.set(source.id, source.projectId);
+          }
+          fork = inheritedRunFork(source);
+        }
+      }
       const timeline = yield* threadManagement
         .getTimelinePage(input.threadId, {
           ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
@@ -3608,6 +3653,7 @@ const make = Effect.gen(function* () {
             : {}),
           limit,
           view,
+          ...(sourceProjects === undefined ? {} : { sourceProjects }),
           ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
         })
         .pipe(Effect.mapError(threadManagementFailure));
@@ -3621,14 +3667,24 @@ const make = Effect.gen(function* () {
       const sourceMessages = yield* Effect.forEach(
         [...messageIdsByThread],
         ([threadId, messageIds]) =>
-          threadManagement.getThreadRecords(threadId, ["messages"], { messageIds }).pipe(
-            Effect.map((records) => [threadId, records.messages] as const),
-            Effect.mapError(threadManagementFailure),
-          ),
+          Effect.gen(function* () {
+            const projectId = threadId === shell.id ? undefined : sourceProjects?.get(threadId);
+            const records =
+              projectId === undefined
+                ? yield* threadManagement.getThreadRecords(threadId, ["messages"], { messageIds })
+                : yield* threadManagement.getProjectThreadRecords(
+                    { threadId, projectId },
+                    ["messages"],
+                    {
+                      messageIds,
+                    },
+                  );
+            return [threadId, records.messages] as const;
+          }).pipe(Effect.mapError(threadManagementFailure)),
         { concurrency: 1 },
       );
       const messagesByThreadId = new Map(sourceMessages);
-      const thread = threadDetail(
+      const detail = threadDetail(
         scope,
         target,
         runCount,
@@ -3639,6 +3695,11 @@ const make = Effect.gen(function* () {
           input.itemId === undefined &&
           (input.beforePosition === undefined || input.beforePosition >= timeline.totalItems),
       );
+      const fork = inheritedRunFork(shell);
+      const thread =
+        fork !== null && sourceProjects !== undefined && !sourceProjects.has(fork.threadId)
+          ? { ...detail, parentThreadId: null, relationshipToParent: null }
+          : detail;
       const recentRuns = target.runs
         .toSorted((left, right) => right.ordinal - left.ordinal)
         .slice(0, runLimit)

@@ -126,7 +126,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       yield* authorizeScheduledTask(scope, target);
       const { task, threadId } = yield* scheduler
-        .runNow({ id: input.taskId }, scope.thread?.execution === undefined ? undefined : target)
+        .runNow({ id: input.taskId }, target)
         .pipe(
           Effect.mapError(
             (error) =>

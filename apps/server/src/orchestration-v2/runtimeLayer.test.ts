@@ -7,6 +7,12 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { BindingId, BotId, ConversationId } from "@t3tools/contracts/exodus";
+import {
+  insertBinding,
+  insertBot,
+  insertConversation,
+} from "../exodus/authorization/Authorization.testkit.ts";
 import { vi } from "vite-plus/test";
 import {
   type ApplicationStoredEvent,
@@ -12562,6 +12568,8 @@ const layerScratchPromotionTest = ScratchThreadPromotion.layer.pipe(
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(layerProjectDeletionTest),
+  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
 it.layer(layerScratchPromotionTest)("turning a No project thread into a project", (it) => {
@@ -12611,6 +12619,19 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       const threadId = yield* createThread("main", folder);
       const siblingId = yield* createThread("sibling", folder);
       const otherId = yield* createThread("other", `${SCRATCH_ROOT}/2026-01-01-elsewhere`);
+      const botId = BotId.make("scratch-promotion-bot");
+      const conversationId = ConversationId.make("scratch-promotion-main");
+      const bindingId = BindingId.make("scratch-promotion-binding");
+      yield* insertBot(botId);
+      yield* insertConversation(conversationId, "main", botId, null);
+      yield* insertBinding({
+        botId,
+        conversationId,
+        bindingId,
+        threadId,
+        kind: "bot_main",
+        projectId: null,
+      });
       const { task } = yield* tasks.upsert({
         id: ScheduledTaskId.make("promotion-moves-bound"),
         title: "Bound",
@@ -12633,6 +12654,26 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       });
 
       const { projectId } = yield* promotion.promote({ threadId });
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(
+        yield* sql`SELECT status, invalidation_reason, version FROM exodus_execution_bindings WHERE binding_id = ${bindingId}`,
+        [{ status: "invalidated", invalidation_reason: "project_promoted", version: 2 }],
+      );
+      const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const changes = yield* events.readExodusEventsPage({
+        afterSequence: 0,
+        throughSequence: yield* events.latestExodusSequence,
+        limit: 20,
+      });
+      assert.isTrue(
+        changes.some(
+          ({ event }) =>
+            event.change.kind === "upsert" &&
+            event.change.entity.entity === "binding" &&
+            event.change.entity.value.bindingId === bindingId &&
+            event.change.entity.value.invalidationReason === "project_promoted",
+        ),
+      );
 
       const project = yield* projects.getById(projectId);
       assert.equal(Option.getOrUndefined(project)?.workspaceRoot, folder);

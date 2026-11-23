@@ -9,6 +9,7 @@ import http from "node:http";
 import https from "node:https";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { fileURLToPath, pathToFileURL, urlToHttpOptions } from "node:url";
+import { once } from "node:events";
 
 const localRequest = http.request;
 
@@ -54,6 +55,9 @@ let installedTransport = false;
 const signalTimeout = AbortSignal.timeout.bind(AbortSignal);
 const combineSignals = AbortSignal.any.bind(AbortSignal);
 const permitHeaders = Object.freeze({ authorization: "Bearer " + context.token });
+const mcpAuthorization = "Bearer " + context.mcpToken;
+const mcpAgent = new http.Agent({ keepAlive: false });
+const mcpOptions = urlToHttpOptions(mcp);
 let bridgeReady = false;
 
 async function permit(signal) {
@@ -76,12 +80,54 @@ async function guardedFetch(input, init) {
   const request = new TransportRequest(input, { ...init, redirect: "error" });
   // The bridge still authenticates its own Run on every request. Do not send its
   // credential to a redirect or use it to exempt other localhost endpoints.
-  if (request.url !== mcp.href || request.method !== "POST" ||
-      request.headers.get("authorization") !== "Bearer " + context.mcpToken) {
-    if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
-    await permit(request.signal);
+  if (request.headers.get("authorization") === mcpAuthorization) {
+    if (request.url !== mcp.href || request.method !== "POST" ||
+        init?.dispatcher !== undefined || init?.agent !== undefined ||
+        (request.headers.has("host") && request.headers.get("host") !== mcp.host)) {
+      throw new Error("Pi MCP requests require the local bridge route.");
+    }
+    return transportFetch(request);
   }
+  await guard.permit(request.signal);
   return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
+}
+
+// Node invokes the writable implementation for both individual and corked
+// writes. Wait for the connection first, then hold the first request bytes
+// in the stream until the live permit settles.
+function gateSocketWrites(socket, secure, signal) {
+  const write = socket._write;
+  const writev = socket._writev;
+  function gate(send) {
+    return function (...args) {
+      const done = args.at(-1);
+      void (async () => {
+        if (secure ? socket.secureConnecting : socket.connecting) {
+          const closed = new AbortController();
+          const onClose = () => closed.abort(new Error("The Pi request socket closed."));
+          socket.once("close", onClose);
+          try {
+            await once(socket, secure ? "secureConnect" : "connect", {
+              signal: signal ? combineSignals([signal, closed.signal]) : closed.signal,
+            });
+          } finally {
+            socket.removeListener("close", onClose);
+          }
+        }
+        await guard.permit(signal);
+        signal?.throwIfAborted();
+        if (socket.destroyed) throw new Error("The Pi request socket closed.");
+        socket._write = write;
+        socket._writev = writev;
+        send.apply(socket, args);
+      })().catch((error) => {
+        done(error);
+        socket.destroy(error);
+      });
+    };
+  }
+  socket._write = gate(write);
+  if (writev !== undefined) socket._writev = gate(writev);
 }
 
 function guardNodeTransport(transport) {
@@ -90,22 +136,31 @@ function guardNodeTransport(transport) {
     const config = typeof input === "string" || input instanceof URL
       ? { ...urlToHttpOptions(new URL(input)), ...(typeof options === "function" ? {} : options) }
       : { ...input };
+    const onResponse = typeof options === "function" ? options : callback;
+    const headers = new Headers(Array.isArray(config.headers)
+      ? Array.from({ length: config.headers.length / 2 }, (_, index) =>
+          config.headers.slice(index * 2, index * 2 + 2))
+      : config.headers);
+    if (headers.get("authorization") === mcpAuthorization) {
+      if (transport !== http || (config.method ?? "GET").toUpperCase() !== "POST" ||
+          config.path !== mcpOptions.path || String(config.port) !== mcp.port ||
+          (config.protocol != null && config.protocol !== mcp.protocol) ||
+          (config.hostname ?? config.host) !== mcpOptions.hostname ||
+          (config.host != null && config.host !== mcpOptions.hostname) ||
+          (headers.has("host") && headers.get("host") !== mcp.host) ||
+          ["agent", "createConnection", "lookup", "socketPath", "localAddress"]
+            .some((key) => config[key] !== undefined)) {
+        throw new Error("Pi MCP requests require the local bridge route.");
+      }
+      return request({ ...config, hostname: mcpOptions.hostname, agent: mcpAgent }, onResponse);
+    }
     if (config.socketPath != null) throw new Error("Pi execution does not permit HTTP socket paths.");
     const agent = new transport.Agent({ keepAlive: false });
-    const connect = agent.createConnection.bind(agent);
-    // ClientRequest buffers writes until its agent assigns a permitted socket.
-    agent.createConnection = (socketOptions, connected) => {
-      void guard.permit(config.signal).then(() => {
-        try {
-          config.signal?.throwIfAborted();
-          const socket = connect(socketOptions, connected);
-          if (socket !== undefined) connected(null, socket);
-        } catch (error) {
-          connected(error);
-        }
-      }, connected);
-    };
-    return request({ ...config, agent }, typeof options === "function" ? options : callback);
+    const call = request({ ...config, agent }, onResponse);
+    call.prependOnceListener("socket", (socket) => {
+      gateSocketWrites(socket, transport === https, config.signal);
+    });
+    return call;
   };
   transport.get = function guardedGet(...args) {
     const request = transport.request(...args);

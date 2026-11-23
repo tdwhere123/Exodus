@@ -309,6 +309,12 @@ it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
         };
         const refused = yield* Effect.flip(validateExecutionStart(frozenSnapshot, thread));
         assert.include(refused, { _tag: "StartValidationFailure", reason: "thread_mismatch" });
+        const promoted = yield* Effect.flip(
+          validateExecutionStart({ ...frozenSnapshot, projectId: null }, thread, () =>
+            Effect.succeed(false),
+          ),
+        );
+        assert.include(promoted, { _tag: "StartValidationFailure", reason: "thread_mismatch" });
       }),
     );
   },

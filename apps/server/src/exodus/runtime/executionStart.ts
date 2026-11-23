@@ -8,6 +8,7 @@ import {
   type WorkspaceIdentity,
 } from "@t3tools/contracts/exodus";
 import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
+import type { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 
 export function executionDispatchSelection(selection: ExplicitPiModelSelection): ModelSelection {
@@ -39,9 +40,15 @@ type ExecutionTarget = Pick<
 export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorkspace")(function* (
   target: ExecutionTarget,
   thread: OrchestrationV2AppThread,
+  isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
 ) {
   const { snapshotId, t3ThreadId, projectId } = target;
-  if (thread.id !== t3ThreadId || (projectId !== null && thread.projectId !== projectId)) {
+  if (
+    thread.id !== t3ThreadId ||
+    (projectId === null
+      ? !(yield* isScratchProject?.(thread.projectId) ?? Effect.succeed(false))
+      : thread.projectId !== projectId)
+  ) {
     return yield* new StartValidationFailure({ snapshotId, reason: "thread_mismatch" });
   }
   const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -75,8 +82,9 @@ export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorks
 export const validateExecutionStart = Effect.fn("ExodusExecution.validateStart")(function* (
   snapshot: ExecutionSnapshot,
   thread: OrchestrationV2AppThread,
+  isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
 ) {
-  const start = yield* resolveExecutionWorkspace(snapshot, thread);
+  const start = yield* resolveExecutionWorkspace(snapshot, thread, isScratchProject);
   if (!sameWorkspace(snapshot.workspaceIdentity, start.workspaceIdentity)) {
     return yield* new StartValidationFailure({
       snapshotId: snapshot.snapshotId,

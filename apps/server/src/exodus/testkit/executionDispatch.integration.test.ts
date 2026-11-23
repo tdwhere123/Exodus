@@ -16,12 +16,14 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as EffectOutbox from "../../orchestration-v2/EffectOutbox.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
@@ -133,7 +135,8 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
     createdBy: "user",
     creationSource: "web",
   });
-  return { pi, orchestrator, threads, now, otherSelection };
+  const outbox = Context.get(runtime, EffectOutbox.EffectOutboxV2);
+  return { pi, orchestrator, threads, outbox, now, otherSelection };
 });
 
 type Fixture = Effect.Success<ReturnType<typeof setup>>;
@@ -269,12 +272,19 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
       .pipe(Effect.flip);
     expect(refused).toMatchObject({ cause: expect.stringContaining("cannot create a Run") });
     const messageId = MessageId.make("accepted-steer");
+    const commandId = CommandId.make("steer-frozen-turn");
     const steered = yield* fx.orchestrator.dispatch({
       ...steer,
-      commandId: CommandId.make("steer-frozen-turn"),
+      commandId,
       messageId,
     });
     expect(steered.storedEvents.some(({ event }) => event.type === "run.created")).toBe(false);
+    const effect = (yield* fx.outbox.listByCommandId(commandId)).find(
+      ({ request }) => request.type === "provider-turn.steer",
+    );
+    if (effect === undefined) return yield* Effect.die("Expected a persisted steer effect");
+    yield* fx.outbox.awaitSettled(effect.id).pipe(Effect.timeout("12 seconds"));
+    expect(Option.getOrUndefined(yield* fx.outbox.get(effect.id))?.status).toBe("succeeded");
     release.resolve();
     const settled = yield* waitForRun(fx, runId, "completed");
     expect(settled?.modelSelection).toMatchObject({
@@ -284,14 +294,16 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
     const projection = yield* fx.orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
     expect(projection.runs).toHaveLength(2);
     expect(projection.messages.find((message) => message.id === messageId)?.runId).toBe(runId);
-    expect(fx.pi.endpoint.requests.length).toBeGreaterThan(0);
+    expect(
+      fx.pi.endpoint.requests.some(({ body }) => JSON.stringify(body).includes(steer.text)),
+    ).toBe(true);
     for (const request of fx.pi.endpoint.requests) {
       expect(request.body).toMatchObject({ model: "deliberate", reasoning_effort: "high" });
     }
     expect(yield* listExecutionAdoptions(runId)).toMatchObject([
       { toolPolicyRevision: null, discrepancies: ["tool_policy_unobserved"] },
     ]);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.live("settles mismatched workspaces before Pi starts or sees a payload", () =>
@@ -318,7 +330,7 @@ it.live("settles mismatched workspaces before Pi starts or sees a payload", () =
     );
     expect(fx.pi.launches).toHaveLength(0);
     expect(fx.pi.endpoint.requestCount).toBe(0);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.live("rejects an admitted output call after a newer Run becomes active", () =>
@@ -424,5 +436,5 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
     secondReply.resolve();
     const final = yield* waitForRun(fx, second, "completed");
     expect(final?.output?.value).toEqual({ current: true });
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );

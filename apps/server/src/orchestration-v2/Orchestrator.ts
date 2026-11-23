@@ -245,6 +245,11 @@ export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDi
   }
 }
 
+export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
+  "t3/orchestration-v2/DispatchTargetProject",
+  { defaultValue: () => undefined },
+);
+
 export class OrchestratorThreadAlreadyExistsError extends Schema.TaggedError<OrchestratorThreadAlreadyExistsError>()(
   "OrchestratorThreadAlreadyExistsError",
   { commandId: CommandId, threadId: ThreadId },
@@ -16028,6 +16033,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
+        const targetProject = yield* DispatchTargetProject;
+        if (targetProject !== undefined && targetProject !== thread.projectId) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The destination thread belongs to a different project.",
+          });
+        }
         const guestSend =
           command.guestMessageId === undefined
             ? undefined

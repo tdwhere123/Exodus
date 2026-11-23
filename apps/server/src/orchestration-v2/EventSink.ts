@@ -28,6 +28,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { associateExecutionRun } from "../exodus/runtime/executionSnapshots.ts";
+import { invalidatePromotedScratchBindings } from "../exodus/authorization/scratchBindingPromotion.ts";
 
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
@@ -873,6 +874,15 @@ const layerBase: Layer.Layer<
             );
           }
           const outcomes = yield* applyStoredEvents(storedEvents);
+          const bindingChanges =
+            input.commandType === "thread.project.adopt-folder"
+              ? yield* invalidatePromotedScratchBindings(
+                  input.threadId,
+                  input.commandId,
+                  input.acceptedAt,
+                ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+              : [];
+          if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
           yield* effectOutbox.enqueue(input.effects);
           const receipt: CommandReceiptStore.CommandReceiptV2 = {
             commandId: input.commandId,
@@ -891,7 +901,14 @@ const layerBase: Layer.Layer<
                   threadId: input.threadId,
                   ...input.cancelUnsettledEffects,
                 });
-          return { receipt, storedEvents, outcomes, committed: true as const, cancelledEffectIds };
+          return {
+            receipt,
+            storedEvents,
+            outcomes,
+            committed: true as const,
+            cancelledEffectIds,
+            bindingsChanged: bindingChanges.length > 0,
+          };
         }),
         (result) =>
           Effect.gen(function* () {
@@ -899,7 +916,10 @@ const layerBase: Layer.Layer<
             if (result.committed && input.effects.length > 0) {
               yield* effectOutbox.notifyAvailable(input.effects.length);
             }
-            if (result.committed) yield* publishStoredEvents(result.storedEvents, result.outcomes);
+            if (result.committed) {
+              yield* publishStoredEvents(result.storedEvents, result.outcomes);
+              if (result.bindingsChanged) yield* eventStore.notifyExodusCommitted;
+            }
           }),
       );
       return {

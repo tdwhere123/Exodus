@@ -657,10 +657,11 @@ it("readThread returns the newest items that fit the response budget", async () 
       read,
     );
 
+    const sourceProjects = new Map([[parentThreadId, projection.thread.projectId]]);
     expect(pageOptions).toEqual([
-      { beforePosition: Number.POSITIVE_INFINITY, limit: 100, view: "activity" },
+      { beforePosition: Number.POSITIVE_INFINITY, limit: 100, view: "activity", sourceProjects },
       { limit: 100, view: "activity" },
-      { afterPosition: -1, limit: 100, view: "activity" },
+      { afterPosition: -1, limit: 100, view: "activity", sourceProjects },
       { beforePosition: Number.POSITIVE_INFINITY, limit: 100, view: "activity" },
     ]);
     // Claude Code saves results over ~50k chars of this JSON to a file instead of showing them.

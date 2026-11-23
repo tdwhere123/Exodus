@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { MessageId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import {
   BindingId,
   BotId,
@@ -10,8 +10,11 @@ import {
   WorkItemId,
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import { seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
 import {
   botId,
   caller,
@@ -33,6 +36,62 @@ import {
   threadId,
 } from "./Authorization.testkit.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
+
+it.effect("denies a scratch binding after its backing thread moves even before invalidation", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE thread_id = ${threadId}`;
+    const runId = RunId.make("scratch-bound-run");
+    const providerInstanceId = ProviderInstanceId.make("scratch-pi");
+    yield* seedExecutionRun({
+      runId,
+      ordinal: 1,
+      cwd: "/workspace/scratch",
+      caller: { ...mainCaller, projectId: null },
+      modelSelection: { instanceId: providerInstanceId, model: "local/fixture", effort: "off" },
+    });
+    const auth = yield* SourceAuthorization.SourceAuthorization;
+    const credential = {
+      threadId,
+      providerInstanceId,
+      execution: {
+        runId,
+        bindingId: mainCaller.bindingId,
+        bindingGeneration: mainCaller.generation,
+      },
+    };
+    const allowed = { decision: "allow", subject: "exodus" } as const;
+    const denied = { decision: "deny", reason: "binding_invalidated" } as const;
+    assert.deepEqual(yield* auth.authorizeExecution(credential), allowed);
+    assert.deepEqual(
+      yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectA }),
+      allowed,
+    );
+    assert.deepEqual(
+      yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectB }),
+      denied,
+    );
+    yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = ${projectB} WHERE thread_id = ${threadId}`;
+    assert.deepEqual(yield* auth.authorizeExecution(credential), denied);
+    assert.deepEqual(
+      yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectB }),
+      denied,
+    );
+    assert.deepEqual(yield* auth.authorizeThreadOrProjectTool(threadId, { threadId }), denied);
+  }).pipe(
+    Effect.provide(
+      layer.pipe(
+        Layer.provide(
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: (id) => Effect.succeed(id === projectA),
+          }),
+        ),
+      ),
+    ),
+  ),
+);
 
 it.effect("refuses mismatched binding identity and rechecks the grant on a self-thread tool", () =>
   Effect.gen(function* () {
@@ -221,7 +280,7 @@ it.effect("treats a native T3 caller thread as unconstrained and an Exodus peer 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("scopes a Room source to that Room and restricted work to a non-Room binding", () =>
+it.effect("scopes a Room source to that Room and denies restricted work sources", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
     yield* seedRoomMember();
