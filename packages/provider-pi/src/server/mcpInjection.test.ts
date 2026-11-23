@@ -6,6 +6,8 @@ import {
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
+  T3_PI_REQUIRE_MCP_ENV,
+  T3_PI_TOOL_CEILING_ENV,
 } from "./mcpExtensionSource.ts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -33,6 +35,47 @@ const mcpSession = {
 };
 
 describe("pi T3 MCP injection", () => {
+  it("replaces user tool selectors and passes the same frozen IDs to the bridge", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: ["--tools", "bash", "-xt=read", "-nt", "--offline"],
+      environment: { [T3_PI_TOOL_CEILING_ENV]: '["bash"]' },
+      mcpSession,
+      extensionPath: "/tmp/bridge.ts",
+      toolCeiling: {
+        projectId: "project",
+        allowedToolIds: ["read", "mcp__t3_code__delegate_task"],
+      },
+      requireAuthorizedContext: true,
+    });
+    expect(launch.args).toEqual([
+      "--mode",
+      "rpc",
+      "--offline",
+      "--tools",
+      "read,mcp__t3-code__delegate_task,mcp__t3_code__delegate_task",
+      "--extension",
+      "/tmp/bridge.ts",
+    ]);
+    expect(launch.env[T3_PI_TOOL_CEILING_ENV]).toBe('["read","mcp__t3-code__delegate_task"]');
+    expect(launch.env[T3_PI_REQUIRE_MCP_ENV]).toBe("1");
+  });
+
+  it.each([
+    undefined,
+    { ...mcpSession, endpoint: "" },
+    { ...mcpSession, authorizationHeader: "Bearer " },
+  ])("rejects an authorized launch with missing session credentials", (credentials) => {
+    expect(() =>
+      buildPiRpcLaunch({
+        launchArgs: [],
+        environment: { [T3_MCP_URL_ENV]: "stale", [T3_MCP_BEARER_ENV]: "stale" },
+        mcpSession: credentials,
+        extensionPath: "/tmp/bridge.ts",
+        requireAuthorizedContext: true,
+      }),
+    ).toThrow("Authorized Pi execution requires");
+  });
+
   it("always adds the permission bridge and configures MCP when available", () => {
     const resolvedArgs = resolvePiLaunchArgs(
       "--extension=/home/user/.pi/agent/extensions/demo.ts --session-dir=/tmp/pi-sessions --provider=anthropic --model=claude-sonnet --tools='' --name=-review --extension-flag=kept",
@@ -77,6 +120,8 @@ describe("pi T3 MCP injection", () => {
         [T3_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
         [T3_MCP_BEARER_ENV]: "stale-token",
         [T3_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
+        [T3_PI_REQUIRE_MCP_ENV]: "1",
+        [T3_PI_TOOL_CEILING_ENV]: '["read"]',
       },
       mcpSession: undefined,
       extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
@@ -90,6 +135,8 @@ describe("pi T3 MCP injection", () => {
     ]);
     assert.isUndefined(permissionOnly.env[T3_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[T3_MCP_BEARER_ENV]);
+    assert.isUndefined(permissionOnly.env[T3_PI_REQUIRE_MCP_ENV]);
+    assert.isUndefined(permissionOnly.env[T3_PI_TOOL_CEILING_ENV]);
     assert.equal(permissionOnly.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
     assert.equal(
       permissionOnly.env[T3_PI_MCP_EXTENSION_PATH_ENV],
