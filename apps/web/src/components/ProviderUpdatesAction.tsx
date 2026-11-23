@@ -9,6 +9,7 @@ import {
 import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 
+import { filterPiRuntimeProviders } from "~/piRuntime";
 import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentsWithScope } from "~/state/session";
@@ -79,7 +80,9 @@ export function useProviderUpdates() {
     reportFailure: false,
   });
   const machines = environments.flatMap((environment) => {
-    const providers = providersByEnvironment.get(environment.environmentId) ?? [];
+    const providers = filterPiRuntimeProviders(
+      providersByEnvironment.get(environment.environmentId) ?? [],
+    );
     if (
       environment.connection.phase !== "connected" ||
       !manageableIds.has(environment.environmentId)

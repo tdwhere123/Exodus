@@ -21,6 +21,7 @@ import {
 } from "./useScopedSettings";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { filterPiRuntimeProviders } from "../../piRuntime";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { useTextGenerationTargets } from "../../textGenerators";
 import {
@@ -114,7 +115,7 @@ export function SourceControlWritingSettingsSection() {
     style.mode !== defaults.mode ||
     style.customInstructions !== defaults.customInstructions;
 
-  const textGenerationProviders = serverProviders.filter(
+  const textGenerationProviders = filterPiRuntimeProviders(serverProviders).filter(
     (provider) => provider.supportsTextGeneration !== false,
   );
   const instanceEntries = providerInstanceEntriesFor(

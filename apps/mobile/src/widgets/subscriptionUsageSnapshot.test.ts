@@ -25,8 +25,8 @@ const limits = { checkedAt, windows: [window] };
 const deepLink = "exodus-dev://settings/usage?tab=limits";
 function provider(overrides: Partial<ServerProvider> = {}): ServerProvider {
   return {
-    instanceId: ProviderInstanceId.make("codex"),
-    driver: ProviderDriverKind.make("codex"),
+    instanceId: ProviderInstanceId.make("pi"),
+    driver: ProviderDriverKind.make("pi"),
     enabled: true,
     installed: true,
     version: null,
@@ -57,7 +57,7 @@ describe("subscription widget snapshots", () => {
     );
     expect(snapshot.checkedAt).toBe(now);
     expect(snapshot.providers[0]).toMatchObject({
-      name: "Codex",
+      name: "Pi",
       windows: [{ remaining: 60 }],
       expiresAt: now + 10 * 60_000,
     });
@@ -65,16 +65,16 @@ describe("subscription widget snapshots", () => {
     expect(JSON.stringify(snapshot)).not.toContain("private@example.com");
   });
   it("splits a pooled window by account without exposing emails", () => {
-    const claude = (id: string, overrides: Partial<ServerProvider>) =>
+    const piAccount = (id: string, overrides: Partial<ServerProvider>) =>
       provider({
         instanceId: ProviderInstanceId.make(id),
-        driver: ProviderDriverKind.make("claudeAgent"),
+        driver: ProviderDriverKind.make("pi"),
         auth: { status: "authenticated", email: `${id}@example.com` },
         ...overrides,
       });
     const snapshot = buildSubscriptionUsageSnapshot(
       presentations([
-        claude("smol", {
+        piAccount("smol", {
           displayName: "smol",
           accentColor: "#4c6ef5",
           usageLimits: {
@@ -82,14 +82,14 @@ describe("subscription widget snapshots", () => {
             windows: [{ ...window, usedPercent: 29, windowDurationMins: 300 }],
           },
         }),
-        claude("relay", {
+        piAccount("relay", {
           displayName: "relay@example.com",
           usageLimits: {
             checkedAt,
             windows: [{ ...window, id: "seven_day", kind: "weekly", label: "Weekly" }],
           },
         }),
-        claude("rex", {
+        piAccount("rex", {
           usageLimits: {
             checkedAt,
             windows: [{ ...window, resetsAt: "2026-09-05T11:50:00.000Z" }],
@@ -131,7 +131,7 @@ describe("subscription widget snapshots", () => {
                 accounts: [
                   {
                     id: "account",
-                    driver: ProviderDriverKind.make("codex"),
+                    driver: ProviderDriverKind.make("pi"),
                     email: " PRIVATE@example.com ",
                     usageLimits: limits,
                   },
@@ -147,7 +147,7 @@ describe("subscription widget snapshots", () => {
     );
     input.get(EnvironmentId.make("env"))!.serverConfig.providers = [];
     const snapshot = buildSubscriptionUsageSnapshot(input, deepLink);
-    expect(snapshot.providers[0]?.name).toBe("Codex");
+    expect(snapshot.providers[0]?.name).toBe("Pi");
     expect(JSON.stringify(snapshot)).not.toContain("example.com");
   });
   it("bounds OS storage and puts the most constrained windows first", () => {
@@ -216,7 +216,7 @@ describe("subscription widget expiry", () => {
         presentations(
           [checkedAt, "2026-09-05T12:05:00.000Z"].map((accountCheckedAt, index) =>
             provider({
-              instanceId: ProviderInstanceId.make(`codex-${index}`),
+              instanceId: ProviderInstanceId.make(`pi-${index}`),
               auth: { status: "authenticated", email: `account-${index}@example.com` },
               usageLimits: {
                 checkedAt: accountCheckedAt,
