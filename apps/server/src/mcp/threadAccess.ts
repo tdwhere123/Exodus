@@ -69,7 +69,9 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
 ) {
   let suggested: ThreadId | null = null;
   for (const candidate of candidateThreadIds(threadId, scope.environmentId)) {
-    const shell = yield* threads.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null));
+    const shell = yield* threads
+      .getThreadShell(candidate, { includeInheritedItems: false })
+      .pipe(Effect.orElseSucceed(() => null));
     if (
       shell !== null &&
       shell.deletedAt === null &&
@@ -92,7 +94,9 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
   const caller =
     scope.thread === undefined
       ? null
-      : yield* threads.getThreadShell(scope.thread.threadId).pipe(Effect.orElseSucceed(() => null));
+      : yield* threads
+          .getThreadShell(scope.thread.threadId, { includeInheritedItems: false })
+          .pipe(Effect.orElseSucceed(() => null));
   // A peer link's caller would be pointed at this machine's links, and a fenced one may not use them.
   const linksHint =
     scope.linkedEnvironments === false ||

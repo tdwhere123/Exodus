@@ -2109,7 +2109,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
-  it.effect("leaves unread steers and queued work untouched on a stale project send", () =>
+  it.effect("rejects stale project sends and receipt replays without changing queued work", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -2144,7 +2144,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           creationSource: "web",
         });
       yield* send("previous-turn", "start_immediately");
-      yield* send("queued-work", "queue_after_active");
+      const queuedSend = send("queued-work", "queue_after_active").pipe(
+        Effect.provideService(Orchestrator.DispatchTargetProject, oldProjectId),
+      );
+      assert.isUndefined((yield* queuedSend).replayed);
+      assert.isTrue((yield* queuedSend).replayed);
       const active = yield* orchestrator.getThreadProjection(threadId);
       const run = active.runs.find((run) => run.userMessageId === MessageId.make("previous-turn"))!;
       const input = active.turnItems.find((item) => item.type === "user_message")!;
@@ -2211,6 +2215,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       );
       assert.propertyVal(
         refused,
+        "cause",
+        "The destination thread belongs to a different project.",
+      );
+      assert.propertyVal(
+        yield* queuedSend.pipe(Effect.flip),
         "cause",
         "The destination thread belongs to a different project.",
       );

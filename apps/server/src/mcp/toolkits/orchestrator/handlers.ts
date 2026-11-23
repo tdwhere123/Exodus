@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
+import { requireNativeScheduledTaskMutation } from "../../../exodus/authorization/McpAccess.ts";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -92,13 +93,14 @@ const handlers = {
       () => ({}),
       ({ prompt, schedule, ...input }) =>
         Effect.gen(function* () {
+          const scope = yield* McpInvocationContext.McpInvocationContext;
+          yield* requireNativeScheduledTaskMutation(scope);
           if (prompt === undefined || schedule === undefined) {
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",
               message: "A new scheduled task needs `prompt` and `schedule`.",
             });
           }
-          const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           return yield* service.scheduleTask(scope, { ...input, prompt, schedule });
         }),

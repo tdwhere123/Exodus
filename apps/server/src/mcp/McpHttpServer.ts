@@ -345,9 +345,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> =>
       Option.isNone(pullRequests) || Option.isNone(projections)
         ? Effect.undefined
-        : projections.value.getThreadShell(threadId).pipe(
+        : projections.value.findThread(threadId).pipe(
             Effect.flatMap((thread) =>
-              thread === null
+              thread?.deletedAt !== null
                 ? Effect.undefined
                 : pullRequests.value.servesProject(thread.projectId),
             ),

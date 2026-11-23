@@ -553,9 +553,12 @@ export interface OrchestratorV2Shape {
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, OrchestratorV2Error>;
-  readonly findThread: (
+  readonly findThreadLineage: (
     threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2AppThread | null, OrchestratorV2Error>;
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<ProjectionStoreV2["Service"]["findThreadLineage"]>>,
+    OrchestratorV2Error
+  >;
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
@@ -16343,21 +16346,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       "orchestration_v2.thread_id": commandThreadId(command),
     });
 
-    const existingReceipt = yield* commandReceipts.getByCommandId(command.commandId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause,
-          }),
-      ),
-    );
-
-    if (Option.isSome(existingReceipt)) {
-      return yield* replayCommandReceipt(command, existingReceipt.value);
-    }
-
     if (command.type === "message.dispatch") {
       const targetProject = yield* DispatchTargetProject;
       if (targetProject !== undefined) {
@@ -16372,6 +16360,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
       }
+    }
+
+    const existingReceipt = yield* commandReceipts
+      .getByCommandId(command.commandId)
+      .pipe(mapDispatchError(command));
+    if (Option.isSome(existingReceipt)) {
+      return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
     const execution = yield* prepareExecutionDispatch(
@@ -17454,7 +17449,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .getThreadShell(threadId, options)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
-    findThread,
+    findThreadLineage: Effect.fn("OrchestratorV2.findThreadLineage")(function (threadId) {
+      return projectionStore
+        .findThreadLineage(threadId)
+        .pipe(Effect.mapError(shellProjectionError));
+    }),
     findGuestShareThreadId: Effect.fn("OrchestratorV2.findGuestShareThreadId")(function (shareId) {
       return projectionStore
         .findGuestShareThreadId(shareId)

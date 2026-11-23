@@ -138,7 +138,12 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
-import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
+import {
+  assertTargetWithinLimits,
+  isLiveCallerShell,
+  threadNotFound,
+  unavailable,
+} from "./threadAccess.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -1611,14 +1616,8 @@ const make = Effect.gen(function* () {
       thread: Pick<OrchestrationV2ThreadShell, "id" | "projectId" | "forkedFrom" | "lineage">,
     ) {
       if (scope.thread === undefined) return { sourceProjects: undefined, parentVisible: true };
-      const readAncestor = Effect.fn("OrchestratorMcpService.readAncestor")(function* (
-        threadId: ThreadId,
-      ) {
-        const source = yield* threadManagement
-          .findThread(threadId)
-          .pipe(Effect.mapError(threadManagementFailure));
-        return source?.deletedAt === null ? source : null;
-      });
+      const readAncestor = (threadId: ThreadId) =>
+        threadManagement.findThreadLineage(threadId).pipe(Effect.mapError(unavailable));
       const sourceVisible = ({
         id,
         projectId,
@@ -1626,13 +1625,13 @@ const make = Effect.gen(function* () {
         ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId });
       const sourceProjects = new Map<ThreadId, ProjectId>([[thread.id, thread.projectId]]);
       const seen = new Set([thread.id]);
-      let fork = inheritedRunFork(thread);
-      while (fork !== null && !seen.has(fork.threadId)) {
-        seen.add(fork.threadId);
-        const source = yield* readAncestor(fork.threadId);
+      let sourceId = inheritedRunFork(thread)?.threadId ?? null;
+      while (sourceId !== null && !seen.has(sourceId)) {
+        seen.add(sourceId);
+        const source = yield* readAncestor(sourceId);
         if (source === null) break;
         if (yield* sourceVisible(source)) sourceProjects.set(source.id, source.projectId);
-        fork = inheritedRunFork(source);
+        sourceId = source.fork?.threadId ?? null;
       }
       const parentId = thread.lineage.parentThreadId;
       const parent =
@@ -3642,7 +3641,7 @@ const make = Effect.gen(function* () {
             sourceProjects !== undefined && inheritedRunFork(shell) !== null
               ? (yield* threadManagement
                   .getTimelinePage(shell.id, { sourceProjects, limit: 0 })
-                  .pipe(Effect.mapError(listFailure))).totalItems
+                  .pipe(Effect.mapError(unavailable))).totalItems
               : item.itemCount;
           return {
             ...item,
@@ -3689,7 +3688,9 @@ const make = Effect.gen(function* () {
           ...(sourceProjects === undefined ? {} : { sourceProjects }),
           ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
         })
-        .pipe(Effect.mapError(threadManagementFailure));
+        .pipe(
+          Effect.mapError(sourceProjects === undefined ? threadManagementFailure : unavailable),
+        );
       const messageIdsByThread = new Map<ThreadId, Array<MessageId>>();
       for (const row of timeline.items) {
         if (row.item.type !== "user_message" && row.item.type !== "assistant_message") continue;

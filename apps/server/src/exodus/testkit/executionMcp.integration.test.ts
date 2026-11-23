@@ -370,6 +370,7 @@ it.live(
       expect(
         yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectB }),
       ).toContain("project_grant_missing");
+      expect(yield* invoke(config, session, "schedule_task", {})).toContain("capability_denied");
       for (const bindToCurrentThread of [true, false]) {
         expect(
           yield* invoke(config, session, "schedule_task", {
@@ -550,7 +551,15 @@ it.live(
             Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
             Layer.mock(ThreadManagement.ThreadManagementService)({
               getThreadShell: (id, options) => store.getThreadShell(id, options).pipe(Effect.orDie),
-              findThread: (id) => store.findThread(id).pipe(Effect.orDie),
+              findThreadLineage: (id) =>
+                store
+                  .findThreadLineage(id)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
+                    ),
+                  ),
               listProjectThreads: ({ projectId }) =>
                 store.listActiveThreads(projectId).pipe(Effect.orDie),
               getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
@@ -603,6 +612,11 @@ it.live(
         hasMore: false,
         earlierPosition: null,
       });
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = 'invalid-json'
+        WHERE thread_id = ${sourceId}`;
+      const unreadable = yield* read;
+      expect(unreadable).toContain("The operation could not be completed.");
+      expect(unreadable).not.toContain(sourceId);
       const olderId = ThreadId.make("thread:authorized-older-ancestor");
       const olderRun = RunId.make("authorized-older-run");
       yield* store.apply({
@@ -625,6 +639,9 @@ it.live(
           forkedFrom: { type: "run", threadId: olderId, runId: olderRun },
         },
       });
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_remove(payload_json, '$.modelSelection')
+        WHERE thread_id = ${sourceId}`;
       const throughDenied = yield* read;
       expect(throughDenied).toContain("authorized-older-answer");
       expect(throughDenied).not.toContain(sourceId);
@@ -632,6 +649,17 @@ it.live(
       expect(JSON.parse(throughDenied).result.structuredContent).toMatchObject({
         thread: { parentThreadId: null, itemCount: 2 },
         items: [{ sourceThreadId: olderId }, { sourceThreadId: forkId }],
+      });
+      yield* store.apply({
+        id: EventId.make("restored-intermediate-projection"),
+        type: "thread.metadata-updated",
+        threadId: sourceId,
+        occurredAt: now,
+        payload: {
+          ...parentThread,
+          lineage: { rootThreadId: olderId, parentThreadId: olderId, relationshipToParent: "fork" },
+          forkedFrom: { type: "run", threadId: olderId, runId: olderRun },
+        },
       });
       yield* addItem(sourceId, sourceRunId, "assistant_message", "inherited-answer", 1);
       yield* grantProject("grant-fork-ancestor", { projectId: projectB });

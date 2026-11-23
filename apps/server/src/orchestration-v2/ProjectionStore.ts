@@ -674,6 +674,16 @@ export interface ProjectionStoreV2Shape {
   readonly findThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread | null, ProjectionStoreV2Error>;
+  readonly findThreadLineage: (threadId: ThreadId) => Effect.Effect<
+    {
+      readonly id: ThreadId;
+      readonly projectId: ProjectId;
+      readonly createdAt: DateTime.Utc;
+      readonly parentThreadId: ThreadId | null;
+      readonly fork: { readonly threadId: ThreadId; readonly runId: RunId } | null;
+    } | null,
+    ProjectionStoreV2Error
+  >;
   readonly getLimitRecoveryCandidates: (options: {
     readonly now: DateTime.Utc;
     readonly autoResume: boolean;
@@ -2457,7 +2467,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       readonly synthetic?: OrchestrationV2TurnItem;
     };
     type TimelineIndex = {
-      readonly records: ProjectionRecords<"runs" | "attempts">;
+      readonly records: ProjectionRecords<"runs" | "attempts"> | null;
       /** The thread and every fork source the index read. */
       readonly threadIds: ReadonlyArray<ThreadId>;
       readonly local: ReadonlyArray<TimelineIndexRow>;
@@ -6020,6 +6030,52 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       "ProjectionStore.findThread",
     )(selectThread);
 
+    const forkSourceThreadId = sql`CASE
+      WHEN json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
+        AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
+      THEN json_extract(t.payload_json, '$.forkedFrom.threadId')
+    END`;
+
+    const findThreadLineage: ProjectionStoreV2Shape["findThreadLineage"] = Effect.fn(
+      "ProjectionStore.findThreadLineage",
+    )(
+      function* (threadId) {
+        const [row] = yield* sql<{
+          thread_id: ThreadId;
+          project_id: ProjectId;
+          created_at: string;
+          parent_thread_id: ThreadId | null;
+          fork_source_thread_id: ThreadId | null;
+          fork_source_run_id: RunId | null;
+        }>`
+        SELECT t.thread_id, t.project_id, t.created_at,
+          json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
+          ${forkSourceThreadId} AS fork_source_thread_id,
+          json_extract(t.payload_json, '$.forkedFrom.runId') AS fork_source_run_id
+        FROM orchestration_v2_projection_threads t
+        WHERE t.thread_id = ${threadId} AND t.deleted_at IS NULL
+      `;
+        if (row === undefined) return null;
+        return {
+          id: row.thread_id,
+          projectId: row.project_id,
+          createdAt: yield* Effect.fromOption(DateTime.make(row.created_at)),
+          parentThreadId: row.parent_thread_id,
+          fork:
+            row.fork_source_thread_id === null || row.fork_source_run_id === null
+              ? null
+              : { threadId: row.fork_source_thread_id, runId: row.fork_source_run_id },
+        };
+      },
+      Effect.mapError(
+        (cause) =>
+          new ProjectionStoreReadError({
+            threadId: ThreadId.make("thread:lineage"),
+            cause,
+          }),
+      ),
+    );
+
     const requireThread = Effect.fn("ProjectionStore.requireThread")(function* (
       threadId: ThreadId,
     ) {
@@ -7118,7 +7174,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         const includeLocal = allowedSourceThreadIds?.has(threadId) !== false;
         const records = includeLocal
           ? yield* getThreadRecords(threadId, ["runs", "attempts"])
-          : { thread: yield* getThread(threadId), runs: [], attempts: [] };
+          : null;
+        const lineage = records === null ? yield* findThreadLineage(threadId) : null;
+        if (records === null && lineage === null)
+          return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         const rows = includeLocal
           ? yield* sql<{
               turn_item_id: string;
@@ -7153,7 +7212,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         WHERE item.thread_id = ${threadId}
         ORDER BY item.ordinal ASC, item.turn_item_id ASC`
           : [];
-        const runStatuses = new Map(records.runs.map((run) => [String(run.id), run.status]));
+        const runs = records?.runs ?? [];
+        const runStatuses = new Map(runs.map((run) => [String(run.id), run.status]));
         const items: Array<TimelineIndexItem> = rows.map((row) => ({
           id: TurnItemId.make(row.turn_item_id),
           threadId,
@@ -7177,19 +7237,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           item,
         }));
         const isVisible = createOrchestrationV2TurnItemVisibility({
-          runs: records.runs,
-          attempts: records.attempts,
+          runs,
+          attempts: records?.attempts ?? [],
           items,
         });
         const visible = local.filter((row) => isVisible(row.item));
-        const fork = inheritedRunFork(records.thread);
+        const forkPoint =
+          records === null
+            ? lineage
+            : { fork: inheritedRunFork(records.thread), createdAt: records.thread.createdAt };
         if (
-          fork === null ||
-          seen.has(fork.threadId) ||
-          (!includeLocal && records.thread.deletedAt !== null) ||
+          forkPoint?.fork == null ||
+          seen.has(forkPoint.fork.threadId) ||
           allowedSourceThreadIds?.size === 1
         )
           return { records, threadIds: [threadId], local, visible };
+        const { fork, createdAt } = forkPoint;
         const source = yield* readTimelineIndex(
           fork.threadId,
           new Set([...seen, threadId]),
@@ -7201,13 +7264,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         if (source === null)
           return { records, threadIds: [threadId, fork.threadId], local, visible };
         const includeSource = allowedSourceThreadIds?.has(fork.threadId) !== false;
-        const sourceRun = source.records.runs.find((run) => run.id === fork.runId);
+        const sourceRecords = source.records;
+        const sourceRun = sourceRecords?.runs.find((run) => run.id === fork.runId);
         let inherited: Array<TimelineIndexRow> = [];
-        if (sourceRun !== undefined) {
-          const ordinals = forkInheritedRunOrdinals(source.records.runs, records.thread.createdAt);
+        if (sourceRecords !== null && sourceRun !== undefined) {
+          const ordinals = forkInheritedRunOrdinals(sourceRecords.runs, createdAt);
           const isInheritedVisible = createInheritedTurnItemVisibility({
-            runs: source.records.runs,
-            attempts: source.records.attempts,
+            runs: sourceRecords.runs,
+            attempts: sourceRecords.attempts,
             items: source.local.map((row) => row.item),
           });
           inherited = [
@@ -7218,7 +7282,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               (row) =>
                 isInheritedVisible(row.item) &&
                 isTurnItemAtOrBeforeRun({
-                  historyOrigin: source.records.thread.historyOrigin,
+                  historyOrigin: sourceRecords.thread.historyOrigin,
                   itemRunId: row.item.runId,
                   runOrdinalById: ordinals,
                   sourceRunOrdinal: sourceRun.ordinal,
@@ -7232,7 +7296,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             WHERE thread_id = ${fork.threadId} AND run_id = ${fork.runId}`;
           if (runExists !== undefined) inherited = [...source.visible];
         }
-        if (includeLocal && includeSource) {
+        if (records !== null && includeSource) {
           const marker = makeForkMarkerTurnItem({
             targetProjection: records,
             sourceThreadId: fork.threadId,
@@ -7779,7 +7843,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 : null;
             const full =
               local === null ? yield* readSnapshotTimelineIndex(threadId, withWork) : null;
-            if ((local ?? full)?.records.thread.deletedAt !== null)
+            if ((local ?? full)?.records?.thread.deletedAt !== null)
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             const revisions = yield* sql<{
               sequence: number;
@@ -8479,12 +8543,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             SELECT
               t.thread_id,
               t.payload_json,
-              CASE
-                WHEN json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
-                  AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
-                  THEN json_extract(t.payload_json, '$.forkedFrom.threadId')
-                ELSE NULL
-              END AS forked_from_run_source_thread_id,
+              ${forkSourceThreadId} AS forked_from_run_source_thread_id,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,
               presented.status AS latest_run_status,
@@ -9957,6 +10016,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       findGuestShareThreadId: readOnReader(findGuestShareThreadId),
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
+      findThreadLineage: readOnReader(findThreadLineage),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
