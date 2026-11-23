@@ -1,15 +1,17 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Canonical fingerprinting uses a synchronous SHA-256.
 import * as NodeCrypto from "node:crypto";
-import { CommandId } from "@t3tools/contracts";
 import {
   CommandReceipt,
   CommandOutcome,
   type CommandEnvelope,
   type RequestId,
+  type WorkAttemptId,
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+
+import { NativeCommandReference } from "../effects/DispatchEffect.ts";
 
 const ReceiptRow = Schema.Struct({
   ...CommandReceipt.fields,
@@ -19,8 +21,9 @@ const ReceiptRow = Schema.Struct({
 });
 const decodeReceipt = Schema.decodeUnknownEffect(ReceiptRow);
 const encodeOutcome = Schema.encodeEffect(Schema.fromJsonString(CommandOutcome));
-export const NativeCommandIdsJson = Schema.fromJsonString(Schema.Array(CommandId));
-const encodeNativeCommandIds = Schema.encodeEffect(NativeCommandIdsJson);
+const encodeNativeCommands = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(NativeCommandReference)),
+);
 
 function canonicalJson(value: Schema.Json): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -61,15 +64,19 @@ export const insertReceipt = Effect.fn("ExodusCommandReceipts.insert")(function*
   command: CommandEnvelope["command"],
   fingerprint: CanonicalRequestFingerprint,
   receipt: CommandReceipt,
-  nativeCommandIds: ReadonlyArray<CommandId>,
+  metadata: {
+    readonly attemptId: WorkAttemptId | null;
+    readonly nativeCommands: ReadonlyArray<NativeCommandReference>;
+  },
 ) {
   const outcome = yield* encodeOutcome(receipt.outcome);
-  const nativeIds = yield* encodeNativeCommandIds(nativeCommandIds);
+  const nativeCommands = yield* encodeNativeCommands(metadata.nativeCommands);
   yield* sql`
     INSERT INTO exodus_command_receipts
       (request_id, receipt_id, command, request_digest, payload_hash, outcome_json,
-       native_command_ids_json, created_at)
+       attempt_id, native_commands_json, created_at)
     VALUES (${receipt.requestId}, ${receipt.receiptId}, ${command}, ${fingerprint.requestDigest},
-            ${fingerprint.payloadHash}, ${outcome}, ${nativeIds}, ${receipt.createdAt})
+            ${fingerprint.payloadHash}, ${outcome}, ${metadata.attemptId}, ${nativeCommands},
+            ${receipt.createdAt})
   `;
 });

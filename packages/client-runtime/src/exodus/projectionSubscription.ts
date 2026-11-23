@@ -4,10 +4,9 @@ import {
   type DomainProjectionSubscribeRequest,
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
-import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
-import { isRpcClientError, subscribeDynamic, subscriptionRetryDelay } from "../rpc/client.ts";
+import { isRpcClientError, subscribeDynamicMapped, subscriptionRetryDelay } from "../rpc/client.ts";
 import {
   applyDomainProjectionStreamItem,
   domainProjectionSubscribeRequest,
@@ -16,8 +15,32 @@ import {
 } from "./projectionReducer.ts";
 
 const RETRY_DELAY = "250 millis";
-const needsSnapshot = (state: DomainProjectionState) =>
-  state.resync !== null && state.pendingSnapshot === null;
+function projectionFollower() {
+  let current = emptyDomainProjectionState;
+  let retries = 0;
+  return {
+    request: () => domainProjectionSubscribeRequest(current),
+    apply: <E, R>(stream: Stream.Stream<DomainProjectionStreamItem, E, R>) =>
+      stream.pipe(
+        Stream.map((item) => {
+          const next = applyDomainProjectionStreamItem(current, item);
+          if (next.cursor !== current.cursor) retries = 0;
+          current = next;
+          return current;
+        }),
+        Stream.takeUntil((state) => state.resync !== null && state.pendingSnapshot === null),
+      ),
+    waitBeforeRetry: Effect.suspend(() =>
+      Effect.sleep(subscriptionRetryDelay(RETRY_DELAY, retries++)),
+    ),
+  };
+}
+
+const visibleStates = <E, R>(stream: Stream.Stream<DomainProjectionState, E, R>) =>
+  stream.pipe(
+    Stream.filter((state) => state.pendingSnapshot === null),
+    Stream.changesWith(Object.is),
+  );
 
 export function followDomainProjection<E, R>(
   open: (
@@ -25,77 +48,30 @@ export function followDomainProjection<E, R>(
   ) => Stream.Stream<DomainProjectionStreamItem, E, R>,
 ): Stream.Stream<DomainProjectionState, E, R> {
   return Stream.suspend(() => {
-    let current = emptyDomainProjectionState;
-    let retries = 0;
+    const follower = projectionFollower();
     const attempt = Stream.suspend(() =>
-      open(domainProjectionSubscribeRequest(current)).pipe(
-        Stream.map((item) => {
-          const next = applyDomainProjectionStreamItem(current, item);
-          if (next.cursor !== current.cursor) retries = 0;
-          current = next;
-          return current;
-        }),
-        Stream.takeUntil(needsSnapshot),
+      follower.apply(open(follower.request())).pipe(
         Stream.catchCause((cause) =>
           cause.reasons.length > 0 &&
           cause.reasons.every((reason) => reason._tag === "Fail" && isRpcClientError(reason.error))
             ? Stream.empty
             : Stream.failCause(cause),
         ),
-        Stream.concat(
-          Stream.fromEffect(
-            Effect.suspend(() => Effect.sleep(subscriptionRetryDelay(RETRY_DELAY, retries++))),
-          ).pipe(Stream.drain),
-        ),
+        Stream.concat(Stream.fromEffect(follower.waitBeforeRetry).pipe(Stream.drain)),
       ),
     );
-    return attempt.pipe(
-      Stream.forever,
-      Stream.filter((state) => state.pendingSnapshot === null),
-      Stream.changesWith(Object.is),
-    );
+    return attempt.pipe(Stream.forever, visibleStates);
   });
 }
 
 export function subscribeDomainProjection() {
-  return Stream.unwrap(
-    Effect.gen(function* () {
-      let current = emptyDomainProjectionState;
-      let generation = 0;
-      let requestedGeneration = -1;
-      let retries = 0;
-      const pulses = yield* Queue.sliding<number>(1);
-      const resubscribe = Stream.fromQueue(pulses).pipe(
-        Stream.mapEffect((requested) =>
-          Effect.sleep(subscriptionRetryDelay(RETRY_DELAY, retries++)).pipe(Effect.as(requested)),
-        ),
-        Stream.filter((requested) => requested === generation),
-      );
-
-      return subscribeDynamic(
-        EXODUS_WS_METHODS.subscribeProjection,
-        () =>
-          Effect.sync(() => {
-            generation++;
-            return domainProjectionSubscribeRequest(current);
-          }),
-        { resubscribe },
-      ).pipe(
-        Stream.mapEffect((item) =>
-          Effect.gen(function* () {
-            const next = applyDomainProjectionStreamItem(current, item);
-            if (next.cursor !== current.cursor) retries = 0;
-            current = next;
-            if (needsSnapshot(current) && requestedGeneration !== generation) {
-              requestedGeneration = generation;
-              yield* Queue.offer(pulses, generation);
-            }
-            return current;
-          }),
-        ),
-        Stream.filter((state) => state.pendingSnapshot === null),
-        Stream.changesWith(Object.is),
-      );
-    }),
-  );
+  return Stream.suspend(() => {
+    const follower = projectionFollower();
+    return subscribeDynamicMapped(
+      EXODUS_WS_METHODS.subscribeProjection,
+      () => Effect.sync(follower.request),
+      (_session, _input, stream) => follower.apply(stream),
+      { waitBeforeRetryOnEnd: follower.waitBeforeRetry },
+    ).pipe(visibleStates);
+  });
 }

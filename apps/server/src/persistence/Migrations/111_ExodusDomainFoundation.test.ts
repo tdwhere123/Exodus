@@ -172,6 +172,7 @@ describe("Exodus domain migration", () => {
            'bot', 'bot-1', 1, 'digest-1', 'committed', ${timestamp})
       `;
       yield* source("source-1", "room-1");
+      yield* Effect.flip(sql`SELECT rowid FROM exodus_source_refs`);
       yield* Effect.flip(source("second-source", "room-1"));
       yield* Effect.flip(sql`UPDATE exodus_source_refs SET owner_id = 'another-room'`);
       yield* Effect.flip(sql`UPDATE exodus_source_refs SET digest = 'digest-2'`);

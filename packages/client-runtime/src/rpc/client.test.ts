@@ -7,9 +7,9 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import {
+  DomainProjectionStreamItem,
   EXODUS_WS_METHODS,
   ProjectionCursor,
-  type DomainProjectionStreamItem,
   type DomainProjectionSubscribeRequest,
 } from "@t3tools/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
@@ -62,6 +62,14 @@ const INSTALL_DOWNLOADING: RelayClientInstallProgressEvent = {
 };
 
 const decodeNumber = Schema.decodeUnknownEffect(Schema.Number);
+const decodeProjectionItem = Schema.decodeEffect(DomainProjectionStreamItem);
+
+const projectionSnapshot = (cursor: ProjectionCursor): DomainProjectionStreamItem => ({
+  kind: "snapshot",
+  page: 0,
+  last: true,
+  snapshot: { cursor, bots: [], grants: [], conversations: [], bindings: [], currentBindings: [] },
+});
 
 function session(client: WsRpcProtocolClient): RpcSession.RpcSession {
   return {
@@ -107,19 +115,6 @@ it.effect(
       const states = yield* Queue.unbounded<[ProjectionCursor | null, string | undefined]>();
       const cursor = ProjectionCursor.make({ streamId: "stream:exodus", sequence: 4 });
       const recovered = ProjectionCursor.make({ streamId: "stream:exodus:restarted", sequence: 9 });
-      const snapshot = (cursor: ProjectionCursor): DomainProjectionStreamItem => ({
-        kind: "snapshot",
-        page: 0,
-        last: true,
-        snapshot: {
-          cursor,
-          bots: [],
-          grants: [],
-          conversations: [],
-          bindings: [],
-          currentBindings: [],
-        },
-      });
       const client = (
         open: (request: DomainProjectionSubscribeRequest) => DomainProjectionStreamItem,
       ) =>
@@ -131,7 +126,7 @@ it.effect(
         }) as unknown as WsRpcProtocolClient;
       yield* SubscriptionRef.set(
         activeSession,
-        Option.some(session(client(() => snapshot(cursor)))),
+        Option.some(session(client(() => projectionSnapshot(cursor)))),
       );
       const subscription = yield* subscribeDomainProjection().pipe(
         Stream.tap((state) => Queue.offer(states, [state.cursor, state.resync?.reason])),
@@ -148,7 +143,7 @@ it.effect(
           session(
             client(({ after }) =>
               after === null
-                ? snapshot(recovered)
+                ? projectionSnapshot(recovered)
                 : { kind: "snapshot_required", reason: "stream_changed" },
             ),
           ),
@@ -175,6 +170,85 @@ it.effect(
       yield* TestClock.adjust("1 minute");
       expect(yield* Queue.size(requests)).toBe(0);
     }),
+);
+
+it.effect("retries empty Exodus projection streams and resumes from the last applied delta", () =>
+  Effect.gen(function* () {
+    const { activeSession, retryCount, supervisor } = yield* makeHarness();
+    const requests = yield* Queue.unbounded<DomainProjectionSubscribeRequest>();
+    const states = yield* Queue.unbounded<ProjectionCursor | null>();
+    const cursor = ProjectionCursor.make({ streamId: "stream:exodus", sequence: 4 });
+    const applied = ProjectionCursor.make({ ...cursor, sequence: 5 });
+    const recovered = ProjectionCursor.make({ ...cursor, sequence: 6 });
+    const delta = yield* decodeProjectionItem({
+      kind: "delta",
+      delta: {
+        cursor: applied,
+        event: {
+          eventId: "event:remove-bot",
+          requestId: "request:remove-bot",
+          occurredAt: "2026-11-20T00:00:00.000Z",
+          change: { kind: "remove", key: { entity: "bot", botId: "bot:removed" }, version: 1 },
+        },
+      },
+    });
+    const failTransport = yield* Deferred.make<void>();
+    const socketClosed = new RpcClientError.RpcClientError({
+      reason: new RpcClientError.RpcClientDefect({
+        message: "Socket closed",
+        cause: new Error("Connection reset"),
+      }),
+    });
+    const attempts = [
+      Stream.empty,
+      Stream.empty,
+      Stream.make(projectionSnapshot(cursor), delta).pipe(
+        Stream.concat(
+          Stream.fromEffect(
+            Deferred.await(failTransport).pipe(Effect.andThen(Effect.fail(socketClosed))),
+          ),
+        ),
+      ),
+      Stream.make(delta, { kind: "synchronized", cursor: recovered } as const).pipe(
+        Stream.concat(Stream.never),
+      ),
+    ];
+    let opened = 0;
+    const client = {
+      [EXODUS_WS_METHODS.subscribeProjection]: (request: DomainProjectionSubscribeRequest) =>
+        Stream.fromEffect(Queue.offer(requests, request)).pipe(
+          Stream.drain,
+          Stream.concat(attempts[opened++]!),
+        ),
+    } as unknown as WsRpcProtocolClient;
+    yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
+    yield* subscribeDomainProjection().pipe(
+      Stream.tap((state) => Queue.offer(states, state.cursor)),
+      Stream.runDrain,
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Effect.forkScoped,
+    );
+
+    expect(yield* Queue.take(requests)).toEqual({ after: null });
+    yield* TestClock.adjust(249);
+    expect(yield* Queue.size(requests)).toBe(0);
+    yield* TestClock.adjust(1);
+    expect(yield* Queue.take(requests)).toEqual({ after: null });
+    yield* TestClock.adjust(499);
+    expect(yield* Queue.size(requests)).toBe(0);
+    yield* TestClock.adjust(1);
+    expect(yield* Queue.take(requests)).toEqual({ after: null });
+    expect(yield* Queue.take(states)).toEqual(cursor);
+    expect(yield* Queue.take(states)).toEqual(applied);
+
+    yield* Deferred.succeed(failTransport, undefined);
+    yield* TestClock.adjust(999);
+    expect(yield* Queue.size(requests)).toBe(0);
+    yield* TestClock.adjust(1);
+    expect(yield* Queue.take(requests)).toEqual({ after: applied });
+    expect(yield* Queue.take(states)).toEqual(recovered);
+    expect(yield* Ref.get(retryCount)).toBe(0);
+  }),
 );
 
 describe("environment RPC", () => {

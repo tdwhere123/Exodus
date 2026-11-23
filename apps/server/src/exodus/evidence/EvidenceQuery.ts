@@ -10,14 +10,13 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { admissionEffectCommandId } from "../effects/DispatchEffect.ts";
-import { NativeCommandIdsJson } from "../persistence/CommandReceipts.ts";
 
 const ReceiptEvidence = Schema.Struct({
   requestId: CommandReceipt.fields.requestId,
   receiptId: CommandReceipt.fields.receiptId,
   attemptId: Schema.NullOr(WorkAttemptId),
   receiptOutcome: Schema.Literals(["success", "error"]),
-  commandIds: NativeCommandIdsJson,
+  nativeCommands: Schema.String,
 });
 const decodeReceipt = Schema.decodeUnknownEffect(ReceiptEvidence);
 const decodeResponse = Schema.decodeUnknownEffect(EvidenceQueryResponse);
@@ -31,17 +30,17 @@ export const makeEvidenceQuery = Effect.fn("ExodusEvidenceQuery.make")(function*
         ? sql`request_id = ${request.requestId}`
         : request.kind === "receipt"
           ? sql`receipt_id = ${request.receiptId}`
-          : sql`json_extract(outcome_json, '$.value.attemptId') = ${request.attemptId}
+          : sql`attempt_id = ${request.attemptId}
                 ORDER BY created_at DESC, receipt_id DESC`;
     const [row] = yield* sql`
       SELECT request_id AS requestId, receipt_id AS receiptId,
-             json_extract(outcome_json, '$.value.attemptId') AS attemptId,
+             attempt_id AS attemptId,
              json_extract(outcome_json, '$.kind') AS receiptOutcome,
-             native_command_ids_json AS commandIds
+             native_commands_json AS nativeCommands
       FROM exodus_command_receipts WHERE ${where} LIMIT 1
     `;
     if (row === undefined) return { kind: "not_found" } as const;
-    const { commandIds, ...receipt } = yield* decodeReceipt(row);
+    const { nativeCommands, ...receipt } = yield* decodeReceipt(row);
     const effects = yield* sql`
       SELECT effect_id AS effectId, status
       FROM orchestration_v2_effect_outbox
@@ -49,38 +48,31 @@ export const makeEvidenceQuery = Effect.fn("ExodusEvidenceQuery.make")(function*
       ORDER BY effect_id
     `;
     // The create key belongs to the thread. A dispatch receipt links it to this request.
-    const native =
-      commandIds.length === 0
-        ? []
-        : yield* sql`
-            WITH accepted AS (
-              SELECT command_id, aggregate_id, command_type, result_sequence
-              FROM orchestration_command_receipts
-              WHERE command_id IN ${sql.in(commandIds)}
-                AND aggregate_kind = 'thread' AND status = 'accepted'
-            )
-            SELECT r.command_id AS commandId, r.aggregate_id AS threadId,
-                   (
-                     SELECT CASE WHEN e.event_type IN ('run.created', 'run.updated')
-                                 THEN json_extract(e.payload_json, '$.id')
-                                 ELSE json_extract(e.payload_json, '$.runId') END
-                     FROM orchestration_events AS e
-                     WHERE e.command_id = r.command_id AND e.aggregate_kind = 'thread'
-                       AND e.stream_id = r.aggregate_id
-                       AND e.event_type IN ('message.updated', 'run.created', 'run.updated')
-                       AND CASE WHEN e.event_type IN ('run.created', 'run.updated')
-                                THEN json_type(e.payload_json, '$.id')
-                                ELSE json_type(e.payload_json, '$.runId') END = 'text'
-                     ORDER BY e.sequence LIMIT 1
-                   ) AS runId
-            FROM accepted AS r
-            WHERE r.command_type <> 'thread.create' OR EXISTS (
-                SELECT 1 FROM accepted AS dispatch
-                WHERE dispatch.command_type = 'message.dispatch'
-                  AND dispatch.aggregate_id = r.aggregate_id
-              )
-            ORDER BY r.result_sequence, r.command_id
-          `;
+    const native = yield* sql`
+      WITH accepted AS (
+        SELECT DISTINCT r.command_id, r.aggregate_id, r.command_type, r.result_sequence,
+               ref.value ->> '$.messageId' AS message_id
+        FROM json_each(${nativeCommands}) AS ref
+        JOIN orchestration_command_receipts AS r ON r.command_id = ref.value ->> '$.commandId'
+        WHERE r.aggregate_kind = 'thread' AND r.status = 'accepted'
+      )
+      SELECT r.command_id AS commandId, r.aggregate_id AS threadId,
+             (
+               SELECT e.payload_json ->> '$.runId'
+               FROM orchestration_events AS e
+               WHERE r.command_type = 'message.dispatch' AND e.command_id = r.command_id
+                 AND e.aggregate_kind = 'thread' AND e.stream_id = r.aggregate_id
+                 AND e.event_type = 'message.updated' AND e.payload_json ->> '$.id' = r.message_id
+                 AND json_type(e.payload_json, '$.runId') = 'text'
+               ORDER BY e.sequence LIMIT 1
+             ) AS runId
+      FROM accepted AS r
+      WHERE r.command_type <> 'thread.create' OR EXISTS (
+        SELECT 1 FROM accepted AS dispatch
+        WHERE dispatch.command_type = 'message.dispatch' AND dispatch.aggregate_id = r.aggregate_id
+      )
+      ORDER BY r.result_sequence, r.command_id
+    `;
     return yield* decodeResponse({ kind: "found", ...receipt, effects, native });
   });
 

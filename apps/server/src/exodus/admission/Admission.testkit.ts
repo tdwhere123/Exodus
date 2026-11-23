@@ -1,5 +1,11 @@
 import { MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
-import { BotId, EntityVersion, RequestId, type CommandEnvelope } from "@t3tools/contracts/exodus";
+import {
+  BotId,
+  EntityVersion,
+  RequestId,
+  type CommandEnvelope,
+  type WorkAttemptId,
+} from "@t3tools/contracts/exodus";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -9,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as EffectOutbox from "../../orchestration-v2/EffectOutbox.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
+import type { ExodusDispatchEffect } from "../effects/DispatchEffect.ts";
 import { CommandAdmission, layer } from "./CommandAdmission.ts";
 
 export const botId = BotId.make("bot:admission");
@@ -29,7 +36,12 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
     readonly enqueue?: boolean;
     readonly beforeCommit?: Effect.Effect<void>;
     readonly response?: Schema.Json;
+    readonly attemptId?: WorkAttemptId;
     readonly message?: string;
+    readonly dispatch?: Pick<
+      ExodusDispatchEffect["message"],
+      "messageId" | "createdBy" | "creationSource"
+    >;
   } = {},
 ) {
   const admission = yield* CommandAdmission;
@@ -48,6 +60,7 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
       const version = EntityVersion.make(row!.version);
       return {
         value: options.response ?? { botId, version },
+        attemptId: options.attemptId ?? null,
         changes: [
           {
             kind: "upsert",
@@ -97,6 +110,7 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
                       dispatchMode: { type: "defer_start" },
                       createdBy: "system",
                       creationSource: "server",
+                      ...options.dispatch,
                     },
                   },
                 },

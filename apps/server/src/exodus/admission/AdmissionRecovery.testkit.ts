@@ -13,6 +13,7 @@ const adapter = {
   getCapabilities: () =>
     Effect.succeed({
       runtimePolicy: { enforcement: "client-boundary" },
+      turns: { supportsQueuedMessages: true },
       sessions: {
         supportsMultipleProviderThreadsPerSession: false,
         supportsModelSwitchInSession: true,

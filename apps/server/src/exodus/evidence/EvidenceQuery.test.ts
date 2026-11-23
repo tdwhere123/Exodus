@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CommandId, IsoDateTime } from "@t3tools/contracts";
+import { CommandId, IsoDateTime, MessageId } from "@t3tools/contracts";
 import { ReceiptId, RequestId, WorkAttemptId } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -45,7 +45,8 @@ it.effect(
       const secret = "private authorization header kept in the outcome";
       const receipt = yield* admitFixture(envelope, {
         message: prompt,
-        response: { attemptId, prompt, headers: { Authorization: secret } },
+        attemptId,
+        response: { prompt, headers: { Authorization: secret } },
       });
       const effectId = `${receipt.receiptId}:0`;
       const read = query({ kind: "request", requestId: receipt.requestId });
@@ -139,5 +140,91 @@ it.effect(
       assert.deepEqual(yield* query({ kind: "receipt", receiptId: ReceiptId.make("missing") }), {
         kind: "not_found",
       });
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("links a user dispatch to its own run when sending releases the held queue", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const worker = yield* OrchestrationEffectWorkerV2;
+    const sql = yield* SqlClient.SqlClient;
+    const query = yield* makeEvidenceQuery();
+
+    yield* admitFixture();
+    assert.isTrue(yield* worker.runOnce());
+    const queuedMessageId = MessageId.make("message:queued-before-stop");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("command:queue-before-stop"),
+      threadId,
+      messageId: queuedMessageId,
+      text: "Queued before Stop",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "system",
+      creationSource: "server",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("command:hold-queue"),
+      threadId,
+    });
+    const stopped = yield* orchestrator.getThreadProjection(threadId);
+    const held = stopped.runs.find((run) => run.userMessageId === queuedMessageId)!;
+    assert.equal(held.status, "queued");
+    assert.isTrue(held.queueHeld);
+
+    const incomingMessageId = MessageId.make("message:releases-held-queue");
+    const receipt = yield* admitFixture(
+      { ...envelope, requestId: RequestId.make("request:releases-held-queue") },
+      { dispatch: { messageId: incomingMessageId, createdBy: "user", creationSource: "web" } },
+    );
+    assert.isTrue(yield* worker.runOnce());
+
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const incoming = projection.runs.find((run) => run.userMessageId === incomingMessageId)!;
+    const commandId = CommandId.make(`server:exodus:dispatch:${receipt.receiptId}:0`);
+    assert.deepEqual(
+      yield* sql`
+        SELECT event_type AS type, payload_json ->> '$.id' AS runId
+        FROM orchestration_events
+        WHERE command_id = ${commandId} AND event_type IN ('run.updated', 'run.created')
+        ORDER BY sequence LIMIT 2
+      `,
+      [
+        { type: "run.updated", runId: held.id },
+        { type: "run.created", runId: incoming.id },
+      ],
+    );
+    const evidence = yield* query({ kind: "request", requestId: receipt.requestId });
+    assert(evidence.kind === "found");
+    assert.deepEqual(
+      evidence.native.find((record) => record.commandId === commandId),
+      {
+        commandId,
+        threadId,
+        runId: incoming.id,
+      },
+    );
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect.each([{ secret: "x" }, 123] as const)(
+  "ignores untyped attempt IDs in receipt outcomes (%j)",
+  (attemptId) =>
+    Effect.gen(function* () {
+      const query = yield* makeEvidenceQuery();
+      const receipt = yield* admitFixture(envelope, { enqueue: false, response: { attemptId } });
+      const expected = {
+        kind: "found",
+        requestId: receipt.requestId,
+        receiptId: receipt.receiptId,
+        attemptId: null,
+        receiptOutcome: "success",
+        effects: [],
+        native: [],
+      } as const;
+      assert.deepEqual(yield* query({ kind: "request", requestId: receipt.requestId }), expected);
+      assert.deepEqual(yield* query({ kind: "receipt", receiptId: receipt.receiptId }), expected);
     }).pipe(Effect.provide(testLayer)),
 );

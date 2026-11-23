@@ -1,4 +1,4 @@
-import { EventId, type CommandId } from "@t3tools/contracts";
+import { EventId } from "@t3tools/contracts";
 import {
   ReceiptId,
   type CommandEnvelope,
@@ -6,6 +6,7 @@ import {
   type CommandOutcome,
   type CommandReceipt,
   type DomainProjectionChange,
+  type WorkAttemptId,
 } from "@t3tools/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -22,12 +23,14 @@ import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import { fingerprintRequest, insertReceipt, readReceipt } from "../persistence/CommandReceipts.ts";
 import {
   admissionEffectCommandId,
-  nativeCommandIds,
+  nativeCommandReferences,
   type ExodusDispatchEffect,
+  type NativeCommandReference,
 } from "../effects/DispatchEffect.ts";
 
 type AdmissionWrite = {
   readonly value: Schema.Json;
+  readonly attemptId?: WorkAttemptId | null;
   readonly changes: ReadonlyArray<DomainProjectionChange>;
   readonly effects: ReadonlyArray<{
     readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
@@ -93,7 +96,7 @@ const make = Effect.gen(function* () {
         const receiptId = ReceiptId.make(uuidV4Unsafe());
         const createdAt = DateTime.formatIso(yield* DateTime.now);
         let outcome: CommandOutcome;
-        let dispatchKeys: ReadonlyArray<CommandId> = [];
+        let nativeCommands: ReadonlyArray<NativeCommandReference> = [];
         if (Result.isFailure(result)) {
           if (result.failure._tag === "SqlError") return yield* result.failure;
           outcome = { kind: "error", error: result.failure };
@@ -113,10 +116,13 @@ const make = Effect.gen(function* () {
             commandId: admissionEffectCommandId(receiptId),
           }));
           yield* outbox.enqueue(effects);
-          dispatchKeys = effects.flatMap(nativeCommandIds);
+          nativeCommands = effects.flatMap(nativeCommandReferences);
         }
         const receipt = { requestId, receiptId, createdAt, outcome };
-        yield* insertReceipt(sql, command, fingerprint, receipt, dispatchKeys);
+        yield* insertReceipt(sql, command, fingerprint, receipt, {
+          attemptId: Result.isSuccess(result) ? (result.success.attemptId ?? null) : null,
+          nativeCommands,
+        });
         return {
           receipt,
           changed: Result.isSuccess(result) && result.success.changes.length > 0,

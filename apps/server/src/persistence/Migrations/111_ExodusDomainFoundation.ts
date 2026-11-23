@@ -165,7 +165,7 @@ export default Effect.gen(function* () {
       CHECK ((author_bot_id IS NOT NULL) = (author_kind = 'bot')),
       CHECK (native_kind <> 'room_message' OR (owner_kind = 'room' AND owner_id = native_scope_id)),
       UNIQUE (native_kind, native_scope_id, native_id)
-    ) STRICT
+    ) STRICT, WITHOUT ROWID
   `;
   yield* sql`CREATE INDEX exodus_source_refs_owner_idx ON exodus_source_refs(owner_kind, owner_id)`;
   yield* sql`CREATE INDEX exodus_source_refs_author_idx ON exodus_source_refs(author_bot_id)`;
@@ -228,18 +228,17 @@ export default Effect.gen(function* () {
           )
         ELSE 0 END
       ),
-      native_command_ids_json TEXT NOT NULL DEFAULT '[]' CHECK (
-        CASE WHEN json_valid(native_command_ids_json)
-          THEN json_type(native_command_ids_json) = 'array' ELSE 0 END
+      attempt_id TEXT,
+      native_commands_json TEXT NOT NULL DEFAULT '[]' CHECK (
+        CASE WHEN json_valid(native_commands_json)
+          THEN json_type(native_commands_json) = 'array' ELSE 0 END
       ),
       created_at TEXT NOT NULL
     ) STRICT
   `;
   yield* sql`
     CREATE INDEX exodus_command_receipts_attempt_idx
-    ON exodus_command_receipts (
-      json_extract(outcome_json, '$.value.attemptId'), created_at DESC, receipt_id DESC
-    )
+    ON exodus_command_receipts (attempt_id) WHERE attempt_id IS NOT NULL
   `;
 
   // Reuse the application event log and its global cursor for Exodus projection deltas.
