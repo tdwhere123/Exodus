@@ -763,7 +763,10 @@ export const layer = Layer.effect(
                 excluded.schedule_json,
                 ${keptSchedule === null ? null : JSON.stringify(keptSchedule)}
               )
-              AND scheduled_tasks.enabled = excluded.enabled
+              AND (
+                scheduled_tasks.enabled = excluded.enabled
+                OR (${keptSchedule?.type === "once" ? 1 : 0} = 1 AND scheduled_tasks.next_run_at IS NULL)
+              )
             THEN scheduled_tasks.next_run_at
             ELSE excluded.next_run_at
           END,
@@ -801,23 +804,22 @@ export const layer = Layer.effect(
     ) {
       if (row.next_run_at === null) return null;
       const nowMs = DateTime.toEpochMillis(now);
-      const startedAtMs = row.last_run_at === null ? nowMs : Date.parse(row.last_run_at);
+      const parsedStartMs = row.last_run_at === null ? Number.NaN : Date.parse(row.last_run_at);
+      const startedAtMs = Number.isFinite(parsedStartMs) ? parsedStartMs : nowMs;
       const cutoff = startedAtMs > nowMs ? DateTime.addDuration(now, startedAtMs - nowMs) : now;
       const dueAtMs = Date.parse(row.next_run_at);
-      if (!Number.isFinite(dueAtMs) || dueAtMs > DateTime.toEpochMillis(cutoff)) return null;
-      const occurrence = {
-        enabled: schedule.type === "once" ? 0 : row.enabled,
-        next_run_at:
-          schedule.type === "once"
-            ? null
-            : nextRunAt({ enabled: row.enabled === 1, schedule }, cutoff),
-      };
+      const dueCutoffMs = schedule.type === "once" ? startedAtMs : DateTime.toEpochMillis(cutoff);
+      if (!Number.isFinite(dueAtMs) || dueAtMs > dueCutoffMs) return null;
+      const nextRunAtIso =
+        schedule.type === "once"
+          ? null
+          : nextRunAt({ enabled: row.enabled === 1, schedule }, cutoff);
       yield* sql`
         UPDATE scheduled_tasks
-        SET next_run_at = ${occurrence.next_run_at}, enabled = ${occurrence.enabled}
+        SET next_run_at = ${nextRunAtIso}
         WHERE task_id = ${row.task_id}
       `;
-      return occurrence;
+      return { next_run_at: nextRunAtIso };
     });
 
     const deleteRow = (id: ScheduledTaskId, expectedTarget?: ScheduledTaskTarget) =>

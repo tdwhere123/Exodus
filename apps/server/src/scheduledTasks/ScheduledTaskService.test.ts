@@ -1044,7 +1044,10 @@ const occurrenceInput = {
 const occurrenceThread = ThreadId.make("thread:scheduled-occurrence");
 
 const scheduledOccurrenceFixture = Effect.fn("ScheduledTaskServiceTest.scheduledOccurrenceFixture")(
-  function* (dispatch: Effect.Effect<void>) {
+  function* (
+    dispatch: Effect.Effect<void>,
+    options?: { readonly isScratchProject?: Effect.Effect<boolean> },
+  ) {
     const project = yield* Ref.make(occurrenceInput.projectId);
     const poll = yield* Ref.make(Effect.void);
     const layer = ScheduledTasksTestkit.layer.pipe(
@@ -1054,6 +1057,7 @@ const scheduledOccurrenceFixture = Effect.fn("ScheduledTaskServiceTest.scheduled
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             launch: () =>
               dispatch.pipe(Effect.as({ threadId: occurrenceThread, resumed: false } as never)),
+            isNonGitProject: () => Effect.succeed(false),
           }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             sendToThread: () => dispatch.pipe(Effect.as({} as never)),
@@ -1063,6 +1067,7 @@ const scheduledOccurrenceFixture = Effect.fn("ScheduledTaskServiceTest.scheduled
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
+            isScratchProject: () => options?.isScratchProject ?? Effect.succeed(false),
           }),
           NodeCrypto.layer,
           Layer.succeed(Scheduler.Scheduler, {
@@ -1112,10 +1117,88 @@ it.effect.each(["due one-time", "early manual", "moved one-time", "moved interva
           manual ? service.runNow({ id: task.id }).pipe(Effect.flip, Effect.asVoid) : poll,
         );
         yield* Deferred.await(started);
+        // Advance an early manual run past the scheduled one-time runAt before retargeting.
+        if (manual) yield* TestClock.adjust("65 seconds");
         if (moved) {
           yield* Ref.set(project, destination);
           yield* service.moveThreadTasks({ threadIds: [occurrenceThread], projectId: destination });
         } else yield* service.upsert({ ...input, projectId: destination });
+        yield* Deferred.succeed(proceed, undefined);
+        yield* Fiber.join(running);
+        const [beforePoll] = (yield* service.list()).tasks;
+        assert.equal(yield* Ref.get(sends), 1);
+        assert.equal(beforePoll?.projectId, destination);
+        assert.equal(beforePoll?.lastRunStatus, "failed");
+        assert.equal(beforePoll?.enabled, true);
+        assert.equal(
+          beforePoll?.nextRunAt,
+          manual
+            ? occurrenceTime
+            : scenario === "moved interval"
+              ? "2026-11-01T07:02:00.000Z"
+              : null,
+        );
+        yield* poll;
+        if (manual) {
+          assert.equal(yield* Ref.get(sends), 2);
+          const [afterManualScheduled] = (yield* service.list()).tasks;
+          assert.equal(afterManualScheduled?.nextRunAt, null);
+          assert.equal(afterManualScheduled?.lastRunStatus, "succeeded");
+          yield* poll;
+          assert.equal(yield* Ref.get(sends), 2);
+        } else {
+          assert.equal(yield* Ref.get(sends), 1);
+        }
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "keeps a consumed one-time run from dispatching twice under overlapping retarget saves",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
+      const sends = yield* Ref.make(0);
+      const armed = yield* Ref.make(false);
+      const waiting = yield* Ref.make(0);
+      const releaseSaves = yield* Deferred.make<void>();
+      const { layer, poll } = yield* scheduledOccurrenceFixture(
+        Ref.update(sends, (count) => count + 1).pipe(
+          Effect.andThen(Deferred.succeed(started, undefined)),
+          Effect.andThen(Deferred.await(proceed)),
+        ),
+        {
+          isScratchProject: Effect.gen(function* () {
+            if (!(yield* Ref.get(armed))) return false;
+            const arrived = yield* Ref.updateAndGet(waiting, (count) => count + 1);
+            if (arrived >= 2) yield* Deferred.succeed(releaseSaves, undefined);
+            yield* Deferred.await(releaseSaves);
+            return false;
+          }),
+        },
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const worktreeInput = {
+          ...occurrenceInput,
+          workspaceStrategy: { type: "worktree" as const, baseRef: "main" },
+        };
+        const destination = ProjectId.make("project:retargeted");
+        yield* TestClock.setTime(Date.parse(occurrenceTime) - 60_000);
+        yield* service.upsert(worktreeInput);
+        yield* TestClock.adjust("1 minute");
+        const running = yield* Effect.forkChild(poll);
+        yield* Deferred.await(started);
+        yield* Ref.set(armed, true);
+        const firstSave = yield* Effect.forkChild(
+          service.upsert({ ...worktreeInput, projectId: destination, title: "First retarget" }),
+        );
+        const secondSave = yield* Effect.forkChild(
+          service.upsert({ ...worktreeInput, projectId: destination, title: "Second retarget" }),
+        );
+        yield* Fiber.join(firstSave);
+        yield* Fiber.join(secondSave);
         yield* Deferred.succeed(proceed, undefined);
         yield* Fiber.join(running);
         yield* poll;
@@ -1123,15 +1206,7 @@ it.effect.each(["due one-time", "early manual", "moved one-time", "moved interva
         assert.equal(yield* Ref.get(sends), 1);
         assert.equal(retargeted?.projectId, destination);
         assert.equal(retargeted?.lastRunStatus, "failed");
-        assert.equal(retargeted?.enabled, manual || scenario === "moved interval");
-        assert.equal(
-          retargeted?.nextRunAt,
-          manual
-            ? occurrenceTime
-            : scenario === "moved interval"
-              ? "2026-11-01T07:02:00.000Z"
-              : null,
-        );
+        assert.equal(retargeted?.nextRunAt, null);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
