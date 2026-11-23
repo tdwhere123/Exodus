@@ -12,7 +12,21 @@
     }
   },
   "pi": {
-    "artifacts": null,
-    "note": "Pi artifact fields are filled by card B1."
+    "version": "1.6.0",
+    "source": "earendil-works/pi@69a6993486acee850d14a4a1547daa4a167228ad",
+    "artifacts": {
+      "linux-x64": {
+        "platform": "linux",
+        "arch": "x64",
+        "binary": "pi",
+        "executablePath": "/home/tdwhere/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+        "sha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+        "launcher": {
+          "path": "/home/tdwhere/.local/bin/pi",
+          "resolvedPath": "/home/tdwhere/.pi/agent/bin/pi",
+          "sha256": "da0c6a49fe94aadc9765cc7afc6ba6b17e553eed0247d0385c160bc188f5cfbb"
+        }
+      }
+    }
   }
 }

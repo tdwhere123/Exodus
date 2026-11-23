@@ -1,0 +1,161 @@
+// @effect-diagnostics nodeBuiltinImport:off - this fixture controls HTTP response sockets and their timing.
+import * as NodeHttp from "node:http";
+import * as NodeTimersPromises from "node:timers/promises";
+
+interface ModelToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+}
+
+type ModelStreamChunk = (
+  | { readonly text: string }
+  | { readonly toolCalls: ReadonlyArray<ModelToolCall> }
+) & { readonly delayMs?: number };
+
+export type ModelReply =
+  | {
+      readonly chunks: ReadonlyArray<ModelStreamChunk>;
+      readonly finishDelayMs?: number;
+      readonly disconnect?: true;
+    }
+  | { readonly status: number; readonly message: string };
+
+interface CapturedModelRequest {
+  readonly method: string | undefined;
+  readonly url: string | undefined;
+  readonly headers: NodeHttp.IncomingHttpHeaders;
+  readonly rawHeaders: ReadonlyArray<string>;
+  readonly body: unknown;
+  readonly disconnected: Promise<boolean>;
+}
+
+function sendError(response: NodeHttp.ServerResponse, status: number, message: string) {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify({ error: { message } }));
+}
+
+async function streamCompletion(
+  response: NodeHttp.ServerResponse,
+  reply: Extract<ModelReply, { chunks: unknown }>,
+  request: CapturedModelRequest,
+  requestNumber: number,
+  signal: AbortSignal,
+) {
+  const model = (request.body as { model?: string }).model;
+  const envelope = {
+    id: `chatcmpl-local-${requestNumber}`,
+    object: "chat.completion.chunk",
+    created: 0,
+    model,
+  };
+  const write = (delta: object, finishReason: string | null = null) =>
+    response.write(
+      `data: ${JSON.stringify({ ...envelope, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`,
+    );
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  write({ role: "assistant" });
+
+  let toolIndex = 0;
+  for (const chunk of reply.chunks) {
+    if (chunk.delayMs !== undefined) {
+      await NodeTimersPromises.setTimeout(chunk.delayMs, undefined, { signal });
+    }
+    write(
+      "text" in chunk
+        ? { content: chunk.text }
+        : {
+            tool_calls: chunk.toolCalls.map((call) => ({
+              index: toolIndex++,
+              id: call.id,
+              type: "function",
+              function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+            })),
+          },
+    );
+  }
+  if (reply.finishDelayMs !== undefined) {
+    await NodeTimersPromises.setTimeout(reply.finishDelayMs, undefined, { signal });
+  }
+  if (reply.disconnect) {
+    // Flush queued frames, then close the socket without an HTTP chunk terminator.
+    await new Promise<void>((resolve) => response.write(": disconnect\n\n", () => resolve()));
+    response.socket?.end();
+    return;
+  }
+  write({}, toolIndex > 0 ? "tool_calls" : "stop");
+  response.write(
+    `data: ${JSON.stringify({
+      ...envelope,
+      choices: [],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+    })}\n\n`,
+  );
+  response.end("data: [DONE]\n\n");
+}
+
+export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<ModelReply>) {
+  const replies = [...initialReplies];
+  const requests: CapturedModelRequest[] = [];
+  const server = NodeHttp.createServer((incoming, response) => {
+    const controller = new AbortController();
+    const { promise: disconnected, resolve } = Promise.withResolvers<boolean>();
+    response.once("close", () => {
+      controller.abort();
+      resolve(!response.writableFinished);
+    });
+    void (async () => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of incoming) chunks.push(chunk);
+      const request = {
+        method: incoming.method,
+        url: incoming.url,
+        headers: incoming.headers,
+        rawHeaders: incoming.rawHeaders,
+        body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown,
+        disconnected,
+      };
+      requests.push(request);
+      if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+        sendError(response, 404, "Expected POST /v1/chat/completions");
+        return;
+      }
+      const reply = replies.shift();
+      if (reply === undefined) {
+        sendError(response, 400, "No scripted response for this request");
+      } else if ("status" in reply) {
+        sendError(response, reply.status, reply.message);
+      } else {
+        await streamCompletion(response, reply, request, requests.length, controller.signal);
+      }
+    })().catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      if (response.headersSent) response.destroy();
+      else sendError(response, 400, String(error));
+    });
+  });
+  await new Promise<void>((resolveListen, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolveListen();
+    });
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("Expected a TCP listener");
+
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    get requestCount() {
+      return requests.length;
+    },
+    requests: requests as ReadonlyArray<CapturedModelRequest>,
+    enqueue: (...next: ReadonlyArray<ModelReply>) => replies.push(...next),
+    async [Symbol.asyncDispose]() {
+      await new Promise<void>((resolveClose) => {
+        server.close(() => resolveClose());
+        server.closeAllConnections();
+      });
+    },
+  };
+}
