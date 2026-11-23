@@ -67,7 +67,7 @@ const clientLaunchHarness = (input: {
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
-    instanceId: ProviderInstanceId.make("claudeAgent"),
+    instanceId: ProviderInstanceId.make("pi"),
     model: "claude-opus",
   };
   // The project's own default model, which a test can clear between launches.
@@ -81,6 +81,12 @@ const clientLaunchHarness = (input: {
     }),
     ServerSettings.layerTest({
       fallbackModelSelection: input.fallbackModel ?? null,
+      providerInstances: Object.fromEntries(
+        (input.providers ?? []).map(({ instanceId }) => [
+          instanceId,
+          { driver: "pi", enabled: true },
+        ]),
+      ),
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
@@ -110,7 +116,7 @@ const clientLaunchHarness = (input: {
       thread: undefined,
       client: {
         sessionId: "session-1",
-        label: "Claude Code",
+        label: "MCP client",
         access: input.runtimeModeCeiling,
         hostedAppUrl: input.hostedAppUrl,
       },
@@ -303,7 +309,7 @@ it.effect(
       expect(untargeted.result).toMatchObject({ code: "target_required" });
 
       const overrideModel = {
-        instanceId: ProviderInstanceId.make("codex"),
+        instanceId: ProviderInstanceId.make("pi"),
         model: "gpt-settings",
       };
       const fromSettings = yield* launchWith("full-access", "full-access", {
@@ -383,9 +389,9 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const providers: ServerProvider[] = ["claudeAgent", "codex"].map((driver) => ({
-      instanceId: ProviderInstanceId.make(driver),
-      driver: ProviderDriverKind.make(driver),
+    const providers: ServerProvider[] = ["pi", "pi-work"].map((instanceId) => ({
+      instanceId: ProviderInstanceId.make(instanceId),
+      driver: ProviderDriverKind.make("pi"),
       enabled: true,
       installed: true,
       status: "ready",
@@ -393,7 +399,7 @@ it.effect("a launch with a model its provider does not advertise creates no thre
       auth: { status: "authenticated" },
       checkedAt: "2026-01-01T00:00:00Z",
       models: [
-        driver === "claudeAgent"
+        instanceId === "pi"
           ? {
               slug: "claude-opus",
               name: "Opus",
@@ -407,7 +413,7 @@ it.effect("a launch with a model its provider does not advertise creates no thre
       skills: [],
       // The project folder's own provider config adds a model the machine catalog lacks.
       workspaceSnapshots:
-        driver === "codex"
+        instanceId === "pi-work"
           ? [
               {
                 cwd: "/projects/client-target",
@@ -447,8 +453,8 @@ it.effect("a launch with a model its provider does not advertise creates no thre
         );
 
     for (const [instanceId, model] of [
-      ["claudeAgent", "claude-unadvertised"],
-      ["codex", "opus"],
+      ["pi", "claude-unadvertised"],
+      ["pi-work", "opus"],
     ] as const) {
       expect(yield* launchWith(instanceId, model)).toMatchObject({
         code: "model_unavailable",
@@ -459,11 +465,11 @@ it.effect("a launch with a model its provider does not advertise creates no thre
     }
     expect(launched).toHaveLength(0);
 
-    expect(yield* launchWith("claudeAgent", "Opus")).toMatchObject({
-      modelSelection: { instanceId: "claudeAgent", model: "Opus" },
+    expect(yield* launchWith("pi", "Opus")).toMatchObject({
+      modelSelection: { instanceId: "pi", model: "Opus" },
     });
-    expect(yield* launchWith("codex", "folder-local")).toMatchObject({
-      modelSelection: { instanceId: "codex", model: "folder-local" },
+    expect(yield* launchWith("pi-work", "folder-local")).toMatchObject({
+      modelSelection: { instanceId: "pi-work", model: "folder-local" },
     });
     expect(launched).toHaveLength(2);
   }),
@@ -968,10 +974,10 @@ it.effect("a retried worktree launch replays after its base ref is gone", () =>
 it.effect("a client launches with the fallback for an exhausted default", () =>
   Effect.gen(function* () {
     const launched: ThreadLaunch.ThreadLaunchInput[] = [];
-    const fallbackModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
-    const providers: ServerProvider[] = ["claudeAgent", "codex"].map((driver) => ({
-      instanceId: ProviderInstanceId.make(driver),
-      driver: ProviderDriverKind.make(driver),
+    const fallbackModel = { instanceId: ProviderInstanceId.make("pi-work"), model: "gpt-6.1-sol" };
+    const providers: ServerProvider[] = ["pi", "pi-work"].map((instanceId) => ({
+      instanceId: ProviderInstanceId.make(instanceId),
+      driver: ProviderDriverKind.make("pi"),
       enabled: true,
       installed: true,
       status: "ready",
@@ -981,7 +987,7 @@ it.effect("a client launches with the fallback for an exhausted default", () =>
       models: [],
       slashCommands: [],
       skills: [],
-      ...(driver === "claudeAgent"
+      ...(instanceId === "pi"
         ? {
             usageLimits: {
               checkedAt: "2026-01-01T00:00:00Z",
@@ -1198,7 +1204,7 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
 it.effect("reading a project shows the default model and actions saved in Settings", () =>
   Effect.gen(function* () {
     const overrideModel = {
-      instanceId: ProviderInstanceId.make("claudeAgent"),
+      instanceId: ProviderInstanceId.make("pi"),
       model: "claude-sonnet",
     };
     const overrideScripts = [

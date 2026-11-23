@@ -13,9 +13,7 @@ import {
   ThreadId,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
-import {
-  ClaudeProviderCapabilitiesV2,
-} from "../orchestration-v2/testkit/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -47,9 +45,9 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
-const driver = ProviderDriverKind.make("claudeAgent");
-const instanceId = ProviderInstanceId.make("claudeAgent");
-const modelSelection = { instanceId, model: "claude-test" };
+const driver = ProviderDriverKind.make("pi");
+const instanceId = ProviderInstanceId.make("pi");
+const modelSelection = { instanceId, model: "anthropic/test-model" };
 
 // A delegated child that fails on a usage limit is armed to continue at the reset.
 // Once its parent cancels the task, nothing is waiting for that continuation.
@@ -71,7 +69,7 @@ it.effect.each([
       const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
         instanceId,
         driver,
-        getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: (input) =>
           Effect.gen(function* () {
@@ -88,7 +86,7 @@ it.effect.each([
                 status: "ready",
                 cwd,
                 model: modelSelection.model,
-                capabilities: ClaudeProviderCapabilitiesV2,
+                capabilities: PiProviderCapabilitiesV2,
                 createdAt: now,
                 updatedAt: now,
                 lastError: null,
@@ -314,7 +312,7 @@ it.effect.each([
               status: "failed",
               failure: {
                 class: "usage_limit",
-                message: "Claude usage limit reached.",
+                message: "Pi model usage limit reached.",
                 code: null,
                 retryable: null,
                 resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 1 })),

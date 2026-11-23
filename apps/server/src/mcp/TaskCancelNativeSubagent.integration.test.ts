@@ -19,9 +19,7 @@ import {
   type OrchestrationV2DomainEvent,
   type ServerProvider,
 } from "@t3tools/contracts";
-import {
-  ClaudeProviderCapabilitiesV2,
-} from "../orchestration-v2/testkit/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -57,9 +55,9 @@ const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
 
-const driver = ProviderDriverKind.make("claudeAgent");
-const instanceId = ProviderInstanceId.make("claudeAgent");
-const modelSelection = { instanceId, model: "claude-test" };
+const driver = ProviderDriverKind.make("pi");
+const instanceId = ProviderInstanceId.make("pi");
+const modelSelection = { instanceId, model: "anthropic/test-model" };
 const provider = {
   instanceId,
   driver,
@@ -99,7 +97,7 @@ const cancelBackgroundOnlyTask = (
       const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
         instanceId,
         driver,
-        getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: (input) =>
           Effect.gen(function* () {
@@ -116,7 +114,7 @@ const cancelBackgroundOnlyTask = (
                 status: "ready",
                 cwd,
                 model: modelSelection.model,
-                capabilities: ClaudeProviderCapabilitiesV2,
+                capabilities: PiProviderCapabilitiesV2,
                 createdAt: now,
                 updatedAt: now,
                 lastError: null,

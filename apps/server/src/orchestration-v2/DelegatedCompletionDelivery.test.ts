@@ -25,9 +25,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import {
-  CodexProviderCapabilitiesV2,
-} from "./testkit/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -77,7 +75,7 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
 });
 
 const modelSelection = {
-  instanceId: ProviderInstanceId.make("codex"),
+  instanceId: ProviderInstanceId.make("pi"),
   model: "gpt-5.4",
 } satisfies ModelSelection;
 
@@ -91,11 +89,11 @@ const layerCheckpointStoreTest = CheckpointStore.layer.pipe(
   Layer.provide(layerVcsDriverRegistryTest),
 );
 
-const driver = ProviderDriverKind.make("codex");
+const driver = ProviderDriverKind.make("pi");
 const orchestrationAdapter = {
   instanceId: modelSelection.instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("sessions are not used by delegated completion tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
@@ -104,9 +102,9 @@ const providerInstance = {
   driverKind: driver,
   continuationIdentity: {
     driverKind: driver,
-    continuationKey: "codex:test",
+    continuationKey: "pi:test",
   },
-  displayName: "Codex test",
+  displayName: "Pi test",
   enabled: true,
   snapshot: { getSnapshot: Effect.succeed({}) } as unknown as ProviderInstance["snapshot"],
   orchestrationAdapter,
@@ -4679,9 +4677,9 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
                 cwd: "/repo",
                 model: modelSelection.model,
                 capabilities: {
-                  ...CodexProviderCapabilitiesV2,
+                  ...PiProviderCapabilitiesV2,
                   sessions: {
-                    ...CodexProviderCapabilitiesV2.sessions,
+                    ...PiProviderCapabilitiesV2.sessions,
                     supportsMultipleProviderThreadsPerSession: false,
                   },
                 },

@@ -22,8 +22,8 @@ import {
   mergeRestartCancelledBackgroundWork,
 } from "./RestartBackgroundNote.ts";
 
-const claudeThread = ProviderThreadId.make("provider-thread:claude");
-const codexThread = ProviderThreadId.make("provider-thread:codex");
+const firstSession = ProviderThreadId.make("provider-thread:first");
+const secondSession = ProviderThreadId.make("provider-thread:second");
 const lost = [{ kind: "subagent" as const, label: "Background subagent test" }];
 
 function run(
@@ -48,10 +48,10 @@ const turnFor = (source: OrchestrationV2Run) => ({
   status: "completed" as const,
 });
 
-it("keeps the note for the provider thread that lost the work across a provider switch", () => {
-  const root = run(1, claudeThread, { restartCancelledBackgroundWork: lost });
-  const onCodex = run(2, codexThread);
-  const backOnClaude = run(3, claudeThread);
+it("keeps the note for the provider thread that lost the work across a session switch", () => {
+  const root = run(1, firstSession, { restartCancelledBackgroundWork: lost });
+  const onSecondSession = run(2, secondSession);
+  const backOnFirstSession = run(3, firstSession);
   const pending = (target: OrchestrationV2Run, runs: ReadonlyArray<OrchestrationV2Run>) =>
     pendingRestartCancelledBackgroundWork({
       runs,
@@ -61,21 +61,21 @@ it("keeps the note for the provider thread that lost the work across a provider 
       attempts: [{ id: target.activeAttemptId!, runId: target.id }],
     });
 
-  assert.deepEqual(pending(onCodex, [root, onCodex]), []);
-  assert.deepEqual(pending(backOnClaude, [root, onCodex, backOnClaude]), lost);
-  const later = run(4, claudeThread);
-  assert.deepEqual(pending(later, [root, onCodex, backOnClaude, later]), []);
+  assert.deepEqual(pending(onSecondSession, [root, onSecondSession]), []);
+  assert.deepEqual(pending(backOnFirstSession, [root, onSecondSession, backOnFirstSession]), lost);
+  const later = run(4, firstSession);
+  assert.deepEqual(pending(later, [root, onSecondSession, backOnFirstSession, later]), []);
 });
 
 it("delivers a resumed queued run's note even after a higher-ordinal run", () => {
-  const ranFirst = run(3, claudeThread, {
+  const ranFirst = run(3, firstSession, {
     completedAt: DateTime.makeUnsafe("2026-10-03T10:00:00.000Z"),
   });
-  const resumed = run(2, claudeThread, {
+  const resumed = run(2, firstSession, {
     completedAt: DateTime.makeUnsafe("2026-10-03T10:05:00.000Z"),
     restartCancelledBackgroundWork: lost,
   });
-  const next = run(4, claudeThread);
+  const next = run(4, firstSession);
   const runs = [resumed, ranFirst, next];
   assert.deepEqual(
     pendingRestartCancelledBackgroundWork({
@@ -90,7 +90,7 @@ it("delivers a resumed queued run's note even after a higher-ordinal run", () =>
 });
 
 // regression: #19750 wake threads whose subagents' background work a restart cut
-it("names a lost subagent by the id the agent resumes it with", () => {
+it("identifies lost subagents by their native ids", () => {
   const ownShell = cancelledRosterTaskWork({
     kind: "command",
     taskId: "shell-1",
@@ -132,10 +132,10 @@ it("names a lost subagent by the id the agent resumes it with", () => {
   assert.isTrue(
     isAwaitedWork(cancelledRosterTaskWork({ kind: "monitor", taskId: "ci", awaited: true })),
   );
-  const codexCommand = { id: "item-2", type: "command_execution", input: "sleep 180" };
-  assert.isFalse(isAwaitedWork(cancelledTurnItemWork(codexCommand as never)!));
+  const shellCommand = { id: "item-2", type: "command_execution", input: "sleep 180" };
+  assert.isFalse(isAwaitedWork(cancelledTurnItemWork(shellCommand as never)!));
   assert.isTrue(
-    isAwaitedWork(cancelledTurnItemWork({ ...codexCommand, completionWake: "always" } as never)!),
+    isAwaitedWork(cancelledTurnItemWork({ ...shellCommand, completionWake: "always" } as never)!),
   );
   assert.equal(
     cancelledTurnItemWork({
@@ -143,9 +143,9 @@ it("names a lost subagent by the id the agent resumes it with", () => {
       type: "subagent",
       origin: "provider_native",
       title: "Review",
-      nativeItemRef: { driver: "claudeAgent", nativeId: "agent-1", strength: "strong" },
+      nativeItemRef: { driver: "pi", nativeId: "agent-1", strength: "strong" },
     } as never)?.label,
-    "Review (id agent-1; resume it with SendMessage to 'agent-1')",
+    "Review (id agent-1)",
   );
   assert.equal(
     cancelledTurnItemWork(
@@ -154,7 +154,7 @@ it("names a lost subagent by the id the agent resumes it with", () => {
         type: "subagent",
         origin: "provider_native",
         title: "Audit",
-        nativeItemRef: { driver: "codex", nativeId: "call_1:agent", strength: "strong" },
+        nativeItemRef: { driver: "pi", nativeId: "call_1:agent", strength: "strong" },
       } as never,
       "agent-thread",
     )?.label,
@@ -166,7 +166,7 @@ it("names a lost subagent by the id the agent resumes it with", () => {
       type: "subagent",
       origin: "provider_native",
       title: "Lost",
-      nativeItemRef: { driver: "claudeAgent", nativeId: null, strength: "strong" },
+      nativeItemRef: { driver: "pi", nativeId: null, strength: "strong" },
     } as never)?.label,
     "Lost",
   );
@@ -182,8 +182,8 @@ it("keeps separate cancelled tasks that share a kind and label", () => {
 });
 
 it("does not repeat the note when a steer restarts the run on a new attempt", () => {
-  const root = run(1, claudeThread, { restartCancelledBackgroundWork: lost });
-  const steered = run(2, claudeThread, {
+  const root = run(1, firstSession, { restartCancelledBackgroundWork: lost });
+  const steered = run(2, firstSession, {
     activeAttemptId: RunAttemptId.make("attempt:2b"),
   });
   const firstAttempt = RunAttemptId.make("attempt:2a");
@@ -196,7 +196,7 @@ it("does not repeat the note when a steer restarts the run on a new attempt", ()
           ? [
               {
                 runAttemptId: firstAttempt,
-                providerThreadId: claudeThread,
+                providerThreadId: firstSession,
                 status: "completed" as const,
               },
             ]
@@ -212,9 +212,9 @@ it("does not repeat the note when a steer restarts the run on a new attempt", ()
 });
 
 it("counts a prompted mid-turn or chained continuation as delivering the note", () => {
-  const cut = run(1, claudeThread, { status: "cancelled", restartCancelledBackgroundWork: lost });
+  const cut = run(1, firstSession, { status: "cancelled", restartCancelledBackgroundWork: lost });
   const cutTurn = { ...turnFor(cut), status: "cancelled" as const };
-  const continuation = run(2, claudeThread, { restartContinuationOfRunId: cut.id });
+  const continuation = run(2, firstSession, { restartContinuationOfRunId: cut.id });
   assert.isTrue(isRestartNoteContinuation(continuation, [cut, continuation], [cutTurn], []));
   assert.isFalse(
     isRestartNoteContinuation(
@@ -224,7 +224,7 @@ it("counts a prompted mid-turn or chained continuation as delivering the note", 
       [],
     ),
   );
-  const later = run(3, claudeThread);
+  const later = run(3, firstSession);
   const pending = (delivered: boolean) =>
     pendingRestartCancelledBackgroundWork({
       runs: [cut, continuation, later],
@@ -237,7 +237,7 @@ it("counts a prompted mid-turn or chained continuation as delivering the note", 
   assert.deepEqual(pending(false), lost);
 
   const unstarted = { ...continuation, status: "cancelled" as const };
-  const chained = run(3, claudeThread, { restartContinuationOfRunId: unstarted.id });
+  const chained = run(3, firstSession, { restartContinuationOfRunId: unstarted.id });
   assert.deepEqual(restartContinuationNote(unstarted, [cut, unstarted], [cutTurn], []), {
     work: lost,
     settled: false,
@@ -285,7 +285,7 @@ it("counts a prompted mid-turn or chained continuation as delivering the note", 
 // regression: #34401 Stop interrupted a parent's delegated tasks without telling its agent
 it("tells the next completed turn about delegated tasks its Stop interrupted, once", () => {
   const at = (minute: number) => DateTime.makeUnsafe(`2026-10-03T10:0${minute}:00.000Z`);
-  const spawning = run(1, claudeThread, {
+  const spawning = run(1, firstSession, {
     requestedAt: at(0),
     delegatedCompletion: { disposition: "stopped", nextGeneration: 1, delivery: null },
   });
@@ -308,7 +308,7 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
     task("finished", { status: "completed" }),
     task("delivered", { completionDelivery: { state: "delivered", observedByRunId: null } }),
   ];
-  const pending = (runs: ReadonlyArray<OrchestrationV2Run>, providerThreadId = claudeThread) =>
+  const pending = (runs: ReadonlyArray<OrchestrationV2Run>, providerThreadId = firstSession) =>
     pendingStoppedDelegatedTasks({
       providerThreadId,
       runs,
@@ -320,12 +320,12 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
 
   assert.deepEqual(pending([spawning]), [stopped]);
   // A /clear turn starts a fresh provider thread that never saw the stopped tasks.
-  assert.deepEqual(pending([spawning], codexThread), []);
+  assert.deepEqual(pending([spawning], secondSession), []);
   assert.equal(stoppedDelegatedTasksNote([stopped]).split("\n")[1], "- Build A (task stopped)");
   // Requested while the task was still settling, so its turn start could not see it.
-  const racing = run(2, claudeThread, { requestedAt: at(0), startedAt: at(2) });
+  const racing = run(2, firstSession, { requestedAt: at(0), startedAt: at(2) });
   assert.deepEqual(pending([spawning, racing]), [stopped]);
-  assert.deepEqual(pending([spawning, racing, run(3, claudeThread, { requestedAt: at(2) })]), []);
+  assert.deepEqual(pending([spawning, racing, run(3, firstSession, { requestedAt: at(2) })]), []);
   // A fresh-context turn on another provider thread never carried the note.
-  assert.deepEqual(pending([spawning, run(3, codexThread, { requestedAt: at(2) })]), [stopped]);
+  assert.deepEqual(pending([spawning, run(3, secondSession, { requestedAt: at(2) })]), [stopped]);
 });

@@ -33,10 +33,7 @@ import {
   ServerSettingsError,
   VcsProcessExitError,
 } from "@t3tools/contracts";
-import {
-  ClaudeProviderCapabilitiesV2,
-  CodexProviderCapabilitiesV2,
-} from "./testkit/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
@@ -91,8 +88,8 @@ const dispatchIntakeCommand = (
   command: Parameters<typeof ThreadMessageIntake.dispatchCommand>[0],
 ) => ThreadMessageIntake.dispatchCommand(command, { managesProviders: true });
 const modelSelection = {
-  instanceId: ProviderInstanceId.make("codex"),
-  model: "gpt-5.1-codex",
+  instanceId: ProviderInstanceId.make("pi"),
+  model: "openai/gpt-5.1",
 } as const;
 const project = {
   id: projectId,
@@ -120,20 +117,20 @@ const otherProject = {
 
 const adapter = {
   instanceId: modelSelection.instanceId,
-  driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  driver: ProviderDriverKind.make("pi"),
+  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
-const claudeModelSelection = {
-  instanceId: ProviderInstanceId.make("claudeAgent"),
-  model: "claude-opus-5-5",
+const alternateModelSelection = {
+  instanceId: ProviderInstanceId.make("pi-work"),
+  model: "anthropic/claude-opus-5-5",
 } as const;
-const claudeAdapter = {
-  instanceId: claudeModelSelection.instanceId,
-  driver: ProviderDriverKind.make("claudeAgent"),
-  getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+const alternateAdapter = {
+  instanceId: alternateModelSelection.instanceId,
+  driver: ProviderDriverKind.make("pi"),
+  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
@@ -550,7 +547,12 @@ it.effect("leaves delegated tasks and workflow agent steps out of the top-level 
 });
 
 it.effect("runs a thread-bound automation on the provider the thread uses now", () => {
-  const harness = makeHarness({ adapters: [adapter, claudeAdapter] });
+  const harness = makeHarness({
+    adapters: [adapter, alternateAdapter],
+    serverSettings: {
+      providerInstances: { [alternateModelSelection.instanceId]: { driver: "pi", enabled: true } },
+    },
+  });
   const layerScheduledTasks = ScheduledTasks.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -588,7 +590,7 @@ it.effect("runs a thread-bound automation on the provider the thread uses now", 
       type: "thread.model-selection.set",
       commandId: CommandId.make("command:switch-selection"),
       threadId: launched.threadId,
-      modelSelection: claudeModelSelection,
+      modelSelection: alternateModelSelection,
     });
 
     const result = yield* tasks.runNow({ id: task.id });
@@ -596,8 +598,8 @@ it.effect("runs a thread-bound automation on the provider the thread uses now", 
     const projection = yield* threads.getThreadProjection(launched.threadId);
     const message = projection.messages.find((item) => item.scheduledTaskId === task.id);
     const run = projection.runs.find((item) => item.id === message?.runId);
-    assert.deepStrictEqual(run?.modelSelection, claudeModelSelection);
-    assert.deepStrictEqual(projection.thread.modelSelection, claudeModelSelection);
+    assert.deepStrictEqual(run?.modelSelection, alternateModelSelection);
+    assert.deepStrictEqual(projection.thread.modelSelection, alternateModelSelection);
   }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
 });
 
@@ -1047,7 +1049,13 @@ it.effect("arms durable title generation after accepting the first message", () 
 
 it.effect("a rejected initial message leaves no title change and no new thread", () =>
   Effect.gen(function* () {
-    const harness = makeHarness({ adapters: [adapter, claudeAdapter] });
+    const harness = makeHarness({
+      serverSettings: {
+        providerInstances: {
+          [alternateModelSelection.instanceId]: { driver: "pi", enabled: true },
+        },
+      },
+    });
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
@@ -1093,16 +1101,16 @@ it.effect("a rejected initial message leaves no title change and no new thread",
       assert.isEmpty(projection.messages);
       assert.isEmpty(yield* outbox.listByCommandId(CommandId.make(`${commandId}:initial-message`)));
 
-      // The orchestrator refuses this goal command, after the launch's own checks pass.
+      // The configured Pi instance has no adapter, so the atomic create-and-send fails.
       const newThreadId = ThreadId.make("thread:launch:rejected-new-thread");
       const rejected = yield* launches
         .launch({
           ...launchInput({
             command: "command:launch:rejected-new-thread",
             thread: newThreadId,
-            message: "/goal pause",
+            message: "Start the new thread",
           }),
-          modelSelection: claudeModelSelection,
+          modelSelection: alternateModelSelection,
         })
         .pipe(Effect.flip);
       if (rejected._tag !== "ThreadLaunchError") {
@@ -2693,7 +2701,7 @@ it.effect("creates a strong provider-thread mapping for an imported native sessi
       }),
       importedNativeThread: {
         ref: {
-          driver: ProviderDriverKind.make("codex"),
+          driver: ProviderDriverKind.make("pi"),
           nativeId: "native-session-42",
           strength: "strong" as const,
         },
@@ -3243,7 +3251,7 @@ it.effect("tells the thread when its worktree branch could not be renamed", () =
         Effect.fail(
           new TextGenerationError({
             operation: "generateBranchName",
-            detail: "Failed to spawn Codex CLI process",
+            detail: "Failed to spawn Pi process",
           }),
         ),
     });
@@ -3268,7 +3276,7 @@ it.effect("tells the thread when its worktree branch could not be renamed", () =
       assert.equal(notice?.type === "system_notice" ? notice.runId : null, projection.runs[0]?.id);
       assert.include(
         notice?.type === "system_notice" ? notice.message : "",
-        `stays ${projection.thread.branch}. Text generation failed in generateBranchName: Failed to spawn Codex CLI process`,
+        `stays ${projection.thread.branch}. Text generation failed in generateBranchName: Failed to spawn Pi process`,
       );
     }).pipe(Effect.provide(harness.layer));
   }),

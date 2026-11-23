@@ -41,9 +41,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
-import {
-  CodexProviderCapabilitiesV2,
-} from "./testkit/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -123,10 +121,10 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
 });
 
 const modelSelection = {
-  instanceId: ProviderInstanceId.make("codex"),
+  instanceId: ProviderInstanceId.make("pi"),
   model: "gpt-5.4",
 } satisfies ModelSelection;
-const alternateInstanceId = ProviderInstanceId.make("codex_alternate");
+const alternateInstanceId = ProviderInstanceId.make("pi_alternate");
 
 const layerVcsDriverRegistryTest = VcsDriverRegistry.layer.pipe(
   Layer.provide(VcsProcess.layer),
@@ -148,11 +146,11 @@ const layerProjectServiceTest = Layer.mock(ProjectService.ProjectService)({
   getById: () => Effect.succeedNone,
 });
 
-const driver = ProviderDriverKind.make("codex");
+const driver = ProviderDriverKind.make("pi");
 const orchestrationAdapter = {
   instanceId: modelSelection.instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("sessions are not used by lifecycle tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
@@ -161,9 +159,9 @@ const providerInstance = {
   driverKind: driver,
   continuationIdentity: {
     driverKind: driver,
-    continuationKey: "codex:test",
+    continuationKey: "pi:test",
   },
-  displayName: "Codex test",
+  displayName: "Pi test",
   enabled: true,
   snapshot: { getSnapshot: Effect.succeed({}) } as unknown as ProviderInstance["snapshot"],
   orchestrationAdapter,
@@ -174,9 +172,9 @@ const alternateProviderInstance = {
   instanceId: alternateInstanceId,
   continuationIdentity: {
     driverKind: driver,
-    continuationKey: "codex:test:alternate",
+    continuationKey: "pi:test:alternate",
   },
-  displayName: "Codex alternate test",
+  displayName: "Pi alternate test",
   orchestrationAdapter: {
     ...orchestrationAdapter,
     instanceId: alternateInstanceId,
@@ -211,8 +209,8 @@ const antigravityProviderInstance = {
     driver: antigravityDriver,
     getCapabilities: () =>
       Effect.succeed({
-        ...CodexProviderCapabilitiesV2,
-        turns: { ...CodexProviderCapabilitiesV2.turns, supportsNativeGoals: true },
+        ...PiProviderCapabilitiesV2,
+        turns: { ...PiProviderCapabilitiesV2.turns, supportsNativeGoals: true },
       }),
   },
 } satisfies ProviderInstance;
@@ -1972,7 +1970,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         status: "running" as const,
         cwd: process.cwd(),
         model: modelSelection.model,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: PiProviderCapabilitiesV2,
         createdAt: now,
         updatedAt: now,
         lastError: null,
@@ -2813,7 +2811,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
               status: "running",
               cwd: process.cwd(),
               model: modelSelection.model,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: PiProviderCapabilitiesV2,
               createdAt: now,
               updatedAt: now,
               lastError: null,
@@ -3328,7 +3326,7 @@ it.layer(layerLegacyImportTest)("OrchestrationV2 legacy import", (it) => {
           ${projectId},
           'Legacy project',
           '/tmp/runtime-layer-legacy-project',
-          '{"instanceId":"codex","model":"gpt-5.4"}',
+          '{"instanceId":"pi","model":"gpt-5.4"}',
           '[]',
           '2026-01-01T00:00:00.000Z',
           '2026-01-04T00:00:00.000Z',
@@ -3357,7 +3355,7 @@ it.layer(layerLegacyImportTest)("OrchestrationV2 legacy import", (it) => {
             ${metadataThreadId},
             ${projectId},
             'Legacy metadata title',
-            '{"instanceId":"codex","model":"gpt-5.4"}',
+            '{"instanceId":"pi","model":"gpt-5.4"}',
             'full-access',
             'default',
             'main',
@@ -3374,7 +3372,7 @@ it.layer(layerLegacyImportTest)("OrchestrationV2 legacy import", (it) => {
             ${failureThreadId},
             ${projectId},
             'Legacy failure title',
-            '{"instanceId":"codex","model":"gpt-5.4"}',
+            '{"instanceId":"pi","model":"gpt-5.4"}',
             'full-access',
             'default',
             'main',
@@ -9665,7 +9663,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
               status: "error",
               cwd: process.cwd(),
               model: queuedSelection.model,
-              capabilities: CodexProviderCapabilitiesV2,
+              capabilities: PiProviderCapabilitiesV2,
               createdAt: now,
               updatedAt: now,
               lastError: "Unrelated session error on the other provider",
@@ -14309,7 +14307,7 @@ const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
   Layer.provide(
     ServerSettings.layerTest({
       providerInstances: {
-        [alternateInstanceId]: { driver: "codex", enabled: true },
+        [alternateInstanceId]: { driver: "pi", enabled: true },
       },
       projectSettingsOverrides: {
         [queueResumeDisabledInstanceProjectId]: {

@@ -54,8 +54,8 @@ it("stamps authoritative provenance on commands that create threads or messages"
     projectId: ProjectId.make("project:thread-management"),
     title: "Thread management",
     modelSelection: {
-      instanceId: ProviderInstanceId.make("codex"),
-      model: "gpt-5-codex",
+      instanceId: ProviderInstanceId.make("pi"),
+      model: "openai/gpt-5",
     },
     runtimeMode: "full-access",
     interactionMode: "default",
@@ -114,7 +114,7 @@ const layerDispatchChokepointTest =
                 projectId: ProjectId.make("project:thread-management:chokepoint"),
                 deletedAt: null,
                 modelSelection: {
-                  instanceId: ProviderInstanceId.make("codex_work"),
+                  instanceId: ProviderInstanceId.make("pi_work"),
                   model: "test",
                 },
               },
@@ -135,12 +135,12 @@ it.effect(
   () => {
     const projectId = ProjectId.make("project:thread-management:chokepoint");
     const threadId = ThreadId.make("thread:thread-management:chokepoint");
-    const instanceId = ProviderInstanceId.make("codex_work");
+    const instanceId = ProviderInstanceId.make("pi_work");
     const commandId = CommandId.make("command:thread-management:chokepoint-disabled");
     const dispatched: Array<string> = [];
     const layerTest = layerDispatchChokepointTest(
       ServerSettings.layerTest({
-        providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
+        providerInstances: { [instanceId]: { driver: "pi", enabled: true } },
         projectSettingsOverrides: {
           [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
         },
@@ -177,12 +177,12 @@ it.effect(
   () => {
     const projectId = ProjectId.make("project:thread-management:chokepoint");
     const threadId = ThreadId.make("thread:thread-management:chokepoint");
-    const instanceId = ProviderInstanceId.make("codex_work");
+    const instanceId = ProviderInstanceId.make("pi_work");
     const commandId = CommandId.make("command:thread-management:chokepoint-replay");
     const dispatched: Array<string> = [];
     const layerTest = layerDispatchChokepointTest(
       ServerSettings.layerTest({
-        providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
+        providerInstances: { [instanceId]: { driver: "pi", enabled: true } },
         projectSettingsOverrides: {
           [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
         },
@@ -256,7 +256,7 @@ it.effect.each([
               archivedAt: null,
               worktreePath: "/worktrees/gone",
               branch: "t3/gone",
-              modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+              modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "test" },
             },
             runs: running
               ? [
@@ -744,12 +744,12 @@ it.effect.each([
       const threadId = ThreadId.make("thread:background-wait");
       const providerThreadId = ProviderThreadId.make("provider-thread:background-wait");
       const providerSessionId = ProviderSessionId.make("provider-session:background-wait");
-      const driver = ProviderDriverKind.make("claudeAgent");
+      const driver = ProviderDriverKind.make("pi");
       const now = yield* DateTime.now;
       const providerThread: OrchestrationV2ProviderThread = {
         id: providerThreadId,
         driver,
-        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        providerInstanceId: ProviderInstanceId.make("pi"),
         providerSessionId,
         appThreadId: threadId,
         ownerNodeId: null,

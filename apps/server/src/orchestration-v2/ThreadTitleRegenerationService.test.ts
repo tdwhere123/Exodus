@@ -14,9 +14,7 @@ import {
   TextGenerationError,
   ThreadId,
 } from "@t3tools/contracts";
-import {
-  CodexProviderCapabilitiesV2,
-} from "./testkit/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -42,14 +40,14 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 const projectId = ProjectId.make("project:title-regeneration");
 const modelSelection = {
-  instanceId: ProviderInstanceId.make("codex"),
-  model: "gpt-5.1-codex",
+  instanceId: ProviderInstanceId.make("pi"),
+  model: "openai/gpt-5.1",
 } as const;
 
 const adapter = {
   instanceId: modelSelection.instanceId,
-  driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  driver: ProviderDriverKind.make("pi"),
+  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in title regeneration tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
@@ -913,8 +911,7 @@ describe("ThreadTitleRegenerationService", () => {
           Effect.fail(
             new TextGenerationError({
               operation: "generateThreadTitle",
-              detail:
-                "Codex CLI command failed: OpenAI Codex\nuser\nConversation text\nmodel unavailable\n",
+              detail: "Pi command failed: Pi\nuser\nConversation text\nmodel unavailable\n",
             }),
           ),
       });

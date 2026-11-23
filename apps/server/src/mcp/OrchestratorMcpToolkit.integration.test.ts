@@ -19,6 +19,7 @@ import {
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -70,10 +71,27 @@ const localChild = (childThreadId: ThreadId | null): ThreadId => {
 // Effect returns a declared tool failure as `isError` with its encoded payload
 // as JSON text, never as `structuredContent`.
 
+// Keep replay timestamps ordered even if the host adjusts its wall clock mid-turn.
+const liveClock = Clock.Clock.defaultValue();
+const replayEpochNanos = BigInt(Date.parse("2026-01-01T00:00:00.000Z")) * 1_000_000n;
+const replayStartNanos = liveClock.monotonicTimeNanosUnsafe();
+const replayTimeNanos = () =>
+  replayEpochNanos + (liveClock.monotonicTimeNanosUnsafe() - replayStartNanos);
+const replayTimeMillis = () => Number(replayTimeNanos() / 1_000_000n);
+const replayClock: Clock.Clock = {
+  currentTimeMillisUnsafe: replayTimeMillis,
+  currentTimeMillis: Effect.sync(replayTimeMillis),
+  currentTimeNanosUnsafe: replayTimeNanos,
+  currentTimeNanos: Effect.sync(replayTimeNanos),
+  monotonicTimeNanosUnsafe: () => liveClock.monotonicTimeNanosUnsafe(),
+  monotonicTimeNanos: liveClock.monotonicTimeNanos,
+  sleep: (duration) => liveClock.sleep(duration),
+};
+
 const parentThreadId = ThreadId.make("thread:mcp-orchestrator-parent");
 const projectId = ProjectId.make("project:mcp-orchestrator");
-const codexInstanceId = ProviderInstanceId.make("codex");
-const codexModel = "gpt-5.4";
+const piInstanceId = ProviderInstanceId.make("pi");
+const piModel = "openrouter/deepseek/deepseek-v4-flash";
 const parentPrompt = "Keep this parent turn active while orchestration tools are tested.";
 const delegatedPrompt = "Inspect the delegated API boundary and return the result.";
 const delegatedResult = "Delegated API boundary inspected.";
@@ -89,13 +107,13 @@ const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
 );
 const decodeThreadSendResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
 
-const codexSelection = {
-  instanceId: codexInstanceId,
-  model: codexModel,
+const piSelection = {
+  instanceId: piInstanceId,
+  model: piModel,
 } satisfies ModelSelection;
 
 const delegatedTaskStatusTranscriptFile = new URL(
-  "../orchestration-v2/testkit/fixtures/delegated_task_status/codex_transcript.ndjson",
+  "../orchestration-v2/testkit/fixtures/delegated_task_status/pi_transcript.ndjson",
   import.meta.url,
 );
 
@@ -103,23 +121,9 @@ const readDelegatedTaskStatusTranscript = Effect.fn("readDelegatedTaskStatusTran
   function* (followupResult: string) {
     const fs = yield* FileSystem.FileSystem;
     const text = yield* fs.readFileString(NodeURL.fileURLToPath(delegatedTaskStatusTranscriptFile));
-    // The recording names the parent, then the child, after the fixture's titles; this test's differ.
-    const threadNames = ["MCP replay parent", delegatedPrompt];
-    const transcript = yield* decodeProviderReplayNdjson(
-      text
-        .replaceAll(queuedFollowupResult, followupResult)
-        .replace(
-          /"name":"Replay fixture: delegated_task_status"/g,
-          () => `"name":${JSON.stringify(threadNames.shift())}`,
-        ),
+    return yield* decodeProviderReplayNdjson(
+      text.replaceAll(JSON.stringify(queuedFollowupResult), JSON.stringify(followupResult)),
     );
-    // The recording ends when the recorder closes the app-server while the parent
-    // turn is still open. This test keeps acting as that parent afterwards, and
-    // replaying the exit would kill the shared process and fail the parent run.
-    return {
-      ...transcript,
-      entries: transcript.entries.filter((entry) => entry.type !== "runtime_exit"),
-    };
   },
   Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
@@ -217,14 +221,11 @@ describe("orchestrator MCP toolkit", () => {
       const transcript = yield* PiOrchestratorReplayHarness.decodeTranscript(
         materializeReplayTranscriptWorkspace(rawTranscript, cwd),
       );
-      const layerOrchestrator = ProviderReplayHarness.layerProviderReplay(
-        {
-          name: "delegated-task-status/codex",
-          transcript,
-          commands: [],
-          runtimePolicyOverride: { cwd },
-        },
-        PiOrchestratorReplayHarness,
+      const layerAdapterRegistry =
+        PiOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(transcript);
+      const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+        { name: "delegated-task-status/pi", runtimePolicyOverride: { cwd } },
+        layerAdapterRegistry,
       );
       // SQL spans carry no bound parameters, so this records which thread each tool read.
       const threadRecordReads: Array<{
@@ -259,19 +260,16 @@ describe("orchestrator MCP toolkit", () => {
       );
       const layerProviderRegistry = ProviderRegistryMock.layer([
         makeProviderSnapshot({
-          instanceId: codexInstanceId,
-          driver: ProviderDriverKind.make("codex"),
-          model: codexModel,
+          instanceId: piInstanceId,
+          driver: ProviderDriverKind.make("pi"),
+          model: piModel,
         }),
       ]);
       const layerTest = layerOrchestratorToolkit.pipe(
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(layerOrchestration),
-        Layer.provide(
-          PiOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(transcript).pipe(
-            Layer.provide(McpProviderSessions.layer),
-          ),
-        ),
+        Layer.provide(layerAdapterRegistry),
+        Layer.provide(McpProviderSessions.layer),
         Layer.provide(layerProviderRegistry),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(layerUnusedScheduledTaskStub),
@@ -303,7 +301,7 @@ describe("orchestrator MCP toolkit", () => {
           threadId: parentThreadId,
           projectId,
           title: "MCP replay parent",
-          modelSelection: codexSelection,
+          modelSelection: piSelection,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -318,7 +316,7 @@ describe("orchestrator MCP toolkit", () => {
           messageId: MessageId.make("message:mcp-replay-parent:start"),
           text: parentPrompt,
           attachments: [],
-          modelSelection: codexSelection,
+          modelSelection: piSelection,
           dispatchMode: { type: "start_immediately" },
         });
         yield* orchestrator
@@ -347,7 +345,7 @@ describe("orchestrator MCP toolkit", () => {
           thread: {
             threadId: parentThreadId,
             providerSessionId: "mcp-provider-session-replay-parent",
-            providerInstanceId: codexInstanceId,
+            providerInstanceId: piInstanceId,
           },
           client: undefined,
           capabilities: new Set(["orchestration"]),
@@ -365,11 +363,11 @@ describe("orchestrator MCP toolkit", () => {
         const delegatedCall = yield* invoke("delegate_task", {
           task: delegatedPrompt,
           target: {
-            providerInstanceId: codexInstanceId,
-            model: codexModel,
+            providerInstanceId: piInstanceId,
+            model: piModel,
           },
           mode: "async",
-          clientRequestId: "delegate-codex-replay-1",
+          clientRequestId: "delegate-pi-replay-1",
         });
         const delegatedStart = yield* decodeDelegateTaskResult(
           delegatedCall.structuredContent,
@@ -405,7 +403,7 @@ describe("orchestrator MCP toolkit", () => {
         expect(delegated).toMatchObject({
           status: "completed",
           summary: delegatedResult,
-          providerInstanceId: codexInstanceId,
+          providerInstanceId: piInstanceId,
           hasPendingChildRuns: false,
           latestTerminalRunId: delegated.childRunId,
           latestTerminalStatus: "completed",
@@ -810,6 +808,6 @@ describe("orchestrator MCP toolkit", () => {
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
       }).pipe(Effect.provide(layerTest));
-    }),
+    }).pipe(Effect.provideService(Clock.Clock, replayClock)),
   );
 });
