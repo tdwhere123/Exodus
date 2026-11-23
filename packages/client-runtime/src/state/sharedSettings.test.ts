@@ -20,16 +20,16 @@ describe("filterSharedServerPatch", () => {
       const settings = {
         ...DEFAULT_SERVER_SETTINGS,
         providerInstances: {
-          codex: { driver: ProviderDriverKind.make("codex"), enabled: false, config: {} },
-          claudeAgent: {
-            driver: ProviderDriverKind.make("claudeAgent"),
+          pi: { driver: ProviderDriverKind.make("pi"), enabled: false, config: {} },
+          pi_work: {
+            driver: ProviderDriverKind.make("pi"),
             enabled: true,
             config: {},
           },
         },
         textGenerationModelSelection: {
-          instanceId: ProviderInstanceId.make("claudeAgent"),
-          model: "claude-opus-4-6",
+          instanceId: ProviderInstanceId.make("pi_work"),
+          model: "default",
         },
       };
       const patch = {
@@ -50,16 +50,14 @@ describe("filterSharedServerPatch", () => {
   it.each(["missing", "disabled", "different-driver", "enabled"] as const)(
     "shares a custom model only when its target provider is enabled (%s)",
     (availability) => {
-      const instanceId = ProviderInstanceId.make("codex_personal");
+      const instanceId = ProviderInstanceId.make("pi_personal");
       const selection = {
         instanceId,
-        model: "gpt-5.6-luna",
+        model: "default",
         options: [{ id: "reasoningEffort", value: "low" }],
       };
       const instance = {
-        driver: ProviderDriverKind.make(
-          availability === "different-driver" ? "claudeAgent" : "codex",
-        ),
+        driver: ProviderDriverKind.make(availability === "different-driver" ? "other" : "pi"),
         enabled: availability !== "disabled",
         config: {},
       };
@@ -71,7 +69,7 @@ describe("filterSharedServerPatch", () => {
       const sourceSettings = {
         ...settings,
         providerInstances: {
-          [instanceId]: { ...instance, driver: ProviderDriverKind.make("codex"), enabled: true },
+          [instanceId]: { ...instance, driver: ProviderDriverKind.make("pi"), enabled: true },
         },
       };
       expect(filterSharedServerPatch(patch, settings, sourceSettings)).toEqual(

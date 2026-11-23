@@ -9,17 +9,17 @@ const work = { provider: "work", reference: "op://Work/token" };
 
 const settings = Schema.decodeSync(ServerSettings)({
   providerInstances: {
-    antigravity_work: {
-      driver: "antigravity",
-      displayName: "Antigravity Work",
+    pi_work: {
+      driver: "pi",
+      displayName: "Pi Work",
       environment: [
         { name: "API_TOKEN", value: "", secret: personal("op://a/env") },
         { name: "OTHER_TOKEN", value: "", secret: work },
       ],
     },
-    codex_plain: {
-      driver: "codex",
-      environment: [{ name: "CODEX_TOKEN", value: "", secret: personal("op://c/env") }],
+    pi_plain: {
+      driver: "pi",
+      environment: [{ name: "PI_TOKEN", value: "", secret: personal("op://c/env") }],
     },
   },
   sourceControlHosts: {
@@ -47,8 +47,8 @@ it.each([
   [
     "personal",
     [
-      "Antigravity Work · API_TOKEN",
-      "Codex · CODEX_TOKEN",
+      "Pi Work · API_TOKEN",
+      "Pi · PI_TOKEN",
       "GitHub · github.com",
       "https://hub.test · Management Key",
       "Expo Simulators · Access Token",
@@ -56,7 +56,7 @@ it.each([
       "Voice · OpenAI",
     ],
   ],
-  ["work", ["Antigravity Work · OTHER_TOKEN", "GitHub · ghe.acme.test"]],
+  ["work", ["Pi Work · OTHER_TOKEN", "GitHub · ghe.acme.test"]],
   ["unused", []],
 ])("lists what reads from secret provider %s", (providerId, uses) => {
   expect(secretProviderUses(settings, providerId).map((use) => use.label)).toEqual(uses);

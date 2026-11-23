@@ -205,10 +205,10 @@ describe("applyProviderInstanceSettings", () => {
 
   it("uses the driver default for an unconfigured built-in default instance", () => {
     const entries = deriveProviderInstanceEntries([
-      provider({ provider: ProviderDriverKind.make("codex"), instanceId: "codex", enabled: false }),
+      provider({ provider: ProviderDriverKind.make("pi"), instanceId: "pi", enabled: false }),
       provider({ provider: ProviderDriverKind.make("grok"), instanceId: "grok", enabled: true }),
     ]);
-    const [codex, grok] = applyProviderInstanceSettings(
+    const [pi, grok] = applyProviderInstanceSettings(
       entries,
       {
         providerInstances: {},
@@ -217,7 +217,7 @@ describe("applyProviderInstanceSettings", () => {
       null,
     );
 
-    expect(codex?.enabled).toBe(true);
+    expect(pi?.enabled).toBe(true);
     expect(grok?.enabled).toBe(false);
   });
 });
@@ -427,44 +427,39 @@ describe("getDefaultProviderInstanceModel", () => {
   it("uses the instance's own models, not the default instance of the kind", () => {
     const providers = [
       provider({
-        provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claude_openrouter",
+        provider: ProviderDriverKind.make("pi"),
+        instanceId: "pi_work",
         models: [model("openai/gpt-5.5", true), model("claude-opus-4-8")],
       }),
       provider({
-        provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claudeAgent",
+        provider: ProviderDriverKind.make("pi"),
+        instanceId: "pi",
         models: [model("claude-sonnet-5")],
       }),
     ];
 
-    expect(
-      getDefaultProviderInstanceModel(providers, ProviderInstanceId.make("claude_openrouter")),
-    ).toBe("claude-opus-4-8");
+    expect(getDefaultProviderInstanceModel(providers, ProviderInstanceId.make("pi_work"))).toBe(
+      "claude-opus-4-8",
+    );
   });
 
   it("falls back to the driver default when the instance reports no models", () => {
-    const providers = [
-      provider({ provider: ProviderDriverKind.make("claudeAgent"), instanceId: "claudeAgent" }),
-    ];
+    const providers = [provider({ provider: ProviderDriverKind.make("pi"), instanceId: "pi" })];
 
-    const resolved = getDefaultProviderInstanceModel(
-      providers,
-      ProviderInstanceId.make("claudeAgent"),
-    );
-    expect(resolved).toBe(DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")]);
+    const resolved = getDefaultProviderInstanceModel(providers, ProviderInstanceId.make("pi"));
+    expect(resolved).toBe(DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make("pi")]);
   });
 
   it("honors the instance's declared default before model-list order", () => {
     const providers = [
       provider({
-        provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claudeAgent",
+        provider: ProviderDriverKind.make("pi"),
+        instanceId: "pi",
         models: [model("claude-sonnet-5"), model("claude-opus-4-8", false, true)],
       }),
     ];
 
-    expect(getDefaultProviderInstanceModel(providers, ProviderInstanceId.make("claudeAgent"))).toBe(
+    expect(getDefaultProviderInstanceModel(providers, ProviderInstanceId.make("pi"))).toBe(
       "claude-opus-4-8",
     );
   });
@@ -648,6 +643,6 @@ describe("provider icon metadata", () => {
     );
     expect(restoredEntry?.acpRegistryAgentId).toBe("swe-agent");
     expect(restoredEntry?.acpRegistryIconUrl).toBe(iconUrl);
-    expect(restoredEntry?.enabled).toBe(true);
+    expect(restoredEntry?.enabled).toBe(false);
   });
 });
