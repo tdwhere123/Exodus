@@ -23,7 +23,6 @@ import * as Stream from "effect/Stream";
 import { ExecutionSnapshot, ExecutionSnapshotId } from "@t3tools/contracts/exodus";
 import {
   resolveExecutionWorkspace,
-  validateExecutionModelSelection,
   validateExecutionStart,
 } from "../exodus/runtime/executionStart.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -278,7 +277,7 @@ it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
         const worktreePath = path.join(other, "worktree-link");
         yield* fs.symlink(original, worktreePath);
         const thread = makeThread({ now: yield* DateTime.now, worktreePath });
-        const selection = yield* validateExecutionModelSelection(frozenSnapshot.modelSelection);
+        const selection = { ...frozenSnapshot.modelSelection, effort: "off" as const };
         const accepted = yield* resolveExecutionWorkspace(
           { ...frozenSnapshot, modelSelection: selection },
           thread,
@@ -287,9 +286,13 @@ it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
         assert.deepEqual(accepted.modelSelection, {
           instanceId: providerInstanceId,
           model: "local/accepted",
-          options: [{ id: "thinking", value: "high" }],
+          options: [{ id: "thinking", value: "off" }],
         });
-        const snapshot = { ...frozenSnapshot, workspaceIdentity: accepted.workspaceIdentity };
+        const snapshot = {
+          ...frozenSnapshot,
+          modelSelection: selection,
+          workspaceIdentity: accepted.workspaceIdentity,
+        };
         assert.deepEqual(yield* validateExecutionStart(snapshot, thread), accepted);
         yield* fs.remove(worktreePath);
         yield* fs.symlink(other, worktreePath);

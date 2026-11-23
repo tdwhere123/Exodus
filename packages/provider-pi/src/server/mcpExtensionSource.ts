@@ -306,7 +306,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
     const commands = pi.getCommands().filter((command) => command.source === "skill" &&
       (allowedSkills === undefined || allowsSkillCommand(allowedSkills, command)));
-    const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
+    const nativeSkill = /^\\/skill:(\\S+)(?:\\s|$)/.exec(event.text)?.[1];
     if (allowedSkills !== undefined && nativeSkill !== undefined &&
         !commands.some((command) => command.name === "skill:" + nativeSkill)) {
       ctx.ui.notify("This skill is outside the Pi execution allowlist.", "warning");

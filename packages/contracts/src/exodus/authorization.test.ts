@@ -85,6 +85,6 @@ describe("Exodus authorization contracts", () => {
     expect(() => decodeDecision({ decision: "deny", reason: timestamp })).toThrow();
     expectRoundTrip(ThreadOrProjectTarget, { projectId: "project-1" });
     expectRoundTrip(ThreadOrProjectTarget, { threadId: "thread-1", projectId: "project-1" });
-    expect(() => decodeTarget({ threadId: "thread-1" })).toThrow();
+    expect(decodeTarget({ threadId: "thread-1" })).toEqual({ threadId: "thread-1" });
   });
 });

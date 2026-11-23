@@ -6,7 +6,10 @@ import {
   RequestId,
   RoomId,
   SourceId,
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
   type CommandEnvelope,
+  type ExecutionCallerContext,
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,9 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { admissionLayer } from "../admission/Admission.testkit.ts";
 import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
-import { GrantBotProjectCommand, RevokeBotProjectCommand } from "./ProjectGrants.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
-import type { ExecutionCallerContext } from "./SourceAuthorization.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
 export const botId = BotId.make("bot:authz");

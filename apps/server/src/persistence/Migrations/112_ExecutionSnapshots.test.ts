@@ -5,16 +5,21 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ExecutionSnapshot, ExecutionSnapshotId } from "@t3tools/contracts/exodus";
+import {
+  ExecutionSnapshot,
+  ExecutionSnapshotId,
+  Revision,
+  SkillId,
+} from "@t3tools/contracts/exodus";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,
-  listExecutionSnapshots,
   readExecutionSnapshot,
 } from "../../exodus/runtime/executionSnapshots.ts";
 import {
   listExecutionAdoptions,
   recordExecutionAdoption,
+  recordProviderExecutionAdoption,
 } from "../../exodus/runtime/executionAdoption.ts";
 import { runMigrations } from "../Migrations.ts";
 
@@ -77,7 +82,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sql = yield* setup;
-      const { snapshotId, bindingId, bindingGeneration, t3ThreadId: threadId } = snapshot;
+      const { snapshotId } = snapshot;
       const aborted = yield* sql
         .withTransaction(
           Effect.gen(function* () {
@@ -91,11 +96,62 @@ it.effect(
       expect(yield* readExecutionSnapshot({ snapshotId })).toBeUndefined();
       expect(yield* freezeExecutionSnapshot({ ...snapshot, bindingGeneration: 2 })).toBe(false);
       expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
-      expect(yield* listExecutionSnapshots({ bindingId, bindingGeneration })).toEqual([snapshot]);
-      expect(yield* listExecutionSnapshots({ threadId })).toEqual([snapshot]);
-      expect(yield* listExecutionSnapshots({ bindingId, bindingGeneration: 2 })).toEqual([]);
+      expect(yield* readExecutionSnapshot({ snapshotId })).toEqual(snapshot);
       expect((yield* Effect.flip(freezeExecutionSnapshot(snapshot)))._tag).toBe("SqlError");
       expect(yield* runMigrations({ toMigrationInclusive: 112 })).toEqual([]);
+    }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect(
+  "records exactly the project-scoped adoption and fails missing or unexpected skills",
+  () =>
+    Effect.gen(function* () {
+      yield* setup;
+      const id = SkillId.make("local-skill");
+      const expected = { id, name: "local", path: "/scratch/local.md" };
+      const unexpected = { name: "unexpected", path: "/scratch/other.md" };
+      const runId = RunId.make("resolved-adoption");
+      const threadId = snapshot.t3ThreadId;
+      yield* freezeExecutionSnapshot({
+        ...snapshot,
+        allowedSkillIds: [id, SkillId.make("other-project")],
+      });
+      yield* associateExecutionRun({ snapshotId: snapshot.snapshotId, threadId, runId });
+      const observe = (
+        skills: ReadonlyArray<{ name: string; path: string }>,
+        toolPolicyRevision?: Revision,
+      ) =>
+        recordProviderExecutionAdoption({
+          runId,
+          workspaceIdentity: snapshot.workspaceIdentity,
+          multiRootDegraded: false,
+          skills: [expected],
+          session: {
+            instanceId: snapshot.modelSelection.instanceId,
+            observeExecution: Effect.succeed({
+              model: snapshot.modelSelection.model,
+              effort: snapshot.modelSelection.effort,
+              skills,
+              ...(toolPolicyRevision === undefined ? {} : { toolPolicyRevision }),
+            }),
+          },
+        });
+      expect(yield* observe([expected])).toBe(true);
+      expect(yield* observe([expected, unexpected])).toBe(false);
+      expect(yield* observe([])).toBe(false);
+      expect(yield* observe([expected], Revision.make(snapshot.toolPolicyRevision + 1))).toBe(
+        false,
+      );
+      expect(yield* listExecutionAdoptions(runId)).toMatchObject([
+        { toolPolicyRevision: null, skillIds: [id], discrepancies: ["tool_policy_unobserved"] },
+        {
+          unmappedSkills: [unexpected],
+          skillIds: [id],
+          discrepancies: ["tool_policy_unobserved", "skills_mismatch"],
+        },
+        { skillIds: [], discrepancies: ["tool_policy_unobserved", "skills_mismatch"] },
+        { skillIds: [id], discrepancies: ["tool_policy_mismatch"] },
+      ]);
     }).pipe(Effect.provide(sqlite)),
 );
 
@@ -134,17 +190,23 @@ it.effect("preserves a run's frozen selection and keeps all adoption observation
       skillIds: snapshot.allowedSkillIds,
     };
     expect(
-      yield* recordExecutionAdoption({ ...observed, runId: RunId.make("unlinked") }),
+      yield* recordExecutionAdoption(
+        { ...observed, runId: RunId.make("unlinked") },
+        snapshot.allowedSkillIds,
+      ),
     ).toBeUndefined();
-    const first = yield* recordExecutionAdoption(observed);
+    const first = yield* recordExecutionAdoption(observed, snapshot.allowedSkillIds);
     expect(first?.discrepancies).toEqual([]);
-    const resumed = yield* recordExecutionAdoption({
-      ...observed,
-      modelSelection: queued.modelSelection,
-      multiRootDegraded: true,
-      toolPolicyRevision: null,
-      skillIds: [],
-    });
+    const resumed = yield* recordExecutionAdoption(
+      {
+        ...observed,
+        modelSelection: queued.modelSelection,
+        multiRootDegraded: true,
+        toolPolicyRevision: null,
+        skillIds: [],
+      },
+      snapshot.allowedSkillIds,
+    );
     expect(resumed?.discrepancies).toEqual([
       "model_mismatch",
       "multi_root_degraded",

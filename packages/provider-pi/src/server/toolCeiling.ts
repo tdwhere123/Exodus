@@ -1,11 +1,10 @@
-export const DEFAULT_NO_PROJECT_TOOLS = ["tool_search"] as const;
-
-export type PiToolCeiling =
-  | { readonly projectId: null; readonly allowedToolIds?: ReadonlyArray<string> }
-  | { readonly projectId: string; readonly allowedToolIds: ReadonlyArray<string> };
+export type PiToolCeiling = { readonly allowedToolIds: ReadonlyArray<string> };
 
 export function canonicalizeToolId(toolId: string): string {
-  return toolId.trim().replace(/^mcp__t3_code__/, "mcp__t3-code__");
+  return toolId
+    .trim()
+    .replace(/^mcp__t3_code__/, "mcp__t3-code__")
+    .replace(/^t3_/, "mcp__t3-code__t3_");
 }
 
 export function makeIsToolAllowed(normalize: (toolId: string) => string) {
@@ -15,10 +14,12 @@ export function makeIsToolAllowed(normalize: (toolId: string) => string) {
 
 export const isToolAllowed = makeIsToolAllowed(canonicalizeToolId);
 
+export function isT3McpToolAllowed(allowedToolIds: ReadonlySet<string>, name: string): boolean {
+  return isToolAllowed(allowedToolIds, "mcp__t3-code__" + name);
+}
+
 export function resolvePiToolCeiling(ceiling: PiToolCeiling): ReadonlySet<string> {
-  const allowedToolIds = new Set(
-    (ceiling.allowedToolIds ?? DEFAULT_NO_PROJECT_TOOLS).map(canonicalizeToolId),
-  );
+  const allowedToolIds = new Set(ceiling.allowedToolIds.map(canonicalizeToolId));
   for (const id of allowedToolIds) {
     // Pi treats commas and asterisks as CLI selectors, not literal tool names.
     if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(id)) {
@@ -48,3 +49,4 @@ export function buildPiToolFlags(allowedToolIds: ReadonlySet<string>): ReadonlyA
         ]),
   ];
 }
+export { DEFAULT_NO_PROJECT_TOOL_IDS } from "@t3tools/contracts/exodus";

@@ -821,6 +821,7 @@ export interface ProviderAdapterV2SessionRuntime {
       readonly model: string;
       readonly effort: string;
       readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+      readonly toolPolicyRevision?: import("@t3tools/contracts/exodus").Revision;
     },
     ProviderAdapterV2Error
   >;

@@ -16,16 +16,12 @@ import pins from "../../../../../pins.json" with { type: "json" };
 import {
   buildPiRpcLaunch,
   materializePiT3McpExtension,
-} from "../../../../../packages/provider-pi/src/server/mcpInjection.ts";
-import {
   T3_MCP_BEARER_ENV,
   T3_MCP_URL_ENV,
-} from "../../../../../packages/provider-pi/src/server/mcpExtensionSource.ts";
-import {
   makePiRpcConnection,
   piRecordString,
   type PiRpcConnection,
-} from "../../../../../packages/provider-pi/src/server/rpc.ts";
+} from "@t3tools/provider-pi/testkit";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 import type { ModelReply } from "./localModelEndpoint.ts";
 
@@ -214,7 +210,7 @@ describe("Pinned Pi tool ceiling", () => {
           const rpc = yield* test.connect(
             enforced
               ? test.launch({
-                  toolCeiling: { projectId: "project", allowedToolIds: ["read", "tool_search"] },
+                  toolCeiling: { allowedToolIds: ["read", "tool_search"] },
                 })
               : { ...base, args: [...base.args, "--tools", "read,tool_search"] },
           );
@@ -253,7 +249,6 @@ describe("Pinned Pi tool ceiling", () => {
             mcpSession: test.mcpSession(mcp.endpoint),
             requireAuthorizedContext: true,
             toolCeiling: {
-              projectId: "project",
               allowedToolIds: ["read", "tool_search", "mcp__t3_code__fixture_allowed"],
             },
             ...(sessionPath === undefined ? {} : { sessionPath }),
@@ -318,7 +313,6 @@ describe("Pinned Pi tool ceiling", () => {
         );
         const launch = test.launch({
           toolCeiling: {
-            projectId: "project",
             allowedToolIds: ["read", "nested_probe", "codemode"],
           },
         });

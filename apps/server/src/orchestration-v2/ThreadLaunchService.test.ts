@@ -330,6 +330,7 @@ function makeHarness(options: HarnessOptions = {}) {
         layerProjectedProjects,
         layerExternalServices,
         NodeServices.layer,
+        layerDatabase,
       ),
     ),
   );

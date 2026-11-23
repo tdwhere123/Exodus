@@ -1,7 +1,11 @@
+// @effect-diagnostics globalFetchInEffect:off - these fixtures exercise actual HTTP transport.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { EnvironmentId, type ProviderInstanceId, type RunId } from "@t3tools/contracts";
-import { EXECUTION_BARRIER_PATH } from "@t3tools/provider-core/server/mcpSession";
+import {
+  EXECUTION_BARRIER_PATH,
+  type McpProviderSessionConfig,
+} from "@t3tools/provider-core/server/mcpSession";
 import {
   ExecutionSnapshot,
   type ExecutionCallerContext,
@@ -26,6 +30,45 @@ import { associateExecutionRun, freezeExecutionSnapshot } from "../runtime/execu
 
 const now = "2026-11-20T00:00:00.000Z";
 const decodeSnapshot = Schema.decodeEffect(ExecutionSnapshot);
+const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export const mcpRequest = Effect.fn("ExecutionMcpFixture.request")(function* (
+  config: McpProviderSessionConfig,
+  method: string,
+  params: object,
+  sessionId?: string,
+) {
+  const body = yield* encodeRequest({ jsonrpc: "2.0", id: 1, method, params });
+  return yield* Effect.promise(() =>
+    fetch(config.endpoint, {
+      method: "POST",
+      headers: {
+        authorization: config.authorizationHeader,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        "mcp-protocol-version": "2025-06-18",
+        ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
+      },
+      body,
+    }),
+  );
+});
+
+export const initializeMcp = Effect.fn("ExecutionMcpFixture.initialize")(function* (
+  config: McpProviderSessionConfig,
+) {
+  const response = yield* mcpRequest(config, "initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  yield* Effect.promise(() => response.text());
+  const sessionId = response.headers.get("mcp-session-id");
+  if (response.status !== 200 || sessionId === null) {
+    return yield* Effect.die("The execution MCP session failed initialization");
+  }
+  return sessionId;
+});
 
 export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(function* (input: {
   readonly runId: RunId;
@@ -138,6 +181,7 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
   );
   const registry = Context.get(context, McpSessionRegistry.McpSessionRegistry);
   return {
+    registry,
     permits: permits as readonly number[],
     awaitDenial: Deferred.await(denied),
     issue: Effect.fn("ExecutionHttpFixture.issue")(function (

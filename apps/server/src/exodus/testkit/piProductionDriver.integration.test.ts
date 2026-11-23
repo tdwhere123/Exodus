@@ -13,24 +13,38 @@ import {
 } from "@t3tools/contracts";
 import {
   BindingId,
+  Revision,
   SkillId,
+  SourceId,
   type ExecutionCallerContext,
   type ExplicitPiModelSelection,
 } from "@t3tools/contracts/exodus";
 import { PiDriver } from "@t3tools/provider-pi/server";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type { McpServer } from "effect/ai";
 import * as NodeFS from "node:fs";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import type { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
+import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
+import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
 import { BUILT_IN_DRIVERS } from "../../provider/builtInDrivers.ts";
 import {
   grantProject,
   insertBinding,
+  insertSource,
   layer as authorizationLayer,
   mainCaller,
   projectA,
@@ -40,7 +54,13 @@ import {
 } from "../authorization/Authorization.testkit.ts";
 import { executionDispatchSelection } from "../runtime/executionStart.ts";
 import { resolveExecutionSkills } from "../runtime/skillResolution.ts";
-import { makeExecutionHttp, seedExecutionRun } from "./executionHttpTestkit.ts";
+import { openSourceReader } from "../sources/SourceReader.ts";
+import {
+  initializeMcp,
+  makeExecutionHttp,
+  mcpRequest,
+  seedExecutionRun,
+} from "./executionHttpTestkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 import { startLocalCodexEndpoint, type ModelReply } from "./localModelEndpoint.ts";
 
@@ -54,6 +74,11 @@ const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     readonly failPermit?: boolean;
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
+    readonly mcpTools?: Layer.Layer<
+      never,
+      never,
+      McpServer.McpRequest<"Requires", McpInvocationContext>
+    >;
   } = {},
 ) {
   const harness = yield* makePiTestHarness({
@@ -70,10 +95,10 @@ const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   });
   yield* seedMainBot();
   yield* grantProject("grant-for-production-driver");
-  return { harness, http: yield* makeExecutionHttp(Layer.empty, options) };
+  return { harness, http: yield* makeExecutionHttp(options.mcpTools ?? Layer.empty, options) };
 });
 
-const launch = Effect.fn("GuardedPiFixture.launch")(function* (
+const openExecution = Effect.fn("GuardedPiFixture.openExecution")(function* (
   { harness, http }: Effect.Success<ReturnType<typeof fixture>>,
   options: {
     readonly ordinal?: number;
@@ -141,6 +166,15 @@ const launch = Effect.fn("GuardedPiFixture.launch")(function* (
           modelSelection,
           runtimePolicy,
         });
+  return { runtime, thread, modelSelection, runtimePolicy, runId, threadId, ordinal, caller };
+});
+
+const launch = Effect.fn("GuardedPiFixture.launch")(function* (
+  fixture: Parameters<typeof openExecution>[0],
+  options?: Parameters<typeof openExecution>[1],
+) {
+  const { runtime, thread, modelSelection, runtimePolicy, runId, threadId, ordinal, caller } =
+    yield* openExecution(fixture, options);
   const now = yield* DateTime.now;
   const appThread = {
     id: threadId,
@@ -148,7 +182,7 @@ const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     title: "Local Pi production driver",
     createdBy: "user",
     creationSource: "web",
-    providerInstanceId: harness.instanceId,
+    providerInstanceId: runtime.instanceId,
     modelSelection,
     runtimeMode: runtimePolicy.runtimeMode,
     interactionMode: runtimePolicy.interactionMode,
@@ -190,7 +224,58 @@ const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     Stream.runCollect,
     Effect.map((events) => events.at(-1)),
   );
-  return { runtime, thread, start, settle };
+  return { runId, runtime, thread, start, settle };
+});
+
+function guardedCommand(harness: Effect.Success<ReturnType<typeof makePiTestHarness>>) {
+  const command = harness.launches.at(-1)?.command;
+  if (command === undefined || !ChildProcess.isStandardCommand(command)) {
+    throw new Error("Expected the actual guarded Pi launch command");
+  }
+  return command;
+}
+
+const writeProjectSkills = Effect.fn("GuardedPiFixture.writeProjectSkills")(function* ({
+  harness,
+}: Effect.Success<ReturnType<typeof fixture>>) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = path.join(harness.agentDir, "skills");
+  const otherCwd = path.join(harness.home, "project-b");
+  yield* fs.makeDirectory(directory);
+  yield* fs.makeDirectory(otherCwd);
+  const accepted = path.join(directory, "approved.md");
+  const denied = path.join(directory, "denied.md");
+  const otherPath = path.join(otherCwd, "project-b.md");
+  yield* fs.writeFileString(
+    accepted,
+    "---\nname: approved\ndescription: Approved fixture\n---\nApproved skill.",
+  );
+  yield* fs.writeFileString(
+    denied,
+    "---\nname: denied\ndescription: Denied fixture\n---\nDenied skill.",
+  );
+  yield* fs.writeFileString(
+    otherPath,
+    "---\nname: project-b\ndescription: Project B fixture\n---\nProject B skill.",
+  );
+  const catalog = [
+    {
+      id: SkillId.make("project-a"),
+      name: "approved",
+      path: accepted,
+      projectId: projectA,
+      enabled: true,
+    },
+    {
+      id: SkillId.make("project-b"),
+      name: "project-b",
+      path: otherPath,
+      projectId: projectB,
+      enabled: true,
+    },
+  ];
+  return { catalog, accepted, otherCwd, otherPath };
 });
 
 describe("Pinned Pi production driver orchestration", () => {
@@ -240,6 +325,164 @@ describe("Pinned Pi production driver orchestration", () => {
       expect(pi.harness.endpoint.requestCount).toBe(0);
       expect(pi.http.permits).toContain(403);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.live("blocks sending a source page after revoking its separate project", () =>
+    Effect.gen(function* () {
+      const pi = yield* fixture([]);
+      const session = yield* launch(pi);
+      yield* grantProject("grant-source-project", { projectId: projectB });
+      const sourceRef = SourceId.make("source:other-project");
+      yield* insertSource({
+        sourceId: sourceRef,
+        ownerKind: "project",
+        ownerId: projectB,
+        nativeKind: "project_file",
+        scopeId: projectB,
+        nativeId: "notes.md",
+      });
+      const reader = yield* openSourceReader({
+        caller: mainCaller,
+        readBodyPage: () =>
+          Effect.succeed({ kind: "page", text: "Project B fixture", hasMore: false }),
+      });
+      const page = yield* reader.read({
+        sourceRef,
+        revision: Revision.make(1),
+        cursor: null,
+        limit: 32,
+      });
+      if (page.kind !== "page") return yield* Effect.die("Expected an authorized source page");
+      yield* revokeProject("revoke-source-project", { projectId: projectB });
+      yield* session.start(page.text);
+      expect(yield* session.settle).toMatchObject({ status: "failed" });
+      expect(pi.http.permits).toContain(403);
+      expect(pi.harness.endpoint.requestCount).toBe(0);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.live("blocks the first model request after revoking a project read through MCP", () =>
+    Effect.gen(function* () {
+      const title = "Other project's protected title";
+      const mcpTools = McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: () =>
+                Effect.succeed({ ...liveThreadShell(mainCaller.threadId), projectId: projectA }),
+            }),
+            Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+            Layer.mock(ThreadSearch.ThreadSearch)({
+              searchThreads: () =>
+                Effect.succeed({
+                  matches: [
+                    {
+                      threadId: ThreadId.make("thread:foreign-project"),
+                      projectId: projectB,
+                      title,
+                      source: "title",
+                    },
+                  ],
+                }),
+            }),
+          ),
+        ),
+      );
+      const pi = yield* fixture([], { mcpTools });
+      yield* grantProject("grant-mcp-source-project", { projectId: projectB });
+      const session = yield* launch(pi, { tools: ["t3_thread_search"] });
+      const { config } = yield* pi.http.issue(session.runId, pi.harness.instanceId);
+      const mcpSessionId = yield* initializeMcp(config);
+      const response = yield* mcpRequest(
+        config,
+        "tools/call",
+        {
+          name: "t3_thread_search",
+          arguments: { projectId: projectB, query: "protected title" },
+        },
+        mcpSessionId,
+      );
+      expect(yield* Effect.promise(() => response.text())).toContain(title);
+
+      yield* revokeProject("revoke-mcp-source-project", { projectId: projectB });
+      yield* session.start(title);
+      expect(yield* session.settle).toMatchObject({ status: "failed" });
+      expect(pi.http.permits).toContain(403);
+      expect(pi.harness.endpoint.requestCount).toBe(0);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.live("blocks direct Node HTTP requests after the Run loses its permit", () =>
+    Effect.gen(function* () {
+      const pi = yield* fixture([]);
+      yield* launch(pi);
+      const command = guardedCommand(pi.harness);
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const release = yield* Deferred.make<Uint8Array>();
+      const probe = yield* spawner.spawn(
+        ChildProcess.make(
+          command.command,
+          [
+            ...command.args.slice(0, 2),
+            "--input-type=module",
+            "--eval",
+            `import { request } from "node:http";
+        const guard = globalThis.__exodusTransportGuard;
+        guard.enableBridge(guard.bridgeToken());
+        process.stdout.write("ready\\n");
+        for await (const _ of process.stdin) {
+          const requestUrl = ${JSON.stringify(pi.harness.endpoint.baseUrl + "/chat/completions")};
+          const call = request(requestUrl, { method: "POST" }, (response) => {
+            response.resume();
+            process.stdout.write("unexpected-egress\\n");
+          });
+          call.once("error", (error) => process.stdout.write(error.message + "\\n"));
+          call.end("{}");
+        }`,
+          ],
+          { ...command.options, stdin: Stream.fromEffect(Deferred.await(release)) },
+        ),
+      );
+      const output = yield* probe.stdout.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.tap((line) =>
+          line === "ready"
+            ? revokeProject("revoke-before-node-request").pipe(
+                Effect.andThen(Deferred.succeed(release, new TextEncoder().encode("go\n"))),
+              )
+            : Effect.void,
+        ),
+        Stream.runCollect,
+      );
+      expect(output).toEqual(["ready", "Exodus denied this Pi execution send."]);
+      expect(pi.harness.endpoint.requestCount).toBe(0);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.live.each(["missing", "tampered"] as const)(
+    "blocks Pi startup with a %s guarded bridge",
+    (kind) =>
+      Effect.gen(function* () {
+        const pi = yield* fixture([]);
+        yield* launch(pi);
+        const command = guardedCommand(pi.harness);
+        const bridge = command.args[command.args.indexOf("--extension") + 1];
+        if (typeof bridge !== "string")
+          return yield* Effect.die("Expected the protected bridge path");
+        const fs = yield* FileSystem.FileSystem;
+        if (kind === "missing") yield* fs.remove(bridge);
+        else yield* fs.writeFileString(bridge, "export default function () {}");
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const child = yield* spawner.spawn(command);
+        const diagnostic = yield* child.stderr.pipe(Stream.decodeText(), Stream.mkString);
+        expect(diagnostic).toContain(
+          kind === "missing" ? "ENOENT" : "requires the intact Run MCP bridge",
+        );
+        expect(yield* child.exitCode).not.toBe(0);
+        expect(pi.harness.endpoint.requestCount).toBe(0);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.live.each(["tool continuation", "HTTP retry"] as const)(
@@ -367,43 +610,7 @@ describe("Pinned Pi production driver orchestration", () => {
         { chunks: [{ text: "Remembered" }] },
         { chunks: [{ text: "Other project" }] },
       ]);
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = path.join(pi.harness.agentDir, "skills");
-      yield* fs.makeDirectory(directory);
-      const accepted = path.join(directory, "approved.md");
-      const denied = path.join(directory, "denied.md");
-      const otherCwd = path.join(pi.harness.home, "project-b");
-      yield* fs.makeDirectory(otherCwd);
-      const otherPath = path.join(otherCwd, "project-b.md");
-      yield* fs.writeFileString(
-        accepted,
-        "---\nname: approved\ndescription: Approved fixture\n---\nApproved skill.",
-      );
-      yield* fs.writeFileString(
-        denied,
-        "---\nname: denied\ndescription: Denied fixture\n---\nDenied skill.",
-      );
-      yield* fs.writeFileString(
-        otherPath,
-        "---\nname: project-b\ndescription: Project B fixture\n---\nProject B skill.",
-      );
-      const catalog = [
-        {
-          id: SkillId.make("project-a"),
-          name: "approved",
-          path: accepted,
-          projectId: projectA,
-          enabled: true,
-        },
-        {
-          id: SkillId.make("project-b"),
-          name: "project-b",
-          path: otherPath,
-          projectId: projectB,
-          enabled: true,
-        },
-      ];
+      const { catalog, accepted, otherCwd, otherPath } = yield* writeProjectSkills(pi);
       const skills = [{ name: "approved", path: accepted }];
       const observed = { model: pi.harness.model, effort: "high", skills };
       const existing = yield* Effect.scoped(

@@ -1,5 +1,4 @@
 import type { RunId, ThreadId } from "@t3tools/contracts";
-import type { BindingId } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -50,24 +49,6 @@ export const readExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.read")(
     SELECT snapshot_json FROM exodus_execution_snapshots WHERE ${match}
   `;
   return row === undefined ? undefined : yield* decodeSnapshot(row.snapshot_json);
-});
-
-type SnapshotScope =
-  | { readonly bindingId: BindingId; readonly bindingGeneration: number }
-  | { readonly threadId: ThreadId };
-
-export const listExecutionSnapshots = Effect.fn("ExodusExecutionSnapshots.list")(function* (
-  scope: SnapshotScope,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const match =
-    "bindingId" in scope
-      ? sql`binding_id = ${scope.bindingId} AND binding_generation = ${scope.bindingGeneration}`
-      : sql`thread_id = ${scope.threadId}`;
-  const rows = yield* sql<{ snapshot_json: string }>`
-    SELECT snapshot_json FROM exodus_execution_snapshots WHERE ${match} ORDER BY snapshot_id
-  `;
-  return yield* Effect.forEach(rows, (row) => decodeSnapshot(row.snapshot_json));
 });
 
 export const associateExecutionRun = Effect.fn("ExodusExecutionSnapshots.associateRun")(

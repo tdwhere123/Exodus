@@ -76,6 +76,7 @@ const binding = (version: number) =>
     projectId: null,
     threadId: "thread-1",
     status: "valid",
+    invalidationReason: null,
     version,
     createdAt: timestamp,
     updatedAt: timestamp,

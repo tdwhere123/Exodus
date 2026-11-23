@@ -1,7 +1,10 @@
-import { ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts";
 import {
   BotProjectGrant,
+  BotProjectGrantPayload,
   ExecutionBindingProjection,
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
   type BotId,
   type CommandEnvelope,
   type DomainProjectionChange,
@@ -11,16 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  BotProjectGrantPayload,
-  GrantBotProjectCommand,
-  RevokeBotProjectCommand,
-} from "@t3tools/contracts/exodus";
-
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { requireActiveBot, requireExpectedVersion } from "../admission/CommandPreconditions.ts";
-
-export { GrantBotProjectCommand, RevokeBotProjectCommand };
 
 type GrantWrite = Parameters<CommandAdmission["Service"]["admit"]>[1];
 
@@ -107,9 +102,13 @@ const invalidateGrantedBindings = Effect.fn("ExodusProjectGrants.invalidateBindi
     UPDATE exodus_execution_bindings
     SET status = 'invalidated', invalidation_reason = 'grant_revoked',
         version = version + 1, updated_at = ${now}
-    WHERE bot_id = ${botId} AND project_id = ${projectId} AND status = 'valid'
+    WHERE bot_id = ${botId} AND status = 'valid'
+      AND (project_id = ${projectId} OR binding_id IN (
+        SELECT binding_id FROM exodus_binding_source_dependencies WHERE project_id = ${projectId}
+      ))
     RETURNING binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId,
               kind, generation, project_id AS projectId, thread_id AS threadId, status, version,
+              invalidation_reason AS invalidationReason,
               created_at AS createdAt, updated_at AS updatedAt
   `;
   return yield* Effect.forEach(rows, (row) =>
@@ -145,7 +144,7 @@ const grantBotProject = Effect.fn("ExodusProjectGrants.grant")(function* (
     DateTime.formatIso(yield* DateTime.now),
   );
   return { value: grant, changes: [grantChange(grant)], effects: [] };
-}) as (envelope: CommandEnvelope) => GrantWrite;
+});
 
 const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
   envelope: CommandEnvelope,
@@ -168,7 +167,7 @@ const revokeBotProject = Effect.fn("ExodusProjectGrants.revoke")(function* (
     changes: existing.status === "revoked" ? bindings : [grantChange(grant), ...bindings],
     effects: [],
   };
-}) as (envelope: CommandEnvelope) => GrantWrite;
+});
 
 export const projectGrantCommandHandlers: ReadonlyMap<
   string,

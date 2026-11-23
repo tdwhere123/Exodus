@@ -1,11 +1,16 @@
+import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+
 export const PI_EXECUTION_GUARD_ENV = "T3_PI_EXECUTION_GUARD";
 
 export const PI_TRANSPORT_GUARD_SOURCE = String.raw`
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
-import { request as localRequest } from "node:http";
-import { registerHooks } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import http from "node:http";
+import https from "node:https";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
+import { fileURLToPath, pathToFileURL, urlToHttpOptions } from "node:url";
+
+const localRequest = http.request;
 
 const context = JSON.parse(process.env.T3_PI_EXECUTION_GUARD ?? "null");
 delete process.env.T3_PI_EXECUTION_GUARD;
@@ -25,6 +30,9 @@ function verifiedSource(url, expected) {
 }
 verifiedSource(entry, context.entryHash);
 for (const [url, hash] of hashes) verifiedSource(url, hash);
+if (readFileSync(context.bridge, "utf8") !== ${JSON.stringify(PI_T3_MCP_EXTENSION_SOURCE)}) {
+  throw new Error("Pi execution guard requires the intact Run MCP bridge.");
+}
 
 const endpoint = new URL(context.endpoint);
 const mcp = new URL(context.mcp);
@@ -33,8 +41,13 @@ if (endpoint.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(endpoint.h
     endpoint.username || endpoint.password || endpoint.hash) {
   throw new Error("Pi execution guard requires the local permit endpoint.");
 }
+if (mcp.origin !== endpoint.origin || mcp.pathname !== "/mcp" ||
+    mcp.search || mcp.username || mcp.password || mcp.hash) {
+  throw new Error("Pi execution guard requires the Run's local MCP endpoint.");
+}
 
 let transportFetch = globalThis.fetch.bind(globalThis);
+let TransportWebSocket = globalThis.WebSocket;
 let TransportRequest = globalThis.Request;
 let installingTransport = false;
 let installedTransport = false;
@@ -71,6 +84,36 @@ async function guardedFetch(input, init) {
   return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
 }
 
+function guardNodeTransport(transport) {
+  const request = transport.request;
+  transport.request = function guardedRequest(input, options, callback) {
+    const config = typeof input === "string" || input instanceof URL
+      ? { ...urlToHttpOptions(new URL(input)), ...(typeof options === "function" ? {} : options) }
+      : { ...input };
+    if (config.socketPath != null) throw new Error("Pi execution does not permit HTTP socket paths.");
+    const agent = new transport.Agent({ keepAlive: false });
+    const connect = agent.createConnection.bind(agent);
+    // ClientRequest buffers writes until its agent assigns a permitted socket.
+    agent.createConnection = (socketOptions, connected) => {
+      void guard.permit(config.signal).then(() => {
+        try {
+          config.signal?.throwIfAborted();
+          const socket = connect(socketOptions, connected);
+          if (socket !== undefined) connected(null, socket);
+        } catch (error) {
+          connected(error);
+        }
+      }, connected);
+    };
+    return request({ ...config, agent }, typeof options === "function" ? options : callback);
+  };
+  transport.get = function guardedGet(...args) {
+    const request = transport.request(...args);
+    request.end();
+    return request;
+  };
+}
+
 const guardedApis = new Set([
   "anthropic-messages", "azure-openai-responses", "google-generative-ai",
   "mistral-conversations", "openai-codex-responses", "openai-completions", "openai-responses", "pi-messages",
@@ -91,6 +134,20 @@ const guard = Object.freeze({
   async permit(signal) {
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
     await permit(signal);
+  },
+  async openWebSocket(url, options, signal) {
+    await guard.permit(signal);
+    signal?.throwIfAborted();
+    const socket = new TransportWebSocket(url, options);
+    const send = socket.send.bind(socket);
+    Object.defineProperty(socket, "send", {
+      async value(data, sendSignal) {
+        await guard.permit(sendSignal);
+        sendSignal?.throwIfAborted();
+        send(data);
+      },
+    });
+    return socket;
   },
   enableBridge(token) {
     if (token !== context.mcpToken) throw new Error("Unexpected Pi execution bridge credential.");
@@ -115,6 +172,22 @@ Object.defineProperty(globalThis, "fetch", {
     transportFetch = fetch;
   },
 });
+class BlockedWebSocket {
+  constructor() {
+    throw new Error("Pi execution requires the guarded WebSocket transport.");
+  }
+}
+Object.defineProperty(globalThis, "WebSocket", {
+  configurable: false,
+  get: () => BlockedWebSocket,
+  set: (WebSocket) => {
+    if (!installingTransport) throw new Error("Replacing the Pi WebSocket transport is blocked.");
+    TransportWebSocket = WebSocket;
+  },
+});
+guardNodeTransport(http);
+guardNodeTransport(https);
+syncBuiltinESMExports();
 Object.defineProperty(globalThis, "__exodusTransportGuard", { value: guard });
 delete process.env.T3_MCP_BEARER_TOKEN;
 
@@ -142,10 +215,10 @@ const codingAgent = (source) => replaceOnce(
 );
 const codex = (source) => replaceOnce(
   replaceOnce(source,
-    "let WebSocketCtor=await getWebSocketConstructor(env);",
-    "let WebSocketCtor=await getWebSocketConstructor(env);await globalThis.__exodusTransportGuard.permit(signal);"),
+    'return delete wsHeaders["OpenAI-Beta"],new Promise((resolve,reject)=>{let settled=!1,timeout,socket;try{socket=new WebSocketCtor(url,{headers:wsHeaders})}catch(error){reject(error instanceof Error?error:new Error(String(error)));return}',
+    'delete wsHeaders["OpenAI-Beta"];const socket=await globalThis.__exodusTransportGuard.openWebSocket(url,{headers:wsHeaders},signal);return new Promise((resolve,reject)=>{let settled=!1,timeout;'),
   'socket.send(JSON.stringify({type:"response.create",...requestBody}))',
-  '(await globalThis.__exodusTransportGuard.permit(options?.signal),socket.send(JSON.stringify({type:"response.create",...requestBody})))',
+  'await socket.send(JSON.stringify({type:"response.create",...requestBody}),options?.signal)',
 );
 
 registerHooks({

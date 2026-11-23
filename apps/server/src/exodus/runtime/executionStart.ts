@@ -1,17 +1,14 @@
 import type { ModelSelection, OrchestrationV2AppThread } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 
 import {
   type ExecutionSnapshot,
-  ExplicitPiModelSelection,
+  type ExplicitPiModelSelection,
   StartValidationFailure,
   type WorkspaceIdentity,
 } from "@t3tools/contracts/exodus";
 import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
-
-export const validateExecutionModelSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 
 export function executionDispatchSelection(selection: ExplicitPiModelSelection): ModelSelection {
   return {

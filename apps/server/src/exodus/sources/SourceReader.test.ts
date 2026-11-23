@@ -12,6 +12,7 @@ import {
   mainCaller,
   privateSourceId,
   projectA,
+  projectB,
   revokeProject,
   roomCaller,
   seedMainBot,
@@ -49,56 +50,87 @@ const openFormalReader = Effect.fn("SourceReaderTest.openFormalReader")(function
   return { reader, reads };
 });
 
-it.effect(
-  "pages a granted project source and refuses the next page after the grant is revoked",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* seedMainBot();
-      yield* grantProject("request:grant");
-      yield* sql`
+it.effect("pages a granted source across projects and refuses the next page after revocation", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    yield* grantProject("request:grant");
+    yield* grantProject("request:grant-source-project", { projectId: projectB });
+    yield* sql`
         CREATE TABLE formal_body (id TEXT PRIMARY KEY, revision INTEGER, digest TEXT, body TEXT) STRICT
       `;
-      yield* sql`INSERT INTO formal_body VALUES ('notes.md', 1, 'digest', 'ABCDE')`;
-      yield* insertSource({
-        sourceId,
-        ownerKind: "project",
-        ownerId: projectA,
-        nativeKind: "project_file",
-        scopeId: projectA,
-        nativeId: "notes.md",
-      });
-      const { reader, reads } = yield* openFormalReader(mainCaller);
-      const request = { sourceRef: sourceId, revision: Revision.make(1), cursor: null, limit: 2 };
-      const first = yield* reader.read(request);
-      if (first.kind !== "page") return yield* Effect.die("Expected first page");
-      assert.deepEqual(first.source, { sourceId, revision: 1 });
-      assert.equal(first.text, "AB");
-      const second = yield* reader.read({ ...request, cursor: first.nextCursor });
-      if (second.kind !== "page") return yield* Effect.die("Expected second page");
-      assert.equal(second.text, "CD");
-      assert.deepEqual(yield* reader.read({ ...request, sourceRef: SourceId.make("missing") }), {
-        kind: "not_found",
-      });
-      assert.deepEqual(yield* reader.read({ ...request, revision: Revision.make(2) }), {
-        kind: "revision_mismatch",
-      });
-      yield* sql`UPDATE exodus_source_refs SET revision = 2, digest = 'new' WHERE source_id = ${sourceId}`;
-      assert.deepEqual(
-        yield* reader.read({ ...request, revision: Revision.make(2), cursor: first.nextCursor }),
-        { kind: "revision_mismatch" },
-      );
-      yield* sql`UPDATE exodus_source_refs SET deleted_at = ${time} WHERE source_id = ${sourceId}`;
-      assert.deepEqual(yield* reader.read({ ...request, revision: Revision.make(2) }), {
-        kind: "deleted",
-      });
+    yield* sql`INSERT INTO formal_body VALUES ('notes.md', 1, 'digest', 'ABCDE')`;
+    yield* insertSource({
+      sourceId,
+      ownerKind: "project",
+      ownerId: projectB,
+      nativeKind: "project_file",
+      scopeId: projectB,
+      nativeId: "notes.md",
+    });
+    const { reader, reads } = yield* openFormalReader(mainCaller);
+    const request = { sourceRef: sourceId, revision: Revision.make(1), cursor: null, limit: 2 };
+    const first = yield* reader.read(request);
+    if (first.kind !== "page") return yield* Effect.die("Expected first page");
+    assert.deepEqual(first.source, { sourceId, revision: 1 });
+    assert.equal(first.text, "AB");
+    const second = yield* reader.read({ ...request, cursor: first.nextCursor });
+    if (second.kind !== "page") return yield* Effect.die("Expected second page");
+    assert.equal(second.text, "CD");
+    assert.deepEqual(yield* reader.read({ ...request, sourceRef: SourceId.make("missing") }), {
+      kind: "not_found",
+    });
+    assert.deepEqual(yield* reader.read({ ...request, revision: Revision.make(2) }), {
+      kind: "revision_mismatch",
+    });
+    yield* sql`UPDATE exodus_source_refs SET revision = 2, digest = 'new' WHERE source_id = ${sourceId}`;
+    assert.deepEqual(
+      yield* reader.read({ ...request, revision: Revision.make(2), cursor: first.nextCursor }),
+      { kind: "revision_mismatch" },
+    );
+    yield* sql`UPDATE exodus_source_refs SET deleted_at = ${time} WHERE source_id = ${sourceId}`;
+    assert.deepEqual(yield* reader.read({ ...request, revision: Revision.make(2) }), {
+      kind: "deleted",
+    });
 
-      yield* revokeProject("request:revoke");
-      assert.deepEqual(yield* reader.read({ ...request, cursor: first.nextCursor }), {
-        kind: "unauthorized",
-      });
-      assert.equal(yield* Ref.get(reads), 2);
-    }).pipe(Effect.provide(layer)),
+    yield* revokeProject("request:revoke", { projectId: projectB });
+    assert.deepEqual(yield* reader.read({ ...request, cursor: first.nextCursor }), {
+      kind: "unauthorized",
+    });
+    assert.equal(yield* Ref.get(reads), 2);
+    assert.deepEqual(
+      yield* sql`SELECT project_id, status, invalidation_reason FROM exodus_execution_bindings WHERE thread_id = ${threadId}`,
+      [{ project_id: projectA, status: "invalidated", invalidation_reason: "grant_revoked" }],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses a restricted work artifact before reading its formal body", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    const workItemId = "work-item-artifact";
+    yield* insertSource({
+      sourceId,
+      ownerKind: "restricted_work",
+      ownerId: workItemId,
+      nativeKind: "work_artifact",
+      scopeId: workItemId,
+      nativeId: "artifact",
+    });
+    const reader = yield* openSourceReader({
+      caller: mainCaller,
+      readBodyPage: () => Effect.die("Restricted work cannot disclose its formal body"),
+    });
+    assert.deepEqual(
+      yield* reader.read({
+        sourceRef: sourceId,
+        revision: Revision.make(1),
+        cursor: null,
+        limit: 16,
+      }),
+      { kind: "unauthorized" },
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("refuses a Room binding that asks for a bot-private source", () =>

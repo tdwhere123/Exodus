@@ -980,7 +980,7 @@ it.effect.each(["recreated under the same id", "moved to another project"] as co
           runtimeMode: "full-access",
           interactionMode: "default",
         } as const;
-        yield* service.upsert(input);
+        const { task: authorized } = yield* service.upsert(input);
         const run = yield* Effect.forkChild(service.runNow({ id: input.id }));
         yield* Deferred.await(launching);
         if (change === "recreated under the same id") {
@@ -995,6 +995,26 @@ it.effect.each(["recreated under the same id", "moved to another project"] as co
 
         const replacement = (yield* service.list()).tasks.find((task) => task.id === input.id);
         assert.equal(replacement?.threadId, null);
+        assert.isDefined(replacement);
+        for (const refused of [
+          service.upsert({ ...input, title: "Stale edit" }, authorized).pipe(Effect.asVoid),
+          service.delete({ id: input.id }, authorized).pipe(Effect.asVoid),
+          service.runNow({ id: input.id }, authorized).pipe(Effect.asVoid),
+        ]) {
+          assert.include(
+            (yield* refused.pipe(Effect.flip)).message,
+            "authorized schedule task target changed",
+          );
+        }
+        const { task: updated } = yield* service.upsert(
+          {
+            ...input,
+            projectId: replacement!.projectId,
+            title: "Authorized edit",
+          },
+          replacement,
+        );
+        assert.equal(updated.title, "Authorized edit");
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

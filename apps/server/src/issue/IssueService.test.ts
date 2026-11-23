@@ -349,6 +349,28 @@ describe("IssueService", () => {
     }),
   );
 
+  it.effect("requires an admitted checkout of the repository named by an issue URL", () =>
+    Effect.gen(function* () {
+      const service = yield* makeService({
+        projects: [
+          project({ id: "web", repository: "acme/web" }),
+          project({ id: "api", repository: "acme/api" }),
+        ],
+        trackers: [fakeTracker()],
+      });
+      const url = "https://github.com/acme/api/issues/7";
+      const web = "web" as ProjectId;
+      const api = "api" as ProjectId;
+      expect(yield* service.resolveUrl(url, web)).toMatchObject({ projectId: api, writable: true });
+      expect(
+        yield* service.resolveUrl(url, web, (id) => Effect.succeed(id === web)).pipe(Effect.flip),
+      ).toMatchObject({ _tag: "IssueUnavailableError", reason: "tracker-unsupported" });
+      expect(yield* service.resolveUrl(url, web, (id) => Effect.succeed(id === api))).toMatchObject(
+        { projectId: api, key: "7", writable: true },
+      );
+    }),
+  );
+
   it.effect("resolves both legacy Azure work item URLs through the bound project", () =>
     Effect.gen(function* () {
       const tracker = IssueTrackerKind.make("azure-devops");

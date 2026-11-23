@@ -2031,13 +2031,12 @@ export const layer: Layer.Layer<
           skills,
           workspaceIdentity: frozenStart.success.workspaceIdentity,
           multiRootDegraded: resolvedRuntimePolicy.workspaceResolution?.multiRootDegraded ?? null,
-          toolPolicyRevision: snapshot.toolPolicyRevision,
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (!adopted) {
           yield* settleStartFailure({
             signal: "execution-adoption",
             title: "Pi did not adopt the frozen execution",
-            error: new Error("Pi did not report the frozen model, effort, or permitted Skills."),
+            error: new Error("Pi's reported execution does not match the frozen configuration."),
           });
           return;
         }

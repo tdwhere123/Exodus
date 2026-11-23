@@ -63,6 +63,7 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as McpWebhookTransport from "./McpWebhookTransport.ts";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
+import { isT3McpToolAllowed, resolvePiToolCeiling } from "@t3tools/provider-pi/server/toolCeiling";
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -380,9 +381,28 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
       });
     }
-    if (
-      invocation.thread !== undefined &&
-      !(yield* ExecutionPermitHttp.allowProviderCredential(sourceAuthorization, invocation.thread))
+    const thread = invocation.thread;
+    let executionToolIds: ReadonlySet<string> | undefined;
+    if (thread?.execution !== undefined) {
+      if (Option.isNone(sourceAuthorization)) return HttpServerResponse.empty({ status: 403 });
+      executionToolIds = yield* sourceAuthorization.value
+        .readAuthorizedToolIds({ ...thread, execution: thread.execution })
+        .pipe(
+          Effect.flatMap((allowedToolIds) =>
+            allowedToolIds === undefined
+              ? Effect.undefined
+              : Effect.try({
+                  try: () => resolvePiToolCeiling({ allowedToolIds }),
+                  catch: () =>
+                    new McpSchema.Forbidden({ message: "Invalid frozen MCP tool ceiling." }),
+                }),
+          ),
+          Effect.orElseSucceed(() => undefined),
+        );
+      if (executionToolIds === undefined) return HttpServerResponse.empty({ status: 403 });
+    } else if (
+      thread !== undefined &&
+      !(yield* ExecutionPermitHttp.allowProviderCredential(sourceAuthorization, thread))
     ) {
       return HttpServerResponse.empty({ status: 403 });
     }
@@ -398,6 +418,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         : yield* Cache.get(forgeOfThread, limited.thread.threadId);
     return {
       ...limited,
+      ...(executionToolIds === undefined ? {} : { executionToolIds }),
       linkedEnvironments,
       agentFeedback,
       origin,
@@ -1485,6 +1506,20 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
+const layerExecutionToolCeiling = McpServer.visibility(
+  Effect.fnUntraced(function* ({ method, target }: McpServer.MiddlewareOptions) {
+    if (method !== "tools/list" && method !== "tools/call") return true;
+    const scope = Option.getOrUndefined(
+      yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    );
+    if (scope?.thread?.execution === undefined) return true;
+    return (
+      scope.executionToolIds !== undefined && isT3McpToolAllowed(scope.executionToolIds, target)
+    );
+  }),
+  { global: true },
+);
+
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
     name: "T3 Code",
@@ -1492,7 +1527,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,
-    registrations,
+    registrations: Layer.merge(registrations, layerExecutionToolCeiling),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
@@ -1536,9 +1571,9 @@ const layerToolExposure = Layer.effect(
 );
 
 /**
- * A provider session that sends `MCP_TOOL_EXPOSURE_HEADER: deferred` lists only
- * the direct tools and what its `tool_search` calls loaded. Calls are never
- * gated, and every other client lists everything but `tool_search`.
+ * A provider session that sends `MCP_TOOL_EXPOSURE_HEADER: deferred` lists
+ * the direct tools and what its `tool_search` calls loaded. Other clients
+ * list the eligible catalog without `tool_search`.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {

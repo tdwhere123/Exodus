@@ -292,7 +292,10 @@ function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
     extensionPath !== undefined && input.mcpSession !== undefined
       ? bearerTokenFromAuthorizationHeader(input.mcpSession.authorizationHeader)
       : undefined;
-  if (input.requireAuthorizedContext && (!endpoint?.trim() || !token?.trim())) {
+  if (
+    (input.requireAuthorizedContext || input.requireTransportGuard) &&
+    (!endpoint?.trim() || !token?.trim())
+  ) {
     throw new Error(
       "Authorized Pi execution requires the T3 MCP bridge, endpoint and bearer token.",
     );

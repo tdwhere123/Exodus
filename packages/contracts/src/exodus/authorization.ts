@@ -31,7 +31,7 @@ export const ExecutionCallerContext = Schema.Struct({
 export type ExecutionCallerContext = typeof ExecutionCallerContext.Type;
 
 export const ThreadOrProjectTarget = Schema.Union([
-  Schema.Struct({ threadId: ThreadId, projectId: ProjectId }),
+  Schema.Struct({ threadId: ThreadId, projectId: Schema.optionalKey(ProjectId) }),
   Schema.Struct({ projectId: ProjectId }),
 ]);
 export type ThreadOrProjectTarget = typeof ThreadOrProjectTarget.Type;

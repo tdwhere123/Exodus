@@ -3823,6 +3823,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     value: Schema.Json,
+    requireActiveRun: Schema.optionalKey(Schema.Boolean),
   }),
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({

@@ -18,6 +18,7 @@ export type ExecutionSnapshotId = typeof ExecutionSnapshotId.Type;
 
 export const ToolId = TrimmedNonEmptyString.pipe(Schema.brand("ExodusToolId"));
 export type ToolId = typeof ToolId.Type;
+export const DEFAULT_NO_PROJECT_TOOL_IDS: readonly ToolId[] = [ToolId.make("tool_search")];
 
 export const SkillId = TrimmedNonEmptyString.pipe(Schema.brand("ExodusSkillId"));
 export type SkillId = typeof SkillId.Type;
@@ -77,6 +78,14 @@ export const ActualExecutionAdoption = Schema.Struct({
   toolPolicyRevision: Schema.NullOr(Revision),
   // Null means unobserved. An empty array means Pi adopted no Skills.
   skillIds: Schema.NullOr(Schema.Array(SkillId)),
+  unmappedSkills: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        path: Schema.String,
+      }),
+    ),
+  ),
   discrepancies: Schema.Array(
     Schema.Literals([
       "model_unobserved",

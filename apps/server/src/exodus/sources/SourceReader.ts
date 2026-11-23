@@ -3,6 +3,7 @@ import {
   SourceId,
   SourcePageCursor,
   Revision,
+  type ExecutionCallerContext,
   type InternalFault,
   type SourceReader,
   type SourceReadRequest,
@@ -15,7 +16,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
-import type { ExecutionCallerContext } from "../authorization/SourceAuthorization.ts";
 
 const Cursor = Schema.fromJsonString(Schema.Tuple([SourceId, Revision, NonNegativeInt]));
 const encodeCursor = Schema.encodeSync(Cursor);

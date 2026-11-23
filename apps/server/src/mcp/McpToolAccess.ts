@@ -462,15 +462,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
-        if (scope.thread?.execution !== undefined) {
-          return yield* Effect.fail(
-            new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message:
-                "A protected execution cannot use local project grants in a linked environment.",
-            }) as Tool.Failure<Tools[keyof Tools]>,
-          );
-        }
+        yield* PeerForwarding.assertForwardable(scope);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;

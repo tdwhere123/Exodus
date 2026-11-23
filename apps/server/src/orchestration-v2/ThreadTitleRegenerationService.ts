@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -75,11 +76,17 @@ function failureMessage(cause: Cause.Cause<unknown>): string {
 }
 
 const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const fileSystem = yield* FileSystem.FileSystem;
+
+  const isProtected = (threadId: ThreadId) =>
+    sql`SELECT 1 FROM exodus_execution_bindings WHERE thread_id = ${threadId}`.pipe(
+      Effect.map((rows) => rows.length > 0),
+    );
 
   const complete = (input: {
     readonly threadId: ThreadId;
@@ -137,6 +144,7 @@ const make = Effect.gen(function* () {
     ) {
       const { threadId, runId } = current.forkedFrom;
       seen.add(threadId);
+      if (yield* isProtected(threadId)) break;
       const source = yield* messagesThroughRun(threadId, runId, current.createdAt);
       if (source === undefined) break;
       history.push(source.messages);
@@ -153,6 +161,7 @@ const make = Effect.gen(function* () {
     "ThreadTitleRegenerationService.execute",
   )(function* (input) {
     const outcome: Outcome | { readonly status: "stale" } = yield* Effect.gen(function* () {
+      if (yield* isProtected(input.threadId)) return { status: "unchanged" as const };
       const projection = yield* threads.getThreadRecords(
         input.threadId,
         ["messages"],

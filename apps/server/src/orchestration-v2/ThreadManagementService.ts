@@ -494,6 +494,7 @@ export interface ThreadManagementServiceShape {
     readonly threadId: ThreadId;
     readonly commandId: CommandId;
     readonly json: string;
+    readonly expectedRunId?: RunId | undefined;
   }) => Effect.Effect<{ readonly runId: RunId }, ThreadManagementFailure>;
   readonly assertProviderInstanceEnabled: (input: {
     readonly projectId: ProjectId;
@@ -1037,6 +1038,13 @@ const make = Effect.gen(function* () {
     "ThreadManagementService.submitRunOutput",
   )(function* (input) {
     const records = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
+    const active = latestActiveRun(records);
+    if (input.expectedRunId !== undefined && active?.id !== input.expectedRunId) {
+      return yield* new ThreadManagementRunOutputRejectedError({
+        threadId: input.threadId,
+        problem: "The authenticated turn is no longer active.",
+      });
+    }
     // A retry of a submission already taken answers for the run it went to, which a run asked for
     // a result since may have followed. Replaying the receipt ignores the command's run and value.
     const receipt = yield* receipts
@@ -1053,9 +1061,16 @@ const make = Effect.gen(function* () {
       });
       const runId = replayed.storedEvents.find(({ event }) => event.type === "run.output-submitted")
         ?.event.runId;
-      if (runId !== undefined) return { runId };
+      if (runId !== undefined) {
+        if (input.expectedRunId !== undefined && runId !== input.expectedRunId) {
+          return yield* new ThreadManagementRunOutputRejectedError({
+            threadId: input.threadId,
+            problem: "This submission belongs to a different turn.",
+          });
+        }
+        return { runId };
+      }
     }
-    const active = latestActiveRun(records);
     // A turn that ended without its result still owes it: the agent may have ended it to wait
     // for something, and answer from the turn that woke it. Only the newest started run asked for
     // one can owe it, and only while the agent's conversation still reaches it.
@@ -1075,7 +1090,8 @@ const make = Effect.gen(function* () {
         yield* orchestrator.getThreadRecords(input.threadId, ["runs", "turnItems"]),
       ) > owing.ordinal;
     const owed = forgotten ? undefined : owing;
-    const run = active?.outputSchema !== undefined ? active : owed;
+    const run =
+      input.expectedRunId !== undefined || active?.outputSchema !== undefined ? active : owed;
     if (active === undefined || run?.outputSchema === undefined) {
       return yield* new ThreadManagementRunOutputRejectedError({
         threadId: input.threadId,
@@ -1096,6 +1112,7 @@ const make = Effect.gen(function* () {
       threadId: input.threadId,
       runId: run.id,
       value: checked.success,
+      ...(input.expectedRunId === undefined ? {} : { requireActiveRun: true }),
     });
     return { runId: run.id };
   });

@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { MessageId, ThreadId } from "@t3tools/contracts";
 import {
   BindingId,
+  BotId,
   ConversationId,
   MessageId as RoomMessageId,
   Revision,
@@ -9,6 +10,7 @@ import {
   WorkItemId,
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   botId,
@@ -31,6 +33,49 @@ import {
   threadId,
 } from "./Authorization.testkit.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
+
+it.effect("refuses mismatched binding identity and rechecks the grant on a self-thread tool", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("grant-identity-check");
+    const auth = yield* SourceAuthorization.SourceAuthorization;
+    for (const mismatch of [
+      { generation: mainCaller.generation + 1 },
+      { botId: BotId.make("other-bot") },
+      { conversationId: ConversationId.make("other-conversation") },
+      { kind: "bot_fork" as const },
+      { projectId: null },
+      { threadId: ThreadId.make("other-thread") },
+    ]) {
+      assert.deepEqual(
+        yield* auth.authorizeProjectAccess({ ...mainCaller, ...mismatch }, projectA),
+        {
+          decision: "deny",
+          reason: "binding_invalidated",
+        },
+      );
+    }
+    assert.deepEqual(
+      yield* auth.authorizeThreadOrProjectTool(threadId, { threadId, projectId: projectB }),
+      {
+        decision: "deny",
+        reason: "source_scope_denied",
+      },
+    );
+    const target = { threadId, projectId: projectA };
+    assert.deepEqual(yield* auth.authorizeThreadOrProjectTool(threadId, target), {
+      decision: "allow",
+      subject: "exodus",
+    });
+    const sql = yield* SqlClient.SqlClient;
+    // Keep the binding valid to exercise the grant check independently of invalidation.
+    yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked' WHERE bot_id = ${botId}`;
+    assert.deepEqual(yield* auth.authorizeThreadOrProjectTool(threadId, { threadId }), {
+      decision: "deny",
+      reason: "project_grant_revoked",
+    });
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect(
   "allows a granted project source and denies an ungranted project and a revoked grant",
@@ -221,8 +266,8 @@ it.effect("scopes a Room source to that Room and restricted work to a non-Room b
       reason: "room_membership_denied",
     });
     assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, workSource), {
-      decision: "allow",
-      subject: "exodus",
+      decision: "deny",
+      reason: "source_scope_denied",
     });
     assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, workSource), {
       decision: "deny",

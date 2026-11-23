@@ -1,10 +1,10 @@
-import { OrchestratorMcpFailure, type ProjectId, type ThreadId } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type ProjectId, type ScheduledTask } from "@t3tools/contracts";
+import type { ThreadOrProjectTarget } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
-import type { ThreadOrProjectTarget } from "./SourceAuthorization.ts";
 
 const denied = (reason: string) =>
   new OrchestratorMcpFailure({
@@ -17,7 +17,7 @@ const lookupFailed = new OrchestratorMcpFailure({
   message: "Unable to authorize this thread or project.",
 });
 
-export const authorizeTarget = Effect.fn("ExodusMcpAccess.authorizeTarget")(function* (
+const checkTarget = Effect.fn("ExodusMcpAccess.checkTarget")(function* (
   scope: McpInvocationScope,
   target: ThreadOrProjectTarget,
 ) {
@@ -28,16 +28,21 @@ export const authorizeTarget = Effect.fn("ExodusMcpAccess.authorizeTarget")(func
     if (scope.thread?.execution !== undefined) return yield* lookupFailed;
     return undefined;
   }
-  if (scope.thread?.execution !== undefined) {
-    const caller = yield* authorization.value
-      .authorizeExecution(scope.thread)
-      .pipe(Effect.mapError(() => lookupFailed));
-    if (caller.decision === "deny") return yield* denied(caller.reason);
-  }
-  const decision = yield* authorization.value
-    .authorizeThreadOrProjectTool(callerThreadId, target)
+  return yield* authorization.value
+    .authorizeThreadOrProjectTool(
+      callerThreadId,
+      target,
+      scope.thread?.execution === undefined ? undefined : scope.thread,
+    )
     .pipe(Effect.mapError(() => lookupFailed));
-  if (decision.decision === "deny") return yield* denied(decision.reason);
+});
+
+export const authorizeTarget = Effect.fn("ExodusMcpAccess.authorizeTarget")(function* (
+  scope: McpInvocationScope,
+  target: ThreadOrProjectTarget,
+) {
+  const decision = yield* checkTarget(scope, target);
+  if (decision?.decision === "deny") return yield* denied(decision.reason);
   return decision;
 });
 
@@ -45,17 +50,27 @@ export const targetVisible = Effect.fn("ExodusMcpAccess.targetVisible")(function
   scope: McpInvocationScope,
   target: ThreadOrProjectTarget,
 ) {
-  const callerThreadId = scope.thread?.threadId;
-  if (callerThreadId === undefined) return true;
-  const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
-  if (Option.isNone(authorization)) {
-    if (scope.thread?.execution !== undefined) return yield* lookupFailed;
-    return true;
+  return (yield* checkTarget(scope, target))?.decision !== "deny";
+});
+
+export const authorizeScheduledTask = Effect.fn("ExodusMcpAccess.authorizeScheduledTask")(
+  function* (scope: McpInvocationScope, task: Pick<ScheduledTask, "projectId" | "threadId">) {
+    yield* authorizeTarget(scope, { projectId: task.projectId });
+    if (task.threadId !== null) {
+      yield* authorizeTarget(scope, { projectId: task.projectId, threadId: task.threadId });
+    }
+  },
+);
+
+export const requireNativeProjectCreation = Effect.fn(
+  "ExodusMcpAccess.requireNativeProjectCreation",
+)(function* (scope: McpInvocationScope) {
+  if (scope.thread?.execution !== undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "This caller cannot create or clone a project.",
+    });
   }
-  const decision = yield* authorization.value
-    .authorizeThreadOrProjectTool(callerThreadId, target)
-    .pipe(Effect.mapError(() => lookupFailed));
-  return decision.decision === "allow";
 });
 
 export const assertAllProjectsList = Effect.fn("ExodusMcpAccess.assertAllProjectsList")(function* (
@@ -71,16 +86,4 @@ export const assertAllProjectsList = Effect.fn("ExodusMcpAccess.assertAllProject
       message: "Listing every project is not available to this caller.",
     });
   }
-});
-
-export const filterListedThreads = Effect.fn("ExodusMcpAccess.filterListedThreads")(function* <
-  T extends { readonly id: ThreadId; readonly projectId: ProjectId },
->(scope: McpInvocationScope, threads: ReadonlyArray<T>) {
-  const visible: T[] = [];
-  for (const thread of threads) {
-    if (yield* targetVisible(scope, { threadId: thread.id, projectId: thread.projectId })) {
-      visible.push(thread);
-    }
-  }
-  return visible;
 });

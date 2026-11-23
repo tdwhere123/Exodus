@@ -102,11 +102,8 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
-import {
-  DispatchExecutionSnapshot,
-  readExecutionSnapshot,
-} from "../exodus/runtime/executionSnapshots.ts";
-import { executionDispatchSelection } from "../exodus/runtime/executionStart.ts";
+import { DispatchExecutionSnapshot } from "../exodus/runtime/executionSnapshots.ts";
+import { prepareExecutionDispatch } from "../exodus/runtime/executionDispatch.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -12327,6 +12324,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const projection = yield* projectionStore
       .getThreadRecords(command.threadId, ["runs"])
       .pipe(mapDispatchError(command));
+    if (
+      command.requireActiveRun === true &&
+      projection.runs.filter(isActiveRun).toSorted((a, b) => b.ordinal - a.ordinal)[0]?.id !==
+        command.runId
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The authenticated turn is no longer active.",
+      });
+    }
     const run = projection.runs.find((candidate) => candidate.id === command.runId);
     if (run?.outputSchema === undefined) {
       return yield* new OrchestratorDispatchError({
@@ -16341,66 +16349,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
-    const snapshotId =
-      command.type === "message.dispatch" ? yield* DispatchExecutionSnapshot : undefined;
-    if (snapshotId !== undefined && command.type === "message.dispatch") {
-      const snapshot = Option.isNone(executionSql)
-        ? undefined
-        : yield* readExecutionSnapshot({ snapshotId }).pipe(
-            Effect.provideService(SqlClient.SqlClient, executionSql.value),
-            mapDispatchError(command),
-          );
-      if (
-        snapshot?.t3ThreadId !== command.threadId ||
-        command.dispatchMode.type === "steer_active"
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "The frozen execution cannot be used by this dispatch.",
-        });
-      }
-      command = { ...command, modelSelection: executionDispatchSelection(snapshot.modelSelection) };
-    } else if (command.type === "message.dispatch" && sourceAuthorization !== undefined) {
-      const disposition = yield* sourceAuthorization
-        .authorizeExecution({
-          threadId: command.threadId,
-        })
-        .pipe(mapDispatchError(command));
-      if (disposition.decision === "deny") {
-        const steeringRunId =
-          command.dispatchMode.type === "steer_active"
-            ? command.dispatchMode.targetRunId
-            : undefined;
-        const snapshot =
-          steeringRunId === undefined || Option.isNone(executionSql)
-            ? undefined
-            : yield* readExecutionSnapshot({ runId: steeringRunId }).pipe(
-                Effect.provideService(SqlClient.SqlClient, executionSql.value),
-                mapDispatchError(command),
-              );
-        const allowed =
-          steeringRunId !== undefined &&
-          snapshot !== undefined &&
-          (yield* sourceAuthorization
-            .authorizeExecution({
-              threadId: command.threadId,
-              providerInstanceId: snapshot.modelSelection.instanceId,
-              execution: {
-                runId: steeringRunId,
-                bindingId: snapshot.bindingId,
-                bindingGeneration: snapshot.bindingGeneration,
-              },
-            })
-            .pipe(mapDispatchError(command))).decision === "allow";
-        if (!allowed)
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Protected execution requires a frozen snapshot or its live steering Run.",
-          });
-      }
-    }
+    const execution = yield* prepareExecutionDispatch(
+      command,
+      Option.getOrUndefined(executionSql),
+      sourceAuthorization,
+    ).pipe(mapDispatchError(command));
+    const { snapshotId } = execution;
+    command = execution.command;
 
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
@@ -16433,6 +16388,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+      Effect.filterOrFail(
+        ({ events }) =>
+          !execution.protectedSteer || !events.some((event) => event.type === "run.created"),
+        () =>
+          new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "A protected steer cannot create a Run without a frozen snapshot.",
+          }),
+      ),
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>

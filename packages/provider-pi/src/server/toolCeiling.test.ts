@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   buildPiToolFlags,
   canonicalizeToolId,
-  DEFAULT_NO_PROJECT_TOOLS,
+  DEFAULT_NO_PROJECT_TOOL_IDS,
   isToolAllowed,
   resolvePiToolCeiling,
 } from "./toolCeiling.ts";
@@ -10,7 +10,6 @@ import {
 describe("Pi tool ceiling", () => {
   it("treats the native and public T3 MCP names as one ID", () => {
     const allowed = resolvePiToolCeiling({
-      projectId: "project",
       allowedToolIds: ["mcp__t3_code__preview_snapshot", "mcp__t3-code__preview_snapshot"],
     });
     expect([...allowed]).toEqual(["mcp__t3-code__preview_snapshot"]);
@@ -25,9 +24,9 @@ describe("Pi tool ceiling", () => {
     ]);
   });
 
-  it("defaults scratch to discovery and excludes MCP and workspace tools", () => {
-    const allowed = resolvePiToolCeiling({ projectId: null });
-    expect([...allowed]).toEqual(DEFAULT_NO_PROJECT_TOOLS);
+  it("uses the explicit scratch default for discovery and excludes MCP and workspace tools", () => {
+    const allowed = resolvePiToolCeiling({ allowedToolIds: DEFAULT_NO_PROJECT_TOOL_IDS });
+    expect([...allowed]).toEqual(DEFAULT_NO_PROJECT_TOOL_IDS);
     for (const tool of ["read", "write", "edit", "grep", "find", "ls", "bash", "codemode"]) {
       expect(isToolAllowed(allowed, tool)).toBe(false);
     }
@@ -37,13 +36,11 @@ describe("Pi tool ceiling", () => {
       "--exclude-tools",
       "mcp__*,list_mcp_resources,list_mcp_resource_templates,read_mcp_resource",
     ]);
-    expect(buildPiToolFlags(resolvePiToolCeiling({ projectId: null, allowedToolIds: [] }))).toEqual(
-      ["--no-tools"],
-    );
+    expect(buildPiToolFlags(resolvePiToolCeiling({ allowedToolIds: [] }))).toEqual(["--no-tools"]);
   });
 
   it.each(["read,*", "mcp__*", "", "-read"])("rejects CLI selectors as tool IDs (%j)", (id) => {
-    expect(() => resolvePiToolCeiling({ projectId: "project", allowedToolIds: [id] })).toThrow(
+    expect(() => resolvePiToolCeiling({ allowedToolIds: [id] })).toThrow(
       "requires exact, non-empty tool IDs",
     );
   });

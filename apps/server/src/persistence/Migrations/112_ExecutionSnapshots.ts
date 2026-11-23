@@ -4,6 +4,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
+    CREATE TABLE exodus_binding_source_dependencies (
+      binding_id TEXT NOT NULL REFERENCES exodus_execution_bindings(binding_id),
+      project_id TEXT NOT NULL,
+      recorded_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, binding_id)
+    ) STRICT, WITHOUT ROWID
+  `;
+  yield* sql`
     CREATE TABLE exodus_execution_snapshots (
       snapshot_id TEXT NOT NULL PRIMARY KEY,
       snapshot_json TEXT NOT NULL CHECK (json_valid(snapshot_json)),

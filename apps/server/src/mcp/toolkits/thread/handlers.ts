@@ -13,7 +13,11 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { authorizeTarget, targetVisible } from "../../../exodus/authorization/McpAccess.ts";
+import {
+  authorizeScheduledTask,
+  authorizeTarget,
+  targetVisible,
+} from "../../../exodus/authorization/McpAccess.ts";
 import {
   dispatchFailure,
   newCommandId,
@@ -113,20 +117,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
-      if (!tasks.some((task) => task.id === input.taskId))
+      const target = tasks.find((task) => task.id === input.taskId);
+      if (target === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: "The scheduled task was not found.",
         });
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* authorizeScheduledTask(scope, target);
       const { task, threadId } = yield* scheduler
-        .runNow({ id: input.taskId })
+        .runNow({ id: input.taskId }, scope.thread?.execution === undefined ? undefined : target)
         .pipe(
           Effect.mapError(
             (error) =>
               new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
           ),
         );
-      const scope = yield* McpInvocationContext.McpInvocationContext;
       return {
         taskId: task.id,
         threadId,
@@ -304,6 +310,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           threadId: scope.thread.threadId,
           commandId: yield* newCommandId(),
           json: input.json,
+          expectedRunId: scope.thread.execution?.runId,
         })
         .pipe(
           Effect.mapError((error) =>

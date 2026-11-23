@@ -9,6 +9,7 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server
 
 import {
   PI_T3_MCP_EXTENSION_SOURCE,
+  T3_PI_ALLOWED_SKILLS_ENV,
   PI_T3_SERVICE_TIER_COMMAND,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_TOOL_CEILING_ENV,
@@ -666,6 +667,17 @@ async function loadInputHook(commands: ReadonlyArray<SkillCommand>) {
 }
 
 describe("Pi skill references", () => {
+  it("refuses a disabled native skill command followed by a newline", async () => {
+    const handlers = await loadHooks([], [], { [T3_PI_ALLOWED_SKILLS_ENV]: "[]" });
+    const hook = handlers.get("input") as InputHook;
+    const notices: string[] = [];
+    const result = await hook(
+      { text: "/skill:denied\nfollow up" },
+      { ui: { notify: (notice) => notices.push(notice) } },
+    );
+    assert.equal(result?.action, "handled");
+    assert.deepEqual(notices, ["This skill is outside the Pi execution allowlist."]);
+  });
   it("loads every selected skill once while preserving inline prose, whitespace, and images", async () => {
     const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-skill-mentions-"));
     try {

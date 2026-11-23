@@ -21,6 +21,7 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(function* (input: {
   readonly binary: string;
+  readonly bridge: string;
   readonly home: string;
   readonly session: McpProviderSessionConfig;
   readonly model: string;
@@ -55,6 +56,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     model: input.model,
     effort: input.effort,
     skillPaths: input.skillPaths,
+    bridge: input.bridge,
     entry,
     entryHash: pin.sha256,
     hashes: pin.executionGuardInputs,

@@ -540,6 +540,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           : yield* provideCacheFs(
               preparePiTransportGuard({
                 binary,
+                bridge: extensionPath,
                 home,
                 session: mcpSession,
                 model: input.modelSelection.model,

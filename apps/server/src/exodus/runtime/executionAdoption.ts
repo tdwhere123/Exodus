@@ -23,7 +23,11 @@ const decodeModel = Schema.decodeUnknownOption(ExplicitPiModelSelection);
 
 type AdoptionObservation = Omit<ActualExecutionAdoption, "snapshotId" | "discrepancies">;
 
-function compareAdoption(snapshot: ExecutionSnapshot, observed: AdoptionObservation) {
+function compareAdoption(
+  snapshot: ExecutionSnapshot,
+  observed: AdoptionObservation,
+  expectedSkillIds: readonly SkillId[],
+) {
   const discrepancies: ActualExecutionAdoption["discrepancies"][number][] = [];
   const model = observed.modelSelection;
   if (model === null) {
@@ -53,9 +57,13 @@ function compareAdoption(snapshot: ExecutionSnapshot, observed: AdoptionObservat
   if (observed.skillIds === null) {
     discrepancies.push("skills_unobserved");
   } else {
-    const expected = new Set(snapshot.allowedSkillIds);
+    const expected = new Set(expectedSkillIds);
     const adopted = new Set(observed.skillIds);
-    if (expected.size !== adopted.size || [...adopted].some((id) => !expected.has(id))) {
+    if (
+      observed.unmappedSkills?.length ||
+      expected.size !== observed.skillIds.length ||
+      [...expected].some((id) => !adopted.has(id))
+    ) {
       discrepancies.push("skills_mismatch");
     }
   }
@@ -64,6 +72,7 @@ function compareAdoption(snapshot: ExecutionSnapshot, observed: AdoptionObservat
 
 export const recordExecutionAdoption = Effect.fn("ExodusExecutionAdoption.record")(function* (
   observed: AdoptionObservation,
+  expectedSkillIds: readonly SkillId[],
 ) {
   const snapshot = yield* readExecutionSnapshot({ runId: observed.runId });
   if (snapshot === undefined) return undefined;
@@ -71,7 +80,7 @@ export const recordExecutionAdoption = Effect.fn("ExodusExecutionAdoption.record
   const adoption = {
     ...observed,
     snapshotId: snapshot.snapshotId,
-    discrepancies: compareAdoption(snapshot, observed),
+    discrepancies: compareAdoption(snapshot, observed, expectedSkillIds),
   };
   const json = yield* encodeAdoption(adoption);
   yield* sql`
@@ -84,10 +93,9 @@ export const recordExecutionAdoption = Effect.fn("ExodusExecutionAdoption.record
 export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoption.observeProvider")(
   function* (input: {
     readonly runId: RunId;
-    readonly session: ProviderAdapterV2SessionRuntime;
+    readonly session: Pick<ProviderAdapterV2SessionRuntime, "instanceId" | "observeExecution">;
     readonly workspaceIdentity: WorkspaceIdentity;
     readonly multiRootDegraded: boolean | null;
-    readonly toolPolicyRevision: ExecutionSnapshot["toolPolicyRevision"];
     readonly skills: ReadonlyArray<{
       readonly id: SkillId;
       readonly name: string;
@@ -108,30 +116,29 @@ export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoptio
               effort: observed.effort,
             }),
           );
-    const adoptedSkills =
-      observed === undefined
-        ? null
-        : observed.skills.flatMap((actual) =>
-            skills
-              .filter((skill) => skill.path === actual.path && skill.name === actual.name)
-              .map(({ id }) => id),
-          );
-    const adoption = yield* recordExecutionAdoption({
-      runId: input.runId,
-      observedAt: DateTime.formatIso(yield* DateTime.now),
-      modelSelection,
-      workspaceIdentity: input.workspaceIdentity,
-      multiRootDegraded: input.multiRootDegraded,
-      toolPolicyRevision: observed === undefined ? null : input.toolPolicyRevision,
-      skillIds: adoptedSkills,
-    });
-    return (
-      observed !== undefined &&
-      adoption !== undefined &&
-      !adoption.discrepancies.includes("model_mismatch") &&
-      !adoption.discrepancies.includes("model_unobserved") &&
-      observed.skills.length === adoptedSkills?.length
+    const adoptedSkills: SkillId[] = [];
+    const unmappedSkills: NonNullable<AdoptionObservation["unmappedSkills"]>[number][] = [];
+    for (const actual of observed?.skills ?? []) {
+      const expected = skills.find(
+        (skill) => skill.path === actual.path && skill.name === actual.name,
+      );
+      if (expected === undefined) unmappedSkills.push(actual);
+      else adoptedSkills.push(expected.id);
+    }
+    const adoption = yield* recordExecutionAdoption(
+      {
+        runId: input.runId,
+        observedAt: DateTime.formatIso(yield* DateTime.now),
+        modelSelection,
+        workspaceIdentity: input.workspaceIdentity,
+        multiRootDegraded: input.multiRootDegraded,
+        toolPolicyRevision: observed?.toolPolicyRevision ?? null,
+        skillIds: observed === undefined ? null : adoptedSkills,
+        ...(unmappedSkills.length === 0 ? {} : { unmappedSkills }),
+      },
+      skills.map(({ id }) => id),
     );
+    return adoption?.discrepancies.every((reason) => reason === "tool_policy_unobserved") === true;
   },
 );
 

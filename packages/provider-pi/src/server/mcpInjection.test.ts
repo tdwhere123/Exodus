@@ -42,7 +42,6 @@ describe("pi T3 MCP injection", () => {
       mcpSession,
       extensionPath: "/tmp/bridge.ts",
       toolCeiling: {
-        projectId: "project",
         allowedToolIds: ["read", "mcp__t3_code__delegate_task"],
       },
       requireAuthorizedContext: true,

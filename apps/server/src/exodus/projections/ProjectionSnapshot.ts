@@ -116,6 +116,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     (after) => sql<BindingRow>`
       SELECT binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId, kind,
              generation, project_id AS projectId, thread_id AS threadId, status, version,
+             invalidation_reason AS invalidationReason,
              created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_execution_bindings
       ${after === undefined ? sql`` : sql`WHERE binding_id > ${after.bindingId}`}
