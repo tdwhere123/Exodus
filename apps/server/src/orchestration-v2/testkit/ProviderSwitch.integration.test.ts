@@ -24,6 +24,15 @@ import {
   TurnItemId,
   ProviderDriverKind,
 } from "@t3tools/contracts";
+import {
+  ClaudeAgentSdkQueryRunnerError,
+  ClaudeAppendSystemPromptFileError,
+  ClaudeBackgroundWorkBlocksQueryReplacementError,
+  ClaudeProviderCapabilitiesV2,
+  CodexProviderCapabilitiesV2,
+  canReuseCodexContextUsage,
+  AcpProviderCapabilitiesV2,
+} from "./testProviderCapabilities.ts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -38,17 +47,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { CommandPolicyCapabilityUnsupportedError } from "../CommandPolicy.ts";
-import {
-  ClaudeAgentSdkQueryRunnerError,
-  ClaudeAppendSystemPromptFileError,
-  ClaudeBackgroundWorkBlocksQueryReplacementError,
-  ClaudeProviderCapabilitiesV2,
-} from "../Adapters/ClaudeAdapterV2.ts";
-import {
-  CodexProviderCapabilitiesV2,
-  canReuseCodexContextUsage,
-} from "../Adapters/CodexAdapterV2.ts";
-import { AcpProviderCapabilitiesV2 } from "@t3tools/provider-acp/server/adapter";
+
 import * as EventSink from "../EventSink.ts";
 import * as EventStore from "../EventStore.ts";
 import * as LegacyV1ThreadImporter from "../legacy/LegacyV1ThreadImporter.ts";

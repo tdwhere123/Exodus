@@ -60,7 +60,7 @@ const PRICING = { status: "unavailable" as const, source: "test", fetchedAt: nul
 const cursorSource = (refreshing: boolean): UsageSource => ({
   fingerprint: {
     hostId: "cursor.com",
-    provider: "cursor",
+    provider: "pi",
     resolvedHomePath: "cursor-account:abc",
     volumeId: "abc",
   },
@@ -106,7 +106,7 @@ const makeHarness = Effect.fn("ServerUsageTest.makeHarness")(function* (
           buckets: [
             {
               day: input.sinceDay,
-              provider: "codex",
+              provider: "pi",
               model: "custom-model",
               totals: {
                 uncachedInputTokens: 1_000_000,

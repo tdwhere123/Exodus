@@ -39,9 +39,10 @@ import {
 } from "./providerInstances";
 import { sortModelsForProviderInstance } from "./modelOrdering";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
+import { filterPiRuntimeProviders } from "./piRuntime";
 
 export const MAX_CUSTOM_MODEL_LENGTH = 256;
-const DEFAULT_TEXT_GENERATION_INSTANCE_ID = ProviderInstanceId.make("codex");
+const DEFAULT_TEXT_GENERATION_INSTANCE_ID = ProviderInstanceId.make("pi");
 
 // Legacy per-driver buckets would leak custom-instance models into stock instances.
 export function readInstanceCustomModels(
@@ -412,7 +413,7 @@ export function resolveAppModelSelectionState(
     instanceId: DEFAULT_TEXT_GENERATION_INSTANCE_ID,
     model: DEFAULT_TEXT_GENERATION_MODEL,
   };
-  const supportedProviders = providers.filter(
+  const supportedProviders = filterPiRuntimeProviders(providers).filter(
     (provider) => provider.supportsTextGeneration !== false,
   );
   const entries = deriveProviderInstanceEntries(supportedProviders);
@@ -425,17 +426,15 @@ export function resolveAppModelSelectionState(
     const selectedModel = selectedEntry ? selection.model : null;
     // Use the cheap generation default; the catalog default is the expensive chat flagship.
     const options = getTextGenerationModelOptionsForInstance(settings, entry);
+    const textGenerationDefault =
+      DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[entry.driverKind] ?? DEFAULT_TEXT_GENERATION_MODEL;
     const model =
       resolveSelectableModel(entry.driverKind, selectedModel, options) ??
-      resolveSelectableModel(
-        entry.driverKind,
-        DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[entry.driverKind],
-        options,
-      ) ??
+      resolveSelectableModel(entry.driverKind, textGenerationDefault, options) ??
       options.find((option) => option.isDefault)?.slug ??
       options[0]?.slug ??
       entry.models.find((model) => model.supportsTextGeneration !== false)?.slug ??
-      DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[entry.driverKind];
+      textGenerationDefault;
     if (!model) {
       return createModelSelection(entry.instanceId, "", []);
     }

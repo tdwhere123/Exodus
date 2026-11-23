@@ -177,7 +177,7 @@ describe("idleCompactionWindow", () => {
       },
     ];
     expect(idleCompactionWindow(steered, NOW_MS)?.runId).toBe(runId);
-    // A turn Claude itself reported as cancelled did run, so it stays the latest.
+    // A cancelled run that already started stays the latest.
     steered.runs = steered.runs.map((run) => ({ ...run, startedAt: at(-MINUTE_MS) }));
     expect(idleCompactionWindow(steered, NOW_MS)).toBeNull();
     const archived = records(cache);

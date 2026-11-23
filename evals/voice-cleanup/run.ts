@@ -1,10 +1,8 @@
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  CodexSettings,
-  DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT, ProviderInstanceId } from "@t3tools/contracts";
+import { PiSettings } from "@t3tools/provider-pi/settings";
+import { makePiTextGeneration } from "@t3tools/provider-pi/server";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -12,7 +10,7 @@ import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as ServerConfig from "../../apps/server/src/config.ts";
-import { makeCodexTextGeneration } from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
+
 import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/textGeneration/TranscriptionPostProcessing.ts";
 import { cases } from "./cases.ts";
 
@@ -42,7 +40,7 @@ const Results = Schema.fromJsonString(
     }),
   ),
 );
-const decodeSettings = Schema.decodeEffect(CodexSettings);
+const decodeSettings = Schema.decodeEffect(PiSettings);
 const decodeResults = Schema.decodeEffect(Results);
 const encodeRows = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 await Effect.runPromise(
@@ -50,7 +48,7 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-voice-eval-" });
-    const service = yield* makeCodexTextGeneration(yield* decodeSettings({}));
+    const service = yield* makePiTextGeneration(yield* decodeSettings({}));
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];
@@ -75,7 +73,7 @@ await Effect.runPromise(
         const { transcription } = yield* service.generateTranscriptionPostProcessing({
           cwd,
           prompt,
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model },
+          modelSelection: { instanceId: ProviderInstanceId.make("pi"), model },
         });
         results.push({ id: fixture.id, sample, text: transcription });
         const first = !previous || (yield* Random.nextBoolean);

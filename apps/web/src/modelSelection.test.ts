@@ -1,5 +1,4 @@
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
@@ -38,11 +37,7 @@ function provider(input: {
   models?: ReadonlyArray<string>;
   supportsTextGeneration?: boolean;
 }): ServerProvider {
-  const driver =
-    input.provider ??
-    (input.instanceId.startsWith("claude_")
-      ? ProviderDriverKind.make("claudeAgent")
-      : ProviderDriverKind.make("codex"));
+  const driver = input.provider ?? ProviderDriverKind.make("pi");
   return {
     instanceId: ProviderInstanceId.make(input.instanceId),
     driver,
@@ -70,12 +65,20 @@ function settingsWithProviderInstances(): UnifiedSettings {
   return {
     ...DEFAULT_UNIFIED_SETTINGS,
     providerInstances: {
+      [ProviderInstanceId.make("pi")]: {
+        driver: ProviderDriverKind.make("pi"),
+        config: { customModels: [] },
+      },
+      [ProviderInstanceId.make("pi_openrouter")]: {
+        driver: ProviderDriverKind.make("pi"),
+        config: { customModels: ["openai/gpt-5.5"] },
+      },
       [ProviderInstanceId.make("claudeAgent")]: {
-        driver: ProviderDriverKind.make("claudeAgent"),
+        driver: ProviderDriverKind.make("pi"),
         config: { customModels: [] },
       },
       [ProviderInstanceId.make("claude_openrouter")]: {
-        driver: ProviderDriverKind.make("claudeAgent"),
+        driver: ProviderDriverKind.make("pi"),
         config: { customModels: ["openai/gpt-5.5"] },
       },
     },
@@ -85,52 +88,57 @@ function settingsWithProviderInstances(): UnifiedSettings {
 describe("scoped default model selections", () => {
   // regression: #27997 equal automatic defaults can resolve to different providers
   it("compares automatic defaults using each environment's models", () => {
-    const codex = {
-      projectId: null,
-      settings: DEFAULT_UNIFIED_SETTINGS,
-      providers: [provider({ instanceId: "codex", models: ["gpt-6-astra"] })],
+    const piWorkSettings: UnifiedSettings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        ...DEFAULT_UNIFIED_SETTINGS.providerInstances,
+        [ProviderInstanceId.make("pi_work")]: {
+          driver: ProviderDriverKind.make("pi"),
+          enabled: true,
+          config: {},
+        },
+      },
     };
-    const claude = {
+    const astra = {
       projectId: null,
       settings: DEFAULT_UNIFIED_SETTINGS,
-      providers: [
-        provider({
-          instanceId: "claudeAgent",
-          provider: ProviderDriverKind.make("claudeAgent"),
-          models: ["claude-sonnet-4-6"],
-        }),
-      ],
+      providers: [provider({ instanceId: "pi", models: ["gpt-6-astra"] })],
+    };
+    const sonnet = {
+      projectId: null,
+      settings: piWorkSettings,
+      providers: [provider({ instanceId: "pi_work", models: ["claude-sonnet-4-6"] })],
     };
 
-    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [codex, claude])).toBe(true);
-    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [claude, codex])).toBe(true);
-    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [codex, codex])).toBe(false);
-    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [claude])).toBe(false);
+    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [astra, sonnet])).toBe(true);
+    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [sonnet, astra])).toBe(true);
+    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [astra, astra])).toBe(false);
+    expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [sonnet])).toBe(false);
     expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [])).toBe(false);
     expect(
-      defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [codex, { ...codex, providers: [] }]),
+      defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [astra, { ...astra, providers: [] }]),
     ).toBe(true);
     expect(
       defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [
-        codex,
-        { ...codex, providers: [provider({ instanceId: "codex", models: ["gpt-6-sol"] })] },
+        astra,
+        { ...astra, providers: [provider({ instanceId: "pi", models: ["gpt-6-sol"] })] },
       ]),
     ).toBe(true);
 
-    const projectId = ProjectId.make("claude-only");
+    const projectId = ProjectId.make("sonnet-only");
     const project = {
       projectId,
       settings: {
-        ...DEFAULT_SERVER_SETTINGS,
+        ...piWorkSettings,
         projectSettingsOverrides: {
           [projectId]: {
-            providerInstances: { [ProviderInstanceId.make("codex")]: { enabled: false } },
+            providerInstances: { [ProviderInstanceId.make("pi")]: { enabled: false } },
           },
         },
       },
-      providers: [...codex.providers, ...claude.providers],
+      providers: [...astra.providers, ...sonnet.providers],
     };
-    const remoteProject = { ...claude, projectId: ProjectId.make("remote-project") };
+    const remoteProject = { ...sonnet, projectId: ProjectId.make("remote-project") };
     expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [project, remoteProject])).toBe(
       false,
     );
@@ -149,13 +157,13 @@ describe("scoped default model selections", () => {
       settings: {
         ...DEFAULT_SERVER_SETTINGS,
         providerModelPreferences: {
-          [ProviderInstanceId.make("codex")]: {
+          [ProviderInstanceId.make("pi")]: {
             hiddenModels: ["gpt-6-astra"],
             modelOrder: [],
           },
         },
       },
-      providers: [provider({ instanceId: "codex", models: ["gpt-6-astra", "gpt-6-sol"] })],
+      providers: [provider({ instanceId: "pi", models: ["gpt-6-astra", "gpt-6-sol"] })],
     };
     const inherited = { ...configured, settings: DEFAULT_SERVER_SETTINGS };
     expect(defaultModelSelectionsAreMixed(DEFAULT_CLIENT_SETTINGS, [configured, inherited])).toBe(
@@ -672,62 +680,6 @@ describe("instance-scoped model selection", () => {
     }
   });
 
-  it.each([
-    { driver: "antigravity", marker: ANTIGRAVITY_DEFAULT_MODEL, nativeModel: "gemini-3.1-pro" },
-    { driver: "acpRegistry", marker: "default", nativeModel: "agent-model" },
-  ])(
-    "resolves the $driver default marker without creating an unavailable model",
-    ({ driver, marker, nativeModel }) => {
-      const instanceId = ProviderInstanceId.make(`${driver}_work`);
-      const base = provider({
-        provider: ProviderDriverKind.make(driver),
-        instanceId,
-        models: [nativeModel],
-      });
-      const liveProvider = {
-        ...base,
-        models: base.models.map((model) => ({
-          ...model,
-          isDefault: true,
-          ...(driver === "antigravity" ? { aliases: [marker] } : {}),
-        })),
-      };
-      const settings = settingsWithProviderInstances();
-
-      expect(
-        getAppModelOptionsForInstance(
-          settings,
-          deriveProviderInstanceEntries([liveProvider])[0]!,
-          marker,
-        ).map((model) => model.slug),
-      ).toEqual([nativeModel]);
-      expect(
-        resolveAppModelSelectionForInstance(instanceId, settings, [liveProvider], marker, {
-          preserveUnavailableSelection: true,
-        }),
-      ).toBe(nativeModel);
-
-      const hiddenSettings: UnifiedSettings = {
-        ...settings,
-        providerModelPreferences: {
-          [instanceId]: { hiddenModels: [nativeModel], modelOrder: [] },
-        },
-      };
-      expect(
-        resolveAppModelSelectionForInstance(instanceId, hiddenSettings, [liveProvider], marker, {
-          preserveUnavailableSelection: true,
-        }),
-      ).toBeNull();
-      expect(
-        getAppModelOptionsForInstance(
-          settings,
-          deriveProviderInstanceEntries([{ ...base, models: [] }])[0]!,
-          marker,
-        ),
-      ).toEqual([]);
-    },
-  );
-
   it("preserves saved options through dispatch when the model is absent from the catalog", () => {
     const instanceId = ProviderInstanceId.make("opencode");
     const driver = ProviderDriverKind.make("opencode");
@@ -869,21 +821,42 @@ describe("instance-scoped model selection", () => {
   });
 
   it("keeps a thread's stored options while the draft holds options for another provider", () => {
-    const codex = ProviderInstanceId.make("codex");
-    const claude = ProviderInstanceId.make("claudeAgent");
+    const primary = ProviderInstanceId.make("pi");
+    const other = ProviderInstanceId.make("pi_work");
     const providers = [
-      provider({ instanceId: "codex", models: ["gpt-5.5", "gpt-5.4"] }),
+      {
+        ...provider({
+          instanceId: "pi",
+          models: ["gpt-5.5", "gpt-5.4"],
+        }),
+        models: [
+          {
+            slug: "gpt-5.5",
+            name: "gpt-5.5",
+            isCustom: false,
+            capabilities: {},
+            aliases: ["gpt-5-codex"],
+          },
+          { slug: "gpt-5.4", name: "gpt-5.4", isCustom: false, capabilities: {} },
+        ],
+      },
       provider({
-        provider: ProviderDriverKind.make("claudeAgent"),
-        instanceId: "claudeAgent",
+        instanceId: "pi_work",
         models: ["claude-opus-5-5"],
       }),
     ];
-    const stored = createModelSelection(codex, "gpt-5.5", [
+    const settings: UnifiedSettings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        ...DEFAULT_UNIFIED_SETTINGS.providerInstances,
+        [other]: { driver: ProviderDriverKind.make("pi"), enabled: true, config: {} },
+      },
+    };
+    const stored = createModelSelection(primary, "gpt-5.5", [
       { id: "reasoningEffort", value: "high" },
       { id: "fastMode", value: true },
     ]);
-    const claudePick = createModelSelection(claude, "claude-opus-5-5", [
+    const otherPick = createModelSelection(other, "claude-opus-5-5", [
       { id: "effort", value: "max" },
     ]);
     const optionsFor = (
@@ -893,40 +866,36 @@ describe("instance-scoped model selection", () => {
       deriveEffectiveComposerModelState({
         threadStarted: true,
         draft: {
-          activeProvider: codex,
+          activeProvider: primary,
           modelSelectionByProvider: draftSelections,
           modelSelectionExplicit: true,
         },
         providers,
-        selectedProvider: ProviderDriverKind.make("codex"),
-        selectedInstanceId: codex,
-        requestedInstanceId: claude,
+        selectedProvider: ProviderDriverKind.make("pi"),
+        selectedInstanceId: primary,
+        requestedInstanceId: other,
         threadModelSelection,
         projectModelSelection: null,
-        settings: DEFAULT_UNIFIED_SETTINGS,
+        settings,
       }).modelOptions;
 
     expect(
-      optionsFor({ [claude]: claudePick, [codex]: createModelSelection(codex, "gpt-5.5") }),
-    ).toEqual({ [claude]: claudePick.options, [codex]: stored.options });
-    // Claude turned off after an unsent pick: the composer is back on the thread's instance.
-    expect(optionsFor({ [claude]: claudePick })?.[codex]).toEqual(stored.options);
-    const fastOff = createModelSelection(codex, "gpt-5.5", [
+      optionsFor({ [other]: otherPick, [primary]: createModelSelection(primary, "gpt-5.5") }),
+    ).toEqual({ [other]: otherPick.options, [primary]: stored.options });
+    expect(optionsFor({ [other]: otherPick })?.[primary]).toEqual(stored.options);
+    const fastOff = createModelSelection(primary, "gpt-5.5", [
       { id: "reasoningEffort", value: "high" },
       { id: "fastMode", value: false },
     ]);
-    expect(optionsFor({ [claude]: claudePick, [codex]: fastOff })?.[codex]).toEqual(
+    expect(optionsFor({ [other]: otherPick, [primary]: fastOff })?.[primary]).toEqual(
       fastOff.options,
     );
-    // A stored alias of the shown model still counts as that model.
-    const storedAlias = createModelSelection(codex, "gpt-5-codex", stored.options);
-    expect(optionsFor({ [claude]: claudePick }, storedAlias)?.[codex]).toEqual(stored.options);
-    const storedOtherModel = createModelSelection(codex, "gpt-5.4", stored.options);
+    const storedOtherModel = createModelSelection(primary, "gpt-5.4", stored.options);
     expect(
       optionsFor(
-        { [claude]: claudePick, [codex]: createModelSelection(codex, "gpt-5.5") },
+        { [other]: otherPick, [primary]: createModelSelection(primary, "gpt-5.5") },
         storedOtherModel,
-      )?.[codex],
+      )?.[primary],
     ).toBeUndefined();
   });
 
@@ -971,7 +940,8 @@ describe("instance-scoped model selection", () => {
         supportsTextGeneration: false,
       }),
       provider({
-        instanceId: "codex",
+        provider: ProviderDriverKind.make("pi"),
+        instanceId: "pi",
         models: ["gpt-5.6-luna"],
       }),
     ];
@@ -984,18 +954,22 @@ describe("instance-scoped model selection", () => {
     };
 
     expect(resolveAppModelSelectionState(settings, providers).instanceId).toBe(
-      ProviderInstanceId.make("codex"),
+      ProviderInstanceId.make("pi"),
     );
   });
   it("falls back to the text generation default, not the chat default, for a removed model", () => {
-    const codex = provider({ instanceId: "codex", models: ["gpt-6-astra", "gpt-6-luna"] });
+    const pi = provider({
+      provider: ProviderDriverKind.make("pi"),
+      instanceId: "pi",
+      models: ["gpt-6-astra", "gpt-6-luna", DEFAULT_TEXT_GENERATION_MODEL],
+    });
     const providers = [
-      { ...codex, models: codex.models.map((m, i) => (i === 0 ? { ...m, isDefault: true } : m)) },
+      { ...pi, models: pi.models.map((m, i) => (i === 0 ? { ...m, isDefault: true } : m)) },
     ];
     const settings: UnifiedSettings = {
       ...settingsWithProviderInstances(),
       textGenerationModelSelection: createModelSelection(
-        ProviderInstanceId.make("codex"),
+        ProviderInstanceId.make("pi"),
         "gpt-5.6-luna",
       ),
     };
@@ -1015,7 +989,11 @@ describe("instance-scoped model selection", () => {
       }),
       supportsTextGeneration: false,
     };
-    const supported = provider({ instanceId: "codex", models: ["gpt-5.6-sol"] });
+    const supported = provider({
+      provider: ProviderDriverKind.make("pi"),
+      instanceId: "pi",
+      models: ["gpt-5.6-sol"],
+    });
     const settings = {
       ...settingsWithProviderInstances(),
       textGenerationModelSelection: createModelSelection(instanceId, "gemini-3.1-pro"),
@@ -1081,47 +1059,6 @@ describe("instance-scoped model selection", () => {
         .get(pi.instanceId)
         ?.map((option) => option.slug),
     ).toEqual(["default", "demo/demo-model", "unknown/model"]);
-  });
-});
-
-describe("resolveAppModelSelectionState with the opencode plan agent", () => {
-  const instanceId = ProviderInstanceId.make("opencode");
-  const model = "opencode/gpt-5.4";
-  const opencode: ServerProvider = {
-    ...provider({ provider: ProviderDriverKind.make("opencode"), instanceId: "opencode" }),
-    models: [
-      {
-        slug: model,
-        name: model,
-        isCustom: false,
-        capabilities: {
-          optionDescriptors: [
-            {
-              id: "agent",
-              label: "Agent",
-              type: "select",
-              options: [
-                { id: "build", label: "Build", isDefault: true },
-                { id: "plan", label: "Plan" },
-              ],
-              currentValue: "build",
-            },
-          ],
-        },
-      },
-    ],
-  };
-  const settings: UnifiedSettings = {
-    ...DEFAULT_UNIFIED_SETTINGS,
-    textGenerationModelSelection: createModelSelection(instanceId, model, [
-      { id: "agent", value: "plan" },
-    ]),
-  };
-
-  it("keeps a stored plan agent this device did not pick", () => {
-    expect(resolveAppModelSelectionState(settings, [opencode])).toEqual(
-      createModelSelection(instanceId, model, [{ id: "agent", value: "plan" }]),
-    );
   });
 });
 
@@ -1193,10 +1130,9 @@ describe("default model settings and new-thread composer parity", () => {
 });
 
 describe("composer fallback to another instance of the same driver", () => {
-  const claude = ProviderDriverKind.make("claudeAgent");
-  const codex = ProviderDriverKind.make("codex");
-  const disabled = ProviderInstanceId.make("claudeAgent");
-  const fallback = ProviderInstanceId.make("claude_team");
+  const pi = ProviderDriverKind.make("pi");
+  const disabled = ProviderInstanceId.make("pi");
+  const fallback = ProviderInstanceId.make("pi_team");
   const effortModels: ServerProvider["models"] = [
     {
       slug: "claude-opus-5-5",
@@ -1220,11 +1156,11 @@ describe("composer fallback to another instance of the same driver", () => {
   ];
   const providers: ReadonlyArray<ServerProvider> = [
     {
-      ...provider({ provider: claude, instanceId: disabled }),
+      ...provider({ provider: pi, instanceId: disabled }),
       enabled: false,
       models: effortModels,
     },
-    { ...provider({ provider: claude, instanceId: fallback }), models: effortModels },
+    { ...provider({ provider: pi, instanceId: fallback }), models: effortModels },
   ];
   const picked = createModelSelection(disabled, "claude-opus-5-5", [
     { id: "effort", value: "xhigh" },
@@ -1363,29 +1299,6 @@ describe("composer fallback to another instance of the same driver", () => {
     });
 
     it.each([
-      ["5.4", "gpt-5.4"],
-      ["gpt-5-codex", "gpt-5.4"],
-      ["gpt-5.4", "5.4"],
-    ])("keeps the effort from %s on fallback %s", (savedModel, fallbackModel) => {
-      const disabledCodex = ProviderInstanceId.make("codex");
-      const fallbackCodex = ProviderInstanceId.make("codex_team");
-      const models = [reasoningModel(fallbackModel, "reasoningEffort")];
-      const { selectedInstanceId, state, traits } = composerFor({
-        providers: [
-          { ...provider({ provider: codex, instanceId: disabledCodex }), enabled: false, models },
-          { ...provider({ provider: codex, instanceId: fallbackCodex }), models },
-        ],
-        threadModelSelection: createModelSelection(disabledCodex, savedModel, [
-          { id: "reasoningEffort", value: "xhigh" },
-        ]),
-      });
-
-      expect(selectedInstanceId).toBe(fallbackCodex);
-      expect(state.selectedModel).toBe(fallbackModel);
-      expect(traits.promptEffort).toBe("xhigh");
-    });
-
-    it.each([
       {
         // A disabled Codex instance reports only its custom models.
         state: "disabled",
@@ -1402,17 +1315,17 @@ describe("composer fallback to another instance of the same driver", () => {
     ])(
       "does not alias-expand a custom model named 5.4 when the requested instance is $state",
       ({ requested }) => {
-        const disabledCodex = ProviderInstanceId.make("codex");
+        const disabledPi = ProviderInstanceId.make("pi");
         const { state, traits } = composerFor({
           providers: [
-            { ...provider({ provider: codex, instanceId: disabledCodex }), ...requested },
+            { ...provider({ provider: pi, instanceId: disabledPi }), ...requested },
             {
-              ...provider({ provider: codex, instanceId: "codex_team" }),
+              ...provider({ provider: pi, instanceId: "pi_team" }),
               models: [reasoningModel("gpt-5.4", "reasoningEffort")],
             },
           ],
-          customModels: { [disabledCodex]: ["5.4"] },
-          threadModelSelection: createModelSelection(disabledCodex, "5.4", [
+          customModels: { [disabledPi]: ["5.4"] },
+          threadModelSelection: createModelSelection(disabledPi, "5.4", [
             { id: "reasoningEffort", value: "xhigh" },
           ]),
         });
@@ -1425,14 +1338,14 @@ describe("composer fallback to another instance of the same driver", () => {
     it("does not alias-expand the fallback instance's custom model", () => {
       const { state, traits } = composerFor({
         providers: [
-          { ...provider({ provider: codex, instanceId: "codex" }), enabled: false },
+          { ...provider({ provider: pi, instanceId: "pi" }), enabled: false },
           {
-            ...provider({ provider: codex, instanceId: "codex_team" }),
+            ...provider({ provider: pi, instanceId: "pi_team" }),
             models: [reasoningModel("5.4", "reasoningEffort", { isCustom: true })],
           },
         ],
-        customModels: { codex_team: ["5.4"] },
-        threadModelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
+        customModels: { pi_team: ["5.4"] },
+        threadModelSelection: createModelSelection(ProviderInstanceId.make("pi"), "gpt-5.4", [
           { id: "reasoningEffort", value: "xhigh" },
         ]),
       });
@@ -1440,49 +1353,5 @@ describe("composer fallback to another instance of the same driver", () => {
       expect(state.selectedModel).toBe("5.4");
       expect(traits.modelOptionsForDispatch).toBeUndefined();
     });
-
-    it("does not carry options through an alias that names another model per instance", () => {
-      // "antigravity-default" is each Antigravity instance's current model.
-      const antigravity = ProviderDriverKind.make("antigravity");
-      const disabledAntigravity = ProviderInstanceId.make("antigravity");
-      const current = { isDefault: true, aliases: [ANTIGRAVITY_DEFAULT_MODEL] };
-      const { state, traits } = composerFor({
-        providers: [
-          {
-            ...provider({ provider: antigravity, instanceId: disabledAntigravity }),
-            enabled: false,
-            models: [reasoningModel("gemini-3-pro", "thinking", current)],
-          },
-          {
-            ...provider({ provider: antigravity, instanceId: "antigravity_work" }),
-            models: [reasoningModel("claude-sonnet-4-6", "thinking", current)],
-          },
-        ],
-        threadModelSelection: createModelSelection(disabledAntigravity, ANTIGRAVITY_DEFAULT_MODEL, [
-          { id: "thinking", value: "high" },
-        ]),
-      });
-
-      expect(state.selectedModel).toBe("claude-sonnet-4-6");
-      expect(traits.modelOptionsForDispatch).toBeUndefined();
-    });
-  });
-
-  it("does not carry options to another driver", () => {
-    const codexOnly: ReadonlyArray<ServerProvider> = [
-      {
-        ...provider({ provider: claude, instanceId: disabled }),
-        enabled: false,
-        models: effortModels,
-      },
-      provider({ provider: codex, instanceId: "codex", models: ["gpt-6-astra"] }),
-    ];
-    const { selectedInstanceId, state } = composerFor({
-      providers: codexOnly,
-      threadModelSelection: picked,
-    });
-
-    expect(selectedInstanceId).toBe(ProviderInstanceId.make("codex"));
-    expect(state.modelOptions?.[selectedInstanceId]).toBeUndefined();
   });
 });

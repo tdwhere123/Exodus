@@ -4,7 +4,6 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -27,6 +26,59 @@ const OwnershipRecord = Schema.Struct({
 });
 const decodeRecord = Schema.decodeUnknownSync(Schema.fromJsonString(OwnershipRecord));
 
+export type PosixProcessIdentity = {
+  readonly pid: number;
+  readonly ppid: number;
+  readonly pgid: number;
+  readonly sid: number;
+  readonly startTime: string;
+  readonly state: string;
+  readonly executable: string | undefined;
+};
+
+export function readLinuxProcessIdentity(pid: number): PosixProcessIdentity | undefined {
+  try {
+    const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const commandEnd = stat.lastIndexOf(")");
+    if (commandEnd < 0) return undefined;
+    const fields = stat
+      .slice(commandEnd + 2)
+      .trim()
+      .split(/\s+/);
+    const state = fields[0];
+    const ppid = Number(fields[1]);
+    const pgid = Number(fields[2]);
+    const sid = Number(fields[3]);
+    const startTime = fields[19];
+    if (
+      state === undefined ||
+      !Number.isSafeInteger(ppid) ||
+      !Number.isSafeInteger(pgid) ||
+      !Number.isSafeInteger(sid) ||
+      startTime === undefined
+    ) {
+      return undefined;
+    }
+    let executable: string | undefined;
+    try {
+      executable = NodeFS.readlinkSync(`/proc/${pid}/exe`);
+    } catch {
+      executable = undefined;
+    }
+    return { executable, pgid, pid, ppid, sid, startTime, state };
+  } catch {
+    return undefined;
+  }
+}
+
+export function posixProcessIsZombie(observed: PosixProcessIdentity): boolean {
+  return observed.state === "Z";
+}
+
+function signalProcess(pid: number, signal: NodeJS.Signals): void {
+  process.kill(pid, signal);
+}
+
 // A concurrent exit can remove the record. Incomplete/unknown records never authorize a signal.
 const readRecord = (recordPath: string) => {
   try {
@@ -48,18 +100,16 @@ const make = Effect.gen(function* () {
   const directory = NodePath.join(stateDir, "provider-processes");
   const hostname = NodeOS.hostname();
   const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  const controller = AcpSessionRuntime.makePosixProcessTreeController(platform);
   const identity = (pid: number) => {
-    const observed = controller.identity(pid);
-    if (observed === undefined || AcpSessionRuntime.posixProcessIsZombie(observed))
-      return undefined;
+    const observed = readLinuxProcessIdentity(pid);
+    if (observed === undefined || posixProcessIsZombie(observed)) return undefined;
     return { ...observed, startTime: `${boot}:${observed.startTime}` };
   };
   const matches = (expected: typeof ProcessIdentity.Type) =>
     identity(expected.pid)?.startTime === expected.startTime;
   const kill = (survivor: typeof ProcessIdentity.Type) => {
     try {
-      controller.signalProcess(survivor.pid, "SIGKILL");
+      signalProcess(survivor.pid, "SIGKILL");
     } catch {}
   };
   const owner = identity(process.pid);

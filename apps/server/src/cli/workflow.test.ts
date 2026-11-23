@@ -13,7 +13,7 @@ import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 import { vi } from "vite-plus/test";
 
-import * as McpBridge from "../mcp/AcpMcpStdioBridge.ts";
+import * as McpBridge from "../mcp/McpToolSession.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,

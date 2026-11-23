@@ -2,9 +2,12 @@ import {
   CommandId,
   IDLE_COMPACTION_TEXT,
   MessageId,
+  type ProjectId,
+  type ProviderInstanceId,
+  providerInstanceConfigEnabledFlag,
   resolveIdleCompaction,
-  resolveProjectProviderInstanceEnabled,
   type RunId,
+  type ServerSettings as ServerSettingsData,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -20,10 +23,31 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /**
- * Beta: when a run completes on a Claude instance set to compact before the
- * cache expires, waits until shortly before its prompt cache expires and sends
- * `/compact` as a visible T3 Code turn. Timers live in
- * memory, so a server restart skips compactions that were still waiting.
+ * S02 keeps non-Pi instances out of the production registry. Idle compaction
+ * still targets leftover Claude sessions until B6, so eligibility uses the
+ * instance/project enabled flags without that Pi-only gate.
+ */
+function isClaudeIdleCompactionEnabled(
+  settings: Pick<ServerSettingsData, "providerInstances" | "projectSettingsOverrides">,
+  projectId: ProjectId | null,
+  instanceId: ProviderInstanceId,
+): boolean {
+  const override =
+    projectId === null
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.providerInstances?.[instanceId]?.enabled;
+  if (override !== undefined) return override;
+  const instance = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  if (instance === undefined) return instanceId === "claudeAgent";
+  if (instance.enabled === false) return false;
+  return providerInstanceConfigEnabledFlag(instance.config) !== false;
+}
+
+/**
+ * Compacts leftover Claude sessions before cache expiry. B6 promotes this to
+ * Pi; until then Pi threads are not compacted. Timers are in-memory.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -43,11 +67,7 @@ export const make = Effect.gen(function* () {
         if (
           !claudeInstance ||
           resolveIdleCompaction(current, thread.providerInstanceId) !== "beforeCacheExpires" ||
-          !resolveProjectProviderInstanceEnabled(
-            current,
-            thread.projectId,
-            thread.providerInstanceId,
-          )
+          !isClaudeIdleCompactionEnabled(current, thread.projectId, thread.providerInstanceId)
         )
           return;
         const activeProviderThreadIds =
@@ -81,7 +101,7 @@ export const make = Effect.gen(function* () {
         if (
           resolveIdleCompaction(current, records.thread.providerInstanceId) !==
             "beforeCacheExpires" ||
-          !resolveProjectProviderInstanceEnabled(
+          !isClaudeIdleCompactionEnabled(
             current,
             records.thread.projectId,
             records.thread.providerInstanceId,

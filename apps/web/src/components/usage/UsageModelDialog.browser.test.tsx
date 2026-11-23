@@ -10,7 +10,7 @@ describe("UsageModelDialog", () => {
       <UsageModelDialog
         model={{
           model: "claude-sonnet-4-5",
-          provider: "claude",
+          provider: "pi",
           costUsd: 2,
           totalTokens: 1_000_000,
           tokens: {

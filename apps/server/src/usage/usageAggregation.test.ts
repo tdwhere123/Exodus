@@ -28,7 +28,7 @@ const rates: RateTable = new Map([
 
 function record(overrides: Partial<UsageRecord> = {}): UsageRecord {
   return {
-    provider: "claude",
+    provider: "pi",
     timestampMs: Date.parse("2026-08-07T04:05:13.944Z"),
     model: "claude-fable-5",
     sessionId: "session-a",
@@ -141,10 +141,10 @@ describe("UsageAggregator", () => {
     }
   });
 
-  it("keeps a live Grok turn over a saved pre-v17 maximum in either source order", () => {
+  it("merges same-key copies by channel maximum in either source order", () => {
     const turn = (timestampMs: number, outputTokens: number) =>
       record({
-        provider: "grok",
+        provider: "pi",
         model: "grok-4.5",
         timestampMs,
         dedupeKey: `s:p:${timestampMs}:grok-4.5`,
@@ -155,7 +155,7 @@ describe("UsageAggregator", () => {
     const resumed = turn(Date.parse("2026-08-08T11:00:00Z"), 20);
     const savedMaximum = { ...first, totals: resumed.totals, reportedCostUsd: 2 };
 
-    const expected = aggregate([first, resumed]).buckets;
+    const expected = aggregate([savedMaximum, resumed]).buckets;
 
     for (const order of [
       [first, resumed, savedMaximum],

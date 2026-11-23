@@ -19,6 +19,7 @@ import { msg, useMessages } from "gt-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { filterPiRuntimeProviders } from "./piRuntime";
 import {
   deriveProviderInstanceEntries,
   type ProviderInstanceEntry,
@@ -327,7 +328,7 @@ export function useTextGenerationTargets(input: {
       resolve,
     ),
   );
-  const providers = input.providers.filter(
+  const providers = filterPiRuntimeProviders(input.providers).filter(
     (provider) => !Object.hasOwn(settings.textGenerators, provider.instanceId),
   );
   return {

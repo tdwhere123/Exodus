@@ -16,7 +16,6 @@ import {
   type OrchestrationV2ProviderThread,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -66,7 +65,7 @@ const persistence = Layer.mergeAll(
 function candidate(
   modelSelection: typeof CODEX_MODEL_SELECTION,
   providerSessionId: string,
-  provider: AgentSessionSource = "codex",
+  provider: AgentSessionSource = "pi",
 ) {
   const providerInstanceId = modelSelection.instanceId;
   return {
@@ -295,7 +294,7 @@ it.effect(
       const archived = candidate(
         CLAUDE_MODEL_SELECTION,
         "020e7f00-dce6-406b-8ec6-ed90498945d6",
-        "claudeAgent",
+        "pi",
       );
       const deleted = candidate(CODEX_MODEL_SELECTION, "deleted");
       const ownedPi = candidate(PI_MODEL_SELECTION, "owned-pi", "pi");
@@ -311,7 +310,7 @@ it.effect(
       const otherInstance = candidate(
         { ...CLAUDE_MODEL_SELECTION, instanceId: ProviderInstanceId.make("claude-other") },
         archived.source.providerSessionId,
-        "claudeAgent",
+        "pi",
       );
       const unowned = candidate(CODEX_MODEL_SELECTION, "unowned");
       unowned.thread.omittedMessageCount = 1;
@@ -374,10 +373,7 @@ it.effect(
         expect(records.providerThreads[0]?.nativeThreadRef?.nativeId).toBe(nativeId(source));
         expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
           providerInstanceId: source.source.providerInstanceId,
-          resumeCursor:
-            source.source.provider === "claudeAgent"
-              ? { threadId, resume: source.source.providerSessionId }
-              : { threadId: nativeId(source) },
+          resumeCursor: { threadId: nativeId(source) },
           runtimePayload: {
             cwd: source.worktree?.path ?? "/workspace/project",
             importedTranscripts: [source.source],
@@ -494,7 +490,7 @@ it.effect(
       ).toEqual(["Fix it", "Fixed"]);
       expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
         providerInstanceId: source.source.providerInstanceId,
-        resumeCursor: { threadId: source.source.providerSessionId },
+        resumeCursor: { threadId: nativeId(source) },
         runtimePayload: { importedTranscripts: [source.source] },
       });
     }).pipe(Effect.scoped, Effect.provide(persistence)),
@@ -504,11 +500,7 @@ it.effect("counts only new threads when re-importing cached and recovered transc
   Effect.gen(function* () {
     const events = yield* EventStore.EventStoreV2;
     const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-    const cached = candidate(
-      CLAUDE_MODEL_SELECTION,
-      "020e7f00-dce6-406b-8ec6-ed90498945d6",
-      "claudeAgent",
-    );
+    const cached = candidate(CLAUDE_MODEL_SELECTION, "020e7f00-dce6-406b-8ec6-ed90498945d6", "pi");
     const recovered = candidate(CODEX_MODEL_SELECTION, "recovered");
     const initial = yield* makeImporter([cached, recovered]);
     expect(yield* initial.run).toEqual({ importedCount: 2, skippedCount: 0 });
@@ -580,22 +572,14 @@ it.effect("does not record a changed transcript as imported without its new mess
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-    const first = candidate(
-      CLAUDE_MODEL_SELECTION,
-      "6f1c2a7e-3b4d-4e5f-9a8b-1c2d3e4f5a6b",
-      "claudeAgent",
-    );
+    const first = candidate(CLAUDE_MODEL_SELECTION, "6f1c2a7e-3b4d-4e5f-9a8b-1c2d3e4f5a6b", "pi");
     const threadId = importId(first);
     expect(yield* (yield* makeImporter([first])).run).toEqual({
       importedCount: 1,
       skippedCount: 0,
     });
 
-    const continued = candidate(
-      CLAUDE_MODEL_SELECTION,
-      first.source.providerSessionId,
-      "claudeAgent",
-    );
+    const continued = candidate(CLAUDE_MODEL_SELECTION, first.source.providerSessionId, "pi");
     continued.source.size = 200;
     continued.source.mtimeMs = 3;
     continued.thread.messages.push(
@@ -704,7 +688,7 @@ it.effect(
       ]);
       expect(opened[1]).toMatchObject({
         threadId,
-        initialNativeThreadId: source.source.providerSessionId,
+        initialNativeThreadId: nativeId(source),
         runtimePolicy: { cwd: "/workspace/project" },
       });
       // Forks keep run-less history only for this origin.
@@ -726,82 +710,6 @@ it.effect(
         ["assistant_message", null, "Fixed it"],
       ]);
     }).pipe(Effect.scoped, Effect.provide(persistence)),
-);
-
-it.effect("releases the ACP import lock when a native session never answers", () =>
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
-    const threadId = yield* seedOwner(candidate(CODEX_MODEL_SELECTION, "native-history-hang"));
-    const opened = yield* Deferred.make<void>();
-    let closed = false;
-    // An agent that only resumes sessions and never answers its first session/resume.
-    const adapter = {
-      openSession: () =>
-        Effect.suspend(() => {
-          if (!closed) {
-            return Effect.addFinalizer(() =>
-              Effect.sync(() => {
-                closed = true;
-              }),
-            ).pipe(
-              Effect.andThen(Deferred.succeed(opened, undefined)),
-              Effect.andThen(Effect.never),
-            );
-          }
-          return Effect.succeed({
-            readThreadSnapshot: ({ providerThread }) =>
-              Effect.succeed({
-                providerThread,
-                providerTurns: [],
-                runtimeRequests: [],
-                messages: [
-                  {
-                    createdBy: "user",
-                    creationSource: "provider",
-                    id: MessageId.make("replayed:hang"),
-                    threadId,
-                    runId: null,
-                    nodeId: null,
-                    role: "user",
-                    text: "Fix the build",
-                    attachments: [],
-                    streaming: false,
-                    createdAt: now,
-                    updatedAt: now,
-                  },
-                ],
-              }),
-          } as Pick<ProviderAdapter.ProviderAdapterV2SessionRuntime, "readThreadSnapshot">);
-        }),
-    } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
-    const importer = yield* makeImporter([], Effect.void, () => Effect.succeed(adapter));
-    const importHistory = coordinator.withSessionMutation(
-      importer.importNativeHistory({ threadId, workspaceRoot: "/workspace/project" }),
-    );
-
-    const importing = yield* importHistory.pipe(Effect.flip, Effect.forkChild);
-    yield* Deferred.await(opened);
-    // Any other ACP import or delete waits for the same lock.
-    const next = yield* coordinator
-      .withSessionMutation(Effect.succeed("next"))
-      .pipe(Effect.forkChild);
-    yield* TestClock.adjust("2 minutes");
-
-    expect((yield* Fiber.join(importing))._tag).toBe("TimeoutError");
-    expect(closed).toBe(true);
-    expect(yield* Fiber.join(next)).toBe("next");
-    expect(
-      (yield* projections.getThreadRecords(threadId, [])).thread.historyOrigin,
-    ).toBeUndefined();
-    expect(yield* importHistory).toBe(1);
-    expect((yield* projections.getThreadRecords(threadId, [])).thread.historyOrigin).toBe(
-      "v1_import",
-    );
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(Layer.merge(persistence, AcpRegistryRuntimeCoordinator.layer)),
-  ),
 );
 
 /**
@@ -975,25 +883,30 @@ it.effect("repeated imports reach linked-worktree sessions behind the scan budge
     yield* fs.writeFileString(path.join(worktreeGitDir, "HEAD"), "ref: refs/heads/feature\n");
     yield* fs.writeFileString(path.join(worktree, ".git"), `gitdir: ${worktreeGitDir}\n`);
 
-    const claudeHome = path.join(root, "claude");
-    const codexHome = path.join(root, "codex");
-    const sessions = path.join(codexHome, "sessions", "2026", "09", "01");
+    const piHome = path.join(root, "pi-agent");
+    const sessions = path.join(piHome, "sessions", "p");
     yield* fs.makeDirectory(sessions, { recursive: true });
     const nowMs = DateTime.toEpochMillis(now);
     yield* TestClock.setTime(nowMs);
-    // One more session than the 100-transcript scan budget, all run in the linked worktree.
+    // One more session than the 100-transcript import budget, all run in the linked worktree.
     for (let index = 0; index < 101; index++) {
-      const file = path.join(sessions, `rollout-${String(index).padStart(3, "0")}.jsonl`);
+      const sessionId = `session-${index}`;
+      const file = path.join(sessions, `${sessionId}.jsonl`);
       const records = [
-        { type: "session_meta", payload: { id: `session-${index}`, cwd: worktree } },
-        { type: "event_msg", payload: { type: "user_message", message: `Request ${index}` } },
+        { type: "session", version: 3, id: sessionId, cwd: worktree },
         {
-          type: "response_item",
-          payload: {
-            type: "message",
-            role: "assistant",
-            content: [{ type: "output_text", text: "Done" }],
-          },
+          type: "message",
+          id: "e0",
+          parentId: null,
+          timestamp: timestamp,
+          message: { role: "user", content: `Request ${index}` },
+        },
+        {
+          type: "message",
+          id: "e1",
+          parentId: "e0",
+          timestamp: timestamp,
+          message: { role: "assistant", content: "Done" },
         },
       ];
       yield* fs.writeFileString(
@@ -1008,21 +921,16 @@ it.effect("repeated imports reach linked-worktree sessions behind the scan budge
       AgentSessionScanner.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            ServerConfig.layerTest(claudeHome, { prefix: "t3-import-budget-config-" }),
+            ServerConfig.layerTest(piHome, { prefix: "t3-import-budget-config-" }),
             ServerSettings.layerTest({
               providerInstances: {
-                [ProviderInstanceId.make("claudeAgent")]: {
-                  driver: ProviderDriverKind.make("claudeAgent"),
-                  config: { homePath: claudeHome },
-                },
-                [ProviderInstanceId.make("codex")]: {
-                  driver: ProviderDriverKind.make("codex"),
-                  config: { homePath: codexHome },
-                },
-                // Keeps the default Pi instance off the developer's real ~/.pi.
                 [ProviderInstanceId.make("pi")]: {
                   driver: ProviderDriverKind.make("pi"),
-                  enabled: false,
+                  enabled: true,
+                  environment: [
+                    { name: "PI_CODING_AGENT_DIR", value: piHome, sensitive: false },
+                    { name: "PI_CODING_AGENT_SESSION_DIR", value: "", sensitive: false },
+                  ],
                   config: {},
                 },
               },
@@ -1045,7 +953,7 @@ it.effect("repeated imports reach linked-worktree sessions behind the scan budge
     expect(yield* importer.run).toEqual({ importedCount: 1, skippedCount: 0 });
     const oldest = yield* ProjectionStore.ProjectionStoreV2.pipe(
       Effect.flatMap((projections) =>
-        projections.getThread(ThreadId.make("import:codex:session-100")),
+        projections.getThread(ThreadId.make("import:pi:session-100")),
       ),
     );
     expect(oldest.worktreePath).toBe(worktree);

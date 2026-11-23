@@ -6,12 +6,32 @@ import {
   injectMcpAppThemeBootstrap,
   injectMcpAppCookieBootstrap,
   MCP_APP_COLOR_SCHEME_PARAM,
+  MCP_APP_EXTENSION_ID,
+  MCP_APP_MIME_TYPE,
+  MCP_APP_RESOURCE_SCHEME,
   mcpAppContentSecurityPolicy,
   mcpAppToolCallableByApp,
   mcpAppToolResourceUri,
   readMcpAppCsp,
+  readMcpAppPermissions,
   readMcpAppReference,
 } from "./mcpApp.ts";
+
+describe("MCP app protocol constants", () => {
+  it("keeps the MCP Apps MIME, extension, and resource scheme", () => {
+    expect(MCP_APP_MIME_TYPE).toBe("text/html;profile=mcp-app");
+    expect(MCP_APP_EXTENSION_ID).toBe("io.modelcontextprotocol/ui");
+    expect(MCP_APP_RESOURCE_SCHEME).toBe("ui://");
+  });
+
+  it("reads declared MCP app permissions", () => {
+    expect(readMcpAppPermissions({ camera: {}, microphone: {} })).toEqual({
+      camera: {},
+      microphone: {},
+    });
+    expect(readMcpAppPermissions({ camera: "yes" })).toBeUndefined();
+  });
+});
 
 describe("mcpAppContentSecurityPolicy", () => {
   it("blocks the network and T3's own origin when the app declares nothing", () => {

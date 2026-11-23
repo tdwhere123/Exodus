@@ -74,7 +74,7 @@ describe("resolveProjectSettings", () => {
   });
 
   it("honours the aggregate's own fields only until the server has folded them", () => {
-    const aggregateModel = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.5");
+    const aggregateModel = createModelSelection(ProviderInstanceId.make("pi"), "gpt-5.5");
     const project = {
       defaultModelSelection: aggregateModel,
       defaultThreadEnvMode: "local" as const,
@@ -130,15 +130,15 @@ describe("resolveProjectSettings", () => {
   ] as const)(
     "resolves a %s project default model against the environment default",
     (_visibility, hiddenModels, customModels, expectedModel, expectedSource) => {
-      const codex = ProviderInstanceId.make("codex");
+      const pi = ProviderInstanceId.make("pi");
       const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
-        defaultModelSelection: createModelSelection(codex, "gpt-6.1-sol"),
+        defaultModelSelection: createModelSelection(pi, "gpt-6.1-sol"),
         providerInstances: {
-          [codex]: { driver: ProviderDriverKind.make("codex"), config: { customModels } },
+          [pi]: { driver: ProviderDriverKind.make("pi"), config: { customModels } },
         },
-        providerModelPreferences: { [codex]: { hiddenModels, modelOrder: [] } },
+        providerModelPreferences: { [pi]: { hiddenModels, modelOrder: [] } },
         projectSettingsOverrides: {
-          [projectId]: { defaultModelSelection: createModelSelection(codex, "gpt-5.6-sol") },
+          [projectId]: { defaultModelSelection: createModelSelection(pi, "gpt-5.6-sol") },
         },
       });
       const resolved = resolveProjectSettings(settings, projectId);
@@ -149,41 +149,45 @@ describe("resolveProjectSettings", () => {
   );
 
   it("moves text generation off an instance the project turned off", () => {
-    const codex = ProviderInstanceId.make("codex");
+    const pi = ProviderInstanceId.make("pi");
+    const piWork = ProviderInstanceId.make("pi_work");
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
-      textGenerationModelSelection: createModelSelection(codex, "gpt-5"),
+      textGenerationModelSelection: createModelSelection(pi, "default"),
+      providerInstances: {
+        [pi]: { driver: ProviderDriverKind.make("pi"), enabled: true, config: {} },
+        [piWork]: { driver: ProviderDriverKind.make("pi"), config: {} },
+      },
       projectSettingsOverrides: {
-        [projectId]: { providerInstances: { [codex]: { enabled: false } } },
+        [projectId]: { providerInstances: { [pi]: { enabled: false } } },
       },
     };
     expect(
       resolveProjectSettings(settings, projectId).settings.textGenerationModelSelection.instanceId,
-    ).toBe(ProviderInstanceId.make("claudeAgent"));
+    ).toBe(piWork);
     expect(
       resolveProjectSettings(settings, otherProjectId).settings.textGenerationModelSelection,
     ).toEqual(settings.textGenerationModelSelection);
   });
 
   it("falls back to a configured instance when every built-in one is off for the project", () => {
-    const codex = ProviderInstanceId.make("codex");
-    const codexWork = ProviderInstanceId.make("codex_work");
+    const pi = ProviderInstanceId.make("pi");
+    const piWork = ProviderInstanceId.make("pi_work");
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
-      textGenerationModelSelection: createModelSelection(codex, "gpt-5"),
-      providerInstances: { [codexWork]: { driver: ProviderDriverKind.make("codex"), config: {} } },
+      textGenerationModelSelection: createModelSelection(pi, "default"),
+      providerInstances: { [piWork]: { driver: ProviderDriverKind.make("pi"), config: {} } },
       projectSettingsOverrides: {
         [projectId]: {
           providerInstances: {
-            [codex]: { enabled: false },
-            [ProviderInstanceId.make("claudeAgent")]: { enabled: false },
+            [pi]: { enabled: false },
           },
         },
       },
     };
     expect(
       resolveProjectSettings(settings, projectId).settings.textGenerationModelSelection.instanceId,
-    ).toBe(codexWork);
+    ).toBe(piWork);
   });
 });
 

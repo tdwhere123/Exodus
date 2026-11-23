@@ -120,7 +120,7 @@ describe("manual usage refresh", () => {
   });
 
   it("rescans each environment with its own configured model filter", async () => {
-    const modelFilter = { include: [{ provider: "claude" as const, model: "orbit-1" }] };
+    const modelFilter = { include: [{ provider: "pi" as const, model: "orbit-1" }] };
     const { environments, requested, refresh } = harness(["filtered", "plain"], {
       filtered: modelFilter,
     });

@@ -31,8 +31,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { OrchestrationEffectRequestV2 } from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -46,11 +45,11 @@ import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-const instanceId = ProviderInstanceId.make("codex");
-const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const instanceId = ProviderInstanceId.make("pi");
+const modelSelection = { instanceId, model: "pi-local" };
 const adapter = {
   instanceId,
-  driver: ProviderDriverKind.make("codex"),
+  driver: ProviderDriverKind.make("pi"),
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("Runs here never reach a provider"),
@@ -1369,10 +1368,10 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
       const subagent = {
         ...before.subagents[0]!,
         origin: "provider_native" as const,
-        driver: CLAUDE_PROVIDER,
+        driver: ProviderDriverKind.make("claudeAgent"),
         providerInstanceId: ProviderInstanceId.make("claudeAgent"),
         nativeTaskRef: {
-          driver: CLAUDE_PROVIDER,
+          driver: ProviderDriverKind.make("claudeAgent"),
           nativeId: "claude-task",
           strength: "strong" as const,
         },
@@ -1460,7 +1459,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
         occurredAt: now,
         payload: {
           ...providerThread,
-          driver: CLAUDE_PROVIDER,
+          driver: ProviderDriverKind.make("claudeAgent"),
           providerInstanceId: ProviderInstanceId.make("claudeAgent"),
           providerSessionId: ProviderSessionId.make("session:native-child-stop"),
         },
@@ -1998,7 +1997,7 @@ it.effect.each([
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("thread-stop-force-stop-follow-up");
       const driver = adapter.driver;
-      const otherInstanceId = ProviderInstanceId.make("codex-other");
+      const otherInstanceId = ProviderInstanceId.make("pi-other");
       const eventQueues = new Map<
         ProviderSessionId,
         Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>

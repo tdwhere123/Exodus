@@ -55,10 +55,6 @@
       "types": "./src/server/instanceEnvironment.ts",
       "import": "./src/server/instanceEnvironment.ts"
     },
-    "./server/instanceIdentity": {
-      "types": "./src/server/instanceIdentity.ts",
-      "import": "./src/server/instanceIdentity.ts"
-    },
     "./server/maintenance": {
       "types": "./src/server/maintenance.ts",
       "import": "./src/server/maintenance.ts"
@@ -86,10 +82,6 @@
     "./server/ModelCatalog": {
       "types": "./src/server/ModelCatalog.ts",
       "import": "./src/server/ModelCatalog.ts"
-    },
-    "./server/nativeProtocolLogging": {
-      "types": "./src/server/nativeProtocolLogging.ts",
-      "import": "./src/server/nativeProtocolLogging.ts"
     },
     "./server/notification": {
       "types": "./src/server/notification.ts",

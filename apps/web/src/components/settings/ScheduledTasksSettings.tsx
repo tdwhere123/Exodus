@@ -56,6 +56,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import { formatRelativeTime } from "../../timestampFormat";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
+import { filterPiRuntimeProviders } from "../../piRuntime";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -1557,7 +1558,7 @@ function ScheduledTaskEditorForm({
     automaticBaseRefs.data === null &&
     automaticBaseRefs.error === null;
   const instanceEntries = providerInstanceEntriesFor(
-    providers,
+    filterPiRuntimeProviders(providers),
     settings,
     selectedProject?.id ?? null,
   );

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts";
+import { PiSettings } from "@t3tools/provider-pi/settings";
+import { makePiTextGeneration } from "@t3tools/provider-pi/server";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as CodexTextGeneration from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { conventionalCommitsTextGenerationPolicy } from "../../apps/server/src/textGeneration/TextGenerationPresets.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
 import { gradePrContent, hasConventionalCommitPrefix } from "./grade.ts";
@@ -23,7 +24,7 @@ const { values } = NodeUtil.parseArgs({
 if (!values.model || !values.out) throw new Error("Use --model <model> --out <directory>.");
 const model = values.model;
 const outputDirectory = values.out;
-const decodeSettings = Schema.decodeUnknownSync(CodexSettings);
+const decodeSettings = Schema.decodeUnknownSync(PiSettings);
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeResults = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -119,13 +120,13 @@ await Effect.runPromise(
     );
     const results = [];
     for (const fixture of selectedFixtures) {
-      const generation = yield* CodexTextGeneration.makeCodexTextGeneration(
-        decodeSettings({ launchArgs: fixture.launchArgs }),
+      const generation = yield* makePiTextGeneration(
+        decodeSettings({ launchArgs: fixture.launchArgs ?? "" }),
       );
       for (let sample = 0; sample < 3; sample++) {
         const generated = yield* generation.generatePrContent({
           cwd,
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model },
+          modelSelection: { instanceId: ProviderInstanceId.make("pi"), model },
           baseBranch: "main",
           headBranch: "fix/retire-legacy-models",
           commitSummary: fixture.commitSummary,

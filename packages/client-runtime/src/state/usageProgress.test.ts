@@ -8,7 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { usageEnvironmentProgress, usageLoadingState, usageProgress } from "./usageProgress.ts";
 
-function summary(refreshing: readonly UsageProviderKind[] = []): UsageSummary {
+function summary(refreshing = false): UsageSummary {
   return {
     contractVersion: USAGE_CONTRACT_VERSION,
     readAt: "2026-09-05T12:00:00Z",
@@ -16,16 +16,23 @@ function summary(refreshing: readonly UsageProviderKind[] = []): UsageSummary {
     sinceDay: UsageDay.make("2026-09-05"),
     untilDay: UsageDay.make("2026-09-05"),
     buckets: [],
-    sources: (["codex", ...refreshing] as const).map((provider) => ({
-      fingerprint: { hostId: "host", provider, resolvedHomePath: "/home", volumeId: "1:1" },
-      status: "ok" as const,
-      scannedFiles: 1,
-      skippedFiles: 0,
-      malformedRecords: 0,
-      distinctSessions: 1,
-      message: null,
-      ...(provider === "codex" ? {} : { refreshing: true as const }),
-    })),
+    sources: [
+      {
+        fingerprint: {
+          hostId: "host",
+          provider: "pi",
+          resolvedHomePath: "/home",
+          volumeId: "1:1",
+        },
+        status: "ok" as const,
+        scannedFiles: 1,
+        skippedFiles: 0,
+        malformedRecords: 0,
+        distinctSessions: 1,
+        message: null,
+        ...(refreshing ? { refreshing: true as const } : {}),
+      },
+    ],
     pricing: { status: "fresh", source: "test", fetchedAt: null, knownModels: 1 },
     scanDurationMs: 1,
   };
@@ -71,18 +78,18 @@ describe("usageProgress", () => {
   });
 
   it("names a slow source without dimming once its environment answers from cache", () => {
-    const partway = environment("a", { isPending: true, summary: summary(["cursor"]) });
-    expect(usageEnvironmentProgress(partway)).toEqual({ phase: "partway", providers: ["cursor"] });
+    const partway = environment("a", { isPending: true, summary: summary(true) });
+    expect(usageEnvironmentProgress(partway)).toEqual({ phase: "partway", providers: ["pi"] });
     expect(usageProgress([partway, environment("b")], options)).toEqual({
       dimmed: false,
-      label: "Updating cursor label…",
+      label: "Updating pi label…",
     });
     expect(
       usageProgress(
-        [partway, environment("b", { isPending: true, summary: summary(["cursor", "grok"]) })],
+        [partway, environment("b", { isPending: true, summary: summary(true) })],
         options,
       ),
-    ).toEqual({ dimmed: false, label: "Updating 2 providers…" });
+    ).toEqual({ dimmed: false, label: "Updating pi label…" });
     expect(usageProgress([{ ...partway, isPending: false }], options)).toEqual({
       dimmed: false,
       label: null,
