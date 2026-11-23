@@ -1,13 +1,11 @@
 import type { ProjectId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import type {
-  ExecutionSnapshot,
-  SkillId,
-} from "../../../../../packages/contracts/src/exodus/execution.ts";
+import type { ExecutionSnapshot, SkillId } from "@t3tools/contracts/exodus";
 
 type CatalogSkill = {
   readonly id: SkillId;
@@ -16,6 +14,11 @@ type CatalogSkill = {
   readonly projectId: ProjectId | null;
   readonly enabled: boolean;
 };
+
+export class ExecutionSkillCatalog extends Context.Reference<ReadonlyArray<CatalogSkill>>(
+  "t3/exodus/runtime/ExecutionSkillCatalog",
+  { defaultValue: () => [] },
+) {}
 
 export const resolveExecutionSkills = Effect.fn("ExodusExecution.resolveSkills")(function* (
   snapshot: Pick<ExecutionSnapshot, "projectId" | "allowedSkillIds">,

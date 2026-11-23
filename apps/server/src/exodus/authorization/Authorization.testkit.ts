@@ -13,13 +13,9 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { admissionLayer } from "../admission/Admission.testkit.ts";
-import { CommandHandlers, makeCommandDispatch } from "../admission/CommandDispatch.ts";
+import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
-import {
-  GrantBotProjectCommand,
-  RevokeBotProjectCommand,
-  projectGrantCommandHandlers,
-} from "./ProjectGrants.ts";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "./ProjectGrants.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
 import type { ExecutionCallerContext } from "./SourceAuthorization.ts";
 
@@ -77,6 +73,7 @@ export const insertBinding = Effect.fn("AuthorizationFixture.insertBinding")(fun
   readonly conversationId: ConversationId;
   readonly botId: BotId;
   readonly kind: ExecutionCallerContext["kind"];
+  readonly generation?: number;
   readonly projectId: ProjectId | null;
   readonly threadId: ThreadId;
 }) {
@@ -86,7 +83,7 @@ export const insertBinding = Effect.fn("AuthorizationFixture.insertBinding")(fun
       binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
       thread_id, status, version, created_at, updated_at
     ) VALUES (
-      ${input.bindingId}, ${input.conversationId}, ${input.botId}, ${input.kind}, 1,
+      ${input.bindingId}, ${input.conversationId}, ${input.botId}, ${input.kind}, ${input.generation ?? 1},
       ${input.projectId}, '/workspace', ${input.threadId}, 'valid', 1, ${now}, ${now}
     )
   `;
@@ -178,9 +175,7 @@ export const roomCaller = caller({
 });
 
 const dispatch = Effect.fn("AuthorizationFixture.dispatch")(function* (envelope: CommandEnvelope) {
-  const run = yield* makeCommandDispatch().pipe(
-    Effect.provideService(CommandHandlers, projectGrantCommandHandlers),
-  );
+  const run = yield* makeCommandDispatch();
   return yield* run(envelope);
 });
 

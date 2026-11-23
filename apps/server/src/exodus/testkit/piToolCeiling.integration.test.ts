@@ -374,4 +374,23 @@ describe("Pinned Pi tool ceiling", () => {
         }),
       ),
   );
+
+  it.live("refuses startup when the required transport preload is absent", () =>
+    scoped(
+      Effect.gen(function* () {
+        const test = yield* fixture([done]);
+        const mcp = yield* Effect.acquireDisposable(Effect.promise(startMcpFixture));
+        const rpc = yield* test.connect(
+          test.launch({
+            mcpSession: test.mcpSession(mcp.endpoint),
+            requireAuthorizedContext: true,
+            requireTransportGuard: true,
+          }),
+        );
+        expect(yield* rpc.exited.pipe(Effect.timeout("10 seconds"))).toBe(1);
+        expect(test.endpoint.requestCount).toBe(0);
+        expect(mcp.calls).toEqual([]);
+      }),
+    ),
+  );
 });

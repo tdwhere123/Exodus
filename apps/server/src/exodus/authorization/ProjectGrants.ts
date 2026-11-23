@@ -15,7 +15,7 @@ import {
   BotProjectGrantPayload,
   GrantBotProjectCommand,
   RevokeBotProjectCommand,
-} from "../../../../../packages/contracts/src/exodus/authorization.ts";
+} from "@t3tools/contracts/exodus";
 
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { requireActiveBot, requireExpectedVersion } from "../admission/CommandPreconditions.ts";

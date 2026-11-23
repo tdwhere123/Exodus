@@ -43,6 +43,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
+import { assertAllProjectsList, authorizeTarget } from "../../../exodus/authorization/McpAccess.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 
@@ -273,6 +274,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
                 ),
               )).projectId
             : yield* resolveProjectId(context, input.projectId);
+        yield* authorizeTarget(scope, { projectId });
         // A retry of an accepted launch replays it: it keeps the model it started
         // with and skips the checks only a new launch needs, which the project
         // may no longer pass, such as a base branch deleted since.
@@ -503,6 +505,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   t3_project_list: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
+      const { caller, scope } = yield* readCaller();
+      if (caller !== undefined) yield* assertAllProjectsList(scope, caller.projectId);
       const projects = yield* access;
       // Identities are resolved: linked environments find this side's project by repository.
       const page = yield* projects
@@ -513,6 +517,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   t3_project_read: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* authorizeTarget(scope, { projectId: input.projectId });
       const projects = yield* access;
       const result = yield* projects.getById(input.projectId).pipe(Effect.mapError(unavailable));
       if (Option.isNone(result))
@@ -581,6 +587,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   t3_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* authorizeTarget(scope, { projectId: input.projectId });
       const projects = yield* Project.ProjectService;
       const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
@@ -590,6 +598,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   ),
   t3_project_delete: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* authorizeTarget(scope, { projectId: input.projectId });
       const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
       if (yield* folders.isScratchProject(input.projectId))
         return yield* new OrchestratorMcpFailure({

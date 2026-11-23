@@ -3,6 +3,7 @@ import { MessageId, ThreadId } from "@t3tools/contracts";
 import {
   BindingId,
   ConversationId,
+  MessageId as RoomMessageId,
   Revision,
   SourceId,
   WorkItemId,
@@ -187,7 +188,7 @@ it.effect("scopes a Room source to that Room and restricted work to a non-Room b
       locator: {
         kind: "room_message" as const,
         roomId,
-        messageId: MessageId.make("message:room"),
+        messageId: RoomMessageId.make("message:room"),
       },
       digest: "digest",
       author: { kind: "user" as const },

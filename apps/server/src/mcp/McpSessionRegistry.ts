@@ -16,6 +16,7 @@ import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 export interface McpCredentialRequest {
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
+  readonly execution?: McpProviderSession.ExecutionRunIdentity;
   /** False omits the preview capability wherever the token is honored. Defaults to full access. */
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
@@ -29,6 +30,9 @@ export interface McpIssuedCredential {
 export interface McpSessionRegistryShape {
   readonly issue: (request: McpCredentialRequest) => Effect.Effect<McpIssuedCredential>;
   readonly resolve: (
+    rawToken: string,
+  ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
+  readonly resolveBarrier?: (
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
@@ -49,6 +53,7 @@ interface AliveMark {
 
 interface CredentialRecord {
   readonly tokenHash: string;
+  readonly purpose: "mcp" | "barrier";
   readonly scope: McpInvocationContext.McpThreadInvocationScope;
   readonly lastAlive: AliveMark;
   /** Set when a request finds the token idle; only `touch` clears it, whatever the clocks do. */
@@ -112,6 +117,8 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const endpoint = NetAddress.isInetAddress(httpServer.address)
     ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
     : "http://127.0.0.1/mcp";
+  const barrierEndpoint = new URL(McpProviderSession.EXECUTION_BARRIER_PATH, endpoint);
+  if (barrierEndpoint.hostname !== "[::1]") barrierEndpoint.hostname = "127.0.0.1";
 
   const hashToken = (token: string) =>
     digest
@@ -124,6 +131,16 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       const providerSessionId = yield* random.uuidV4();
       const rawToken = yield* random.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
       const tokenHash = yield* hashToken(rawToken);
+      const execution = request.execution;
+      const barrier =
+        execution === undefined
+          ? undefined
+          : yield* Effect.gen(function* () {
+              const token = yield* random
+                .randomBytes(32)
+                .pipe(Effect.map(tokenFromBytes), Effect.orDie);
+              return { token, hash: yield* hashToken(token) };
+            });
       const browserToolsAvailable = request.browserToolsAvailable ?? true;
       const scope: McpInvocationContext.McpThreadInvocationScope = {
         environmentId,
@@ -132,6 +149,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           threadId: ThreadId.make(request.threadId),
           providerSessionId,
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
+          ...(execution === undefined ? {} : { execution: Object.freeze({ ...execution }) }),
           subagent: request.subagent === true,
         },
         client: undefined,
@@ -146,7 +164,11 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       };
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
-        next.set(tokenHash, { tokenHash, scope, lastAlive: issuedAlive, expired: false });
+        const record = { scope, lastAlive: issuedAlive, expired: false };
+        next.set(tokenHash, { ...record, tokenHash, purpose: "mcp" });
+        if (barrier !== undefined) {
+          next.set(barrier.hash, { ...record, tokenHash: barrier.hash, purpose: "barrier" });
+        }
         return { records: next };
       });
       return {
@@ -157,6 +179,15 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerInstanceId: scope.thread.providerInstanceId,
           endpoint,
           authorizationHeader: `Bearer ${rawToken}`,
+          ...(execution === undefined || barrier === undefined
+            ? {}
+            : {
+                execution: {
+                  ...execution,
+                  barrierEndpoint: barrierEndpoint.href,
+                  barrierToken: barrier.token,
+                },
+              }),
           browserToolsAvailable: scope.capabilities.has("preview"),
           capabilities: scope.capabilities,
         },
@@ -164,25 +195,28 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     },
   );
 
-  const resolve: McpSessionRegistryShape["resolve"] = Effect.fn("McpSessionRegistry.resolve")(
-    function* (rawToken) {
-      if (rawToken.length === 0) return undefined;
-      const tokenHash = yield* hashToken(rawToken);
-      const alive = yield* currentAliveMark;
-      return yield* SynchronizedRef.modify(state, ({ records }) => {
-        const record = records.get(tokenHash);
-        if (!record || record.expired) return [undefined, { records }] as const;
-        if (idleMs(record.lastAlive, alive) > livenessWindowMs) {
-          const next = new Map(records);
-          next.set(tokenHash, { ...record, expired: true });
-          return [undefined, { records: next }] as const;
-        }
+  const resolve = Effect.fn("McpSessionRegistry.resolve")(function* (
+    rawToken: string,
+    purpose: CredentialRecord["purpose"],
+  ) {
+    if (rawToken.length === 0) return undefined;
+    const tokenHash = yield* hashToken(rawToken);
+    const alive = yield* currentAliveMark;
+    return yield* SynchronizedRef.modify(state, ({ records }) => {
+      const record = records.get(tokenHash);
+      if (!record || record.expired || record.purpose !== purpose) {
+        return [undefined, { records }] as const;
+      }
+      if (idleMs(record.lastAlive, alive) > livenessWindowMs) {
         const next = new Map(records);
-        next.set(tokenHash, { ...record, lastAlive: alive });
-        return [record.scope, { records: next }] as const;
-      });
-    },
-  );
+        next.set(tokenHash, { ...record, expired: true });
+        return [undefined, { records: next }] as const;
+      }
+      const next = new Map(records);
+      next.set(tokenHash, { ...record, lastAlive: alive });
+      return [record.scope, { records: next }] as const;
+    });
+  });
 
   const touch: McpSessionRegistryShape["touch"] = Effect.fn("McpSessionRegistry.touch")(
     function* (threadId) {
@@ -206,7 +240,10 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
 
   return McpSessionRegistry.of({
     issue,
-    resolve,
+    resolve: Effect.fn("McpSessionRegistry.resolve")((rawToken) => resolve(rawToken, "mcp")),
+    resolveBarrier: Effect.fn("McpSessionRegistry.resolveBarrier")((rawToken) =>
+      resolve(rawToken, "barrier"),
+    ),
     touch,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
       function* (providerSessionId) {

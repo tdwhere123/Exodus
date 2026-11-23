@@ -14,6 +14,7 @@ import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { authorizeTarget } from "../../../exodus/authorization/McpAccess.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   IssueLinkFailedError,
@@ -84,6 +85,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(thread) || thread.value.deletedAt !== null) {
       return yield* new IssueThreadNotFoundError({ threadId });
     }
+    yield* authorizeTarget(scope, { threadId, projectId: thread.value.projectId });
     return thread.value;
   });
 
@@ -93,9 +95,10 @@ const make = Effect.gen(function* () {
     select?: { readonly key?: string | undefined; readonly scope?: string | undefined },
   ) {
     // A named project skips the caller's thread, so the capability is checked here too.
-    yield* McpInvocationContext.requireMcpCapability("issues");
+    const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     const projectId = requested ?? (yield* callerThread())?.projectId;
     if (projectId === undefined) return yield* new IssueProjectRequiredError();
+    yield* authorizeTarget(scope, { projectId });
     return yield* issues.projectScope(projectId, select).pipe(
       Effect.catchTags({
         IssueUnavailableError: () => Effect.fail(new IssueProjectNotFoundError({ projectId })),
@@ -111,10 +114,22 @@ const make = Effect.gen(function* () {
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
     input: IssueTargetInput,
   ) {
-    yield* McpInvocationContext.requireMcpCapability("issues");
+    const caller = yield* McpInvocationContext.requireMcpCapability("issues");
     if (input.url !== undefined) {
       const preferred = input.projectId ?? (yield* callerThread())?.projectId;
-      const resolved = yield* issues.resolveUrl(input.url, preferred);
+      const resolved = yield* issues.resolveUrl(
+        input.url,
+        preferred,
+        caller.thread?.execution === undefined
+          ? undefined
+          : Effect.fn("IssuesToolkit.allowResolutionProject")((projectId: ProjectId) =>
+              authorizeTarget(caller, { projectId }).pipe(
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              ),
+            ),
+      );
+      yield* authorizeTarget(caller, { projectId: resolved.projectId });
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();

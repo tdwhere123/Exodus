@@ -12,8 +12,12 @@ import {
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
   T3_PI_TOOL_CEILING_ENV,
+  T3_PI_ALLOWED_SKILLS_ENV,
+  T3_PI_REQUIRE_GUARD_ENV,
 } from "./mcpExtensionSource.ts";
 import { buildPiToolFlags, resolvePiToolCeiling, type PiToolCeiling } from "./toolCeiling.ts";
+import { buildPiSkillArgs } from "./skillFilter.ts";
+import { PI_EXECUTION_GUARD_ENV } from "./transportGuardSource.ts";
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
   "--continue",
@@ -223,6 +227,16 @@ function withoutToolSelectionArgs(args: ReadonlyArray<string>): ReadonlyArray<st
   return filtered;
 }
 
+function withoutSkillArgs(args: ReadonlyArray<string>): ReadonlyArray<string> {
+  const filtered: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === "--skill") index += 1;
+    else if (!arg.startsWith("--skill=")) filtered.push(arg);
+  }
+  return filtered;
+}
+
 function piT3McpExtensionDestPath(cacheDir: string): string {
   return `${cacheDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
 }
@@ -264,6 +278,8 @@ interface PiRpcLaunchInput {
   readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
   readonly toolCeiling?: PiToolCeiling;
   readonly requireAuthorizedContext?: boolean;
+  readonly requireTransportGuard?: boolean;
+  readonly allowedSkills?: Parameters<typeof buildPiSkillArgs>[0];
 }
 
 function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
@@ -299,13 +315,15 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
 } {
   const { extensionPath, endpoint, token, allowedToolIds } = resolvePiExecutionBoundary(input);
   const extensionSafeArgs =
-    input.disableExtensions === true
+    input.disableExtensions === true || input.requireTransportGuard === true
       ? withoutExplicitExtensions(input.launchArgs)
       : input.launchArgs;
+  const skillSafeArgs =
+    input.allowedSkills === undefined ? extensionSafeArgs : withoutSkillArgs(extensionSafeArgs);
   const launchArgs =
     input.disableTools === true || allowedToolIds !== undefined
-      ? withoutToolSelectionArgs(extensionSafeArgs)
-      : extensionSafeArgs;
+      ? withoutToolSelectionArgs(skillSafeArgs)
+      : skillSafeArgs;
   const args = [
     "--mode",
     "rpc",
@@ -317,7 +335,11 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
     ...launchArgs,
     ...(input.shortLived === true && !launchArgs.includes("--offline") ? ["--offline"] : []),
     // Restrictions must follow launch args so user flags cannot re-enable unattended tools/extensions.
-    ...(input.disableExtensions === true ? ["--no-extensions"] : []),
+    ...(input.disableExtensions === true || input.requireTransportGuard === true
+      ? ["--no-extensions"]
+      : []),
+    ...(input.requireTransportGuard ? ["--no-mcp"] : []),
+    ...(input.allowedSkills === undefined ? [] : buildPiSkillArgs(input.allowedSkills)),
     ...(allowedToolIds !== undefined
       ? buildPiToolFlags(allowedToolIds)
       : input.disableTools === true
@@ -334,6 +356,9 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
   delete environment[T3_PI_REQUIRE_MCP_ENV];
   delete environment[T3_PI_TOOL_CEILING_ENV];
+  delete environment[T3_PI_ALLOWED_SKILLS_ENV];
+  delete environment[T3_PI_REQUIRE_GUARD_ENV];
+  delete environment[PI_EXECUTION_GUARD_ENV];
 
   return {
     args,
@@ -350,6 +375,10 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
         ? { [T3_MCP_URL_ENV]: endpoint, [T3_MCP_BEARER_ENV]: token }
         : {}),
       ...(input.requireAuthorizedContext ? { [T3_PI_REQUIRE_MCP_ENV]: "1" } : {}),
+      ...(input.requireTransportGuard ? { [T3_PI_REQUIRE_GUARD_ENV]: "1" } : {}),
+      ...(input.allowedSkills === undefined
+        ? {}
+        : { [T3_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(input.allowedSkills) }),
       ...(allowedToolIds === undefined
         ? {}
         : { [T3_PI_TOOL_CEILING_ENV]: JSON.stringify([...allowedToolIds]) }),

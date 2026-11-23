@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - this fixture controls HTTP response sockets and their timing.
 import * as NodeHttp from "node:http";
 import * as NodeTimersPromises from "node:timers/promises";
+import * as NodeWS from "@effect/platform-node/NodeWS";
 
 interface ModelToolCall {
   readonly id: string;
@@ -13,13 +14,14 @@ type ModelStreamChunk = (
   | { readonly toolCalls: ReadonlyArray<ModelToolCall> }
 ) & { readonly delayMs?: number };
 
-export type ModelReply =
+export type ModelReply = (
   | {
       readonly chunks: ReadonlyArray<ModelStreamChunk>;
       readonly finishDelayMs?: number;
       readonly disconnect?: true;
     }
-  | { readonly status: number; readonly message: string };
+  | { readonly status: number; readonly message: string }
+) & { readonly beforeReply?: () => Promise<void> };
 
 interface CapturedModelRequest {
   readonly method: string | undefined;
@@ -121,6 +123,7 @@ export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<M
         return;
       }
       const reply = replies.shift();
+      await reply?.beforeReply?.();
       if (reply === undefined) {
         sendError(response, 400, "No scripted response for this request");
       } else if ("status" in reply) {
@@ -156,6 +159,54 @@ export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<M
         server.close(() => resolveClose());
         server.closeAllConnections();
       });
+    },
+  };
+}
+
+export async function startLocalCodexEndpoint() {
+  let httpRequests = 0;
+  let responseCreates = 0;
+  const upgrade = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const server = NodeHttp.createServer((_request, response) => {
+    httpRequests++;
+    sendError(response, 400, "Unexpected Codex SSE request");
+  });
+  const ws = new NodeWS.WebSocketServer({
+    server,
+    verifyClient: (_info, done) => {
+      upgrade.resolve();
+      void release.promise.then(() => done(true));
+    },
+  });
+  ws.on("connection", (socket) =>
+    socket.on("message", (message) => {
+      if (String(message).includes('"type":"response.create"')) responseCreates++;
+      socket.close(1011, "Unexpected Codex request frame");
+    }),
+  );
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("Expected a TCP listener");
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}/v1`,
+    upgrade: upgrade.promise,
+    releaseHandshake: release.resolve,
+    get httpRequests() {
+      return httpRequests;
+    },
+    get responseCreates() {
+      return responseCreates;
+    },
+    async [Symbol.asyncDispose]() {
+      release.resolve();
+      for (const client of ws.clients) client.terminate();
+      ws.close();
+      server.closeAllConnections();
+      await server[Symbol.asyncDispose]();
     },
   };
 }

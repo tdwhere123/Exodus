@@ -101,6 +101,13 @@ import {
   pendingBackgroundTurnItems,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
+import * as SqlClient from "effect/sql/SqlClient";
+import {
+  DispatchExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../exodus/runtime/executionSnapshots.ts";
+import { executionDispatchSelection } from "../exodus/runtime/executionStart.ts";
+import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -1637,6 +1644,10 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
   );
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
+  const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const sourceAuthorization = Option.getOrUndefined(
+    yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
+  );
   const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
@@ -7452,6 +7463,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !hasTitleSetBeforeFirstMessage(projection.thread, command.titleSeed);
     if (
       !isNativeMaintenanceCommand(command) &&
+      (yield* DispatchExecutionSnapshot) === undefined &&
       (seedsUntitledThread ||
         (command.createdBy === "user" &&
           // A draft opened by `/compact` is titled after it, so only a chosen title stays here.
@@ -16329,6 +16341,67 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    const snapshotId =
+      command.type === "message.dispatch" ? yield* DispatchExecutionSnapshot : undefined;
+    if (snapshotId !== undefined && command.type === "message.dispatch") {
+      const snapshot = Option.isNone(executionSql)
+        ? undefined
+        : yield* readExecutionSnapshot({ snapshotId }).pipe(
+            Effect.provideService(SqlClient.SqlClient, executionSql.value),
+            mapDispatchError(command),
+          );
+      if (
+        snapshot?.t3ThreadId !== command.threadId ||
+        command.dispatchMode.type === "steer_active"
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The frozen execution cannot be used by this dispatch.",
+        });
+      }
+      command = { ...command, modelSelection: executionDispatchSelection(snapshot.modelSelection) };
+    } else if (command.type === "message.dispatch" && sourceAuthorization !== undefined) {
+      const disposition = yield* sourceAuthorization
+        .authorizeExecution({
+          threadId: command.threadId,
+        })
+        .pipe(mapDispatchError(command));
+      if (disposition.decision === "deny") {
+        const steeringRunId =
+          command.dispatchMode.type === "steer_active"
+            ? command.dispatchMode.targetRunId
+            : undefined;
+        const snapshot =
+          steeringRunId === undefined || Option.isNone(executionSql)
+            ? undefined
+            : yield* readExecutionSnapshot({ runId: steeringRunId }).pipe(
+                Effect.provideService(SqlClient.SqlClient, executionSql.value),
+                mapDispatchError(command),
+              );
+        const allowed =
+          steeringRunId !== undefined &&
+          snapshot !== undefined &&
+          (yield* sourceAuthorization
+            .authorizeExecution({
+              threadId: command.threadId,
+              providerInstanceId: snapshot.modelSelection.instanceId,
+              execution: {
+                runId: steeringRunId,
+                bindingId: snapshot.bindingId,
+                bindingGeneration: snapshot.bindingGeneration,
+              },
+            })
+            .pipe(mapDispatchError(command))).decision === "allow";
+        if (!allowed)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Protected execution requires a frozen snapshot or its live steering Run.",
+          });
+      }
+    }
+
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
     if (limit !== undefined) {
@@ -16484,6 +16557,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       } satisfies OrchestratorV2DispatchResult;
     }
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
+    const executionRun =
+      snapshotId === undefined || command.type !== "message.dispatch"
+        ? undefined
+        : plan.events.find(
+            (event) =>
+              event.type === "run.created" &&
+              event.threadId === command.threadId &&
+              event.payload.userMessageId === command.messageId,
+          );
+    if (snapshotId !== undefined && executionRun?.type !== "run.created") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A frozen execution dispatch must create a Run.",
+      });
+    }
     const committed = yield* eventSink
       .commitCommand({
         commandId: command.commandId,
@@ -16504,6 +16593,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }).pipe(mapDispatchError(command)),
               ],
         effects: plan.effects,
+        ...(snapshotId === undefined || executionRun?.type !== "run.created"
+          ? {}
+          : {
+              execution: {
+                snapshotId,
+                runId: executionRun.payload.id,
+                threadId: executionRun.threadId,
+              },
+            }),
         ...(plan.cancelUnsettledEffects === undefined
           ? {}
           : { cancelUnsettledEffects: plan.cancelUnsettledEffects }),

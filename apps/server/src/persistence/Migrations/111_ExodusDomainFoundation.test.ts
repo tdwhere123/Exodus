@@ -11,7 +11,7 @@ const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
 const setup = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA foreign_keys = ON`;
-  yield* runMigrations();
+  yield* runMigrations({ toMigrationInclusive: 111 });
   return sql;
 });
 
@@ -43,7 +43,7 @@ describe("Exodus domain migration", () => {
         "exodus_source_refs",
       ]);
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
-      expect(yield* runMigrations()).toEqual([]);
+      expect(yield* runMigrations({ toMigrationInclusive: 111 })).toEqual([]);
       expect(
         yield* sql`
         SELECT name, partial FROM pragma_index_list('orchestration_events')
@@ -202,7 +202,9 @@ describe("Exodus domain migration", () => {
       yield* sql`PRAGMA foreign_keys = ON`;
       yield* runMigrations({ toMigrationInclusive: 110 });
       yield* sql`INSERT INTO workflow_marks (run_id, name, count) VALUES ('existing-run', 'mark', 2)`;
-      expect(yield* runMigrations()).toEqual([[111, "ExodusDomainFoundation"]]);
+      expect(yield* runMigrations({ toMigrationInclusive: 111 })).toEqual([
+        [111, "ExodusDomainFoundation"],
+      ]);
       expect(yield* sql`SELECT count FROM workflow_marks WHERE run_id = 'existing-run'`).toEqual([
         { count: 2 },
       ]);

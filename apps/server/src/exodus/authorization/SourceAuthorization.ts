@@ -1,4 +1,5 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId, type ProviderInstanceId } from "@t3tools/contracts";
+import type { ExecutionRunIdentity } from "@t3tools/provider-core/server/mcpSession";
 import {
   type BindingId,
   type BotId,
@@ -18,13 +19,13 @@ import {
   type AuthorizationDecision,
   type AuthorizationDenyReason,
   type ThreadOrProjectTarget,
-} from "../../../../../packages/contracts/src/exodus/authorization.ts";
+} from "@t3tools/contracts/exodus";
 
 export type {
   ExecutionCallerContext,
   AuthorizationDecision,
   ThreadOrProjectTarget,
-} from "../../../../../packages/contracts/src/exodus/authorization.ts";
+} from "@t3tools/contracts/exodus";
 
 const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
 
@@ -206,17 +207,77 @@ const authorizeThreadOrProjectTool = Effect.fn(
   "ExodusSourceAuthorization.authorizeThreadOrProjectTool",
 )(function* (callerThreadId: ThreadId, target: ThreadOrProjectTarget) {
   const live = yield* loadLiveCallerByThread(callerThreadId);
-  if (live === undefined) return allowNative;
+  if (live === undefined) {
+    return "threadId" in target && (yield* loadLiveCallerByThread(target.threadId)) !== undefined
+      ? deny("cross_conversation_denied")
+      : allowNative;
+  }
   const current = requireLiveCaller(live);
   if (!current.ok) return current.decision;
   if ("threadId" in target && target.threadId === callerThreadId) return allowExodus;
   if ("threadId" in target) {
     const peer = yield* loadLiveCallerByThread(target.threadId);
-    if (peer !== undefined && peer.caller.botId !== current.caller.botId) {
+    if (peer !== undefined && !requireLiveCaller(peer).ok) return deny("binding_invalidated");
+    if (
+      peer !== undefined &&
+      (peer.caller.botId !== current.caller.botId ||
+        peer.caller.conversationId !== current.caller.conversationId)
+    ) {
       return deny("cross_conversation_denied");
     }
   }
   return yield* authorizeProjectScope(current.caller, target.projectId);
+});
+
+type ExecutionCredential = {
+  readonly threadId: ThreadId;
+  readonly providerInstanceId?: ProviderInstanceId;
+  readonly execution?: ExecutionRunIdentity;
+};
+
+const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* ({
+  threadId,
+  providerInstanceId,
+  execution,
+}: ExecutionCredential) {
+  const live = yield* loadLiveCallerByThread(threadId);
+  if (execution === undefined) {
+    return live === undefined ? allowNative : deny("binding_invalidated");
+  }
+  if (providerInstanceId === undefined) return deny("binding_invalidated");
+  const active = requireLiveCaller(live);
+  if (!active.ok) return active.decision;
+  const { caller } = active;
+  if (
+    caller.bindingId !== execution.bindingId ||
+    caller.generation !== execution.bindingGeneration
+  ) {
+    return deny("binding_invalidated");
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [run] = yield* sql<{ readonly run_id: string }>`
+      SELECT run.run_id
+      FROM orchestration_v2_projection_runs AS run
+      JOIN exodus_execution_snapshots AS snapshot ON snapshot.run_id = run.run_id
+      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+      WHERE run.run_id = (
+        SELECT run_id FROM orchestration_v2_projection_runs
+        WHERE thread_id = ${threadId} AND status IN ('starting', 'running', 'waiting')
+        ORDER BY ordinal DESC LIMIT 1
+      )
+        AND run.status IN ('starting', 'running', 'waiting')
+        AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+        AND snapshot.binding_id = ${execution.bindingId}
+        AND snapshot.binding_generation = ${execution.bindingGeneration}
+        AND snapshot.thread_id = ${threadId}
+        AND json_extract(snapshot.snapshot_json, '$.projectId') IS ${caller.projectId}
+        AND run.provider_instance_id = ${providerInstanceId}
+        AND json_extract(snapshot.snapshot_json, '$.modelSelection.instanceId') = ${providerInstanceId}
+    `.pipe(Effect.catchTags({ SqlError: asFault }));
+  if (run?.run_id !== execution.runId) return deny("binding_invalidated");
+  return caller.projectId === null
+    ? allowExodus
+    : yield* authorizeGrant(caller.botId, caller.projectId);
 });
 
 export class SourceAuthorization extends Context.Service<
@@ -234,6 +295,9 @@ export class SourceAuthorization extends Context.Service<
       callerThreadId: ThreadId,
       target: ThreadOrProjectTarget,
     ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeExecution: (
+      credential: ExecutionCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
   }
 >()("t3/exodus/authorization/SourceAuthorization") {}
 
@@ -250,6 +314,13 @@ const make = Effect.gen(function* () {
     ),
     authorizeThreadOrProjectTool: Effect.fn("SourceAuthorization.authorizeThreadOrProjectTool")(
       (threadId, target) => run(authorizeThreadOrProjectTool(threadId, target)),
+    ),
+    authorizeExecution: Effect.fn("SourceAuthorization.authorizeExecution")((credential) =>
+      run(
+        sql
+          .withTransaction(authorizeExecution(credential))
+          .pipe(Effect.catchTags({ SqlError: asFault })),
+      ),
     ),
   });
 });

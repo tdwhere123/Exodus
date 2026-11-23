@@ -1,4 +1,5 @@
-import type { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import type { BindingId } from "@t3tools/contracts/exodus";
 import type * as Effect from "effect/Effect";
 
 /**
@@ -7,6 +8,14 @@ import type * as Effect from "effect/Effect";
  */
 export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";
 
+export interface ExecutionRunIdentity {
+  readonly runId: RunId;
+  readonly bindingId: BindingId;
+  readonly bindingGeneration: number;
+}
+
+export const EXECUTION_BARRIER_PATH = "/mcp/execution-permit";
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -14,6 +23,10 @@ export interface McpProviderSessionConfig {
   readonly providerInstanceId: ProviderInstanceId;
   readonly endpoint: string;
   readonly authorizationHeader: string;
+  readonly execution?: ExecutionRunIdentity & {
+    readonly barrierEndpoint: string;
+    readonly barrierToken: string;
+  };
   /** Omit preview_* instructions when the user withholds agent browser access. */
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;

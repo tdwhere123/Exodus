@@ -1,17 +1,21 @@
 import type { RunId, ThreadId } from "@t3tools/contracts";
 import type { BindingId } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  ExecutionSnapshot,
-  type ExecutionSnapshotId,
-} from "../../../../../packages/contracts/src/exodus/execution.ts";
+import { ExecutionSnapshot, type ExecutionSnapshotId } from "@t3tools/contracts/exodus";
 
 const SnapshotJson = Schema.fromJsonString(ExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);
 const decodeSnapshot = Schema.decodeUnknownEffect(SnapshotJson);
+
+// Only in-process admission can attach a frozen snapshot to a T3 dispatch.
+export class DispatchExecutionSnapshot extends Context.Reference<ExecutionSnapshotId | undefined>(
+  "t3/exodus/runtime/DispatchExecutionSnapshot",
+  { defaultValue: () => undefined },
+) {}
 
 // Let admission's transaction commit the snapshot, receipt and outbox together.
 export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freeze")(function* (
@@ -77,6 +81,12 @@ export const associateExecutionRun = Effect.fn("ExodusExecutionSnapshots.associa
     UPDATE exodus_execution_snapshots SET run_id = ${input.runId}
     WHERE snapshot_id = ${input.snapshotId} AND thread_id = ${input.threadId}
       AND (run_id IS NULL OR run_id = ${input.runId})
+      AND EXISTS (
+        SELECT 1 FROM exodus_execution_bindings AS binding
+        WHERE binding.binding_id = exodus_execution_snapshots.binding_id
+          AND binding.generation = exodus_execution_snapshots.binding_generation
+          AND binding.thread_id = exodus_execution_snapshots.thread_id AND binding.status = 'valid'
+      )
     RETURNING snapshot_id
   `;
     return rows.length === 1;

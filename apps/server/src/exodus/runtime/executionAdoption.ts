@@ -1,18 +1,25 @@
 import type { RunId } from "@t3tools/contracts";
+import type { ProviderAdapterV2SessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   ActualExecutionAdoption,
+  ExplicitPiModelSelection,
   type ExecutionSnapshot,
-} from "../../../../../packages/contracts/src/exodus/execution.ts";
+  type SkillId,
+  type WorkspaceIdentity,
+} from "@t3tools/contracts/exodus";
 import { readExecutionSnapshot } from "./executionSnapshots.ts";
 import { sameWorkspace } from "./executionStart.ts";
 
 const AdoptionJson = Schema.fromJsonString(ActualExecutionAdoption);
 const encodeAdoption = Schema.encodeEffect(AdoptionJson);
 const decodeAdoption = Schema.decodeUnknownEffect(AdoptionJson);
+const decodeModel = Schema.decodeUnknownOption(ExplicitPiModelSelection);
 
 type AdoptionObservation = Omit<ActualExecutionAdoption, "snapshotId" | "discrepancies">;
 
@@ -73,6 +80,60 @@ export const recordExecutionAdoption = Effect.fn("ExodusExecutionAdoption.record
   `;
   return adoption;
 });
+
+export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoption.observeProvider")(
+  function* (input: {
+    readonly runId: RunId;
+    readonly session: ProviderAdapterV2SessionRuntime;
+    readonly workspaceIdentity: WorkspaceIdentity;
+    readonly multiRootDegraded: boolean | null;
+    readonly toolPolicyRevision: ExecutionSnapshot["toolPolicyRevision"];
+    readonly skills: ReadonlyArray<{
+      readonly id: SkillId;
+      readonly name: string;
+      readonly path: string;
+    }>;
+  }) {
+    const { session, skills } = input;
+    const observed = Option.getOrUndefined(
+      yield* (session.observeExecution ?? Effect.undefined).pipe(Effect.option),
+    );
+    const modelSelection =
+      observed === undefined
+        ? null
+        : Option.getOrNull(
+            decodeModel({
+              instanceId: session.instanceId,
+              model: observed.model,
+              effort: observed.effort,
+            }),
+          );
+    const adoptedSkills =
+      observed === undefined
+        ? null
+        : observed.skills.flatMap((actual) =>
+            skills
+              .filter((skill) => skill.path === actual.path && skill.name === actual.name)
+              .map(({ id }) => id),
+          );
+    const adoption = yield* recordExecutionAdoption({
+      runId: input.runId,
+      observedAt: DateTime.formatIso(yield* DateTime.now),
+      modelSelection,
+      workspaceIdentity: input.workspaceIdentity,
+      multiRootDegraded: input.multiRootDegraded,
+      toolPolicyRevision: observed === undefined ? null : input.toolPolicyRevision,
+      skillIds: adoptedSkills,
+    });
+    return (
+      observed !== undefined &&
+      adoption !== undefined &&
+      !adoption.discrepancies.includes("model_mismatch") &&
+      !adoption.discrepancies.includes("model_unobserved") &&
+      observed.skills.length === adoptedSkills?.length
+    );
+  },
+);
 
 export const listExecutionAdoptions = Effect.fn("ExodusExecutionAdoption.list")(function* (
   runId: RunId,

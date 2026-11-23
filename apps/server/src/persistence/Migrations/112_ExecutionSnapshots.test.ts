@@ -5,10 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  ExecutionSnapshot,
-  ExecutionSnapshotId,
-} from "../../../../../packages/contracts/src/exodus/execution.ts";
+import { ExecutionSnapshot, ExecutionSnapshotId } from "@t3tools/contracts/exodus";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,

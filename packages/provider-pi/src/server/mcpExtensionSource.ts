@@ -2,6 +2,7 @@
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { canonicalizeToolId, makeIsToolAllowed } from "./toolCeiling.ts";
+import { allowsPiSkillCommand } from "./skillFilter.ts";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
@@ -11,6 +12,8 @@ export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
 export const T3_PI_TOOL_CEILING_ENV = "T3_PI_TOOL_CEILING";
 export const T3_PI_REQUIRE_MCP_ENV = "T3_PI_REQUIRE_MCP";
+export const T3_PI_REQUIRE_GUARD_ENV = "T3_PI_REQUIRE_GUARD";
+export const T3_PI_ALLOWED_SKILLS_ENV = "T3_PI_ALLOWED_SKILLS";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -29,6 +32,8 @@ const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const TOOL_CEILING_ENV = ${JSON.stringify(T3_PI_TOOL_CEILING_ENV)};
 const REQUIRE_MCP_ENV = ${JSON.stringify(T3_PI_REQUIRE_MCP_ENV)};
+const REQUIRE_GUARD_ENV = ${JSON.stringify(T3_PI_REQUIRE_GUARD_ENV)};
+const ALLOWED_SKILLS_ENV = ${JSON.stringify(T3_PI_ALLOWED_SKILLS_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
@@ -37,6 +42,7 @@ const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
 const canonicalizeToolId = (${canonicalizeToolId.toString()});
 const isToolAllowed = (${makeIsToolAllowed.toString()})(canonicalizeToolId);
+const allowsSkillCommand = (${allowsPiSkillCommand.toString()});
 
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
@@ -261,7 +267,17 @@ function createMcpClient(endpoint: string, token: string) {
 
 export default async function t3McpExtension(pi: ExtensionAPI) {
   const endpoint = env(URL_ENV);
-  const token = env(TOKEN_ENV);
+  const requiresGuard = env(REQUIRE_GUARD_ENV) === "1";
+  const guard = (globalThis as typeof globalThis & {
+    __exodusTransportGuard?: { enableBridge(token: string): void; bridgeToken(): string };
+  }).__exodusTransportGuard;
+  const token = guard?.bridgeToken() ?? env(TOKEN_ENV);
+  if (requiresGuard && !guard) {
+    process.stderr.write("Protected Pi execution requires the transport guard.\\n");
+    process.exit(1);
+  }
+  const configuredSkills = env(ALLOWED_SKILLS_ENV);
+  const allowedSkills = configuredSkills === undefined ? undefined : JSON.parse(configuredSkills);
   if (env(REQUIRE_MCP_ENV) === "1" && (!endpoint?.trim() || !token?.trim())) {
     // Pi logs extension factory and lifecycle failures and can keep running.
     process.stderr.write("Authorized Pi execution requires the T3 MCP endpoint and bearer token.\\n");
@@ -288,9 +304,15 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Keep skill chips in the request. Pi expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
-    if (!event.text.includes("$")) return;
-    const commands = pi.getCommands().filter((command) => command.source === "skill");
+    const commands = pi.getCommands().filter((command) => command.source === "skill" &&
+      (allowedSkills === undefined || allowsSkillCommand(allowedSkills, command)));
     const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
+    if (allowedSkills !== undefined && nativeSkill !== undefined &&
+        !commands.some((command) => command.name === "skill:" + nativeSkill)) {
+      ctx.ui.notify("This skill is outside the Pi execution allowlist.", "warning");
+      return { action: "handled" };
+    }
+    if (!event.text.includes("$")) return;
     const seen = new Set<string>(nativeSkill === undefined ? [] : [nativeSkill]);
     const blocks: string[] = [];
     for (const match of event.text.matchAll(/(^|\\s)\\$([^\\s]+)(?=\\s|$)/g)) {
@@ -504,7 +526,17 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // CLI extensions load before builtins, and Pi keeps the first registration
   // of a tool name. Register now so the bridge owns the T3 namespace even when
   // mcp.json configures it; retry a failed connection at session_start.
-  await ensureStarted().catch(() => undefined);
+  if (requiresGuard) {
+    try {
+      await ensureStarted();
+      guard!.enableBridge(token);
+    } catch {
+      process.stderr.write("Authorized Pi execution could not initialize its MCP bridge.\\n");
+      process.exit(1);
+    }
+  } else {
+    await ensureStarted().catch(() => undefined);
+  }
 
   const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
     if (!supportsExposure) return;

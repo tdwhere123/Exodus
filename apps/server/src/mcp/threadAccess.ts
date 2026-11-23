@@ -28,6 +28,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { authorizeTarget, targetVisible } from "../exodus/authorization/McpAccess.ts";
 
 const delegatedTaskPrefix = "thread:delegated-task:";
 
@@ -69,7 +70,14 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
   let suggested: ThreadId | null = null;
   for (const candidate of candidateThreadIds(threadId, scope.environmentId)) {
     const shell = yield* threads.getThreadShell(candidate).pipe(Effect.orElseSucceed(() => null));
-    if (shell !== null && shell.deletedAt === null) {
+    if (
+      shell !== null &&
+      shell.deletedAt === null &&
+      (yield* targetVisible(scope, {
+        threadId: candidate,
+        projectId: shell.projectId,
+      }))
+    ) {
       suggested = candidate;
       break;
     }
@@ -258,6 +266,7 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
       "The thread was not found.",
     );
   }
+  yield* authorizeTarget(context.scope, { threadId: targetId, projectId: shell.projectId });
   const projection = yield* context.threads
     .getProjectThreadRecords({ projectId: shell.projectId, threadId: targetId }, fields, {
       turnItemTypes: ["user_input_request"],

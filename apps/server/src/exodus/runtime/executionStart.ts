@@ -7,7 +7,7 @@ import {
   ExplicitPiModelSelection,
   StartValidationFailure,
   type WorkspaceIdentity,
-} from "../../../../../packages/contracts/src/exodus/execution.ts";
+} from "@t3tools/contracts/exodus";
 import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 

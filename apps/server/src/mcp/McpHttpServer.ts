@@ -16,7 +16,13 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  HttpBody,
+  HttpEffect,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import {
   AuthSessionId,
   DeviceToolError,
@@ -57,6 +63,8 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as McpWebhookTransport from "./McpWebhookTransport.ts";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
+import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
+import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
@@ -284,6 +292,15 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
+  const sourceAuthorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
+  const protectedSessions = yield* Cache.make({
+    capacity: 10_000,
+    timeToLive: Duration.hours(24),
+    lookup: (_id: string) =>
+      Effect.die(
+        "MCP session ownership must be assigned at initialization.",
+      ) as Effect.Effect<string>,
+  });
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
@@ -363,6 +380,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
       });
     }
+    if (
+      invocation.thread !== undefined &&
+      !(yield* ExecutionPermitHttp.allowProviderCredential(sourceAuthorization, invocation.thread))
+    ) {
+      return HttpServerResponse.empty({ status: 403 });
+    }
     const asked = withModeLimit(withSenderThread(invocation, request), request);
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
@@ -388,11 +411,49 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
+    const sessionId = request.headers["mcp-session-id"];
+    const owner =
+      sessionId === undefined
+        ? undefined
+        : Option.getOrUndefined(yield* Cache.getOption(protectedSessions, sessionId));
+    const protectedRun = admitted.thread?.execution !== undefined;
+    if (
+      sessionId !== undefined &&
+      (protectedRun || owner !== undefined) &&
+      owner !== admitted.requestNamespace
+    ) {
+      return HttpServerResponse.empty({ status: 403 });
+    }
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
     const linkExpiresAt = admitted.client?.linkExpiresAt;
     return yield* httpEffect.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, admitted),
+      (effect) =>
+        Option.isSome(sourceAuthorization)
+          ? Effect.provideService(
+              effect,
+              SourceAuthorization.SourceAuthorization,
+              sourceAuthorization.value,
+            )
+          : effect,
       Effect.map(normalizeMcpHttpResponse),
+      // Effect's MCP transport adds the new id in its pre-response handler.
+      Effect.tap(() =>
+        protectedRun
+          ? HttpEffect.appendPreResponseHandler((_request, response) => {
+              if (response.status >= 300) return Effect.succeed(response);
+              if (request.method === "DELETE" && sessionId !== undefined) {
+                return Cache.invalidate(protectedSessions, sessionId).pipe(Effect.as(response));
+              }
+              const issued = response.headers["mcp-session-id"];
+              return issued === undefined
+                ? Effect.succeed(response)
+                : Cache.set(protectedSessions, issued, admitted.requestNamespace).pipe(
+                    Effect.as(response),
+                  );
+            })
+          : Effect.void,
+      ),
       Effect.map((response) => endWithSession(response, request, admitted.client)),
       Effect.map((response) =>
         linkExpiresAt === undefined
@@ -1558,6 +1619,7 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents),
+export const layer = Layer.merge(
+  layerMcpTransport(Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents)),
+  ExecutionPermitHttp.layer,
 );

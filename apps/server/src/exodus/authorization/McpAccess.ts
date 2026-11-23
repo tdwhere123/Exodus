@@ -24,7 +24,16 @@ export const authorizeTarget = Effect.fn("ExodusMcpAccess.authorizeTarget")(func
   const callerThreadId = scope.thread?.threadId;
   if (callerThreadId === undefined) return undefined;
   const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
-  if (Option.isNone(authorization)) return undefined;
+  if (Option.isNone(authorization)) {
+    if (scope.thread?.execution !== undefined) return yield* lookupFailed;
+    return undefined;
+  }
+  if (scope.thread?.execution !== undefined) {
+    const caller = yield* authorization.value
+      .authorizeExecution(scope.thread)
+      .pipe(Effect.mapError(() => lookupFailed));
+    if (caller.decision === "deny") return yield* denied(caller.reason);
+  }
   const decision = yield* authorization.value
     .authorizeThreadOrProjectTool(callerThreadId, target)
     .pipe(Effect.mapError(() => lookupFailed));
@@ -32,14 +41,17 @@ export const authorizeTarget = Effect.fn("ExodusMcpAccess.authorizeTarget")(func
   return decision;
 });
 
-const targetVisible = Effect.fn("ExodusMcpAccess.targetVisible")(function* (
+export const targetVisible = Effect.fn("ExodusMcpAccess.targetVisible")(function* (
   scope: McpInvocationScope,
   target: ThreadOrProjectTarget,
 ) {
   const callerThreadId = scope.thread?.threadId;
   if (callerThreadId === undefined) return true;
   const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
-  if (Option.isNone(authorization)) return true;
+  if (Option.isNone(authorization)) {
+    if (scope.thread?.execution !== undefined) return yield* lookupFailed;
+    return true;
+  }
   const decision = yield* authorization.value
     .authorizeThreadOrProjectTool(callerThreadId, target)
     .pipe(Effect.mapError(() => lookupFailed));

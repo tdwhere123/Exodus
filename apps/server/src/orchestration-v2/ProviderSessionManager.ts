@@ -57,6 +57,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import type { ExecutionRunIdentity } from "@t3tools/provider-core/server/mcpSession";
+import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -247,6 +249,7 @@ export interface ProviderSessionManagerV2Shape {
     readonly providerSessionId: ProviderSessionId;
     readonly modelSelection: ModelSelection;
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+    readonly execution?: ProviderAdapter.ProtectedProviderExecution;
     readonly resumeFromSession?: OrchestrationV2ProviderSession;
     readonly initialNativeThreadId?: string;
     readonly initialProviderItemIdentityVersion?: 2;
@@ -323,6 +326,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 >()("t3/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
+  readonly execution?: ExecutionRunIdentity;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** null marks an unknown catalog; undefined means MCP refresh is not configured. */
@@ -472,6 +476,9 @@ export const layerWithOptions = (
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
+      const sourceAuthorization = yield* Effect.serviceOption(
+        SourceAuthorization.SourceAuthorization,
+      );
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
@@ -606,6 +613,7 @@ export const layerWithOptions = (
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
+        execution?: ExecutionRunIdentity,
       ): Effect.Effect<PreparedMcpCredential> =>
         options.configureMcp === false
           ? mcpSessions
@@ -653,6 +661,9 @@ export const layerWithOptions = (
                     resolved !== undefined &&
                     resolved.thread.threadId === threadId &&
                     resolved.thread.providerInstanceId === providerInstanceId &&
+                    resolved.thread.execution?.runId === execution?.runId &&
+                    resolved.thread.execution?.bindingId === execution?.bindingId &&
+                    resolved.thread.execution?.bindingGeneration === execution?.bindingGeneration &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
                     // A failed capability read cannot tell that the live credential is wrong.
@@ -672,6 +683,7 @@ export const layerWithOptions = (
                   browserToolsAvailable,
                   capabilities,
                   subagent,
+                  ...(execution === undefined ? {} : { execution }),
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
@@ -3201,6 +3213,31 @@ export const layerWithOptions = (
           sessionOpen.withLock(
             input.providerSessionId,
             Effect.gen(function* () {
+              const execution = input.execution?.identity;
+              const refuse = (cause: string) =>
+                new ProviderSessionOpenError({
+                  instanceId: input.modelSelection.instanceId,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                });
+              if (Option.isSome(sourceAuthorization)) {
+                const allowed = yield* sourceAuthorization.value
+                  .authorizeExecution({
+                    threadId: input.threadId,
+                    providerInstanceId: input.modelSelection.instanceId,
+                    ...(execution === undefined ? {} : { execution }),
+                  })
+                  .pipe(
+                    Effect.map((decision) => decision.decision === "allow"),
+                    Effect.orElseSucceed(() => false),
+                  );
+                if (!allowed) return yield* refuse("The thread has no live Run authorization.");
+              } else if (execution !== undefined) {
+                return yield* refuse("Run authorization is unavailable.");
+              }
+              if (execution !== undefined && options.configureMcp === false) {
+                return yield* refuse("Protected execution requires MCP configuration.");
+              }
               const cwd = input.runtimePolicy.cwd;
               if (cwd !== null) {
                 const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
@@ -3216,7 +3253,23 @@ export const layerWithOptions = (
               }
               const key = sessionKey(input.providerSessionId);
               const live = (yield* Ref.get(sessions)).get(key);
-              if (live !== undefined) yield* releaseForLinkedEnvironments(live);
+              if (
+                live !== undefined &&
+                (live.execution?.runId !== execution?.runId ||
+                  live.execution?.bindingId !== execution?.bindingId ||
+                  live.execution?.bindingGeneration !== execution?.bindingGeneration)
+              ) {
+                if (live.busyTurns.size > 0)
+                  return yield* refuse("The previous Run still owns this provider session.");
+                // Native sessions can resume on a fresh process. An older process or retry
+                // must never acquire the successor Run's immutable credential.
+                yield* releaseEntry({
+                  providerSessionId: input.providerSessionId,
+                  reason: "manual_shutdown",
+                });
+              } else if (live !== undefined) {
+                yield* releaseForLinkedEnvironments(live);
+              }
               const existing = (yield* Ref.get(sessions)).get(key);
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);
@@ -3251,6 +3304,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
+                execution,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;
@@ -3273,6 +3327,7 @@ export const layerWithOptions = (
                     providerSessionId: input.providerSessionId,
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
+                    ...(input.execution === undefined ? {} : { execution: input.execution }),
                     promptSuggestions: promptSuggestionsEnabled,
                     ...(input.resumeFromSession === undefined
                       ? {}
@@ -3324,6 +3379,7 @@ export const layerWithOptions = (
               >(new Map());
               const exposedRuntime = decorateRuntime(runtime, eventSubscribers);
               const entry: LiveSessionEntry = {
+                ...(execution === undefined ? {} : { execution }),
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 openedWithLinkedEnvironments,

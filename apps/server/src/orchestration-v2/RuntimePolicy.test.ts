@@ -20,10 +20,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import {
-  ExecutionSnapshot,
-  ExecutionSnapshotId,
-} from "../../../../packages/contracts/src/exodus/execution.ts";
+import { ExecutionSnapshot, ExecutionSnapshotId } from "@t3tools/contracts/exodus";
 import {
   resolveExecutionWorkspace,
   validateExecutionModelSelection,

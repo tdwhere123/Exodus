@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { SkillId } from "../../../../../packages/contracts/src/exodus/execution.ts";
+import { SkillId } from "@t3tools/contracts/exodus";
 import { resolveExecutionSkills } from "./skillResolution.ts";
 
 const projectA = ProjectId.make("project-a");
