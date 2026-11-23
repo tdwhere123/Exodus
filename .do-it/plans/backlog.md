@@ -9,7 +9,7 @@ T3 自带功能全部保留（D24）。一期后端由 [B12](backend/B12-inherit
 | 功能 | T3 主要位置 | 一期呈现 | 后续 Bot 化含义 | 优先级 |
 | --- | --- | --- | --- | --- |
 | 定时任务与 Webhook | `apps/server/src/scheduledTasks/`、`apps/web/src/routes/_chat.settings.scheduled-tasks.tsx` | 设置次级入口；B12 区分执行责任 Bot 与发布位置 | 任务由指定 Bot 执行，结果可发至 Main 或 Room，例如“每天 8 点让情报 Bot 在它的 Main 发早报” | P1 |
-| 手机端、远程连接、配对、跨环境 | `apps/mobile/`、`apps/server/src/peer/`、`apps/server/src/cloud/`、`apps/web/src/routes/pair.tsx` | 设置“连接与访问”；首发不主改 | 手机端改成 Bot/Room 优先的随身聊天，可收 Worker 通知、点审批；远程环境变成“让 Bot 去另一台机器干活” | P1 |
+| 手机端、远程连接、配对、跨环境 | `apps/mobile/`、`apps/server/src/peer/`、`apps/server/src/cloud/`、`apps/web/src/routes/pair.tsx` | 设置“连接与访问”；模块完整保留，只关闭官方云默认连接与部署工作流 | **Exodus Connect**（前后端改造完成后）：自有 Relay 部署、身份系统、移动端接入；手机端改成 Bot/Room 优先的随身聊天，可收 Worker 通知、点审批；远程环境变成“让 Bot 去另一台机器干活” | P1 |
 | 浏览器预览与自动化 | `apps/server/src/preview/`、`apps/web/src/components/preview/` | 右栏可选页签 | 用户与 Bot 共享的浏览器工作台，标签按 Bot/Worker 归属 | P1 |
 | Pull Requests 与 Review Guide | `apps/server/src/pullRequest/`、`apps/web/src/routes/_chat.pull-requests.tsx` | 次级“工作区与工具”入口 | 把 PR 交给某个 Bot 审查或盯盘，以 WorkItem 回报到 Main 或 Room | P2 |
 | Issues（Linear / Forge） | `apps/server/src/issue/`、`apps/web/src/routes/_chat.issues.tsx` | 次级入口 | 一键交给某个 Bot/Room，映射为 WorkItem 并同步状态 | P2 |

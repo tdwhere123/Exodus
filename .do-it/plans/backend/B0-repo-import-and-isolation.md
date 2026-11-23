@@ -25,6 +25,7 @@
   - 端口与身份：替换生产端口 `3773`（`apps/server/src/config.ts:30`）与开发端口 `13773/5733`（`scripts/dev-runner.ts:29`）；Cookie 基础名（`apps/server/src/auth/utils.ts:15`）、服务标识（`apps/server/src/cloud/bootService.ts:64`）、CLI 名、socket、锁与缓存路径；桌面与手机的 app ID、scheme、userData（`apps/mobile/app.config.ts:86`）改为 Exodus 值，发布触发器先关闭。
   - Pi 目录：Pi 实例的 agent/session 目录指向 Exodus 数据目录下的私有路径，状态探测、模型枚举、usage reader（`packages/provider-pi/src/server/usage.ts:180` 会回落到 `~/.pi/agent/sessions`）、fork 与恢复使用同一组目录。
   - 外部默认值：关闭遥测默认开启（`apps/server/src/telemetry/AnalyticsService.ts:68`）、T3 官方更新源（`packages/shared/src/cliRelease.ts:6`）、托管 Web/Relay/Clerk 默认值（`packages/shared/src/connectAuth.ts:10`、`apps/server/src/cloud/publicConfig.ts:94`）；未配置自有端点时返回明确的能力状态。
+  - **保留 T3 Connect**：Connect 客户端协议、Relay 合同、设备配对及相关实现（`apps/server/src/cloud/`、`apps/server/src/peer/`、`packages/shared/src/connectAuth.ts`、`apps/web/src/routes/{pair,connect}.tsx`、`apps/mobile/` 等）**只关闭官方云服务的默认连接与部署工作流，不删除模块、不破坏其构建与测试**。Exodus Connect 的部署、身份系统与移动端接入在前后端改造完成后另行规划（见 backlog）。
   - 仓库自动化：停用上游的部署、发包、签名、预览发布、issue 机器人与外部通知工作流（如 `.github/workflows/deploy-relay.yml`），保留本地构建检查。
 - **handbook 重置**：删除 DSH 时代的 `docs/handbook/{native-wiring,source-build,isolation,versions}.md`。handbook 保持精简，只有以下两份，不复制 `.do-it/specs` 或 T3 `docs/internals` 已有内容；版本与工具链只记在 `pins.json`，handbook 引用它：
   - `docs/handbook/README.md`：代码级手册入口与导入后的全量门禁命令。基于固定版根脚本 `build`、`typecheck`、`lint`、`test`，说明 `check:changed` 的用途与适用条件。

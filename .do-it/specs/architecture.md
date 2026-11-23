@@ -179,6 +179,6 @@ T3 在 Pi 侧停止时会 `clear_queue` 清掉 Pi 内部未读插话（`packages
 
 - 使用独立数据目录与生产/开发端口、Cookie 名、服务标识、CLI 名、socket 和锁。启动时不从 T3 数据目录复制数据。固定版落点见 B0。
 - Pi 的 agent/session 目录独立，usage reader 不得回落到 `~/.pi/agent/sessions`。
-- 关闭遥测、T3 官方更新源、托管连接默认值与上游 CI 自动部署。
+- 关闭遥测、T3 官方更新源、托管连接默认值与上游 CI 自动部署。T3 Connect 的客户端协议、Relay 合同、设备配对及相关实现保留，只关闭官方云默认连接与部署工作流，不删除模块。
 - 保留 T3 MIT 全文与版权声明；`NOTICE` 写明来源、固定版本与 Exodus 修改。
 - 测试默认零付费模型调用、零真实用户数据：Pi 连接本地可编程测试端点，不读 `~/.t3`、`~/.pi`、`~/.codex`、`~/.claude`、`.env`。

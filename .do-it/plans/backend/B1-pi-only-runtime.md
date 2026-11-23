@@ -28,6 +28,7 @@
 - `provider-core` 与 `ProviderSwitchService` 中 Pi 依赖的部分必须保留（`packages/provider-pi/package.json:29`、`packages/provider-core/src/server/mcpSession.ts:10`、`apps/server/src/orchestration-v2/ProviderSwitchService.ts:67`）；只删跨 runtime 的死分支。
 - 不误删 source-control provider、secret provider，或 Pi 内的 OpenAI/Anthropic/Google/OpenRouter/自定义模型连接。
 - MCP Apps 代码保留（Pi 未实现，见 [backlog](../backlog.md)）。
+- T3 Connect 客户端协议、Relay 合同、设备配对及相关实现保留；清理 driver 时只删其中与非 Pi runtime 直接耦合的分支，不删模块，不破坏其构建与测试。
 
 ## 写入范围
 
