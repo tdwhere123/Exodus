@@ -31,7 +31,7 @@
 | `EffectWorker.ts:353`、`ProviderContinuationService.ts:165`、`ProjectionStore.ts:6795`、`ProviderTurnStartService.ts:571` | 已失效 effect 在执行前作废；普通下一回合不偷偷收到 UI-only 工作正文；能由现有 `disposed` 检查满足的只加回归 |
 | `ThreadManagementService.ts:131`、`apps/server/src/ws.ts:2023` | 受信用户命令与投影；WS、MCP、CLI、远端工具采用相同绑定检查，不能通过编辑载荷给 Worker 升级 wake |
 
-- **Worker 内容**：不加载人格、不继承完整父历史、不注册人格工具；只给 brief、授权来源、项目说明与全局/项目 Skills。
+- **Worker 内容**：不加载人格、不继承完整父历史、不注册人格工具；只给 brief、授权来源与项目说明。Skills 为发起 Bot 的启用集合与目标项目可用 Skills 的交集（B5 的配置合同），可由 WorkItem 显式收窄，写入 Worker 的 `allowedSkillIds`。
 - **提问与审批（D19）**：保持为子线程真实 runtime request（`apps/server/src/orchestration-v2/RuntimeRequestService.ts:78`），投影到原任务锚点与全局待处理。只有用户主体能按 `childThreadId + requestId` 回答，重复回答不重复提交。父 Bot 或其他 Bot 经 `t3_pending_request` 或线程工具回答入口（`apps/server/src/mcp/toolkits/thread/handlers.ts:265`）提交的答案被拒，同步等待（`OrchestratorMcpService.ts:2018`）只返回状态。
 - **结果**：发布时校验原 Attempt、取消状态、来源与目标可见性；超时未知先对账；“界面已送达 / 用户已查看”单独记录。本卡定义 L1 Worker 委派行的数据合同。
 

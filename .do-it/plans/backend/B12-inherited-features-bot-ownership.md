@@ -13,6 +13,7 @@ T3 自带的、会主动产生工作或对 Bot 暴露能力的功能，在后端
 ## 范围内
 
 - **主动工作归属**：定时任务、Webhook 与保留的主动监听分别记录必填的执行责任 `botId`，以及发布位置 `conversationId` 或 `roomId`。定时任务扩展 `apps/server/src/scheduledTasks/ScheduledTaskService.ts:418` 现有的 `projectId/threadId/threadMode`，保留项目与稳定触发键。触发与重派发时重新解析该 Bot 的绑定与权限。执行责任 Bot 归档、被移出发布 Room 或遭项目撤权时暂停或拒绝。更换主 Bot 或 Coordinator 不改变执行责任，重复触发按触发键幂等。
+- **主动工作登记接口**：提供按执行责任 Bot 查询、暂停、重新指定责任 Bot、删除登记及其触发器的接口，供 B11 的归档与永久删除编排调用；编排本身归 B11。
 - **PR / Issues / Workflows 交办**：“交给某个 Bot/Room”的命令，经 B8 的 `work.startWorker` 或对应会话的正常发送路径建立 WorkItem 并固定 origin；不新增绕过接纳器的派发路径。
 - **通知**：推送载荷只含工作状态与指向 Bot/Room 锚点的深链；打开后重新鉴权；进入页面不唤醒模型。
 - **远程环境与手机配对**：透传并保留 T3 现有 `environmentId`。核实设备配对映射到同一个人类主体且不生成新 Bot，记录结论。

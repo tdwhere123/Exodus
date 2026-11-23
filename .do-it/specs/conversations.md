@@ -10,6 +10,7 @@
 - 用户口头描述的定位可作为新 Bot 的初始人格种子（写入 Bot 长期约定的首个版本）；没有描述则为空。
 - 第一个 Bot 自动成为主 Bot；主 Bot 被归档且无其他活跃 Bot 时回到首次创建。
 - 一期 Bot 不能创建与其他 Bot 的私下会话（D02）。
+- **Skills**：每个 Bot 的 Skills 由**用户**按稳定 Skill ID 启用/禁用（默认全部启用），Bot 不能自改。来源只有 Pi 全局 Skills 与当前执行项目的 Skills（Pi 原生 loader 按 cwd 发现），一期无 Bot 私有 Skill；同名冲突沿用 Pi 原生优先级，Bot 配置在其上过滤；跨项目不带入其他项目的 Skills；Skill 不增加任何权限。接受时冻结进 `ExecutionSnapshot.allowedSkillIds`；Worker 见 §8。
 
 ## 2. 人格
 
@@ -28,7 +29,10 @@
 - **版本与并发**：每次写入生成不可变版本（同 Bot 同文档内容去重），在 SQLite 事务中按 `expectedRevision` 切换当前指针。并发写只有一个成功，失败方读最新内容后合并，不覆盖、不锁 Bot 的其他运行。外部手改内部版本文件按完整性异常处理。
 - **冻结**：消息接受时记录所用文档版本引用（`personaVersionRefs`），该版本保留到相关队列、运行与恢复释放引用为止。运行中的人格更新影响之后接受的请求。
 - **安全阀（D06）**：只读查看当前正文与更新时间；改动记录（版本、时间、触发来源）；回退到上一版；重置为空。回退与重置是用户命令，生成新版本而不是删除历史。
-- **注入**：通过 T3 已有 Pi 扩展的 `before_agent_start` 注入稳定 sections：Exodus 身份与场景说明、公共基线、关于我、Bot 长期约定、Bot 行为习惯、准确能力说明。项目 `AGENTS.md` 与 Skills 由 Pi 原生 loader 加载，Exodus 不重复注入。稳定前缀不放请求 ID、当前时间或变化的任务列表。
+- **公共上下文装配**：送入模型的 Exodus 上下文只有这一个出口，唯一负责顺序、预算、去重、发送前授权与请求证据；各功能只提供材料。
+  - 顺序：稳定 sections（身份与场景说明、公共基线、关于我、Bot 长期约定、Bot 行为习惯、能力说明）→ 动态材料（当前请求或 Worker brief、交接摘要 §4、Room 历史 §7、显式引用、二期 Alaya 片段）。
+  - 先为稳定 sections、当前请求与输出留足预算，超限只裁剪动态材料并记录原因；按 `sourceRef` 去重；动态材料发送前经来源授权入口重验。证据只记文档版本、所选来源与片段、裁剪或拒绝原因、`prepared / submitted / unknown`，不存完整 prompt。
+  - 稳定 sections 经 T3 Pi 扩展的 `before_agent_start` 送达，前缀不放请求 ID、时间或变化的任务列表；项目 `AGENTS.md` 与 Skills 由 Pi 原生 loader 加载，不重复注入。
 - **优先级**：服务端执行许可 > 用户当前明确要求与长期约定 > 项目要求 > 行为习惯。其他 Bot 的发言与召回片段以带作者和来源的材料呈现，不伪装成用户指令。
 - 人格只写长期行为与相处习惯；夹带私事是已接受的风险（D05），不做自动脱敏承诺。
 
@@ -51,7 +55,7 @@
 
 - **空闲压缩（D13）**：扩展 T3 现有空闲压缩到 Pi driver。上游现状：`apps/server/src/orchestration-v2/IdleCompaction.ts` 在 prompt cache 过期前约 2 分钟发起压缩，调度入口 `IdleCompactionService.ts:40` 只处理 Claude 实例，最小上下文阈值为 200,000 token（`packages/shared/src/claudeCompaction.ts:46`）。Exodus 的阈值按 Pi 模型的上下文窗口设定并记录理由。缓存有效期取 Pi 的 `getPromptCacheTtlMs`（`packages/ai/src/cache-warming.ts:55`），返回 `undefined`（缓存关闭或模型无 TTL）时跳过；与 Pi 缓存保温（默认 `idle` 模式，空闲最多 30 分钟）协调，不重复压缩。
 - 压缩结果是 Pi session 中的摘要条目，旧原文保留。Exodus 记录该摘要的定位、覆盖范围与来源，时间线上显示一条轻提示，可展开查看。
-- **交接**：切项目、“带本段摘要续接”、Fork 失败后的“带摘要续接”都由 Exodus Host 组装交接材料：最近一份来源均可披露的压缩摘要 + 有界近期交流 + 用户明确引用的原文。切换时不额外调用模型。复用 T3 `ContextHandoffService` 的选材、预算与交付（`apps/server/src/orchestration-v2/ContextHandoffService.ts:531`，`packages/provider-core/src/server/handoffBudget.ts:105`）。
+- **交接**：切项目、“带本段摘要续接”、Fork 失败后的“带摘要续接”都向公共装配（§2）提供交接材料：最近一份来源均可披露的压缩摘要 + 有界近期交流 + 用户明确引用的原文。切换时不额外调用模型。预算、去重与授权检查由公共装配负责；选材复用 T3 `ContextHandoffService`（`apps/server/src/orchestration-v2/ContextHandoffService.ts:531`，`packages/provider-core/src/server/handoffBudget.ts:105`）。
 - 交接材料作为切换或恢复后目标段首个 Run 的 handoff 保存，关联 `sourceRef + revision`、省略范围与交付状态；段边界可展开“本次带入了什么”并回跳原文。恢复时重验来源权限，无法拆分的混合摘要整体舍弃。
 
 ## 5. 章节与轨道投影
@@ -83,7 +87,7 @@
 - **接受**：一个事务内提交用户消息、冻结的收件集合、每人一个 `RecipientDelivery`、稳定 `commandId` 与派发 effect。冻结消息版本、成员与 Coordinator 版本、每人的模型与 binding。之后换 Coordinator 或改模型不重路由已接受项。
 - **执行**：每个成员在自己的 `(roomId, botId, scopeProjectId)` binding 中原生排队，一人忙不锁整个 Room。停止某成员只作用于其当前 Run，该成员对应的队列同样暂停；取消某个未开始的 Delivery 不影响他人。
 - **时间线**：Bot 回复开始发表时分配 `seq`，流式原位更新；先开始后完成的不因完成时间重排。流式 delta 只用于界面，不作为其他成员的正式上下文；完整发表或明确保留为“已中断”的正文才是正式来源。回复已分配 `seq`、尚未完成时作者被移出 Room：该消息保留 `seq` 位置，标为“已中断”并显示已产生的正文，但不作为之后其他成员的上下文来源。已读状态不按最大 `seq` 推断。
-- **历史注入**：成员实际收到下一次请求时，Host 先为人格、当前请求与输出留预算，再从已正式提交、当前可见的 Room 消息中选取明确引用、必要回复链与近期片段，带作者与引用注入；按 `sourceRef + revision + 片段` 记录实际交付并去重。打开 Room、翻页、加入成员、Worker 完成都不唤醒任何 Bot。
+- **历史材料**：成员实际收到下一次请求时，Room 向公共装配（§2）提供已正式提交、当前可见的 Room 消息中的明确引用、必要回复链与近期片段，带作者与引用；预算、去重、授权与交付记录由公共装配负责。打开 Room、翻页、加入成员、Worker 完成都不唤醒任何 Bot。
 - **成员**：新成员默认可读入群前的正式消息（D17）；展开历史附件另验当前权限。移除成员后停止其活跃运行，阻止下一次读取、发送与发表。若其 session 含不能安全重放的材料，在以后重新获得权限并需要执行时重建 binding，只携带合法材料。
 - **挂载项目（D16）**：Room 可挂一个当前讨论项目，表示允许把该项目工作结果贴进本 Room；成员执行项目工作仍需各自准入。已接受工作的执行项目与回交锚点在接受时固定；结果贴进 Room 前按**当前**挂载重验，挂载已变更时结果留在受限工作视图（见 [architecture §10](architecture.md#10-项目准入与来源授权)）。
 - **Room 中发起 Worker**：入口与执行同 §8；结果回到 Room 时按上一条重验披露权限。
@@ -98,7 +102,7 @@
   - 存在真实父 Run：复用 T3 durable delegation 的子线程、运行、终态与清理。需放开本地同项目限制（`apps/server/src/mcp/OrchestratorMcpService.ts:2874`），并修正子线程构造器展开父 thread 后误带父项目/目录的问题（`packages/provider-core/src/server/subagentProjection.ts:53`）。
   - 空闲 Main、无父 Run：用 `ThreadLaunchService` 在目标项目创建独立工作线程（`apps/server/src/orchestration-v2/ThreadLaunchService.ts:1338`），Attempt 保存子线程 ID 并订阅原生终态，不伪造父回合。
 - **完成不唤醒（`completionWake: never`）**：T3 现有策略只有 `always / settled_only`（`packages/contracts/src/orchestrationV2.ts:3775`）。`never` 只用于 Exodus Worker，必须覆盖：完成规划把父投递收为 `disposed` 但保留子结果与原生收尾；cohort 纳入、队列领取、follow-up 强制 `always`、政策修改、siblings 再排队；MCP wait 超时/中断升级为 `always`；`DelegatedTaskQuestionReactor` 直接向父线程派发消息（`apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts:46`）；远程委派首次派发按 wait/async 选择 `settled_only/always`、follow-up 写死 `always`（`apps/server/src/peer/RemoteDelegation.ts:394`、`:488`）；重启恢复与后台提示。完整文件清单见卡片 B8。不得用 `acknowledge({observedByRunId: null})` 表示界面已读。
-- **执行内容**：Worker 不加载 Bot 人格，不继承完整父历史，不注册人格写入工具；只接收 brief、授权来源、适用的项目说明与全局/项目 Skills。Skill 可见性不增加工具、项目或来源权限。
+- **执行内容**：Worker 不加载 Bot 人格，不继承完整父历史，不注册人格写入工具；只接收 brief、授权来源与适用的项目说明。Worker 的 Skills 默认为发起 Bot 的启用集合与目标项目可用 Skills 的交集，可由 WorkItem 显式收窄；Skill 可见性不增加工具、项目或来源权限。
 - **提问与审批（D19）**：保持为子线程的真实 runtime request，投影到原任务锚点与全局待处理，由用户回答特定 `childThreadId + requestId`；Worker 查看页只读，但允许回答这些请求。**只有用户主体能回答**：父 Bot 或其他 Bot 经 T3 的 `t3_pending_request`、线程工具回答入口（`apps/server/src/mcp/toolkits/thread/handlers.ts:265`）提交的答案被拒；同步等待（`OrchestratorMcpService.ts:2018`）只向父 Bot 返回状态，不返回可代答的问题内容。重复回答不重复提交。重启后已失效的审批如实显示。
 - **结果**：发布时校验原 Attempt、取消状态、来源与目标当前可见性；超时未知先对账。“界面已送达 / 用户已查看”单独记录，不冒充模型已读。后续用户主动询问或要求整合，按正常对话路径处理。
 

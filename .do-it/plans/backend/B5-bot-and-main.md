@@ -14,6 +14,7 @@
 
 - **Bot 命令**：创建（名称、头像/身份色、默认 Pi 实例/模型/Effort、可选人格种子）、改名、换头像、改默认模型、设为主 Bot。第一个 Bot 自动成为主 Bot。模型就绪状态投影（无可用模型时保存为未就绪）。
 - **主 Bot 代建工具**：受限 MCP 工具，仅主 Bot 的非 Worker binding 可用。`sourceRef` 必须指向真实用户消息。支持批量并逐项返回真实成功/失败回执，“只重试失败项”命令不复制已成功项。本卡定义批量创建结果的 L1 卡片数据合同。
+- **Bot Skills 配置合同**（[conversations §1](../../specs/conversations.md#1-bot-与创建)）：按稳定 Skill ID 存储启用/禁用（默认全部启用），只有用户命令可修改；可用 Skills 列表投影（按来源：Pi 全局 / 当前项目）；发送时把 Bot 配置与当前执行项目可用 Skills 的交集写入 `ExecutionSnapshot.allowedSkillIds`，执行过滤由 B3 完成。核实并记录 Pi 原生的同名优先级。
 - **Main conversation**：每个 Bot 一个 Main；首个 `bot_main` 段懒创建在 T3 managed scratch（业务 `projectId = null`）。
 - **`ExodusRuntimeAdapter`**：薄映射层，经 T3 ThreadManagement、ThreadLaunch 与 Orchestrator 命令提交（`apps/server/src/orchestration-v2/ThreadManagementService.ts:131`），只负责 Bot/项目/用途、确定配置、稳定命令 ID 与结果关联。
 - **发送**：解析目标 Bot 与当前段 → 检查生命周期与模型就绪 → 冻结 `ExecutionSnapshot`（含人格版本）→ 以稳定 `requestId` 提交。“发送中 / 排队 / 运行”状态只来自原生回执。
@@ -39,6 +40,7 @@
 - S12：用户直接创建；主 Bot 批量代建失败项可单独重试；无可用模型时为未就绪。非主 Bot 或 Worker 代建被拒，缺少 `sourceRef` 或引用非真实用户消息被拒，所有命令均不能让 Bot 与另一 Bot 新开私下会话。
 - S13：真实 Pi + 测试端点验证发送状态与原生回执一致，停止只作用于指定 Run，重连后暂停状态与条数仍正确。未消费插话被清掉时退回暂停队列。暂停期间无选择的新发送被拒，验证“继续后再发”按序执行及“清空后发送”丢弃旧项。编辑未开始项与 claim 并发时结果与回执一致。
 - S14（Main 部分）：同一 Bot 的 Main 与另一个绑定同时运行互不阻塞。
+- S34（配置部分，本卡关闭）：用户禁用某 Skill 后，该 Bot 之后接受的 Main 请求不加载它；只有用户命令能改配置；快照中的 `allowedSkillIds` 与配置和项目可用集合的交集一致。
 
 ## 完成记录
 

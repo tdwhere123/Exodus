@@ -18,14 +18,14 @@
 | [B1](backend/B1-pi-only-runtime.md) | 只保留 Pi | planned | B0 | Grok | Neon |
 | [B2](backend/B2-domain-skeleton-and-admission.md) | 领域骨架、接纳与投影 | planned | B0 | Sol | 双评审 |
 | [B3](backend/B3-execution-boundary.md) | Pi 执行边界：冻结、工具上限、发送屏障、准入 | planned | B1, B2 | Sol | 双评审 |
-| [B4](backend/B4-persona.md) | 人格 | planned | B2, B3 | Grok | Astra |
+| [B4](backend/B4-persona.md) | 人格与上下文装配 | planned | B2, B3 | Grok | Astra |
 | [B5](backend/B5-bot-and-main.md) | Bot 与 Main 发送、队列、停止 | planned | B3, B4 | Sol | 双评审 |
 | [B6](backend/B6-segments-and-continuity.md) | 执行段、空闲压缩、交接与轨道投影 | planned | B5 | Sol | 双评审 |
 | [B7](backend/B7-room.md) | Room | planned | B6, B8 | Sol | 双评审 |
 | [B8](backend/B8-worker.md) | Worker 与完成不唤醒 | planned | B5 | Sol | 双评审 |
 | [B9](backend/B9-fork.md) | 严格 Fork 与带摘要续接 | planned | B6, B8 | Sol | Astra |
 | [B10](backend/B10-rich-content-and-artifacts.md) | 富内容与产物 | planned | B5, B7 | Grok | 双评审 |
-| [B11](backend/B11-lifecycle-and-recovery.md) | 生命周期与恢复 | planned | B5–B10 | Grok | Astra |
+| [B11](backend/B11-lifecycle-and-recovery.md) | 生命周期与恢复 | planned | B5–B10, B12 | Grok | Astra |
 | [B12](backend/B12-inherited-features-bot-ownership.md) | 继承功能的后端 Bot 化 | planned | B5, B7, B8 | Grok | 双评审 |
 | [B13](backend/B13-backend-acceptance.md) | 后端整体验收与调试检查条 | planned | B0–B12 | Grok | 协调者检查 |
 | [F0](frontend/F0-frontend-design.md) | 前端设计 | planned | — | 协调者 + 用户 | Neon |
@@ -45,8 +45,8 @@ B5 ─────────────────┬─→ B6
 B6 + B8 ────────────┬─→ B7
                     └─→ B9
 B5 + B7 ──────────────→ B10
-B5–B10 ───────────────→ B11
 B5 + B7 + B8 ─────────→ B12
+B5–B10 + B12 ─────────→ B11
 B0–B12 ───────────────→ B13
 F0 + B13 ─────────────→ F1 ─→ F2
 ```

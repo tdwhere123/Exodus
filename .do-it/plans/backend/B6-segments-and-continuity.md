@@ -18,7 +18,7 @@
 - **安全失效换段**：B3 标记为不可重放的段，在下一次发送前阻止带旧材料的请求，换干净段，只携带仍合法的材料；原因写入时间线。
 - **空闲压缩（D13）**：接管 `IdleCompaction.ts`、`IdleCompactionService.ts` 的调度与设置中的 `idleCompaction` 解析，从 Claude 专用泛化到 Pi。有效期取 Pi `getPromptCacheTtlMs`（Pi `packages/ai/src/cache-warming.ts:55`），为 `undefined` 时跳过，正常 TTL 时在 prompt cache 过期前约 2 分钟发起压缩。阈值按 Pi 模型上下文窗口设定并记录理由，低于阈值跳过。与 Pi 缓存保温（默认 `idle`，最多 30 分钟）协调，不重复压缩。泛化 `@t3tools/shared/claudeCompaction` 的阈值与时机逻辑，命名改为与 provider 无关。
 - **摘要记录**：记录 Pi 压缩摘要条目的定位、覆盖范围与来源；时间线投影一条可展开的轻提示。
-- **交接组装**：最近一份来源均可披露的压缩摘要 + 有界近期交流 + 用户明确引用的原文；切换时不额外调用模型。复用 `apps/server/src/orchestration-v2/ContextHandoffService.ts:531` 与 `packages/provider-core/src/server/handoffBudget.ts:105` 的选材与预算。作为目标段首个 Run 的 handoff 保存，关联 `sourceRef + revision`、省略范围与交付状态；恢复时重验来源，无法拆分的混合摘要整体舍弃。B9 的“带摘要续接”复用本能力。
+- **交接材料**：向 B4 的公共上下文装配提供交接材料——最近一份来源均可披露的压缩摘要 + 有界近期交流 + 用户明确引用的原文；切换时不额外调用模型。选材复用 `apps/server/src/orchestration-v2/ContextHandoffService.ts:531`（`packages/provider-core/src/server/handoffBudget.ts:105` 的预算作为材料上限）；最终预算、去重与授权检查由公共装配负责。作为目标段首个 Run 的 handoff 保存，关联 `sourceRef + revision`、省略范围与交付状态；恢复时重验来源，无法拆分的混合摘要整体舍弃。B9 的“带摘要续接”复用本能力。
 - **章节**：`exodus_chapter_anchors` 表；用户标记与重命名命令；自动路标仅在项目切换点与跨天日期分隔生成，标题为日期加首句截断，不调用模型。
 - **轨道投影**：全线概览（按分辨率聚合的刻度桶，比例按整条历史计算）、章节与段标记、`windowAround(anchorId)`、跨段稳定展示顺序。段内历史复用 T3 分页（`apps/server/src/orchestration-v2/threadHistoryPaging.ts:16`、`:137`）。B9 在此投影中加入 Fork 切点与 Worker 派发点。
 - **早期历史检索**：后端检索未加载段的消息，返回可定位的锚点。
@@ -26,7 +26,8 @@
 ## 范围外
 
 - 轨道与章节的界面（F0/F1）。
-- Room 成员重建 binding 与历史注入（B7）。
+- Room 成员重建 binding 与历史材料（B7）。
+- 装配顺序、预算分配、去重与发送前授权检查（B4 公共装配）。
 - Fork 与带摘要续接命令本身（B9）。
 
 ## 写入范围

@@ -106,6 +106,7 @@ interface ExecutionSnapshot {
   t3ThreadId: ThreadId; workspaceIdentity: WorkspaceIdentity;
   modelSelection: PiModelSelection;       // 显式实例 + 模型 + effort
   allowedToolIds: readonly ToolId[]; toolPolicyRevision: number;
+  allowedSkillIds: readonly SkillId[];    // 见 conversations §1
   personaVersionRefs: PersonaVersionRefs; // 见 conversations §2
 }
 ```
@@ -142,7 +143,7 @@ Bot 是个体（D04），因此模型简化为三件事分开判断：**本次�
 - **硬约束**：Room 请求不自动查询私聊原文；私人文件工具不暴露给其他 Bot；撤权或移除成员后阻止新的读取、发送、发表，且依赖受限来源的旧 Pi session 不再重放。Main 换干净段，Room 成员重建 binding，只携带仍合法的材料。
 - **执行与披露分开判断**：已接受工作的执行项目与回交锚点在接受时固定；向 Room 披露结果的权限在**发表时**按当前挂载与成员关系重验。例如项目 A 的工作入队后 Room 改挂项目 B，A 的结果不贴进 Room，保留在受限工作视图中供用户查看。
 - **来源读取**：`SourceReader` 按 `sourceRef + revision` 分页打开正式正文，区分“不存在 / 版本不符 / 已删除 / 无权限”；同一条 Room 消息投递给多个成员仍对应同一来源。
-- **统一入口**：上下文装配、文件/产物引用、Room 历史、富内容动作、未来 Alaya 都经过同一个来源授权入口，判定输入来自真实 binding，不接受模型自称的主体。T3 原有可跨线程/跨项目读写的 MCP 工具（`apps/server/src/mcp/OrchestratorMcpService.ts:1479`）同样接入，不只保护新增的 `exodus_*` 工具。
+- **统一入口**：公共上下文装配（[conversations §2](conversations.md#2-人格)）、文件/产物引用、Room 历史、富内容动作、未来 Alaya 都经过同一个来源授权入口，判定输入来自真实 binding，不接受模型自称的主体。T3 原有可跨线程/跨项目读写的 MCP 工具（`apps/server/src/mcp/OrchestratorMcpService.ts:1479`）同样接入，不只保护新增的 `exodus_*` 工具。
 - 冻结来源版本不冻结已撤销的许可；`sessionId`、提示词里的角色文字、`@` 标签、同伴声称“用户批准了”都不是凭据。
 
 ## 11. 停止、恢复与生命周期
@@ -167,7 +168,7 @@ T3 在 Pi 侧停止时会 `clear_queue` 清掉 Pi 内部未读插话（`packages
 ## 12. Alaya 二期合同
 
 - 人格回答“这个 Bot 如何表达、合作、使用工具”；Alaya 回答“发生过什么、有哪些来源、当前值得想起什么”。二者不合并成泛化 `MemoryStore`。Alaya 不创建权限、不决定成员、不控制工具、不直接写人格。
-- 一期必须真实存在：稳定的 Bot/conversation/message/project/work ID；正式来源的作者、修订、提交/中断状态与删除状态；可按 `sourceRef + revision` 分页打开正文；统一来源授权入口；上下文装配能接受零个或多个经历片段；`ExperiencePort` 一期只定义上下文装配消费的只读检索方法，`DisabledExperiencePort` 返回明确的 `disabled` 判别值（不是 `[]`），不预建捕获、同步或治理方法。
+- 一期必须真实存在：稳定的 Bot/conversation/message/project/work ID；正式来源的作者、修订、提交/中断状态与删除状态；可按 `sourceRef + revision` 分页打开正文；统一来源授权入口；公共上下文装配能把零个或多个经历片段作为一种动态材料接入；`ExperiencePort` 一期只定义上下文装配消费的只读检索方法，`DisabledExperiencePort` 返回明确的 `disabled` 判别值（不是 `[]`），不预建捕获、同步或治理方法。
 - 关闭状态下：不启动或探测 Alaya、不导入运行依赖、不注册假工具、不生成空记忆面板、不堆积待同步任务、不把“关闭”当成“召回零条”。
 - 一次正式发布对应一个来源；流式 delta、重连、重复捕获不产生新证据；Room 同一条消息对一个来源、多个观察者；Worker 中间过程默认不进长期记忆。同步水位不能用 Room 最大 `seq` 或墙上时间。
 - 接入时重新锁定实测版本（当前 Alaya protocol 为 `45.0.0`，旧 bridge 校验 `44.0.0`）。`host-session-v1` 便捷入口会把作者字段置空，二期须选用支持多作者归因的入口或补小接口。

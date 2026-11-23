@@ -20,7 +20,7 @@ Exodus 的身份、合同、表、业务回执、effect、领域投影与订阅�
 - **effect 基础**：在 `EffectOutbox` 注册 Exodus effect 类型与 owner（`apps/server/src/orchestration-v2/EffectOutbox.ts:195`），每个类型声明进程丢失后的恢复分类（`:144`）；派发类 effect 只等原生命令接纳，不占住同线程执行位置（`EffectWorker.ts:756`）。提供“稳定目标 ID → 提交后幂等创建 T3 thread → 派发”的通用模式，事务内不做 ThreadLaunch 与 I/O。
 - **投影与订阅**：领域投影走 T3 同一连接的快照 + 增量流（`apps/server/src/ws.ts:1005`）与 WS 命令（`ws.ts:2023`）；重复事件按实体版本去重，游标过旧时回读快照。
 - **开发期证据查询**：按 request/receipt/attempt 查询受限证据的只读 RPC，需认证，不暴露原始 prompt。
-- **Alaya 关闭接口**：`ExperiencePort` 只定义供上下文装配使用的只读检索，`DisabledExperiencePort` 返回 `disabled`。关闭状态零进程、零工具、零积压。
+- **Alaya 关闭接口**：`ExperiencePort` 只定义供上下文装配使用的只读检索（二期作为一种动态材料接入 B4 的公共装配），`DisabledExperiencePort` 返回 `disabled`。关闭状态零进程、零工具、零积压。
 - **生命周期屏障字段**：Bot 生命周期状态与删除屏障，供所有命令入口检查（行为在 B11 完成）。
 
 ## 范围外

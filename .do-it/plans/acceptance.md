@@ -46,7 +46,8 @@
 | S27 | Fork | 同 `botId`、新原生线程、切点准确，父队列不复制；① 规划阶段无法原生分叉；② 实际原生调用失败。两例均明确失败且不发送 portable history；带摘要续接独立且重验来源；跨项目直接引导续接；Room 发起被拒，“带回结论”只生成引用消息 | B9 | |
 | S28 | 富内容 | `exodus_ui` 动作重验、幂等、刷新回放；`html_render` 外联请求被阻断；越权本地图片被拒；无项目准入时 `html_render` / `html_preview` 的 HTML 文件 `path` 被拒；成员移除后此前签发的附件 URL 被拒 | B10 | |
 | S29 | 重启与异常 | provider 退出、服务重启、审批失效、游标过期：不假报持续运行，旧审批显示失效，快照重建视图，未知的外部写不自动重跑 | B11 | |
-| S30 | Bot 生命周期 | 归档屏障生效；恢复不夺回主 Bot/Coordinator；永久删除中途失败可续清，私聊段、Pi session、人格、附件被清理，Room 消息保留墓碑 | B11 | |
+| S30 | Bot 生命周期 | 归档屏障生效；恢复不夺回主 Bot/Coordinator；永久删除中途失败可续清，私聊段、Pi session、人格、附件被清理，Room 消息保留墓碑；归档后其主动工作暂停且可重新指定责任 Bot，永久删除后不残留可触发的定时任务、Webhook 或监听 | B11、B12（B11 关闭） | |
 | S31 | 来源读取 | 按 `sourceRef + revision` 分页打开正文；不存在、版本不符、已删除、无权限分别报错；同一 Room 消息的多份投递对应同一来源 | B2、B3、B7 | |
 | S32 | 继承功能 Bot 化 | 定时任务/Webhook 与保留的主动监听重派发均按执行责任 Bot 重验权限；更换 Coordinator 不改派，owner Bot 归档后暂停；Webhook 重复触发不重复执行；通知只带工作状态与深链；用量按 Bot/Run/Attempt/实例归因且未知不为 0 | B12 | |
 | S33 | 后端整体走通 | 不依赖新前端，所有正式 RPC 与投影可通过调试检查条与测试驱动走通 | B13 | |
+| S34 | Bot Skills | 用户禁用的 Skill 在该 Bot 的 Main/Room/Fork 中不加载，只有用户能改配置；切到项目 B 不带入项目 A 的 Skills；Worker 使用发起 Bot 启用集合与目标项目可用 Skills 的交集；Skill 不增加工具权限 | B3、B5（B5 关闭） | |

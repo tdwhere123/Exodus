@@ -13,6 +13,7 @@ Exodus 的执行配置在接受时冻结、起跑时校验；禁用的工具在�
 ## 范围内
 
 - **`ExecutionSnapshot`**：在接受时冻结并持久化（字段见规范 §8；`personaVersionRefs` 字段预留，由 B4 填充）。所有 Exodus 发送显式传 `modelSelection`，不依赖 `followsThreadSelection`（`apps/server/src/orchestration-v2/Orchestrator.ts:1069`、`:7946`）。
+- **Skills 执行约束**：按快照中的 `allowedSkillIds` 在 Pi 加载侧过滤全局与项目 Skills，恢复、切模型后仍生效；只加载当前执行项目的 Skills；Skill 不增加工具权限。配置来源由 B5 提供，本卡以快照字段为输入（B5 之前用测试构造的快照验证）。
 - **起跑校验**：比较 workspace identity；识别 `RuntimePolicy` 的多根查询失败降级为单目录（`apps/server/src/orchestration-v2/RuntimePolicy.ts:165`）；失配时明确失败并给出原因。工具续步、插话、重试保持同一 Run 的冻结值；保存实际采用值供诊断。
 - **工具上限**：一份策略同时驱动 Pi `--tools/--exclude-tools`（`packages/provider-pi/src/server/mcpInjection.ts:266`）、声明与发现过滤、`tool_call` 调用检查。定义无项目会话的默认工具集合。检查放在审批判断之前（Full access 在 `packages/provider-pi/src/server/mcpExtensionSource.ts:365` 早退）。覆盖：嵌套调用（Pi `core/agent-session.ts:813` 经 `beforeToolCall` 带 `parentToolCallId`）、codemode/deferred（`:1652`）、`tool_search` 重新激活（Pi `extensions/tool-search/tool.ts:309`）、别名重算（`mcpExtensionSource.ts:504`）、动态注册、恢复、切模型。canonical tool ID 规范化只在一处。Pi 非空 `--tools` 若不含 `mcp__` 选择项可能保留未匹配的 MCP 工具注册（Pi `core/agent-session.ts:539`），需验证。
 - **发送屏障**：Pi hook 抛错只记日志并继续发送（Pi `core/extensions/runner.ts:1334`、`:1394`、`:1474`），不能依赖扩展异常阻断。从以下两种方案选定一种，将适用的连接类型与理由报协调者确认后再实现：
@@ -25,7 +26,8 @@ Exodus 的执行配置在接受时冻结、起跑时校验；禁用的工具在�
 ## 范围外
 
 - 人格内容与注入（B4）；只预留 `personaVersionRefs`。
-- 换段与交接（B6）、Room 历史注入（B7）。
+- 公共上下文装配（B4，本卡只提供它调用的来源授权入口）；换段与交接材料（B6）、Room 历史材料（B7）。
+- Bot Skills 配置的存储与命令（B5，本卡只按快照字段执行）。
 - `html_render` 加固（B10）。
 - 新 OS 沙盒。
 
@@ -37,6 +39,7 @@ Exodus 的执行配置在接受时冻结、起跑时校验；禁用的工具在�
 
 - S06 前置证据（B5 关闭）：测试端点观察到执行使用接受时冻结的模型，验证多根降级与 workspace 失配均明确失败、工具续步保持配置。
 - S07：测试端点 + 真实 Pi 验证所有路径无法实际调用禁用工具；Full access 不取消上限。
+- S34（执行部分）：快照中未允许的 Skill 不被 Pi 加载；切到项目 B 时不加载项目 A 的 Skills；Skill 不带来额外工具。
 - S08：撤权后测试端点收到的受保护请求数为零（含续步、重试、压缩、保温）；扩展缺失或授权查询异常时阻止执行。
 - S09：通过 T3 原生跨线程/跨项目工具访问无准入项目被拒。同一线程 Run A 结束、Run B 开始后，A 的迟到 MCP 请求被拒，B 的合法请求成功。
 - S31（授权部分）：`SourceReader` 按实时授权分别验证合法分页读取与撤权后的拒绝。
