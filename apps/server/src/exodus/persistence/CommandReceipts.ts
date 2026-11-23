@@ -1,7 +1,9 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Canonical fingerprinting uses a synchronous SHA-256.
+import * as NodeCrypto from "node:crypto";
+import { CommandId } from "@t3tools/contracts";
 import {
   CommandReceipt,
   CommandOutcome,
-  type CanonicalRequestFingerprint,
   type CommandEnvelope,
   type RequestId,
 } from "@t3tools/contracts/exodus";
@@ -17,6 +19,30 @@ const ReceiptRow = Schema.Struct({
 });
 const decodeReceipt = Schema.decodeUnknownEffect(ReceiptRow);
 const encodeOutcome = Schema.encodeEffect(Schema.fromJsonString(CommandOutcome));
+export const NativeCommandIdsJson = Schema.fromJsonString(Schema.Array(CommandId));
+const encodeNativeCommandIds = Schema.encodeEffect(NativeCommandIdsJson);
+
+function canonicalJson(value: Schema.Json): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Readonly<Record<string, Schema.Json>>;
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key]!)}`)
+    .join(",")}}`;
+}
+
+const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
+
+export function fingerprintRequest({ command, expectedVersion, payload }: CommandEnvelope) {
+  const payloadHash = sha256(canonicalJson(payload));
+  return {
+    requestDigest: sha256(canonicalJson([command, expectedVersion, payloadHash])),
+    payloadHash,
+  };
+}
+
+type CanonicalRequestFingerprint = ReturnType<typeof fingerprintRequest>;
 
 export const readReceipt = Effect.fn("ExodusCommandReceipts.read")(function* (
   sql: SqlClient.SqlClient,
@@ -35,12 +61,15 @@ export const insertReceipt = Effect.fn("ExodusCommandReceipts.insert")(function*
   command: CommandEnvelope["command"],
   fingerprint: CanonicalRequestFingerprint,
   receipt: CommandReceipt,
+  nativeCommandIds: ReadonlyArray<CommandId>,
 ) {
   const outcome = yield* encodeOutcome(receipt.outcome);
+  const nativeIds = yield* encodeNativeCommandIds(nativeCommandIds);
   yield* sql`
     INSERT INTO exodus_command_receipts
-      (request_id, receipt_id, command, request_digest, payload_hash, outcome_json, created_at)
+      (request_id, receipt_id, command, request_digest, payload_hash, outcome_json,
+       native_command_ids_json, created_at)
     VALUES (${receipt.requestId}, ${receipt.receiptId}, ${command}, ${fingerprint.requestDigest},
-            ${fingerprint.payloadHash}, ${outcome}, ${receipt.createdAt})
+            ${fingerprint.payloadHash}, ${outcome}, ${nativeIds}, ${receipt.createdAt})
   `;
 });

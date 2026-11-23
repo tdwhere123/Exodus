@@ -1,4 +1,5 @@
 import { CommandId, OrchestrationV2Command, type ThreadId } from "@t3tools/contracts";
+import type { ReceiptId } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -39,6 +40,23 @@ type NativeDispatchCommand = Extract<
   { readonly type: "thread.create" | "message.dispatch" }
 >;
 
+export const admissionEffectCommandId = (receiptId: ReceiptId) =>
+  CommandId.make(`server:exodus:receipt:${receiptId}`);
+const nativeCreateCommandId = (threadId: ThreadId) =>
+  CommandId.make(`server:exodus:create:${threadId}`);
+const nativeDispatchCommandId = (id: string) => CommandId.make(`server:exodus:dispatch:${id}`);
+
+export function nativeCommandIds(effect: {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly request: ExodusDispatchEffect;
+}) {
+  const dispatch = nativeDispatchCommandId(effect.id);
+  return effect.request.create === null
+    ? [dispatch]
+    : [nativeCreateCommandId(effect.threadId), dispatch];
+}
+
 export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(function* <E, R>(
   native: (command: NativeDispatchCommand) => Effect.Effect<unknown, E, R>,
   input: {
@@ -54,12 +72,12 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
     yield* native({
       ...request.create,
       threadId,
-      commandId: CommandId.make(`server:exodus:create:${threadId}`),
+      commandId: nativeCreateCommandId(threadId),
     });
   }
   yield* native({
     ...request.message,
     threadId,
-    commandId: CommandId.make(`server:exodus:dispatch:${id}`),
+    commandId: nativeDispatchCommandId(id),
   });
 });

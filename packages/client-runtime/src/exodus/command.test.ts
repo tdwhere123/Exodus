@@ -1,16 +1,36 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { Atom } from "effect/reactivity";
 
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { CommandEnvelope, RequestId } from "@t3tools/contracts/exodus";
 
-import { makeCommandEnvelope, newRequestId } from "./index.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./index.ts";
 
 const decodeEnvelope = Schema.decodeSync(CommandEnvelope);
 const decodeRequestId = Schema.decodeSync(RequestId);
 
 describe("command envelope", () => {
+  it("binds command envelopes to the operate permission in client runtime", () => {
+    const dispatch = createExodusDispatchCommand(
+      Atom.runtime(
+        Layer.effect(
+          EnvironmentRegistry.EnvironmentRegistry,
+          Effect.die("Only reads command metadata"),
+        ),
+      ),
+    );
+    const envelope = makeCommandEnvelope({
+      requestId: "request-1",
+      command: "bot.create",
+      payload: {},
+    });
+    expect(dispatch.requiredScopes(envelope)).toEqual([AuthOrchestrationOperateScope]);
+  });
   it.effect("brands a generated request id and fills a version-free envelope", () =>
     Effect.gen(function* () {
       const requestId = yield* newRequestId();

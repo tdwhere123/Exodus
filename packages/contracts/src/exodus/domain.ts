@@ -25,7 +25,7 @@ import {
 export const PiModelSelection = Schema.Struct({
   instanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
-  effort: TrimmedNonEmptyString,
+  effort: Schema.NullOr(TrimmedNonEmptyString),
 });
 export type PiModelSelection = typeof PiModelSelection.Type;
 

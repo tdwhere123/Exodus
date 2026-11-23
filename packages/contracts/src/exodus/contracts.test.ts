@@ -171,6 +171,8 @@ describe("Exodus contracts", () => {
     const cursor = { streamId: "instance-1", sequence: 11 };
     expectRoundTrip(DomainProjectionStreamItem, {
       kind: "snapshot",
+      page: 0,
+      last: true,
       snapshot: {
         cursor,
         bots: [bot],
@@ -258,7 +260,7 @@ describe("Exodus contracts", () => {
       bindingId: "binding-1",
       frozenInput: {
         bindingGeneration: 1,
-        modelSelection: { instanceId: "pi", model: "example", effort: "off" },
+        modelSelection: { instanceId: "pi", model: "example", effort: null },
         sources: [],
       },
       commandId: "native-command-1",

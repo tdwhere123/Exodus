@@ -19,6 +19,42 @@ const encodeCursor = Schema.encodeSync(Cursor);
 const decodeCursor = Schema.decodeUnknownOption(Cursor);
 const decodeSource = Schema.decodeUnknownEffect(SourceRef);
 
+function sourceOwner(ownerKind: string, ownerId: string) {
+  switch (ownerKind) {
+    case "bot_private":
+      return { kind: ownerKind, botId: ownerId };
+    case "room":
+      return { kind: ownerKind, roomId: ownerId };
+    case "project":
+      return { kind: ownerKind, projectId: ownerId };
+    case "restricted_work":
+      return { kind: ownerKind, workItemId: ownerId };
+  }
+}
+
+function sourceLocator(nativeKind: string, scopeId: string, nativeId: string) {
+  switch (nativeKind) {
+    case "thread_message":
+      return { kind: nativeKind, threadId: scopeId, messageId: nativeId };
+    case "room_message":
+      return { kind: nativeKind, roomId: scopeId, messageId: nativeId };
+    case "project_file":
+      return { kind: nativeKind, projectId: scopeId, path: nativeId };
+    case "work_artifact":
+      return { kind: nativeKind, workItemId: scopeId, artifactId: nativeId };
+  }
+}
+
+function sourceAuthor(authorKind: string, authorBotId: string | null) {
+  switch (authorKind) {
+    case "bot":
+      return { kind: authorKind, botId: authorBotId };
+    case "user":
+    case "system":
+      return { kind: authorKind };
+  }
+}
+
 const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
   sql: SqlClient.SqlClient,
   sourceId: SourceId,
@@ -58,24 +94,9 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
   } = row;
   return yield* decodeSource({
     ...ref,
-    owner: {
-      kind: ownerKind,
-      botId: ownerId,
-      roomId: ownerId,
-      projectId: ownerId,
-      workItemId: ownerId,
-    },
-    locator: {
-      kind: nativeKind,
-      threadId: nativeScopeId,
-      roomId: nativeScopeId,
-      projectId: nativeScopeId,
-      workItemId: nativeScopeId,
-      messageId: nativeId,
-      path: nativeId,
-      artifactId: nativeId,
-    },
-    author: { kind: authorKind, botId: authorBotId },
+    owner: sourceOwner(ownerKind, ownerId),
+    locator: sourceLocator(nativeKind, nativeScopeId, nativeId),
+    author: sourceAuthor(authorKind, authorBotId),
   });
 });
 
@@ -95,6 +116,7 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
   const sql = yield* SqlClient.SqlClient;
   const resolve = Effect.fn("ExodusSourceReader.resolve")(function* (request: SourceReadRequest) {
     const source = yield* readSource(sql, request.sourceRef).pipe(
+      Effect.tapError((cause) => Effect.logError("Exodus source lookup failed", cause)),
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
     if (source === undefined) return { kind: "not_found" } as const;

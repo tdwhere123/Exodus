@@ -3,16 +3,22 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "../auth.ts";
-import { CommandError, InternalFault } from "./command.ts";
+import { CommandEnvelope, CommandError, CommandReceipt, InternalFault } from "./command.ts";
 import { EvidenceQueryRequest, EvidenceQueryResponse } from "./evidence.ts";
 import { DomainProjectionStreamItem, DomainProjectionSubscribeRequest } from "./projection.ts";
 
 export const EXODUS_WS_METHODS = {
+  dispatchCommand: "exodus.command.dispatch",
   subscribeProjection: "exodus.projection.subscribe",
   queryEvidence: "exodus.evidence.query",
 } as const;
 
 export const ExodusRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_WS_METHODS.dispatchCommand, {
+    payload: CommandEnvelope,
+    success: CommandReceipt,
+    error: Schema.Union([CommandError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(EXODUS_WS_METHODS.subscribeProjection, {
     payload: DomainProjectionSubscribeRequest,
     success: DomainProjectionStreamItem,
@@ -22,6 +28,6 @@ export const ExodusRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_WS_METHODS.queryEvidence, {
     payload: EvidenceQueryRequest,
     success: EvidenceQueryResponse,
-    error: Schema.Union([CommandError, EnvironmentAuthorizationError]),
+    error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
   }),
 );

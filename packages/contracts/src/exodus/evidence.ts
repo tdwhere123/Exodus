@@ -11,7 +11,7 @@ export const EvidenceQueryRequest = Schema.Union([
 export type EvidenceQueryRequest = typeof EvidenceQueryRequest.Type;
 
 export const EvidenceQueryResponse = Schema.Union([
-  Schema.Struct({ kind: Schema.Literals(["not_found", "unauthorized"]) }),
+  Schema.Struct({ kind: Schema.Literal("not_found") }),
   Schema.Struct({
     kind: Schema.Literal("found"),
     requestId: Schema.NullOr(RequestId),
@@ -21,7 +21,7 @@ export const EvidenceQueryResponse = Schema.Union([
     effects: Schema.Array(
       Schema.Struct({
         effectId: TrimmedNonEmptyString,
-        status: Schema.Literals(["pending", "running", "succeeded", "failed"]),
+        status: Schema.Literals(["pending", "running", "succeeded", "failed", "cancelled"]),
       }),
     ),
     native: Schema.Array(

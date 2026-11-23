@@ -178,6 +178,17 @@ describe("Exodus domain migration", () => {
       yield* sql`UPDATE exodus_source_refs SET revision = 2, digest = 'digest-2'`;
       yield* sql`UPDATE exodus_source_refs SET deleted_at = ${timestamp}`;
       yield* Effect.flip(sql`UPDATE exodus_source_refs SET deleted_at = NULL`);
+      yield* Effect.flip(sql`DELETE FROM exodus_source_refs WHERE source_id = 'source-1'`);
+      const replace = (id: string) => sql`
+        INSERT OR REPLACE INTO exodus_source_refs
+          (source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+           author_kind, author_bot_id, revision, digest, publication_status, created_at)
+        VALUES
+          (${id}, 'room', 'room-1', 'room_message', 'room-1', 'message-1',
+           'bot', 'bot-1', 2, 'digest-2', 'committed', ${timestamp})
+      `;
+      yield* Effect.flip(replace("source-1"));
+      yield* Effect.flip(replace("replacement-id"));
       expect(
         yield* sql`SELECT revision, digest, deleted_at FROM exodus_source_refs WHERE source_id = 'source-1'`,
       ).toEqual([{ revision: 2, digest: "digest-2", deleted_at: timestamp }]);

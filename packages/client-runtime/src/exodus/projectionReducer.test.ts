@@ -101,6 +101,8 @@ const snapshot = (
 ) =>
   decodeItem({
     kind: "snapshot",
+    page: 0,
+    last: true,
     snapshot: {
       cursor: cursor(sequence),
       bots: entities.bots ?? [],
@@ -255,4 +257,100 @@ describe("domain projection reducer", () => {
     expect(replaced.conversations).toEqual({});
     expect(replaced.bots["bot-9"]?.version).toBe(2);
   });
+});
+
+it("keeps grant and Room member keys separate when IDs contain colons", () => {
+  const grants = [
+    decodeGrant({ ...grant(1), botId: "a:b", projectId: "c" }),
+    decodeGrant({ ...grant(1), botId: "a", projectId: "b:c" }),
+  ];
+  const bindings = [
+    decodeCurrent({
+      ...currentBinding(1),
+      scope: {
+        kind: "room_member",
+        roomId: "a:b",
+        botId: "c",
+        scopeProjectId: null,
+      },
+    }),
+    decodeCurrent({
+      ...currentBinding(1, "binding-2"),
+      scope: {
+        kind: "room_member",
+        roomId: "a",
+        botId: "b:c",
+        scopeProjectId: null,
+      },
+    }),
+  ];
+  const [firstGrant, secondGrant] = [grants[0]!, grants[1]!];
+  const [firstBinding, secondBinding] = [bindings[0]!, bindings[1]!];
+  const state = foldDomainProjectionStream([
+    snapshot(1, { grants, currentBindings: bindings }),
+    delta(2, {
+      kind: "remove",
+      key: {
+        entity: "grant",
+        botId: firstGrant.botId,
+        projectId: firstGrant.projectId,
+      },
+      version: 3,
+    }),
+    delta(3, {
+      kind: "remove",
+      key: {
+        entity: "current_binding",
+        scope: firstBinding.scope,
+      },
+      version: 3,
+    }),
+    delta(4, {
+      kind: "upsert",
+      entity: {
+        entity: "grant",
+        value: { ...secondGrant, revision: 2 },
+      },
+    }),
+    delta(5, {
+      kind: "upsert",
+      entity: {
+        entity: "current_binding",
+        value: { ...secondBinding, version: 2 },
+      },
+    }),
+  ]);
+  expect(state.grants[grantKey(firstGrant.botId, firstGrant.projectId)]).toBeUndefined();
+  expect(state.grants[grantKey(secondGrant.botId, secondGrant.projectId)]?.revision).toBe(2);
+  expect(state.currentBindings[currentBindingKey(firstBinding.scope)]).toBeUndefined();
+  expect(state.currentBindings[currentBindingKey(secondBinding.scope)]?.version).toBe(2);
+});
+
+it("requires a snapshot when the initial item only supplies a synchronized cursor", () => {
+  const state = foldDomainProjectionStream([
+    decodeItem({ kind: "synchronized", cursor: cursor(5) }),
+  ]);
+  expect(state.resync).toEqual({ reason: "gap" });
+  expect(state.cursor).toBeNull();
+  expect(domainProjectionSubscribeRequest(state)).toEqual({ after: null });
+});
+
+it("adopts the cursor and entities atomically after the final snapshot page", () => {
+  const start = foldDomainProjectionStream([snapshot(1, { bots: [bot(1, "old")] })]);
+  const first = snapshot(5, { bots: [bot(1, "fresh")] });
+  const last = snapshot(5, { currentBindings: [currentBinding(1)] });
+  if (first.kind !== "snapshot" || last.kind !== "snapshot") throw new Error("Expected snapshot");
+
+  const partial = applyDomainProjectionStreamItem(start, { ...first, last: false });
+  expect(partial.cursor).toEqual(cursor(1));
+  expect(Object.keys(partial.bots)).toEqual(["old"]);
+  expect(domainProjectionSubscribeRequest(partial)).toEqual({ after: null });
+
+  const complete = applyDomainProjectionStreamItem(partial, { ...last, page: 1 });
+  expect(complete.cursor).toEqual(cursor(5));
+  expect(Object.keys(complete.bots)).toEqual(["fresh"]);
+  expect(Object.values(complete.currentBindings)).toEqual([currentBinding(1)]);
+  const missing = applyDomainProjectionStreamItem(start, { ...last, page: 1 });
+  expect(missing.resync).toEqual({ reason: "gap" });
+  expect(missing.cursor).toEqual(cursor(1));
 });

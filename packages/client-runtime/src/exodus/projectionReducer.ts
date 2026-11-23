@@ -14,9 +14,15 @@ import type {
 } from "@t3tools/contracts/exodus";
 
 type DomainProjectionUpsert = Extract<DomainProjectionChange, { kind: "upsert" }>["entity"];
+type SnapshotPage = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
+type PendingSnapshot = {
+  readonly page: SnapshotPage;
+  readonly previous: PendingSnapshot | null;
+};
 
 export interface DomainProjectionState {
   readonly cursor: ProjectionCursor | null;
+  readonly pendingSnapshot: PendingSnapshot | null;
   readonly resync: null | {
     readonly reason: "cursor_expired" | "stream_changed" | "gap";
   };
@@ -31,6 +37,7 @@ export interface DomainProjectionState {
 
 export const emptyDomainProjectionState: DomainProjectionState = {
   cursor: null,
+  pendingSnapshot: null,
   resync: null,
   bots: {},
   grants: {},
@@ -43,7 +50,7 @@ export const emptyDomainProjectionState: DomainProjectionState = {
 export function domainProjectionSubscribeRequest(
   state: DomainProjectionState,
 ): DomainProjectionSubscribeRequest {
-  return { after: state.resync !== null || state.cursor === null ? null : state.cursor };
+  return { after: state.resync !== null || state.pendingSnapshot !== null ? null : state.cursor };
 }
 
 export function foldDomainProjectionStream(
@@ -61,9 +68,9 @@ export function applyDomainProjectionStreamItem(
 ): DomainProjectionState {
   switch (item.kind) {
     case "snapshot":
-      return replaceWithSnapshot(item.snapshot);
+      return applySnapshotPage(state, item);
     case "snapshot_required":
-      return { ...state, resync: { reason: item.reason } };
+      return requireSnapshot(state, item.reason);
     case "synchronized":
       return adoptCursor(state, item.cursor);
     case "delta":
@@ -72,13 +79,61 @@ export function applyDomainProjectionStreamItem(
 }
 
 export function currentBindingKey(scope: CurrentBindingScope): string {
-  if (scope.kind === "conversation") return `conversation:${scope.conversationId}`;
-  const project = scope.scopeProjectId ?? "";
-  return `room_member:${scope.roomId}:${scope.botId}:${project}`;
+  return JSON.stringify(
+    scope.kind === "conversation"
+      ? [scope.kind, scope.conversationId]
+      : [scope.kind, scope.roomId, scope.botId, scope.scopeProjectId],
+  );
 }
 
 export function grantKey(botId: string, projectId: string): string {
-  return `${botId}:${projectId}`;
+  return JSON.stringify([botId, projectId]);
+}
+
+function requireSnapshot(
+  state: DomainProjectionState,
+  reason: NonNullable<DomainProjectionState["resync"]>["reason"],
+): DomainProjectionState {
+  return state.resync?.reason === reason && state.pendingSnapshot === null
+    ? state
+    : { ...state, pendingSnapshot: null, resync: { reason } };
+}
+
+function applySnapshotPage(
+  state: DomainProjectionState,
+  page: SnapshotPage,
+): DomainProjectionState {
+  const previous = page.page === 0 ? null : state.pendingSnapshot;
+  const { cursor } = page.snapshot;
+  if (
+    page.page !== 0 &&
+    (previous === null ||
+      previous.page.page + 1 !== page.page ||
+      previous.page.snapshot.cursor.streamId !== cursor.streamId ||
+      previous.page.snapshot.cursor.sequence !== cursor.sequence)
+  ) {
+    return requireSnapshot(state, "gap");
+  }
+  if (!page.last) return { ...state, pendingSnapshot: { page, previous } };
+  if (previous === null) return replaceWithSnapshot(page.snapshot);
+
+  const pages = [page.snapshot];
+  for (
+    let pending: PendingSnapshot | null = previous;
+    pending !== null;
+    pending = pending.previous
+  ) {
+    pages.push(pending.page.snapshot);
+  }
+  pages.reverse();
+  return replaceWithSnapshot({
+    cursor,
+    bots: pages.flatMap((snapshot) => snapshot.bots),
+    grants: pages.flatMap((snapshot) => snapshot.grants),
+    conversations: pages.flatMap((snapshot) => snapshot.conversations),
+    bindings: pages.flatMap((snapshot) => snapshot.bindings),
+    currentBindings: pages.flatMap((snapshot) => snapshot.currentBindings),
+  });
 }
 
 function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjectionState {
@@ -101,6 +156,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
   );
   return {
     cursor: snapshot.cursor,
+    pendingSnapshot: null,
     resync: null,
     bots,
     grants,
@@ -121,11 +177,11 @@ function adoptCursor(
   state: DomainProjectionState,
   cursor: ProjectionCursor,
 ): DomainProjectionState {
+  if (state.pendingSnapshot !== null) return requireSnapshot(state, "gap");
   if (state.resync !== null) return state;
-  if (state.cursor !== null && state.cursor.streamId !== cursor.streamId) {
-    return { ...state, resync: { reason: "stream_changed" } };
-  }
-  if (state.cursor !== null && cursor.sequence <= state.cursor.sequence) return state;
+  if (state.cursor === null) return requireSnapshot(state, "gap");
+  if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
+  if (cursor.sequence <= state.cursor.sequence) return state;
   return { ...state, cursor };
 }
 
@@ -134,11 +190,10 @@ function applyDelta(
   cursor: ProjectionCursor,
   change: DomainProjectionChange,
 ): DomainProjectionState {
+  if (state.pendingSnapshot !== null) return requireSnapshot(state, "gap");
   if (state.resync !== null) return state;
-  if (state.cursor === null) return { ...state, resync: { reason: "gap" } };
-  if (state.cursor.streamId !== cursor.streamId) {
-    return { ...state, resync: { reason: "stream_changed" } };
-  }
+  if (state.cursor === null) return requireSnapshot(state, "gap");
+  if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
   if (cursor.sequence <= state.cursor.sequence) return state;
   return { ...applyChange(state, change), cursor };
 }
@@ -147,113 +202,45 @@ function applyChange(
   state: DomainProjectionState,
   change: DomainProjectionChange,
 ): DomainProjectionState {
-  if (change.kind === "upsert") return applyUpsert(state, change.entity);
-  return applyRemove(state, change.key, change.version);
+  const entity = change.kind === "upsert" ? change.entity : change.key;
+  const id = entityKey(entity);
+  const key = watermarkKey(entity.entity, id);
+  const version = change.kind === "upsert" ? upsertVersion(change.entity) : change.version;
+  if (version <= (state.watermarks[key] ?? 0)) return state;
+
+  const table = projectionTables[entity.entity];
+  const records =
+    change.kind === "upsert" ? { ...state[table], [id]: change.entity.value } : { ...state[table] };
+  if (change.kind === "remove") delete records[id];
+  return {
+    ...state,
+    [table]: records,
+    watermarks: { ...state.watermarks, [key]: version },
+  };
 }
 
-function applyUpsert(
-  state: DomainProjectionState,
-  entity: DomainProjectionUpsert,
-): DomainProjectionState {
-  const key = upsertWatermarkKey(entity);
-  const version = upsertVersion(entity);
-  const seen = state.watermarks[key] ?? 0;
-  if (version <= seen) return state;
-  const watermarks = { ...state.watermarks, [key]: version };
+const projectionTables = {
+  bot: "bots",
+  grant: "grants",
+  conversation: "conversations",
+  binding: "bindings",
+  current_binding: "currentBindings",
+} as const;
+
+function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
   switch (entity.entity) {
     case "bot":
-      return { ...state, watermarks, bots: { ...state.bots, [entity.value.botId]: entity.value } };
-    case "grant":
-      return {
-        ...state,
-        watermarks,
-        grants: {
-          ...state.grants,
-          [grantKey(entity.value.botId, entity.value.projectId)]: entity.value,
-        },
-      };
+      return ("value" in entity ? entity.value : entity).botId;
+    case "grant": {
+      const { botId, projectId } = "value" in entity ? entity.value : entity;
+      return grantKey(botId, projectId);
+    }
     case "conversation":
-      return {
-        ...state,
-        watermarks,
-        conversations: { ...state.conversations, [entity.value.conversationId]: entity.value },
-      };
+      return ("value" in entity ? entity.value : entity).conversationId;
     case "binding":
-      return {
-        ...state,
-        watermarks,
-        bindings: { ...state.bindings, [entity.value.bindingId]: entity.value },
-      };
+      return ("value" in entity ? entity.value : entity).bindingId;
     case "current_binding":
-      return {
-        ...state,
-        watermarks,
-        currentBindings: {
-          ...state.currentBindings,
-          [currentBindingKey(entity.value.scope)]: entity.value,
-        },
-      };
-  }
-}
-
-function applyRemove(
-  state: DomainProjectionState,
-  key: DomainProjectionKey,
-  version: number,
-): DomainProjectionState {
-  const watermarkKey = removeWatermarkKey(key);
-  const seen = state.watermarks[watermarkKey] ?? 0;
-  if (version <= seen) return state;
-  const watermarks = { ...state.watermarks, [watermarkKey]: version };
-  switch (key.entity) {
-    case "bot":
-      return { ...state, watermarks, bots: omit(state.bots, key.botId) };
-    case "grant":
-      return {
-        ...state,
-        watermarks,
-        grants: omit(state.grants, grantKey(key.botId, key.projectId)),
-      };
-    case "conversation":
-      return { ...state, watermarks, conversations: omit(state.conversations, key.conversationId) };
-    case "binding":
-      return { ...state, watermarks, bindings: omit(state.bindings, key.bindingId) };
-    case "current_binding":
-      return {
-        ...state,
-        watermarks,
-        currentBindings: omit(state.currentBindings, currentBindingKey(key.scope)),
-      };
-  }
-}
-
-function upsertWatermarkKey(entity: DomainProjectionUpsert): string {
-  switch (entity.entity) {
-    case "bot":
-      return watermarkKey("bot", entity.value.botId);
-    case "grant":
-      return watermarkKey("grant", grantKey(entity.value.botId, entity.value.projectId));
-    case "conversation":
-      return watermarkKey("conversation", entity.value.conversationId);
-    case "binding":
-      return watermarkKey("binding", entity.value.bindingId);
-    case "current_binding":
-      return watermarkKey("current_binding", currentBindingKey(entity.value.scope));
-  }
-}
-
-function removeWatermarkKey(key: DomainProjectionKey): string {
-  switch (key.entity) {
-    case "bot":
-      return watermarkKey("bot", key.botId);
-    case "grant":
-      return watermarkKey("grant", grantKey(key.botId, key.projectId));
-    case "conversation":
-      return watermarkKey("conversation", key.conversationId);
-    case "binding":
-      return watermarkKey("binding", key.bindingId);
-    case "current_binding":
-      return watermarkKey("current_binding", currentBindingKey(key.scope));
+      return currentBindingKey(("value" in entity ? entity.value : entity).scope);
   }
 }
 
@@ -286,18 +273,12 @@ function indexBy<T>(
   keyOf: (item: T) => string,
   versionOfItem: (item: T) => number,
 ): Readonly<Record<string, T>> {
-  const result: Record<string, T> = {};
+  const result = new Map<string, T>();
   for (const item of items) {
     const key = keyOf(item);
-    const existing = result[key];
+    const existing = result.get(key);
     if (existing === undefined || versionOfItem(item) >= versionOfItem(existing))
-      result[key] = item;
+      result.set(key, item);
   }
-  return result;
-}
-
-function omit<T>(records: Readonly<Record<string, T>>, key: string): Readonly<Record<string, T>> {
-  if (records[key] === undefined) return records;
-  const { [key]: _removed, ...rest } = records;
-  return rest;
+  return Object.fromEntries(result);
 }

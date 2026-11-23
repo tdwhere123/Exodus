@@ -22,7 +22,7 @@ export default Effect.gen(function* () {
       CHECK ((deletion_barrier_at IS NOT NULL) = (lifecycle IN ('deleting', 'deleted'))),
       CHECK (is_main = 0 OR lifecycle = 'active'),
       CHECK ((default_provider_instance_id IS NULL) = (default_model IS NULL)),
-      CHECK ((default_effort IS NULL) = (default_model IS NULL))
+      CHECK (default_effort IS NULL OR default_model IS NOT NULL)
     ) STRICT
   `;
   yield* sql`CREATE UNIQUE INDEX exodus_bots_main_idx ON exodus_bots(is_main) WHERE is_main = 1`;
@@ -189,7 +189,29 @@ export default Effect.gen(function* () {
     END
   `;
 
-  // request_id is the idempotency key. Fingerprints and outcomes suffice for replay.
+  yield* sql`
+    CREATE TRIGGER exodus_source_refs_preserve_rows
+    BEFORE DELETE ON exodus_source_refs
+    BEGIN
+      SELECT RAISE(ABORT, 'Source rows must be retained');
+    END
+  `;
+  // SQLite REPLACE can skip delete triggers when recursive triggers are disabled.
+  yield* sql`
+    CREATE TRIGGER exodus_source_refs_disallow_replacement
+    BEFORE INSERT ON exodus_source_refs
+    WHEN EXISTS (SELECT 1 FROM exodus_source_refs WHERE source_id = NEW.source_id)
+      OR EXISTS (
+        SELECT 1 FROM exodus_source_refs
+        WHERE native_kind = NEW.native_kind AND native_scope_id = NEW.native_scope_id
+          AND native_id = NEW.native_id
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Source rows must be retained');
+    END
+  `;
+
+  // Native command keys survive pruning of the outbox and the event log.
   yield* sql`
     CREATE TABLE exodus_command_receipts (
       request_id TEXT PRIMARY KEY,
@@ -206,8 +228,18 @@ export default Effect.gen(function* () {
           )
         ELSE 0 END
       ),
+      native_command_ids_json TEXT NOT NULL DEFAULT '[]' CHECK (
+        CASE WHEN json_valid(native_command_ids_json)
+          THEN json_type(native_command_ids_json) = 'array' ELSE 0 END
+      ),
       created_at TEXT NOT NULL
     ) STRICT
+  `;
+  yield* sql`
+    CREATE INDEX exodus_command_receipts_attempt_idx
+    ON exodus_command_receipts (
+      json_extract(outcome_json, '$.value.attemptId'), created_at DESC, receipt_id DESC
+    )
   `;
 
   // Reuse the application event log and its global cursor for Exodus projection deltas.

@@ -1,5 +1,7 @@
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
+  AuthDiagnosticsReadScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EventId,
   RpcScopeAuthorization,
@@ -28,6 +30,8 @@ import {
 } from "../../persistence/OrchestrationEventStore.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
 import { admissionLayer, admitFixture, envelope } from "../admission/Admission.testkit.ts";
+import { CommandHandlers, makeCommandDispatch } from "../admission/CommandDispatch.ts";
+import { makeEvidenceQuery } from "../evidence/EvidenceQuery.ts";
 import { makeProjectionSubscription } from "./ProjectionStream.ts";
 
 const testLayer = Layer.merge(admissionLayer, ProjectionMaintenance.layer).pipe(
@@ -161,16 +165,34 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("runs the projection through RPC scope middleware and protects evidence queries", () =>
+it.effect("authorizes registered admission, projection, and evidence at the RPC boundary", () =>
   Effect.gen(function* () {
     const subscribe = yield* makeProjectionSubscription();
+    const query = yield* makeEvidenceQuery();
+    let writes = 0;
+    const dispatch = yield* makeCommandDispatch().pipe(
+      Effect.provideService(
+        CommandHandlers,
+        new Map([
+          [
+            envelope.command,
+            () =>
+              Effect.sync(() => {
+                writes++;
+                return { value: { accepted: true }, changes: [], effects: [] };
+              }),
+          ],
+        ]),
+      ),
+    );
     const group = ExodusRpcGroup.middleware(RpcScopeAuthorization);
     assert.isTrue(
       Object.values(EXODUS_WS_METHODS).every((method) => WsRpcGroup.requests.has(method)),
     );
     const handlers = group.toLayer({
       [EXODUS_WS_METHODS.subscribeProjection]: subscribe,
-      [EXODUS_WS_METHODS.queryEvidence]: () => Effect.die("Unauthorized evidence handler ran"),
+      [EXODUS_WS_METHODS.dispatchCommand]: dispatch,
+      [EXODUS_WS_METHODS.queryEvidence]: query,
     });
     const readOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
@@ -187,6 +209,44 @@ it.effect("runs the projection through RPC scope middleware and protects evidenc
       requestId: envelope.requestId,
     }).pipe(Effect.flip);
     assert.equal(denied._tag, "EnvironmentAuthorizationError");
+    const deniedCommand = yield* readOnly[EXODUS_WS_METHODS.dispatchCommand](envelope).pipe(
+      Effect.flip,
+    );
+    assert.equal(deniedCommand._tag, "EnvironmentAuthorizationError");
+    assert.equal(writes, 0);
+
+    const operator = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handlers,
+          RpcAuthorization.layer([AuthOrchestrationOperateScope, AuthDiagnosticsReadScope]),
+        ),
+      ),
+    );
+    const unsupported = yield* operator[EXODUS_WS_METHODS.dispatchCommand]({
+      ...envelope,
+      command: "main.send",
+    }).pipe(Effect.flip);
+    assert.deepEqual(unsupported, { _tag: "configuration_unavailable" });
+    const receipt = yield* operator[EXODUS_WS_METHODS.dispatchCommand](envelope);
+    assert.deepEqual(receipt.outcome, { kind: "success", value: { accepted: true } });
+    assert.deepEqual(yield* operator[EXODUS_WS_METHODS.dispatchCommand](envelope), receipt);
+    assert.equal(writes, 1);
+    assert.deepEqual(
+      yield* operator[EXODUS_WS_METHODS.queryEvidence]({
+        kind: "receipt",
+        receiptId: receipt.receiptId,
+      }),
+      {
+        kind: "found",
+        requestId: receipt.requestId,
+        receiptId: receipt.receiptId,
+        attemptId: null,
+        receiptOutcome: "success",
+        effects: [],
+        native: [],
+      },
+    );
 
     const noScopes = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([]))),
@@ -195,5 +255,112 @@ it.effect("runs the projection through RPC scope middleware and protects evidenc
       after: null,
     }).pipe(Stream.take(1), Stream.runCollect, Effect.flip);
     assert.equal(deniedStream._tag, "EnvironmentAuthorizationError");
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("hydrates every entity table across bounded pages at one snapshot cursor", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const subscribe = yield* makeProjectionSubscription();
+    const now = "2026-11-20T00:00:00.000Z";
+    yield* sql`
+      WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM ids WHERE n < 385)
+      INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
+      SELECT printf('bot:%03d', n), 'Fixture', 'blue', 'active', 1, ${now}, ${now} FROM ids
+    `;
+    yield* sql`
+      UPDATE exodus_bots SET default_provider_instance_id = 'pi', default_model = 'example'
+      WHERE bot_id = 'bot:001'
+    `;
+    yield* sql`
+      INSERT INTO exodus_bot_project_grants
+        (bot_id, project_id, status, revision, created_at, updated_at)
+      VALUES ('bot:001', 'project:1', 'active', 1, ${now}, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_conversations
+        (conversation_id, kind, bot_id, room_id, version, created_at, updated_at)
+      VALUES ('main:1', 'main', 'bot:001', NULL, 1, ${now}, ${now}),
+             ('room:conversation', 'room', NULL, 'room:1', 1, ${now}, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_execution_bindings
+        (binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+         thread_id, status, version, created_at, updated_at)
+      VALUES ('binding:main', 'main:1', 'bot:001', 'bot_main', 1, NULL, '/scratch',
+              'thread:main', 'valid', 1, ${now}, ${now}),
+             ('binding:member', 'room:conversation', 'bot:001', 'room_member', 1, 'project:1',
+              '/project', 'thread:member', 'valid', 1, ${now}, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_current_bindings
+        (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
+      VALUES ('binding:main', 'main:1', 'bot:001', 'bot_main', NULL, 1, ${now}),
+             ('binding:member', 'room:conversation', 'bot:001', 'room_member', 'project:1', 1, ${now})
+    `;
+    const obsolete = ProjectionCursor.make({ streamId: "obsolete-stream", sequence: 0 });
+    assert.deepEqual(yield* subscribe({ after: obsolete }).pipe(Stream.runCollect), [
+      { kind: "snapshot_required", reason: "stream_changed" },
+    ]);
+
+    const items = yield* subscribe({ after: null }).pipe(
+      Stream.tap((item) =>
+        item.kind === "snapshot" && item.page === 0
+          ? sql`UPDATE exodus_bot_project_grants SET status = 'revoked', revision = 2`
+          : Effect.void,
+      ),
+      Stream.takeUntil((item) => item.kind === "synchronized"),
+      Stream.runCollect,
+    );
+    const pages = items.filter((item) => item.kind === "snapshot");
+    const snapshotCursor = pages[0]?.snapshot.cursor;
+    if (snapshotCursor === undefined) return yield* Effect.die("Expected snapshot pages");
+    assert.isAbove(pages.length, 4);
+    assert.deepEqual(
+      pages.map((page) => page.page),
+      pages.map((_, index) => index),
+    );
+    assert.deepEqual(
+      pages.map((page) => page.last),
+      pages.map((_, index) => index === pages.length - 1),
+    );
+    assert.deepEqual(items.at(-1), { kind: "synchronized", cursor: snapshotCursor });
+    for (const { snapshot } of pages) {
+      assert.deepEqual(snapshot.cursor, snapshotCursor);
+      assert.isAtMost(
+        snapshot.bots.length +
+          snapshot.grants.length +
+          snapshot.conversations.length +
+          snapshot.bindings.length +
+          snapshot.currentBindings.length,
+        128,
+      );
+    }
+    const bots = pages.flatMap(({ snapshot }) => snapshot.bots);
+    assert.deepEqual(
+      bots.map(({ botId }) => botId),
+      Array.from({ length: 385 }, (_, index) => `bot:${String(index + 1).padStart(3, "0")}`),
+    );
+    expect(bots[0]?.defaultModel).toEqual({ instanceId: "pi", model: "example", effort: null });
+    assert.deepEqual(
+      pages
+        .flatMap(({ snapshot }) => snapshot.grants)
+        .map(({ status, revision }) => [status, revision]),
+      [["active", 1]],
+    );
+    assert.deepEqual(
+      pages.flatMap(({ snapshot }) => snapshot.conversations).map(({ kind }) => kind),
+      ["main", "room"],
+    );
+    assert.deepEqual(
+      pages.flatMap(({ snapshot }) => snapshot.bindings).map(({ threadId }) => threadId),
+      ["thread:main", "thread:member"],
+    );
+    expect(
+      pages.flatMap(({ snapshot }) => snapshot.currentBindings).map(({ scope }) => scope),
+    ).toEqual([
+      { kind: "conversation", conversationId: "main:1" },
+      { kind: "room_member", roomId: "room:1", botId: "bot:001", scopeProjectId: "project:1" },
+    ]);
   }).pipe(Effect.provide(testLayer)),
 );

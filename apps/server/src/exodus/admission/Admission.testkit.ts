@@ -3,6 +3,7 @@ import { BotId, EntityVersion, RequestId, type CommandEnvelope } from "@t3tools/
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EffectOutbox from "../../orchestration-v2/EffectOutbox.ts";
@@ -13,7 +14,7 @@ import { CommandAdmission, layer } from "./CommandAdmission.ts";
 export const botId = BotId.make("bot:admission");
 export const threadId = ThreadId.make("thread:admission");
 export const messageId = MessageId.make("message:admission");
-export const instanceId = ProviderInstanceId.make("codex");
+export const instanceId = ProviderInstanceId.make("pi");
 export const envelope: CommandEnvelope = {
   requestId: RequestId.make("request:admission"),
   expectedVersion: null,
@@ -24,7 +25,12 @@ const time = "2026-11-20T00:00:00.000Z";
 
 export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
   request = envelope,
-  options: { readonly enqueue?: boolean; readonly beforeCommit?: Effect.Effect<void> } = {},
+  options: {
+    readonly enqueue?: boolean;
+    readonly beforeCommit?: Effect.Effect<void>;
+    readonly response?: Schema.Json;
+    readonly message?: string;
+  } = {},
 ) {
   const admission = yield* CommandAdmission;
   return yield* admission.admit(
@@ -41,7 +47,7 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
       yield* options.beforeCommit ?? Effect.void;
       const version = EntityVersion.make(row!.version);
       return {
-        value: { botId, version },
+        value: options.response ?? { botId, version },
         changes: [
           {
             kind: "upsert",
@@ -86,7 +92,7 @@ export const admitFixture = Effect.fn("AdmissionFixture.admit")(function* (
                     message: {
                       type: "message.dispatch",
                       messageId,
-                      text: "Committed once",
+                      text: options.message ?? "Committed once",
                       attachments: [],
                       dispatchMode: { type: "defer_start" },
                       createdBy: "system",

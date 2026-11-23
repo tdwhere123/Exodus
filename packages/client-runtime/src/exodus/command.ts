@@ -2,7 +2,20 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { CommandEnvelope, RequestId } from "@t3tools/contracts/exodus";
+import { CommandEnvelope, EXODUS_WS_METHODS, RequestId } from "@t3tools/contracts/exodus";
+import type { Atom } from "effect/reactivity";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { createEnvironmentRpcCommand } from "../state/runtime.ts";
+
+export function createExodusDispatchCommand<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  return createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:exodus:dispatch",
+    tag: EXODUS_WS_METHODS.dispatchCommand,
+  });
+}
 
 const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
 const decodeRequestId = Schema.decodeSync(RequestId);

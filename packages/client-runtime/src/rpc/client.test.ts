@@ -1,10 +1,17 @@
 import {
+  AuthOrchestrationReadScope,
   EnvironmentId,
   type RelayClientInstallProgressEvent,
   type ServerConfig,
   type ServerLifecycleStreamEvent,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  EXODUS_WS_METHODS,
+  ProjectionCursor,
+  type DomainProjectionStreamItem,
+  type DomainProjectionSubscribeRequest,
+} from "@t3tools/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -29,7 +36,14 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { runStream, subscribe, subscribeDynamicWithSession, refreshVcsBranch } from "./client.ts";
+import { subscribeDomainProjection } from "../exodus/index.ts";
+import {
+  runStream,
+  subscribe,
+  subscribeDynamicWithSession,
+  refreshVcsBranch,
+  scopeRequiredError,
+} from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -83,6 +97,85 @@ const makeHarness = Effect.fn("TestEnvironmentRpc.makeHarness")(function* () {
     supervisor,
   };
 });
+
+it.effect(
+  "resumes and refreshes the Exodus projection through the supervisor until authorization is denied",
+  () =>
+    Effect.gen(function* () {
+      const { activeSession, supervisor } = yield* makeHarness();
+      const requests = yield* Queue.unbounded<DomainProjectionSubscribeRequest>();
+      const states = yield* Queue.unbounded<[ProjectionCursor | null, string | undefined]>();
+      const cursor = ProjectionCursor.make({ streamId: "stream:exodus", sequence: 4 });
+      const recovered = ProjectionCursor.make({ streamId: "stream:exodus:restarted", sequence: 9 });
+      const snapshot = (cursor: ProjectionCursor): DomainProjectionStreamItem => ({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor,
+          bots: [],
+          grants: [],
+          conversations: [],
+          bindings: [],
+          currentBindings: [],
+        },
+      });
+      const client = (
+        open: (request: DomainProjectionSubscribeRequest) => DomainProjectionStreamItem,
+      ) =>
+        ({
+          [EXODUS_WS_METHODS.subscribeProjection]: (request: DomainProjectionSubscribeRequest) =>
+            Stream.fromEffect(Queue.offer(requests, request).pipe(Effect.as(open(request)))).pipe(
+              Stream.concat(Stream.never),
+            ),
+        }) as unknown as WsRpcProtocolClient;
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some(session(client(() => snapshot(cursor)))),
+      );
+      const subscription = yield* subscribeDomainProjection().pipe(
+        Stream.tap((state) => Queue.offer(states, [state.cursor, state.resync?.reason])),
+        Stream.runDrain,
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.forkScoped,
+      );
+      expect(yield* Queue.take(requests)).toEqual({ after: null });
+      expect(yield* Queue.take(states)).toEqual([cursor, undefined]);
+
+      yield* SubscriptionRef.set(
+        activeSession,
+        Option.some(
+          session(
+            client(({ after }) =>
+              after === null
+                ? snapshot(recovered)
+                : { kind: "snapshot_required", reason: "stream_changed" },
+            ),
+          ),
+        ),
+      );
+      expect(yield* Queue.take(requests)).toEqual({ after: cursor });
+      expect(yield* Queue.take(states)).toEqual([cursor, "stream_changed"]);
+      yield* TestClock.adjust(249);
+      expect(yield* Queue.size(requests)).toBe(0);
+      yield* TestClock.adjust(1);
+      expect(yield* Queue.take(requests)).toEqual({ after: null });
+      expect(yield* Queue.take(states)).toEqual([recovered, undefined]);
+
+      const denied = scopeRequiredError(AuthOrchestrationReadScope);
+      const deniedClient = {
+        [EXODUS_WS_METHODS.subscribeProjection]: (request: DomainProjectionSubscribeRequest) =>
+          Stream.fromEffect(
+            Queue.offer(requests, request).pipe(Effect.andThen(Effect.fail(denied))),
+          ),
+      } as unknown as WsRpcProtocolClient;
+      yield* SubscriptionRef.set(activeSession, Option.some(session(deniedClient)));
+      expect(yield* Queue.take(requests)).toEqual({ after: recovered });
+      expect(yield* Fiber.join(subscription).pipe(Effect.flip)).toEqual(denied);
+      yield* TestClock.adjust("1 minute");
+      expect(yield* Queue.size(requests)).toBe(0);
+    }),
+);
 
 describe("environment RPC", () => {
   it.effect("binds finite streaming commands to one active session", () =>

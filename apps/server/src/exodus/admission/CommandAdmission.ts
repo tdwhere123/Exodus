@@ -1,6 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Canonical fingerprinting uses a synchronous SHA-256.
-import * as NodeCrypto from "node:crypto";
-import { CommandId, EventId } from "@t3tools/contracts";
+import { EventId, type CommandId } from "@t3tools/contracts";
 import {
   ReceiptId,
   type CommandEnvelope,
@@ -21,8 +19,12 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import * as EffectOutbox from "../../orchestration-v2/EffectOutbox.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
-import { insertReceipt, readReceipt } from "../persistence/CommandReceipts.ts";
-import type { ExodusDispatchEffect } from "../effects/DispatchEffect.ts";
+import { fingerprintRequest, insertReceipt, readReceipt } from "../persistence/CommandReceipts.ts";
+import {
+  admissionEffectCommandId,
+  nativeCommandIds,
+  type ExodusDispatchEffect,
+} from "../effects/DispatchEffect.ts";
 
 type AdmissionWrite = {
   readonly value: Schema.Json;
@@ -54,26 +56,6 @@ export class CommandAdmission extends Context.Service<
     ) => Effect.Effect<CommandReceipt, CommandError>;
   }
 >()("t3/exodus/admission/CommandAdmission") {}
-
-function canonicalJson(value: Schema.Json): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const record = value as Readonly<Record<string, Schema.Json>>;
-  return `{${Object.keys(record)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key]!)}`)
-    .join(",")}}`;
-}
-
-const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
-
-function fingerprintRequest({ command, expectedVersion, payload }: CommandEnvelope) {
-  const payloadHash = sha256(canonicalJson(payload));
-  return {
-    requestDigest: sha256(canonicalJson([command, expectedVersion, payloadHash])),
-    payloadHash,
-  };
-}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -111,6 +93,7 @@ const make = Effect.gen(function* () {
         const receiptId = ReceiptId.make(uuidV4Unsafe());
         const createdAt = DateTime.formatIso(yield* DateTime.now);
         let outcome: CommandOutcome;
+        let dispatchKeys: ReadonlyArray<CommandId> = [];
         if (Result.isFailure(result)) {
           if (result.failure._tag === "SqlError") return yield* result.failure;
           outcome = { kind: "error", error: result.failure };
@@ -124,16 +107,16 @@ const make = Effect.gen(function* () {
               change,
             })),
           );
-          yield* outbox.enqueue(
-            result.success.effects.map((effect, index) => ({
-              ...effect,
-              id: `${receiptId}:${index}`,
-              commandId: CommandId.make(`server:exodus:receipt:${receiptId}`),
-            })),
-          );
+          const effects = result.success.effects.map((effect, index) => ({
+            ...effect,
+            id: `${receiptId}:${index}`,
+            commandId: admissionEffectCommandId(receiptId),
+          }));
+          yield* outbox.enqueue(effects);
+          dispatchKeys = effects.flatMap(nativeCommandIds);
         }
         const receipt = { requestId, receiptId, createdAt, outcome };
-        yield* insertReceipt(sql, command, fingerprint, receipt);
+        yield* insertReceipt(sql, command, fingerprint, receipt, dispatchKeys);
         return {
           receipt,
           changed: Result.isSuccess(result) && result.success.changes.length > 0,
@@ -153,6 +136,11 @@ const make = Effect.gen(function* () {
         ),
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.tapError((cause) =>
+          cause._tag === "request_conflict"
+            ? Effect.void
+            : Effect.logError("Exodus command admission failed", cause),
+        ),
         Effect.mapError((cause) =>
           cause._tag === "request_conflict" ? cause : ({ _tag: "internal_fault" } as const),
         ),

@@ -84,7 +84,12 @@ export const DomainProjectionSubscribeRequest = Schema.Struct({
 export type DomainProjectionSubscribeRequest = typeof DomainProjectionSubscribeRequest.Type;
 
 export const DomainProjectionStreamItem = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("snapshot"), snapshot: DomainProjectionSnapshot }),
+  Schema.Struct({
+    kind: Schema.Literal("snapshot"),
+    page: NonNegativeInt,
+    last: Schema.Boolean,
+    snapshot: DomainProjectionSnapshot,
+  }),
   Schema.Struct({ kind: Schema.Literal("delta"), delta: DomainProjectionDelta }),
   Schema.Struct({ kind: Schema.Literal("synchronized"), cursor: ProjectionCursor }),
   Schema.Struct({

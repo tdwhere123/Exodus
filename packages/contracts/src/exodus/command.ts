@@ -13,12 +13,6 @@ export const CommandEnvelope = Schema.Struct({
 });
 export type CommandEnvelope = typeof CommandEnvelope.Type;
 
-export const CanonicalRequestFingerprint = Schema.Struct({
-  requestDigest: TrimmedNonEmptyString,
-  payloadHash: TrimmedNonEmptyString,
-});
-export type CanonicalRequestFingerprint = typeof CanonicalRequestFingerprint.Type;
-
 export const InternalFault = Schema.TaggedStruct("internal_fault", {});
 export type InternalFault = typeof InternalFault.Type;
 

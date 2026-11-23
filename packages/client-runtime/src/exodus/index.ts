@@ -1,4 +1,4 @@
-export { makeCommandEnvelope, newRequestId } from "./command.ts";
+export { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./command.ts";
 export {
   applyDomainProjectionStreamItem,
   currentBindingKey,
@@ -8,4 +8,4 @@ export {
   grantKey,
   type DomainProjectionState,
 } from "./projectionReducer.ts";
-export { followDomainProjection } from "./projectionSubscription.ts";
+export { followDomainProjection, subscribeDomainProjection } from "./projectionSubscription.ts";
