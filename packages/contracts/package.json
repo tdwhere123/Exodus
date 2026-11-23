@@ -18,6 +18,10 @@
     "./relay": {
       "types": "./src/relay.ts",
       "import": "./src/relay.ts"
+    },
+    "./exodus": {
+      "types": "./src/exodus/index.ts",
+      "import": "./src/exodus/index.ts"
     }
   },
   "scripts": {
