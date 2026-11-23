@@ -1,6 +1,7 @@
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import { canonicalizeToolId, makeIsToolAllowed } from "./toolCeiling.ts";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
@@ -8,6 +9,8 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+export const T3_PI_TOOL_CEILING_ENV = "T3_PI_TOOL_CEILING";
+export const T3_PI_REQUIRE_MCP_ENV = "T3_PI_REQUIRE_MCP";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -24,12 +27,16 @@ const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
+const TOOL_CEILING_ENV = ${JSON.stringify(T3_PI_TOOL_CEILING_ENV)};
+const REQUIRE_MCP_ENV = ${JSON.stringify(T3_PI_REQUIRE_MCP_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
+const canonicalizeToolId = (${canonicalizeToolId.toString()});
+const isToolAllowed = (${makeIsToolAllowed.toString()})(canonicalizeToolId);
 
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
@@ -253,6 +260,17 @@ function createMcpClient(endpoint: string, token: string) {
 }
 
 export default async function t3McpExtension(pi: ExtensionAPI) {
+  const endpoint = env(URL_ENV);
+  const token = env(TOKEN_ENV);
+  if (env(REQUIRE_MCP_ENV) === "1" && (!endpoint?.trim() || !token?.trim())) {
+    // Pi logs extension factory and lifecycle failures and can keep running.
+    process.stderr.write("Authorized Pi execution requires the T3 MCP endpoint and bearer token.\\n");
+    process.exit(1);
+  }
+  const ceiling = env(TOOL_CEILING_ENV);
+  const allowedToolIds = ceiling === undefined ? undefined : new Set<string>(JSON.parse(ceiling));
+  const allows = (name: string) => allowedToolIds === undefined || isToolAllowed(allowedToolIds, name);
+
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
   // so check each session's first turn. An explicit --no-approve is deliberate and stays quiet.
@@ -348,6 +366,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // OmO reports Pi's builtin search with angle brackets around the same path.
   const BUILTIN_TOOL_SEARCH_PATHS = new Set(["builtin:tool-search", "<builtin:tool-search>"]);
   const hasBuiltinToolSearch = () =>
+    allows("tool_search") &&
     typeof pi.getAllTools === "function" &&
     pi.getAllTools().some((tool) => tool.name === "tool_search" && BUILTIN_TOOL_SEARCH_PATHS.has(tool.sourceInfo?.path ?? ""));
 
@@ -363,6 +382,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   };
 
   pi.on("tool_call", async (event, ctx) => {
+    if (!allows(event.toolName)) {
+      return { block: true, reason: event.toolName + " is outside the Pi tool ceiling." };
+    }
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if ((event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
@@ -381,8 +403,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
 
-  const endpoint = env(URL_ENV);
-  const token = env(TOKEN_ENV);
   if (endpoint === undefined || token === undefined) {
     pi.on("session_start", async (_event, ctx) => {
       ctx.ui.notify(
@@ -406,9 +426,11 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     name: string,
     registered: ReadonlySet<string>,
     active: ReadonlyArray<string>,
-  ) =>
-    registered.has("mcp__t3-code__" + name) &&
-    (isDeferred(name) || active.includes("mcp__t3-code__" + name));
+  ) => {
+    const publicName = canonicalizeToolId(ALIAS_PREFIX + name);
+    return allows(publicName) && registered.has(publicName) &&
+      (isDeferred(name) || active.includes(publicName));
+  };
   let catalog: ReadonlyArray<McpTool> = [];
 
   const client = createMcpClient(endpoint, token);
@@ -469,7 +491,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const attempt = (async () => {
       const signal = AbortSignal.timeout(10_000);
       await client.connect(signal);
-      catalog = await client.listTools(signal);
+      catalog = (await client.listTools(signal)).filter((tool) => allows(ALIAS_PREFIX + tool.name));
       registerTools();
     })();
     started = attempt;
