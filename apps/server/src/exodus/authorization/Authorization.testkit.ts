@@ -1,0 +1,235 @@
+import { ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  RequestId,
+  RoomId,
+  SourceId,
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
+  type CommandEnvelope,
+  type ExecutionCallerContext,
+} from "@t3tools/contracts/exodus";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { admissionLayer } from "../admission/Admission.testkit.ts";
+import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
+import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as SourceAuthorization from "./SourceAuthorization.ts";
+
+const now = "2026-11-20T00:00:00.000Z";
+export const botId = BotId.make("bot:authz");
+const otherBotId = BotId.make("bot:other");
+const conversationId = ConversationId.make("conversation:main");
+const roomConversationId = ConversationId.make("conversation:room");
+const otherConversationId = ConversationId.make("conversation:other");
+const bindingId = BindingId.make("binding:main");
+const roomBindingId = BindingId.make("binding:room");
+const otherBindingId = BindingId.make("binding:other");
+export const threadId = ThreadId.make("thread:main");
+const roomThreadId = ThreadId.make("thread:room");
+export const otherThreadId = ThreadId.make("thread:other");
+export const projectA = ProjectId.make("project:granted");
+export const projectB = ProjectId.make("project:ungranted");
+export const roomId = RoomId.make("room:authz");
+export const sourceId = SourceId.make("source:project");
+export const privateSourceId = SourceId.make("source:private");
+
+export const layerNoScratchProjects = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+  namedProjectsRoot: "/fixture",
+  isScratchProject: () => Effect.succeed(false),
+});
+
+export const layerWithManagedFolders = (
+  folders: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>,
+) =>
+  Layer.mergeAll(SourceAuthorization.layer.pipe(Layer.provide(folders)), admissionLayer).pipe(
+    Layer.provideMerge(layerReaderDatabase),
+  );
+
+export const layer = layerWithManagedFolders(layerNoScratchProjects);
+
+export const insertBot = Effect.fn("AuthorizationFixture.insertBot")(function* (
+  id: BotId,
+  lifecycle: "active" | "archived" | "deleting" | "deleted" = "active",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const barrier = lifecycle === "deleting" || lifecycle === "deleted" ? now : null;
+  yield* sql`
+    INSERT INTO exodus_bots (
+      bot_id, name, identity_color, lifecycle, deletion_barrier_at, version, created_at, updated_at
+    ) VALUES (${id}, 'Auth', 'green', ${lifecycle}, ${barrier}, 1, ${now}, ${now})
+  `;
+});
+
+export const insertConversation = Effect.fn("AuthorizationFixture.insertConversation")(function* (
+  id: ConversationId,
+  kind: "main" | "room" | "fork",
+  ownerBotId: BotId | null,
+  ownerRoomId: RoomId | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_conversations (
+      conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+    ) VALUES (${id}, ${kind}, ${ownerBotId}, ${ownerRoomId}, 1, ${now}, ${now})
+  `;
+});
+
+export const insertBinding = Effect.fn("AuthorizationFixture.insertBinding")(function* (input: {
+  readonly bindingId: BindingId;
+  readonly conversationId: ConversationId;
+  readonly botId: BotId;
+  readonly kind: ExecutionCallerContext["kind"];
+  readonly generation?: number;
+  readonly projectId: ProjectId | null;
+  readonly threadId: ThreadId;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_execution_bindings (
+      binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+      thread_id, status, version, created_at, updated_at
+    ) VALUES (
+      ${input.bindingId}, ${input.conversationId}, ${input.botId}, ${input.kind}, ${input.generation ?? 1},
+      ${input.projectId}, '/workspace', ${input.threadId}, 'valid', 1, ${now}, ${now}
+    )
+  `;
+});
+
+export const insertSource = Effect.fn("AuthorizationFixture.insertSource")(function* (input: {
+  readonly sourceId: SourceId;
+  readonly ownerKind: "bot_private" | "room" | "project" | "restricted_work";
+  readonly ownerId: string;
+  readonly nativeKind: "thread_message" | "room_message" | "project_file" | "work_artifact";
+  readonly scopeId: string;
+  readonly nativeId: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_source_refs (
+      source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+      author_kind, revision, digest, publication_status, created_at
+    ) VALUES (
+      ${input.sourceId}, ${input.ownerKind}, ${input.ownerId}, ${input.nativeKind},
+      ${input.scopeId}, ${input.nativeId}, 'user', 1, 'digest', 'committed', ${now}
+    )
+  `;
+});
+
+export const seedMainBot = Effect.fn("AuthorizationFixture.seedMainBot")(function* () {
+  yield* insertBot(botId);
+  yield* insertConversation(conversationId, "main", botId, null);
+  yield* insertBinding({
+    bindingId,
+    conversationId,
+    botId,
+    kind: "bot_main",
+    projectId: projectA,
+    threadId,
+  });
+});
+
+export const seedRoomMember = Effect.fn("AuthorizationFixture.seedRoomMember")(function* () {
+  yield* insertConversation(roomConversationId, "room", null, roomId);
+  yield* insertBinding({
+    bindingId: roomBindingId,
+    conversationId: roomConversationId,
+    botId,
+    kind: "room_member",
+    projectId: projectA,
+    threadId: roomThreadId,
+  });
+});
+
+export const seedOtherBot = Effect.fn("AuthorizationFixture.seedOtherBot")(function* () {
+  yield* insertBot(otherBotId);
+  yield* insertConversation(otherConversationId, "main", otherBotId, null);
+  yield* insertBinding({
+    bindingId: otherBindingId,
+    conversationId: otherConversationId,
+    botId: otherBotId,
+    kind: "bot_main",
+    projectId: projectA,
+    threadId: otherThreadId,
+  });
+});
+
+export const caller = (input: {
+  readonly bindingId: BindingId;
+  readonly conversationId: ConversationId;
+  readonly botId: BotId;
+  readonly kind: ExecutionCallerContext["kind"];
+  readonly projectId: ProjectId | null;
+  readonly threadId: ThreadId;
+}): ExecutionCallerContext => ({ ...input, generation: 1 });
+
+export const mainCaller = caller({
+  bindingId,
+  conversationId,
+  botId,
+  kind: "bot_main",
+  projectId: projectA,
+  threadId,
+});
+
+export const roomCaller = caller({
+  bindingId: roomBindingId,
+  conversationId: roomConversationId,
+  botId,
+  kind: "room_member",
+  projectId: projectA,
+  threadId: roomThreadId,
+});
+
+const dispatch = Effect.fn("AuthorizationFixture.dispatch")(function* (envelope: CommandEnvelope) {
+  const run = yield* makeCommandDispatch();
+  return yield* run(envelope);
+});
+
+export const grantProject = Effect.fn("AuthorizationFixture.grantProject")(function* (
+  requestId: string,
+  input: {
+    readonly botId?: BotId;
+    readonly projectId?: ProjectId;
+    readonly expectedVersion?: number | null;
+    readonly actor?: "user" | "model";
+  } = {},
+) {
+  return yield* dispatch({
+    requestId: RequestId.make(requestId),
+    expectedVersion: input.expectedVersion ?? null,
+    command: GrantBotProjectCommand,
+    payload: {
+      botId: input.botId ?? botId,
+      projectId: input.projectId ?? projectA,
+      reason: "User granted project access",
+      actor: { kind: input.actor ?? "user" },
+    },
+  });
+});
+
+export const revokeProject = Effect.fn("AuthorizationFixture.revokeProject")(function* (
+  requestId: string,
+  input: {
+    readonly botId?: BotId;
+    readonly projectId?: ProjectId;
+    readonly expectedVersion?: number | null;
+  } = {},
+) {
+  return yield* dispatch({
+    requestId: RequestId.make(requestId),
+    expectedVersion: input.expectedVersion ?? 1,
+    command: RevokeBotProjectCommand,
+    payload: {
+      botId: input.botId ?? botId,
+      projectId: input.projectId ?? projectA,
+      reason: "User revoked project access",
+      actor: { kind: "user" },
+    },
+  });
+});

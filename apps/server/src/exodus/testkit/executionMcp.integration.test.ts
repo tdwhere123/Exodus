@@ -1,0 +1,719 @@
+// @effect-diagnostics globalFetchInEffect:off - exercise the actual HTTP response and session headers.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import {
+  EventId,
+  MessageId,
+  CommandId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import { idleThreadProjection, liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
+import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
+import * as IssuesHandlers from "../../mcp/toolkits/issues/handlers.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as RuntimeLayer from "../../orchestration-v2/runtimeLayer.ts";
+import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as Scheduler from "../../scheduling/Scheduler.ts";
+import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
+import * as ProjectEnrichment from "../../project/ProjectEnrichmentService.ts";
+import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
+import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as SourceControlRepository from "../../sourceControl/SourceControlRepositoryService.ts";
+import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as GitManager from "../../git/GitManager.ts";
+import * as GitWorkflow from "../../git/GitWorkflowService.ts";
+import * as IssueService from "../../issue/IssueService.ts";
+import * as ThreadIssueService from "../../orchestration-v2/ThreadIssueService.ts";
+import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
+import * as PullRequestWatchService from "../../pullRequest/PullRequestWatchService.ts";
+import * as PullRequestReviewGuideService from "../../pullRequest/PullRequestReviewGuideService.ts";
+import * as SecretRequests from "../../secrets/SecretRequests.ts";
+import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
+import * as PeerForwarding from "../../peer/PeerForwarding.ts";
+import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
+import * as PeerLinks from "../../peer/PeerLinks.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
+import {
+  grantProject,
+  layer as authorizationLayer,
+  mainCaller,
+  otherThreadId,
+  projectA,
+  projectB,
+  revokeProject,
+  seedMainBot,
+  seedOtherBot,
+  threadId,
+} from "../authorization/Authorization.testkit.ts";
+import {
+  initializeMcp,
+  makeExecutionHttp,
+  mcpRequest,
+  seedExecutionRun,
+} from "./executionHttpTestkit.ts";
+
+const instanceId = ProviderInstanceId.make("local-pi");
+const modelSelection = { instanceId, model: "local/fixture", effort: "high" } as const;
+const foreignThreadId = ThreadId.make("thread:granted-other-project");
+
+it.live("rejects ungranted search and stale MCP credentials while the new Run can search", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedOtherBot();
+    yield* grantProject("grant-search");
+    let searches = 0;
+    const http = yield* makeExecutionHttp(
+      McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: () =>
+                Effect.succeed({ ...liveThreadShell(threadId), projectId: projectA }),
+            }),
+            Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+            Layer.mock(ThreadSearch.ThreadSearch)({
+              searchThreads: ({ projectId }) => {
+                searches++;
+                return Effect.succeed({
+                  matches:
+                    projectId === projectB
+                      ? [
+                          {
+                            threadId: foreignThreadId,
+                            projectId: projectB,
+                            title: "Other project data",
+                            source: "title" as const,
+                          },
+                        ]
+                      : [
+                          {
+                            threadId,
+                            projectId: projectA,
+                            title: "Visible thread",
+                            source: "title" as const,
+                          },
+                          {
+                            threadId: otherThreadId,
+                            projectId: projectA,
+                            title: "Private peer",
+                            source: "title" as const,
+                          },
+                        ],
+                });
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    const first = RunId.make("search-first");
+    yield* seedExecutionRun({
+      runId: first,
+      ordinal: 1,
+      cwd: "/workspace",
+      modelSelection,
+      allowedToolIds: ["t3_thread_search"],
+    });
+    const { config: firstConfig } = yield* http.issue(first, instanceId);
+    const firstSession = yield* initializeMcp(firstConfig);
+    const invokeSearch = (
+      config: McpProviderSessionConfig,
+      sessionId: string,
+      projectId: typeof projectA,
+    ) =>
+      mcpRequest(
+        config,
+        "tools/call",
+        {
+          name: "t3_thread_search",
+          arguments: { query: "thread", projectId },
+        },
+        sessionId,
+      );
+    const denied = yield* invokeSearch(firstConfig, firstSession, projectB);
+    expect(yield* Effect.promise(() => denied.text())).toContain("project_grant_missing");
+    expect(searches).toBe(0);
+
+    const closed = RunId.make("search-empty-ceiling");
+    yield* seedExecutionRun({
+      runId: closed,
+      ordinal: 2,
+      cwd: "/workspace",
+      modelSelection,
+      allowedToolIds: [],
+    });
+    const { config: closedConfig } = yield* http.issue(closed, instanceId);
+    const closedSession = yield* initializeMcp(closedConfig);
+    const listed = yield* mcpRequest(closedConfig, "tools/list", {}, closedSession);
+    expect(yield* Effect.promise(() => listed.text())).toContain('"tools":[]');
+    const hidden = yield* invokeSearch(closedConfig, closedSession, projectA);
+    expect(yield* Effect.promise(() => hidden.text())).toContain("not found");
+    expect(searches).toBe(0);
+
+    const second = RunId.make("search-second");
+    yield* seedExecutionRun({
+      runId: second,
+      ordinal: 3,
+      cwd: "/workspace",
+      modelSelection,
+      allowedToolIds: ["t3_thread_search"],
+    });
+    const { config: secondConfig } = yield* http.issue(second, instanceId);
+    const secondSession = yield* initializeMcp(secondConfig);
+    const listedWithGrant = yield* mcpRequest(secondConfig, "tools/list", {}, secondSession);
+    expect(yield* Effect.promise(() => listedWithGrant.text())).toContain("t3_thread_search");
+    expect((yield* invokeSearch(firstConfig, firstSession, projectA)).status).toBe(403);
+    expect((yield* invokeSearch(secondConfig, firstSession, projectA)).status).toBe(403);
+    const allowed = yield* invokeSearch(secondConfig, secondSession, projectA);
+    const payload = yield* Effect.promise(() => allowed.text());
+    expect(allowed.status).toBe(200);
+    expect(payload).toContain("Visible thread");
+    expect(payload).not.toContain("Private peer");
+    expect(searches).toBe(1);
+
+    yield* grantProject("grant-other-search", { projectId: projectB });
+    const other = yield* invokeSearch(secondConfig, secondSession, projectB);
+    expect(yield* Effect.promise(() => other.text())).toContain("Other project data");
+    expect(searches).toBe(2);
+
+    yield* revokeProject("revoke-search", { projectId: projectB });
+    const events = yield* OrchestrationEventStore;
+    const page = yield* events.readExodusEventsPage({
+      afterSequence: 0,
+      throughSequence: yield* events.latestExodusSequence,
+      limit: 20,
+    });
+    expect(page.map(({ event }) => event.change)).toContainEqual({
+      kind: "upsert",
+      entity: {
+        entity: "binding",
+        value: expect.objectContaining({
+          bindingId: mainCaller.bindingId,
+          projectId: projectA,
+          status: "invalidated",
+          invalidationReason: "grant_revoked",
+        }),
+      },
+    });
+    expect((yield* invokeSearch(secondConfig, secondSession, projectA)).status).toBe(403);
+    const barrier = secondConfig.execution!;
+    const permit = yield* Effect.promise(() =>
+      fetch(barrier.barrierEndpoint, {
+        method: "POST",
+        headers: { authorization: `Bearer ${barrier.barrierToken}` },
+      }),
+    );
+    expect(permit.status).toBe(403);
+    expect(searches).toBe(2);
+  }).pipe(Effect.provide(authorizationLayer)),
+);
+
+const shellFor = (id: ThreadId) => ({
+  ...liveThreadShell(id),
+  projectId: id === foreignThreadId ? projectB : projectA,
+  providerInstanceId: instanceId,
+  modelSelection: { instanceId, model: modelSelection.model },
+});
+
+const layerTargets = Layer.mergeAll(
+  NodeCrypto.layer,
+  ServerSettings.layerTest(),
+  ServerConfig.layerTest(process.cwd(), { prefix: "protected-mcp-targets-" }),
+  Layer.mock(ThreadManagement.ThreadManagementService)({
+    getThreadShell: (id) => Effect.succeed(shellFor(id)),
+    getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
+  }),
+  Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: (id) => Effect.succeed(shellFor(id)) }),
+  Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+  Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+  Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+  Layer.mock(ThreadSearch.ThreadSearch)({}),
+  Layer.mock(ProjectService.ProjectService)({}),
+  Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/fixture" }),
+  Layer.mock(SourceControlRepository.SourceControlRepositoryService)({}),
+  Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+  Layer.mock(GitManager.GitManager)({}),
+  Layer.mock(IssueService.IssueService)({}),
+  Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+  Layer.mock(PullRequestService.PullRequestService)({}),
+  Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
+  Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+  Layer.mock(SecretRequests.SecretRequests)({}),
+  Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+  Layer.mock(PeerForwarding.PeerForwarding)({}),
+  Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+  Layer.mock(PeerLinks.PeerLinks)({}),
+  Layer.mock(DocumentText.DocumentText)({}),
+).pipe(Layer.provideMerge(NodeServices.layer));
+
+const invoke = (config: McpProviderSessionConfig, sessionId: string, name: string, args: object) =>
+  mcpRequest(config, "tools/call", { name, arguments: args }, sessionId).pipe(
+    Effect.flatMap((response) => Effect.promise(() => response.text())),
+  );
+
+const layerProjectServices = RuntimeLayer.layerProjectService.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+        getAvailable: () =>
+          Effect.succeed({
+            repositoryIdentity: null,
+            repositoryIdentityResolved: false,
+            faviconPath: null,
+          }),
+        invalidate: () => Effect.void,
+      }),
+      Layer.mock(WorkspacePaths.WorkspacePaths)({
+        normalizeWorkspaceRoot: (root) => Effect.succeed(root),
+      }),
+    ),
+  ),
+);
+
+it.live(
+  "lists authorized schedules, refuses protected mutations and denies a firing after revocation",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* seedOtherBot();
+      yield* grantProject("grant-bound-schedule");
+      const nativeId = ThreadId.make("thread:native-schedule");
+      const threadLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: (id) => Effect.succeed(shellFor(id)),
+        getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
+      });
+      const services = yield* Layer.build(
+        Layer.merge(
+          ScheduledTasks.layer.pipe(
+            Layer.provide(Layer.mergeAll(ManagedPolicy.layerTest(), Scheduler.layer, threadLayer)),
+          ),
+          layerProjectServices,
+        ).pipe(Layer.provide(layerTargets)),
+      );
+      const tasks = Context.get(services, ScheduledTasks.ScheduledTaskService);
+      const projects = Context.get(services, ProjectService.ProjectService);
+      const fs = yield* FileSystem.FileSystem;
+      yield* projects.create({
+        projectId: projectA,
+        commandId: CommandId.make("create-scheduled-task-project"),
+        title: "Scheduled task project",
+        workspaceRoot: yield* fs.makeTempDirectoryScoped(),
+      });
+      const http = yield* makeExecutionHttp(
+        Layer.merge(McpHttpServer.layerOrchestratorToolkit, McpHttpServer.layerThreadToolkit).pipe(
+          Layer.provide(Layer.mergeAll(layerTargets, threadLayer, Layer.succeedContext(services))),
+        ),
+      );
+      const runId = RunId.make("protected-scheduler-run");
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection,
+        allowedToolIds: [
+          "schedule_task",
+          "list_scheduled_tasks",
+          "delete_scheduled_task",
+          "run_scheduled_task_now",
+        ].map((name) => `mcp__t3-code__${name}`),
+      });
+      const { config } = yield* http.issue(runId, instanceId);
+      const session = yield* initializeMcp(config);
+      const schedule = { type: "interval", everyMs: 60_000 } as const;
+      const save = (title: string, target: ThreadId) =>
+        tasks.upsert({
+          title,
+          prompt: title,
+          projectId: projectA,
+          threadId: target,
+          enabled: false,
+          schedule,
+          workspaceStrategy: { type: "root" },
+          modelSelection: shellFor(target).modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        });
+      const { task } = yield* save("Own schedule", threadId);
+      const { task: native } = yield* save("Native schedule", nativeId);
+      const { task: peer } = yield* save("Private peer schedule", otherThreadId);
+      const saved = yield* tasks.list();
+      const list = yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectA });
+      expect(list).toContain(task.title);
+      expect(list).toContain(native.title);
+      expect(list).not.toContain(peer.title);
+      expect(
+        yield* invoke(config, session, "list_scheduled_tasks", { projectId: projectB }),
+      ).toContain("project_grant_missing");
+      expect(yield* invoke(config, session, "schedule_task", {})).toContain("capability_denied");
+      for (const bindToCurrentThread of [true, false]) {
+        expect(
+          yield* invoke(config, session, "schedule_task", {
+            prompt: "Check in",
+            schedule,
+            bindToCurrentThread,
+          }),
+        ).toContain("capability_denied");
+      }
+      for (const target of [task, native, peer]) {
+        expect(
+          yield* invoke(config, session, "schedule_task", {
+            scheduledTaskId: target.id,
+            enabled: true,
+          }),
+        ).toContain("capability_denied");
+        expect(
+          yield* invoke(config, session, "delete_scheduled_task", { scheduledTaskId: target.id }),
+        ).toContain("capability_denied");
+        expect(
+          yield* invoke(config, session, "run_scheduled_task_now", { taskId: target.id }),
+        ).toContain("capability_denied");
+      }
+      expect(yield* tasks.list()).toEqual(saved);
+      yield* revokeProject("revoke-bound-schedule");
+      const result = yield* tasks.runNow({ id: task.id });
+      expect(result.threadId).toBeNull();
+      expect(result.task).toMatchObject({
+        lastRunStatus: "failed",
+        lastRunError: expect.stringContaining("binding_invalidated"),
+      });
+    }).pipe(
+      Effect.provide(Layer.mergeAll(authorizationLayer, NodeServices.layer, NodeCrypto.layer)),
+    ),
+);
+
+it.live(
+  "refuses protected scratch launch before creating a directory or registering a project",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-caller-only");
+      const config = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const sql = yield* SqlClient.SqlClient;
+      const scratch = ManagedProjectFolders.scratchFolderRoot(config.baseDir, path);
+      const before = yield* sql`SELECT project_id FROM projection_projects`;
+      expect(yield* fs.exists(scratch)).toBe(false);
+      const scratchServices = ManagedProjectFolders.layer.pipe(
+        Layer.provide(layerProjectServices),
+        Layer.provide(
+          Layer.mock(GitWorkflow.GitWorkflowService)({
+            repositoryRoot: () => Effect.succeed(null),
+          }),
+        ),
+      );
+      const http = yield* makeExecutionHttp(
+        McpHttpServer.layerProjectRegistration.pipe(Layer.provide(scratchServices)),
+      );
+      const runId = RunId.make("protected-scratch-launch");
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection,
+        allowedToolIds: ["mcp__t3-code__t3_thread_launch"],
+      });
+      const { config: sessionConfig } = yield* http.issue(runId, instanceId);
+      const session = yield* initializeMcp(sessionConfig);
+      expect(
+        yield* invoke(sessionConfig, session, "t3_thread_launch", {
+          scratch: true,
+          title: "Scratch probe",
+        }),
+      ).toContain("capability_denied");
+      expect(yield* fs.exists(scratch)).toBe(false);
+      expect(yield* sql`SELECT project_id FROM projection_projects`).toEqual(before);
+    }).pipe(Effect.provide(Layer.merge(layerTargets, authorizationLayer))),
+);
+
+it.live(
+  "reads only authorized fork ancestry and binds access to the ancestor's project grant",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainBot();
+      yield* grantProject("grant-fork-destination");
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const sourceId = foreignThreadId;
+      const forkId = ThreadId.make("thread:readable-fork");
+      const sourceRunId = RunId.make("inherited-run");
+      const parentThread = idleThreadProjection(shellFor(sourceId)).thread;
+      const fork = {
+        ...idleThreadProjection(shellFor(forkId)).thread,
+        lineage: {
+          rootThreadId: sourceId,
+          parentThreadId: sourceId,
+          relationshipToParent: "fork" as const,
+        },
+        forkedFrom: { type: "run" as const, threadId: sourceId, runId: sourceRunId },
+      };
+      const now = parentThread.createdAt;
+      for (const thread of [parentThread, fork, idleThreadProjection(shellFor(threadId)).thread]) {
+        yield* store.apply({
+          id: EventId.make(`created:${thread.id}`),
+          type: "thread.created",
+          threadId: thread.id,
+          occurredAt: now,
+          payload: thread,
+        });
+      }
+      const sourceMessageId = MessageId.make("inherited-message");
+      const addRun = (id: ThreadId, runId: RunId) =>
+        store.apply({
+          id: EventId.make(`created:${runId}`),
+          type: "run.created",
+          threadId: id,
+          runId,
+          occurredAt: now,
+          payload: {
+            id: runId,
+            threadId: id,
+            ordinal: 1,
+            modelSelection: parentThread.modelSelection,
+            providerInstanceId: instanceId,
+            providerThreadId: null,
+            userMessageId: sourceMessageId,
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "completed",
+            requestedAt: now,
+            startedAt: now,
+            completedAt: now,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+      yield* addRun(sourceId, sourceRunId);
+      const addItem = (
+        owner: ThreadId,
+        runId: RunId | null,
+        item: "assistant_message" | "system_notice",
+        name: string,
+        ordinal: number,
+      ) =>
+        store.apply({
+          id: EventId.make(`created:${name}`),
+          type: "turn-item.updated",
+          threadId: owner,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(name),
+            threadId: owner,
+            runId,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal,
+            status: "completed",
+            title: null,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            ...(item === "assistant_message"
+              ? { type: item, messageId: MessageId.make(name), text: name, streaming: false }
+              : { type: item, message: name }),
+          },
+        });
+      yield* addItem(sourceId, sourceRunId, "assistant_message", "inherited-answer", 1);
+      yield* addItem(sourceId, sourceRunId, "system_notice", "inherited-activity", 2);
+      yield* addItem(forkId, null, "assistant_message", "local-answer", 1);
+      const registrations = McpHttpServer.layerOrchestratorToolkit.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerTargets,
+            Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: (id, options) => store.getThreadShell(id, options).pipe(Effect.orDie),
+              findThreadLineage: (id) =>
+                store
+                  .findThreadLineage(id)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
+                    ),
+                  ),
+              listProjectThreads: ({ projectId }) =>
+                store.listActiveThreads(projectId).pipe(Effect.orDie),
+              getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
+              getThreadRecords: (id, fields, filter) =>
+                store.getThreadRecords(id, fields, filter).pipe(Effect.orDie),
+              getProjectThreadRecords: ({ threadId }, fields, filter) =>
+                store.getThreadRecords(threadId, fields, filter).pipe(Effect.orDie),
+              getRunCount: (id) => store.getRunCount(id).pipe(Effect.orDie),
+              getTimelinePage: (id, options) =>
+                store.getTimelinePage(id, options).pipe(Effect.orDie),
+            }),
+          ),
+        ),
+      );
+      const http = yield* makeExecutionHttp(registrations);
+      const runId = RunId.make("fork-reader-run");
+      // Caller admission only uses the real Run and snapshot identity.
+      yield* seedExecutionRun({
+        runId,
+        ordinal: 1,
+        cwd: "/workspace",
+        modelSelection,
+        allowedToolIds: ["mcp__t3-code__t3_thread_read", "mcp__t3-code__t3_thread_list"],
+      });
+      const { config } = yield* http.issue(runId, instanceId);
+      const session = yield* initializeMcp(config);
+      const read = invoke(config, session, "t3_thread_read", {
+        threadId: forkId,
+        view: "activity",
+      });
+      const list = invoke(config, session, "t3_thread_list", {});
+      const sql = yield* SqlClient.SqlClient;
+      // Reading the denied ancestor's message index would fail on this payload.
+      yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = 'invalid-json'
+        WHERE thread_id = ${sourceId} AND turn_item_id = 'inherited-answer'`;
+      const hiddenList = yield* list;
+      expect(hiddenList).not.toContain(sourceId);
+      expect(JSON.parse(hiddenList).result.structuredContent.threads).toContainEqual(
+        expect.objectContaining({ threadId: forkId, parentThreadId: null, itemCount: 1 }),
+      );
+      const hidden = yield* read;
+      expect(hidden).toContain("local-answer");
+      expect(hidden).not.toContain(sourceId);
+      expect(hidden).not.toContain(sourceRunId);
+      expect(hidden).not.toContain("inherited-answer");
+      expect(hidden).not.toContain("inherited-activity");
+      expect(JSON.parse(hidden).result.structuredContent).toMatchObject({
+        thread: { parentThreadId: null, itemCount: 1 },
+        items: [{ position: 0, sourceThreadId: forkId }],
+        hasMore: false,
+        earlierPosition: null,
+      });
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = 'invalid-json'
+        WHERE thread_id = ${sourceId}`;
+      const unreadable = yield* read;
+      expect(unreadable).toContain("The operation could not be completed.");
+      expect(unreadable).not.toContain(sourceId);
+      const olderId = ThreadId.make("thread:authorized-older-ancestor");
+      const olderRun = RunId.make("authorized-older-run");
+      yield* store.apply({
+        id: EventId.make("created:authorized-older-thread"),
+        type: "thread.created",
+        threadId: olderId,
+        occurredAt: now,
+        payload: idleThreadProjection(shellFor(olderId)).thread,
+      });
+      yield* addRun(olderId, olderRun);
+      yield* addItem(olderId, olderRun, "assistant_message", "authorized-older-answer", 1);
+      yield* store.apply({
+        id: EventId.make("made-intermediate-fork"),
+        type: "thread.metadata-updated",
+        threadId: sourceId,
+        occurredAt: now,
+        payload: {
+          ...parentThread,
+          lineage: { rootThreadId: olderId, parentThreadId: olderId, relationshipToParent: "fork" },
+          forkedFrom: { type: "run", threadId: olderId, runId: olderRun },
+        },
+      });
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_remove(payload_json, '$.modelSelection')
+        WHERE thread_id = ${sourceId}`;
+      const throughDenied = yield* read;
+      expect(throughDenied).toContain("authorized-older-answer");
+      expect(throughDenied).not.toContain(sourceId);
+      expect(throughDenied).not.toContain(sourceRunId);
+      expect(JSON.parse(throughDenied).result.structuredContent).toMatchObject({
+        thread: { parentThreadId: null, itemCount: 2 },
+        items: [{ sourceThreadId: olderId }, { sourceThreadId: forkId }],
+      });
+      yield* store.apply({
+        id: EventId.make("restored-intermediate-projection"),
+        type: "thread.metadata-updated",
+        threadId: sourceId,
+        occurredAt: now,
+        payload: {
+          ...parentThread,
+          lineage: { rootThreadId: olderId, parentThreadId: olderId, relationshipToParent: "fork" },
+          forkedFrom: { type: "run", threadId: olderId, runId: olderRun },
+        },
+      });
+      yield* addItem(sourceId, sourceRunId, "assistant_message", "inherited-answer", 1);
+      yield* grantProject("grant-fork-ancestor", { projectId: projectB });
+      expect(JSON.parse(yield* list).result.structuredContent.threads).toContainEqual(
+        expect.objectContaining({ threadId: forkId, parentThreadId: sourceId, itemCount: 6 }),
+      );
+      expect(
+        yield* sql`SELECT 1 FROM exodus_binding_source_dependencies
+        WHERE binding_id = ${mainCaller.bindingId} AND project_id = ${projectB}`,
+      ).toHaveLength(1);
+      const visible = yield* read;
+      expect(visible).toContain("inherited-answer");
+      expect(visible).toContain("inherited-activity");
+      expect(visible).toContain(sourceId);
+      yield* revokeProject("revoke-fork-ancestor", { projectId: projectB });
+      expect(
+        yield* sql`SELECT status, invalidation_reason FROM exodus_execution_bindings WHERE binding_id = ${mainCaller.bindingId}`,
+      ).toEqual([{ status: "invalidated", invalidation_reason: "grant_revoked" }]);
+    }).pipe(Effect.provide(ProjectionStore.layer.pipe(Layer.provideMerge(authorizationLayer)))),
+);
+
+it.live("applies project grants to issue, pull request and project MCP tools", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("grant-forge-tools");
+    const registrations = Layer.mergeAll(
+      McpHttpServer.layerProjectRegistration,
+      McpHttpServer.layerPullRequestsToolkit,
+      McpHttpServer.toolkitRegistration(IssuesToolkit, IssuesHandlers.layer),
+    ).pipe(Layer.provide(layerTargets));
+    const http = yield* makeExecutionHttp(registrations);
+    const runId = RunId.make("project-and-forge-tools");
+    const cases = [
+      ["list_issues", { projectId: projectB }, "project_grant_missing"],
+      ["list_thread_pull_requests", { threadId: foreignThreadId }, "project_grant_missing"],
+      ["t3_project_read", { projectId: projectB }, "project_grant_missing"],
+      ["t3_project_create", { title: "Protected create" }, "cannot create or clone a project"],
+      [
+        "t3_project_clone",
+        { remoteUrl: "https://example.test/fixture.git", destinationPath: "/fixture" },
+        "cannot create or clone a project",
+      ],
+    ] as const;
+    yield* seedExecutionRun({
+      runId,
+      ordinal: 1,
+      cwd: "/workspace",
+      modelSelection,
+      allowedToolIds: cases.map(([name]) => `mcp__t3-code__${name}`),
+    });
+    const { config } = yield* http.issue(runId, instanceId);
+    const session = yield* initializeMcp(config);
+    for (const [name, args, reason] of cases) {
+      expect(yield* invoke(config, session, name, args)).toContain(reason);
+    }
+  }).pipe(Effect.provide(authorizationLayer)),
+);

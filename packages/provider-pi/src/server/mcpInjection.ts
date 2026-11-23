@@ -8,9 +8,16 @@ import {
   PI_T3_MCP_EXTENSION_SOURCE,
   T3_MCP_BEARER_ENV,
   T3_MCP_URL_ENV,
+  T3_PI_REQUIRE_MCP_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
+  T3_PI_TOOL_CEILING_ENV,
+  T3_PI_ALLOWED_SKILLS_ENV,
+  T3_PI_REQUIRE_GUARD_ENV,
 } from "./mcpExtensionSource.ts";
+import { buildPiToolFlags, resolvePiToolCeiling, type PiToolCeiling } from "./toolCeiling.ts";
+import { buildPiSkillArgs } from "./skillFilter.ts";
+import { PI_EXECUTION_GUARD_ENV } from "./transportGuardSource.ts";
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
   "--continue",
@@ -220,6 +227,16 @@ function withoutToolSelectionArgs(args: ReadonlyArray<string>): ReadonlyArray<st
   return filtered;
 }
 
+function withoutSkillArgs(args: ReadonlyArray<string>): ReadonlyArray<string> {
+  const filtered: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === "--skill") index += 1;
+    else if (!arg.startsWith("--skill=")) filtered.push(arg);
+  }
+  return filtered;
+}
+
 function piT3McpExtensionDestPath(cacheDir: string): string {
   return `${cacheDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
 }
@@ -246,7 +263,7 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
   return dest;
 });
 
-export function buildPiRpcLaunch(input: {
+interface PiRpcLaunchInput {
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly mcpSession: McpProviderSessionConfig | undefined;
@@ -259,18 +276,57 @@ export function buildPiRpcLaunch(input: {
   readonly disableExtensions?: boolean;
   readonly disableTools?: boolean;
   readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
-}): {
+  readonly toolCeiling?: PiToolCeiling;
+  readonly requireAuthorizedContext?: boolean;
+  readonly requireTransportGuard?: boolean;
+  readonly allowedSkills?: Parameters<typeof buildPiSkillArgs>[0];
+}
+
+function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
+  const extensionPath =
+    input.disableExtensions === true || !input.extensionPath?.trim()
+      ? undefined
+      : input.extensionPath;
+  const endpoint = extensionPath === undefined ? undefined : input.mcpSession?.endpoint;
+  const token =
+    extensionPath !== undefined && input.mcpSession !== undefined
+      ? bearerTokenFromAuthorizationHeader(input.mcpSession.authorizationHeader)
+      : undefined;
+  if (
+    (input.requireAuthorizedContext || input.requireTransportGuard) &&
+    (!endpoint?.trim() || !token?.trim())
+  ) {
+    throw new Error(
+      "Authorized Pi execution requires the T3 MCP bridge, endpoint and bearer token.",
+    );
+  }
+  if (input.toolCeiling !== undefined && extensionPath === undefined) {
+    throw new Error("Pi tool ceiling requires the T3 MCP bridge.");
+  }
+  const allowedToolIds =
+    input.toolCeiling === undefined
+      ? undefined
+      : input.disableTools === true
+        ? new Set<string>()
+        : resolvePiToolCeiling(input.toolCeiling);
+  return { extensionPath, endpoint, token, allowedToolIds };
+}
+
+export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
   readonly args: ReadonlyArray<string>;
   readonly env: NodeJS.ProcessEnv;
 } {
-  const hasT3Extension = input.disableExtensions !== true && input.extensionPath !== undefined;
-  const hasT3Mcp = hasT3Extension && input.mcpSession !== undefined;
+  const { extensionPath, endpoint, token, allowedToolIds } = resolvePiExecutionBoundary(input);
   const extensionSafeArgs =
-    input.disableExtensions === true
+    input.disableExtensions === true || input.requireTransportGuard === true
       ? withoutExplicitExtensions(input.launchArgs)
       : input.launchArgs;
+  const skillSafeArgs =
+    input.allowedSkills === undefined ? extensionSafeArgs : withoutSkillArgs(extensionSafeArgs);
   const launchArgs =
-    input.disableTools === true ? withoutToolSelectionArgs(extensionSafeArgs) : extensionSafeArgs;
+    input.disableTools === true || allowedToolIds !== undefined
+      ? withoutToolSelectionArgs(skillSafeArgs)
+      : skillSafeArgs;
   const args = [
     "--mode",
     "rpc",
@@ -282,43 +338,53 @@ export function buildPiRpcLaunch(input: {
     ...launchArgs,
     ...(input.shortLived === true && !launchArgs.includes("--offline") ? ["--offline"] : []),
     // Restrictions must follow launch args so user flags cannot re-enable unattended tools/extensions.
-    ...(input.disableExtensions === true ? ["--no-extensions"] : []),
-    ...(input.disableTools === true ? ["--no-tools"] : []),
+    ...(input.disableExtensions === true || input.requireTransportGuard === true
+      ? ["--no-extensions"]
+      : []),
+    ...(input.requireTransportGuard ? ["--no-mcp"] : []),
+    ...(input.allowedSkills === undefined ? [] : buildPiSkillArgs(input.allowedSkills)),
+    ...(allowedToolIds !== undefined
+      ? buildPiToolFlags(allowedToolIds)
+      : input.disableTools === true
+        ? ["--no-tools"]
+        : []),
   ];
-  if (
-    hasT3Extension &&
-    input.extensionPath !== undefined &&
-    !hasExplicitExtension(args, input.extensionPath)
-  ) {
-    args.push("--extension", input.extensionPath);
+  if (extensionPath !== undefined && !hasExplicitExtension(args, extensionPath)) {
+    args.push("--extension", extensionPath);
   }
   const environment = { ...input.environment };
   // MCP credentials belong to this T3 session; discard inherited server/parent credentials.
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
+  delete environment[T3_PI_REQUIRE_MCP_ENV];
+  delete environment[T3_PI_TOOL_CEILING_ENV];
+  delete environment[T3_PI_ALLOWED_SKILLS_ENV];
+  delete environment[T3_PI_REQUIRE_GUARD_ENV];
+  delete environment[PI_EXECUTION_GUARD_ENV];
 
   return {
     args,
     env: {
       ...environment,
-      ...(hasT3Extension && input.extensionPath !== undefined
-        ? { [T3_PI_MCP_EXTENSION_PATH_ENV]: input.extensionPath }
-        : {}),
-      ...(hasT3Extension && input.runtimeMode !== undefined
+      ...(extensionPath !== undefined ? { [T3_PI_MCP_EXTENSION_PATH_ENV]: extensionPath } : {}),
+      ...(extensionPath !== undefined && input.runtimeMode !== undefined
         ? {
             [T3_PI_RUNTIME_MODE_ENV]:
               input.runtimeMode === "auto" ? "approval-required" : input.runtimeMode,
           }
         : {}),
-      ...(hasT3Mcp && input.mcpSession !== undefined
-        ? {
-            [T3_MCP_URL_ENV]: input.mcpSession.endpoint,
-            [T3_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
-              input.mcpSession.authorizationHeader,
-            ),
-          }
+      ...(endpoint !== undefined && token !== undefined
+        ? { [T3_MCP_URL_ENV]: endpoint, [T3_MCP_BEARER_ENV]: token }
         : {}),
+      ...(input.requireAuthorizedContext ? { [T3_PI_REQUIRE_MCP_ENV]: "1" } : {}),
+      ...(input.requireTransportGuard ? { [T3_PI_REQUIRE_GUARD_ENV]: "1" } : {}),
+      ...(input.allowedSkills === undefined
+        ? {}
+        : { [T3_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(input.allowedSkills) }),
+      ...(allowedToolIds === undefined
+        ? {}
+        : { [T3_PI_TOOL_CEILING_ENV]: JSON.stringify([...allowedToolIds]) }),
     },
   };
 }

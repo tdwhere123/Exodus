@@ -133,6 +133,7 @@ export type ExecutionBinding = typeof ExecutionBinding.Type;
 export const ExecutionBindingProjection = Schema.Struct({
   ...bindingFields,
   status: Schema.Literals(["valid", "invalidated"]),
+  invalidationReason: Schema.NullOr(TrimmedNonEmptyString),
 });
 export type ExecutionBindingProjection = typeof ExecutionBindingProjection.Type;
 

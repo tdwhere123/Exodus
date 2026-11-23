@@ -1,0 +1,95 @@
+import type { ModelSelection, OrchestrationV2AppThread } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+
+import {
+  type ExecutionSnapshot,
+  type ExplicitPiModelSelection,
+  StartValidationFailure,
+  type WorkspaceIdentity,
+} from "@t3tools/contracts/exodus";
+import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
+import type { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
+import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
+
+export function executionDispatchSelection(selection: ExplicitPiModelSelection): ModelSelection {
+  return {
+    instanceId: selection.instanceId,
+    model: selection.model,
+    options: [{ id: "thinking", value: selection.effort }],
+  };
+}
+
+function samePaths(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((path, index) => path === right[index]);
+}
+
+export function sameWorkspace(left: WorkspaceIdentity, right: WorkspaceIdentity) {
+  return (
+    left.cwdSource === right.cwdSource &&
+    left.cwd === right.cwd &&
+    samePaths(left.trackedRoots, right.trackedRoots) &&
+    samePaths(left.extraRoots, right.extraRoots)
+  );
+}
+
+type ExecutionTarget = Pick<
+  ExecutionSnapshot,
+  "snapshotId" | "t3ThreadId" | "projectId" | "modelSelection"
+>;
+
+export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorkspace")(function* (
+  target: ExecutionTarget,
+  thread: OrchestrationV2AppThread,
+  isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
+) {
+  const { snapshotId, t3ThreadId, projectId } = target;
+  if (
+    thread.id !== t3ThreadId ||
+    (projectId === null
+      ? !(yield* isScratchProject?.(thread.projectId) ?? Effect.succeed(false))
+      : thread.projectId !== projectId)
+  ) {
+    return yield* new StartValidationFailure({ snapshotId, reason: "thread_mismatch" });
+  }
+  const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const instance = yield* providers.getInstance(target.modelSelection.instanceId);
+  if (instance?.driverKind !== "pi" || !instance.enabled) {
+    return yield* new StartValidationFailure({ snapshotId, reason: "provider_unavailable" });
+  }
+
+  const modelSelection = executionDispatchSelection(target.modelSelection);
+  const runtime = yield* RuntimePolicy.RuntimePolicyV2;
+  const policy = yield* runtime.resolve({ thread, modelSelection }).pipe(
+    Effect.catchTags({
+      RuntimePolicyResolveError: () =>
+        Effect.fail(new StartValidationFailure({ snapshotId, reason: "workspace_unavailable" })),
+    }),
+  );
+  if (policy.workspaceResolution?.multiRootDegraded === true) {
+    return yield* new StartValidationFailure({ snapshotId, reason: "multi_root_degraded" });
+  }
+  const workspaceIdentity = yield* RuntimePolicy.resolveWorkspaceIdentity(policy).pipe(
+    Effect.mapError(
+      () => new StartValidationFailure({ snapshotId, reason: "workspace_unavailable" }),
+    ),
+  );
+  if (workspaceIdentity === undefined) {
+    return yield* new StartValidationFailure({ snapshotId, reason: "workspace_unavailable" });
+  }
+  return { policy, workspaceIdentity, modelSelection };
+});
+
+export const validateExecutionStart = Effect.fn("ExodusExecution.validateStart")(function* (
+  snapshot: ExecutionSnapshot,
+  thread: OrchestrationV2AppThread,
+  isScratchProject?: ManagedProjectFolders["Service"]["isScratchProject"],
+) {
+  const start = yield* resolveExecutionWorkspace(snapshot, thread, isScratchProject);
+  if (!sameWorkspace(snapshot.workspaceIdentity, start.workspaceIdentity)) {
+    return yield* new StartValidationFailure({
+      snapshotId: snapshot.snapshotId,
+      reason: "workspace_mismatch",
+    });
+  }
+  return start;
+});

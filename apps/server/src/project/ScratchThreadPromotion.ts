@@ -118,6 +118,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(fail("Could not move the thread's scheduled tasks.")));
         for (const candidate of moveSet.values()) {
           const commandId = CommandId.make(`scratch-promotion:${yield* randomId}`);
+          // Adoption commits the new project and invalidates the scratch binding together.
           yield* threads
             .dispatch({
               type: "thread.project.adopt-folder",

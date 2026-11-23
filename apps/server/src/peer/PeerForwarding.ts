@@ -95,6 +95,17 @@ const linkStorageFailure = (error: PeerLinkError) =>
 export const remoteTarget = (scope: Scope, environmentId: EnvironmentId | undefined) =>
   environmentId === scope.environmentId ? undefined : environmentId;
 
+export const assertForwardable = Effect.fn("PeerForwarding.assertForwardable")(function* (
+  scope: Scope,
+) {
+  if (scope.thread?.execution !== undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "A protected execution cannot use local project grants in a linked environment.",
+    });
+  }
+});
+
 // Older peers reject beforePosition during parameter validation.
 const BEFORE_POSITION_REFUSAL =
   /^Invalid parameters for tool 't3_thread_read': Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: /;
@@ -173,6 +184,7 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     params: unknown,
   ) {
+    yield* assertForwardable(scope);
     const { caller, limits } = yield* forwardingCaller(scope);
     const encoded = (yield* Schema.encodeUnknownEffect(parameters as Schema.Encoder<unknown>)(
       params,

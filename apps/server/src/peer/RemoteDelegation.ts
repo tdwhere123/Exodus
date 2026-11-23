@@ -128,7 +128,7 @@ export class RemoteDelegation extends Context.Service<
     readonly runStatus: (
       scope: ThreadScope,
       task: OrchestrationV2Subagent,
-    ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null>;
+    ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null, OrchestratorMcpFailure>;
     /**
      * Follows every open remote task until it ends, including after a
      * restart, and a finished one again when a Stop here owes it a stop there.
@@ -264,6 +264,7 @@ const make = Effect.gen(function* () {
 
   const delegate: RemoteDelegation["Service"]["delegate"] = Effect.fn("RemoteDelegation.delegate")(
     function* (scope, input) {
+      yield* PeerForwarding.assertForwardable(scope);
       const parent = yield* threads.getThreadRecords(scope.thread.threadId, ["runs"]).pipe(
         Effect.mapError(
           () =>
@@ -444,6 +445,7 @@ const make = Effect.gen(function* () {
 
   const followUp: RemoteDelegation["Service"]["followUp"] = Effect.fn("RemoteDelegation.followUp")(
     function* (scope, environmentId, request, sent) {
+      yield* PeerForwarding.assertForwardable(scope);
       // A steer joins a run that is already some task's, or no one's.
       if (scope.thread === undefined || (sent.delivery !== "started" && sent.delivery !== "queued"))
         return sent;
@@ -956,6 +958,7 @@ const make = Effect.gen(function* () {
 
   const cancel: RemoteDelegation["Service"]["cancel"] = Effect.fn("RemoteDelegation.cancel")(
     function* (scope, task, input) {
+      yield* PeerForwarding.assertForwardable(scope);
       const remote = task.remoteChild;
       if (remote === undefined) {
         return yield* new OrchestratorMcpFailure({
@@ -964,14 +967,13 @@ const make = Effect.gen(function* () {
         });
       }
       const { reason } = input;
-      const there = followScope(scope.thread, remote);
       // A later cancel stops what started there since; a retry of this one, nothing new.
       const key = `cancel:${encodeURIComponent(scope.requestNamespace)}:${
         input.clientRequestId ?? (yield* random.uuidV4())
       }`;
       if (task.result !== null) {
         // Best effort: the result stands whether or not the stop gets there.
-        yield* stopThere(there, remote, key, reason).pipe(
+        yield* stopThere(scope, remote, key, reason).pipe(
           Effect.andThen(
             complete(
               task.threadId,
@@ -994,7 +996,7 @@ const make = Effect.gen(function* () {
       }
       // A link that is gone or a machine that is down still cancels the task
       // here; its follower keeps trying to stop it there, across restarts.
-      const unstopped = yield* stopThere(there, remote, key, reason).pipe(
+      const unstopped = yield* stopThere(scope, remote, key, reason).pipe(
         Effect.as(undefined),
         Effect.catch((error) => Effect.succeed(error.message)),
       );
@@ -1027,19 +1029,22 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const runStatus = Effect.fn("RemoteDelegation.runStatus")(
-    function* (scope: ThreadScope, task: OrchestrationV2Subagent) {
-      const remote = task.remoteChild;
-      if (remote?.runId === undefined) return null;
-      const read = yield* forwarding.readThread(
-        followScope(scope.thread, remote),
-        remote.environmentId,
-        { threadId: remote.threadId, limit: 1, runLimit: 50 },
-      );
-      return read.recentRuns.find((run) => run.runId === remote.runId)?.status ?? null;
-    },
-    Effect.orElseSucceed(() => null),
-  );
+  const runStatus = Effect.fn("RemoteDelegation.runStatus")(function* (
+    scope: ThreadScope,
+    task: OrchestrationV2Subagent,
+  ) {
+    yield* PeerForwarding.assertForwardable(scope);
+    const remote = task.remoteChild;
+    if (remote?.runId === undefined) return null;
+    const read = yield* forwarding
+      .readThread(scope, remote.environmentId, {
+        threadId: remote.threadId,
+        limit: 1,
+        runLimit: 50,
+      })
+      .pipe(Effect.orElseSucceed(() => null));
+    return read?.recentRuns.find((run) => run.runId === remote.runId)?.status ?? null;
+  });
 
   const start: RemoteDelegation["Service"]["start"] = () =>
     forkParked(

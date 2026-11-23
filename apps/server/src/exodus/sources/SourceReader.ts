@@ -3,6 +3,7 @@ import {
   SourceId,
   SourcePageCursor,
   Revision,
+  type ExecutionCallerContext,
   type InternalFault,
   type SourceReader,
   type SourceReadRequest,
@@ -13,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 
 const Cursor = Schema.fromJsonString(Schema.Tuple([SourceId, Revision, NonNegativeInt]));
 const encodeCursor = Schema.encodeSync(Cursor);
@@ -105,8 +108,8 @@ type FormalBodyPage =
   | { readonly kind: "not_found" | "revision_mismatch" | "deleted" };
 
 export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (host: {
-  // The closure binds a trusted reader, such as an authorized server binding.
-  readonly authorize: (source: SourceRef) => Effect.Effect<boolean, InternalFault>;
+  // Identity of a persisted binding. Live grant and binding status are re-read for every page.
+  readonly caller: ExecutionCallerContext;
   // The formal owner must read the specified revision and digest, or report why it cannot.
   readonly readBodyPage: (
     source: SourceRef,
@@ -114,13 +117,15 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
   ) => Effect.Effect<FormalBodyPage, InternalFault>;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const authorization = yield* SourceAuthorization.SourceAuthorization;
   const resolve = Effect.fn("ExodusSourceReader.resolve")(function* (request: SourceReadRequest) {
     const source = yield* readSource(sql, request.sourceRef).pipe(
       Effect.tapError((cause) => Effect.logError("Exodus source lookup failed", cause)),
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
     if (source === undefined) return { kind: "not_found" } as const;
-    if (!(yield* host.authorize(source))) return { kind: "unauthorized" } as const;
+    const access = yield* authorization.authorizeSourceRead(host.caller, source);
+    if (access.decision !== "allow") return { kind: "unauthorized" } as const;
     if (source.deletedAt !== null) return { kind: "deleted" } as const;
     if (source.revision !== request.revision) return { kind: "revision_mismatch" } as const;
     return { kind: "resolved", source } as const;

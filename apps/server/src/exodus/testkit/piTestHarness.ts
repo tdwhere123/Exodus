@@ -34,7 +34,7 @@ const hostArchitecture = Effect.runSync(HostProcess.Architecture);
 const artifactKey = `${hostPlatform}-${hostArchitecture}` as keyof typeof pins.pi.artifacts;
 const piTestArtifact: PiArtifact | undefined = pins.pi.artifacts[artifactKey];
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const piTestExecutable =
+export const piTestExecutable =
   process.env.EXODUS_TEST_PI_EXECUTABLE ||
   (piTestArtifact === undefined ? "" : expandHome(piTestArtifact.executablePath));
 
@@ -72,6 +72,8 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   options: {
     readonly replies?: ReadonlyArray<ModelReply>;
     readonly extensionSource?: string;
+    readonly modelOptions?: Readonly<Record<string, unknown>>;
+    readonly codexBaseUrl?: string;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -118,21 +120,28 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     Effect.promise(() => startLocalModelEndpoint(...(options.replies ?? []))),
   );
   const modelProvider = "local-contract";
-  const apiKey = "fixture-only";
+  const apiKey =
+    options.codexBaseUrl === undefined
+      ? "fixture-only"
+      : `fixture.${Buffer.from(encodeJson({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture" } })).toString("base64")}.fixture`;
   const model = "deliberate";
   const models = [
     { id: "baseline", contextWindow: 32_768 },
-    { id: model, contextWindow: 65_536, reasoning: true },
+    { id: model, contextWindow: 65_536, reasoning: true, ...options.modelOptions },
   ];
   yield* fs.writeFileString(
     path.join(agentDir, "models.json"),
     encodeJson({
       providers: {
         [modelProvider]: {
-          baseUrl: endpoint.baseUrl,
+          baseUrl: options.codexBaseUrl ?? endpoint.baseUrl,
           apiKey,
-          api: "openai-completions",
-          compat: { supportsReasoningEffort: true, thinkingFormat: "openai" },
+          api: options.codexBaseUrl === undefined ? "openai-completions" : "openai-codex-responses",
+          ...(options.codexBaseUrl === undefined
+            ? {
+                compat: { supportsReasoningEffort: true, thinkingFormat: "openai" },
+              }
+            : {}),
           models,
         },
       },
@@ -195,6 +204,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     );
 
   return {
+    instance,
     adapter: instance.orchestrationAdapter,
     driver,
     cwd,

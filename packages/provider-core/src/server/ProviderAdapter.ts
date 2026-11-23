@@ -565,11 +565,19 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly providerSessionId: ProviderSessionId;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+  readonly execution?: ProtectedProviderExecution;
   /** Labs flag, read live: emit `prompt_suggestion.updated` after completed turns, where the provider can. */
   readonly promptSuggestions?: Effect.Effect<boolean>;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;
+}
+
+export interface ProtectedProviderExecution {
+  readonly identity: import("./mcpSession.ts").ExecutionRunIdentity;
+  readonly projectId: import("@t3tools/contracts").ProjectId | null;
+  readonly allowedToolIds: readonly string[];
+  readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
 }
 
 export interface ProviderAdapterV2EnsureThreadInput {
@@ -808,6 +816,15 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly startTurn: (
     input: ProviderAdapterV2TurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  readonly observeExecution?: Effect.Effect<
+    {
+      readonly model: string;
+      readonly effort: string;
+      readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+      readonly toolPolicyRevision?: import("@t3tools/contracts/exodus").Revision;
+    },
+    ProviderAdapterV2Error
+  >;
   readonly resumeTurn?: (
     input: ProviderAdapterV2ResumeTurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;

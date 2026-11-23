@@ -16,9 +16,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import {
-  CodexProviderCapabilitiesV2,
-} from "./testkit/testProviderCapabilities.ts";
+import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -152,6 +150,7 @@ function layerProjectionStore(
       findGuestShareThreadId: () => Effect.die("unused findGuestShareThreadId"),
       getThread: () => Effect.die("unused getThread"),
       findThread: () => Effect.die("unused findThread"),
+      findThreadLineage: () => Effect.die("unused findThreadLineage"),
       getSettlementCandidates: () => Effect.die("unused getSettlementCandidates"),
       getThreadsWithPullRequests: () => Effect.die("unused getThreadsWithPullRequests"),
       getThreadWorktreePaths: () => Effect.die("unused getThreadWorktreePaths"),

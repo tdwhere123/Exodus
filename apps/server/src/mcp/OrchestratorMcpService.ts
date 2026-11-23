@@ -102,9 +102,10 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
-import type {
-  ProjectionRecordField,
-  ProjectionRecordFilter,
+import {
+  inheritedRunFork,
+  type ProjectionRecordField,
+  type ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
 import {
   delegatedTaskAwaitsWork,
@@ -137,10 +138,16 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
-import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
+import {
+  assertTargetWithinLimits,
+  isLiveCallerShell,
+  threadNotFound,
+  unavailable,
+} from "./threadAccess.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as ExodusMcpAccess from "../exodus/authorization/McpAccess.ts";
 
 // Return recoverable handles before common MCP client timeouts expire.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -1473,6 +1480,10 @@ const make = Effect.gen(function* () {
       caller.parent !== undefined && threadId === caller.parent.thread.id
         ? caller.parent
         : yield* loadTargetThread(scope, threadId);
+    yield* ExodusMcpAccess.authorizeTarget(scope, {
+      threadId,
+      projectId: target.thread.projectId,
+    });
     return { ...caller, target } as const;
   });
 
@@ -1550,7 +1561,7 @@ const make = Effect.gen(function* () {
   ) {
     const { parent } = yield* loadCaller(scope, []);
     const shell = yield* threadManagement
-      .getThreadShell(threadId)
+      .getThreadShell(threadId, { includeInheritedItems: false })
       .pipe(Effect.mapError(threadManagementFailure));
     if (shell === null || shell.deletedAt !== null) {
       return yield* threadNotFound(
@@ -1560,6 +1571,10 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} is no longer available.`,
       );
     }
+    yield* ExodusMcpAccess.authorizeTarget(scope, {
+      threadId,
+      projectId: shell.projectId,
+    });
     const input = { projectId: shell.projectId, threadId };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
@@ -1594,6 +1609,40 @@ const make = Effect.gen(function* () {
     const target = { ...records, providerTurns, contextTransfers: [] };
     return { parent, target, shell, runCount } as const;
   });
+
+  const resolveAuthorizedAncestry = Effect.fn("OrchestratorMcpService.resolveAuthorizedAncestry")(
+    function* (
+      scope: McpInvocationScope,
+      thread: Pick<OrchestrationV2ThreadShell, "id" | "projectId" | "forkedFrom" | "lineage">,
+    ) {
+      if (scope.thread === undefined) return { sourceProjects: undefined, parentVisible: true };
+      const readAncestor = (threadId: ThreadId) =>
+        threadManagement.findThreadLineage(threadId).pipe(Effect.mapError(unavailable));
+      const sourceVisible = ({
+        id,
+        projectId,
+      }: Pick<OrchestrationV2ThreadShell, "id" | "projectId">) =>
+        ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId });
+      const sourceProjects = new Map<ThreadId, ProjectId>([[thread.id, thread.projectId]]);
+      const seen = new Set([thread.id]);
+      let sourceId = inheritedRunFork(thread)?.threadId ?? null;
+      while (sourceId !== null && !seen.has(sourceId)) {
+        seen.add(sourceId);
+        const source = yield* readAncestor(sourceId);
+        if (source === null) break;
+        if (yield* sourceVisible(source)) sourceProjects.set(source.id, source.projectId);
+        sourceId = source.fork?.threadId ?? null;
+      }
+      const parentId = thread.lineage.parentThreadId;
+      const parent =
+        parentId !== null && !seen.has(parentId) ? yield* readAncestor(parentId) : null;
+      const parentVisible =
+        parentId === null ||
+        sourceProjects.has(parentId) ||
+        (parent !== null && (yield* sourceVisible(parent)));
+      return { sourceProjects, parentVisible };
+    },
+  );
 
   const loadProviders = providerRegistry.getProviders;
 
@@ -2141,6 +2190,7 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    yield* PeerForwarding.assertForwardable(scope);
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
         ? (yield* remoteDelegation.runStatus(scope, task)) === "starting"
@@ -2375,6 +2425,7 @@ const make = Effect.gen(function* () {
    * the caller's limits.
    */
   const loadScheduledTask = Effect.fn("OrchestratorMcpService.loadScheduledTask")(function* (
+    scope: McpInvocationScope,
     scheduledTaskId: ScheduledTask["id"],
     limits: {
       readonly runtimeMode: RuntimeMode;
@@ -2392,6 +2443,7 @@ const make = Effect.gen(function* () {
     if (task === undefined) {
       return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
     }
+    yield* ExodusMcpAccess.authorizeScheduledTask(scope, task);
     for (const modes of yield* scheduledTaskRunModes(task)) {
       yield* resolveRuntimeMode(limits.runtimeMode, modes.runtimeMode);
       yield* resolveInteractionMode(limits.interactionMode, modes.interactionMode);
@@ -2401,13 +2453,15 @@ const make = Effect.gen(function* () {
 
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
+      yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
-      yield* assertLiveCallerForOtherProject(scope, parent, projectId);
-      const project = yield* requireProject(projectId);
       const bindToCurrentThread =
         input.bindToCurrentThread ??
         (parent !== undefined && parent.thread.projectId === projectId);
+      yield* assertLiveCallerForOtherProject(scope, parent, projectId);
+      yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
+      const project = yield* requireProject(projectId);
       if (bindToCurrentThread && (parent === undefined || parent.thread.projectId !== projectId)) {
         return yield* failure(
           "invalid_request",
@@ -2416,6 +2470,8 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
+      const threadId = bindToCurrentThread && parent !== undefined ? parent.thread.id : null;
+      if (threadId !== null) yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId });
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
       // Never end on a lone high surrogate, which renders as a broken character.
@@ -2429,7 +2485,7 @@ const make = Effect.gen(function* () {
         enabled: input.enabled ?? true,
         schedule: input.schedule,
         projectId,
-        threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
+        threadId,
         threadMode: input.freshSession
           ? "fresh_session"
           : bindToCurrentThread
@@ -2466,6 +2522,9 @@ const make = Effect.gen(function* () {
       function* (scope, input) {
         const { parent } = yield* loadCaller(scope, []);
         const projectId = input.projectId ?? parent?.thread.projectId;
+        if (projectId !== undefined) {
+          yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
+        }
         const { tasks } = yield* scheduledTasks
           .list()
           .pipe(
@@ -2473,21 +2532,28 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not list scheduled tasks: ${error.message}`),
             ),
           );
-        return {
-          tasks: tasks
-            .filter(
-              (task) =>
-                (projectId === undefined || task.projectId === projectId) &&
-                (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
-            )
-            .map((task) => scheduledTaskSummary(task, false)),
-        };
+        const matching = tasks.filter(
+          (task) =>
+            (projectId === undefined || task.projectId === projectId) &&
+            (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
+        );
+        const visible = yield* Effect.filter(matching, (task) =>
+          ExodusMcpAccess.authorizeScheduledTask(scope, task).pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (error) => error.code === "capability_denied",
+              () => Effect.succeed(false),
+            ),
+          ),
+        );
+        return { tasks: visible.map((task) => scheduledTaskSummary(task, false)) };
       },
     ),
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
       function* (scope, input) {
+        yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-        const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (
           input.bindToCurrentThread === true &&
@@ -2518,6 +2584,12 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        if (threadId !== null && threadId !== existing.threadId) {
+          yield* ExodusMcpAccess.authorizeTarget(scope, {
+            threadId,
+            projectId: existing.projectId,
+          });
+        }
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =
           (threadId === null) === (existing.threadId === null)
@@ -2552,7 +2624,7 @@ const make = Effect.gen(function* () {
           creationSource: existing.creationSource,
         };
         const { task } = yield* scheduledTasks
-          .upsert(upsertInput)
+          .upsert(upsertInput, existing)
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
@@ -2563,11 +2635,12 @@ const make = Effect.gen(function* () {
     ),
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
       function* (scope, input) {
+        yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-        const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         yield* scheduledTasks
-          .delete({ id: existing.id })
+          .delete({ id: existing.id }, existing)
           .pipe(
             Effect.mapError((error) =>
               failure("orchestration_error", `Could not delete scheduled task: ${error.message}`),
@@ -2860,6 +2933,12 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        const { parent: remoteParent } = yield* loadCaller(callerScope, []);
+        if (remoteParent !== undefined) {
+          yield* ExodusMcpAccess.authorizeTarget(callerScope, {
+            projectId: remoteParent.thread.projectId,
+          });
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -2870,6 +2949,7 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: parent.thread.projectId });
       if (
         input.target?.projectId !== undefined &&
         input.target.projectId !== parent.thread.projectId
@@ -3238,6 +3318,7 @@ const make = Effect.gen(function* () {
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
+        yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: parent.thread.projectId });
         const parentRun = ThreadManagementService.latestActiveRun(parent);
         if (
           parentRun === undefined ||
@@ -3458,14 +3539,24 @@ const make = Effect.gen(function* () {
       if (!input.allProjects && input.projectId !== undefined) {
         yield* requireProject(input.projectId);
       }
+      if (input.allProjects) {
+        if (parent !== undefined) {
+          yield* ExodusMcpAccess.assertAllProjectsList(scope, parent.thread.projectId);
+        }
+      } else if (projectId !== null) {
+        yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
+      }
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
-      const projectThreads = yield* threadManagement
-        .listProjectThreads({
-          projectId: projectId ?? undefined,
-          includeSubagents: input.includeSubagents !== false,
-        })
-        .pipe(Effect.mapError(listFailure));
+      const projectThreads = yield* Effect.filter(
+        yield* threadManagement
+          .listProjectThreads({
+            projectId: projectId ?? undefined,
+            includeSubagents: input.includeSubagents !== false,
+          })
+          .pipe(Effect.mapError(listFailure)),
+        ({ id, projectId }) => ExodusMcpAccess.targetVisible(scope, { threadId: id, projectId }),
+      );
       const nowMs = yield* Clock.currentTimeMillis;
       // An empty list is no filter: clients that fill every optional field send `[]`.
       const statuses =
@@ -3503,15 +3594,24 @@ const make = Effect.gen(function* () {
             (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs),
         );
       // Shells are the costly part, so build them only for the threads the page needs.
-      const shellsOf = (threads: ReadonlyArray<{ readonly id: ThreadId }>) =>
+      const shellsOf = (
+        threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id" | "projectId">>,
+      ) =>
         threads.length === 0
           ? Effect.succeed([])
           : threadManagement
-              .getShellSnapshot({ location: "active", threadIds: threads.map(({ id }) => id) })
+              .getShellSnapshot({
+                location: "active",
+                threadIds: threads.map(({ id }) => id),
+                includeInheritedItems: scope.thread === undefined,
+              })
               .pipe(
                 Effect.map((snapshot) => {
                   const shellsById = new Map(snapshot.threads.map((shell) => [shell.id, shell]));
-                  return threads.flatMap(({ id }) => shellsById.get(id) ?? []);
+                  return threads.flatMap(({ id, projectId }) => {
+                    const shell = shellsById.get(id);
+                    return shell?.projectId === projectId ? [shell] : [];
+                  });
                 }),
                 Effect.mapError(listFailure),
               );
@@ -3533,10 +3633,27 @@ const make = Effect.gen(function* () {
         page = filtered.slice(cursor, cursor + limit);
       }
       const nextCursor = cursor + limit < total ? cursor + limit : null;
+      const threads = yield* Effect.forEach(page, (shell) =>
+        Effect.gen(function* () {
+          const { sourceProjects, parentVisible } = yield* resolveAuthorizedAncestry(scope, shell);
+          const item = listItemFromShell(scope, shell, nowMs);
+          const itemCount =
+            sourceProjects !== undefined && inheritedRunFork(shell) !== null
+              ? (yield* threadManagement
+                  .getTimelinePage(shell.id, { sourceProjects, limit: 0 })
+                  .pipe(Effect.mapError(unavailable))).totalItems
+              : item.itemCount;
+          return {
+            ...item,
+            itemCount,
+            ...(parentVisible ? {} : { parentThreadId: null, relationshipToParent: null }),
+          };
+        }),
+      );
       return {
         projectId,
         currentThreadId: parent?.thread.id ?? null,
-        threads: page.map((shell) => listItemFromShell(scope, shell, nowMs)),
+        threads,
         nextCursor,
         total,
       } satisfies OrchestratorMcpThreadListResult;
@@ -3556,6 +3673,10 @@ const make = Effect.gen(function* () {
         input.beforePosition !== undefined ||
         (input.afterPosition === undefined &&
           (scope.thread !== undefined || scope.client?.linked === true));
+      const { sourceProjects, parentVisible } = yield* resolveAuthorizedAncestry(
+        scope,
+        target.thread,
+      );
       const timeline = yield* threadManagement
         .getTimelinePage(input.threadId, {
           ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
@@ -3564,9 +3685,12 @@ const make = Effect.gen(function* () {
             : {}),
           limit,
           view,
+          ...(sourceProjects === undefined ? {} : { sourceProjects }),
           ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
         })
-        .pipe(Effect.mapError(threadManagementFailure));
+        .pipe(
+          Effect.mapError(sourceProjects === undefined ? threadManagementFailure : unavailable),
+        );
       const messageIdsByThread = new Map<ThreadId, Array<MessageId>>();
       for (const row of timeline.items) {
         if (row.item.type !== "user_message" && row.item.type !== "assistant_message") continue;
@@ -3577,14 +3701,24 @@ const make = Effect.gen(function* () {
       const sourceMessages = yield* Effect.forEach(
         [...messageIdsByThread],
         ([threadId, messageIds]) =>
-          threadManagement.getThreadRecords(threadId, ["messages"], { messageIds }).pipe(
-            Effect.map((records) => [threadId, records.messages] as const),
-            Effect.mapError(threadManagementFailure),
-          ),
+          Effect.gen(function* () {
+            const projectId = threadId === shell.id ? undefined : sourceProjects?.get(threadId);
+            const records =
+              projectId === undefined
+                ? yield* threadManagement.getThreadRecords(threadId, ["messages"], { messageIds })
+                : yield* threadManagement.getProjectThreadRecords(
+                    { threadId, projectId },
+                    ["messages"],
+                    {
+                      messageIds,
+                    },
+                  );
+            return [threadId, records.messages] as const;
+          }).pipe(Effect.mapError(threadManagementFailure)),
         { concurrency: 1 },
       );
       const messagesByThreadId = new Map(sourceMessages);
-      const thread = threadDetail(
+      const detail = threadDetail(
         scope,
         target,
         runCount,
@@ -3595,6 +3729,9 @@ const make = Effect.gen(function* () {
           input.itemId === undefined &&
           (input.beforePosition === undefined || input.beforePosition >= timeline.totalItems),
       );
+      const thread = parentVisible
+        ? detail
+        : { ...detail, parentThreadId: null, relationshipToParent: null };
       const recentRuns = target.runs
         .toSorted((left, right) => right.ordinal - left.ordinal)
         .slice(0, runLimit)

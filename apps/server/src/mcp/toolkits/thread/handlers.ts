@@ -14,6 +14,12 @@ import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
+  authorizeScheduledTask,
+  requireNativeScheduledTaskMutation,
+  authorizeTarget,
+  targetVisible,
+} from "../../../exodus/authorization/McpAccess.ts";
+import {
   dispatchFailure,
   newCommandId,
   readCaller,
@@ -110,22 +116,25 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* requireNativeScheduledTaskMutation(scope);
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
-      if (!tasks.some((task) => task.id === input.taskId))
+      const target = tasks.find((task) => task.id === input.taskId);
+      if (target === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
           message: "The scheduled task was not found.",
         });
+      yield* authorizeScheduledTask(scope, target);
       const { task, threadId } = yield* scheduler
-        .runNow({ id: input.taskId })
+        .runNow({ id: input.taskId }, target)
         .pipe(
           Effect.mapError(
             (error) =>
               new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
           ),
         );
-      const scope = yield* McpInvocationContext.McpInvocationContext;
       return {
         taskId: task.id,
         threadId,
@@ -143,15 +152,26 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      const { caller } = yield* readCaller();
-      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const { caller, scope } = yield* readCaller();
+      const projectId = input.projectId ?? caller?.projectId;
+      if (projectId !== undefined) {
+        yield* authorizeTarget(
+          scope,
+          input.projectId === undefined && caller !== undefined
+            ? { projectId, threadId: caller.id }
+            : { projectId },
+        );
+      }
       const threadSearch = yield* ThreadSearch.ThreadSearch;
       const { matches } = yield* threadSearch
-        .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
+        .searchThreads({ ...input, projectId })
         .pipe(Effect.mapError(unavailable));
+      const visible = yield* Effect.filter(matches, (match) =>
+        targetVisible(scope, { projectId: match.projectId, threadId: match.threadId }),
+      );
       return {
         currentThreadId: scope.thread?.threadId ?? null,
-        matches: matches.map((match) => ({
+        matches: visible.map((match) => ({
           ...match,
           link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
         })),
@@ -292,6 +312,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           threadId: scope.thread.threadId,
           commandId: yield* newCommandId(),
           json: input.json,
+          expectedRunId: scope.thread.execution?.runId,
         })
         .pipe(
           Effect.mapError((error) =>

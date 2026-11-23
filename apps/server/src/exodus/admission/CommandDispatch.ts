@@ -2,6 +2,7 @@ import type { CommandEnvelope } from "@t3tools/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
+import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
 
 type CommandHandler = (
@@ -10,7 +11,7 @@ type CommandHandler = (
 
 export class CommandHandlers extends Context.Reference<ReadonlyMap<string, CommandHandler>>(
   "t3/exodus/admission/CommandHandlers",
-  { defaultValue: () => new Map() },
+  { defaultValue: () => projectGrantCommandHandlers },
 ) {}
 
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* () {

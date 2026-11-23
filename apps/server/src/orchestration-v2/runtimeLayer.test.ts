@@ -7,6 +7,12 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { BindingId, BotId, ConversationId } from "@t3tools/contracts/exodus";
+import {
+  insertBinding,
+  insertBot,
+  insertConversation,
+} from "../exodus/authorization/Authorization.testkit.ts";
 import { vi } from "vite-plus/test";
 import {
   type ApplicationStoredEvent,
@@ -96,6 +102,7 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "../project/ScratchThreadPromotion.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ScheduledTasksTestkit from "../scheduledTasks/ScheduledTaskService.testkit.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -385,7 +392,7 @@ const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionRep
   Layer.provide(layerPlatformTest),
 );
 
-const layerScheduledTasksTest = ScheduledTaskService.layer.pipe(
+const layerScheduledTasksTest = ScheduledTasksTestkit.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),
@@ -2099,6 +2106,125 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         (yield* outbox.listByCommandId(nextCommandId)).map((effect) => effect.request.type),
         ["provider-turn.start"],
       );
+    }),
+  );
+
+  it.effect("rejects stale project sends and receipt replays without changing queued work", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("stale-project-send");
+      const oldProjectId = ProjectId.make("previous-dispatch-project");
+      const projectId = ProjectId.make("current-dispatch-project");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-moved-thread"),
+        threadId,
+        projectId: oldProjectId,
+        title: "Moved thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const send = (key: string, dispatchMode: "start_immediately" | "queue_after_active") =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(key),
+          threadId,
+          messageId: MessageId.make(key),
+          text: key,
+          attachments: [],
+          dispatchMode: { type: dispatchMode },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      yield* send("previous-turn", "start_immediately");
+      const queuedSend = send("queued-work", "queue_after_active").pipe(
+        Effect.provideService(Orchestrator.DispatchTargetProject, oldProjectId),
+      );
+      assert.isUndefined((yield* queuedSend).replayed);
+      assert.isTrue((yield* queuedSend).replayed);
+      const active = yield* orchestrator.getThreadProjection(threadId);
+      const run = active.runs.find((run) => run.userMessageId === MessageId.make("previous-turn"))!;
+      const input = active.turnItems.find((item) => item.type === "user_message")!;
+      const occurredAt = yield* DateTime.now;
+      // Set the projection the send can observe before the run-end reaction runs.
+      yield* store.apply({
+        id: EventId.make("unread-input"),
+        type: "turn-item.updated",
+        threadId,
+        runId: run.id,
+        occurredAt,
+        payload: { ...input, inputIntent: "steer", status: "pending", completedAt: null },
+      });
+      yield* store.apply({
+        id: EventId.make("unread-input-interrupt"),
+        type: "turn-item.updated",
+        threadId,
+        runId: run.id,
+        occurredAt,
+        payload: {
+          id: TurnItemId.make("unread-input-interrupt"),
+          type: "run_interrupt_request",
+          threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: input.ordinal + 1,
+          status: "completed",
+          title: "Interrupt requested",
+          startedAt: occurredAt,
+          completedAt: occurredAt,
+          updatedAt: occurredAt,
+          message: "Stopped by user",
+        },
+      });
+      yield* store.apply({
+        id: EventId.make("previous-turn-ended"),
+        type: "run.updated",
+        threadId,
+        runId: run.id,
+        occurredAt,
+        payload: { ...run, status: "completed", completedAt: occurredAt },
+      });
+      yield* store.apply({
+        id: EventId.make("project-changed"),
+        type: "thread.metadata-updated",
+        threadId,
+        occurredAt,
+        payload: { ...active.thread, projectId },
+      });
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(before.thread.projectId, projectId);
+      assert.equal(
+        before.runs.find((run) => run.userMessageId === MessageId.make("queued-work"))?.status,
+        "queued",
+      );
+      assert.equal(before.turnItems.find((item) => item.id === input.id)?.status, "pending");
+      const refused = yield* send("stale-send", "start_immediately").pipe(
+        Effect.provideService(Orchestrator.DispatchTargetProject, oldProjectId),
+        Effect.flip,
+      );
+      assert.propertyVal(
+        refused,
+        "cause",
+        "The destination thread belongs to a different project.",
+      );
+      assert.propertyVal(
+        yield* queuedSend.pipe(Effect.flip),
+        "cause",
+        "The destination thread belongs to a different project.",
+      );
+      assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
+      assert.deepEqual(yield* outbox.listByCommandId(CommandId.make("stale-send")), []);
     }),
   );
 
@@ -12562,6 +12688,8 @@ const layerScratchPromotionTest = ScratchThreadPromotion.layer.pipe(
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(layerProjectDeletionTest),
+  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
 it.layer(layerScratchPromotionTest)("turning a No project thread into a project", (it) => {
@@ -12611,6 +12739,19 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       const threadId = yield* createThread("main", folder);
       const siblingId = yield* createThread("sibling", folder);
       const otherId = yield* createThread("other", `${SCRATCH_ROOT}/2026-01-01-elsewhere`);
+      const botId = BotId.make("scratch-promotion-bot");
+      const conversationId = ConversationId.make("scratch-promotion-main");
+      const bindingId = BindingId.make("scratch-promotion-binding");
+      yield* insertBot(botId);
+      yield* insertConversation(conversationId, "main", botId, null);
+      yield* insertBinding({
+        botId,
+        conversationId,
+        bindingId,
+        threadId,
+        kind: "bot_main",
+        projectId: null,
+      });
       const { task } = yield* tasks.upsert({
         id: ScheduledTaskId.make("promotion-moves-bound"),
         title: "Bound",
@@ -12633,6 +12774,26 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       });
 
       const { projectId } = yield* promotion.promote({ threadId });
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(
+        yield* sql`SELECT status, invalidation_reason, version FROM exodus_execution_bindings WHERE binding_id = ${bindingId}`,
+        [{ status: "invalidated", invalidation_reason: "project_promoted", version: 2 }],
+      );
+      const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const changes = yield* events.readExodusEventsPage({
+        afterSequence: 0,
+        throughSequence: yield* events.latestExodusSequence,
+        limit: 20,
+      });
+      assert.isTrue(
+        changes.some(
+          ({ event }) =>
+            event.change.kind === "upsert" &&
+            event.change.entity.entity === "binding" &&
+            event.change.entity.value.bindingId === bindingId &&
+            event.change.entity.value.invalidationReason === "project_promoted",
+        ),
+      );
 
       const project = yield* projects.getById(projectId);
       assert.equal(Option.getOrUndefined(project)?.workspaceRoot, folder);

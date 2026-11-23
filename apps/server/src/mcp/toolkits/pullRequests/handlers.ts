@@ -45,6 +45,7 @@ import {
 } from "../../../sourceControl/threadPullRequests.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { authorizeTarget } from "../../../exodus/authorization/McpAccess.ts";
 import { threadNotFound } from "../../threadAccess.ts";
 import {
   type ListThreadPullRequestsResult,
@@ -298,6 +299,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(thread) || thread.value.deletedAt !== null) {
       return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
     }
+    yield* authorizeTarget(scope, { threadId, projectId: thread.value.projectId });
     return thread.value;
   });
 
@@ -312,6 +314,21 @@ const make = Effect.gen(function* () {
       Effect.map(Option.getOrUndefined),
       Effect.mapError((cause) => new Failure({ cause })),
     );
+
+  const authorizeRepository = Effect.fn("PullRequestsToolkit.authorizeRepository")(function* (
+    target: ResolvedTarget,
+    preferred?: OrchestrationProjectShell,
+  ) {
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    if (scope.thread?.execution === undefined) return;
+    const known = yield* projects
+      .listShells()
+      .pipe(Effect.mapError((cause) => new PullRequestListFailedError({ cause })));
+    const project = projectForPullRequest(known, target, preferred);
+    if (project === undefined)
+      return yield* new PullRequestProjectNotFoundError({ repository: target.repository });
+    yield* authorizeTarget(scope, { projectId: project.id });
+  });
 
   const dispatchFailure =
     (Failure: typeof PullRequestLinkFailedError | typeof PullRequestUnlinkFailedError) =>
@@ -330,6 +347,11 @@ const make = Effect.gen(function* () {
     const scope = yield* McpInvocationContext.requireMcpCapability("pull-requests");
     const threadId = input.threadId ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new PullRequestThreadRequiredError();
+    if (scope.thread?.execution !== undefined) {
+      const thread = yield* requireThread(PullRequestForgeError, threadId);
+      const project = yield* projectOf(thread, PullRequestForgeError);
+      yield* authorizeRepository(yield* resolveTarget(input, project), project);
+    }
     return yield* watches
       .setWatching({ threadId, target: input, watching, until: input.until })
       .pipe(
@@ -374,13 +396,21 @@ const make = Effect.gen(function* () {
         : callerProject;
     return yield* Effect.forEach(targets, (input) =>
       resolveTarget(input, urlProject(input)).pipe(
-        Effect.map((target) => ({
-          input,
-          target,
-          project: projectForPullRequest(known, target, callerProject),
-          callerProject,
-          failure: null,
-        })),
+        Effect.flatMap(
+          Effect.fn("PullRequestsToolkit.authorizeLocatedProject")(function* (target) {
+            const project = projectForPullRequest(known, target, callerProject);
+            if (project !== undefined) yield* authorizeTarget(scope, { projectId: project.id });
+            else if (scope.thread?.execution !== undefined)
+              return yield* new PullRequestProjectNotFoundError({ repository: target.repository });
+            return {
+              input,
+              target,
+              project,
+              callerProject,
+              failure: null,
+            };
+          }),
+        ),
         Effect.catch((error) =>
           Effect.succeed({
             input,
@@ -537,6 +567,13 @@ const make = Effect.gen(function* () {
           : { number: branchPullRequest.number, repository: branchPullRequest.repository };
     if (named === null) return yield* new PullRequestBranchHasNoneError();
     const target = yield* resolveTarget(named, project);
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    if (
+      scope.thread?.execution !== undefined &&
+      projectForPullRequest([project], target, project) === undefined
+    ) {
+      return yield* new PullRequestProjectNotFoundError({ repository: target.repository });
+    }
     const ref: PullRequestRef = {
       projectId: project.id,
       host: target.host,
@@ -726,6 +763,7 @@ const make = Effect.gen(function* () {
             : {};
         const project = yield* projectOf(thread, PullRequestLinkFailedError);
         const target = yield* resolveTarget(input, project);
+        yield* authorizeRepository(target, project);
         const existing = threadPullRequestsOf(thread).find((link) =>
           threadPullRequestKeysEqual(link, target),
         );
@@ -758,8 +796,10 @@ const make = Effect.gen(function* () {
         for (const url of input.urls) {
           const target = yield* resolveTarget({ url }, undefined).pipe(Effect.option);
           if (Option.isNone(target)) invalidUrls.push(url);
-          else if (!targets.some((seen) => threadPullRequestKeysEqual(seen, target.value)))
+          else if (!targets.some((seen) => threadPullRequestKeysEqual(seen, target.value))) {
+            yield* authorizeRepository(target.value);
             targets.push(target.value);
+          }
         }
         const links = threadPullRequestsOf(thread);
         const isLinked = (target: ResolvedTarget) =>

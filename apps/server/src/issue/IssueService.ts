@@ -192,6 +192,7 @@ export class IssueService extends Context.Service<
     readonly resolveUrl: (
       url: string,
       preferredProjectId?: ProjectId,
+      allowProject?: (projectId: ProjectId) => Effect.Effect<boolean>,
     ) => Effect.Effect<
       IssueRef & {
         readonly host: string;
@@ -770,7 +771,7 @@ const make = Effect.gen(function* () {
   };
 
   const resolveUrl: IssueService["Service"]["resolveUrl"] = Effect.fn("IssueService.resolveUrl")(
-    function* (url, preferredProjectId) {
+    function* (url, preferredProjectId, allowProject) {
       const recognized = sourceControlDefinitions.parseIssueUrl(url);
       const standalone =
         recognized === null ? findStandaloneIssueUrl(registry.standalone, url) : null;
@@ -792,7 +793,11 @@ const make = Effect.gen(function* () {
       const { supported } = yield* listProjects({ host: link.host, authority });
       const onHost = supported.filter((project) => project.tracker === tracker);
       const onAuthority = onHost.filter((project) => project.host === authority);
-      const onTracker = onAuthority.length > 0 ? onAuthority : onHost;
+      const matching = onAuthority.length > 0 ? onAuthority : onHost;
+      const onTracker =
+        allowProject === undefined
+          ? matching
+          : yield* Effect.filter(matching, ({ project }) => allowProject(project.id));
       const preferFirst = (projects: ReadonlyArray<SupportedProject>) =>
         projects.find((project) => project.project.id === preferredProjectId) ?? projects[0];
       const scope = link.scope.toLowerCase();
@@ -804,7 +809,7 @@ const make = Effect.gen(function* () {
               (project) => project.scope.toLowerCase() === gitHost?.link.scopeAlias,
             ),
           );
-        const lender = own ?? preferFirst(candidates);
+        const lender = own ?? (allowProject === undefined ? preferFirst(candidates) : undefined);
         if (lender === undefined) return null;
         const served = {
           ...lender,

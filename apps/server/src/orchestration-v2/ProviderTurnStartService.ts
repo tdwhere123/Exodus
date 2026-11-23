@@ -32,11 +32,25 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+import { readExecutionSnapshot } from "../exodus/runtime/executionSnapshots.ts";
+import {
+  executionDispatchSelection,
+  validateExecutionStart,
+} from "../exodus/runtime/executionStart.ts";
+import { recordProviderExecutionAdoption } from "../exodus/runtime/executionAdoption.ts";
+import {
+  ExecutionSkillCatalog,
+  resolveExecutionSkills,
+} from "../exodus/runtime/skillResolution.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { StartValidationFailure } from "@t3tools/contracts/exodus";
 
 import * as ServerConfig from "../config.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeRestoreMissingWorktree } from "../workspace/restoreMissingWorktree.ts";
@@ -307,6 +321,14 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
+    const managedFolders = Option.getOrUndefined(
+      yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
+    );
+    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    const instances = yield* Effect.serviceOption(
+      ProviderInstanceRegistry.ProviderInstanceRegistry,
+    );
+    const skillCatalog = yield* ExecutionSkillCatalog;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -564,10 +586,23 @@ export const layer: Layer.Layer<
     ) {
       const { runId } = input;
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
-      const run = projection.runs.find((candidate) => candidate.id === runId);
-      if (run === undefined) {
+      const persistedRun = projection.runs.find((candidate) => candidate.id === runId);
+      if (persistedRun === undefined) {
         return yield* new ProviderTurnStartError({ runId, cause: `Run ${runId} was not found.` });
       }
+      const snapshot =
+        sql === undefined
+          ? undefined
+          : yield* readExecutionSnapshot({ runId }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+      const run =
+        snapshot === undefined
+          ? persistedRun
+          : {
+              ...persistedRun,
+              modelSelection: executionDispatchSelection(snapshot.modelSelection),
+            };
       if (run.status !== "starting") {
         return;
       }
@@ -893,12 +928,47 @@ export const layer: Layer.Layer<
       });
       const { isCurrentAttemptInStatus } = runControls;
 
-      const resolvedPolicy = yield* runtimePolicy
-        .resolve({
-          thread: projection.thread,
-          modelSelection: run.modelSelection,
-        })
-        .pipe(Effect.result);
+      const frozenStart =
+        snapshot === undefined
+          ? undefined
+          : yield* (
+              Option.isNone(instances)
+                ? Effect.fail(
+                    new StartValidationFailure({
+                      snapshotId: snapshot.snapshotId,
+                      reason: "provider_unavailable",
+                    }),
+                  )
+                : validateExecutionStart(
+                    snapshot,
+                    projection.thread,
+                    managedFolders?.isScratchProject,
+                  ).pipe(
+                    Effect.provideService(RuntimePolicy.RuntimePolicyV2, runtimePolicy),
+                    Effect.provideService(
+                      ProviderInstanceRegistry.ProviderInstanceRegistry,
+                      instances.value,
+                    ),
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  )
+            ).pipe(Effect.result);
+      if (frozenStart?._tag === "Failure") {
+        yield* settleStartFailure({
+          signal: "execution-validation",
+          title: "Frozen execution could not start",
+          error: frozenStart.failure,
+        });
+        return;
+      }
+      const resolvedPolicy =
+        frozenStart?._tag === "Success"
+          ? { _tag: "Success" as const, success: frozenStart.success.policy }
+          : yield* runtimePolicy
+              .resolve({
+                thread: projection.thread,
+                modelSelection: run.modelSelection,
+              })
+              .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
@@ -911,6 +981,13 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
+      const skills =
+        snapshot === undefined
+          ? []
+          : yield* resolveExecutionSkills(snapshot, skillCatalog).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            );
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
@@ -985,6 +1062,20 @@ export const layer: Layer.Layer<
           providerSessionId,
           modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
+          ...(snapshot === undefined
+            ? {}
+            : {
+                execution: {
+                  identity: {
+                    runId,
+                    bindingId: snapshot.bindingId,
+                    bindingGeneration: snapshot.bindingGeneration,
+                  },
+                  projectId: snapshot.projectId,
+                  allowedToolIds: snapshot.allowedToolIds,
+                  skills,
+                },
+              }),
           ...(existingSessionProjection === undefined
             ? {}
             : { resumeFromSession: existingSessionProjection }),
@@ -1940,6 +2031,23 @@ export const layer: Layer.Layer<
           }),
         });
         return;
+      }
+      if (sql !== undefined && snapshot !== undefined && frozenStart?._tag === "Success") {
+        const adopted = yield* recordProviderExecutionAdoption({
+          runId,
+          session,
+          skills,
+          workspaceIdentity: frozenStart.success.workspaceIdentity,
+          multiRootDegraded: resolvedRuntimePolicy.workspaceResolution?.multiRootDegraded ?? null,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        if (!adopted) {
+          yield* settleStartFailure({
+            signal: "execution-adoption",
+            title: "Pi did not adopt the frozen execution",
+            error: new Error("Pi's reported execution does not match the frozen configuration."),
+          });
+          return;
+        }
       }
       const runningProviderThread: OrchestrationV2ProviderThread = {
         ...loadedProviderThread,

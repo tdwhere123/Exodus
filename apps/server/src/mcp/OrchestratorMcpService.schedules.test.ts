@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { BindingId } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -15,12 +16,16 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ScheduledTasksTestkit from "../scheduledTasks/ScheduledTaskService.testkit.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Secrets from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Git from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
+import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
+
+const projectId = ProjectId.make("project");
 
 const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
@@ -57,7 +62,7 @@ const fixture = Effect.gen(function* () {
   const { task } = yield* schedules.upsert({
     title: "Scheduled review",
     prompt: "Review",
-    projectId: ProjectId.make("project"),
+    projectId,
     schedule: { type: "interval", everyMs: 60_000 },
     enabled: true,
     workspaceStrategy: { type: "root" },
@@ -68,7 +73,44 @@ const fixture = Effect.gen(function* () {
   return { schedules, id: task.id };
 });
 
-const layer = Schedules.layer.pipe(Layer.provideMerge(dependencies));
+const layer = ScheduledTasksTestkit.layer.pipe(Layer.provideMerge(dependencies));
+
+it.effect("refuses protected schedule writes before loading the caller or task", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    const before = yield* schedules.list();
+    const scope: McpInvocationScope = {
+      ...client,
+      client: undefined,
+      thread: {
+        threadId: ThreadId.make("protected-scheduler"),
+        providerSessionId: "protected-session",
+        providerInstanceId: ProviderInstanceId.make("pi"),
+        execution: {
+          bindingId: BindingId.make("protected-schedule-binding"),
+          bindingGeneration: 1,
+          runId: RunId.make("protected-schedule-run"),
+        },
+      },
+    };
+    yield* Effect.gen(function* () {
+      const mcp = yield* Mcp.OrchestratorMcpService;
+      for (const write of [
+        mcp
+          .scheduleTask(scope, {
+            prompt: "Check in",
+            schedule: { type: "interval", everyMs: 60_000 },
+          })
+          .pipe(Effect.asVoid),
+        mcp.updateScheduledTask(scope, { scheduledTaskId: id, enabled: false }).pipe(Effect.asVoid),
+        mcp.deleteScheduledTask(scope, { scheduledTaskId: id }).pipe(Effect.asVoid),
+      ]) {
+        expect((yield* write.pipe(Effect.flip)).code).toBe("capability_denied");
+      }
+    }).pipe(Effect.provide(Mcp.layer));
+    expect(yield* schedules.list()).toEqual(before);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
   Effect.gen(function* () {
@@ -88,4 +130,58 @@ it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
     expect((yield* schedules.list()).tasks).toEqual([]);
     expect(result._tag).toBe("Failure");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["edit", "delete"] as const)(
+  "a native thread cannot %s a schedule after its destination changes",
+  (operation) =>
+    Effect.gen(function* () {
+      const { schedules, id } = yield* fixture;
+      const moved = ProjectId.make("project:moved");
+      const moving = {
+        ...schedules,
+        list: () =>
+          schedules
+            .list()
+            .pipe(
+              Effect.tap(({ tasks }) =>
+                tasks[0] === undefined
+                  ? Effect.void
+                  : schedules.upsert({ ...tasks[0], projectId: moved }).pipe(Effect.asVoid),
+              ),
+            ),
+      };
+      const threadId = ThreadId.make("thread:native-schedule-editor");
+      const shell = { ...liveThreadShell(threadId), projectId };
+      const scope = {
+        ...client,
+        client: undefined,
+        thread: {
+          threadId,
+          providerInstanceId: shell.providerInstanceId,
+          providerSessionId: "session",
+        },
+      };
+      const result = yield* Mcp.OrchestratorMcpService.pipe(
+        Effect.flatMap((mcp) =>
+          operation === "edit"
+            ? mcp
+                .updateScheduledTask(scope, { scheduledTaskId: id, prompt: "Stale prompt" })
+                .pipe(Effect.asVoid)
+            : mcp.deleteScheduledTask(scope, { scheduledTaskId: id }).pipe(Effect.asVoid),
+        ),
+        Effect.provide(Mcp.layer),
+        Effect.provideService(Schedules.ScheduledTaskService, moving),
+        Effect.provide(
+          Layer.mock(Threads.ThreadManagementService)({
+            getThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
+          }),
+        ),
+        Effect.flip,
+      );
+      expect(result.code).toBe("orchestration_error");
+      expect((yield* schedules.list()).tasks).toMatchObject([
+        { id, projectId: moved, prompt: "Review" },
+      ]);
+    }).pipe(Effect.provide(layer)),
 );

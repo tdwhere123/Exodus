@@ -1,0 +1,154 @@
+import type { RunId } from "@t3tools/contracts";
+import type { ProviderAdapterV2SessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import {
+  ActualExecutionAdoption,
+  ExplicitPiModelSelection,
+  type ExecutionSnapshot,
+  type SkillId,
+  type WorkspaceIdentity,
+} from "@t3tools/contracts/exodus";
+import { readExecutionSnapshot } from "./executionSnapshots.ts";
+import { sameWorkspace } from "./executionStart.ts";
+
+const AdoptionJson = Schema.fromJsonString(ActualExecutionAdoption);
+const encodeAdoption = Schema.encodeEffect(AdoptionJson);
+const decodeAdoption = Schema.decodeUnknownEffect(AdoptionJson);
+const decodeModel = Schema.decodeUnknownOption(ExplicitPiModelSelection);
+
+type AdoptionObservation = Omit<ActualExecutionAdoption, "snapshotId" | "discrepancies">;
+
+function compareAdoption(
+  snapshot: ExecutionSnapshot,
+  observed: AdoptionObservation,
+  expectedSkillIds: readonly SkillId[],
+) {
+  const discrepancies: ActualExecutionAdoption["discrepancies"][number][] = [];
+  const model = observed.modelSelection;
+  if (model === null) {
+    discrepancies.push("model_unobserved");
+  } else if (
+    model.instanceId !== snapshot.modelSelection.instanceId ||
+    model.model !== snapshot.modelSelection.model ||
+    model.effort !== snapshot.modelSelection.effort
+  ) {
+    discrepancies.push("model_mismatch");
+  }
+  if (observed.workspaceIdentity === null) {
+    discrepancies.push("workspace_unobserved");
+  } else if (!sameWorkspace(snapshot.workspaceIdentity, observed.workspaceIdentity)) {
+    discrepancies.push("workspace_mismatch");
+  }
+  if (observed.multiRootDegraded === null) {
+    discrepancies.push("workspace_resolution_unobserved");
+  } else if (observed.multiRootDegraded) {
+    discrepancies.push("multi_root_degraded");
+  }
+  if (observed.toolPolicyRevision === null) {
+    discrepancies.push("tool_policy_unobserved");
+  } else if (observed.toolPolicyRevision !== snapshot.toolPolicyRevision) {
+    discrepancies.push("tool_policy_mismatch");
+  }
+  if (observed.skillIds === null) {
+    discrepancies.push("skills_unobserved");
+  } else {
+    const expected = new Set(expectedSkillIds);
+    const adopted = new Set(observed.skillIds);
+    if (
+      observed.unmappedSkills?.length ||
+      expected.size !== observed.skillIds.length ||
+      [...expected].some((id) => !adopted.has(id))
+    ) {
+      discrepancies.push("skills_mismatch");
+    }
+  }
+  return discrepancies;
+}
+
+export const recordExecutionAdoption = Effect.fn("ExodusExecutionAdoption.record")(function* (
+  observed: AdoptionObservation,
+  expectedSkillIds: readonly SkillId[],
+) {
+  const snapshot = yield* readExecutionSnapshot({ runId: observed.runId });
+  if (snapshot === undefined) return undefined;
+  const sql = yield* SqlClient.SqlClient;
+  const adoption = {
+    ...observed,
+    snapshotId: snapshot.snapshotId,
+    discrepancies: compareAdoption(snapshot, observed, expectedSkillIds),
+  };
+  const json = yield* encodeAdoption(adoption);
+  yield* sql`
+    INSERT INTO exodus_execution_adoptions (run_id, adoption_json)
+    VALUES (${adoption.runId}, ${json})
+  `;
+  return adoption;
+});
+
+export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoption.observeProvider")(
+  function* (input: {
+    readonly runId: RunId;
+    readonly session: Pick<ProviderAdapterV2SessionRuntime, "instanceId" | "observeExecution">;
+    readonly workspaceIdentity: WorkspaceIdentity;
+    readonly multiRootDegraded: boolean | null;
+    readonly skills: ReadonlyArray<{
+      readonly id: SkillId;
+      readonly name: string;
+      readonly path: string;
+    }>;
+  }) {
+    const { session, skills } = input;
+    const observed = Option.getOrUndefined(
+      yield* (session.observeExecution ?? Effect.undefined).pipe(Effect.option),
+    );
+    const modelSelection =
+      observed === undefined
+        ? null
+        : Option.getOrNull(
+            decodeModel({
+              instanceId: session.instanceId,
+              model: observed.model,
+              effort: observed.effort,
+            }),
+          );
+    const adoptedSkills: SkillId[] = [];
+    const unmappedSkills: NonNullable<AdoptionObservation["unmappedSkills"]>[number][] = [];
+    for (const actual of observed?.skills ?? []) {
+      const expected = skills.find(
+        (skill) => skill.path === actual.path && skill.name === actual.name,
+      );
+      if (expected === undefined) unmappedSkills.push(actual);
+      else adoptedSkills.push(expected.id);
+    }
+    const adoption = yield* recordExecutionAdoption(
+      {
+        runId: input.runId,
+        observedAt: DateTime.formatIso(yield* DateTime.now),
+        modelSelection,
+        workspaceIdentity: input.workspaceIdentity,
+        multiRootDegraded: input.multiRootDegraded,
+        toolPolicyRevision: observed?.toolPolicyRevision ?? null,
+        skillIds: observed === undefined ? null : adoptedSkills,
+        ...(unmappedSkills.length === 0 ? {} : { unmappedSkills }),
+      },
+      skills.map(({ id }) => id),
+    );
+    return adoption?.discrepancies.every((reason) => reason === "tool_policy_unobserved") === true;
+  },
+);
+
+export const listExecutionAdoptions = Effect.fn("ExodusExecutionAdoption.list")(function* (
+  runId: RunId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ adoption_json: string }>`
+    SELECT adoption_json FROM exodus_execution_adoptions
+    WHERE run_id = ${runId} ORDER BY observation_id
+  `;
+  return yield* Effect.forEach(rows, (row) => decodeAdoption(row.adoption_json));
+});

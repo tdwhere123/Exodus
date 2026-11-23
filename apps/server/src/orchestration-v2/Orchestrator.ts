@@ -101,6 +101,10 @@ import {
   pendingBackgroundTurnItems,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
+import * as SqlClient from "effect/sql/SqlClient";
+import { DispatchExecutionSnapshot } from "../exodus/runtime/executionSnapshots.ts";
+import { prepareExecutionDispatch } from "../exodus/runtime/executionDispatch.ts";
+import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -240,6 +244,11 @@ export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDi
     return `Failed to dispatch orchestration command ${this.commandType} (${this.commandId}).`;
   }
 }
+
+export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
+  "t3/orchestration-v2/DispatchTargetProject",
+  { defaultValue: () => undefined },
+);
 
 export class OrchestratorThreadAlreadyExistsError extends Schema.TaggedError<OrchestratorThreadAlreadyExistsError>()(
   "OrchestratorThreadAlreadyExistsError",
@@ -542,7 +551,14 @@ export interface OrchestratorV2Shape {
   >;
   readonly getThreadShell: (
     threadId: ThreadId,
+    options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, OrchestratorV2Error>;
+  readonly findThreadLineage: (
+    threadId: ThreadId,
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<ProjectionStoreV2["Service"]["findThreadLineage"]>>,
+    OrchestratorV2Error
+  >;
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
@@ -1637,6 +1653,10 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
   );
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
+  const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const sourceAuthorization = Option.getOrUndefined(
+    yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
+  );
   const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
@@ -7452,6 +7472,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !hasTitleSetBeforeFirstMessage(projection.thread, command.titleSeed);
     if (
       !isNativeMaintenanceCommand(command) &&
+      (yield* DispatchExecutionSnapshot) === undefined &&
       (seedsUntitledThread ||
         (command.createdBy === "user" &&
           // A draft opened by `/compact` is titled after it, so only a chosen title stays here.
@@ -12315,6 +12336,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const projection = yield* projectionStore
       .getThreadRecords(command.threadId, ["runs"])
       .pipe(mapDispatchError(command));
+    if (
+      command.requireActiveRun === true &&
+      projection.runs.filter(isActiveRun).toSorted((a, b) => b.ordinal - a.ordinal)[0]?.id !==
+        command.runId
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The authenticated turn is no longer active.",
+      });
+    }
     const run = projection.runs.find((candidate) => candidate.id === command.runId);
     if (run?.outputSchema === undefined) {
       return yield* new OrchestratorDispatchError({
@@ -16314,20 +16346,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       "orchestration_v2.thread_id": commandThreadId(command),
     });
 
-    const existingReceipt = yield* commandReceipts.getByCommandId(command.commandId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestratorDispatchError({
+    if (command.type === "message.dispatch") {
+      const targetProject = yield* DispatchTargetProject;
+      if (targetProject !== undefined) {
+        const thread = yield* projectionStore
+          .getThread(command.threadId)
+          .pipe(mapDispatchError(command));
+        if (targetProject !== thread.projectId) {
+          return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause,
-          }),
-      ),
-    );
+            cause: "The destination thread belongs to a different project.",
+          });
+        }
+      }
+    }
 
+    const existingReceipt = yield* commandReceipts
+      .getByCommandId(command.commandId)
+      .pipe(mapDispatchError(command));
     if (Option.isSome(existingReceipt)) {
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
+
+    const execution = yield* prepareExecutionDispatch(
+      command,
+      Option.getOrUndefined(executionSql),
+      sourceAuthorization,
+    ).pipe(mapDispatchError(command));
+    const { snapshotId } = execution;
+    command = execution.command;
 
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
@@ -16360,6 +16408,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+      Effect.filterOrFail(
+        ({ events }) =>
+          !execution.protectedSteer || !events.some((event) => event.type === "run.created"),
+        () =>
+          new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "A protected steer cannot create a Run without a frozen snapshot.",
+          }),
+      ),
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
@@ -16484,6 +16542,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       } satisfies OrchestratorV2DispatchResult;
     }
     const acceptedAt = plan.events.at(-1)?.occurredAt ?? (yield* DateTime.now);
+    const executionRun =
+      snapshotId === undefined || command.type !== "message.dispatch"
+        ? undefined
+        : plan.events.find(
+            (event) =>
+              event.type === "run.created" &&
+              event.threadId === command.threadId &&
+              event.payload.userMessageId === command.messageId,
+          );
+    if (snapshotId !== undefined && executionRun?.type !== "run.created") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A frozen execution dispatch must create a Run.",
+      });
+    }
     const committed = yield* eventSink
       .commitCommand({
         commandId: command.commandId,
@@ -16504,6 +16578,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }).pipe(mapDispatchError(command)),
               ],
         effects: plan.effects,
+        ...(snapshotId === undefined || executionRun?.type !== "run.created"
+          ? {}
+          : {
+              execution: {
+                snapshotId,
+                runId: executionRun.payload.id,
+                threadId: executionRun.threadId,
+              },
+            }),
         ...(plan.cancelUnsettledEffects === undefined
           ? {}
           : { cancelUnsettledEffects: plan.cancelUnsettledEffects }),
@@ -17361,10 +17444,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           Effect.map(Effect.mapError(shellProjectionError)),
         );
     }),
-    getThreadShell: Effect.fn("OrchestratorV2.getThreadShell")(function (threadId) {
+    getThreadShell: Effect.fn("OrchestratorV2.getThreadShell")(function (threadId, options) {
       return projectionStore
-        .getThreadShell(threadId)
+        .getThreadShell(threadId, options)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    }),
+    findThreadLineage: Effect.fn("OrchestratorV2.findThreadLineage")(function (threadId) {
+      return projectionStore
+        .findThreadLineage(threadId)
+        .pipe(Effect.mapError(shellProjectionError));
     }),
     findGuestShareThreadId: Effect.fn("OrchestratorV2.findGuestShareThreadId")(function (shareId) {
       return projectionStore

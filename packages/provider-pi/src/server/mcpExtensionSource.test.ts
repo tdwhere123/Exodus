@@ -7,7 +7,13 @@ import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
-import { PI_T3_MCP_EXTENSION_SOURCE, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_T3_MCP_EXTENSION_SOURCE,
+  T3_PI_ALLOWED_SKILLS_ENV,
+  PI_T3_SERVICE_TIER_COMMAND,
+  T3_PI_RUNTIME_MODE_ENV,
+  T3_PI_TOOL_CEILING_ENV,
+} from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
@@ -31,6 +37,7 @@ type InputHook = (
 async function loadHooks(
   commands: ReadonlyArray<SkillCommand> = [],
   argv: ReadonlyArray<string> = [],
+  env: NodeJS.ProcessEnv = {},
 ) {
   const handlers = new Map<string, unknown>();
   const source = NodeModule.stripTypeScriptTypes(
@@ -40,7 +47,7 @@ async function loadHooks(
     ),
   );
   await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
-    process: { env: {}, argv },
+    process: { env, argv },
     NodeFSP,
     NodePath,
     stripFrontmatter: (content: string) => content,
@@ -52,6 +59,38 @@ async function loadHooks(
   });
   return handlers;
 }
+
+describe("Pi runtime tool ceiling", () => {
+  it.each(["full-access", "auto-accept-edits", "approval-required"])(
+    "denies nested calls before applying %s approvals",
+    async (mode) => {
+      const handlers = await loadHooks([], [], {
+        [T3_PI_RUNTIME_MODE_ENV]: mode,
+        [T3_PI_TOOL_CEILING_ENV]: '["read","mcp__t3-code__delegate_task"]',
+      });
+      const hook = handlers.get("tool_call") as (
+        event: { toolName: string; parentToolCallId?: string; input: object },
+        ctx: { ui: { confirm: typeof assert.fail } },
+      ) => Promise<{ block: true; reason: string } | undefined>;
+      for (const toolName of [
+        "write",
+        "mcp__t3-code__preview_snapshot",
+        "mcp__t3_code__preview_snapshot",
+      ]) {
+        assert.deepInclude(
+          await hook(
+            { toolName, parentToolCallId: "parent", input: {} },
+            { ui: { confirm: assert.fail } },
+          ),
+          { block: true, reason: toolName + " is outside the Pi tool ceiling." },
+        );
+      }
+      assert.isUndefined(
+        await hook({ toolName: "read", input: {} }, { ui: { confirm: assert.fail } }),
+      );
+    },
+  );
+});
 
 describe("Pi orchestration prompt section", () => {
   it.each([
@@ -628,6 +667,17 @@ async function loadInputHook(commands: ReadonlyArray<SkillCommand>) {
 }
 
 describe("Pi skill references", () => {
+  it("refuses a disabled native skill command followed by a newline", async () => {
+    const handlers = await loadHooks([], [], { [T3_PI_ALLOWED_SKILLS_ENV]: "[]" });
+    const hook = handlers.get("input") as InputHook;
+    const notices: string[] = [];
+    const result = await hook(
+      { text: "/skill:denied\nfollow up" },
+      { ui: { notify: (notice) => notices.push(notice) } },
+    );
+    assert.equal(result?.action, "handled");
+    assert.deepEqual(notices, ["This skill is outside the Pi execution allowlist."]);
+  });
   it("loads every selected skill once while preserving inline prose, whitespace, and images", async () => {
     const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-skill-mentions-"));
     try {

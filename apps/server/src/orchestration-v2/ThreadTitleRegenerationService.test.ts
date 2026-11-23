@@ -27,6 +27,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { mainCaller, seedMainBot } from "../exodus/authorization/Authorization.testkit.ts";
 
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -107,6 +108,7 @@ function makeHarness(
         Layer.mock(TextGeneration.TextGeneration)({ generateThreadTitle }),
         layerServerSettings,
         NodeServices.layer,
+        layerDatabase,
       ),
     ),
   );
@@ -336,6 +338,54 @@ describe("formatThreadTitleContext", () => {
 });
 
 describe("ThreadTitleRegenerationService", () => {
+  it.effect.each([false, true])(
+    "skips a protected explicit title job (recovered: %s)",
+    (recovered) =>
+      Effect.gen(function* () {
+        const harness = makeHarness();
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const titles = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = yield* createThread({
+            command: "protected-title:create",
+            thread: mainCaller.threadId,
+          });
+          yield* dispatchUserMessage({
+            command: "protected-title:message",
+            threadId,
+            text: "Protected history",
+          });
+          yield* seedMainBot();
+          const requestId = yield* armRegeneration({
+            command: "protected-title:regenerate",
+            threadId,
+          });
+          const workerId = recovered ? "process-after-restart" : "live-process";
+          if (recovered) {
+            const first = yield* outbox.claimNext({ workerId: "terminated-process" });
+            assert.equal(Option.getOrThrow(first).commandId, requestId);
+            assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, {
+              requeued: 1,
+              cancelled: 0,
+            });
+          }
+          const claimed = Option.getOrThrow(yield* outbox.claimNext({ workerId }));
+          if (claimed.request.type !== "thread-title.generate")
+            return yield* Effect.die("Expected title job");
+          yield* titles.execute({
+            threadId: claimed.threadId,
+            requestId: claimed.commandId,
+            kind: claimed.request.kind,
+          });
+          assert.isTrue(yield* outbox.succeed({ effectId: claimed.id, workerId }));
+          assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
+          const { thread } = yield* threads.getThreadProjection(threadId);
+          assert.equal(thread.title, "Seed title");
+          assert.deepInclude(thread.lastTitleRegeneration, { requestId, status: "unchanged" });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
   it.effect("keeps a title set before the first message unless it is a placeholder", () =>
     Effect.gen(function* () {
       const seed = "work on this and pr to dev";

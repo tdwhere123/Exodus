@@ -16,6 +16,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { ServerActivation } from "../serverActivation.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import * as ScheduledTasksTestkit from "./ScheduledTaskService.testkit.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -35,7 +36,7 @@ const dependencies = Layer.mergeAll(
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
 );
-const serviceLayer = ScheduledTaskService.layer.pipe(Layer.provide(dependencies));
+const serviceLayer = ScheduledTasksTestkit.layer.pipe(Layer.provide(dependencies));
 const decodeInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 const input = {
   commandId: "interval-duration",
@@ -135,7 +136,7 @@ it.effect.each([
 );
 
 // Each launch takes two minutes, so a manual run can start before the run time and end after it.
-const slowLaunchLayer = ScheduledTaskService.layer.pipe(
+const slowLaunchLayer = ScheduledTasksTestkit.layer.pipe(
   Layer.provide(
     Layer.merge(
       dependencies,
@@ -230,7 +231,7 @@ it.effect.each([
           });
         }),
       );
-      const layer = ScheduledTaskService.layer.pipe(
+      const layer = ScheduledTasksTestkit.layer.pipe(
         Layer.provide(Layer.merge(dependencies, writeMidSave)),
       );
       yield* Effect.gen(function* () {
@@ -284,7 +285,7 @@ it.effect("keeps a one-time run after a restart interrupts an earlier manual run
   ),
 );
 
-it.effect("reports the stored task when the row was replaced during the run", () =>
+it.effect("refuses to report completion after the running row was replaced", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-01T07:00:00.000Z"));
     // The launch stands in for a delete and same-id recreate while the run is out.
@@ -300,15 +301,17 @@ it.effect("reports the stored task when the row was replaced during the run", ()
         });
       }),
     );
-    const layer = ScheduledTaskService.layer.pipe(
+    const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(Layer.merge(dependencies, replaceRowDuringLaunch)),
     );
     yield* Effect.gen(function* () {
       const service = yield* ScheduledTaskService.ScheduledTaskService;
       const created = yield* service.upsert(yield* decodeInput(onceInput));
-      const ran = yield* service.runNow({ id: created.task.id });
-      expect(ran.task.runCount).toBe(0);
-      expect(ran.task.lastRunStatus).toBe("never");
+      const refused = yield* service.runNow({ id: created.task.id }).pipe(Effect.flip);
+      expect(refused.message).toContain("authorized schedule task run changed");
+      expect((yield* service.list()).tasks).toMatchObject([
+        { id: created.task.id, runCount: 0, lastRunStatus: "never" },
+      ]);
     }).pipe(Effect.provide(layer));
   }).pipe(
     Effect.provideService(ServerActivation, Effect.never),

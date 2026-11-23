@@ -48,6 +48,12 @@ export const EventStoreV2Error = Schema.Union([
 export type EventStoreV2Error = typeof EventStoreV2Error.Type;
 
 export interface EventStoreV2Shape {
+  readonly appendExodusEvents: (
+    events: Parameters<
+      OrchestrationEventStore.OrchestrationEventStore["Service"]["appendExodusEvents"]
+    >[0],
+  ) => Effect.Effect<void, EventStoreV2Error>;
+  readonly notifyExodusCommitted: Effect.Effect<void>;
   readonly append: (input: {
     readonly commandId?: CommandId;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -107,6 +113,16 @@ const layerBase: Layer.Layer<EventStoreV2, never, OrchestrationEventStore.Orches
           );
 
       return EventStoreV2.of({
+        appendExodusEvents: Effect.fn("EventStoreV2.appendExodusEvents")((events) =>
+          applicationEvents
+            .appendExodusEvents(events)
+            .pipe(
+              Effect.mapError(
+                (cause) => new EventStoreAppendEventsError({ eventCount: events.length, cause }),
+              ),
+            ),
+        ),
+        notifyExodusCommitted: applicationEvents.notifyExodusCommitted,
         append: Effect.fn("EventStoreV2.append")(function (input) {
           return applicationEvents.appendAgentEvents(input).pipe(
             Effect.mapError(

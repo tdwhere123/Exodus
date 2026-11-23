@@ -25,6 +25,9 @@ import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ThreadManagementService from "../ThreadManagementService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
+import { layerNoScratchProjects } from "../../exodus/authorization/Authorization.testkit.ts";
 import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
@@ -293,6 +296,10 @@ export function layerWithRegistry<Error>(
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
     readonly continueThreadsAfterServerUpdate?: boolean;
+    readonly executionMcp?: {
+      readonly registry: McpSessionRegistry.McpSessionRegistry["Service"];
+      readonly sessions: McpProviderSessions.McpProviderSessions["Service"];
+    };
     /** Lets a test hold a projection read open to order concurrent dispatches. */
     readonly wrapProjectionStore?: (
       store: ProjectionStore.ProjectionStoreV2Shape,
@@ -317,18 +324,26 @@ export function layerWithRegistry<Error>(
     ServerConfig.ServerConfig,
     makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
   ).pipe(Layer.provide(NodeServices.layer));
-  const layerRuntimeBase =
-    scenario.runtimePolicyOverride === undefined
-      ? RuntimePolicy.layer
-      : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
-          Layer.provide(RuntimePolicy.layer),
-        );
   const layerDatabase = options.databaseLayer ?? SqlitePersistence.layerMemory;
+  const layerAuthorization =
+    options.executionMcp === undefined
+      ? Layer.empty
+      : SourceAuthorization.layer.pipe(
+          Layer.provide(Layer.merge(layerDatabase, layerNoScratchProjects)),
+        );
+  const layerMcpSessions =
+    options.executionMcp === undefined
+      ? McpProviderSessions.layer
+      : Layer.succeed(McpProviderSessions.McpProviderSessions, options.executionMcp.sessions);
+  const layerMcpRegistry =
+    options.executionMcp === undefined
+      ? McpSessionRegistryTestkit.layer
+      : Layer.succeed(McpSessionRegistry.McpSessionRegistry, options.executionMcp.registry);
   // Share one continuation queue across adapters, orchestrator, and worker through layer memoization.
   const layerContinuationRequests =
     options.runContinuationWorker === true ? ProviderContinuationRequests.layer : Layer.empty;
   const layerProvidedRegistry = registryLayer.pipe(
-    Layer.provide(Layer.merge(layerContinuationRequests, McpProviderSessions.layer)),
+    Layer.provide(Layer.merge(layerContinuationRequests, layerMcpSessions)),
   );
   const layerServerSettings = Layer.unwrap(
     Effect.map(ManagedPolicy.fromDocument("/test/policy.json", options.managedPolicy), (policy) =>
@@ -362,11 +377,37 @@ export function layerWithRegistry<Error>(
     layerEffectOutboxProvided,
     TurnItemPositionStore.layer,
   ).pipe(Layer.provide(layerDatabase));
+  const layerProviderInstances = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
+    options.providerInstances ?? { getInstance: () => Effect.undefined },
+  );
+  const layerTaskFolderStore = TaskFolderStore.layer.pipe(Layer.provide(layerDatabase));
+  const layerWorkspaceFolders = WorkspaceFolders.layer.pipe(
+    Layer.provide(Layer.merge(layerStores, layerTaskFolderStore)),
+  );
+  const layerRuntimeBase =
+    options.executionMcp === undefined
+      ? RuntimePolicy.layer
+      : RuntimePolicy.layerFromProjectStore.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              layerStores,
+              layerWorkspaceFolders,
+              layerProviderInstances,
+              layerServerSettings,
+            ),
+          ),
+        );
+  const layerResolvedRuntime =
+    scenario.runtimePolicyOverride === undefined
+      ? layerRuntimeBase
+      : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
+          Layer.provide(layerRuntimeBase),
+        );
   const layerEventSinkProvided = EventSink.layerFromStores.pipe(
     Layer.provide(Layer.mergeAll(layerStores, layerDatabase, ThreadViewers.layer)),
   );
   const layerRuntime = RuntimePolicy.layerEnforcingCeiling.pipe(
-    Layer.provide(Layer.merge(layerRuntimeBase, layerServerSettings)),
+    Layer.provide(Layer.merge(layerResolvedRuntime, layerServerSettings)),
   );
   const layerCommandReceiptStoreProvided = CommandReceiptStore.layer.pipe(
     Layer.provide(layerDatabase),
@@ -374,9 +415,7 @@ export function layerWithRegistry<Error>(
   const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
-          options.providerInstances ?? { getInstance: () => Effect.undefined },
-        ),
+        layerProviderInstances,
         layerStores,
         layerEventSinkProvided,
         IdAllocator.layer,
@@ -398,16 +437,7 @@ export function layerWithRegistry<Error>(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
   const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        layerCheckpointStore,
-        IdAllocator.layer,
-        WorkspaceFolders.layer.pipe(
-          Layer.provide(layerStores),
-          Layer.provide(TaskFolderStore.layer.pipe(Layer.provide(layerDatabase))),
-        ),
-      ),
-    ),
+    Layer.provide(Layer.mergeAll(layerCheckpointStore, IdAllocator.layer, layerWorkspaceFolders)),
   );
   const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
     Layer.provide(IdAllocator.layer),
@@ -423,7 +453,7 @@ export function layerWithRegistry<Error>(
     Layer.provide(Layer.merge(layerEventSinkProvided, layerStores)),
   );
   const layerProviderSessionManagerProvided = ProviderSessionManager.layerWithOptions({
-    configureMcp: false,
+    configureMcp: options.executionMcp !== undefined,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -431,8 +461,9 @@ export function layerWithRegistry<Error>(
         layerProvidedRegistry,
         layerEventSinkProvided,
         IdAllocator.layer,
-        McpProviderSessions.layer,
-        McpSessionRegistryTestkit.layer,
+        layerMcpSessions,
+        layerMcpRegistry,
+        layerAuthorization,
         layerProviderEventIngestorProvided,
         layerStores,
         ProviderInstallationGate.layer,
@@ -460,11 +491,13 @@ export function layerWithRegistry<Error>(
   const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerDatabase,
         layerContextHandoffServiceProvided,
         layerEventSinkProvided,
         IdAllocator.layer,
         layerStores,
         layerProviderSessionManagerProvided,
+        layerProviderInstances,
         Layer.mock(ProviderAuthService.ProviderAuthService)({
           tryHandlePromptCommand: () => Effect.succeed(false),
         }),
@@ -529,6 +562,8 @@ export function layerWithRegistry<Error>(
     Layer.provide(
       Layer.mergeAll(
         layerCheckpointServiceProvided,
+        layerDatabase,
+        layerAuthorization,
         CommandPolicy.layer,
         layerContextHandoffServiceProvided,
         layerPersistence,
@@ -539,7 +574,7 @@ export function layerWithRegistry<Error>(
         layerProviderSwitchServiceProvided,
         layerRunExecutionServiceProvided,
         layerServerSettings,
-        TaskFolderStore.layer.pipe(Layer.provide(layerDatabase)),
+        layerTaskFolderStore,
         ThreadForkService.layer,
       ),
     ),

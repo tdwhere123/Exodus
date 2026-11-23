@@ -27,6 +27,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
+import { associateExecutionRun } from "../exodus/runtime/executionSnapshots.ts";
+import { invalidatePromotedScratchBindings } from "../exodus/authorization/scratchBindingPromotion.ts";
 
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
@@ -211,6 +213,7 @@ export interface EventSinkV2Shape {
     readonly acceptedAt: DateTime.Utc;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly effects: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
+    readonly execution?: Parameters<typeof associateExecutionRun>[0];
     readonly cancelUnsettledEffects?: {
       readonly effectTypes: ReadonlyArray<EffectOutbox.OrchestrationEffectRequestV2["type"]>;
       readonly reason: string;
@@ -804,6 +807,18 @@ const layerBase: Layer.Layer<
             const existing = yield* existingCommandResult(input.commandId);
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
           }
+          if (
+            input.execution !== undefined &&
+            !(yield* associateExecutionRun(input.execution).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ))
+          ) {
+            return yield* new EventSinkWriteError({
+              commandId: input.commandId,
+              eventCount: input.events.length,
+              cause: "The frozen execution cannot be associated with this Run.",
+            });
+          }
 
           // Planning does not lock the source. Once deletion commits, maintenance
           // can remove its checkpoints, so a new fork must not revive that history.
@@ -859,6 +874,15 @@ const layerBase: Layer.Layer<
             );
           }
           const outcomes = yield* applyStoredEvents(storedEvents);
+          const bindingChanges =
+            input.commandType === "thread.project.adopt-folder"
+              ? yield* invalidatePromotedScratchBindings(
+                  input.threadId,
+                  input.commandId,
+                  input.acceptedAt,
+                ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+              : [];
+          if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
           yield* effectOutbox.enqueue(input.effects);
           const receipt: CommandReceiptStore.CommandReceiptV2 = {
             commandId: input.commandId,
@@ -877,7 +901,14 @@ const layerBase: Layer.Layer<
                   threadId: input.threadId,
                   ...input.cancelUnsettledEffects,
                 });
-          return { receipt, storedEvents, outcomes, committed: true as const, cancelledEffectIds };
+          return {
+            receipt,
+            storedEvents,
+            outcomes,
+            committed: true as const,
+            cancelledEffectIds,
+            bindingsChanged: bindingChanges.length > 0,
+          };
         }),
         (result) =>
           Effect.gen(function* () {
@@ -885,7 +916,10 @@ const layerBase: Layer.Layer<
             if (result.committed && input.effects.length > 0) {
               yield* effectOutbox.notifyAvailable(input.effects.length);
             }
-            if (result.committed) yield* publishStoredEvents(result.storedEvents, result.outcomes);
+            if (result.committed) {
+              yield* publishStoredEvents(result.storedEvents, result.outcomes);
+              if (result.bindingsChanged) yield* eventStore.notifyExodusCommitted;
+            }
           }),
       );
       return {

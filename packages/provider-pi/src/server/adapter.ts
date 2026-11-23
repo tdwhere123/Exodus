@@ -1,7 +1,7 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
 import * as Predicate from "effect/Predicate";
@@ -81,6 +81,7 @@ import {
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import { PI_FILE_CHANGE_TOOLS, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import { preparePiTransportGuard } from "./transportGuard.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
@@ -499,6 +500,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
       const mcpSession = yield* mcpSessions.read(input.threadId);
+      const execution = input.execution;
+      const credential = mcpSession?.execution;
+      if (
+        execution !== undefined &&
+        (credential?.runId !== execution.identity.runId ||
+          credential.bindingId !== execution.identity.bindingId ||
+          credential.bindingGeneration !== execution.identity.bindingGeneration)
+      )
+        return yield* protocolError("Protected Pi execution has no matching Run authorization");
+      if (execution === undefined && credential !== undefined) {
+        return yield* protocolError("A Run-bound Pi credential requires a protected execution");
+      }
       const provideCacheFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
         effect.pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -519,6 +532,25 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
+      const binary = options.settings.binaryPath || "pi";
+      const home = yield* HostProcess.HomeDirectory;
+      const protectedLaunch =
+        execution === undefined || mcpSession === undefined
+          ? undefined
+          : yield* provideCacheFs(
+              preparePiTransportGuard({
+                binary,
+                bridge: extensionPath,
+                home,
+                session: mcpSession,
+                model: input.modelSelection.model,
+                effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",
+                skillPaths: execution.skills.map(({ path }) => path),
+              }).pipe(
+                Effect.provideService(Path.Path, path),
+                Effect.provideService(Scope.Scope, scope),
+              ),
+            );
       // A workspace handoff restarts Pi in a new cwd, but the session header still names the old one.
       const sessionHeaderNamesCwd = Effect.fnUntraced(function* (sessionFile: string) {
         const header = yield* fileSystem.stream(sessionFile).pipe(
@@ -543,17 +575,30 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
         const connectionScope = yield* Scope.fork(scope, "sequential");
         return yield* Effect.gen(function* () {
-          const launch = buildPiRpcLaunch({
-            launchArgs: resolvedLaunchArgs.args,
-            // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            environment: { ...options.environment, T3CODE_THREAD_ID: input.threadId },
-            mcpSession,
-            extensionPath,
-            sessionPath,
-            runtimeMode: input.runtimePolicy.runtimeMode,
+          const rpcLaunch = yield* Effect.try({
+            try: () =>
+              buildPiRpcLaunch({
+                launchArgs: resolvedLaunchArgs.args,
+                // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
+                environment: { ...options.environment, T3CODE_THREAD_ID: input.threadId },
+                mcpSession,
+                extensionPath,
+                sessionPath,
+                runtimeMode: input.runtimePolicy.runtimeMode,
+                ...(execution === undefined
+                  ? {}
+                  : {
+                      requireAuthorizedContext: true,
+                      requireTransportGuard: true,
+                      toolCeiling: execution,
+                      allowedSkills: execution.skills,
+                    }),
+              }),
+            catch: (error) => protocolError(String(error)),
           });
+          const launch = protectedLaunch?.(rpcLaunch) ?? { ...rpcLaunch, command: binary };
           const scopedLaunch = yield* agentScope.wrap({
-            command: options.settings.binaryPath || "pi",
+            command: launch.command,
             args: launch.args,
             name: "pi",
             threadId: input.threadId,
@@ -3355,6 +3400,30 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         },
         events: Stream.fromQueue(events),
         backgroundTasksEndWithProcess: true,
+        ...(execution === undefined
+          ? {}
+          : {
+              observeExecution: Effect.gen(function* () {
+                yield* applySelection(input.modelSelection);
+                const state = yield* request({ type: "get_state" });
+                const model = recordField(state, "model");
+                const commands = recordField(yield* request({ type: "get_commands" }), "commands");
+                const skills = (Array.isArray(commands) ? commands : []).flatMap((command) => {
+                  if (recordString(command, "source") !== "skill") return [];
+                  const name = recordString(command, "name")?.slice("skill:".length);
+                  const path = recordString(recordField(command, "sourceInfo"), "path");
+                  return name === undefined || path === undefined ? [] : [{ name, path }];
+                });
+                return {
+                  model: `${recordString(model, "provider")}/${recordString(model, "id")}`,
+                  effort: recordString(state, "thinkingLevel") ?? "",
+                  skills,
+                };
+              }).pipe(
+                Effect.mapError(() => protocolError("Pi did not report execution adoption")),
+                Effect.withSpan("PiAdapter.observeExecution"),
+              ),
+            }),
         hasPendingBackgroundWork: Effect.sync(() => pendingWake !== null),
         hasPendingBackgroundWorkForThread: (providerThread) =>
           Effect.sync(
@@ -3406,6 +3475,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           }),
         startTurn: Effect.fn("PiAdapter.startTurn")(
           function* (turnInput) {
+            if (
+              execution !== undefined &&
+              (turnInput.runId !== execution.identity.runId ||
+                !modelSelectionsEqual(turnInput.modelSelection, input.modelSelection))
+            )
+              return yield* protocolError("A protected Pi session can only start its frozen Run");
             if (registrationInProgress)
               return yield* protocolError("Cannot start a Pi turn during registration");
             if (rollbackBarrier !== null)

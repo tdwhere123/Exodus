@@ -1,0 +1,203 @@
+// @effect-diagnostics globalFetchInEffect:off - these fixtures exercise actual HTTP transport.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { EnvironmentId, type ProviderInstanceId, type RunId } from "@t3tools/contracts";
+import {
+  EXECUTION_BARRIER_PATH,
+  type McpProviderSessionConfig,
+} from "@t3tools/provider-core/server/mcpSession";
+import {
+  ExecutionSnapshot,
+  type ExecutionCallerContext,
+  type ExplicitPiModelSelection,
+} from "@t3tools/contracts/exodus";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import { mainCaller, projectA } from "../authorization/Authorization.testkit.ts";
+import * as ExecutionPermitHttp from "../authorization/ExecutionPermitHttp.ts";
+import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { associateExecutionRun, freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+
+const now = "2026-11-20T00:00:00.000Z";
+const decodeSnapshot = Schema.decodeEffect(ExecutionSnapshot);
+const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export const mcpRequest = Effect.fn("ExecutionMcpFixture.request")(function* (
+  config: McpProviderSessionConfig,
+  method: string,
+  params: object,
+  sessionId?: string,
+) {
+  const body = yield* encodeRequest({ jsonrpc: "2.0", id: 1, method, params });
+  return yield* Effect.promise(() =>
+    fetch(config.endpoint, {
+      method: "POST",
+      headers: {
+        authorization: config.authorizationHeader,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        "mcp-protocol-version": "2025-06-18",
+        ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
+      },
+      body,
+    }),
+  );
+});
+
+export const initializeMcp = Effect.fn("ExecutionMcpFixture.initialize")(function* (
+  config: McpProviderSessionConfig,
+) {
+  const response = yield* mcpRequest(config, "initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  yield* Effect.promise(() => response.text());
+  const sessionId = response.headers.get("mcp-session-id");
+  if (response.status !== 200 || sessionId === null) {
+    return yield* Effect.die("The execution MCP session failed initialization");
+  }
+  return sessionId;
+});
+
+export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(function* (input: {
+  readonly runId: RunId;
+  readonly ordinal: number;
+  readonly cwd: string;
+  readonly modelSelection: ExplicitPiModelSelection;
+  readonly allowedToolIds?: readonly string[];
+  readonly allowedSkillIds?: readonly string[];
+  readonly caller?: ExecutionCallerContext;
+}) {
+  const { runId, ordinal, cwd, modelSelection } = input;
+  const caller = input.caller ?? mainCaller;
+  const { threadId } = caller;
+  const projectId = caller.projectId ?? projectA;
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
+      thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
+      interaction_mode, created_at, updated_at, payload_json
+    ) VALUES (${threadId}, ${projectId}, 'Fixture', 'pi', ${modelSelection.instanceId},
+      'full-access', 'default', ${now}, ${now}, '{}')
+  `;
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_runs (
+      run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
+    ) VALUES (${runId}, ${threadId}, ${ordinal}, 'pi', ${modelSelection.instanceId}, 'running', ${now}, '{}')
+  `;
+  const snapshot = yield* decodeSnapshot({
+    snapshotId: `snapshot:${runId}`,
+    bindingId: caller.bindingId,
+    bindingGeneration: caller.generation,
+    conversationId: caller.conversationId,
+    projectId: caller.projectId,
+    t3ThreadId: threadId,
+    workspaceIdentity: { cwd, cwdSource: "projectRoot", trackedRoots: [], extraRoots: [] },
+    modelSelection,
+    allowedToolIds: input.allowedToolIds ?? [],
+    allowedSkillIds: input.allowedSkillIds ?? [],
+    toolPolicyRevision: 1,
+    personaVersionRefs: {
+      publicBaselineVersion: null,
+      aboutMeVersion: null,
+      selfAgreementVersion: null,
+      selfHabitsVersion: null,
+    },
+    createdAt: now,
+  });
+  if (
+    !(yield* freezeExecutionSnapshot(snapshot)) ||
+    !(yield* associateExecutionRun({
+      snapshotId: snapshot.snapshotId,
+      threadId,
+      runId,
+    }))
+  )
+    return yield* Effect.die("The fixture Run could not bind its execution snapshot.");
+  return snapshot;
+});
+
+export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(function* <A, E, R>(
+  registrations: Layer.Layer<A, E, R>,
+  options: { readonly failPermit?: boolean } = {},
+) {
+  const authorization = yield* SourceAuthorization.SourceAuthorization;
+  const registryLayer = McpSessionRegistry.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeCrypto.layer,
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("execution-http")),
+        }),
+      ),
+    ),
+  );
+  const permits: number[] = [];
+  const denied = yield* Deferred.make<void>();
+  const permitRoute =
+    options.failPermit === true
+      ? HttpRouter.add(
+          "POST",
+          EXECUTION_BARRIER_PATH,
+          Effect.succeed(HttpServerResponse.empty({ status: 503 })),
+        )
+      : ExecutionPermitHttp.layer;
+  const recordPermit = HttpRouter.middleware()((effect) =>
+    effect.pipe(
+      Effect.tap((response) =>
+        Effect.gen(function* () {
+          permits.push(response.status);
+          if (response.status === 403) yield* Deferred.succeed(denied, undefined);
+        }),
+      ),
+    ),
+  ).layer;
+  const context = yield* Layer.build(
+    HttpRouter.serve(
+      Layer.merge(
+        McpHttpServer.layerMcpTransport(registrations),
+        permitRoute.pipe(Layer.provide(recordPermit)),
+      ).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(SourceAuthorization.SourceAuthorization, authorization),
+            ServerSettings.layerTest(),
+          ),
+        ),
+      ),
+      { disableListenLog: true, disableLogger: true },
+    ).pipe(Layer.provideMerge(registryLayer), Layer.provide(NodeHttpServer.layerTest)),
+  );
+  const registry = Context.get(context, McpSessionRegistry.McpSessionRegistry);
+  return {
+    registry,
+    permits: permits as readonly number[],
+    awaitDenial: Deferred.await(denied),
+    issue: Effect.fn("ExecutionHttpFixture.issue")(function (
+      runId: RunId,
+      providerInstanceId: ProviderInstanceId,
+      caller: ExecutionCallerContext = mainCaller,
+    ) {
+      return registry.issue({
+        threadId: caller.threadId,
+        providerInstanceId,
+        execution: {
+          runId,
+          bindingId: caller.bindingId,
+          bindingGeneration: caller.generation,
+        },
+      });
+    }),
+  };
+});

@@ -21,10 +21,9 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import {
-  CodexProviderCapabilitiesV2,
-} from "../orchestration-v2/testkit/testProviderCapabilities.ts";
+import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import { expect, it } from "@effect/vitest";
+import { BindingId } from "@t3tools/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -1359,6 +1358,84 @@ it.effect("refuses worktree isolation for a task there before launching anything
       expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("refuses a protected execution before forwarding a delegation", () =>
+  Effect.gen(function* () {
+    const offers = yield* SubscriptionRef.make<
+      ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+    >([]);
+    const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+    const laptop = yield* makeLaptop(database, offers);
+    const refused = yield* laptop.remote
+      .delegate(
+        {
+          ...parentScope,
+          thread: {
+            ...parentScope.thread!,
+            execution: {
+              runId: parentRunId,
+              bindingId: BindingId.make("protected-parent"),
+              bindingGeneration: 1,
+            },
+          },
+        },
+        {
+          task: "Run remotely",
+          target: { environmentId: box.environmentId },
+        },
+      )
+      .pipe(Effect.flip);
+    expect(refused).toMatchObject({
+      code: "capability_denied",
+      message: expect.stringContaining("protected execution"),
+    });
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("refuses protected status and cancellation of an already recorded remote child", () =>
+  Effect.gen(function* () {
+    const thread = yield* makeBoxThread;
+    const b = yield* serveBox(thread);
+    const offers = yield* SubscriptionRef.make<
+      ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+    >([]);
+    const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+    const a = yield* makeLaptop(database, offers, undefined, Effect.never);
+    yield* linkTo(a.links, b, "full-access");
+    yield* seedParent(a);
+    const { taskId } = yield* delegateToBox(a);
+    yield* Ref.set(thread.holdRead, true);
+    yield* Deferred.succeed(thread.releaseRead, undefined);
+    const { subagents } = yield* a.threads.getThreadRecords(parentThreadId, ["subagents"]);
+    const task = subagents.find(({ id }) => id === taskId);
+    if (task?.remoteChild?.runId === undefined)
+      return yield* Effect.die("Expected a remote child Run");
+    const scope = {
+      ...parentScope,
+      thread: {
+        ...parentScope.thread!,
+        execution: {
+          runId: parentRunId,
+          bindingId: BindingId.make("protected-parent"),
+          bindingGeneration: 1,
+        },
+      },
+    };
+    expect(yield* a.remote.runStatus(scope, task).pipe(Effect.flip)).toMatchObject({
+      code: "capability_denied",
+    });
+    expect(yield* a.remote.cancel(scope, task, {}).pipe(Effect.flip)).toMatchObject({
+      code: "capability_denied",
+    });
+    for (const name of ["task_status", "task_cancel"]) {
+      const refused = yield* a.call(name, { taskId }, scope);
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("protected execution");
+    }
+    expect(yield* Deferred.isDone(thread.readStarted)).toBe(false);
+    expect(yield* Ref.get(thread.interrupted)).toBe(0);
+  }).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("follows an open task again after the laptop restarts", () =>
