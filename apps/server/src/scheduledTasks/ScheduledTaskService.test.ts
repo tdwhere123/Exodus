@@ -1049,14 +1049,18 @@ const scheduledOccurrenceFixture = Effect.fn("ScheduledTaskServiceTest.scheduled
     options?: { readonly isScratchProject?: Effect.Effect<boolean> },
   ) {
     const project = yield* Ref.make(occurrenceInput.projectId);
+    const launchedProjects = yield* Ref.make<Array<ProjectId | undefined>>([]);
     const poll = yield* Ref.make(Effect.void);
     const layer = ScheduledTasksTestkit.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
           ManagedPolicy.layerTest(),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-            launch: () =>
-              dispatch.pipe(Effect.as({ threadId: occurrenceThread, resumed: false } as never)),
+            launch: (launchInput) =>
+              Ref.update(launchedProjects, (list) => [...list, launchInput.projectId]).pipe(
+                Effect.andThen(dispatch),
+                Effect.as({ threadId: occurrenceThread, resumed: false } as never),
+              ),
             isNonGitProject: () => Effect.succeed(false),
           }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -1081,7 +1085,7 @@ const scheduledOccurrenceFixture = Effect.fn("ScheduledTaskServiceTest.scheduled
         ),
       ),
     );
-    return { layer, project, poll: Ref.get(poll).pipe(Effect.flatten) };
+    return { layer, project, launchedProjects, poll: Ref.get(poll).pipe(Effect.flatten) };
   },
 );
 
@@ -1092,7 +1096,7 @@ it.effect.each(["due one-time", "early manual", "moved one-time", "moved interva
       const started = yield* Deferred.make<void>();
       const proceed = yield* Deferred.make<void>();
       const sends = yield* Ref.make(0);
-      const { layer, project, poll } = yield* scheduledOccurrenceFixture(
+      const { layer, project, launchedProjects, poll } = yield* scheduledOccurrenceFixture(
         Ref.update(sends, (count) => count + 1).pipe(
           Effect.andThen(Deferred.succeed(started, undefined)),
           Effect.andThen(Deferred.await(proceed)),
@@ -1141,6 +1145,10 @@ it.effect.each(["due one-time", "early manual", "moved one-time", "moved interva
         yield* poll;
         if (manual) {
           assert.equal(yield* Ref.get(sends), 2);
+          assert.deepEqual(yield* Ref.get(launchedProjects), [
+            occurrenceInput.projectId,
+            destination,
+          ]);
           const [afterManualScheduled] = (yield* service.list()).tasks;
           assert.equal(afterManualScheduled?.nextRunAt, null);
           assert.equal(afterManualScheduled?.lastRunStatus, "succeeded");
@@ -1151,6 +1159,41 @@ it.effect.each(["due one-time", "early manual", "moved one-time", "moved interva
         }
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("keeps nextRunAt consistent when an enabled one-time save races a pause", () =>
+  Effect.gen(function* () {
+    const armed = yield* Ref.make(false);
+    const savePaused = yield* Deferred.make<void>();
+    const releaseSave = yield* Deferred.make<void>();
+    const { layer } = yield* scheduledOccurrenceFixture(Effect.void, {
+      isScratchProject: Effect.gen(function* () {
+        if (!(yield* Ref.get(armed))) return false;
+        yield* Deferred.succeed(savePaused, undefined);
+        yield* Deferred.await(releaseSave);
+        return false;
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const worktreeInput = {
+        ...occurrenceInput,
+        workspaceStrategy: { type: "worktree" as const, baseRef: "main" },
+      };
+      yield* TestClock.setTime(Date.parse(occurrenceTime) - 60_000);
+      const { task } = yield* service.upsert(worktreeInput);
+      yield* Ref.set(armed, true);
+      const racingSave = yield* Effect.forkChild(
+        service.upsert({ ...worktreeInput, title: "Updated while pausing" }),
+      );
+      yield* Deferred.await(savePaused);
+      yield* service.setEnabled({ id: task.id, enabled: false });
+      yield* Deferred.succeed(releaseSave, undefined);
+      const { task: saved } = yield* Fiber.join(racingSave);
+      assert.equal(saved.enabled, true);
+      assert.equal(saved.nextRunAt, occurrenceTime);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect(

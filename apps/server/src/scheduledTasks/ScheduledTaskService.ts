@@ -763,10 +763,7 @@ export const layer = Layer.effect(
                 excluded.schedule_json,
                 ${keptSchedule === null ? null : JSON.stringify(keptSchedule)}
               )
-              AND (
-                scheduled_tasks.enabled = excluded.enabled
-                OR (${keptSchedule?.type === "once" ? 1 : 0} = 1 AND scheduled_tasks.next_run_at IS NULL)
-              )
+              AND scheduled_tasks.enabled = excluded.enabled
             THEN scheduled_tasks.next_run_at
             ELSE excluded.next_run_at
           END,
