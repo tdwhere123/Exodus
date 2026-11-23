@@ -1,7 +1,9 @@
 import * as Predicate from "effect/Predicate";
 
 export const MCP_APP_PROTOCOL_VERSION = "2026-01-26";
-const MCP_APP_RESOURCE_SCHEME = "ui://";
+export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+export const MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui";
+export const MCP_APP_RESOURCE_SCHEME = "ui://";
 export const MCP_APP_OUTPUT_KEY = "t3McpApp";
 /** Frame URL query parameter carrying the host's color scheme before `ui/initialize`. */
 export const MCP_APP_COLOR_SCHEME_PARAM = "t3-color-scheme";
@@ -77,7 +79,7 @@ export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
 
 const PERMISSION_KEYS = ["camera", "microphone", "geolocation", "clipboardWrite"] as const;
 
-function readMcpAppPermissions(value: unknown): McpAppPermissions | undefined {
+export function readMcpAppPermissions(value: unknown): McpAppPermissions | undefined {
   if (!Predicate.isObject(value)) return undefined;
   const permissions: Partial<Record<(typeof PERMISSION_KEYS)[number], Record<string, never>>> = {};
   for (const key of PERMISSION_KEYS) {

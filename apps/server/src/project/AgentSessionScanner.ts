@@ -295,7 +295,7 @@ function normalizeTimestamp(value: string | undefined, fallback: string): string
 // envelope; title them after the prompt inside it.
 const WAKE_ENVELOPE = /^\s*<wake(?:\s[^>]*)?>([\s\S]*?)(?:<\/wake>|$)/;
 
-function deriveTitle(_source: AgentSessionSource, text: string): string | undefined {
+function deriveTitle(text: string): string | undefined {
   const request = text.replace(WAKE_ENVELOPE, "$1");
   const line = request.trim().split("\n")[0] ?? "";
   return line.slice(0, splitsSurrogatePair(line, 100) ? 99 : 100).trim() || undefined;
@@ -366,8 +366,8 @@ function parseAgentSessionRecords(
       firstUserMessage = message;
     }
     if (derivedTitle === undefined && message.role === "user") {
-      derivedTitle = deriveTitle(input.source, titleText);
-      bareCommandTitle ??= deriveTitle(input.source, message.text);
+      derivedTitle = deriveTitle(titleText);
+      bareCommandTitle ??= deriveTitle(message.text);
     }
     conversationMessageCount += 1;
     messages.push(message);

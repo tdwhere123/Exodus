@@ -25,6 +25,8 @@ const NO_CHILDREN: OrchestrationV2GetNativeChildWorkResult = { children: [] };
 export const layer = Layer.succeed(
   NativeChildWorkQuery,
   NativeChildWorkQuery.of({
-    getNativeChildWork: (_input) => Effect.succeed(NO_CHILDREN),
+    getNativeChildWork: Effect.fn("NativeChildWorkQuery.getNativeChildWork")(
+      (_input: OrchestrationV2GetNativeChildWorkInput) => Effect.succeed(NO_CHILDREN),
+    ),
   }),
 );

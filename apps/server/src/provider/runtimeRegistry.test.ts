@@ -1,14 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   PI_DRIVER_KIND,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   WS_METHODS,
   isUnconfiguredDefaultInstanceEnabled,
+  resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
 } from "@t3tools/contracts";
 import { PiSettings } from "@t3tools/provider-pi/settings";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+import { layerTest, ServerSettingsService } from "../serverSettings.ts";
 
 import serverPackage from "../../package.json" with { type: "json" };
 import { BUILT_IN_DRIVERS, BUILT_IN_USAGE_DRIVERS } from "./builtInDrivers.ts";
@@ -102,5 +107,80 @@ describe("Pi-only runtime registry", () => {
     const methods = Object.values(WS_METHODS);
     expect(methods.some((method) => method.includes("acp.registry"))).toBe(false);
     expect(methods.some((method) => method.includes("chatgpt"))).toBe(false);
+  });
+
+  it("does not let a project override enable a retired runtime", () => {
+    const projectId = ProjectId.make("project-a");
+    const retiredId = ProviderInstanceId.make("codex");
+    expect(
+      resolveProjectProviderInstanceEnabled(
+        {
+          providerInstances: {
+            [retiredId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+          },
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [retiredId]: { enabled: true } } },
+          },
+        },
+        projectId,
+        retiredId,
+      ),
+    ).toBe(false);
+  });
+
+  it.effect("rejects settings RPC writes that create or enable a non-Pi driver", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsService;
+      const retiredId = ProviderInstanceId.make("codex");
+      const created = yield* settings
+        .updateProviderInstance({
+          operation: "create",
+          instanceId: retiredId,
+          instance: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        })
+        .pipe(Effect.flip);
+      expect(created.operation).toBe("write-provider-instance");
+      expect(created.message).toBe("Only the Pi runtime can be enabled.");
+
+      const patched = yield* settings
+        .updateSettings({
+          providerInstances: {
+            [retiredId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+          },
+        })
+        .pipe(Effect.flip);
+      expect(patched.operation).toBe("write-provider-instance");
+
+      const project = yield* settings
+        .updateSettings({
+          projectSettingsOverrides: {
+            [ProjectId.make("project-a")]: {
+              providerInstances: { [retiredId]: { enabled: true } },
+            },
+          },
+        })
+        .pipe(Effect.flip);
+      expect(project.operation).toBe("write-provider-instance");
+    }).pipe(Effect.provide(layerTest())),
+  );
+
+  it.effect("allows removing a stale persisted non-Pi instance", () => {
+    const retiredId = ProviderInstanceId.make("codex");
+    return Effect.gen(function* () {
+      const settings = yield* ServerSettingsService;
+      const next = yield* settings.updateProviderInstance({
+        operation: "remove",
+        instanceId: retiredId,
+      });
+      expect(next.providerInstances[retiredId]).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          providerInstances: {
+            [retiredId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+          },
+        }),
+      ),
+    );
   });
 });

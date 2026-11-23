@@ -9,7 +9,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-const unavailable = (input: { readonly instanceId: ProviderSetupInput["instanceId"] }, operation: string) =>
+const unavailable = (
+  input: { readonly instanceId: ProviderSetupInput["instanceId"] },
+  operation: string,
+) =>
   new ProviderSetupError({
     instanceId: input.instanceId,
     operation,
@@ -36,10 +39,16 @@ export class ProviderInstallation extends Context.Service<
 
 const make = Effect.succeed(
   ProviderInstallation.of({
-    start: (input) => Effect.fail(unavailable(input, "install")),
-    cancel: (input) => Effect.fail(unavailable(input, "cancel-install")),
+    start: Effect.fn("ProviderInstallation.start")(function* (input: ProviderSetupInput) {
+      return yield* unavailable(input, "install");
+    }),
+    cancel: Effect.fn("ProviderInstallation.cancel")(function* (input: ProviderInstallCancelInput) {
+      return yield* unavailable(input, "cancel-install");
+    }),
     subscribe: (input) => Stream.fail(unavailable(input, "observe-install")),
-    remove: (input) => Effect.fail(unavailable(input, "remove-install")),
+    remove: Effect.fn("ProviderInstallation.remove")(function* (input: ProviderSetupInput) {
+      return yield* unavailable(input, "remove-install");
+    }),
   }),
 );
 

@@ -107,8 +107,7 @@ const TRANSFER_BUDGET = {
 } satisfies ProviderTransferBudget;
 
 const TRANSFER_BUDGETS: Readonly<Record<string, ProviderTransferBudget>> = {
-  codex: TRANSFER_BUDGET,
-  claudeAgent: TRANSFER_BUDGET,
+  pi: TRANSFER_BUDGET,
 };
 
 // Decoded bytes, not wire bytes: phones parse and keep the decoded JSON. About 15% above the

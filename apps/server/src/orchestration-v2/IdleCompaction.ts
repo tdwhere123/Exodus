@@ -1,13 +1,9 @@
-import {
-  isListedThreadLineage,
-  PI_DRIVER_KIND,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+import { isListedThreadLineage, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
-// Pi idle compaction uses the same 200K floor as the shared compaction helper.
+// Claude idle compaction uses the same 200K floor as the shared compaction helper.
 // Below that a cold re-read is cheap, so compacting mostly loses context for
 // little saving.
 const MIN_CONTEXT_TOKENS = COMPACTION_SUGGESTION_MIN_TOKENS;
@@ -28,7 +24,7 @@ export type IdleCompactionRecords = Pick<
 >;
 
 /**
- * When an idle Pi thread should compact, or null when it should not. The
+ * When an idle Claude thread should compact, or null when it should not. The
  * window ends when the prompt cache of the last request expires; compacting
  * after that pays a full uncached read.
  */
@@ -90,9 +86,9 @@ export function idleCompactionWindow(
   const providerThread = providerThreads.find(
     (candidate) => candidate.id === thread.activeProviderThreadId,
   );
-  // The thread's current selection receives the /compact, so it must still be this Pi session.
+  // B6 promotes idle compaction to Pi. Until then only a Claude session receives /compact.
   if (
-    providerThread?.driver !== PI_DRIVER_KIND ||
+    providerThread?.driver !== "claudeAgent" ||
     providerThread.id !== latestRun.providerThreadId ||
     providerThread.providerInstanceId !== thread.providerInstanceId ||
     latestRun.providerInstanceId !== thread.providerInstanceId

@@ -1461,14 +1461,19 @@ export const resolveProjectProviderInstanceEnabled = (
   projectId: ProjectId | null,
   instanceId: ProviderInstanceId,
 ): boolean => {
+  const instanceConfig = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  const isPi =
+    instanceConfig !== undefined
+      ? instanceConfig.driver === PI_DRIVER_KIND
+      : isUnconfiguredDefaultInstanceEnabled(instanceId);
+  if (!isPi) return false;
   const override =
     projectId === null
       ? undefined
       : settings.projectSettingsOverrides[projectId]?.providerInstances?.[instanceId]?.enabled;
   if (override !== undefined) return override;
-  const instanceConfig = Object.hasOwn(settings.providerInstances, instanceId)
-    ? settings.providerInstances[instanceId]
-    : undefined;
   return instanceConfig !== undefined
     ? resolveProviderInstanceEnabled(instanceConfig)
     : isUnconfiguredDefaultInstanceEnabled(instanceId);
@@ -1559,6 +1564,7 @@ export const ServerSettingsOperation = Schema.Literals([
   "remove-stale-secret",
   "write-secret",
   "write-secret-provider",
+  "write-provider-instance",
   "write-file",
   "prepare-directory",
   "write-managed-setting",
@@ -1588,6 +1594,9 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   override get message(): string {
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
+    }
+    if (this.operation === "write-provider-instance") {
+      return "Only the Pi runtime can be enabled.";
     }
     if (this.operation === "use-disallowed-provider") {
       return disallowedProviderMessage(

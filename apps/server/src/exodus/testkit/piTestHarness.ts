@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - Pi pin lookup needs homedir and the current platform at suite load.
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -18,9 +21,41 @@ import pins from "../../../../../pins.json" with { type: "json" };
 import { BUILT_IN_DRIVERS } from "../../provider/builtInDrivers.ts";
 import { startLocalModelEndpoint, type ModelReply } from "./localModelEndpoint.ts";
 
-const artifact = pins.pi.artifacts["linux-x64"];
+const expandHome = (value: string): string =>
+  value === "~"
+    ? NodeOS.homedir()
+    : value.startsWith("~/")
+      ? NodePath.join(NodeOS.homedir(), value.slice(2))
+      : value;
+
+type PiArtifact = (typeof pins.pi.artifacts)[keyof typeof pins.pi.artifacts];
+const hostPlatform = Effect.runSync(HostProcess.Platform);
+const hostArchitecture = Effect.runSync(HostProcess.Architecture);
+const artifactKey = `${hostPlatform}-${hostArchitecture}` as keyof typeof pins.pi.artifacts;
+const piTestArtifact: PiArtifact | undefined = pins.pi.artifacts[artifactKey];
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-export const piTestExecutable = process.env.EXODUS_TEST_PI_EXECUTABLE || artifact.executablePath;
+const piTestExecutable =
+  process.env.EXODUS_TEST_PI_EXECUTABLE ||
+  (piTestArtifact === undefined ? "" : expandHome(piTestArtifact.executablePath));
+
+/** Fail the suite when CI or an explicit executable cannot run, instead of skipping. */
+export const requirePinnedPiExecutable = (exists: (path: string) => boolean): void => {
+  const envPath = process.env.EXODUS_TEST_PI_EXECUTABLE;
+  const present = piTestExecutable !== "" && exists(piTestExecutable);
+  if (envPath !== undefined && envPath !== "" && !present) {
+    throw new Error(`EXODUS_TEST_PI_EXECUTABLE is set to ${envPath}, but that file is missing.`);
+  }
+  if (process.env.CI && !present) {
+    throw new Error(
+      "CI Pi contract tests require EXODUS_TEST_PI_EXECUTABLE or the pinned Pi artifact.",
+    );
+  }
+  if (!present) {
+    throw new Error(
+      `Pinned Pi ${pins.pi.version} is not installed at ${piTestExecutable || `(no artifact for ${hostPlatform}-${hostArchitecture})`}.`,
+    );
+  }
+};
 
 export const piTestServices = Layer.mergeAll(
   NodeServices.layer,
@@ -61,11 +96,16 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     PI_CODING_AGENT_SESSION_DIR: sessionDir,
     PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
   };
+  if (piTestArtifact === undefined) {
+    return yield* Effect.die(
+      new Error(`No pinned Pi artifact for ${hostPlatform}-${hostArchitecture}.`),
+    );
+  }
   const executable = yield* fs.readFile(piTestExecutable);
   const digest = Buffer.from(
     yield* Effect.promise(() => crypto.subtle.digest("SHA-256", executable)),
   ).toString("hex");
-  if (digest !== artifact.sha256) {
+  if (digest !== piTestArtifact.sha256) {
     return yield* Effect.die(new Error(`Pi executable SHA-256 mismatch: ${digest}`));
   }
   const version = yield* spawner.string(

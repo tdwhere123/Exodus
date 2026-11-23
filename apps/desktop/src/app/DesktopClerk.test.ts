@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Hosted handoff test uses a real localhost listener without an OpenAI account.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

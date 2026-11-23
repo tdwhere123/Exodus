@@ -50,70 +50,31 @@ describe("getProviderSummary", () => {
   });
 });
 
-describe("Antigravity with unchecked sign-in", () => {
-  const unchecked: ServerProvider = {
-    ...provider,
-    instanceId: ProviderInstanceId.make("antigravity"),
-    driver: ProviderDriverKind.make("antigravity"),
-    status: "warning",
-    auth: { status: "unknown" },
-    message: "Antigravity is installed. Google account access is not checked yet.",
-  };
-
-  it("presents an unchecked Google sign-in neutrally without claiming authentication is required", () => {
-    for (const auth of [unchecked.auth, { status: "unknown", type: "oauth-personal" }] as const) {
-      const candidate = { ...unchecked, auth };
-      expect.soft(getProviderSummary(candidate)).toEqual({
-        headline: "Installed · Sign-in not checked",
-        detail: unchecked.message,
-      });
-      expect(getProviderStatusKey(candidate)).toBe("neutral");
-    }
-  });
-
-  // regression: #18623 neutral unchecked-sign-in display must not mask real warnings
-  it("preserves actionable warnings, failures and disabled states outside unchecked Google sign-in", () => {
+describe("provider warning and disabled states", () => {
+  it("keeps warnings, failures, and disabled states actionable", () => {
     const cases = [
       {
         name: "confirmed sign-out",
-        change: { auth: { status: "unauthenticated" } },
+        change: { status: "warning" as const, auth: { status: "unauthenticated" as const } },
         headline: "Not authenticated",
         status: "warning",
       },
       {
         name: "warning despite known authentication",
-        change: { auth: { status: "authenticated" } },
+        change: { status: "warning" as const, auth: { status: "authenticated" as const } },
         headline: "Needs attention",
         status: "warning",
       },
       {
         name: "probe failure",
-        change: { status: "error" },
+        change: { status: "error" as const },
         headline: "Unavailable",
         status: "error",
       },
       {
         name: "missing CLI",
-        change: { installed: false },
+        change: { installed: false, status: "warning" as const },
         headline: "Not found",
-        status: "warning",
-      },
-      {
-        name: "API key authentication",
-        change: { auth: { status: "unknown", type: "gemini-api-key" } },
-        headline: "Needs attention",
-        status: "warning",
-      },
-      {
-        name: "Agent Platform authentication",
-        change: { auth: { status: "unknown", type: "agent-platform" } },
-        headline: "Needs attention",
-        status: "warning",
-      },
-      {
-        name: "another provider",
-        change: { driver: provider.driver },
-        headline: "Needs attention",
         status: "warning",
       },
       {
@@ -124,7 +85,7 @@ describe("Antigravity with unchecked sign-in", () => {
       },
     ] as const;
     for (const { name, change, headline, status } of cases) {
-      const candidate = { ...unchecked, ...change };
+      const candidate = { ...provider, ...change };
       expect.soft(getProviderSummary(candidate).headline, name).toBe(headline);
       expect.soft(getProviderStatusKey(candidate), name).toBe(status);
     }

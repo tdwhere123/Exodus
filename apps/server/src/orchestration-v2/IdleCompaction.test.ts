@@ -34,9 +34,9 @@ const MINUTE_MS = 60_000;
 const at = (offset = 0) => DateTime.makeUnsafe(NOW_MS + offset);
 const threadId = ThreadId.make("idle-thread");
 const runId = RunId.make("run-1");
-const instanceId = ProviderInstanceId.make("pi");
+const instanceId = ProviderInstanceId.make("claudeAgent");
 const providerThreadId = ProviderThreadId.make("provider-thread");
-const modelSelection = { instanceId, model: "pi-local" };
+const modelSelection = { instanceId, model: "claude-opus-5-5" };
 
 function records(
   usage: { readonly usedTokens?: number; readonly cacheExpiresInMs?: number } = {},
@@ -105,7 +105,7 @@ function records(
     providerThreads: [
       {
         id: providerThreadId,
-        driver: ProviderDriverKind.make("pi"),
+        driver: ProviderDriverKind.make("claudeAgent"),
         providerInstanceId: instanceId,
         providerSessionId: null,
         appThreadId: threadId,
@@ -235,7 +235,7 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", enabled: false, reads: 0 },
     { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
     { mode: "beforeCacheExpires", driver: "codex", instance: "custom-codex", reads: 0 },
-    { mode: "beforeCacheExpires", driver: "pi", instance: "custom-pi", reads: 1 },
+    { mode: "beforeCacheExpires", driver: "claudeAgent", instance: "custom-claude", reads: 1 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
   ] as const)(
     "loads history only for eligible idle compaction: $mode/$override/$enabled/$projectDisabled/$instance/$unconfigured",
@@ -248,8 +248,10 @@ describe("IdleCompactionService", () => {
       } as const;
       return Effect.gen(function* () {
         yield* TestClock.setTime(NOW_MS);
-        const selectedInstance = ProviderInstanceId.make("instance" in test ? test.instance : "pi");
-        const driver = ProviderDriverKind.make("driver" in test ? test.driver : "pi");
+        const selectedInstance = ProviderInstanceId.make(
+          "instance" in test ? test.instance : "claudeAgent",
+        );
+        const driver = ProviderDriverKind.make("driver" in test ? test.driver : "claudeAgent");
         const base = records({ cacheExpiresInMs: 2 * MINUTE_MS });
         const data: OrchestrationV2ThreadProjection = {
           ...base,

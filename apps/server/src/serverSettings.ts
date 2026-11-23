@@ -12,6 +12,7 @@ import {
   PI_DRIVER_KIND,
   ProviderDriverKind,
   ProviderInstanceId,
+  isUnconfiguredDefaultInstanceEnabled,
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
   ServerSettings,
@@ -233,11 +234,75 @@ function ensureSecretProviderWritesAllowed(
   return Effect.void;
 }
 
+const nonPiProviderInstanceError = (
+  settingsPath: string,
+  instanceId: string,
+): ServerSettingsError =>
+  new ServerSettingsError({
+    settingsPath,
+    operation: "write-provider-instance",
+    providerInstanceId: instanceId,
+    cause: new Error("Only the Pi runtime can be enabled."),
+  });
+
+function ensureProviderInstancesArePi(
+  instances: ServerSettings["providerInstances"] | undefined,
+  settingsPath: string,
+): Effect.Effect<void, ServerSettingsError> {
+  if (instances === undefined) return Effect.void;
+  for (const [instanceId, instance] of Object.entries(instances)) {
+    if (instance.driver !== PI_DRIVER_KIND) {
+      return Effect.fail(nonPiProviderInstanceError(settingsPath, instanceId));
+    }
+  }
+  return Effect.void;
+}
+
+function ensureProjectProviderInstanceWritesAllowed(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+  settingsPath: string,
+): Effect.Effect<void, ServerSettingsError> {
+  const overrides = patch.projectSettingsOverrides;
+  if (overrides === undefined) return Effect.void;
+  const instances = patch.providerInstances ?? current.providerInstances;
+  for (const project of Object.values(overrides)) {
+    if (project == null) continue;
+    for (const [rawInstanceId, override] of Object.entries(project.providerInstances ?? {})) {
+      if (override?.enabled !== true) continue;
+      const instanceId = ProviderInstanceId.make(rawInstanceId);
+      const instance = Object.hasOwn(instances, instanceId) ? instances[instanceId] : undefined;
+      const isPi =
+        instance !== undefined
+          ? instance.driver === PI_DRIVER_KIND
+          : isUnconfiguredDefaultInstanceEnabled(instanceId);
+      if (!isPi) {
+        return Effect.fail(nonPiProviderInstanceError(settingsPath, instanceId));
+      }
+    }
+  }
+  return Effect.void;
+}
+
+function ensureProviderInstanceWritesAllowed(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+  settingsPath: string,
+): Effect.Effect<void, ServerSettingsError> {
+  return ensureProviderInstancesArePi(patch.providerInstances, settingsPath).pipe(
+    Effect.andThen(ensureProjectProviderInstanceWritesAllowed(current, patch, settingsPath)),
+  );
+}
+
 function ensureProviderInstanceMutationAllowed(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
   settingsPath: string,
 ): Effect.Effect<void, ServerSettingsError> {
+  if (mutation.operation === "remove") return Effect.void;
+  if (mutation.instance.driver !== PI_DRIVER_KIND) {
+    return Effect.fail(nonPiProviderInstanceError(settingsPath, mutation.instanceId));
+  }
   if (
     mutation.operation === "create" &&
     Object.hasOwn(settings.providerInstances, mutation.instanceId)
@@ -329,11 +394,14 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     getSettings,
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
-        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
+        ensureProviderInstanceWritesAllowed(currentSettings, patch, "test settings").pipe(
+          Effect.as(applyServerSettingsPatch(currentSettings, patch)),
+        ),
       ),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
+          yield* ensureProviderInstanceWritesAllowed(currentSettings, patch, "test settings");
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
@@ -478,58 +546,28 @@ function migrateLegacySourceControlSettings(
   return { settings: { ...settings, sourceControlHosts }, secretMoves };
 }
 
-const HISTORY_RESTORED_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set();
-
 function migrateLegacyProviderSettings(
   settings: ServerSettings,
   legacyProviders: Readonly<Record<string, unknown>>,
-  providerHistory: ReadonlyArray<{
-    readonly providerName: string;
-    readonly providerInstanceId: string | null;
-  }>,
 ): ServerSettings {
-  const usedProviders = new Set<string>(providerHistory.map(({ providerName }) => providerName));
-  const usedProviderInstances = new Set<string>(
-    providerHistory.map(
-      ({ providerName, providerInstanceId }) => providerInstanceId ?? providerName,
-    ),
-  );
+  const providerInstances: Record<ProviderInstanceId, ProviderInstanceConfig> = {
+    ...settings.providerInstances,
+  };
 
-  const providerInstances: Record<ProviderInstanceId, ProviderInstanceConfig> = {};
-  for (const [instanceId, instance] of Object.entries(settings.providerInstances) as Array<
-    [ProviderInstanceId, ProviderInstanceConfig]
-  >) {
-    providerInstances[instanceId] =
-      instance.enabled === undefined &&
-      HISTORY_RESTORED_DRIVERS.has(instance.driver) &&
-      usedProviderInstances.has(instanceId)
-        ? { ...instance, enabled: true }
-        : instance;
-  }
-
-  const legacyEntries = new Map(Object.entries(legacyProviders));
-  for (const driver of HISTORY_RESTORED_DRIVERS) {
-    if (!legacyEntries.has(driver)) legacyEntries.set(driver, {});
-  }
-  for (const [kind, blob] of legacyEntries) {
+  for (const [kind, blob] of Object.entries(legacyProviders)) {
     if (!isProviderDriverKind(kind) || blob === null || typeof blob !== "object") continue;
-    if (Array.isArray(blob)) continue;
-    if (kind !== PI_DRIVER_KIND) continue;
-    const driver = kind;
-    const instanceId = defaultInstanceIdForDriver(driver);
+    if (Array.isArray(blob) || kind !== PI_DRIVER_KIND) continue;
+    const instanceId = defaultInstanceIdForDriver(kind);
     if (Object.hasOwn(providerInstances, instanceId)) continue;
 
     const { enabled: rawEnabled, ...config } = blob as Record<string, unknown>;
-    const explicitEnabled = typeof rawEnabled === "boolean" ? rawEnabled : undefined;
-    const enabled =
-      explicitEnabled ??
-      (HISTORY_RESTORED_DRIVERS.has(driver) && usedProviders.has(driver) ? true : undefined);
-    const driverDefault = resolveProviderInstanceEnabled({ driver, config: {} });
+    const enabled = typeof rawEnabled === "boolean" ? rawEnabled : undefined;
+    const driverDefault = resolveProviderInstanceEnabled({ driver: kind, config: {} });
     if (Object.keys(config).length === 0 && (enabled === undefined || enabled === driverDefault)) {
       continue;
     }
     providerInstances[instanceId] = {
-      driver,
+      driver: kind,
       ...(enabled === undefined ? {} : { enabled }),
       config,
     } satisfies ProviderInstanceConfig;
@@ -848,10 +886,6 @@ const make = Effect.gen(function* () {
 
     // A file that failed to decode must stay on disk for the user to repair.
     const settingsFileTrusted = Option.isNone(parseFailure);
-    const providerHistory: ReadonlyArray<{
-      readonly providerName: string;
-      readonly providerInstanceId: string | null;
-    }> = [];
 
     const legacyProjectRows =
       settings.projectSettingsFolded || !settingsFileTrusted
@@ -880,7 +914,7 @@ const make = Effect.gen(function* () {
     const loaded = foldProviderInstanceEnabledFlags(
       legacyProviders === undefined
         ? settings
-        : migrateLegacyProviderSettings(settings, legacyProviders, providerHistory),
+        : migrateLegacyProviderSettings(settings, legacyProviders),
     );
     const folded = settingsFileTrusted
       ? foldLegacyProjectSettings(loaded, legacyProjectRows)
@@ -1411,6 +1445,7 @@ const make = Effect.gen(function* () {
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
+          Effect.andThen(ensureProviderInstanceWritesAllowed(current, patch, settingsPath)),
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
@@ -1418,6 +1453,7 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
+          yield* ensureProviderInstanceWritesAllowed(current, patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);

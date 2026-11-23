@@ -152,8 +152,7 @@ const unwrapCodexError = (value: unknown): unknown => {
 
 const classifyInvalidEncryptedContent = (value: unknown): boolean => {
   const error = unwrapCodexError(value);
-  const code =
-    typeof error === "object" && error !== null && "code" in error ? error.code : error;
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : error;
   return code === "invalid_encrypted_content";
 };
 
@@ -162,7 +161,6 @@ const classifyInvalidEncryptedContent = (value: unknown): boolean => {
  * launch arguments whose appended system prompt or settings cannot be read, or MCP registration
  * that never answers while the query opens. A query that ends before the turn attaches (such as a
  * rejected resume point) never received the prompt either.
- *
  */
 const CLAUDE_PROVIDER = "claudeAgent";
 const CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL =
@@ -1045,7 +1043,7 @@ export const layer: Layer.Layer<
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
-        session.providerSession.capabilities.turns.supportsNativeGoals === true;
+        session.providerSession?.capabilities?.turns.supportsNativeGoals === true;
       const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =

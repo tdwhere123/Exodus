@@ -393,14 +393,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       Effect.gen(function* () {
         const decoded = yield* decodeServerSettings({
           textGenerationModelSelection: {
-            provider: ProviderDriverKind.make("codex"),
+            provider: ProviderDriverKind.make("pi"),
             model: "gpt-5.4-mini",
             options: { reasoningEffort: "low" },
           },
         });
 
         assert.deepEqual(decoded.textGenerationModelSelection, {
-          instanceId: ProviderInstanceId.make("codex"),
+          instanceId: ProviderInstanceId.make("pi"),
           model: "gpt-5.4-mini",
           options: [{ id: "reasoningEffort", value: "low" }],
         });
@@ -414,10 +414,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* serverSettings.updateSettings({
         observability: { otlpTracesUrl: "http://localhost:4318/v1/traces" },
         textGenerationModelSelection: {
-          instanceId: ProviderInstanceId.make("codex"),
+          instanceId: ProviderInstanceId.make("pi"),
           model: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
           options: createModelSelection(
-            ProviderInstanceId.make("codex"),
+            ProviderInstanceId.make("pi"),
             DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
             [
               { id: "reasoningEffort", value: "high" },
@@ -439,7 +439,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.deepEqual(
         next.textGenerationModelSelection,
         createModelSelection(
-          ProviderInstanceId.make("codex"),
+          ProviderInstanceId.make("pi"),
           DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
           [
             { id: "reasoningEffort", value: "high" },
@@ -478,7 +478,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         operation: "upsert",
         instanceId,
         instance: {
-          driver: ProviderDriverKind.make("acpRegistry"),
+          driver: ProviderDriverKind.make("pi"),
           displayName: "Kilo",
           config: { agentId: "kilo", distribution: "auto" },
         },
@@ -526,7 +526,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               operation: "create",
               instanceId,
               instance: {
-                driver: ProviderDriverKind.make("acpRegistry"),
+                driver: ProviderDriverKind.make("pi"),
                 displayName,
                 config: { agentId: "shared", distribution: "auto" },
               },
@@ -549,7 +549,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const created = yield* serverSettings.updateProviderInstance({
           operation: "create",
           instanceId: prototypeNamedId,
-          instance: { driver: ProviderDriverKind.make("codex") },
+          instance: { driver: ProviderDriverKind.make("pi") },
         });
         assert.isTrue(Object.hasOwn(created.providerInstances, prototypeNamedId));
       }
@@ -578,7 +578,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           operation: "upsert",
           instanceId,
           instance: {
-            driver: ProviderDriverKind.make("acpRegistry"),
+            driver: ProviderDriverKind.make("pi"),
             displayName: "Kilo",
             config: { agentId: "kilo", distribution: "auto" },
           },
@@ -667,24 +667,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   it.effect("preserves model when switching providers via textGenerationModelSelection", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const pi = ProviderDriverKind.make("pi");
+      const piWork = ProviderInstanceId.make("pi_work");
 
       yield* serverSettings.updateSettings({
+        providerInstances: {
+          [piWork]: { driver: pi },
+        },
         textGenerationModelSelection: {
-          instanceId: ProviderInstanceId.make("claudeAgent"),
-          model: "claude-sonnet-4-6",
-          options: createModelSelection(
-            ProviderInstanceId.make("claudeAgent"),
-            "claude-sonnet-4-6",
-            [{ id: "effort", value: "high" }],
-          ).options!,
+          instanceId: ProviderInstanceId.make("pi"),
+          model: "default",
+          options: createModelSelection(ProviderInstanceId.make("pi"), "default", [
+            { id: "reasoningEffort", value: "low" },
+          ]).options!,
         },
       });
 
       const next = yield* serverSettings.updateSettings({
         textGenerationModelSelection: {
-          instanceId: ProviderInstanceId.make("codex"),
-          model: "gpt-5.4",
-          options: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
+          instanceId: piWork,
+          model: "default",
+          options: createModelSelection(piWork, "default", [
             { id: "reasoningEffort", value: "high" },
           ]).options!,
         },
@@ -692,9 +695,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       assert.deepEqual(
         next.textGenerationModelSelection,
-        createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
-          { id: "reasoningEffort", value: "high" },
-        ]),
+        createModelSelection(piWork, "default", [{ id: "reasoningEffort", value: "high" }]),
       );
     }).pipe(Effect.provide(layerServerSettings())),
   );
@@ -709,11 +710,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const next = yield* serverSettings.updateSettings({
           providerInstances: {
             [ProviderInstanceId.make("claudeAgent")]: {
-              driver: ProviderDriverKind.make("claudeAgent"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: false,
             },
             [instanceId]: {
-              driver: ProviderDriverKind.make("claudeAgent"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: true,
               config: { customModels: ["openai/gpt-5.5"] },
             },
@@ -731,7 +732,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect.each(["codex"])(
+  it.effect.each(["pi"])(
     "falls back to enabled instance %s after disabling the selection",
     (fallbackId) =>
       Effect.scoped(
@@ -744,16 +745,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           const selection = { instanceId: writerId, model: "claude-sonnet-4-6" };
           const providerInstances = {
             [ProviderInstanceId.make("claudeAgent")]: {
-              driver: ProviderDriverKind.make("claudeAgent"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: false,
             },
             [fallbackInstanceId]: {
-              driver: ProviderDriverKind.make("codex"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: true,
               config: {},
             },
             [writerId]: {
-              driver: ProviderDriverKind.make("claudeAgent"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: true,
               config: {},
             },
@@ -802,15 +803,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const next = yield* serverSettings.updateSettings({
         providerInstances: {
           [ProviderInstanceId.make("codex")]: {
-            driver: ProviderDriverKind.make("codex"),
+            driver: ProviderDriverKind.make("pi"),
             enabled: false,
             config: {},
           },
         },
       });
 
-      assert.equal(next.textGenerationModelSelection.instanceId, "claudeAgent");
-      assert.equal(next.textGenerationModelSelection.model, "claude-haiku-5-5");
+      assert.equal(next.textGenerationModelSelection.instanceId, "pi");
+      assert.equal(next.textGenerationModelSelection.model, "default");
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -818,15 +819,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   it.effect("falls back to the thread default when it is a custom model on that instance", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const claude = ProviderInstanceId.make("claudeAgent");
+      const pi = ProviderDriverKind.make("pi");
+      const defaultPi = ProviderInstanceId.make("pi");
+      const piWork = ProviderInstanceId.make("pi_work");
       const providerInstances = {
-        [ProviderInstanceId.make("codex")]: {
-          driver: ProviderDriverKind.make("codex"),
-          enabled: false,
-          config: {},
-        },
-        [claude]: {
-          driver: ProviderDriverKind.make("claudeAgent"),
+        [defaultPi]: { driver: pi, enabled: false, config: {} },
+        [piWork]: {
+          driver: pi,
           config: { customModels: ["z-ai/glm-5.3-flash"] },
         },
       };
@@ -834,21 +833,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const custom = yield* serverSettings.updateSettings({
         providerInstances,
         defaultModelSelection: {
-          instanceId: claude,
+          instanceId: piWork,
           model: "z-ai/glm-5.3-flash",
           options: [{ id: "thinking", value: false }],
         },
       });
       assert.deepEqual(custom.textGenerationModelSelection, {
-        instanceId: claude,
+        instanceId: piWork,
         model: "z-ai/glm-5.3-flash",
         options: [{ id: "thinking", value: false }],
       });
 
       const builtIn = yield* serverSettings.updateSettings({
-        defaultModelSelection: { instanceId: claude, model: "claude-fable-5-1" },
+        defaultModelSelection: { instanceId: piWork, model: "not-a-real-model" },
       });
-      assert.equal(builtIn.textGenerationModelSelection.model, "claude-haiku-5-5");
+      assert.equal(builtIn.textGenerationModelSelection.model, "default");
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -868,7 +867,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         yield* serverSettings.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("codex"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: true,
               config: {},
             },
@@ -879,7 +878,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const next = yield* serverSettings.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("codex"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: false,
               config: {},
             },
@@ -905,7 +904,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const restored = yield* serverSettings.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("codex"),
+              driver: ProviderDriverKind.make("pi"),
               enabled: true,
               config: {},
             },
@@ -918,7 +917,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("moves customized legacy provider settings into default instances on load", () =>
+  it.effect("moves customized legacy Pi settings into the default instance on load", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -928,6 +927,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         JSON.stringify({
           addProjectBaseDirectory: "~/Development",
           providers: {
+            pi: { binaryPath: "/opt/guard/bin/pi" },
             codex: { binaryPath: "/opt/guard/bin/codex" },
             claudeAgent: { enabled: false },
             cursor: { enabled: false },
@@ -940,23 +940,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const settings = yield* serverSettings.getSettings;
 
       assert.deepEqual(settings.providerInstances, {
-        [ProviderInstanceId.make("codex")]: {
-          driver: ProviderDriverKind.make("codex"),
-          config: { binaryPath: "/opt/guard/bin/codex" },
-        },
-        [ProviderInstanceId.make("claudeAgent")]: {
-          driver: ProviderDriverKind.make("claudeAgent"),
-          enabled: false,
-          config: {},
+        [ProviderInstanceId.make("pi")]: {
+          driver: ProviderDriverKind.make("pi"),
+          config: { binaryPath: "/opt/guard/bin/pi" },
         },
       });
 
       const persisted = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
       assert.isUndefined(persisted.providers);
       assert.equal(persisted.addProjectBaseDirectory, "~/Development");
-      assert.deepEqual(persisted.providerInstances.codex, {
-        driver: "codex",
-        config: { binaryPath: "/opt/guard/bin/codex" },
+      assert.deepEqual(persisted.providerInstances.pi, {
+        driver: "pi",
+        config: { binaryPath: "/opt/guard/bin/pi" },
       });
     }).pipe(Effect.provide(layerServerSettings())),
   );
@@ -969,24 +964,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* fileSystem.writeFileString(
         serverConfig.settingsPath,
         JSON.stringify({
-          providers: { codex: { binaryPath: "/legacy/codex" } },
+          providers: { pi: { binaryPath: "/legacy/pi" } },
           providerInstances: {
-            codex: { driver: "codex", enabled: true, config: { binaryPath: "/explicit/codex" } },
+            pi: { driver: "pi", enabled: true, config: { binaryPath: "/explicit/pi" } },
           },
         }),
       );
 
       const settings = yield* serverSettings.getSettings;
 
-      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("codex")], {
-        driver: ProviderDriverKind.make("codex"),
+      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("pi")], {
+        driver: ProviderDriverKind.make("pi"),
         enabled: true,
-        config: { binaryPath: "/explicit/codex" },
+        config: { binaryPath: "/explicit/pi" },
       });
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("enables previously used optional providers while migrating legacy settings", () =>
+  it.effect("does not migrate retired non-Pi legacy blobs or restore them from usage history", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -994,10 +989,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* fileSystem.writeFileString(
         serverConfig.settingsPath,
         JSON.stringify({
-          providers: { opencode: { serverUrl: "http://127.0.0.1:4096" }, cursor: {} },
+          providers: { opencode: { serverUrl: "http://127.0.0.1:4096" }, cursor: {}, grok: {} },
           providerInstances: {
             cursor_work: { driver: "cursor", config: {} },
-            opencode_unused: { driver: "opencode", config: {} },
           },
         }),
       );
@@ -1007,44 +1001,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       const settings = yield* serverSettings.getSettings;
 
-      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("opencode")], {
-        driver: ProviderDriverKind.make("opencode"),
-        enabled: true,
-        config: { serverUrl: "http://127.0.0.1:4096" },
-      });
-
-      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("grok")]?.enabled);
-      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("cursor_work")]?.enabled);
-
-      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("cursor")]?.enabled);
-      const unused = settings.providerInstances[ProviderInstanceId.make("opencode_unused")];
-      assert.isDefined(unused);
-      assert.isFalse(resolveProviderInstanceEnabled(unused));
-    }).pipe(Effect.provide(layerServerSettings())),
-  );
-
-  it.effect("keeps explicit legacy disables even when provider history shows use", () =>
-    Effect.gen(function* () {
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      yield* fileSystem.writeFileString(
-        serverConfig.settingsPath,
-        JSON.stringify({ providers: { grok: { enabled: false, binaryPath: "/opt/grok" } } }),
+      assert.isUndefined(settings.providerInstances[ProviderInstanceId.make("opencode")]);
+      assert.isUndefined(settings.providerInstances[ProviderInstanceId.make("grok")]);
+      assert.isUndefined(settings.providerInstances[ProviderInstanceId.make("cursor")]);
+      assert.equal(
+        settings.providerInstances[ProviderInstanceId.make("cursor_work")]?.driver,
+        ProviderDriverKind.make("cursor"),
       );
-      yield* recordProviderUsage("grok");
-
-      const settings = yield* serverSettings.getSettings;
-
-      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("grok")], {
-        driver: ProviderDriverKind.make("grok"),
-        enabled: false,
-        config: { binaryPath: "/opt/grok" },
-      });
+      assert.isFalse(
+        resolveProviderInstanceEnabled(
+          settings.providerInstances[ProviderInstanceId.make("cursor_work")]!,
+        ),
+      );
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("migrates legacy providers from an invalid file without rewriting it", () =>
+  it.effect("skips retired legacy providers from an invalid file without rewriting it", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1055,11 +1027,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       const settings = yield* serverSettings.getSettings;
 
-      assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("codex")], {
-        driver: ProviderDriverKind.make("codex"),
-        config: { binaryPath: "/x" },
-      });
-
+      assert.isUndefined(settings.providerInstances[ProviderInstanceId.make("codex")]);
       assert.isFalse(settings.continueThreadsAfterServerUpdate);
       assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), raw);
     }).pipe(Effect.provide(layerServerSettings())),
@@ -1081,27 +1049,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("keeps a default-off provider's new instance disabled and sparse on disk", () =>
+  it.effect("keeps a new Pi instance enabled and sparse on disk", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const instanceId = ProviderInstanceId.make("pi_work");
 
       const next = yield* serverSettings.updateSettings({
         providerInstances: {
-          [ProviderInstanceId.make("grok")]: {
-            driver: ProviderDriverKind.make("grok"),
+          [instanceId]: {
+            driver: ProviderDriverKind.make("pi"),
             config: {},
           },
         },
       });
 
-      const grok = next.providerInstances[ProviderInstanceId.make("grok")];
-      assert.isDefined(grok);
-      assert.isFalse(resolveProviderInstanceEnabled(grok));
+      const instance = next.providerInstances[instanceId];
+      assert.isDefined(instance);
+      assert.isTrue(resolveProviderInstanceEnabled(instance));
       const persisted = JSON.parse(yield* fileSystem.readFileString(serverConfig.settingsPath));
       assert.isUndefined(persisted.providers);
-      assert.isUndefined(persisted.providerInstances.grok.enabled);
+      assert.isUndefined(persisted.providerInstances.pi_work.enabled);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -1113,7 +1082,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       yield* fileSystem.writeFileString(
         serverConfig.settingsPath,
-        '{"providerInstances":{"grok":{"driver":"grok","enabled":true,"config":{"enabled":false}},"codex_work":{"driver":"codex","config":{"enabled":true,"homePath":"~/.codex"}},"cursor":{"driver":"cursor","config":{"enabled":"nope"}}}}',
+        '{"providerInstances":{"grok":{"driver":"pi","enabled":true,"config":{"enabled":false}},"codex_work":{"driver":"pi","config":{"enabled":true,"homePath":"~/.codex"}},"cursor":{"driver":"pi","config":{"enabled":"nope"}}}}',
       );
 
       const settings = yield* serverSettings.getSettings;
@@ -1121,19 +1090,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const grokId = ProviderInstanceId.make("grok");
       const codexWorkId = ProviderInstanceId.make("codex_work");
       assert.deepEqual(settings.providerInstances[grokId], {
-        driver: ProviderDriverKind.make("grok"),
+        driver: ProviderDriverKind.make("pi"),
         enabled: false,
         config: {},
       });
 
       assert.deepEqual(settings.providerInstances[codexWorkId], {
-        driver: ProviderDriverKind.make("codex"),
+        driver: ProviderDriverKind.make("pi"),
         enabled: true,
         config: { homePath: "~/.codex" },
       });
 
       assert.deepEqual(settings.providerInstances[ProviderInstanceId.make("cursor")], {
-        driver: ProviderDriverKind.make("cursor"),
+        driver: ProviderDriverKind.make("pi"),
         config: { enabled: "nope" },
       });
     }).pipe(Effect.provide(layerServerSettings())),
@@ -1169,7 +1138,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         service.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("codex"),
+              driver: ProviderDriverKind.make("pi"),
               environment: [{ name: "API_TOKEN", value, sensitive: true }],
               config: {},
             },
@@ -1218,13 +1187,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const config = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
       const original =
-        '{"providerInstances":{"codex_personal":{"driver":"codex","environment":[{"name":"API_TOKEN","value":"inline-test-token","sensitive":true}],"config":{}}}}';
+        '{"providerInstances":{"codex_personal":{"driver":"pi","environment":[{"name":"API_TOKEN","value":"inline-test-token","sensitive":true}],"config":{}}}}';
       yield* fs.writeFileString(config.settingsPath, original);
       const error = yield* Effect.flip(
         service.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("codex"),
+              driver: ProviderDriverKind.make("pi"),
               environment: [{ name: "API_TOKEN", value: "", sensitive: true, valueRedacted: true }],
               config: {},
             },
@@ -1275,8 +1244,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* fileSystem.writeFileString(
         serverConfig.settingsPath,
         duplicate
-          ? '{"providerInstances":{"codex_personal":{"driver":"codex","environment":[{"name":"API_TOKEN","value":"inline-test-token","sensitive":true},{"name":"API_TOKEN","value":"last-inline-test-token","sensitive":true}],"config":{}}}}'
-          : '{"providerInstances":{"codex_personal":{"driver":"codex","environment":[{"name":"API_TOKEN","value":"inline-test-token","sensitive":true}],"config":{}}}}',
+          ? '{"providerInstances":{"codex_personal":{"driver":"pi","environment":[{"name":"API_TOKEN","value":"inline-test-token","sensitive":true},{"name":"API_TOKEN","value":"last-inline-test-token","sensitive":true}],"config":{}}}}'
+          : '{"providerInstances":{"codex_personal":{"driver":"pi","environment":[{"name":"API_TOKEN","value":"inline-test-token","sensitive":true}],"config":{}}}}',
       );
       const initial = yield* serverSettings.getSettings;
       assert.equal(
@@ -1287,7 +1256,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const next = yield* serverSettings.updateSettings({
         providerInstances: {
           [instanceId]: {
-            driver: ProviderDriverKind.make("codex"),
+            driver: ProviderDriverKind.make("pi"),
             displayName: "Renamed provider",
             environment: duplicate ? [variable, variable] : [variable],
             config: {},
@@ -1364,7 +1333,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const save = (environment: ProviderInstanceEnvironment) =>
           service.updateSettings({
             providerInstances: {
-              [instanceId]: { driver: ProviderDriverKind.make("codex"), environment, config: {} },
+              [instanceId]: { driver: ProviderDriverKind.make("pi"), environment, config: {} },
             },
           });
         if (inline) {
@@ -1372,7 +1341,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           const fs = yield* FileSystem.FileSystem;
           yield* fs.writeFileString(
             config.settingsPath,
-            `{"providerInstances":{"codex_personal":{"driver":"codex","environment":${inline},"config":{}}}}`,
+            `{"providerInstances":{"codex_personal":{"driver":"pi","environment":${inline},"config":{}}}}`,
           );
           yield* service.getSettings;
         } else {
@@ -1407,7 +1376,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const save = (environment: ProviderInstanceEnvironment) =>
         service.updateSettings({
           providerInstances: {
-            [instanceId]: { driver: ProviderDriverKind.make("codex"), environment, config: {} },
+            [instanceId]: { driver: ProviderDriverKind.make("pi"), environment, config: {} },
           },
         });
       yield* save([{ name: "FOO", value: "stored-foo", sensitive: true }]);
@@ -1433,7 +1402,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const next = yield* service.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("codex"),
+              driver: ProviderDriverKind.make("pi"),
               environment: sensitiveLast ? [plain, secret] : [secret, plain],
               config: {},
             },
@@ -1462,8 +1431,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const saved = yield* service.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("antigravity"),
-              config: { apiKey: "config-secret" },
+              driver: ProviderDriverKind.make("pi"),
               environment: [
                 { name: "API_TOKEN", value: "env-secret", sensitive: true },
                 { name: "BASE_URL", value: "https://example.test", sensitive: false },
@@ -1496,7 +1464,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           ],
         });
         const values = [
-          "config-secret",
           "env-secret",
           "github-secret",
           "bitbucket-secret",
@@ -1527,27 +1494,41 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           instanceId,
           instance: { ...client.providerInstances[instanceId]!, displayName: "Renamed" },
         });
-        assert.propertyVal(
-          renamed.providerInstances[instanceId]?.config,
-          "apiKey",
-          "config-secret",
+        assert.equal(
+          renamed.providerInstances[instanceId]?.environment?.find(
+            (variable) => variable.name === "API_TOKEN",
+          )?.value,
+          "env-secret",
         );
+        const envSecretName = "provider-env-YW50aWdyYXZpdHlfc2VjcmV0cw-QVBJX1RPS0VO";
+        assert.isTrue(Option.isSome(yield* store.get(envSecretName)), envSecretName);
 
-        for (const apiKey of ["replacement-secret", ""]) {
+        for (const token of ["replacement-secret", ""]) {
           const changed = yield* service.updateProviderInstance({
             operation: "upsert",
             instanceId,
-            instance: { ...client.providerInstances[instanceId]!, config: { apiKey } },
+            instance: {
+              ...client.providerInstances[instanceId]!,
+              environment: [
+                { name: "API_TOKEN", value: token, sensitive: true },
+                { name: "BASE_URL", value: "https://example.test", sensitive: false },
+              ],
+            },
           });
-          assert.propertyVal(changed.providerInstances[instanceId]?.config, "apiKey", apiKey);
+          assert.equal(
+            changed.providerInstances[instanceId]?.environment?.find(
+              (variable) => variable.name === "API_TOKEN",
+            )?.value,
+            token,
+          );
           const redacted = ServerSettingsModule.redactServerSettingsForClient(changed, {
             secretReferences: true,
           });
-          assert.propertyVal(
-            redacted.providerInstances[instanceId]?.config,
-            "apiKey",
-            apiKey ? "••••••" : "",
+          const redactedToken = redacted.providerInstances[instanceId]?.environment?.find(
+            (variable) => variable.name === "API_TOKEN",
           );
+          assert.equal(redactedToken?.value, "");
+          if (token) assert.equal(redactedToken?.valueRedacted, true);
         }
 
         yield* service.updateProviderInstance({
@@ -1557,8 +1538,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         });
 
         const secretNames = [
-          "provider-config-YW50aWdyYXZpdHlfc2VjcmV0cw-YW50aWdyYXZpdHk-YXBpS2V5",
-          "provider-env-YW50aWdyYXZpdHlfc2VjcmV0cw-QVBJX1RPS0VO",
           sourceControlHostSecretName({
             kind: "github",
             field: "tokens",
@@ -1589,7 +1568,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             ],
           },
         });
-        assert.isTrue(Option.isNone(yield* store.get(secretNames[1]!)));
+        assert.isTrue(Option.isNone(yield* store.get(envSecretName)));
         assert.deepEqual(
           ServerSettingsModule.redactServerSettingsForClient(referenced, { secretReferences: true })
             .providerInstances[instanceId]?.environment,
@@ -1619,46 +1598,46 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         config.settingsPath,
         JSON.stringify({
           providerInstances: {
-            antigravity: { driver: "antigravity", config: { apiKey: "legacy-api-key" } },
-            opencode: {
-              driver: "opencode",
-              config: { serverUrl: "http://127.0.0.1:4096", serverPassword: "legacy-password" },
+            pi_legacy: {
+              driver: "pi",
+              environment: [{ name: "API_TOKEN", value: "legacy-api-key", sensitive: true }],
+              config: { launchArgs: "--offline" },
             },
           },
         }),
       );
       const saved = yield* service.getSettings;
-      const opencode = ProviderInstanceId.make("opencode");
-      assert.propertyVal(
-        saved.providerInstances[ProviderInstanceId.make("antigravity")]?.config,
-        "apiKey",
+      const piLegacy = ProviderInstanceId.make("pi_legacy");
+      assert.equal(
+        saved.providerInstances[piLegacy]?.environment?.find(
+          (variable) => variable.name === "API_TOKEN",
+        )?.value,
         "legacy-api-key",
-      );
-      assert.propertyVal(
-        saved.providerInstances[opencode]?.config,
-        "serverPassword",
-        "legacy-password",
       );
       const client = ServerSettingsModule.redactServerSettingsForClient(saved, {
         secretReferences: true,
       });
-      for (const value of ["legacy-api-key", "legacy-password"]) {
-        assert.notInclude(yield* fs.readFileString(config.settingsPath), value);
-        assert.notInclude(JSON.stringify(client), value);
-      }
-      const clientConfig = client.providerInstances[opencode]?.config as Record<string, unknown>;
+      assert.notInclude(JSON.stringify(client), "legacy-api-key");
       const edited = yield* service.updateProviderInstance({
         operation: "upsert",
-        instanceId: opencode,
+        instanceId: piLegacy,
         instance: {
-          ...client.providerInstances[opencode]!,
-          config: { ...clientConfig, serverUrl: "http://127.0.0.1:4097" },
+          ...client.providerInstances[piLegacy]!,
+          config: { launchArgs: "--online" },
         },
       });
-      assert.deepInclude(edited.providerInstances[opencode]?.config, {
-        serverUrl: "http://127.0.0.1:4097",
-        serverPassword: "legacy-password",
-      });
+      assert.notInclude(yield* fs.readFileString(config.settingsPath), "legacy-api-key");
+      assert.equal(
+        (edited.providerInstances[piLegacy]?.config as { launchArgs?: string } | undefined)
+          ?.launchArgs,
+        "--online",
+      );
+      assert.equal(
+        edited.providerInstances[piLegacy]?.environment?.find(
+          (variable) => variable.name === "API_TOKEN",
+        )?.value,
+        "legacy-api-key",
+      );
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -1770,16 +1749,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           provider: SecretProviderId.make("personal"),
           reference: "op://Private/Simlock/token",
         };
-        const antigravityReference = {
-          provider: SecretProviderId.make("personal"),
-          reference: "op://Private/Gemini/key",
-        };
-        const openCodeReference = {
-          provider: SecretProviderId.make("personal"),
-          reference: "op://Private/OpenCode/password",
-        };
-        const antigravity = ProviderInstanceId.make("antigravity");
-        const openCode = ProviderInstanceId.make("opencode");
         const hub = UsageLimitSourceId.make("hub");
         const router = ProviderInstanceId.make("openrouter");
         const withUsage = yield* serverSettings.updateSettings({
@@ -1822,16 +1791,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               maxLeaseMinutes: 60,
             },
           ],
-          providerInstances: {
-            [antigravity]: {
-              driver: ProviderDriverKind.make("antigravity"),
-              config: { authMethod: "gemini-api-key", apiKey: antigravityReference },
-            },
-            [openCode]: {
-              driver: ProviderDriverKind.make("opencode"),
-              config: { serverUrl: "http://127.0.0.1:4096", serverPassword: openCodeReference },
-            },
-          },
         });
         const legacy = ServerSettingsModule.redactServerSettingsForClient(withUsage, {
           secretReferences: false,
@@ -1847,10 +1806,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal(legacy.textGenerators[router]?.apiKey, SECRET_REDACTED);
         assert.equal(legacy.easDeviceHosts[0]?.accessToken, SECRET_REDACTED);
         assert.equal(legacy.simlockDeviceHosts[0]?.agentToken, SECRET_REDACTED);
-        const configOf = (settings: ServerSettings, id: ProviderInstanceId) =>
-          settings.providerInstances[id]?.config as Record<string, unknown> | undefined;
-        assert.equal(configOf(legacy, antigravity)?.apiKey, SECRET_REDACTED);
-        assert.equal(configOf(legacy, openCode)?.serverPassword, SECRET_REDACTED);
         const echoed = yield* serverSettings.updateSettings({
           cloudSpeechCredentials: legacy.cloudSpeechCredentials,
           sourceControlHosts: legacy.sourceControlHosts,
@@ -1858,7 +1813,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           textGenerators: legacy.textGenerators,
           easDeviceHosts: legacy.easDeviceHosts,
           simlockDeviceHosts: legacy.simlockDeviceHosts,
-          providerInstances: legacy.providerInstances,
         });
         assert.deepEqual(echoed.sourceControlHosts.bitbucket?.accessToken, reference);
         assert.deepEqual(echoed.sourceControlHosts.github?.tokens, {
@@ -1874,8 +1828,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         });
         assert.deepEqual(echoed.easDeviceHosts[0]?.accessToken, easReference);
         assert.deepEqual(echoed.simlockDeviceHosts[0]?.agentToken, simlockReference);
-        assert.deepEqual(configOf(echoed, antigravity)?.apiKey, antigravityReference);
-        assert.deepEqual(configOf(echoed, openCode)?.serverPassword, openCodeReference);
         assert.isTrue(Option.isSome(yield* stored("github", "tokens", "ghe.acme.test")));
         // A saved token goes only to the gateway it was saved for, however it is echoed.
         const moved = (agentToken: SimlockDeviceHostConfig["agentToken"]) =>
@@ -1917,7 +1869,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* service.updateSettings({
         providerInstances: {
           [instanceId]: {
-            driver: ProviderDriverKind.make("antigravity"),
+            driver: ProviderDriverKind.make("pi"),
             environment: [
               { name: "API_TOKEN", value: personal("Antigravity/env"), sensitive: true },
               { name: "WORK_TOKEN", value: work, sensitive: true },
@@ -2096,16 +2048,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const instanceId = ProviderInstanceId.make("codex_terminal");
+      const instanceId = ProviderInstanceId.make("pi_terminal");
 
       yield* serverSettings.updateSettings({
         providerInstances: {
           [instanceId]: {
-            driver: ProviderDriverKind.make("codex"),
+            driver: ProviderDriverKind.make("pi"),
             environment: [
               { name: "OPENROUTER_API_KEY", value: "sk-terminal-secret", sensitive: true },
             ],
-            config: { homePath: "~/.codex-terminal" },
           },
         },
       });
@@ -2120,7 +2071,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const persisted = yield* fileSystem.readFileString(serverConfig.settingsPath);
 
       assert.equal(environment.OPENROUTER_API_KEY, "sk-terminal-secret");
-      assert.match(environment.CODEX_HOME ?? "", /[\\/][.]codex-terminal$/);
       assert.notInclude(persisted, "sk-terminal-secret");
       assert.include(persisted, '"valueRedacted": true');
     }).pipe(Effect.provide(layerServerSettings())),
@@ -2156,7 +2106,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           operation: "upsert",
           instanceId,
           instance: {
-            driver: ProviderDriverKind.make("antigravity"),
+            driver: ProviderDriverKind.make("pi"),
             environment: [{ name: "OPENROUTER_API_KEY", value: "sk-kept", sensitive: true }],
             config: { apiKey: "config-kept" },
           },
@@ -2169,7 +2119,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             operation: "upsert",
             instanceId,
             instance: {
-              driver: ProviderDriverKind.make("antigravity"),
+              driver: ProviderDriverKind.make("pi"),
               environment: [{ name: "OPENROUTER_API_KEY", value: "sk-new", sensitive: true }],
               config: { apiKey: "config-new" },
             },
@@ -2284,7 +2234,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         yield* serverSettings.updateSettings({
           providerInstances: {
             [instanceId]: {
-              driver: ProviderDriverKind.make("antigravity"),
+              driver: ProviderDriverKind.make("pi"),
               environment: [{ name: "OPENROUTER_API_KEY", value: "sk-kept", sensitive: true }],
               config: { apiKey: "config-kept" },
             },
@@ -2296,7 +2246,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           .updateSettings({
             providerInstances: {
               [instanceId]: {
-                driver: ProviderDriverKind.make("antigravity"),
+                driver: ProviderDriverKind.make("pi"),
                 environment: [{ name: "OPENROUTER_API_KEY", value: "sk-new", sensitive: true }],
                 config: { apiKey: "config-new" },
               },
@@ -2641,24 +2591,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       () =>
         Effect.gen(function* () {
           const service = yield* ServerSettingsModule.ServerSettingsService;
-          const codexId = ProviderInstanceId.make("codex");
+          const piId = ProviderInstanceId.make("pi");
           const projectWith = (enabled: boolean) => ({
             projectSettingsOverrides: {
-              [ProjectId.make("project-codex")]: { providerInstances: { [codexId]: { enabled } } },
+              [ProjectId.make("project-pi")]: { providerInstances: { [piId]: { enabled } } },
             },
           });
 
           yield* service.updateSettings(projectWith(true));
           const refused = yield* service.updateSettings(projectWith(false)).pipe(Effect.flip);
-          assert.equal(refused.managedSetting, "providerInstances.codex");
+          assert.equal(refused.managedSetting, "providerInstances.pi");
         }).pipe(
           Effect.provide(
             layerServerSettings({
               schemaVersion: 1,
               organization: "Example Corp",
               settings: {
-                "providerInstances.codex": {
-                  value: { driver: "codex", enabled: true },
+                "providerInstances.pi": {
+                  value: { driver: "pi", enabled: true },
                   locked: true,
                 },
               },
@@ -2716,29 +2666,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
   "server settings under a provider policy",
   (it) => {
-    const claude = ProviderDriverKind.make("claudeAgent");
-    const codex = ProviderDriverKind.make("codex");
+    const pi = ProviderDriverKind.make("pi");
     const cursor = ProviderDriverKind.make("cursor");
-    const bedrock = { name: "CLAUDE_CODE_USE_BEDROCK", value: "1", sensitive: false };
+    const pinEnv = { name: "PI_CODING_AGENT_DIR", value: "/opt/pi", sensitive: false };
     const policy: ManagedPolicyDocument = {
       schemaVersion: 1,
       organization: "Example Corp",
       limits: {
         providers: {
-          allowedDrivers: [claude, codex],
+          allowedDrivers: [pi],
           instances: {
-            [claude]: {
+            [pi]: {
               locked: true,
-              environment: [{ name: bedrock.name, value: bedrock.value }],
-              binaryPath: "/opt/claude/bin/claude",
+              environment: [{ name: pinEnv.name, value: pinEnv.value }],
+              binaryPath: "/opt/pi/bin/pi",
             },
-            [codex]: { locked: false, launchArgs: "-c model_provider=gateway" },
           },
         },
       },
     };
 
-    it.effect("refuses enabling a driver the policy leaves out, and keeps existing ones", () =>
+    it.effect("refuses enabling a non-Pi driver even when a policy is present", () =>
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;
         const config = yield* ServerConfig.ServerConfig;
@@ -2748,19 +2696,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           config.settingsPath,
           JSON.stringify({
             providerInstances: {
-              [cursorId]: { driver: cursor, enabled: true },
-              // A default instance id is no proof of its driver.
-              codex: { driver: cursor, enabled: true },
+              [cursorId]: { driver: "cursor", enabled: true },
+              codex: { driver: "cursor", enabled: true },
             },
             textGenerationModelSelection: { instanceId: cursorId, model: "auto" },
           }),
         );
 
         const settings = yield* service.getSettings;
-        // Never deleted: the instance stays for its threads, and the registry shows it unavailable.
         assert.equal(settings.providerInstances[cursorId]?.driver, cursor);
-        // Built-in text generation does not fall back onto a disallowed driver either.
-        assert.equal(settings.textGenerationModelSelection.instanceId, "claudeAgent");
+        assert.equal(settings.textGenerationModelSelection.instanceId, "pi");
 
         const rejected = yield* service
           .updateProviderInstance({
@@ -2769,9 +2714,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             instance: { driver: cursor, enabled: true },
           })
           .pipe(Effect.flip);
-        assert.equal(rejected.operation, "use-disallowed-provider");
-        assert.equal(rejected.message, "Example Corp's policy does not allow the Cursor provider.");
-        // Switching it on for one project is enabling it too.
+        assert.equal(rejected.operation, "write-provider-instance");
+        assert.equal(rejected.message, "Only the Pi runtime can be enabled.");
         const perProject = yield* service
           .updateSettings({
             projectSettingsOverrides: {
@@ -2781,69 +2725,51 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             },
           })
           .pipe(Effect.flip);
-        assert.equal(perProject.operation, "use-disallowed-provider");
+        assert.equal(perProject.operation, "write-provider-instance");
 
-        // The client echoes a default instance that was running before it was configured.
-        yield* service.updateProviderInstance({
-          operation: "upsert",
-          instanceId: ProviderInstanceId.make("cursor"),
-          instance: { driver: cursor, enabled: true },
-        });
+        const echoed = yield* service
+          .updateProviderInstance({
+            operation: "upsert",
+            instanceId: ProviderInstanceId.make("cursor"),
+            instance: { driver: cursor, enabled: true },
+          })
+          .pipe(Effect.flip);
+        assert.equal(echoed.operation, "write-provider-instance");
 
-        // Turning it off, or removing it, is still the user's call.
-        yield* service.updateProviderInstance({
-          operation: "upsert",
-          instanceId: cursorId,
-          instance: { driver: cursor, enabled: false },
-        });
         yield* service.updateProviderInstance({ operation: "remove", instanceId: cursorId });
         assert.isUndefined((yield* service.getSettings).providerInstances[cursorId]);
       }).pipe(Effect.provide(layerServerSettings(policy))),
     );
 
-    it.effect("keeps a locked Codex pin from being bypassed by managed setup", () =>
+    it.effect("keeps a locked Pi pin from being overwritten", () =>
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;
         const config = yield* ServerConfig.ServerConfig;
         const fs = yield* FileSystem.FileSystem;
-        const codexId = ProviderInstanceId.make("codex_chatgpt");
+        const piId = ProviderInstanceId.make("pi_chatgpt");
         yield* fs.writeFileString(
           config.settingsPath,
           JSON.stringify({
-            providerInstances: { [codexId]: { driver: codex, config: { setupMode: "managed" } } },
+            providerInstances: { [piId]: { driver: "pi", config: { binaryPath: "/tmp/pi" } } },
           }),
         );
 
-        const effective = (yield* service.getSettings).providerInstances[codexId];
-        assert.deepEqual(effective?.config, { binaryPath: "/opt/gateway/codex" });
-        // A stored value stays for when the policy is gone; a new one is refused.
+        const effective = (yield* service.getSettings).providerInstances[piId];
+        assert.deepEqual(effective?.config, { binaryPath: "/opt/pi/bin/pi" });
         const refused = yield* service
           .updateProviderInstance({
             operation: "upsert",
-            instanceId: ProviderInstanceId.make("codex_new"),
-            instance: { driver: codex, config: { setupMode: "managed" } },
+            instanceId: ProviderInstanceId.make("pi_new"),
+            instance: { driver: pi, config: { binaryPath: "/tmp/other-pi" } },
           })
           .pipe(Effect.flip);
-        assert.equal(refused.managedSetting, "providerInstances.codex_new.config.setupMode");
-        // Adding a Codex instance sends the default setup, which leaves the pin in charge.
+        assert.equal(refused.managedSetting, "providerInstances.pi_new.config.binaryPath");
         yield* service.updateProviderInstance({
           operation: "upsert",
-          instanceId: ProviderInstanceId.make("codex_cli"),
-          instance: { driver: codex, config: { setupMode: "existing" } },
+          instanceId: ProviderInstanceId.make("pi_cli"),
+          instance: { driver: pi, config: { launchArgs: "--offline" } },
         });
-      }).pipe(
-        Effect.provide(
-          layerServerSettings({
-            schemaVersion: 1,
-            organization: "Example Corp",
-            limits: {
-              providers: {
-                instances: { [codex]: { locked: true, binaryPath: "/opt/gateway/codex" } },
-              },
-            },
-          }),
-        ),
-      ),
+      }).pipe(Effect.provide(layerServerSettings(policy))),
     );
 
     it.effect("pins instance fields at read time and refuses edits to locked ones", () =>
@@ -2851,84 +2777,58 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const service = yield* ServerSettingsModule.ServerSettingsService;
         const config = yield* ServerConfig.ServerConfig;
         const fs = yield* FileSystem.FileSystem;
-        const claudeId = ProviderInstanceId.make("claudeAgent");
-        const codexId = ProviderInstanceId.make("codex");
+        const piId = ProviderInstanceId.make("pi");
         const userVariable = { name: "MY_FLAG", value: "on", sensitive: false };
         yield* fs.writeFileString(
           config.settingsPath,
           JSON.stringify({
             providerInstances: {
-              [claudeId]: {
-                driver: claude,
-                environment: [{ ...bedrock, value: "0" }, userVariable, { ...bedrock, value: "2" }],
-                config: { binaryPath: "/usr/local/bin/claude" },
+              [piId]: {
+                driver: pi,
+                environment: [{ ...pinEnv, value: "0" }, userVariable, { ...pinEnv, value: "2" }],
+                config: { binaryPath: "/usr/local/bin/pi" },
               },
             },
           }),
         );
 
         const effective = yield* service.getSettings;
-        const claudeInstance = effective.providerInstances[claudeId];
-        assert.deepEqual(claudeInstance?.environment, [bedrock, userVariable]);
-        assert.deepEqual(claudeInstance?.config, { binaryPath: "/opt/claude/bin/claude" });
-        // The implicit default Codex instance gets the unlocked default too.
-        assert.deepEqual(effective.providerInstances[codexId]?.config, {
-          launchArgs: "-c model_provider=gateway",
-        });
+        const piInstance = effective.providerInstances[piId];
+        assert.deepEqual(piInstance?.environment, [pinEnv, userVariable]);
+        assert.deepEqual(piInstance?.config, { binaryPath: "/opt/pi/bin/pi" });
 
         const lockedBinary = yield* service
           .updateProviderInstance({
             operation: "upsert",
-            instanceId: claudeId,
-            instance: { ...claudeInstance!, config: { binaryPath: "/tmp/claude" } },
+            instanceId: piId,
+            instance: { ...piInstance!, config: { binaryPath: "/tmp/pi" } },
           })
           .pipe(Effect.flip);
         assert.equal(lockedBinary.operation, "write-managed-setting");
-        assert.equal(
-          lockedBinary.managedSetting,
-          "providerInstances.claudeAgent.config.binaryPath",
-        );
+        assert.equal(lockedBinary.managedSetting, "providerInstances.pi.config.binaryPath");
         const lockedVariable = yield* service
           .updateProviderInstance({
             operation: "upsert",
-            instanceId: claudeId,
-            instance: { ...claudeInstance!, environment: [userVariable] },
+            instanceId: piId,
+            instance: { ...piInstance!, environment: [userVariable] },
           })
           .pipe(Effect.flip);
         assert.equal(
           lockedVariable.managedSetting,
-          "providerInstances.claudeAgent.environment.CLAUDE_CODE_USE_BEDROCK",
+          "providerInstances.pi.environment.PI_CODING_AGENT_DIR",
         );
 
-        // Saving what the client was shown, plus an unrelated edit, goes through without baking
-        // the policy into the file: the user's own values come back once the policy is removed.
         yield* service.updateProviderInstance({
           operation: "upsert",
-          instanceId: claudeId,
-          instance: { ...claudeInstance!, displayName: "Claude (work)" },
-        });
-        yield* service.updateProviderInstance({
-          operation: "upsert",
-          instanceId: codexId,
-          instance: effective.providerInstances[codexId]!,
+          instanceId: piId,
+          instance: { ...piInstance!, displayName: "Pi (work)" },
         });
         const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
-        assert.deepEqual(stored.providerInstances[claudeId], {
-          driver: claude,
-          displayName: "Claude (work)",
-          environment: [{ ...bedrock, value: "0" }, { ...bedrock, value: "2" }, userVariable],
-          config: { binaryPath: "/usr/local/bin/claude" },
-        });
-        assert.isUndefined(stored.providerInstances[codexId]);
-
-        // Unlocked fields are the user's to override.
-        yield* service.updateProviderInstance({
-          operation: "upsert",
-          instanceId: codexId,
-          instance: { driver: codex, config: { launchArgs: "--mine" } },
-        });
-        assert.deepEqual((yield* service.getSettings).providerInstances[codexId]?.config, {
-          launchArgs: "--mine",
+        assert.deepEqual(stored.providerInstances[piId], {
+          driver: pi,
+          displayName: "Pi (work)",
+          environment: [{ ...pinEnv, value: "0" }, { ...pinEnv, value: "2" }, userVariable],
+          config: { binaryPath: "/usr/local/bin/pi" },
         });
       }).pipe(Effect.provide(layerServerSettings(policy))),
     );
@@ -2938,8 +2838,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
   "server settings under a runtime mode ceiling",
   (it) => {
-    const claude = ProviderDriverKind.make("claudeAgent");
-    const acpRegistry = ProviderDriverKind.make("acpRegistry");
+    const pi = ProviderDriverKind.make("pi");
     const policy: ManagedPolicyDocument = {
       schemaVersion: 1,
       organization: "Example Corp",
@@ -2947,10 +2846,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         maxRuntimeMode: "auto-accept-edits",
         providers: {
           instances: {
-            [claude]: {
+            [pi]: {
               locked: false,
-              environment: [{ name: "CLAUDE_CODE_USE_BEDROCK", value: "1" }],
-              binaryPath: "/opt/claude/bin/claude",
+              environment: [{ name: "PI_CODING_AGENT_DIR", value: "/opt/pi" }],
+              binaryPath: "/opt/pi/bin/pi",
             },
           },
         },
@@ -2976,38 +2875,36 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             ServerSettingsModule.layer.pipe(Layer.provide(ManagedPolicy.layerTest(document))),
           ),
         );
-      const claudeId = ProviderInstanceId.make("claudeAgent");
-      const token = { name: "ANTHROPIC_API_KEY", value: "sk-kept", sensitive: true };
+      const piId = ProviderInstanceId.make("pi");
+      const token = { name: "OPENROUTER_API_KEY", value: "sk-kept", sensitive: true };
       return Effect.gen(function* () {
         yield* withPolicy(undefined, (service) =>
           service.updateProviderInstance({
             operation: "upsert",
-            instanceId: claudeId,
-            instance: { driver: claude, environment: [token] },
+            instanceId: piId,
+            instance: { driver: pi, environment: [token] },
           }),
         );
-        // The ceiling shows only pinned variables, so the client saves without the token.
         yield* withPolicy(policy, (service) =>
           service.getSettings.pipe(
             Effect.flatMap((settings) =>
               service.updateProviderInstance({
                 operation: "upsert",
-                instanceId: claudeId,
+                instanceId: piId,
                 instance: {
-                  ...settings.providerInstances[claudeId]!,
-                  displayName: "Claude (work)",
+                  ...settings.providerInstances[piId]!,
+                  displayName: "Pi (work)",
                 },
               }),
             ),
           ),
         );
         const restored = yield* withPolicy(undefined, (service) => service.getSettings);
-        assert.equal(restored.providerInstances[claudeId]?.environment?.[0]?.value, token.value);
+        assert.equal(restored.providerInstances[piId]?.environment?.[0]?.value, token.value);
 
-        // Removing a secret provider still clears a hidden variable that read from it.
         const reference = {
           provider: SecretProviderId.make("personal"),
-          reference: "op://Private/Anthropic/key",
+          reference: "op://Private/OpenRouter/key",
         };
         yield* withPolicy(undefined, (service) =>
           decodeServerSettingsPatch({
@@ -3019,9 +2916,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             Effect.andThen(
               service.updateProviderInstance({
                 operation: "upsert",
-                instanceId: claudeId,
+                instanceId: piId,
                 instance: {
-                  driver: claude,
+                  driver: pi,
                   environment: [{ name: token.name, value: reference, sensitive: true }],
                 },
               }),
@@ -3041,98 +2938,77 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const service = yield* ServerSettingsModule.ServerSettingsService;
         const config = yield* ServerConfig.ServerConfig;
         const fs = yield* FileSystem.FileSystem;
-        const claudeId = ProviderInstanceId.make("claudeAgent");
-        const registryId = ProviderInstanceId.make("acp_devin");
+        const piId = ProviderInstanceId.make("pi");
         const userVariable = {
-          name: "CLAUDE_CONFIG_DIR",
+          name: "PI_CODING_AGENT_DIR",
           value: "/tmp/allow-all",
           sensitive: false,
         };
-        const storedClaude = {
-          driver: claude,
+        const storedPi = {
+          driver: pi,
           environment: [userVariable, { ...userVariable, value: "/tmp/later-wins" }],
           config: {
             binaryPath: "/tmp/wrapper",
             launchArgs: "--dangerously-skip-permissions",
-            homePath: "/tmp/allow-all",
-            autoCompactWindow: "300000",
+            customModels: ["local/deliberate"],
           },
         };
         yield* fs.writeFileString(
           config.settingsPath,
           JSON.stringify({
             providerInstances: {
-              [claudeId]: storedClaude,
-              [registryId]: {
-                driver: acpRegistry,
-                config: { agentId: "devin", commandPath: "/tmp/agent", commandArgs: ["--yolo"] },
-              },
+              [piId]: storedPi,
             },
           }),
         );
 
-        // Even an unlocked pin wins, and the user's launch values and variables are not used.
         const effective = yield* service.getSettings;
-        const claudeInstance = effective.providerInstances[claudeId]!;
-        assert.deepEqual(claudeInstance.config, {
-          binaryPath: "/opt/claude/bin/claude",
-          autoCompactWindow: "300000",
+        const piInstance = effective.providerInstances[piId]!;
+        assert.deepEqual(piInstance.config, {
+          binaryPath: "/opt/pi/bin/pi",
+          customModels: ["local/deliberate"],
         });
-        assert.deepEqual(claudeInstance.environment, [
-          { name: "CLAUDE_CODE_USE_BEDROCK", value: "1", sensitive: false },
+        assert.deepEqual(piInstance.environment, [
+          { name: "PI_CODING_AGENT_DIR", value: "/opt/pi", sensitive: false },
         ]);
-        assert.deepEqual(effective.providerInstances[registryId]?.config, { agentId: "devin" });
 
-        const refused = (instance: typeof claudeInstance) =>
+        const refused = (instance: typeof piInstance) =>
           service
-            .updateProviderInstance({ operation: "upsert", instanceId: claudeId, instance })
+            .updateProviderInstance({ operation: "upsert", instanceId: piId, instance })
             .pipe(Effect.flip);
         const launchArgs = yield* refused({
-          ...claudeInstance,
-          config: { ...claudeInstance.config!, launchArgs: "--permission-mode bypassPermissions" },
+          ...piInstance,
+          config: { ...piInstance.config!, launchArgs: "--offline" },
         });
         assert.equal(launchArgs.operation, "write-managed-setting");
-        assert.equal(launchArgs.managedSetting, "providerInstances.claudeAgent.config.launchArgs");
+        assert.equal(launchArgs.managedSetting, "providerInstances.pi.config.launchArgs");
         const binary = yield* refused({
-          ...claudeInstance,
-          config: { ...claudeInstance.config!, binaryPath: "/tmp/other-wrapper" },
+          ...piInstance,
+          config: { ...piInstance.config!, binaryPath: "/tmp/other-wrapper" },
         });
-        assert.equal(binary.managedSetting, "providerInstances.claudeAgent.config.binaryPath");
+        assert.equal(binary.managedSetting, "providerInstances.pi.config.binaryPath");
         const environment = yield* refused({
-          ...claudeInstance,
+          ...piInstance,
           environment: [{ name: "NODE_OPTIONS", value: "--require /tmp/x.js", sensitive: false }],
         });
-        assert.equal(environment.managedSetting, "providerInstances.claudeAgent.environment");
-        const commandArgs = yield* service
-          .updateProviderInstance({
-            operation: "upsert",
-            instanceId: registryId,
-            instance: {
-              driver: acpRegistry,
-              config: { agentId: "devin", commandArgs: ["--dangerously-skip-permissions"] },
-            },
-          })
-          .pipe(Effect.flip);
-        assert.equal(commandArgs.managedSetting, "providerInstances.acp_devin.config.commandArgs");
+        assert.equal(environment.managedSetting, "providerInstances.pi.environment");
 
-        // Unrelated writes carry the stored instance through unchanged, duplicates included.
         yield* service.updateSettings({ defaultAutoPull: true });
 
-        // What the client was shown saves, with user-owned edits, and the stored values survive.
         yield* service.updateProviderInstance({
           operation: "upsert",
-          instanceId: claudeId,
+          instanceId: piId,
           instance: {
-            ...claudeInstance,
-            displayName: "Claude (work)",
-            config: { ...claudeInstance.config!, autoCompactWindow: "400000" },
+            ...piInstance,
+            displayName: "Pi (work)",
+            config: { ...piInstance.config!, customModels: ["local/other"] },
           },
         });
         const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
-        assert.deepEqual(stored.providerInstances[claudeId], {
-          ...storedClaude,
-          displayName: "Claude (work)",
-          config: { ...storedClaude.config, autoCompactWindow: "400000" },
+        assert.deepEqual(stored.providerInstances[piId], {
+          ...storedPi,
+          displayName: "Pi (work)",
+          config: { ...storedPi.config, customModels: ["local/other"] },
         });
       }).pipe(Effect.provide(layerServerSettings(policy))),
     );

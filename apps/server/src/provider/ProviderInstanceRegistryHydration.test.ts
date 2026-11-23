@@ -23,11 +23,9 @@ import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
-  DEV_REPLAY_INSTANCE_ID,
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
   providerHostLayer,
-  seedDevReplayInstance,
 } from "./ProviderInstanceRegistryHydration.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
@@ -104,41 +102,6 @@ describe("deriveProviderInstanceConfigMap", () => {
 
     expect(merged[instanceId]).toBe(settings.providerInstances[instanceId]);
   });
-});
-
-describe("seedDevReplayInstance", () => {
-  const seed = () =>
-    Effect.gen(function* () {
-      yield* seedDevReplayInstance();
-      const settings = yield* ServerSettingsService;
-      return (yield* settings.getSettings).providerInstances[DEV_REPLAY_INSTANCE_ID];
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          ServerConfig.layerTest(process.cwd(), { prefix: "t3-dev-replay-seed-" }),
-          ServerSettingsService.layerTest({
-            providerInstances: {
-              [DEV_REPLAY_INSTANCE_ID]: {
-                driver: ProviderDriverKind.make("pi"),
-                displayName: "My replay",
-                enabled: false,
-                config: { source: "local", commandPath: "/old/node" },
-              },
-            },
-          }),
-        ).pipe(Layer.provideMerge(NodeServices.layer)),
-      ),
-    );
-
-  effectIt.effect("leaves provider instances untouched", () =>
-    seed().pipe(
-      Effect.map((instance) => {
-        expect(instance?.displayName).toBe("My replay");
-        expect(instance?.enabled).toBe(false);
-        expect(instance?.config).toEqual({ source: "local", commandPath: "/old/node" });
-      }),
-    ),
-  );
 });
 
 describe("layerSettingsWatcher", () => {

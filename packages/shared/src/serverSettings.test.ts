@@ -34,29 +34,28 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const FOLDED_SERVER_SETTINGS = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
 
 describe("fallbackTextGenerationModelSelection", () => {
-  it("uses Big Pickle when only OpenCode is enabled", () => {
-    expect(
-      fallbackTextGenerationModelSelection({}, (instanceId) => instanceId === "opencode"),
-    ).toEqual({ instanceId: "opencode", model: "opencode/big-pickle" });
+  it("uses the Pi default when only Pi is enabled", () => {
+    expect(fallbackTextGenerationModelSelection({}, (instanceId) => instanceId === "pi")).toEqual({
+      instanceId: "pi",
+      model: "default",
+    });
     const threadDefault = {
-      instanceId: ProviderInstanceId.make("opencode"),
-      model: "opencode-go/glm-5.3",
+      instanceId: ProviderInstanceId.make("pi"),
+      model: "z-ai/glm-5.3-flash",
     };
     const providerInstances = {
       [threadDefault.instanceId]: {
-        driver: ProviderDriverKind.make("opencode"),
+        driver: ProviderDriverKind.make("pi"),
         config: { customModels: [threadDefault.model] },
       },
     };
-    // An exhausted Go quota leaves the custom model unusable but Big Pickle still works.
     expect(
       fallbackTextGenerationModelSelection(
         providerInstances,
-        (instanceId, _driver, model) =>
-          instanceId === "opencode" && !model.startsWith("opencode-go/"),
+        (instanceId, _driver, model) => instanceId === "pi" && model === "default",
         { defaultModelSelection: threadDefault },
       ),
-    ).toEqual({ instanceId: "opencode", model: "opencode/big-pickle" });
+    ).toEqual({ instanceId: "pi", model: "default" });
   });
 
   it("replaces and clears the fallback without carrying model options", () => {
@@ -78,9 +77,9 @@ describe("fallbackTextGenerationModelSelection", () => {
     ).toBeNull();
   });
   it("falls back to a configured non-default instance", () => {
-    const configured = ProviderInstanceId.make("codex_work");
+    const configured = ProviderInstanceId.make("pi_work");
     const providerInstances = {
-      [configured]: { driver: ProviderDriverKind.make("codex"), config: {} },
+      [configured]: { driver: ProviderDriverKind.make("pi"), config: {} },
     };
     const fallback = fallbackTextGenerationModelSelection(
       providerInstances,
@@ -469,13 +468,13 @@ describe("serverSettings helpers", () => {
   });
 
   it("falls back from a writer provider a project turned off, keeping it for other projects", () => {
-    const instanceId = ProviderInstanceId.make("codex_writer");
+    const instanceId = ProviderInstanceId.make("pi_writer");
     const projectId = ProjectId.make("project-a");
-    const sourceControlWriterModelSelection = createModelSelection(instanceId, "gpt-5.4-mini");
+    const sourceControlWriterModelSelection = createModelSelection(instanceId, "default");
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
       providerInstances: {
-        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true, config: {} },
+        [instanceId]: { driver: ProviderDriverKind.make("pi"), enabled: true, config: {} },
       },
       projectSettingsOverrides: {
         [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
@@ -484,7 +483,7 @@ describe("serverSettings helpers", () => {
     };
     const provider = {
       instanceId,
-      driver: ProviderDriverKind.make("codex"),
+      driver: ProviderDriverKind.make("pi"),
       enabled: true,
       installed: true,
       version: null,
@@ -506,13 +505,13 @@ describe("serverSettings helpers", () => {
   });
 
   it("keeps a writer on an instance the project turned on while the machine has it off", () => {
-    const instanceId = ProviderInstanceId.make("codex_writer");
+    const instanceId = ProviderInstanceId.make("pi_writer");
     const projectId = ProjectId.make("project-a");
-    const sourceControlWriterModelSelection = createModelSelection(instanceId, "gpt-5.4-mini");
+    const sourceControlWriterModelSelection = createModelSelection(instanceId, "default");
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
       providerInstances: {
-        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: false, config: {} },
+        [instanceId]: { driver: ProviderDriverKind.make("pi"), enabled: false, config: {} },
       },
       projectSettingsOverrides: {
         [projectId]: { providerInstances: { [instanceId]: { enabled: true } } },
@@ -521,7 +520,7 @@ describe("serverSettings helpers", () => {
     };
     const provider = {
       instanceId,
-      driver: ProviderDriverKind.make("codex"),
+      driver: ProviderDriverKind.make("pi"),
       enabled: true,
       installed: true,
       version: null,
@@ -1059,11 +1058,21 @@ describe("synchronized model preferences", () => {
 
 describe("resolveSpeechPostProcessingModelSelection", () => {
   it("follows the text generation model until a usable cleanup model is set", () => {
-    const textGeneration = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna");
-    const cleanup = createModelSelection(ProviderInstanceId.make("claudeAgent"), "claude-haiku", [
-      { id: "effort", value: "low" },
+    const textGeneration = createModelSelection(ProviderInstanceId.make("pi"), "default");
+    const cleanup = createModelSelection(ProviderInstanceId.make("pi_work"), "default", [
+      { id: "reasoningEffort", value: "low" },
     ]);
-    const base = { ...DEFAULT_SERVER_SETTINGS, textGenerationModelSelection: textGeneration };
+    const base = {
+      ...DEFAULT_SERVER_SETTINGS,
+      textGenerationModelSelection: textGeneration,
+      providerInstances: {
+        [ProviderInstanceId.make("pi_work")]: {
+          driver: ProviderDriverKind.make("pi"),
+          enabled: true,
+          config: {},
+        },
+      },
+    };
     expect(resolveSpeechPostProcessingModelSelection(base)).toBe(textGeneration);
     const pinned = applyServerSettingsPatch(base, { speechPostProcessingModelSelection: cleanup });
     expect(resolveSpeechPostProcessingModelSelection(pinned)).toEqual(cleanup);
@@ -1071,8 +1080,8 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
       resolveSpeechPostProcessingModelSelection({
         ...pinned,
         providerInstances: {
-          [ProviderInstanceId.make("claudeAgent")]: {
-            driver: ProviderDriverKind.make("claudeAgent"),
+          [ProviderInstanceId.make("pi_work")]: {
+            driver: ProviderDriverKind.make("pi"),
             enabled: false,
             config: {},
           },
@@ -1082,7 +1091,7 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     expect(
       resolveSpeechPostProcessingModelSelection(pinned, [
         {
-          instanceId: "claudeAgent",
+          instanceId: "pi_work",
           enabled: true,
           installed: true,
           supportsTextGeneration: false,

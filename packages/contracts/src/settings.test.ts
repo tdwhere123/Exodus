@@ -494,6 +494,45 @@ describe("resolveProjectProviderInstanceEnabled", () => {
     };
     expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(false);
   });
+
+  it("keeps a non-Pi instance disabled even when a project override sets enabled", () => {
+    const retiredId = ProviderInstanceId.make("codex");
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        [retiredId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+      },
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [retiredId]: { enabled: true } } },
+      },
+    };
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, retiredId)).toBe(false);
+    expect(resolveProjectProviderInstanceEnabled(settings, null, retiredId)).toBe(false);
+  });
+
+  it("does not treat a project override as enabling an unconfigured non-Pi default", () => {
+    const retiredId = ProviderInstanceId.make("claudeAgent");
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [retiredId]: { enabled: true } } },
+      },
+    };
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, retiredId)).toBe(false);
+  });
+
+  it("still lets a project enable a Pi instance the machine disabled", () => {
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        [instanceId]: { driver: ProviderDriverKind.make("pi"), enabled: false },
+      },
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [instanceId]: { enabled: true } } },
+      },
+    };
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(true);
+  });
 });
 
 describe("requiredScopesForProjectMutation", () => {

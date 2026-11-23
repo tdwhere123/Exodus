@@ -1,6 +1,6 @@
 # Dictation cleanup
 
-Checks the shipped cleanup prompt and Codex text generation path on synthetic transcripts. No microphone or audio service is used. Run from `evals/` with a configured Codex login:
+Checks the shipped cleanup prompt and Pi text generation path on synthetic transcripts. No microphone or audio service is used. Run from `evals/` with a configured Pi login:
 
 ```sh
 pnpm voice-cleanup --model <model> --out runs/voice
