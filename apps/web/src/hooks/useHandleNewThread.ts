@@ -58,6 +58,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
+import { coercePiRuntimeModelSelection, filterPiRuntimeProviders } from "../piRuntime";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 
@@ -205,19 +206,28 @@ export function createNewThreadHandler(router: AnyRouter) {
       project?.id ?? null,
       project,
     );
-    const configuredDefaultModelSelection = projectSettings.settings.defaultModelSelection ?? null;
+    const piProviders = filterPiRuntimeProviders(
+      environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+    );
+    const configuredDefaultModelSelection = coercePiRuntimeModelSelection(
+      piProviders,
+      projectSettings.settings.defaultModelSelection ?? null,
+    );
     const fallbackResolution = resolveNewThreadModelSelection({
       defaultSelection:
         configuredDefaultModelSelection ??
         (carryModelSelection || useComposerDraftStore.getState().stickyActiveProvider !== null
           ? null
           : resolveProjectDefaultProviderModelSelection(
-              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+              piProviders,
               targetServerSettings,
               projectRef.projectId,
             )),
-      fallbackSelection: targetServerSettings.fallbackModelSelection ?? null,
-      providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+      fallbackSelection: coercePiRuntimeModelSelection(
+        piProviders,
+        targetServerSettings.fallbackModelSelection ?? null,
+      ),
+      providers: piProviders,
       settings: targetServerSettings,
       projectId: projectRef.projectId,
       now: Date.now(),

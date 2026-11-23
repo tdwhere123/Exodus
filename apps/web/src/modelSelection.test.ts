@@ -971,7 +971,8 @@ describe("instance-scoped model selection", () => {
         supportsTextGeneration: false,
       }),
       provider({
-        instanceId: "codex",
+        provider: ProviderDriverKind.make("pi"),
+        instanceId: "pi",
         models: ["gpt-5.6-luna"],
       }),
     ];
@@ -984,18 +985,22 @@ describe("instance-scoped model selection", () => {
     };
 
     expect(resolveAppModelSelectionState(settings, providers).instanceId).toBe(
-      ProviderInstanceId.make("codex"),
+      ProviderInstanceId.make("pi"),
     );
   });
   it("falls back to the text generation default, not the chat default, for a removed model", () => {
-    const codex = provider({ instanceId: "codex", models: ["gpt-6-astra", "gpt-6-luna"] });
+    const pi = provider({
+      provider: ProviderDriverKind.make("pi"),
+      instanceId: "pi",
+      models: ["gpt-6-astra", "gpt-6-luna"],
+    });
     const providers = [
-      { ...codex, models: codex.models.map((m, i) => (i === 0 ? { ...m, isDefault: true } : m)) },
+      { ...pi, models: pi.models.map((m, i) => (i === 0 ? { ...m, isDefault: true } : m)) },
     ];
     const settings: UnifiedSettings = {
       ...settingsWithProviderInstances(),
       textGenerationModelSelection: createModelSelection(
-        ProviderInstanceId.make("codex"),
+        ProviderInstanceId.make("pi"),
         "gpt-5.6-luna",
       ),
     };
@@ -1015,7 +1020,11 @@ describe("instance-scoped model selection", () => {
       }),
       supportsTextGeneration: false,
     };
-    const supported = provider({ instanceId: "codex", models: ["gpt-5.6-sol"] });
+    const supported = provider({
+      provider: ProviderDriverKind.make("pi"),
+      instanceId: "pi",
+      models: ["gpt-5.6-sol"],
+    });
     const settings = {
       ...settingsWithProviderInstances(),
       textGenerationModelSelection: createModelSelection(instanceId, "gemini-3.1-pro"),
@@ -1081,47 +1090,6 @@ describe("instance-scoped model selection", () => {
         .get(pi.instanceId)
         ?.map((option) => option.slug),
     ).toEqual(["default", "demo/demo-model", "unknown/model"]);
-  });
-});
-
-describe("resolveAppModelSelectionState with the opencode plan agent", () => {
-  const instanceId = ProviderInstanceId.make("opencode");
-  const model = "opencode/gpt-5.4";
-  const opencode: ServerProvider = {
-    ...provider({ provider: ProviderDriverKind.make("opencode"), instanceId: "opencode" }),
-    models: [
-      {
-        slug: model,
-        name: model,
-        isCustom: false,
-        capabilities: {
-          optionDescriptors: [
-            {
-              id: "agent",
-              label: "Agent",
-              type: "select",
-              options: [
-                { id: "build", label: "Build", isDefault: true },
-                { id: "plan", label: "Plan" },
-              ],
-              currentValue: "build",
-            },
-          ],
-        },
-      },
-    ],
-  };
-  const settings: UnifiedSettings = {
-    ...DEFAULT_UNIFIED_SETTINGS,
-    textGenerationModelSelection: createModelSelection(instanceId, model, [
-      { id: "agent", value: "plan" },
-    ]),
-  };
-
-  it("keeps a stored plan agent this device did not pick", () => {
-    expect(resolveAppModelSelectionState(settings, [opencode])).toEqual(
-      createModelSelection(instanceId, model, [{ id: "agent", value: "plan" }]),
-    );
   });
 });
 

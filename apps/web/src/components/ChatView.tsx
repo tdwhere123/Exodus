@@ -221,6 +221,7 @@ import {
   resolveThreadOpenRoute,
   type SideChatParentPanel,
 } from "~/lib/sideChatPane";
+import { coercePiRuntimeModelSelection, filterPiRuntimeProviders } from "../piRuntime";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
@@ -309,7 +310,6 @@ import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
-import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
@@ -824,24 +824,33 @@ export default function ChatView(props: ChatViewProps) {
     }
   }
   const nowMinute = useNowMinute();
+  const draftPiProviders = draftThread
+    ? filterPiRuntimeProviders(providersByEnvironment.get(draftThread.environmentId) ?? [])
+    : [];
   const draftDefaultModelSelection = draftThread
-    ? resolveProjectSettings(
-        settings,
-        fallbackDraftProject?.id ?? null,
-        fallbackDraftProject ?? undefined,
-      ).settings.defaultModelSelection
+    ? coercePiRuntimeModelSelection(
+        draftPiProviders,
+        resolveProjectSettings(
+          settings,
+          fallbackDraftProject?.id ?? null,
+          fallbackDraftProject ?? undefined,
+        ).settings.defaultModelSelection,
+      )
     : null;
   const draftModelResolution = draftThread
     ? resolveNewThreadModelSelection({
         defaultSelection:
           draftDefaultModelSelection ??
           resolveProjectDefaultProviderModelSelection(
-            providersByEnvironment.get(draftThread.environmentId) ?? [],
+            draftPiProviders,
             settings,
             draftThread.projectId,
           ),
-        fallbackSelection: settings.fallbackModelSelection,
-        providers: providersByEnvironment.get(draftThread.environmentId) ?? [],
+        fallbackSelection: coercePiRuntimeModelSelection(
+          draftPiProviders,
+          settings.fallbackModelSelection,
+        ),
+        providers: draftPiProviders,
         settings,
         projectId: draftThread.projectId,
         now: Date.parse(`${nowMinute}:00Z`),
@@ -1411,7 +1420,7 @@ export default function ChatView(props: ChatViewProps) {
     autoUpdateEnvironments,
   });
   const providerInstanceEntries = providerInstanceEntriesFor(
-    providerStatuses,
+    filterPiRuntimeProviders(providerStatuses),
     settings,
     activeProject?.id ?? null,
   );
@@ -2741,7 +2750,7 @@ export default function ChatView(props: ChatViewProps) {
     const defaultSelection =
       draftDefaultModelSelection ??
       resolveProjectDefaultProviderModelSelection(
-        providerStatuses,
+        filterPiRuntimeProviders(providerStatuses),
         settings,
         draftThread?.projectId ?? null,
       );
@@ -3798,14 +3807,6 @@ export default function ChatView(props: ChatViewProps) {
                                 effortLabel={providerSubagentEffortLabel}
                                 status={providerSubagentStatus}
                                 onOpenParent={parentThreadLink?.open ?? null}
-                                actions={
-                                  selectedProviderEntry?.driverKind === "antigravity" ? (
-                                    <NativeChildWorkDialog
-                                      environmentId={environmentId}
-                                      threadId={threadId}
-                                    />
-                                  ) : null
-                                }
                               />
                             ) : null}
                             {!composerMounted ? null : (
