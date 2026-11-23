@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { cursorRateModel } from "@t3tools/provider-cursor/server/accountUsage";
 import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
+
 import {
   cacheSavingsUsd,
   createOverrideRateTable,
@@ -9,6 +9,13 @@ import {
   parseRateTable,
   priceUsage,
 } from "./usagePricing.ts";
+
+const cursorRateModel = (model: string): string => {
+  const base = model
+    .replace(/^cursor-/, "")
+    .replace(/(?:-thinking)?(?:-(?:none|minimal|low|medium|high|xhigh|max))?(?:-fast)?$/, "");
+  return base.startsWith("grok-") ? `xai/${base}` : base;
+};
 
 const rate = (input: number, cacheRead?: number) => ({
   input_cost_per_token: input,

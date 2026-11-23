@@ -13,10 +13,12 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
-import { CursorProviderCapabilitiesV2 } from "@t3tools/provider-cursor/testing";
-import { makeGrokAcpAdapterFlavor } from "@t3tools/provider-grok/testing";
+import {
+  ClaudeProviderCapabilitiesV2,
+  CodexProviderCapabilitiesV2,
+  CursorProviderCapabilitiesV2,
+  GrokProviderCapabilitiesV2,
+} from "./testkit/testProviderCapabilities.ts";
 import * as CommandPolicy from "./CommandPolicy.ts";
 
 const commandId = CommandId.make("command-policy-test");
@@ -215,12 +217,7 @@ it("queues a steer for a provider that cannot steer either way", () => {
 
 // regression: #27014 a Grok follow-up cancels the foreground tool the user wanted to finish
 it("does not steer a Grok follow-up by interrupting its running turn", () => {
-  const grok = makeGrokAcpAdapterFlavor(
-    { makeRuntime: () => Effect.never } as unknown as Parameters<
-      typeof makeGrokAcpAdapterFlavor
-    >[0],
-    "/home/ada",
-  ).capabilities;
+  const grok = GrokProviderCapabilitiesV2;
   const projection = dispatchProjection(grok);
   for (const deliveryIntent of ["auto", "steer"] as const) {
     const mode = CommandPolicy.resolveMessageDispatchIntent(
@@ -237,12 +234,7 @@ it("does not steer a Grok follow-up by interrupting its running turn", () => {
 
 // regression: #37326 a steered Grok follow-up waits for the turn to end instead of interjecting
 it("steers a Grok follow-up into its running turn without restarting it", () => {
-  const grok = makeGrokAcpAdapterFlavor(
-    { makeRuntime: () => Effect.never } as unknown as Parameters<
-      typeof makeGrokAcpAdapterFlavor
-    >[0],
-    "/home/ada",
-  ).capabilities;
+  const grok = GrokProviderCapabilitiesV2;
   const mode = CommandPolicy.resolveMessageDispatchIntent(
     dispatchProjection(grok),
     { type: "start_immediately" },
