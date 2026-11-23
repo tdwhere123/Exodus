@@ -1,0 +1,147 @@
+import {
+  SourceRef,
+  SourceId,
+  SourcePageCursor,
+  Revision,
+  type InternalFault,
+  type SourceReader,
+  type SourceReadRequest,
+} from "@t3tools/contracts/exodus";
+import { NonNegativeInt } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+const Cursor = Schema.fromJsonString(Schema.Tuple([SourceId, Revision, NonNegativeInt]));
+const encodeCursor = Schema.encodeSync(Cursor);
+const decodeCursor = Schema.decodeUnknownOption(Cursor);
+const decodeSource = Schema.decodeUnknownEffect(SourceRef);
+
+const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
+  sql: SqlClient.SqlClient,
+  sourceId: SourceId,
+) {
+  const [row] = yield* sql<{
+    readonly sourceId: string;
+    readonly ownerKind: string;
+    readonly ownerId: string;
+    readonly nativeKind: string;
+    readonly nativeScopeId: string;
+    readonly nativeId: string;
+    readonly authorKind: string;
+    readonly authorBotId: string | null;
+    readonly revision: number;
+    readonly digest: string;
+    readonly publicationStatus: string;
+    readonly createdAt: string;
+    readonly deletedAt: string | null;
+  }>`
+    SELECT source_id AS sourceId, owner_kind AS ownerKind, owner_id AS ownerId,
+           native_kind AS nativeKind, native_scope_id AS nativeScopeId, native_id AS nativeId,
+           author_kind AS authorKind, author_bot_id AS authorBotId, revision, digest,
+           publication_status AS publicationStatus, created_at AS createdAt, deleted_at AS deletedAt
+    FROM exodus_source_refs WHERE source_id = ${sourceId}
+  `.pipe(NodeSqliteClient.readOnly);
+  if (row === undefined) return undefined;
+
+  const {
+    ownerKind,
+    ownerId,
+    nativeKind,
+    nativeScopeId,
+    nativeId,
+    authorKind,
+    authorBotId,
+    ...ref
+  } = row;
+  return yield* decodeSource({
+    ...ref,
+    owner: {
+      kind: ownerKind,
+      botId: ownerId,
+      roomId: ownerId,
+      projectId: ownerId,
+      workItemId: ownerId,
+    },
+    locator: {
+      kind: nativeKind,
+      threadId: nativeScopeId,
+      roomId: nativeScopeId,
+      projectId: nativeScopeId,
+      workItemId: nativeScopeId,
+      messageId: nativeId,
+      path: nativeId,
+      artifactId: nativeId,
+    },
+    author: { kind: authorKind, botId: authorBotId },
+  });
+});
+
+type FormalBodyPage =
+  | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
+  | { readonly kind: "not_found" | "revision_mismatch" | "deleted" };
+
+export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (host: {
+  // The closure binds a trusted reader, such as an authorized server binding.
+  readonly authorize: (source: SourceRef) => Effect.Effect<boolean, InternalFault>;
+  // The formal owner must read the specified revision and digest, or report why it cannot.
+  readonly readBodyPage: (
+    source: SourceRef,
+    range: { readonly offset: number; readonly limit: number },
+  ) => Effect.Effect<FormalBodyPage, InternalFault>;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const resolve = Effect.fn("ExodusSourceReader.resolve")(function* (request: SourceReadRequest) {
+    const source = yield* readSource(sql, request.sourceRef).pipe(
+      Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+    );
+    if (source === undefined) return { kind: "not_found" } as const;
+    if (!(yield* host.authorize(source))) return { kind: "unauthorized" } as const;
+    if (source.deletedAt !== null) return { kind: "deleted" } as const;
+    if (source.revision !== request.revision) return { kind: "revision_mismatch" } as const;
+    return { kind: "resolved", source } as const;
+  });
+
+  const read: SourceReader["read"] = Effect.fn("ExodusSourceReader.read")(function* (request) {
+    const resolved = yield* resolve(request);
+    if (resolved.kind !== "resolved") return resolved;
+
+    const { sourceRef, revision, limit, cursor } = request;
+    const decoded =
+      cursor === null
+        ? Option.some([sourceRef, revision, 0] as const)
+        : decodeCursor(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (Option.isNone(decoded) || decoded.value[0] !== sourceRef || decoded.value[1] !== revision) {
+      return { kind: "revision_mismatch" };
+    }
+
+    const offset = decoded.value[2];
+    const page = yield* host.readBodyPage(resolved.source, { offset, limit });
+    // Formal readers may do I/O. Do not hold a SQL transaction while they run.
+    const current = yield* resolve(request);
+    if (current.kind !== "resolved") return current;
+    if (page.kind !== "page") return page;
+
+    const { text, hasMore } = page;
+    const nextOffset = offset + text.length;
+    if (
+      text.length > limit ||
+      (hasMore && (text.length === 0 || !Number.isSafeInteger(nextOffset)))
+    ) {
+      return yield* Effect.fail({ _tag: "internal_fault" } as const);
+    }
+    return {
+      kind: "page",
+      source: { sourceId: sourceRef, revision },
+      text,
+      nextCursor: hasMore
+        ? SourcePageCursor.make(
+            Buffer.from(encodeCursor([sourceRef, revision, nextOffset])).toString("base64url"),
+          )
+        : null,
+    };
+  });
+  return { read } satisfies SourceReader;
+});

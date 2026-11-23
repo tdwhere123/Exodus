@@ -1,0 +1,65 @@
+import { CommandId, OrchestrationV2Command, type ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+type CommandSchema = (typeof OrchestrationV2Command.members)[number];
+const ThreadCreate = OrchestrationV2Command.members.find(
+  (
+    member,
+  ): member is Extract<CommandSchema, { readonly Type: { readonly type: "thread.create" } }> =>
+    member.fields.type.literal === "thread.create",
+)!;
+const MessageDispatch = OrchestrationV2Command.members.find(
+  (
+    member,
+  ): member is Extract<CommandSchema, { readonly Type: { readonly type: "message.dispatch" } }> =>
+    member.fields.type.literal === "message.dispatch",
+)!;
+
+export const ExodusDispatchEffect = Schema.Struct({
+  type: Schema.Literal("exodus.native.dispatch"),
+  create: Schema.NullOr(
+    ThreadCreate.mapFields(
+      ({
+        threadId: _threadId,
+        commandId: _commandId,
+        initialMessage: _initialMessage,
+        ...fields
+      }) => fields,
+    ),
+  ),
+  message: MessageDispatch.mapFields(
+    ({ threadId: _threadId, commandId: _commandId, ...fields }) => fields,
+  ),
+});
+export type ExodusDispatchEffect = typeof ExodusDispatchEffect.Type;
+
+type NativeDispatchCommand = Extract<
+  OrchestrationV2Command,
+  { readonly type: "thread.create" | "message.dispatch" }
+>;
+
+export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(function* <E, R>(
+  native: (command: NativeDispatchCommand) => Effect.Effect<unknown, E, R>,
+  input: {
+    readonly id: string;
+    readonly threadId: ThreadId;
+    readonly request: ExodusDispatchEffect;
+  },
+) {
+  const { id, threadId, request } = input;
+  // T3 reconciles the native receipt under its dispatch lock before executing either command.
+  // The creation key belongs to the binding's stable native target, not the delivery.
+  if (request.create !== null) {
+    yield* native({
+      ...request.create,
+      threadId,
+      commandId: CommandId.make(`server:exodus:create:${threadId}`),
+    });
+  }
+  yield* native({
+    ...request.message,
+    threadId,
+    commandId: CommandId.make(`server:exodus:dispatch:${id}`),
+  });
+});

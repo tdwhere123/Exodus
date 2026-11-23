@@ -31,8 +31,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
+import { ExodusDispatchEffect } from "../exodus/effects/DispatchEffect.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
+  ExodusDispatchEffect,
   Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
     sourceRunId: RunId,
@@ -152,6 +154,10 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "attachment.cleanup",
   "thread-title.generate",
   "delegated-tasks.stop",
+] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+
+export const RECONCILE_BEFORE_RETRY_EFFECT_TYPES = [
+  ExodusDispatchEffect.fields.type.literal,
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
 
 export const PROCESS_BOUND_EFFECT_TYPES = [
@@ -368,17 +374,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 }
               )
             )
-            AND (
-              (
-                candidate.effect_type = 'thread-title.generate'
-                AND active.effect_type = 'thread-title.generate'
-              )
-              OR
-              (
-                candidate.effect_type != 'thread-title.generate'
-                AND active.effect_type != 'thread-title.generate'
-              )
-            )
+            -- Native command admission has its own lane and must not wait for a provider effect.
+            AND (candidate.effect_type = 'thread-title.generate') =
+                (active.effect_type = 'thread-title.generate')
+            AND (candidate.effect_type = ${ExodusDispatchEffect.fields.type.literal}) =
+                (active.effect_type = ${ExodusDispatchEffect.fields.type.literal})
         )
         AND ${
           maxRunningTitleGenerations === undefined
@@ -569,7 +569,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             updated_at = ${now},
             last_error = 'Requeued after the previous server process ended.'
           WHERE status = 'running'
-            AND effect_type IN ${sql.in(REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS)}
+            AND effect_type IN ${sql.in([
+              ...REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
+              ...RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
+            ])}
           RETURNING effect_id
         `;
         if (requeuedRows.length > 0) yield* notifyAvailable(requeuedRows.length);

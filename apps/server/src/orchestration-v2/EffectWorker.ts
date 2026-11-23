@@ -32,6 +32,7 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
+import { dispatchNative } from "../exodus/effects/DispatchEffect.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
@@ -696,6 +697,17 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
+          case "exodus.native.dispatch":
+            return dispatchNative(threads.dispatch, { ...effect, request: effect.request }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
           case "delegated-tasks.stop":
             return threads
               .stopDelegatedTasks({
@@ -719,23 +731,24 @@ export const layerExecutor: Layer.Layer<
   }),
 );
 
-// A running effect blocks later work on its thread and its lease is never reclaimed in-process,
-// so a stop that hangs must give up and fall through to the normal retry/fail path.
-const DELEGATED_TASKS_STOP_TIMEOUT = Duration.seconds(30);
+// A running effect blocks its lane on this thread. Bound these calls so a hung operation
+// reaches the normal retry/fail path instead of holding its lease indefinitely.
+const BOUNDED_EFFECT_TIMEOUT = Duration.seconds(30);
 
 const boundExecution =
   (effect: EffectOutbox.OrchestrationEffectV2) =>
   (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
-    effect.request.type === "delegated-tasks.stop"
+    effect.request.type === "delegated-tasks.stop" ||
+    effect.request.type === "exodus.native.dispatch"
       ? execution.pipe(
           Effect.timeoutOrElse({
-            duration: DELEGATED_TASKS_STOP_TIMEOUT,
+            duration: BOUNDED_EFFECT_TIMEOUT,
             orElse: () =>
               Effect.fail(
                 new OrchestrationEffectExecutionError({
                   effectId: effect.id,
                   effectType: effect.request.type,
-                  cause: `Timed out after ${Duration.format(DELEGATED_TASKS_STOP_TIMEOUT)}.`,
+                  cause: `Timed out after ${Duration.format(BOUNDED_EFFECT_TIMEOUT)}.`,
                 }),
               ),
           }),
@@ -887,9 +900,10 @@ export const layerWithOptions = (
         effect: EffectOutbox.OrchestrationEffectV2,
         cause: Cause.Cause<unknown>,
       ) =>
-        EffectOutbox.REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS.some(
-          (effectType) => effectType === effect.request.type,
-        )
+        [
+          ...EffectOutbox.REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
+          ...EffectOutbox.RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
+        ].some((effectType) => effectType === effect.request.type)
           ? requeueClaim(effect, cause)
           : terminalizeClaim(effect, cause);
 

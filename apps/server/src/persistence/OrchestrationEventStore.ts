@@ -14,6 +14,7 @@ import {
   ThreadId,
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
+import type { DomainEvent } from "@t3tools/contracts/exodus";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -23,9 +24,12 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
+import * as ExodusEvents from "../exodus/persistence/DomainEvents.ts";
 
 import {
   toPersistenceDecodeError,
@@ -99,6 +103,23 @@ export class OrchestrationEventStore extends Context.Service<
 
     /** Replay from a cursor below this misses pruned events; resync from a snapshot instead. */
     readonly prunedThroughSequence: Effect.Effect<number, OrchestrationEventStoreError>;
+
+    readonly appendExodusEvents: (
+      events: ReadonlyArray<DomainEvent>,
+    ) => Effect.Effect<void, OrchestrationEventStoreError>;
+    readonly latestExodusSequence: Effect.Effect<number, OrchestrationEventStoreError>;
+    readonly readExodusEventsPage: (
+      input: Parameters<typeof ExodusEvents.readPage>[1],
+    ) => Effect.Effect<
+      ReadonlyArray<{ readonly sequence: number; readonly event: DomainEvent }>,
+      OrchestrationEventStoreError
+    >;
+    readonly notifyExodusCommitted: Effect.Effect<void>;
+    readonly subscribeExodusCommits: Effect.Effect<
+      { readonly streamId: string; readonly commits: PubSub.Subscription<void> },
+      never,
+      Scope.Scope
+    >;
 
     /** Unknown event types fail unless skipUnknownEventTypes logs and drops them; only client replay may opt in. */
     readonly readApplicationEvents: (input: {
@@ -292,6 +313,8 @@ function toPersistenceSqlOrDecodeError(sqlOperation: string, decodeOperation: st
 const makeEventStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const committedEvents = yield* PubSub.unbounded<ApplicationStoredEvent>();
+  const exodusCommits = yield* PubSub.sliding<void>(1);
+  const exodusStreamId = uuidV4Unsafe();
   const promptHints = new Map<string, number>();
   const restoredPayloadJson = sql`CASE
     WHEN orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')
@@ -765,6 +788,31 @@ const makeEventStore = Effect.gen(function* () {
     latestAgentSequence,
     latestApplicationSequence,
     prunedThroughSequence,
+    appendExodusEvents: (events) =>
+      ExodusEvents.append(sql, events).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "OrchestrationEventStore.appendExodusEvents:insert",
+            "OrchestrationEventStore.appendExodusEvents:encode",
+          ),
+        ),
+      ),
+    latestExodusSequence: ExodusEvents.latestSequence(sql).pipe(
+      Effect.mapError(toPersistenceSqlError("OrchestrationEventStore.latestExodusSequence:query")),
+    ),
+    readExodusEventsPage: (input) =>
+      ExodusEvents.readPage(sql, input).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "OrchestrationEventStore.readExodusEventsPage:query",
+            "OrchestrationEventStore.readExodusEventsPage:decode",
+          ),
+        ),
+      ),
+    notifyExodusCommitted: PubSub.publish(exodusCommits, undefined).pipe(Effect.asVoid),
+    subscribeExodusCommits: PubSub.subscribe(exodusCommits).pipe(
+      Effect.map((commits) => ({ streamId: exodusStreamId, commits })),
+    ),
     readApplicationEvents: catchUpApplicationEvents,
     publishCommitted: (events) => PubSub.publishAll(committedEvents, events).pipe(Effect.asVoid),
     streamApplicationEvents,

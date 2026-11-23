@@ -8,3 +8,4 @@ export * from "./projection.ts";
 export * from "./evidence.ts";
 export * from "./sources.ts";
 export * from "./experience.ts";
+export * from "./rpc.ts";
