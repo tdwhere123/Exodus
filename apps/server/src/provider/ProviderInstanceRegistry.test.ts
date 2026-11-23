@@ -62,11 +62,17 @@ const FakeDriver: AnyProviderDriver = {
         streamChanges: Stream.empty,
         applyUsageLimits: () => Effect.void,
         resolveMaintenance: () =>
-          Effect.fail(new ProviderDriverError({ detail: "unused" })),
+          Effect.fail(
+            new ProviderDriverError({
+              driver: driverKind,
+              instanceId: input.instanceId,
+              detail: "unused",
+            }),
+          ),
       },
       orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
       textGeneration: {} as ProviderInstance["textGeneration"],
-    } satisfies ProviderInstance),
+    } as unknown as ProviderInstance),
 };
 
 const layerTest = Layer.mergeAll(

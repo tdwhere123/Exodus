@@ -28,14 +28,14 @@ function piProvider(
   overrides: Record<string, unknown> = {},
 ): ServerConfig["providers"][number] {
   return {
-    instanceId,
-    driver: "pi",
+    instanceId: ProviderInstanceId.make(instanceId),
+    driver: ProviderDriverKind.make("pi"),
     enabled: true,
     installed: true,
     auth: { status: "authenticated" },
     models: [{ slug: "test", name: "Test", capabilities: null }],
     ...overrides,
-  } as ServerConfig["providers"][number];
+  } as unknown as ServerConfig["providers"][number];
 }
 
 describe("mobile model options", () => {
@@ -588,7 +588,9 @@ describe("synchronized mobile model visibility", () => {
         }),
         piProvider("claudeAgent", {
           driver: "claudeAgent",
-          models: [{ slug: "claude-sonnet-5", name: "Sonnet", isCustom: false, capabilities: null }],
+          models: [
+            { slug: "claude-sonnet-5", name: "Sonnet", isCustom: false, capabilities: null },
+          ],
         }),
       ],
       managedPolicy: {

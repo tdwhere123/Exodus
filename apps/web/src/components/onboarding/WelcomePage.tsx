@@ -34,7 +34,7 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
@@ -1487,8 +1487,6 @@ function ImportCandidateRow({
 }
 
 const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
-  claudeAgent: "Claude Code",
-  codex: "Codex",
   pi: "Pi",
 };
 function useImportSourcesLabel() {

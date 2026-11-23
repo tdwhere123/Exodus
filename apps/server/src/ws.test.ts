@@ -2349,43 +2349,6 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-it.effect("ACP registry RPCs fail because the registry is unavailable", () =>
-  Effect.gen(function* () {
-    const client = yield* RpcTest.makeClient(WsRpcGroup).pipe(
-      Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("acp-test"),
-            subject: "acp-test",
-            method: "browser-session-cookie",
-            scopes: [],
-          },
-          {},
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
-        ).pipe(
-          Layer.provide(layerUnusedConfigRpcServices),
-          Layer.merge(
-            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
-          ),
-        ),
-      ),
-    );
-    const result = yield* client[WS_METHODS.serverSearchAcpRegistry]({ query: "pi" }).pipe(Effect.exit);
-    assert.isTrue(Exit.isFailure(result));
-    const error = Cause.squash(result.cause as never);
-    assert.equal((error as { reason?: string }).reason, "registry_unavailable");
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
-      ),
-    ),
-  ),
-);
-
 const workflowTags = [
   WS_METHODS.workflowsGet,
   WS_METHODS.workflowsAnswer,

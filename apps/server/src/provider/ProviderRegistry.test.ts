@@ -31,7 +31,6 @@ import {
   type ServerSettings as ContractServerSettings,
 } from "@t3tools/contracts";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { WindowsShellEnvironment } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
@@ -282,7 +281,6 @@ function booleanDescriptor(id: string, label: string) {
     type: "boolean" as const,
   };
 }
-
 
 function makeMutableServerSettingsService(
   initial: ContractServerSettings = DEFAULT_SERVER_SETTINGS,
@@ -778,10 +776,10 @@ it.layer(
       );
     });
 
-    it("retains ACP Registry models while discovery has not completed", () => {
+    it("lets a ready listing replace the previous catalog", () => {
       const previousProvider = {
-        instanceId: ProviderInstanceId.make("acpRegistry_codex"),
-        driver: ProviderDriverKind.make("acpRegistry"),
+        instanceId: ProviderInstanceId.make("pi"),
+        driver: ProviderDriverKind.make("pi"),
         status: "ready",
         enabled: true,
         installed: true,
@@ -796,7 +794,6 @@ it.layer(
         ...previousProvider,
         checkedAt: "2026-08-13T00:01:00.000Z",
         auth: { status: "unknown" },
-        message: "Checking ACP authentication, models, and commands in the background...",
         models: [{ slug: "default", name: "Default", isCustom: false, capabilities: null }],
       } satisfies ServerProvider;
       const confirmedCheckingProvider = {
@@ -806,7 +803,7 @@ it.layer(
       const failedProbeProvider = {
         ...checkingProvider,
         status: "warning",
-        message: "ACP discovery failed.",
+        message: "Discovery failed.",
       } satisfies ServerProvider;
 
       assert.deepStrictEqual(
@@ -818,10 +815,7 @@ it.layer(
       );
       assert.deepStrictEqual(
         ProviderRegistry.mergeProviderSnapshot(previousProvider, confirmedCheckingProvider).models,
-        [
-          { slug: "default", name: "Default", isCustom: false, capabilities: null },
-          { slug: "gpt-5.6-sol", name: "GPT-5.6-Sol", isCustom: false, capabilities: null },
-        ],
+        [{ slug: "default", name: "Default", isCustom: false, capabilities: null }],
       );
       assert.deepStrictEqual(
         ProviderRegistry.mergeProviderSnapshot(previousProvider, failedProbeProvider).models,
@@ -926,42 +920,39 @@ it.layer(
       );
     });
 
-    it.each(["kiro", "claudeAgent"] as const)(
-      "keeps %s models a ready probe can omit",
-      (driver) => {
-        const previousProvider = {
-          instanceId: ProviderInstanceId.make(driver),
-          driver: ProviderDriverKind.make(driver),
-          status: "ready",
-          enabled: true,
-          installed: true,
-          auth: { status: "authenticated" },
-          checkedAt: "2026-10-30T00:00:00.000Z",
-          version: "1.0.0",
-          models: [
-            { slug: "built-in-model", name: "Built-in", isCustom: false, capabilities: null },
-            { slug: "listed-model", name: "Listed", isCustom: false, capabilities: null },
-          ],
-          slashCommands: [],
-          skills: [],
-        } as const satisfies ServerProvider;
-        const partialProvider = {
-          ...previousProvider,
-          checkedAt: "2026-10-30T00:01:00.000Z",
-          models: [previousProvider.models[0]],
-        } satisfies ServerProvider;
-
-        assert.deepStrictEqual(
-          ProviderRegistry.mergeProviderSnapshot(previousProvider, partialProvider).models,
-          [...previousProvider.models],
-        );
-      },
-    );
-
-    it("retains stale OpenCode models when a refresh fails or lists none", () => {
+    it("drops models a ready listing omitted", () => {
       const previousProvider = {
-        instanceId: ProviderInstanceId.make("opencode"),
-        driver: ProviderDriverKind.make("opencode"),
+        instanceId: ProviderInstanceId.make("pi"),
+        driver: ProviderDriverKind.make("pi"),
+        status: "ready",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        checkedAt: "2026-10-30T00:00:00.000Z",
+        version: "1.0.0",
+        models: [
+          { slug: "built-in-model", name: "Built-in", isCustom: false, capabilities: null },
+          { slug: "listed-model", name: "Listed", isCustom: false, capabilities: null },
+        ],
+        slashCommands: [],
+        skills: [],
+      } as const satisfies ServerProvider;
+      const partialProvider = {
+        ...previousProvider,
+        checkedAt: "2026-10-30T00:01:00.000Z",
+        models: [previousProvider.models[0]],
+      } satisfies ServerProvider;
+
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(previousProvider, partialProvider).models,
+        [previousProvider.models[0]],
+      );
+    });
+
+    it("retains models when a refresh fails or lists none before it is ready", () => {
+      const previousProvider = {
+        instanceId: ProviderInstanceId.make("pi"),
+        driver: ProviderDriverKind.make("pi"),
         status: "ready",
         enabled: true,
         installed: true,
@@ -993,7 +984,7 @@ it.layer(
         auth: { status: "unknown" },
         checkedAt: "2026-07-17T00:01:00.000Z",
         models: [],
-        message: "Failed to refresh OpenCode models.",
+        message: "Failed to refresh models.",
       } satisfies ServerProvider;
 
       assert.deepStrictEqual(
@@ -1002,17 +993,17 @@ it.layer(
       );
       assert.deepStrictEqual(
         ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).slashCommands,
-        previousProvider.slashCommands,
+        refreshedProvider.slashCommands,
       );
       assert.deepStrictEqual(
         ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).skills,
-        previousProvider.skills,
+        refreshedProvider.skills,
       );
 
       const emptyCatalogProvider = {
         ...refreshedProvider,
         status: "warning",
-        message: "OpenCode 2 is running, but it did not list any models yet.",
+        message: "The agent is running, but it did not list any models yet.",
         slashCommands: [],
         skills: [],
       } satisfies ServerProvider;
@@ -1021,8 +1012,8 @@ it.layer(
         emptyCatalogProvider,
       );
       assert.deepStrictEqual(mergedEmptyCatalog.models, [...previousProvider.models]);
-      assert.deepStrictEqual(mergedEmptyCatalog.slashCommands, previousProvider.slashCommands);
-      assert.deepStrictEqual(mergedEmptyCatalog.skills, previousProvider.skills);
+      assert.deepStrictEqual(mergedEmptyCatalog.slashCommands, emptyCatalogProvider.slashCommands);
+      assert.deepStrictEqual(mergedEmptyCatalog.skills, emptyCatalogProvider.skills);
     });
 
     describe("Pi model inventories", () => {
@@ -1477,32 +1468,24 @@ it.layer(
         skills: [],
       } as const satisfies ServerProvider;
 
-      it("clears models after sign-out, disable, uninstall, or an empty successful refresh", () => {
-        const emptyProvider = {
+      it("clears models on a ready empty listing and keeps them across incomplete probes", () => {
+        const emptyReady = {
           ...previousProvider,
           checkedAt: "2026-09-02T00:01:00.000Z",
           models: [],
         } satisfies ServerProvider;
-        const clearedProviders = [
-          { ...emptyProvider, status: "warning", auth: { status: "unauthenticated" } },
-          { ...emptyProvider, status: "error", auth: { status: "unauthenticated" } },
-          { ...emptyProvider, status: "disabled", enabled: false },
-          { ...emptyProvider, status: "error", enabled: false },
-          { ...emptyProvider, status: "error", installed: false, auth: { status: "unknown" } },
-          emptyProvider,
-        ] satisfies ReadonlyArray<ServerProvider>;
-
-        for (const provider of clearedProviders) {
-          const afterRemoval = ProviderRegistry.mergeProviderSnapshot(previousProvider, provider);
-          assert.deepStrictEqual(afterRemoval.models, []);
-
-          const afterFailure = ProviderRegistry.mergeProviderSnapshot(afterRemoval, {
-            ...emptyProvider,
-            status: "error",
-            auth: { status: "unknown" },
-          });
-          assert.deepStrictEqual(afterFailure.models, []);
-        }
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(previousProvider, emptyReady).models,
+          [],
+        );
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(previousProvider, {
+            ...emptyReady,
+            status: "warning",
+            auth: { status: "unauthenticated" },
+          }).models,
+          [...previousProvider.models],
+        );
       });
     });
 
@@ -1538,20 +1521,12 @@ it.layer(
         models: [],
       } as const satisfies ServerProvider;
 
-      it("keeps the saved Google account through restart health checks", () => {
+      it("does not carry a previous account through a later unknown health check", () => {
         const merged = ProviderRegistry.mergeProviderSnapshot(signedIn, restartProbe);
-        const { message: _uncheckedMessage, ...probeWithoutMessage } = restartProbe;
-        assert.deepStrictEqual(merged, {
-          ...probeWithoutMessage,
-          status: "ready",
-          auth: signedIn.auth,
-          models: signedIn.models,
-        });
-        assert.equal("message" in merged, false);
-        assert.deepStrictEqual(
-          ProviderRegistry.mergeProviderSnapshot(merged, restartProbe),
-          merged,
-        );
+        assert.deepStrictEqual(merged.auth, restartProbe.auth);
+        assert.equal(merged.status, restartProbe.status);
+        assert.equal(merged.message, restartProbe.message);
+        assert.deepStrictEqual(merged.models, signedIn.models);
       });
 
       it("does not invent an account after sign-out, disable, uninstall, or for other providers", () => {
@@ -1587,7 +1562,7 @@ it.layer(
             ...restartProbe,
             auth: { status: "unknown", type: "oauth-personal" },
           }).auth,
-          signedIn.auth,
+          { status: "unknown", type: "oauth-personal" },
         );
       });
 
@@ -3494,141 +3469,6 @@ it.layer(
       );
     });
 
-    it.effect("re-probes when settings change the codex binaryPath", () =>
-      Effect.gen(function* () {
-        const firstMissing = `t3code_codex_first_`;
-        const secondMissing = `t3code_codex_second_`;
-        const spawnedCommands: Array<string> = [];
-        const secondProbeStarted = yield* Deferred.make<void>();
-        const releaseSecondProbe = yield* Deferred.make<void>();
-        const allowLazySettingsStream = yield* Deferred.make<void>();
-        const mutableServerSettings = yield* makeMutableServerSettingsService(
-          decodeServerSettings(
-            deepMerge(encodedDefaultServerSettings, {
-              providerInstances: {
-                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
-                [ProviderInstanceId.make("codex")]: {
-                  driver: ProviderDriverKind.make("codex"),
-                  enabled: true,
-                  config: { binaryPath: firstMissing },
-                },
-              },
-            }),
-          ),
-        );
-        const serverSettings = {
-          ...mutableServerSettings,
-          streamChanges: Stream.unwrap(
-            Deferred.await(allowLazySettingsStream).pipe(
-              Effect.as(mutableServerSettings.streamChanges),
-            ),
-          ),
-        } satisfies ServerSettingsModule.ServerSettingsService["Service"];
-        const scope = yield* Scope.make();
-        yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-        const layerProviderRegistry = ProviderRegistry.layer.pipe(
-          Layer.provideMerge(
-            ProviderInstanceRegistryHydration.layer.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  PortScanner.layerTest,
-                  ProviderInstallationGate.layer,
-                  SqlitePersistence.layerMemory,
-                ),
-              ),
-            ),
-          ),
-          Layer.provideMerge(
-            Layer.succeed(ServerSettingsModule.ServerSettingsService, serverSettings),
-          ),
-          Layer.provideMerge(ServerSecretStore.layer),
-          Layer.provideMerge(
-            ServerConfig.layerTest(process.cwd(), {
-              prefix: "t3-provider-registry-",
-            }),
-          ),
-          Layer.provideMerge(layerTestHttpClient),
-          Layer.provideMerge(
-            Layer.succeed(
-              ProviderEventLoggers.ProviderEventLoggers,
-              ProviderEventLoggers.NoOpProviderEventLoggers,
-            ),
-          ),
-          Layer.provideMerge(ProviderLatestVersions.layer),
-          Layer.provideMerge(McpProviderSessions.layer),
-          Layer.provideMerge(ModelManifest.layerTest),
-          Layer.provideMerge(ResetCreditCoordinator.layerTest),
-          Layer.updateService(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
-            ChildProcessSpawner.make((command) => {
-              if (command._tag !== "StandardCommand") return spawner.spawn(command);
-              spawnedCommands.push(command.command);
-              const beforeSpawn =
-                command.command === secondMissing
-                  ? Deferred.succeed(secondProbeStarted, undefined).pipe(
-                      Effect.andThen(Deferred.await(releaseSecondProbe)),
-                    )
-                  : Effect.void;
-              return beforeSpawn.pipe(Effect.andThen(spawner.spawn(command)));
-            }),
-          ),
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-          Layer.provideMerge(layerBackgroundPolicyAlwaysRun),
-        );
-        const runtimeServices = yield* Layer.build(layerProviderRegistry).pipe(
-          Scope.provide(scope),
-        );
-
-        yield* Effect.gen(function* () {
-          const registry = yield* ProviderRegistry.ProviderRegistry;
-          const codexSnapshots = registry.streamChanges.pipe(
-            Stream.map((providers) =>
-              providers.find((provider) => provider.instanceId === "codex"),
-            ),
-            Stream.filter((provider): provider is ServerProvider => provider !== undefined),
-          );
-          const firstError = yield* Stream.toPull(
-            codexSnapshots.pipe(Stream.filter((provider) => provider.status === "error")),
-          );
-          const currentCodex = (yield* registry.getProviders).find(
-            (provider) => provider.instanceId === "codex",
-          );
-          const initialCodex =
-            currentCodex?.status === "error" ? currentCodex : (yield* firstError)[0];
-          assert.strictEqual(initialCodex?.status, "error");
-          assert.strictEqual(initialCodex?.installed, false);
-          assert.deepStrictEqual(spawnedCommands, [firstMissing]);
-
-          const pendingRebuild = yield* Stream.toPull(
-            codexSnapshots.pipe(
-              Stream.filter((provider) => provider.status === "warning" && !provider.installed),
-            ),
-          );
-          yield* serverSettings.updateSettings({
-            providerInstances: {
-              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
-              [ProviderInstanceId.make("codex")]: {
-                driver: ProviderDriverKind.make("codex"),
-                enabled: true,
-                config: { binaryPath: secondMissing },
-              },
-            },
-          });
-          yield* Deferred.succeed(allowLazySettingsStream, undefined);
-
-          yield* Deferred.await(secondProbeStarted);
-          yield* pendingRebuild;
-          const rebuiltError = yield* Stream.toPull(
-            codexSnapshots.pipe(Stream.filter((provider) => provider.status === "error")),
-          );
-          yield* Deferred.succeed(releaseSecondProbe, undefined);
-          const [reprobedCodex] = yield* rebuiltError;
-          assert.deepStrictEqual(spawnedCommands, [firstMissing, secondMissing]);
-          assert.strictEqual(reprobedCodex?.status, "error");
-          assert.strictEqual(reprobedCodex?.installed, false);
-        }).pipe(Effect.provide(runtimeServices));
-      }),
-    );
-
     it.effect("includes unavailable instance snapshots in getProviders", () =>
       Effect.gen(function* () {
         const serverSettings = yield* makeMutableServerSettingsService(
@@ -3763,9 +3603,7 @@ it.layer(
         }),
       } satisfies ServerSettingsModule.ServerSettingsService["Service"];
       const dependencies = yield* Layer.build(
-        Layer.mergeAll(
-          ServerSecretStore.layer,
-        ).pipe(
+        Layer.mergeAll(ServerSecretStore.layer).pipe(
           Layer.provideMerge(
             Layer.succeed(ServerSettingsModule.ServerSettingsService, serverSettings),
           ),

@@ -252,7 +252,7 @@ function candidate(
   return {
     path,
     title: path.split("/").at(-1)!,
-    sources: ["codex"],
+    sources: ["pi"],
     threadCount: 10,
     lastActiveAt: new Date(NOW - 60_000).toISOString(),
     alreadyImported: false,

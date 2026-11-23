@@ -27,7 +27,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import {
-  AcpRegistryOperationError,
   CommandId,
   authScopeResponse,
   AuthAccessStreamError,
@@ -50,7 +49,6 @@ import {
   type GitActionProgressEvent,
   type GitManagerServiceError,
   type MessageId,
-
   OrchestrationGetFullThreadDiffError,
   OrchestrationSearchThreadsError,
   OrchestrationV2SearchThreadError,
@@ -1627,14 +1625,6 @@ export const layerWsRpc = (
           ? effect
           : Effect.fail(rpcAuthorizationError(requiredScope));
 
-      const acpRegistryUnavailable = () =>
-        Effect.fail(
-          new AcpRegistryOperationError({
-            reason: "registry_unavailable",
-            message: "ACP Registry is not available.",
-          }),
-        );
-
       const loadAuthAccessSnapshot = () =>
         Effect.all({
           pairingLinks: serverAuth.listPairingLinks(),
@@ -2240,17 +2230,6 @@ export const layerWsRpc = (
             workspaceSnapshotsOnDemand: false,
             deferNetworkDiscovery: false,
           }),
-        [WS_METHODS.serverSearchAcpRegistry]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverPrepareAcpRegistryAgent]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverAcceptAcpRegistryUrlAuth]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverListAcpRegistrySessions]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverImportAcpRegistrySession]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverDeleteAcpRegistrySession]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverListAcpRegistryProviders]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverSetAcpRegistryProvider]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverDisableAcpRegistryProvider]: (_input) => acpRegistryUnavailable(),
-        [WS_METHODS.serverLogoutAcpRegistry]: (_input) => acpRegistryUnavailable(),
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
@@ -2443,16 +2422,6 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.providerAuthComplete]: (input) =>
           providerAuth.complete(input, currentSessionId),
-        [WS_METHODS.chatGptReconnectProfile]: (input) => providerAuth.reconnectProfile(input),
-        [WS_METHODS.chatGptImportProfile]: (input) => providerAuth.importProfile(input),
-        [WS_METHODS.chatGptHandoffSubscribe]: (input) =>
-          Stream.fail(
-            new ProviderSetupError({
-              instanceId: input.instanceId,
-              operation: "chatgpt-handoff",
-              detail: "ChatGPT handoff is not available.",
-            }),
-          ),
         [WS_METHODS.providerAuthCancel]: (input) => providerAuth.cancel(input, currentSessionId),
         [WS_METHODS.providerAuthRemoveMethod]: (input) => providerAuth.removeMethod(input),
         [WS_METHODS.providerAuthLogout]: (input) => providerAuth.logout(input),

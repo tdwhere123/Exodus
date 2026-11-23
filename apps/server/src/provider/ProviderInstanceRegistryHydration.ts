@@ -1,6 +1,6 @@
 import {
   defaultInstanceIdForDriver,
-  ProviderDriverKind,
+  PI_DRIVER_KIND,
   ProviderInstanceId,
   providerInstanceConfigEnabledFlag,
   resolveProviderInstanceEnabled,
@@ -70,7 +70,13 @@ export const deriveProviderInstanceConfigMap = (
       if (projectOverride.enabled !== true) continue;
       const instanceId = rawInstanceId as ProviderInstanceId;
       const existing = merged[instanceId];
-      if (existing === undefined || resolveProviderInstanceEnabled(existing)) continue;
+      if (
+        existing === undefined ||
+        existing.driver !== PI_DRIVER_KIND ||
+        resolveProviderInstanceEnabled(existing)
+      ) {
+        continue;
+      }
       merged[instanceId] = {
         ...existing,
         enabled: true,
@@ -87,42 +93,13 @@ export const deriveProviderInstanceConfigMap = (
 export const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
 /**
- * Dev servers run from source keep a free ACP agent that replays recorded turns, so UI checks
- * need no paid model. Bundled servers, such as desktop dev, have no agent script and skip it.
+ * Replay-agent seeding used an ACP registry driver. Pi-only builds leave
+ * settings untouched; local contract tests use the Pi test harness instead.
  */
 export const seedDevReplayInstance = Effect.fn(
   "ProviderInstanceRegistryHydration.seedDevReplayInstance",
 )(function* () {
-  const config = yield* ServerConfig.ServerConfig;
-  if (config.devUrl === undefined) return;
-  const path = yield* Path.Path;
-  const agentPath = yield* path.fromFileUrl(
-    new URL("../../scripts/dev-replay-agent.ts", import.meta.url),
-  );
-  if (!(yield* (yield* FileSystem.FileSystem).exists(agentPath))) return;
-  const commandPath = yield* HostProcess.ExecutablePath;
-  const serverSettings = yield* Settings.ServerSettingsService;
-  const existing = (yield* serverSettings.getSettings).providerInstances[DEV_REPLAY_INSTANCE_ID];
-  const existingConfig = existing?.config as Record<string, unknown> | undefined;
-  // Rewritten only when stale: the node and checkout paths can move.
-  if (
-    existingConfig?.commandPath === commandPath &&
-    (existingConfig.commandArgs as ReadonlyArray<unknown> | undefined)?.[0] === agentPath
-  ) {
-    return;
-  }
-  // Keeps user edits, such as turning the provider off.
-  const instance: ProviderInstanceConfig = {
-    displayName: "Replay (dev)",
-    ...existing,
-    driver: ProviderDriverKind.make("acpRegistry"),
-    config: { ...existingConfig, source: "local", commandPath, commandArgs: [agentPath] },
-  };
-  yield* serverSettings.updateProviderInstance({
-    operation: "upsert",
-    instanceId: DEV_REPLAY_INSTANCE_ID,
-    instance,
-  });
+  yield* Effect.void;
 });
 
 // A label is display-only, so only kind and config can change what a vault returns.

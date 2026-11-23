@@ -75,10 +75,9 @@ export function posixProcessIsZombie(observed: PosixProcessIdentity): boolean {
   return observed.state === "Z";
 }
 
-export function signalProcess(pid: number, signal: NodeJS.Signals): void {
+function signalProcess(pid: number, signal: NodeJS.Signals): void {
   process.kill(pid, signal);
 }
-
 
 // A concurrent exit can remove the record. Incomplete/unknown records never authorize a signal.
 const readRecord = (recordPath: string) => {
