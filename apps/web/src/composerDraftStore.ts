@@ -1262,14 +1262,21 @@ function composerModelIdentity(
   instanceId: ProviderInstanceId,
   model: string | undefined,
 ) {
+  const providerModels = input.providers.find(
+    (provider) => provider.instanceId === instanceId,
+  )?.models;
   const isCustom =
-    input.providers
-      .find((provider) => provider.instanceId === instanceId)
-      ?.models.some((entry) => entry.slug === model && entry.isCustom) ||
+    providerModels?.some((entry) => entry.slug === model && entry.isCustom) ||
     readInstanceCustomModels(input.settings, instanceId, input.selectedProvider).some(
       (entry) => entry.slug === model,
     );
-  return isCustom ? model : normalizeModelSlug(model, input.selectedProvider);
+  if (isCustom) return model;
+  const catalogSlug = providerModels?.find(
+    (entry) =>
+      entry.slug === model ||
+      entry.aliases?.some((alias) => alias.toLowerCase() === model?.toLowerCase()),
+  )?.slug;
+  return catalogSlug ?? normalizeModelSlug(model, input.selectedProvider);
 }
 
 export function deriveEffectiveComposerModelState(input: {

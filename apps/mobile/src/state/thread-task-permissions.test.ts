@@ -72,7 +72,7 @@ const state = vi.hoisted(() => ({
     environmentId: "secondary",
     lineage: { rootThreadId: "thread", parentThreadId: null, relationshipToParent: null },
     projectId: "project",
-    modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+    modelSelection: { instanceId: "pi", model: "gpt-5.4" },
     runtimeMode: "full-access",
     interactionMode: "default",
     runtime: null,
@@ -269,7 +269,7 @@ beforeEach(() => {
   state.thread.latestRun = null;
   state.projection = null;
   state.serverConfig = {
-    providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
+    providers: [{ instanceId: "pi", driver: "pi", enabled: true }],
     environment: { capabilities: {} },
   } as unknown as ServerConfig;
   state.pendingRequests = {
@@ -395,7 +395,7 @@ describe("mobile task permissions", () => {
     // A model picked after the last render still decides the send.
     state.draft = {
       ...state.draft,
-      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+      modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "gpt-5.5" },
     };
     await composer.onSendMessage();
     expect(state.enqueue).toHaveBeenLastCalledWith(
@@ -450,7 +450,7 @@ describe("mobile task permissions", () => {
     } as ServerConfig;
     // The thread gets the composer's mode and model only on its next send.
     const selection: ModelSelection = {
-      instanceId: ProviderInstanceId.make("codex"),
+      instanceId: ProviderInstanceId.make("pi"),
       model: "gpt-5.4",
       options: [{ id: "reasoningEffort", value: "xhigh" }],
     };
@@ -536,7 +536,7 @@ describe("mobile task permissions", () => {
     vi.clearAllMocks();
     state.serverConfig = {
       ...state.serverConfig,
-      providers: [{ instanceId: "codex", driver: "codex", enabled: false }],
+      providers: [{ instanceId: "pi", driver: "pi", enabled: false }],
     } as unknown as ServerConfig;
     state.draft = { ...state.draft, attachments: [] };
     expect(await useThreadComposerState({ startSideChat }).onSendMessage()).toBeNull();
@@ -565,7 +565,7 @@ describe("mobile task permissions", () => {
   it("queues a goal command with the thread's settings and leaves the draft alone", async () => {
     state.grantedEnvironments.add("secondary");
     state.draft.modelSelection = {
-      instanceId: ProviderInstanceId.make("claudeAgent"),
+      instanceId: ProviderInstanceId.make("pi"),
       model: "claude-sonnet-5-5",
     };
     Object.assign(state.draft, { runtimeMode: "approval-required" });
@@ -694,12 +694,13 @@ it.each(["cancelled", "expired"] as const)(
 describe("mobile handoff preview and submission", () => {
   it("follows project enablement and provider availability for the selected destination", async () => {
     state.grantedEnvironments.add("secondary");
-    const instanceId = ProviderInstanceId.make("antigravity");
+    const instanceId = ProviderInstanceId.make("pi_work");
     const projectId = ProjectId.make(state.thread.projectId);
     const selection = { instanceId, model: "gemini" };
+    const source = { instanceId: ProviderInstanceId.make("pi"), model: "gpt-5.4" };
     const provider = {
       instanceId,
-      driver: ProviderDriverKind.make("antigravity"),
+      driver: ProviderDriverKind.make("pi"),
       enabled: false,
       installed: true,
       auth: { status: "authenticated" as const },
@@ -720,9 +721,13 @@ describe("mobile handoff preview and submission", () => {
       },
     } as unknown as ServerConfig;
     state.draft.modelSelection = selection;
-    const source = v2Projection.thread.modelSelection;
     state.projection = {
       ...v2Projection,
+      thread: {
+        ...v2Projection.thread,
+        providerInstanceId: source.instanceId,
+        modelSelection: source,
+      },
       runs: [
         {
           id: RunId.make("source-run"),

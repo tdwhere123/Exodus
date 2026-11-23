@@ -114,7 +114,7 @@ describe("scheduleFromDraft", () => {
 });
 
 describe("scheduled task model defaults", () => {
-  const instanceId = ProviderInstanceId.make("codex");
+  const instanceId = ProviderInstanceId.make("pi");
   const projectId = ProjectId.make("project");
   const environmentSelection = {
     instanceId,
@@ -127,8 +127,8 @@ describe("scheduled task model defaults", () => {
     providers: [
       {
         instanceId,
-        driver: "codex",
-        displayName: "Codex",
+        driver: "pi",
+        displayName: "Pi",
         enabled: true,
         installed: true,
         status: "ready",
@@ -192,7 +192,7 @@ describe("scheduled task model defaults", () => {
           settings: {
             ...config.settings,
             providerInstances: {
-              [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: false },
+              [instanceId]: { driver: ProviderDriverKind.make("pi"), enabled: false },
             },
           },
           providers: config.providers.map((provider) => ({ ...provider, enabled: false })),
@@ -222,7 +222,7 @@ describe("scheduled task worktree base", () => {
     projectId: ProjectId.make("project"),
     threadId: null,
     workspaceStrategy: { type: "root" },
-    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "gpt-5.4" },
     runtimeMode: "full-access",
     interactionMode: "default",
     createdBy: "user",

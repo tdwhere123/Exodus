@@ -57,11 +57,11 @@ describe("groupWelcomeAgents", () => {
   });
 
   it("uses this computer's settings and keeps agents that failed to load with the found ones", () => {
-    const acpRegistry = ProviderDriverKind.make("acpRegistry");
     const settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides"> = {
       providerInstances: {
-        [ProviderInstanceId.make("pi")]: { driver: ProviderDriverKind.make("pi") },
-        [ProviderInstanceId.make("registry")]: { driver: acpRegistry },
+        [ProviderInstanceId.make("pi")]: { driver: ProviderDriverKind.make("pi"), enabled: false },
+        [ProviderInstanceId.make("pi_work")]: { driver: ProviderDriverKind.make("pi") },
+        [ProviderInstanceId.make("pi_probe")]: { driver: ProviderDriverKind.make("pi") },
       },
       projectSettingsOverrides: {
         [ProjectId.make("project-a")]: {
@@ -71,7 +71,7 @@ describe("groupWelcomeAgents", () => {
     };
     const groups = groupWelcomeAgents(
       [
-        // The server checks Pi because project A turns it on; new projects still cannot use it.
+        // Machine settings leave Pi off; a project override does not turn it on for new threads.
         provider("Pi"),
         provider("Broken", {
           enabled: false,
@@ -81,17 +81,21 @@ describe("groupWelcomeAgents", () => {
           unavailableReason: "Invalid config for instance 'broken'.",
         }),
         // Signed in and healthy, but the server knows this CLI version is broken.
-        provider("Codex", {
+        provider("PiWork", {
+          instanceId: ProviderInstanceId.make("pi_work"),
+          driver: ProviderDriverKind.make("pi"),
+          displayName: "Pi Work",
           compatibilityAdvisory: {
             status: "broken",
-            message: "Update Codex to 0.170 or later.",
-            recommendedVersion: "0.170.0",
+            message: "Update Pi to 1.6.0 or later.",
+            recommendedVersion: "1.6.0",
             recommendedRange: null,
           },
         }),
         // An unprepared agent looks like one still being checked.
-        provider("Registry", {
-          driver: acpRegistry,
+        provider("Probe", {
+          instanceId: ProviderInstanceId.make("pi_probe"),
+          driver: ProviderDriverKind.make("pi"),
           installed: false,
           status: "warning",
           auth: { status: "unknown" },
@@ -102,21 +106,21 @@ describe("groupWelcomeAgents", () => {
       allowAll,
     );
 
-    expect(names(groups.found)).toEqual(["Broken", "Codex"]);
-    expect(names(groups.available)).toEqual(["Pi", "Registry"]);
+    expect(names(groups.found)).toEqual(["Broken", "Pi Work"]);
+    expect(names(groups.available)).toEqual(["Pi", "Probe"]);
     expect(groups.readyCount).toBe(0);
     expect(groups.checking).toBe(true);
   });
 
   it("leaves out agents the computer's policy does not allow, ready or not", () => {
     const groups = groupWelcomeAgents(
-      [provider("Codex"), provider("Blocked")],
+      [provider("Pi"), provider("Blocked")],
       undefined,
       nameOf,
       (entry) => entry.driver !== "blocked",
     );
 
-    expect(names(groups.found)).toEqual(["Codex"]);
+    expect(names(groups.found)).toEqual(["Pi"]);
     expect(groups.readyCount).toBe(1);
   });
 

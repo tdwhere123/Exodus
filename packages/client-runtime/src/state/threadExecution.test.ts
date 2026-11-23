@@ -401,7 +401,7 @@ describe("thread execution presentation", () => {
     const openRun = { ...run("run-starting", 1, "running"), activeAttemptId: attemptId };
     const session = {
       id: ProviderSessionId.make("session-starting"),
-      driver: ProviderDriverKind.make("claudeAgent"),
+      driver: ProviderDriverKind.make("pi"),
       providerInstanceId: openRun.providerInstanceId,
       status: "starting" as const,
       cwd: "/repo",
@@ -414,7 +414,7 @@ describe("thread execution presentation", () => {
     };
     const starting = { ...v2Projection, runs: [openRun], providerSessions: [session] };
 
-    expect(deriveThreadActivityRun(starting)?.providerStartingLabel).toBe("Starting Claude");
+    expect(deriveThreadActivityRun(starting)?.providerStartingLabel).toBe("Starting Pi");
     expect(
       deriveThreadActivityRun({ ...starting, providerSessions: [] })?.providerStartingLabel,
     ).toBe("Starting");
@@ -691,7 +691,7 @@ describe("provider-reported model selection", () => {
   const reported = { ...selected, options: [{ id: "reasoningEffort", value: "default" }] };
   const providerThread = {
     id: ProviderThreadId.make("active"),
-    driver: ProviderDriverKind.make("codex"),
+    driver: ProviderDriverKind.make("pi"),
     providerInstanceId: selected.instanceId,
     providerSessionId: ProviderSessionId.make("session"),
     appThreadId: v2Projection.thread.id,
@@ -755,11 +755,9 @@ describe("formatModelSelectionEffort", () => {
         }),
       },
     ];
-    const selection = createModelSelection(
-      ProviderInstanceId.make("claudeAgent"),
-      "claude-opus-5-5",
-      [{ id: "effort", value: "ultracode" }],
-    );
+    const selection = createModelSelection(ProviderInstanceId.make("pi"), "claude-opus-5-5", [
+      { id: "effort", value: "ultracode" },
+    ]);
 
     expect(formatModelSelectionEffort(selection, models)).toBe("Extra High");
   });

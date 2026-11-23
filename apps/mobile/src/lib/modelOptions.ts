@@ -200,6 +200,9 @@ export function isModelSelectionUnavailable(
   if (isDisabledForProject(config, provider, selection.instanceId, projectId)) {
     return true;
   }
+  if (provider?.availability === "unavailable") {
+    return true;
+  }
   const driver =
     provider?.driver ?? config.settings?.providerInstances[selection.instanceId]?.driver;
   if (isDriverDisallowed(config, driver)) {
