@@ -187,7 +187,15 @@ runtime never depend on `.do-it/`.
 
 ## CodeGraph
 
-Each worktree needs its own index: run `codegraph init -i` there before relying
-on CodeGraph; never borrow another tree's `.codegraph/`. If no index exists or
-a response flags stale or pending sync, use normal search and read files
-directly.
+Each worktree needs its own isolated index; never borrow another tree's
+`.codegraph/` and never commit `.codegraph/`.
+
+- At the start of a worktree task that traces cross-file call chains, reverse
+  dependencies, or symbol references (implementation or review), check whether
+  `.codegraph/` exists in the current worktree. If it is missing and
+  `codegraph` is available on `PATH`, run `codegraph init -y --local-only` once
+  before querying CodeGraph (`--local-only` keeps `.codegraph/` out of git).
+- Respect the WSL2 (~11 GB RAM) memory budget: skip initialization for tiny
+  single-file edits or while heavy builds/tests are running, and fall back to
+  `rg` and direct file reads if `codegraph` is unavailable or flags stale or
+  pending sync.
