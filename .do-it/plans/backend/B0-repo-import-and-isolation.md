@@ -1,8 +1,8 @@
 # B0 — 仓库导入与本机隔离
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | — | Grok 4.6 xhigh | 协调者检查 |
+| 状态 | 依赖 | 实现           | 评审       |
+| ---- | ---- | -------------- | ---------- |
+| done | —    | Grok 4.6 xhigh | 协调者检查 |
 
 **规范**：[product §2](../../specs/product.md#2-底座决定)、[architecture §13](../../specs/architecture.md#13-本机隔离与发行)。
 
@@ -51,4 +51,17 @@
 
 ## 完成记录
 
-（待填写）
+- **导入提交**：`72ecf0375ed4e2ac165f59beafb23fce901f9903`（单提交导入 T3 Code `b9c310971001a4b0ca3010ddb13af4d028c60acc` 并生效全部本机隔离、handbook 重置与元数据合并，9458 files changed）。
+- **归档核对**：`dsh-v1-final^{commit}` 与 `archive/dsh-v1` 均指向 `01c247dc063287024003a3b01092b7a816114809`。
+- **工具链与环境**：WSL2 Linux x64，Node `26.13.1`（nvm）、pnpm `12.14.0`；Linux 原生 `t3-browser-secret` helper 补装 `pkg-config` 与 `libsecret-1-dev`。
+- **全量门禁结果**（集成到 `main` 后实跑）：
+  - `pnpm install --frozen-lockfile`：通过。
+  - `pnpm build`：通过（8/8，含 `apps/web`、`apps/marketing`、`apps/server`、`apps/desktop` 及原生 `t3-browser-secret`）。
+  - `pnpm typecheck`：通过（43/43）。
+  - `pnpm lint`：通过（0 errors，17 条均为上游既有警告）。
+  - 单元测试（本机约 11 GB 内存下根部并发 `pnpm test` 会 OOM，按包串行验证同一代码树）：其余 36 个 workspace 包全部通过；`apps/desktop`（`pnpm test --maxWorkers 4`）127 文件 / 1264 用例全通过；`apps/mobile`（`pnpm test --maxWorkers 4`）329 文件 / 3751 用例全通过；`apps/marketing` 2 文件 / 5 用例全通过；`apps/web` unit 5850 用例全通过，B0 改动及受影响的浏览器测试（`MessagesTimeline`、`GuestPage`、`ChatView`、`DesktopWebLinkCoordinator`）与 `VoiceSettingsPanel` 定向单跑均通过。
+- **S01 隔离实测**：通过，见 [acceptance.md](../acceptance.md) S01。
+- **T3/Pi 核心改动台账**：已逐项登记于 [`docs/handbook/fork-baseline.md`](../../../docs/handbook/fork-baseline.md)。
+- **`NOT_VERIFIED` 与已知限制**：
+  - `apps/web` 完整 255 个 browser 测试套件在串联运行至第 10 个文件时触发 Vitest browser mocker 跨文件 `Unhandled Rejection`（单独运行对应文件全通过），完整 255 文件 browser 套件记 `NOT_VERIFIED`。
+  - 桌面端 Linux SnapShot DBus 共存、`vp` 启动期单条代理 HTTPS 连接与其余 B0 已知限制记于 `docs/handbook/fork-baseline.md`。
