@@ -91,7 +91,7 @@ const seedProject = Effect.fn("ProjectDeletionTest.seedProject")(function* (proj
 
 function nativeThreadCreated(projectId: ProjectId, threadId: ThreadId) {
   const createdAt = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
-  const providerInstanceId = ProviderInstanceId.make("codex");
+  const providerInstanceId = ProviderInstanceId.make("pi");
   const payload: OrchestrationV2AppThread = {
     createdBy: "user",
     creationSource: "web",
@@ -511,7 +511,7 @@ it.effect.each([
   ({ worktreeCleanup }) =>
     Effect.gen(function* () {
       const projectId = ProjectId.make("project:overrides-cleanup");
-      const instanceId = ProviderInstanceId.make("codex_work");
+      const instanceId = ProviderInstanceId.make("pi");
       yield* seedProject(projectId);
 
       yield* Effect.gen(function* () {

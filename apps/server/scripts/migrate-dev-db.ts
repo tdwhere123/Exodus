@@ -216,6 +216,8 @@ const CLEARED_TABLES: ReadonlyArray<string> = [
 const PROVIDER_SESSIONS_TABLE = "orchestration_v2_projection_provider_sessions";
 const FTS5_SHADOW_SUFFIXES = ["_data", "_idx", "_content", "_docsize", "_config"];
 
+const quoteSqliteIdent = (value: string) => `"${value.replaceAll('"', '""')}"`;
+
 // Settled threads stay: they are most of real history, and the UI shows them.
 const rootIsVisible = (sql: SqlClient.SqlClient) => sql`
   root.deleted_at IS NULL
@@ -238,6 +240,18 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
         SELECT m.name, c."notnull" FROM src.sqlite_master m, pragma_table_info(m.name, 'src') c
         WHERE m.type = 'table' AND c.name = 'thread_id'`;
       const threadIdNullable = new Map(threadColumns.map((row) => [row.name, row.notnull === 0]));
+      // Generated columns are in SELECT * but cannot be inserted, so copy only stored columns.
+      const insertableColumns = yield* sql<{ table_name: string; column_name: string }>`
+        SELECT m.name AS table_name, c.name AS column_name
+        FROM src.sqlite_master m, pragma_table_info(m.name, 'src') c
+        WHERE m.type = 'table'
+        ORDER BY m.name, c.cid`;
+      const columnsByTable = new Map<string, string[]>();
+      for (const { table_name, column_name } of insertableColumns) {
+        const columns = columnsByTable.get(table_name);
+        if (columns) columns.push(column_name);
+        else columnsByTable.set(table_name, [column_name]);
+      }
       // FTS5 makes its own shadow tables and contentless rows cannot be copied:
       // create the virtual table, skip its shadow tables and rows, and rebuild the
       // index once the messages and triggers are in.
@@ -308,8 +322,12 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
             : nullable === undefined || name === PROVIDER_SESSIONS_TABLE
               ? ""
               : `WHERE thread_id IN (SELECT thread_id FROM copied_threads)${nullable ? " OR thread_id IS NULL" : ""}`;
-        yield* sql.unsafe(`INSERT INTO main."${name}" SELECT * FROM src."${name}" ${filter}`)
-          .unprepared;
+        const columns = columnsByTable.get(name);
+        if (columns === undefined || columns.length === 0) continue;
+        const quoted = columns.map(quoteSqliteIdent).join(", ");
+        yield* sql.unsafe(
+          `INSERT INTO main.${quoteSqliteIdent(name)} (${quoted}) SELECT ${quoted} FROM src.${quoteSqliteIdent(name)} ${filter}`,
+        ).unprepared;
       }
       yield* sql`DELETE FROM main.sqlite_sequence`;
       yield* sql`INSERT INTO main.sqlite_sequence SELECT name, seq FROM src.sqlite_sequence`;
