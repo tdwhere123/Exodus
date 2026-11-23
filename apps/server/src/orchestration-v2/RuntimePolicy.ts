@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -68,11 +69,41 @@ export const RuntimePolicyV2Override = Schema.Struct({
 });
 export type RuntimePolicyV2Override = typeof RuntimePolicyV2Override.Type;
 
+type WorkspaceResolution = {
+  readonly cwdSource: "worktreePath" | "projectRoot" | "override";
+  readonly multiRootDegraded: boolean;
+};
+
+type ResolvedRuntimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy & {
+  readonly workspaceResolution?: WorkspaceResolution;
+};
+
+export const resolveWorkspaceIdentity = Effect.fn("RuntimePolicyV2.resolveWorkspaceIdentity")(
+  function* (policy: ResolvedRuntimePolicy) {
+    if (policy.cwd === null || policy.workspaceResolution === undefined) return undefined;
+    const fs = yield* FileSystem.FileSystem;
+    const canonicalRoots = (paths: ReadonlyArray<string>) =>
+      Effect.forEach([...new Set(paths)], (path) => fs.realPath(path)).pipe(
+        Effect.map((roots) => [...new Set(roots)].sort()),
+      );
+    const cwd = yield* fs.realPath(policy.cwd);
+    if ((yield* fs.stat(cwd)).type !== "Directory") return undefined;
+    return {
+      cwdSource: policy.workspaceResolution.cwdSource,
+      cwd,
+      trackedRoots: yield* canonicalRoots(
+        policy.workspace?.folders.map((folder) => folder.path) ?? [],
+      ),
+      extraRoots: yield* canonicalRoots(policy.workspace?.extraRoots ?? []),
+    };
+  },
+);
+
 export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
-  }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
+  }) => Effect.Effect<ResolvedRuntimePolicy, RuntimePolicyV2Error>;
 }
 
 export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePolicyV2Shape>()(
@@ -138,6 +169,30 @@ export const layerEnforcingCeiling: Layer.Layer<
   }),
 );
 
+const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
+  projects: ProjectStore.ProjectStoreV2["Service"],
+  input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
+) {
+  if (input.thread.worktreePath !== null) return input.thread.worktreePath;
+  const { projectId } = input.thread;
+  const providerInstanceId = input.modelSelection.instanceId;
+  const project = yield* projects
+    .get(projectId)
+    .pipe(
+      Effect.mapError(
+        (cause) => new RuntimePolicyResolveError({ projectId, providerInstanceId, cause }),
+      ),
+    );
+  if (Option.isNone(project)) {
+    return yield* new RuntimePolicyResolveError({
+      projectId,
+      providerInstanceId,
+      cause: "Project not found.",
+    });
+  }
+  return project.value.workspaceRoot;
+});
+
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
@@ -162,31 +217,7 @@ export const layerFromProjectStore: Layer.Layer<
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
-        const cwd =
-          input.thread.worktreePath ??
-          (yield* projects.get(input.thread.projectId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new RuntimePolicyResolveError({
-                  projectId: input.thread.projectId,
-                  providerInstanceId: input.modelSelection.instanceId,
-                  cause,
-                }),
-            ),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(
-                    new RuntimePolicyResolveError({
-                      projectId: input.thread.projectId,
-                      providerInstanceId: input.modelSelection.instanceId,
-                      cause: "Project not found.",
-                    }),
-                  ),
-                onSome: (project) => Effect.succeed(project.workspaceRoot),
-              }),
-            ),
-          ));
+        const cwd = yield* resolveCwd(projects, input);
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -200,13 +231,19 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
-          interactionMode: input.thread.interactionMode,
-          cwd,
-          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
-        });
+        return {
+          ...ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+            interactionMode: input.thread.interactionMode,
+            cwd,
+            ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+            ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          }),
+          workspaceResolution: {
+            cwdSource: input.thread.worktreePath === null ? "projectRoot" : "worktreePath",
+            multiRootDegraded: workspace === undefined,
+          },
+        } satisfies ResolvedRuntimePolicy;
       }),
     });
   }),
@@ -222,8 +259,8 @@ export function layerWithOverride(
       return {
         resolve: (input) =>
           base.resolve(input).pipe(
-            Effect.map((policy) =>
-              ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            Effect.map((policy) => ({
+              ...ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
                 ...policy,
                 ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
                 ...(override.approvalPolicy === undefined
@@ -236,7 +273,18 @@ export function layerWithOverride(
                   ? {}
                   : { reasoningEffort: override.reasoningEffort }),
               }),
-            ),
+              ...(policy.workspaceResolution === undefined
+                ? {}
+                : {
+                    workspaceResolution: {
+                      ...policy.workspaceResolution,
+                      cwdSource:
+                        override.cwd === undefined
+                          ? policy.workspaceResolution.cwdSource
+                          : "override",
+                    },
+                  }),
+            })),
           ),
       } satisfies RuntimePolicyV2Shape;
     }),

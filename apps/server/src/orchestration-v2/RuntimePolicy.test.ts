@@ -5,16 +5,30 @@ import {
   type ModelSelection,
   type OrchestrationV2AppThread,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   type RuntimeMode,
   type ServerProvider,
   ThreadId,
+  WorkspaceFoldersError,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import {
+  ExecutionSnapshot,
+  ExecutionSnapshotId,
+} from "../../../../packages/contracts/src/exodus/execution.ts";
+import {
+  resolveExecutionWorkspace,
+  validateExecutionModelSelection,
+  validateExecutionStart,
+} from "../exodus/runtime/executionStart.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -74,6 +88,8 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
 ]);
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
+    driverKind: ProviderDriverKind.make(instanceId),
+    enabled: true,
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
@@ -207,11 +223,131 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       const resolve = (worktreePath: string | null) =>
         policy.resolve({ thread: makeThread({ now, worktreePath }), modelSelection });
 
-      assert.deepEqual((yield* resolve(null)).workspace, trackedWorkspace);
-      assert.notProperty(yield* resolve("/work"), "workspace");
+      const project = yield* resolve(null);
+      assert.deepEqual(project.workspace, trackedWorkspace);
+      assert.deepEqual(project.workspaceResolution, {
+        cwdSource: "projectRoot",
+        multiRootDegraded: false,
+      });
+      const worktree = yield* resolve("/work");
+      assert.notProperty(worktree, "workspace");
+      assert.deepEqual(worktree.workspaceResolution, {
+        cwdSource: "worktreePath",
+        multiRootDegraded: false,
+      });
     }),
   );
 });
+
+const layerPiRegistry = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+  getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
+});
+
+const frozenSnapshot = Schema.decodeSync(ExecutionSnapshot)({
+  snapshotId: "accepted",
+  bindingId: "binding",
+  bindingGeneration: 1,
+  conversationId: "main",
+  projectId,
+  t3ThreadId: "thread:runtime-policy",
+  workspaceIdentity: {
+    cwd: "/frozen",
+    cwdSource: "worktreePath",
+    trackedRoots: [],
+    extraRoots: [],
+  },
+  modelSelection: { instanceId: providerInstanceId, model: "local/accepted", effort: "high" },
+  allowedToolIds: [],
+  toolPolicyRevision: 1,
+  allowedSkillIds: [],
+  personaVersionRefs: {
+    publicBaselineVersion: null,
+    aboutMeVersion: null,
+    selfAgreementVersion: null,
+    selfHabitsVersion: null,
+  },
+  createdAt: "2026-06-21T00:00:00.000Z",
+});
+
+it.layer(Layer.mergeAll(layerTest, layerPiRegistry, NodeServices.layer))(
+  "frozen execution at runtime resolution",
+  (it) => {
+    it.effect("uses the frozen model and rejects a retargeted worktree symlink", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const original = yield* fs.makeTempDirectoryScoped();
+        const other = yield* fs.makeTempDirectoryScoped();
+        const worktreePath = path.join(other, "worktree-link");
+        yield* fs.symlink(original, worktreePath);
+        const thread = makeThread({ now: yield* DateTime.now, worktreePath });
+        const selection = yield* validateExecutionModelSelection(frozenSnapshot.modelSelection);
+        const accepted = yield* resolveExecutionWorkspace(
+          { ...frozenSnapshot, modelSelection: selection },
+          thread,
+        );
+        assert.equal(accepted.workspaceIdentity.cwd, yield* fs.realPath(original));
+        assert.deepEqual(accepted.modelSelection, {
+          instanceId: providerInstanceId,
+          model: "local/accepted",
+          options: [{ id: "thinking", value: "high" }],
+        });
+        const snapshot = { ...frozenSnapshot, workspaceIdentity: accepted.workspaceIdentity };
+        assert.deepEqual(yield* validateExecutionStart(snapshot, thread), accepted);
+        yield* fs.remove(worktreePath);
+        yield* fs.symlink(other, worktreePath);
+        const refused = yield* Effect.flip(validateExecutionStart(snapshot, thread));
+        assert.include(refused, { _tag: "StartValidationFailure", reason: "workspace_mismatch" });
+      }),
+    );
+
+    it.effect("refuses another project's thread before using its workspace", () =>
+      Effect.gen(function* () {
+        const thread = {
+          ...makeThread({ now: yield* DateTime.now, worktreePath: "/work" }),
+          projectId: ProjectId.make("other-project"),
+        };
+        const refused = yield* Effect.flip(validateExecutionStart(frozenSnapshot, thread));
+        assert.include(refused, { _tag: "StartValidationFailure", reason: "thread_mismatch" });
+      }),
+    );
+  },
+);
+
+const layerFolderFailure = layerWithPolicy(
+  undefined,
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+    forThread: () =>
+      Effect.fail(new WorkspaceFoldersError({ operation: "list", detail: "Lookup failed" })),
+  }),
+);
+it.layer(Layer.mergeAll(layerFolderFailure, layerPiRegistry, NodeServices.layer))(
+  "frozen execution under workspace fallback",
+  (it) => {
+    it.effect("reports a failed multi-root query even when the single-directory cwd matches", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const worktreePath = yield* fs.makeTempDirectoryScoped();
+        const thread = makeThread({ now: yield* DateTime.now, worktreePath });
+        const runtime = yield* RuntimePolicy.RuntimePolicyV2;
+        const fallback = yield* runtime.resolve({ thread, modelSelection });
+        assert.equal(fallback.cwd, worktreePath);
+        assert.isTrue(fallback.workspaceResolution?.multiRootDegraded);
+        const snapshot = {
+          ...frozenSnapshot,
+          snapshotId: ExecutionSnapshotId.make("multi-root"),
+          workspaceIdentity: {
+            ...frozenSnapshot.workspaceIdentity,
+            cwd: yield* fs.realPath(worktreePath),
+            trackedRoots: ["/frozen/extra"],
+          },
+        };
+        const refused = yield* Effect.flip(validateExecutionStart(snapshot, thread));
+        assert.include(refused, { _tag: "StartValidationFailure", reason: "multi_root_degraded" });
+      }),
+    );
+  },
+);
 
 it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
   it.effect("reaches the task folder's worktrees, never the checkouts they were made from", () =>
