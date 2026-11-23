@@ -1,8 +1,8 @@
 # B2 — 领域骨架、接纳与投影
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B0 | GPT-6.2 Sol high | 双评审（Astra + Neon） |
+| 状态    | 依赖 | 实现                                              | 评审                   |
+| ------- | ---- | ------------------------------------------------- | ---------------------- |
+| planned | B0   | GPT-6.2 Sol high 基座 → Sol + Grok 4.6 xhigh 并行 | 双评审（Astra + Neon） |
 
 **规范**：[architecture §1–§6](../../specs/architecture.md#1-运行结构与目录)、[architecture §10](../../specs/architecture.md#10-项目准入与来源授权)、[architecture §12](../../specs/architecture.md#12-alaya-二期合同)。
 
@@ -32,6 +32,16 @@ Exodus 的身份、合同、表、业务回执、effect、领域投影与订阅�
 ## 写入范围
 
 `packages/contracts` 的 Exodus 合同子路径、`apps/server/src/exodus/`（persistence、domain 基础、effects、projections）、`apps/server/src/orchestration-v2/{EventSink,EffectOutbox,EffectWorker}.ts`、`apps/server/src/persistence/`、`apps/server/src/ws.ts`、`packages/client-runtime/src/exodus/`（订阅与命令基础）。共享合同与迁移在本卡期间独占。与 B1 并行时，不新增 workspace 包，不改 `package.json`、lockfile 或 `packages/contracts/src/settings.ts`。若需新增包导出，按共享文件规则由协调者排期。
+
+## 分片与并行计划
+
+| 波次           | 切片  | 模型             | 独占写入范围                                                                                                                                                                                                                      | 负责内容与交接                                                                                                                                                    |
+| -------------- | ----- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（基座） | `B2a` | GPT-6.2 Sol high | `packages/contracts` Exodus 独立子路径、`apps/server/src/persistence/` Exodus 核心表迁移                                                                                                                                          | 落地全部品牌化 ID、领域对象/命令信封/错误域/投影游标 Schema、`SourceReader` 与 `ExperiencePort` 合同，以及 `exodus_*` 核心 SQLite 表与生命周期屏障字段            |
+| Wave 2（并行） | `B2b` | GPT-6.2 Sol high | `apps/server/src/exodus/{persistence,admission,effects,sources}/`、`apps/server/src/orchestration-v2/{EventSink,EffectOutbox,EffectWorker}.ts`、`apps/server/src/persistence/OrchestrationEventStore.ts`、`apps/server/src/ws.ts` | 规范化请求摘要业务回执、同事务提交、Exodus 事件解码、EffectOutbox 恢复分类与稳定目标 ID 懒建线程模式、`SourceReader` 实现与 WS 快照/增量流接入（S04、S31 存储层） |
+| Wave 2（并行） | `B2c` | Grok 4.6 xhigh   | `packages/client-runtime/src/exodus/`、`apps/server/src/exodus/experience/`、`apps/server/src/exodus/evidence/`                                                                                                                   | 客户端领域订阅/实体版本去重/游标过旧回读快照与测试、`DisabledExperiencePort` 与 S05 验证、开发期受限证据只读查询服务（不暴露原始 prompt）                         |
+
+> 合流：协调者合并 `B2b` + `B2c` 并把 `B2c` 的证据只读查询挂载到 `ws.ts`（小接线），统一进入双评审。
 
 ## 验收
 

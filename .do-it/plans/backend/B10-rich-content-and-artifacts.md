@@ -1,8 +1,8 @@
 # B10 — 富内容与产物
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B5, B7 | Grok 4.6 xhigh | 双评审（Astra + Neon） |
+| 状态    | 依赖   | 实现                                          | 评审                   |
+| ------- | ------ | --------------------------------------------- | ---------------------- |
+| planned | B5, B7 | Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | 双评审（Astra + Neon） |
 
 **规范**：[rich-content.md](../../specs/rich-content.md)；产品决定 D23。
 
@@ -36,6 +36,14 @@
 ## 写入范围
 
 `apps/server/src/exodus/rich-content/`、`apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、`apps/server/src/http.ts`（附件响应头）、Exodus MCP toolkit 索引、Exodus 合同中富内容的 Schema 与命令、相关迁移、`packages/client-runtime/src/exodus/` 下的富内容与产物目录。共享文件串行修改。
+
+## 分片与并行计划
+
+| 波次           | 切片   | 模型             | 独占写入范围                                                                                                                            | 负责内容与交接                                                                                                                                                                 |
+| -------------- | ------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Wave 1（并行） | `B10a` | Grok 4.6 xhigh   | `apps/server/src/exodus/rich-content/`、相关迁移、Exodus 富内容合同、`packages/client-runtime/src/exodus/rich-content/`                 | `exodus_ui` 6 类固定 Schema 与上限、视图持久化与刷新回放、动作提交实时重验 RPC、产物引用与清理接口（供 B11 调用）                                                              |
+| Wave 1（并行） | `B10b` | GPT-6.2 Sol high | `apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、`apps/server/src/http.ts`（附件响应头） | 零外联 CSP 与附件响应头、`inlineLocalImages` 与 HTML `path` 项目准入/防穿越、`AssetAccess.resolveAsset` Room 实时成员校验、`BrowserDocumentFrame` 无写通道审计（S28 安全部分） |
+| Wave 2（合流） | `B10c` | Grok 4.6 xhigh   | 基于 `B10a`+`B10b` 合流分支：Exodus MCP toolkit 索引与工具描述通道选择规则                                                              | 注册 `exodus_ui` 到 MCP toolkit、对齐 `exodus_ui` 与 `html_render` 通道选择规则描述，完成 S28 全量验收                                                                         |
 
 ## 验收
 

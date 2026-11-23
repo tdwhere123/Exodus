@@ -1,8 +1,8 @@
 # B6 — 执行段、空闲压缩、交接与轨道投影
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B5 | GPT-6.2 Sol high | 双评审（Astra + Neon） |
+| 状态    | 依赖 | 实现                                           | 评审                   |
+| ------- | ---- | ---------------------------------------------- | ---------------------- |
+| planned | B5   | 2×GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | 双评审（Astra + Neon） |
 
 **规范**：[conversations §3–§5](../../specs/conversations.md#3-main-连续时间线与执行段)；产品决定 D08–D13。
 
@@ -33,6 +33,15 @@
 ## 写入范围
 
 `apps/server/src/exodus/`（segments、handoff、chapters、timeline projections）、`apps/server/src/orchestration-v2/{IdleCompaction,IdleCompactionService}.ts`、`packages/contracts/src/settings.ts`（空闲压缩解析）、Exodus 的交接与轨道合同、`packages/shared` 中压缩时机逻辑、`ContextHandoffService.ts`（如需扩展）、章节迁移（串行）、`packages/client-runtime/src/exodus/` 下的执行段、交接与轨道目录。**`Orchestrator.ts` 与 B8 串行**：B8 在进行时，本卡的 Orchestrator 改动等 B8 集成后再做。
+
+## 分片与并行计划
+
+| 波次           | 切片  | 模型             | 独占写入范围                                                                                                                                       | 负责内容与交接                                                                                                                  |
+| -------------- | ----- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行） | `B6a` | GPT-6.2 Sol high | `apps/server/src/exodus/{segments,handoff}/`、`apps/server/src/orchestration-v2/ContextHandoffService.ts`（如需）                                  | 当前新发送指针、D10 切项目与恢复段、D11 重新开始与 L1 确认合同、安全失效换段、交接材料选材并接入 B4 公共装配（S14 段部分、S15） |
+| Wave 1（并行） | `B6b` | GPT-6.2 Sol high | `apps/server/src/orchestration-v2/{IdleCompaction,IdleCompactionService}.ts`、`packages/contracts/src/settings.ts`、`packages/shared` 压缩时机逻辑 | D13 空闲压缩泛化到 Pi（`getPromptCacheTtlMs`、`undefined` 跳过、缓存保温协调）、压缩摘要定位记录与时间线轻提示（S16）           |
+| Wave 1（并行） | `B6c` | Grok 4.6 xhigh   | `apps/server/src/exodus/{chapters,timeline}/`、章节迁移、轨道/章节合同、`packages/client-runtime/src/exodus/{segments,timeline}/`                  | `exodus_chapter_anchors` 章节与自动路标、全线轨道刻度桶、`windowAround(anchorId)` 跨段定位与早期历史检索（S17）                 |
+| Wave 2（合流） | `B6d` | GPT-6.2 Sol high | 基于 `B6a`–`B6c` 合流分支（若涉及 `Orchestrator.ts` 待 B8 合入后落地）                                                                             | 接通空闲压缩摘要到切段交接与轨道投影，完成 S14–S17 联调验证                                                                     |
 
 ## 验收
 

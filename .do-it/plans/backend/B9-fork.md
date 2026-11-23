@@ -1,8 +1,8 @@
 # B9 — 严格 Fork 与带摘要续接
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B6, B8 | GPT-6.2 Sol high | Astra |
+| 状态    | 依赖   | 实现                                         | 评审  |
+| ------- | ------ | -------------------------------------------- | ----- |
+| planned | B6, B8 | GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | Astra |
 
 **规范**：[conversations §9](../../specs/conversations.md#9-fork)、[conversations §4](../../specs/conversations.md#4-空闲压缩与交接摘要)；产品决定 D20、D21。
 
@@ -30,6 +30,14 @@
 ## 写入范围
 
 `apps/server/src/exodus/fork/` 与轨道投影、`apps/server/src/orchestration-v2/{CommandPolicy,Orchestrator,ProviderTurnStartService}.ts`（严格 Fork 降级路径）、`ThreadForkService.ts`（如需）、`packages/provider-pi/src/server/adapter.ts`（切点校验部分）、Exodus 合同中 Fork 相关命令与投影、`packages/client-runtime/src/exodus/` 下的 Fork 与轨道目录。共享文件串行修改。
+
+## 分片与并行计划
+
+| 波次           | 切片  | 模型             | 独占写入范围                                                                                                                                                            | 负责内容与交接                                                                                                                   |
+| -------------- | ----- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行） | `B9a` | GPT-6.2 Sol high | `packages/provider-pi/src/server/adapter.ts`（切点校验）、`apps/server/src/orchestration-v2/{CommandPolicy,Orchestrator,ProviderTurnStartService,ThreadForkService}.ts` | 已关闭切点边界校验、严格模式拦截规划阶段 `portable_context` 与原生调用失败两处降级、不复制父队列、保留 T3 Side Chat 原有降级行为 |
+| Wave 1（并行） | `B9b` | Grok 4.6 xhigh   | `apps/server/src/exodus/fork/`、轨道投影 Fork/Worker 锚点扩展、Exodus Fork 合同（含 L1 Fork 锚点）、`packages/client-runtime/src/exodus/fork/`                          | Fork/带摘要续接命令、跨项目直接引导续接、Fork 独立模型配置不回写 Bot 默认、“带回结论”引用消息与轨道聚合                          |
+| Wave 2（合流） | `B9c` | GPT-6.2 Sol high | 基于 `B9a`+`B9b` 合流分支                                                                                                                                               | 联调真实 Pi 严格 Fork、两类降级拒发 portable history、带摘要续接与轨道定位（S27 验收）                                           |
 
 ## 验收
 

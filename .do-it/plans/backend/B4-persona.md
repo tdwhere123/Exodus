@@ -1,8 +1,8 @@
 # B4 — 人格与上下文装配
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B2, B3 | Grok 4.6 xhigh | Astra |
+| 状态    | 依赖   | 实现                                          | 评审  |
+| ------- | ------ | --------------------------------------------- | ----- |
+| planned | B2, B3 | Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Astra |
 
 **规范**：[conversations §2](../../specs/conversations.md#2-人格)；产品决定 D03–D07（[product §4](../../specs/product.md#4-已确认的产品决定)）。
 
@@ -33,6 +33,14 @@
 ## 写入范围
 
 `apps/server/src/exodus/persona/`、`apps/server/src/exodus/context/`（公共装配）、`apps/server/src/mcp/McpHttpServer.ts`、Exodus MCP toolkit 索引（注册文件串行）、人格相关迁移（串行）、`packages/provider-pi/src/server/mcpExtensionSource.ts`（注入部分）、Exodus 合同中人格相关的命令与投影、`packages/client-runtime/src/exodus/persona/`。
+
+## 分片与并行计划
+
+| 波次           | 切片  | 模型             | 独占写入范围                                                                                                                                                    | 负责内容与交接                                                                                                                                        |
+| -------------- | ----- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行） | `B4a` | Grok 4.6 xhigh   | `apps/server/src/exodus/persona/`、人格相关迁移、Exodus 人格合同、`packages/client-runtime/src/exodus/persona/`                                                 | 不可变文件存储/去重/外部手改检测、四类文档、并发 `expectedRevision` 事务指针、用户读/回退/重置/编辑“关于我”命令、创建种子与清理接口                   |
+| Wave 1（并行） | `B4b` | GPT-6.2 Sol high | `apps/server/src/exodus/context/`                                                                                                                               | 公共上下文装配服务（稳定装配顺序、预算裁剪、按 `sourceRef` 去重、发送前调用 B3 来源授权重验、最小请求证据与材料接入接口，不预建无消费者材料）         |
+| Wave 2（合流） | `B4c` | Grok 4.6 xhigh   | 基于 `B4a`+`B4b` 合流分支：`apps/server/src/mcp/McpHttpServer.ts`、Exodus MCP toolkit 索引、`packages/provider-pi/src/server/mcpExtensionSource.ts`（注入部分） | 注册 Exodus MCP toolkit 与两个自写工具（Worker 不注册、权限钩子显式放行）、Pi `before_agent_start` 注入与 `personaVersionRefs` 冻结、联调 S06/S10/S11 |
 
 ## 验收
 

@@ -1,8 +1,8 @@
 # B12 — 继承功能的后端 Bot 化
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B5, B7, B8 | Grok 4.6 xhigh | 双评审（Astra + Neon） |
+| 状态    | 依赖       | 实现                                            | 评审                   |
+| ------- | ---------- | ----------------------------------------------- | ---------------------- |
+| planned | B5, B7, B8 | 2×Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | 双评审（Astra + Neon） |
 
 **规范**：[product §6](../../specs/product.md#6-bot-化方向)、[architecture §10](../../specs/architecture.md#10-项目准入与来源授权)；产品决定 D24。登记表见 [backlog §1](../backlog.md#1-t3-继承功能登记表)。
 
@@ -30,6 +30,15 @@ T3 自带的、会主动产生工作或对 Bot 暴露能力的功能，在后端
 ## 写入范围
 
 `apps/server/src/scheduledTasks/`、`apps/server/src/pullRequest/`、`apps/server/src/issue/`、`apps/server/src/workflows/`（只改交办与归属入口）、保留的主动监听派发入口、通知与配对相关服务、`apps/server/src/usage/`、`apps/server/src/exodus/`（归属与工具暴露策略）、相关迁移（串行）、`packages/client-runtime/src/exodus/` 下的归属与用量投影目录。
+
+## 分片与并行计划
+
+| 波次           | 切片   | 模型             | 独占写入范围                                                                                                        | 负责内容与交接                                                                                                                                         |
+| -------------- | ------ | ---------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Wave 1（并行） | `B12a` | Grok 4.6 xhigh   | `apps/server/src/scheduledTasks/`、`apps/server/src/exodus/proactive/`、主动工作迁移                                | 定时任务/Webhook/主动监听的执行责任 `botId` 与发布目标、幂等触发键、归档/撤权/移出 Room 暂停拒绝，以及供 B11 调用的主动工作登记查询/暂停/改派/删除接口 |
+| Wave 1（并行） | `B12b` | Grok 4.6 xhigh   | `apps/server/src/{pullRequest,issue,workflows,usage}/`、通知与配对服务、`packages/client-runtime/src/exodus/usage/` | PR/Issues/Workflows 经统一接纳器交办、通知仅含状态与深链、透传 `environmentId` 与配对核实、按 Bot/Run/Attempt/实例用量归因（未知不为 0）               |
+| Wave 1（并行） | `B12c` | GPT-6.2 Sol high | `apps/server/src/exodus/tool-policy/`                                                                               | T3 内置 MCP 工具对 Bot 的逐项暴露策略实现、安全边界测试（遵循 B3 无项目默认工具集合与来源授权）与策略表交付                                            |
+| Wave 2（合流） | `B12d` | Grok 4.6 xhigh   | 基于 `B12a`–`B12c` 合流分支                                                                                         | 串联 S32 验收、核对所有继承功能构建启动与整理工具暴露策略表（供协调者收录至 `fork-baseline.md`）                                                       |
 
 ## 验收
 

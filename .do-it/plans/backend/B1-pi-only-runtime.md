@@ -1,8 +1,8 @@
 # B1 — 只保留 Pi
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B0 | Grok 4.6 xhigh | Neon |
+| 状态    | 依赖 | 实现                                            | 评审 |
+| ------- | ---- | ----------------------------------------------- | ---- |
+| planned | B0   | 3×Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Neon |
 
 **规范**：[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)、[architecture §13](../../specs/architecture.md#13-本机隔离与发行)。
 
@@ -34,7 +34,17 @@
 
 `apps/server/src/provider/`、`apps/server/src/orchestration-v2/Adapters/`、非 Pi 的 `packages/provider-*`、`packages/contracts/src/settings.ts`、`packages/client-runtime/src/providerClients.ts`、设置相关前端路由与组件、根与各包 `package.json`、lockfile、CI 与发行脚本、`pins.json`、新增测试端点目录。
 
-与 B2 并行时，`package.json`、lockfile 与 `packages/contracts/src/settings.ts` 归本卡。
+与 B2 并行时，`package.json`、lockfile 与 `packages/contracts/src/settings.ts` 归本卡 Wave 2 收口切片 `B1e`。
+
+## 分片与并行计划
+
+| 波次           | 切片  | 模型             | 独占写入范围                                                                                                                                                              | 负责内容与交接                                                                                                                                                                     |
+| -------------- | ----- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行） | `B1a` | Grok 4.6 xhigh   | 非 Pi `packages/provider-*`、`packages/effect-acp`、`packages/effect-codex-app-server`（查清反向依赖后删除）                                                              | 删除独立非 Pi provider 包及其专用支撑包；不改 `apps/` 与根 `package.json`/lockfile，输出待清依赖清单交 `B1e`                                                                       |
+| Wave 1（并行） | `B1b` | Grok 4.6 xhigh   | `apps/server/src/provider/`（不含 `builtInDrivers.ts`）、`apps/server/src/orchestration-v2/Adapters/` 与内联 Codex/Claude/Antigravity 实现、探测/安装/登录代码及 fixture  | 删除服务端内联非 Pi driver 实现与测试；保留 `IdleCompaction` 调度链、`provider-core`/`ProviderSwitchService` 的 Pi 路径与 T3 Connect 非耦合部分；不改 `package.json`/`settings.ts` |
+| Wave 1（并行） | `B1c` | Grok 4.6 xhigh   | `apps/web/`、`apps/desktop/`、`apps/mobile/` 中的 runtime 选择器与非 Pi 设置/登录/安装入口                                                                                | 前端/桌面/移动最小清理，保留 Pi 实例、账号、模型选择与 T3 Connect；输出待移除的 `client-runtime`/`contracts` 引用清单交 `B1e`                                                      |
+| Wave 1（并行） | `B1d` | GPT-6.2 Sol high | `pins.json`、新增本地可编程测试端点目录与真实 Pi 兼容合同测试目录                                                                                                         | 确定真实 Pi 1.6.0 可执行路径与摘要写入 `pins.json`；构建可复用本地测试端点，用真实 Pi 进程跑通 RPC/模型目录/流式/工具/嵌套工具/停止/resume/fork 合同测试（含 S03）                 |
+| Wave 2（合流） | `B1e` | Grok 4.6 xhigh   | 基于 `B1a`–`B1d` 合流分支：`builtInDrivers.ts`、`providerClients.ts`、`packages/contracts/src/settings.ts`、根与各包 `package.json`、`pnpm-lock.yaml`、CI/录制器/发行脚本 | 统一收口全局注册、默认实例改为 Pi、清理 workspace/依赖/lockfile 与脚本，跑通 S02、S03 与受影响包检查                                                                               |
 
 ## 验收
 

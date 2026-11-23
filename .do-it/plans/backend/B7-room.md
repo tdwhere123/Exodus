@@ -1,8 +1,8 @@
 # B7 — Room
 
-| 状态 | 依赖 | 实现 | 评审 |
-| --- | --- | --- | --- |
-| planned | B6, B8 | GPT-6.2 Sol high | 双评审（Astra + Neon） |
+| 状态    | 依赖   | 实现                                         | 评审                   |
+| ------- | ------ | -------------------------------------------- | ---------------------- |
+| planned | B6, B8 | Grok 4.6 xhigh + GPT-6.2 Sol high → Sol 收口 | 双评审（Astra + Neon） |
 
 **规范**：[conversations §7](../../specs/conversations.md#7-room)、[architecture §5](../../specs/architecture.md#5-持久化与接纳)、[architecture §10](../../specs/architecture.md#10-项目准入与来源授权)；产品决定 D15–D17。
 
@@ -32,6 +32,14 @@
 ## 写入范围
 
 `apps/server/src/exodus/rooms/`、上下文装配中 Room 历史部分、Room 迁移（串行）、Exodus 合同中 Room 的命令与投影、`packages/client-runtime/src/exodus/`。
+
+## 分片与并行计划
+
+| 波次           | 切片  | 模型             | 独占写入范围                                                                                                   | 负责内容与交接                                                                                                                                              |
+| -------------- | ----- | ---------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行） | `B7a` | Grok 4.6 xhigh   | Room 迁移、Exodus Room 合同、`apps/server/src/exodus/rooms/crud/`、`packages/client-runtime/src/exodus/rooms/` | `rooms`/`room_members`/`room_messages`/`recipient_deliveries` 表与合同、创建/成员增删/原子换 Coordinator/挂载项目 CRUD、Room 时间线与逐收件人状态客户端投影 |
+| Wave 1（并行） | `B7b` | GPT-6.2 Sol high | `apps/server/src/exodus/rooms/{admission,routing,delivery,recovery}/`                                          | Room 原子接纳与冻结、结构化 Bot/文件提及路由、每成员原生排队与暂停、`seq` 分配与移除作者“已中断”标记、5 个崩溃窗口恢复与部分失败重试（S18–S21 核心）        |
+| Wave 2（合流） | `B7c` | GPT-6.2 Sol high | 基于 `B7a`+`B7b` 合流分支：`apps/server/src/exodus/rooms/context/` 与 `apps/server/src/exodus/rooms/worker/`   | Room 历史材料接入 B4 公共装配（零翻页/入群模型调用）、对接 B8 `work.startWorker` 与挂载变更回交重验、完成 S11/S14/S18–S22/S31 联调验收                      |
 
 ## 验收
 
