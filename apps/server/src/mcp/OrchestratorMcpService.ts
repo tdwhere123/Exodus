@@ -141,6 +141,7 @@ import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./t
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as ExodusMcpAccess from "../exodus/authorization/McpAccess.ts";
 
 // Return recoverable handles before common MCP client timeouts expire.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -1473,6 +1474,10 @@ const make = Effect.gen(function* () {
       caller.parent !== undefined && threadId === caller.parent.thread.id
         ? caller.parent
         : yield* loadTargetThread(scope, threadId);
+    yield* ExodusMcpAccess.authorizeTarget(scope, {
+      threadId,
+      projectId: target.thread.projectId,
+    });
     return { ...caller, target } as const;
   });
 
@@ -1560,6 +1565,10 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} is no longer available.`,
       );
     }
+    yield* ExodusMcpAccess.authorizeTarget(scope, {
+      threadId,
+      projectId: shell.projectId,
+    });
     const input = { projectId: shell.projectId, threadId };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
@@ -2404,6 +2413,7 @@ const make = Effect.gen(function* () {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
+      yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
       const project = yield* requireProject(projectId);
       const bindToCurrentThread =
         input.bindToCurrentThread ??
@@ -2466,6 +2476,9 @@ const make = Effect.gen(function* () {
       function* (scope, input) {
         const { parent } = yield* loadCaller(scope, []);
         const projectId = input.projectId ?? parent?.thread.projectId;
+        if (projectId !== undefined) {
+          yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
+        }
         const { tasks } = yield* scheduledTasks
           .list()
           .pipe(
@@ -2489,6 +2502,7 @@ const make = Effect.gen(function* () {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: existing.projectId });
         if (
           input.bindToCurrentThread === true &&
           (parent === undefined || parent.thread.projectId !== existing.projectId)
@@ -2566,6 +2580,7 @@ const make = Effect.gen(function* () {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: existing.projectId });
         yield* scheduledTasks
           .delete({ id: existing.id })
           .pipe(
@@ -2860,6 +2875,12 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        const { parent: remoteParent } = yield* loadCaller(callerScope, []);
+        if (remoteParent !== undefined) {
+          yield* ExodusMcpAccess.authorizeTarget(callerScope, {
+            projectId: remoteParent.thread.projectId,
+          });
+        }
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -2870,6 +2891,7 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: parent.thread.projectId });
       if (
         input.target?.projectId !== undefined &&
         input.target.projectId !== parent.thread.projectId
@@ -3238,6 +3260,7 @@ const make = Effect.gen(function* () {
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
+        yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: parent.thread.projectId });
         const parentRun = ThreadManagementService.latestActiveRun(parent);
         if (
           parentRun === undefined ||
@@ -3458,14 +3481,24 @@ const make = Effect.gen(function* () {
       if (!input.allProjects && input.projectId !== undefined) {
         yield* requireProject(input.projectId);
       }
+      if (input.allProjects) {
+        if (parent !== undefined) {
+          yield* ExodusMcpAccess.assertAllProjectsList(scope, parent.thread.projectId);
+        }
+      } else if (projectId !== null) {
+        yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
+      }
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
-      const projectThreads = yield* threadManagement
-        .listProjectThreads({
-          projectId: projectId ?? undefined,
-          includeSubagents: input.includeSubagents !== false,
-        })
-        .pipe(Effect.mapError(listFailure));
+      const projectThreads = yield* ExodusMcpAccess.filterListedThreads(
+        scope,
+        yield* threadManagement
+          .listProjectThreads({
+            projectId: projectId ?? undefined,
+            includeSubagents: input.includeSubagents !== false,
+          })
+          .pipe(Effect.mapError(listFailure)),
+      );
       const nowMs = yield* Clock.currentTimeMillis;
       // An empty list is no filter: clients that fill every optional field send `[]`.
       const statuses =
