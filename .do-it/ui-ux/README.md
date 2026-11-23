@@ -1,34 +1,48 @@
-# Exodus UI/UX 规范镜像
+# Exodus 前端：待设计
 
-本目录是 Notion 现行 **交互、视觉与组件参考** 三页的仓库内完整原文镜像，供离线阅读与交叉引用。产品对象与运行语义见 [`../specs/README.md`](../specs/README.md)；启动计划与任务卡见 [`../plans/README.md`](../plans/README.md)。
+**状态：** [F0 前端设计](../plans/frontend/F0-frontend-design.md) 可与后端并行讨论，定稿后拆出实现卡片，F1 在 B13 完成后开工。页面布局、视觉细节与交互动效待 F0 确认。
 
-每条规则只在职责所属文档维护完整定义。遇到表述差异时按职责归口，禁止实现自行挑选有利版本，也禁止把候选素材、Demo 或历史源码线索当成已接通能力。
+旧 DSH 时代的 UI/UX 规范（`ux-ui-design.md`、`visual-spec.md`、`zones/01..06`）已从当前树删除，用户对其结果不满意；需要时可在 git tag `dsh-v1-final` 中查阅作为参考素材，不是现行依据。
 
-## 分区作战规范（`zones/`，推荐首读）
+## 1. 已确定的约束
 
-为避免单次通读超大完整镜像（`AGENTS.md` 规定禁止单次整读 `>30 KB` 文件），日常前端实现与审查**优先单次通读对应分区文件（每份均 `<15 KB`）+ [visual-spec.md](visual-spec.md)**；下方三份完整原文镜像继续保留作归档与溯源对照。
+- 每个 Bot 的 Main 显示为一条连续时间线（D08），支持切项目与恢复最近一段（D09、D10）。
+- T3 继承功能保留在次级入口（D24），T3 Side Chat 在界面隐藏（D21）。
+- Worker 视图只读，但允许回答真实审批与提问（D19）。
+- 人格页只读，提供改动记录、回退、重置；“关于我”在设置中可编辑（D06、D07）。
+- 状态不只靠颜色，必须配图标或文字；遵循 `prefers-reduced-motion`。
 
-| 分区文件 | 负责区域 | 对应原规范章节 |
-| --- | --- | --- |
-| [zones/01-shell-and-left-rail.md](zones/01-shell-and-left-rail.md) | 应用骨架、三层权威、首次/日常创建、左栏导航、徽标语义与 Mint Mist / 油画微缩天象光球基础 | UX §1、§2、§4；Visual §1–§6 |
-| [zones/02-center-chat-and-identity.md](zones/02-center-chat-and-identity.md) | 中央三视图（`Main`/`Fork`/`Worker` 只读）、与右栏分支图双向同步、身份块迁移、`记忆` 浮层、过程折叠与富表达 | UX §5、§6（记忆）、§8；Visual §4、§6–§7 |
-| [zones/03-right-panel-and-work-tracks.md](zones/03-right-panel-and-work-tracks.md) | 右栏 4 纯图标 Tab、顶部大/中/小「光球在上 + 名称在下」身份条与右键菜单、下部 `Main`/`Fork`/`Worker` 分支拓扑图直切中央视图、工作轨道与 `待处理` | UX §9、§10、§11（L278–280）；Visual §6–§7（2026-11-20 同步） |
-| [zones/04-composer-and-queue.md](zones/04-composer-and-queue.md) | Context 用量环与真实快照、Composer 主体、Model/Effort 与整 Turn 冻结、`@` 类型引用与附件、`cwd` 归属、per-Session FIFO 队列 / Steer / Stop 与 IME | UX §6（Context）、§7；Visual §5–§7 |
-| [zones/05-room-collaboration.md](zones/05-room-collaboration.md) | Room 创建与 `Coordinator` 交接、`@` 精准路由、共享时间线 `seq` 与原位流式、跨 Bot 选择性同步、多收件人忙闲与追加更正、Room 共享记忆与撤权 | UX §11；Visual §3.1、§3.4 |
-| [zones/06-profile-memory-and-settings.md](zones/06-profile-memory-and-settings.md) | 历史导入与脱敏、个人中心四 Tab（总览/用量/记忆/模型连接）、Alaya 有界图谱与治理、权限/Skills、Bot 归档/永久删除、恢复与后置 Rewind | UX §3、§12–§15；Visual §2.2、§8 |
+**行为合同**：会话、章节、轨道投影、Room、Worker、Fork 的行为见 [conversations.md](../specs/conversations.md)；富内容三层分工见 [rich-content.md](../specs/rich-content.md)。前端只能呈现这些合同，不能改变它们。
 
-## 完整原文镜像（归档与溯源）
+## 2. 初步方向（F0 可推翻）
 
-| 本地文件 | 对应规范 | 负责回答 |
-| --- | --- | --- |
-| [ux-ui-design.md](ux-ui-design.md) | Exodus｜前端 UX/UI 设计 | **交互与行为权威**：每个用户操作的对象、触发、生效时点、真实回执反馈、异常与返回路径。视觉微调不得改变其路由与状态语义。 |
-| [visual-spec.md](visual-spec.md) | Exodus｜视觉规范 | **视觉落地权威**：Mint Mist（薄荷雾）色板与语义 Token、Bot 身份光球、打包 OFL 字体（Inter / 思源黑体 / JetBrains Mono / 霞鹜文楷）、布局尺寸与圆角、Lucide 图标、分级动效与状态外观。不改变权限、执行顺序或成功判定。 |
-| [ui-components-and-api-reference.md](ui-components-and-api-reference.md) | Exodus｜UI 组件与接口参考 | **参考索引而非需求清单**：UI-Vault / Leibox 候选交互与动效、许可证与采用边界，以及历史 DSH 源码线索（如 `fcc0ad462`、`e8f7b93`）。源码存在或 Demo 可跑不代表已接通，也不代表已获商用/分发授权。 |
+- 左栏以 Bot/Room 为主，主 Bot 固定在顶部，Fork、Worker 与内部执行段不进入主列表。Project 作为会话的工作上下文，项目管理放在次级入口。
+- 右侧共用一个可折叠面板，可复用 T3 `RightPanelTabs` 的文件、预览、Diff、终端页签。查看旧文件或产物时保留 Composer 的执行目标。
+- 无独立“个人中心”，用量与模型连接复用 T3 `/usage` 与 `/settings`。
+- Mint Mist 色板作为默认浅色主题，注册到 T3 `packages/shared/src/themePalettes.ts`，同时作用于 `html_render`。
+- 10 个避开品牌绿的 Bot 身份色，配轻量 CSS/SVG 光球。天象光球、打包中文字体与高阶动效见 [ui-craft 候选](../plans/backlog.md#3-ui-craft-候选f2)。
+- 长历史导航可评估 T3 `TimelineMinimap`（兼容虚拟列表）与 `TimelineSystemDivider`。
 
-## 使用约定
+## 3. T3 前端工程基线
 
-- 开发特定界面区域时，优先一次读完对应的 `zones/*.md` 与 [visual-spec.md](visual-spec.md)；需要追溯历史完整表述或原始链接时，再用 `rg` 定位并分段查阅 [ux-ui-design.md](ux-ui-design.md) 与 [ui-components-and-api-reference.md](ui-components-and-api-reference.md)。
-- 实现界面行为时以 [ux-ui-design.md](ux-ui-design.md)（及各分区规范中同步的已确认修订）为准；实现外观、字体、光球与动效时以 [visual-spec.md](visual-spec.md) 为准并按本页 Token 重绘。
-- [ui-components-and-api-reference.md](ui-components-and-api-reference.md) 只提供候选与证据。**Leibox 不授予任何代码、设计或素材的复制、分发或商用权**（见其 [来源与使用说明](https://leibox.pantoria.cn/copyright)）；不得把整站当作 MIT，不得把参考代码直接迁入仓库。UI-Vault 条目仍须按拟采用的固定版本逐项核对许可与版权/修改说明。
-- 文中 DSH `master` / 历史提交链接是接线线索，不是当前锁定部署版本的证明。
-- 本目录文件为 Notion 原文的仓库内完整权威副本（含最后编辑时间），日常开发与审查直接以本地文件为准，无需在线依赖 Notion；确需调整规范语义时就地更新职责所属文件，避免另起第二套竞争文档。
+工程约定见固定版 `docs/internals/web-ui.md`。
+
+- React 19 + React Compiler 全量覆盖：禁止 `useMemo` / `useCallback` 与无 hook 的 `use*` 函数。
+- Tailwind v4 + Base UI 原语；TanStack Router；`@effect/atom-react`；Tiptap v3 Composer；`@legendapp/list` 虚拟滚动。
+- T3 使用 `gt-react`，lint 要求可见文案经过国际化。英文为源码键，`defaultLocale: "en"`，手工维护 `zh.json`（`apps/web/gt.config.json`、`docs/internals/i18n.md`）。Exodus 的源码键与默认显示语言由 F0/F1 确定。
+- T3 只打包 `@fontsource-variable/inter`，等宽字体使用系统字体栈。
+- 状态只读 client-runtime 投影，不另建全局状态库。
+- 固定版 `AppSidebarLayout` 没有侧栏槽位，内部硬编码 `ThreadSidebar`（`apps/web/src/components/AppSidebarLayout.tsx:420`、`:497`）。接入 Exodus 左栏需要新增槽位，中央可按视图复用 `MessagesTimeline`、`ChatMarkdown` 等子组件。
+- `DiffPanel.tsx` 直接从 URL 读取线程，需改为显式传入线程引用；`rightPanelStore` 按线程键存状态，需与逻辑会话/当前段映射。
+
+## 4. 待讨论的问题（F0）
+
+1. 旧前端哪里不满意：风格、信息密度、交互逻辑、动效，还是“精致但不好用”；具体页面与场景。
+2. 喜欢的参考：T3 Code、Orca、Claude、ChatGPT 或其他应用中感觉对的部分。
+3. 自动路标的视觉、长历史导航的呈现方式、搜索的范围与入口。若需要跨会话搜索，先补后端合同。
+4. Worker 与 Fork 的打开方式：中央切换加“返回原对话”，还是右栏并排。
+5. Room 中多收件人状态、Coordinator 提示与成员管理的呈现。
+6. 人格页、关于我、Bot 资料的入口与形态。
+7. 首次启动与创建 Bot 的流程。
+8. T3 继承功能在次级入口中的组织方式。
+9. 设计讨论方式：先出可交互 HTML 原型，或先从文字信息架构开始。
