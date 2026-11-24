@@ -58,22 +58,6 @@ import {
   IDLE_COMPACTION_TEXT,
   idleCompactionOf,
   isQueuedProviderThreadPlaceholder,
-  OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
-  OrchestrationV2CheckpointJson as OrchestrationV2CheckpointJsonSchema,
-  OrchestrationV2CheckpointScopeJson as OrchestrationV2CheckpointScopeJsonSchema,
-  OrchestrationV2ContextHandoffJson as OrchestrationV2ContextHandoffJsonSchema,
-  OrchestrationV2ContextTransferJson as OrchestrationV2ContextTransferJsonSchema,
-  OrchestrationV2ConversationMessageJson as OrchestrationV2ConversationMessageJsonSchema,
-  OrchestrationV2ExecutionNodeJson as OrchestrationV2ExecutionNodeJsonSchema,
-  OrchestrationV2PlanArtifact as OrchestrationV2PlanArtifactSchema,
-  OrchestrationV2ProviderSessionJson as OrchestrationV2ProviderSessionJsonSchema,
-  OrchestrationV2ProviderThreadJson as OrchestrationV2ProviderThreadJsonSchema,
-  OrchestrationV2ProviderTurnJson as OrchestrationV2ProviderTurnJsonSchema,
-  OrchestrationV2RunAttemptJson as OrchestrationV2RunAttemptJsonSchema,
-  OrchestrationV2RunJson as OrchestrationV2RunJsonSchema,
-  OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
-  OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
-  OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
   orchestrationV2RunWorkStartedAt,
   RunId,
   MessageId,
@@ -97,7 +81,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
@@ -131,60 +114,82 @@ import {
   type SelectTimelinePageResult,
   type ThreadHistoryPrefix,
 } from "./threadHistoryPaging.ts";
-
-export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
-  "ProjectionStoreApplyEventError",
-  {
-    eventType: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Failed to apply orchestration projection event ${this.eventType}.`;
-  }
-}
-
-export class ProjectionStoreSetupError extends Schema.TaggedError<ProjectionStoreSetupError>()(
-  "ProjectionStoreSetupError",
-  {
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return "Failed to initialize orchestration projection store.";
-  }
-}
-
-export class ProjectionStoreThreadNotFoundError extends Schema.TaggedError<ProjectionStoreThreadNotFoundError>()(
-  "ProjectionStoreThreadNotFoundError",
-  {
-    threadId: ThreadId,
-  },
-) {
-  override get message(): string {
-    return `No orchestration projection exists for thread ${this.threadId}.`;
-  }
-}
-
-export class ProjectionStoreReadError extends Schema.TaggedError<ProjectionStoreReadError>()(
-  "ProjectionStoreReadError",
-  {
-    threadId: ThreadId,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Failed to read orchestration projection for thread ${this.threadId}.`;
-  }
-}
-
-export const ProjectionStoreV2Error = Schema.Union([
-  ProjectionStoreSetupError,
+import {
+  booleanInt,
+  decodeCheckpointContext,
+  decodeCheckpointPayload,
+  decodeCheckpointScopePayload,
+  decodeContextHandoffPayload,
+  decodeContextTransferPayload,
+  decodeMessagePayload,
+  decodeNodePayload,
+  decodeNullableTimestamp,
+  decodePlanJson,
+  decodeProviderSessionPayload,
+  decodeProviderThreadPayload,
+  decodeProviderTurnPayload,
+  decodePullRequestThread,
+  decodeRollbackTargetAttempts,
+  decodeRows,
+  decodeRunAttemptPayload,
+  decodeRunPayload,
+  decodeRuntimeRequestPayload,
+  decodeSubagentPayload,
+  decodeThreadPayload,
+  decodeTurnItemPayload,
+  encodeCheckpointPayload,
+  encodeCheckpointScopePayload,
+  encodeContextHandoffPayload,
+  encodeContextTransferPayload,
+  encodeIdList,
+  encodeMessagePayload,
+  encodeNodePayload,
+  encodePayloadTimestamp,
+  encodePlanPayload,
+  encodeProviderSessionPayload,
+  encodeProviderThreadPayload,
+  encodeProviderTurnPayload,
+  encodeRestartCancelledBackgroundWork,
+  encodeRunAttemptPayload,
+  encodeRunOutput,
+  encodeRunPayload,
+  encodeRuntimeRequestPayload,
+  encodeSubagentPayload,
+  encodeThreadPayload,
+  encodeThreadUpdatedAt,
+  encodeTimelineSources,
+  encodeTurnItemPayload,
+  nullableStringField,
+  parseEncodedPayload,
+  stringField,
+  type PayloadRow,
+  type ProjectionCheckpointContext,
+  type PullRequestThread,
+  type RollbackTargetAttempt,
+} from "./projection/codecs.ts";
+import {
+  isProjectionStoreReadError,
+  isProjectionStoreThreadNotFoundError,
   ProjectionStoreApplyEventError,
-  ProjectionStoreThreadNotFoundError,
   ProjectionStoreReadError,
-]);
-export type ProjectionStoreV2Error = typeof ProjectionStoreV2Error.Type;
+  ProjectionStoreSetupError,
+  ProjectionStoreThreadNotFoundError,
+  ProjectionStoreV2Error,
+} from "./projection/errors.ts";
+
+export {
+  encodeProviderThreadPayload,
+  encodeSubagentPayload,
+  encodeTurnItemPayload,
+  type ProjectionCheckpointContext,
+} from "./projection/codecs.ts";
+export {
+  ProjectionStoreApplyEventError,
+  ProjectionStoreReadError,
+  ProjectionStoreSetupError,
+  ProjectionStoreThreadNotFoundError,
+  ProjectionStoreV2Error,
+} from "./projection/errors.ts";
 
 export type ProjectionRecoveryKind =
   | "queued-runs"
@@ -249,37 +254,6 @@ export type ProjectionSettlementCandidate = Pick<
     readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   };
 
-const ProjectionCheckpointContext = Schema.Struct({
-  runs: Schema.Array(
-    OrchestrationV2RunJsonSchema.mapFields(({ id, ordinal, status }) => ({ id, ordinal, status })),
-  ),
-  checkpointScopes: Schema.Array(
-    OrchestrationV2CheckpointScopeJsonSchema.mapFields(({ id, runId, kind, cwd }) => ({
-      id,
-      runId,
-      kind,
-      cwd,
-      // SQLite reads an absent JSON key as null.
-      label: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      repositoryPath: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    })),
-  ),
-  checkpoints: Schema.Array(
-    OrchestrationV2CheckpointJsonSchema.mapFields(
-      ({ scopeId, runId, ordinalWithinScope, appRunOrdinal, status, ref }) => ({
-        scopeId,
-        runId,
-        ordinalWithinScope,
-        appRunOrdinal,
-        status,
-        ref,
-      }),
-    ),
-  ),
-});
-export type ProjectionCheckpointContext = typeof ProjectionCheckpointContext.Type;
-const decodeCheckpointContext = Schema.decodeUnknownEffect(ProjectionCheckpointContext);
-
 export interface ProjectionCheckpointCaptureContext {
   readonly run: OrchestrationV2Run | undefined;
   readonly rootNode: OrchestrationV2ExecutionNode | undefined;
@@ -300,21 +274,13 @@ export interface ProjectionCheckpointCaptureContext {
   readonly repositoryScopesWithBaseline: ReadonlyArray<CheckpointScopeId>;
 }
 
-const RollbackTargetAttempts = Schema.Array(
-  OrchestrationV2RunAttemptJsonSchema.mapFields(({ id, providerTurnId }) => ({
-    id,
-    providerTurnId,
-  })),
-);
-const decodeRollbackTargetAttempts = Schema.decodeUnknownEffect(RollbackTargetAttempts);
-
 export interface ProjectionCheckpointRollbackContext {
   readonly thread: OrchestrationV2AppThread;
   readonly providerThread: OrchestrationV2ProviderThread | undefined;
   readonly providerSession: OrchestrationV2ThreadProjection["providerSessions"][number] | undefined;
   readonly checkpoint: OrchestrationV2Checkpoint | undefined;
   readonly scope: OrchestrationV2CheckpointScope | undefined;
-  readonly targetAttempt: (typeof RollbackTargetAttempts.Type)[number] | undefined;
+  readonly targetAttempt: RollbackTargetAttempt | undefined;
   readonly providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
   readonly rolledBackAttemptIds: ReadonlyArray<RunAttemptId>;
   readonly runsToRollback: ReadonlyArray<OrchestrationV2Run>;
@@ -616,7 +582,7 @@ export interface ProjectionStoreV2Shape {
   }) => Effect.Effect<
     {
       readonly snapshotSequence: number;
-      readonly threads: ReadonlyArray<typeof PullRequestThread.Type>;
+      readonly threads: ReadonlyArray<PullRequestThread>;
     },
     ProjectionStoreV2Error
   >;
@@ -1244,10 +1210,6 @@ export function applyToProjection(
   }
 }
 
-type PayloadRow = {
-  readonly payload_json: string;
-};
-
 type ShellPendingTurnItemRow = PayloadRow & {
   readonly thread_id: string;
   readonly owning_provider_instance_id: string | null;
@@ -1338,11 +1300,6 @@ type ShellItemCountRow = {
   readonly runless_item_count: number;
 };
 
-const encodeTimelineSources = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Array(Schema.Struct({ threadId: Schema.String, id: Schema.NullOr(Schema.String) })),
-  ),
-);
 const shellIndexLineage = (row: {
   readonly relationship_to_parent: string | null;
   readonly parent_thread_id: string | null;
@@ -1358,190 +1315,9 @@ const shellIndexLineage = (row: {
   ...(row.side_chat === null ? {} : { sideChat: row.side_chat === 1 }),
 });
 
-const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
-
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
 const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undefined>) =>
   filters.some((values) => values?.length === 0);
-
-const encodeThreadPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
-);
-const encodeThreadUpdatedAt = Schema.encodeEffect(
-  OrchestrationV2AppThreadJsonSchema.fields.updatedAt,
-);
-const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJsonSchema));
-const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.restartCancelledBackgroundWork),
-);
-const encodeRunOutput = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.output),
-);
-const encodeRunAttemptPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RunAttemptJsonSchema),
-);
-const encodeNodePayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ExecutionNodeJsonSchema),
-);
-export const encodeSubagentPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2SubagentJsonSchema),
-);
-const encodeProviderSessionPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderSessionJsonSchema),
-);
-export const encodeProviderThreadPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderThreadJsonSchema),
-);
-const encodeProviderTurnPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
-);
-const encodeRuntimeRequestPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
-);
-const encodeMessagePayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
-);
-const encodePlanPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),
-);
-export const encodeTurnItemPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
-);
-// The codec every *Json payload schema uses for timestamps, so index columns match payload_json.
-const encodePayloadTimestamp = Schema.encodeEffect(Schema.DateTimeUtcFromString);
-const encodeCheckpointScopePayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointScopeJsonSchema),
-);
-const encodeCheckpointPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointJsonSchema),
-);
-const encodeContextHandoffPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ContextHandoffJsonSchema),
-);
-const encodeContextTransferPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2ContextTransferJsonSchema),
-);
-
-const PullRequestThread = OrchestrationV2AppThreadJsonSchema.mapFields(
-  ({
-    id,
-    projectId,
-    lineage,
-    createdAt,
-    updatedAt,
-    branch,
-    worktreePath,
-    archivedAt,
-    settledOverride,
-    settledAt,
-    linkedPullRequest,
-    branchPullRequest,
-    pullRequests,
-  }) => ({
-    id,
-    projectId,
-    lineage,
-    createdAt,
-    updatedAt,
-    branch,
-    worktreePath,
-    archivedAt,
-    settledOverride,
-    settledAt,
-    linkedPullRequest,
-    branchPullRequest,
-    pullRequests,
-  }),
-);
-const decodePullRequestThread = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(PullRequestThread),
-);
-
-const decodeThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
-);
-const decodeRunPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2RunJsonSchema),
-);
-const decodeRunAttemptPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2RunAttemptJsonSchema),
-);
-const decodeNodePayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ExecutionNodeJsonSchema),
-);
-const decodeSubagentPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2SubagentJsonSchema),
-);
-const decodeProviderSessionPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderSessionJsonSchema),
-);
-const decodeProviderThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderThreadJsonSchema),
-);
-const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ProviderTurnJsonSchema),
-);
-const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
-);
-const decodeMessagePayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
-);
-const decodePlanJson = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),
-);
-const decodeTurnItemPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
-);
-const decodeCheckpointScopePayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointScopeJsonSchema),
-);
-const decodeCheckpointPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2CheckpointJsonSchema),
-);
-const decodeContextHandoffPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ContextHandoffJsonSchema),
-);
-const decodeContextTransferPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2ContextTransferJsonSchema),
-);
-
-const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
-const isProjectionStoreReadError = Schema.is(ProjectionStoreReadError);
-
-function parseEncodedPayload(json: string): Record<string, unknown> {
-  return JSON.parse(json) as Record<string, unknown>;
-}
-
-function stringField(payload: Record<string, unknown>, field: string): string {
-  const value = payload[field];
-  return typeof value === "string" ? value : String(value);
-}
-
-function nullableStringField(payload: Record<string, unknown>, field: string): string | null {
-  const value = payload[field];
-  if (value === null || value === undefined) {
-    return null;
-  }
-  return typeof value === "string" ? value : String(value);
-}
-
-function booleanInt(value: boolean): 0 | 1 {
-  return value ? 1 : 0;
-}
-
-const decodeRows =
-  <A, E>(decode: (json: string) => Effect.Effect<A, E>, threadId: ThreadId) =>
-  (rows: ReadonlyArray<PayloadRow>): Effect.Effect<Array<A>, ProjectionStoreReadError> =>
-    Effect.forEach(rows, (row) => decode(row.payload_json)).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProjectionStoreReadError({
-            threadId,
-            cause,
-          }),
-      ),
-    );
 
 function messageIdForTurnItem(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
@@ -5101,8 +4877,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             lastErrorClass: summary.lastErrorClass,
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
-            latestRunCompletedAt:
-              row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
+            latestRunCompletedAt: decodeNullableTimestamp(row.completed_at),
             updatedAt: thread.updatedAt,
             archivedAt: thread.archivedAt,
             settledOverride: thread.settledOverride,
@@ -8887,8 +8662,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         const existing = runsByThreadId.get(threadId) ?? new Map<RunId, ShellRun>();
         existing.set(runId, {
           ordinal: row.ordinal,
-          rolledBackAt:
-            row.rolled_back_at === null ? null : DateTime.makeUnsafe(row.rolled_back_at),
+          rolledBackAt: decodeNullableTimestamp(row.rolled_back_at),
         });
         runsByThreadId.set(threadId, existing);
       }
@@ -9055,26 +8829,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   snoozedAt: thread.snoozedAt ?? null,
                   status,
                   latestRunId,
-                  latestRunRequestedAt:
-                    row.latest_run_requested_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_run_requested_at),
-                  latestRunStartedAt:
-                    row.latest_run_started_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_run_started_at),
-                  latestRunCompletedAt:
-                    row.latest_run_completed_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_run_completed_at),
-                  latestUserMessageAt:
-                    row.latest_user_message_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_user_message_at),
-                  latestUserAuthoredMessageAt:
-                    row.latest_user_authored_message_at === null
-                      ? null
-                      : DateTime.makeUnsafe(row.latest_user_authored_message_at),
+                  latestRunRequestedAt: decodeNullableTimestamp(row.latest_run_requested_at),
+                  latestRunStartedAt: decodeNullableTimestamp(row.latest_run_started_at),
+                  latestRunCompletedAt: decodeNullableTimestamp(row.latest_run_completed_at),
+                  latestUserMessageAt: decodeNullableTimestamp(row.latest_user_message_at),
+                  latestUserAuthoredMessageAt: decodeNullableTimestamp(
+                    row.latest_user_authored_message_at,
+                  ),
                   activityRunStatus: null,
                   activityRunStartedAt: null,
                   pendingRuntimeRequest: null,
@@ -9195,10 +8956,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           pendingTurnItemsByThreadId,
         } = input;
         const thread = yield* decodeThreadPayload(row.payload_json);
-        const latestUserAuthoredMessageAt =
-          row.latest_user_authored_message_at === null
-            ? null
-            : DateTime.makeUnsafe(row.latest_user_authored_message_at);
+        const latestUserAuthoredMessageAt = decodeNullableTimestamp(
+          row.latest_user_authored_message_at,
+        );
         const waitingCards = [
           row.pending_secret_request_payload_json === null
             ? null
@@ -9243,18 +9003,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             : yield* decodeTurnItemPayload(row.terminal_failure_payload_json);
         let latestRunId = row.latest_run_id === null ? null : RunId.make(row.latest_run_id);
         let latestRunStatus = shellStatusFromStoredRunStatus(row.latest_run_status);
-        let latestRunRequestedAt =
-          row.latest_run_requested_at === null
-            ? null
-            : DateTime.makeUnsafe(row.latest_run_requested_at);
-        let latestRunStartedAt =
-          row.latest_run_started_at === null
-            ? null
-            : DateTime.makeUnsafe(row.latest_run_started_at);
-        let latestRunCompletedAt =
-          row.latest_run_completed_at === null
-            ? null
-            : DateTime.makeUnsafe(row.latest_run_completed_at);
+        let latestRunRequestedAt = decodeNullableTimestamp(row.latest_run_requested_at);
+        let latestRunStartedAt = decodeNullableTimestamp(row.latest_run_started_at);
+        let latestRunCompletedAt = decodeNullableTimestamp(row.latest_run_completed_at);
         let latestRunStopRequested = row.latest_run_stop_requested === 1;
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
         if (row.blocking_run_id !== null && row.blocking_failure_payload_json !== null) {
@@ -9272,18 +9023,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             latestRunStopRequested = row.blocking_run_stop_requested === 1;
             latestRunBackgroundWake = row.blocking_run_background_wake === 1;
             latestRunStatus = "failed";
-            latestRunRequestedAt =
-              row.blocking_run_requested_at === null
-                ? null
-                : DateTime.makeUnsafe(row.blocking_run_requested_at);
-            latestRunStartedAt =
-              row.blocking_run_started_at === null
-                ? null
-                : DateTime.makeUnsafe(row.blocking_run_started_at);
-            latestRunCompletedAt =
-              row.blocking_run_completed_at === null
-                ? null
-                : DateTime.makeUnsafe(row.blocking_run_completed_at);
+            latestRunRequestedAt = decodeNullableTimestamp(row.blocking_run_requested_at);
+            latestRunStartedAt = decodeNullableTimestamp(row.blocking_run_started_at);
+            latestRunCompletedAt = decodeNullableTimestamp(row.blocking_run_completed_at);
           }
         }
         const pendingBackgroundTasks = [
@@ -9320,10 +9062,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 : { id: RunId.make(row.active_run_id), status: "running" },
             turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
           }),
-          activityRunStartedAt:
-            row.activity_run_started_at === null
-              ? null
-              : DateTime.makeUnsafe(row.activity_run_started_at),
+          activityRunStartedAt: decodeNullableTimestamp(row.activity_run_started_at),
           activityRunStatus:
             row.activity_run_status === "preparing" ||
             row.activity_run_status === "starting" ||
@@ -9336,10 +9075,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             row.last_error,
           ),
           pendingRuntimeRequest,
-          latestUserMessageAt:
-            row.latest_user_message_at === null
-              ? null
-              : DateTime.makeUnsafe(row.latest_user_message_at),
+          latestUserMessageAt: decodeNullableTimestamp(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           pendingBackgroundTasks,
@@ -9736,10 +9472,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           row.settled_override === "settled" || row.settled_override === "active"
             ? row.settled_override
             : null,
-        settledAt: row.settled_at === null ? null : DateTime.makeUnsafe(row.settled_at),
-        pinnedAt: row.pinned_at === null ? null : DateTime.makeUnsafe(row.pinned_at),
+        settledAt: decodeNullableTimestamp(row.settled_at),
+        pinnedAt: decodeNullableTimestamp(row.pinned_at),
         pinOrderKey: row.pin_order_key,
-        snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
+        snoozedUntil: decodeNullableTimestamp(row.snoozed_until),
         mayBeLive: row.may_be_live === 1,
         hasRemoteTasks: row.has_remote_tasks === 1,
       }));
@@ -9806,8 +9542,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           row.settled_override === "settled" || row.settled_override === "active"
             ? row.settled_override
             : null,
-        settledAt: row.settled_at === null ? null : DateTime.makeUnsafe(row.settled_at),
-        snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
+        settledAt: decodeNullableTimestamp(row.settled_at),
+        snoozedUntil: decodeNullableTimestamp(row.snoozed_until),
         updatedAt: DateTime.makeUnsafe(row.updated_at),
       }));
     }, Effect.mapError(shellSnapshotReadError));
