@@ -19,7 +19,6 @@ import {
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderInstanceConfig,
-  isManagedDriverAllowed,
 } from "@t3tools/contracts";
 
 import {
@@ -30,7 +29,6 @@ import {
 import { cn } from "../../lib/utils";
 import { filterPiRuntimeClientDefinitions, PI_DRIVER_KIND } from "../../piRuntime";
 import { normalizeProviderAccentColor } from "../../providerInstances";
-import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -150,12 +148,8 @@ export function AddProviderInstanceDialog({
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
 
   const [wizardStep, setWizardStep] = useState(0);
-  const managedPolicy = useManagedPolicy(environmentId);
-  const driverOptions = DRIVER_OPTIONS.filter((option) =>
-    isManagedDriverAllowed(managedPolicy, option.driverKind),
-  );
   const [driver, setDriver] = useState<ProviderDriverKind>(
-    () => driverOptions[0]?.driverKind ?? PI_DRIVER_KIND,
+    () => DRIVER_OPTIONS[0]?.driverKind ?? PI_DRIVER_KIND,
   );
   const [identityByDriver, setIdentityByDriver] = useState<Record<string, ProviderIdentityDraft>>(
     {},
@@ -230,8 +224,6 @@ export function AddProviderInstanceDialog({
       }),
     );
   };
-
-  const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
 
   const handleSave = async () => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
@@ -308,7 +300,7 @@ export function AddProviderInstanceDialog({
               {gt("Provider", { $context: "wizard step" })}
             </div>
             <ProviderOptionGrid
-              options={driverOptions}
+              options={DRIVER_OPTIONS}
               value={driver}
               disabled={isSaving}
               onValueChange={selectDriver}
@@ -403,9 +395,6 @@ export function AddProviderInstanceDialog({
                 idPrefix={`add-provider-${driver}`}
                 variant="settings"
                 onChange={setConfigDraft}
-                managed={
-                  driverLocks && { keys: driverLocks.configKeys, reason: driverLocks.reason }
-                }
                 environmentId={environmentId}
               />
             </SettingsGroup>
