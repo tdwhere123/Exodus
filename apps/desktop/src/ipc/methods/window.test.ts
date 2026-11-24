@@ -1,11 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ManagedPolicyLimits } from "@t3tools/contracts";
 import { EDITORS, REMOTE_CAPABLE_EDITOR_IDS } from "@t3tools/contracts";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makePathDirectoryListings, PathDirectoryListings } from "@t3tools/shared/shell";
-import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -30,7 +28,6 @@ import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
-import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
@@ -236,11 +233,7 @@ describe("toLocalBackendPath", () => {
 
 describe("installRelayTelemetryEnabled", () => {
   // The renderer reads this over sync IPC, so the answer must not wait on the filesystem.
-  const relayTelemetryEnabled = (
-    env: NodeJS.ProcessEnv,
-    policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
-    loginShellEnv: NodeJS.ProcessEnv = {},
-  ) =>
+  const relayTelemetryEnabled = (env: NodeJS.ProcessEnv, loginShellEnv: NodeJS.ProcessEnv = {}) =>
     Effect.gen(function* () {
       const listeners = new Map<string, DesktopIpc.DesktopIpcSyncListener>();
       const ipcMain: DesktopIpc.DesktopIpcMain = {
@@ -264,9 +257,7 @@ describe("installRelayTelemetryEnabled", () => {
           discoveryFinished: Effect.sync(() => discoveryFinished),
           updates: Stream.empty,
         }),
-        Effect.provide(
-          Layer.mergeAll(DesktopIpc.layerTest(ipcMain), DesktopManagedPolicy.layerTest(policy)),
-        ),
+        Effect.provide(DesktopIpc.layerTest(ipcMain)),
       );
       const beforeDiscovery = ask();
       // The login shell's values land in the process env after startup has installed handlers.
@@ -286,29 +277,10 @@ describe("installRelayTelemetryEnabled", () => {
         beforeDiscovery: null,
         afterDiscovery: true,
       });
-      assert.deepEqual(
-        yield* relayTelemetryEnabled({}, undefined, { T3CODE_TELEMETRY_ENABLED: "false" }),
-        { beforeDiscovery: null, afterDiscovery: false },
-      );
-    }),
-  );
-
-  it.effect("turns relay tracing off when the managed policy turns telemetry off", () =>
-    Effect.gen(function* () {
-      const policy = (limits: ManagedPolicyLimits) => ({
-        schemaVersion: 1 as const,
-        organization: "Example Corp",
-        limits,
+      assert.deepEqual(yield* relayTelemetryEnabled({}, { T3CODE_TELEMETRY_ENABLED: "false" }), {
+        beforeDiscovery: null,
+        afterDiscovery: false,
       });
-      const after = function* (...args: Parameters<typeof relayTelemetryEnabled>) {
-        return (yield* relayTelemetryEnabled(...args)).afterDiscovery;
-      };
-      assert.isFalse(yield* after({}, policy({ telemetry: false })));
-      assert.isTrue(yield* after({}, policy({ webhookTasks: false })));
-      // A policy that cannot be read fails closed.
-      assert.isFalse(
-        yield* after({}, new ManagedPolicyFileError({ path: "/test", reason: "bad JSON" })),
-      );
     }),
   );
 });
