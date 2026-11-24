@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
-import { RunId, ThreadId } from "../baseSchemas.ts";
-import { TurnTokenUsage } from "../providerRuntime.ts";
+import { RunId, ThreadId } from "../identity/baseSchemas.ts";
+import { TurnTokenUsage } from "../providers/providerRuntime.ts";
 import { CommandError } from "./command.ts";
 import { PiModelSelection } from "./domain.ts";
 import { RequestId } from "./ids.ts";

@@ -7,7 +7,7 @@ import {
   PositiveInt,
   ProjectId,
   TrimmedNonEmptyString,
-} from "../baseSchemas.ts";
+} from "../identity/baseSchemas.ts";
 import {
   Bot,
   BotProjectGrant,

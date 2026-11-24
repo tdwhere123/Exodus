@@ -9,8 +9,8 @@ import {
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "../baseSchemas.ts";
-import { ProviderInstanceId } from "../providerInstance.ts";
+} from "../identity/baseSchemas.ts";
+import { ProviderInstanceId } from "../identity/providerInstance.ts";
 import {
   AnchorId,
   BindingId,

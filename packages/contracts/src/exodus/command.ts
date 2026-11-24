@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, PositiveInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { IsoDateTime, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { ReceiptId, RequestId } from "./ids.ts";
 import { PersonaDocumentTooLargeError, PersonaIntegrityError } from "./persona.ts";
 

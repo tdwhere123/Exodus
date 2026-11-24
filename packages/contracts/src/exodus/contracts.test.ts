@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, expectTypeOf, it } from "vite-plus/test";
 
-import type { MessageId as NativeMessageId } from "../baseSchemas.ts";
+import type { MessageId as NativeMessageId } from "../identity/baseSchemas.ts";
 import {
   AnchorId,
   BindingId,

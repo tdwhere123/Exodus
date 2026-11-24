@@ -1,6 +1,11 @@
 import * as Schema from "effect/Schema";
 
-import { PositiveInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import {
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "../identity/baseSchemas.ts";
 import { BindingId, BotId, ConversationId } from "./ids.ts";
 
 export const GrantBotProjectCommand = "bot.project.grant";
