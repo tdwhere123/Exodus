@@ -160,7 +160,6 @@
   "src/terminal/Manager.test.ts": 0.9,
   "src/terminal/OutputProtocol.test.ts": 0.9,
   "src/textGeneration/ThreadTitleLinks.test.ts": 0.5,
-  "src/usage/UsageLimitSources.test.ts": 0.6,
   "src/usage/usageTranscriptStreaming.test.ts": 1.1,
   "src/vcs/GitVcsDriver.test.ts": 2.8,
   "src/vcs/GitVcsDriverCore.test.ts": 7.2,

@@ -4,10 +4,8 @@ import {
   AuthMcpApprovalError,
   AuthMcpClientAccess,
   AuthMcpAuthorizationRequest,
-  isRuntimeModeAbove,
   parseMcpApprovalCode,
 } from "@t3tools/contracts";
-import { managedRuntimeModeCeilingMessage } from "@t3tools/client-runtime/contract-labels";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { EyeIcon, type LucideIcon } from "lucide-react";
@@ -17,7 +15,7 @@ import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m } from "../../i18n/messages";
 
 import { PrimaryEnvironmentHttpClient } from "~/environments/primary/httpClient";
 import { runPrimaryHttp } from "~/lib/runtime";
@@ -157,11 +155,7 @@ export function McpConsent({
   const access =
     requireLevelChoice && requestedAccess === null
       ? null
-      : resolveMcpAccess(
-          requestedAccess,
-          loaded.status === "ready" ? loaded.details.runtimeModeCeiling : undefined,
-          pairingCode.trim().length > 0,
-        );
+      : resolveMcpAccess(requestedAccess, pairingCode.trim().length > 0);
   const [errorMessage, setErrorMessage] = useState("");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
 
@@ -380,7 +374,7 @@ export function McpConsent({
                   key={option}
                   access={option}
                   selected={option === access}
-                  disabledReason={ceilingReason(details, option, messages)}
+                  disabledReason={undefined}
                 />
               ))}
             </RadioGroup>
@@ -433,20 +427,6 @@ function ConnectAgentHeading({
   return (
     <StandalonePageHeader context={gt("Agent sign-in")} title={title} description={description} />
   );
-}
-
-/** Why a managed policy keeps `access` from being granted, or undefined when it may be. */
-function ceilingReason(
-  details: AuthMcpApprovalDetails,
-  access: AuthMcpClientAccess,
-  resolve: MessageResolver,
-) {
-  const ceiling = details.runtimeModeCeiling;
-  return ceiling === undefined ||
-    access === "read-only" ||
-    !isRuntimeModeAbove(access, ceiling.maxRuntimeMode)
-    ? undefined
-    : managedRuntimeModeCeilingMessage(ceiling.organization, ceiling.maxRuntimeMode, resolve);
 }
 
 /** One access level in a radio group; `description` replaces the level's own, null hides it. */

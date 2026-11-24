@@ -6,7 +6,6 @@ import {
   type BrowserImportFailureReason,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
-  type RuntimeMode,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
@@ -59,24 +58,6 @@ export function projectCloneProgressSummary(
   if (snapshot.stalled) parts.push(resolve(msg("Stalled", { $context: "git clone progress" })));
   else if (snapshot.detail) parts.push(snapshot.detail);
   return parts.join(" · ");
-}
-
-/** @public */
-export function managedRuntimeModeCeilingMessage(
-  organization: string,
-  ceiling: RuntimeMode,
-  resolve: MFunctionType = mFallback,
-): string {
-  switch (ceiling) {
-    case "approval-required":
-      return resolve(msg("{organization} limits threads to Supervised.", { organization }));
-    case "auto-accept-edits":
-      return resolve(msg("{organization} limits threads to Auto-accept edits.", { organization }));
-    case "auto":
-      return resolve(msg("{organization} limits threads to Auto.", { organization }));
-    case "full-access":
-      return resolve(msg("{organization} limits threads to Full access.", { organization }));
-  }
 }
 
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string> = {
