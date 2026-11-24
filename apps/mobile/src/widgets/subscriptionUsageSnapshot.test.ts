@@ -125,7 +125,6 @@ describe("subscription widget snapshots", () => {
             usageLimitSources: [
               {
                 id: UsageLimitSourceId.make("hub"),
-                kind: "cliproxy" as const,
                 label: "Hub",
                 checkedAt,
                 accounts: [

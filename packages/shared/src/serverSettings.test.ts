@@ -657,10 +657,9 @@ describe("serverSettings helpers", () => {
   });
 
   it("upserts and removes usageLimitSources per entry so concurrent edits cannot clobber", () => {
-    const hubA = UsageLimitSourceId.make("cliproxy-a");
-    const hubB = UsageLimitSourceId.make("cliproxy-b");
+    const hubA = UsageLimitSourceId.make("hub-a");
+    const hubB = UsageLimitSourceId.make("hub-b");
     const source = (url: string) => ({
-      kind: "cliproxy" as const,
       url,
       managementKey: "secret",
       enabled: true,

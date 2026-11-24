@@ -233,7 +233,6 @@ describe("pools", () => {
   const claude = ProviderDriverKind.make("claudeAgent");
   const source = {
     id: UsageLimitSourceId.make("hub"),
-    kind: "cliproxy" as const,
     label: "hub",
     checkedAt,
   };
@@ -1387,7 +1386,6 @@ describe("/usage-limits", () => {
   const sources = [
     {
       id: UsageLimitSourceId.make("hub"),
-      kind: "cliproxy" as const,
       label: "Accounts",
       origin: "http://hub:8317",
       checkedAt: limits.checkedAt,
@@ -1470,7 +1468,6 @@ describe("/usage-limits", () => {
     const stale = [
       {
         id: UsageLimitSourceId.make("hub"),
-        kind: "cliproxy" as const,
         label: "Accounts",
         checkedAt: limits.checkedAt,
         accounts: [
@@ -1806,7 +1803,6 @@ describe("sameUsageLimitCommandCoverage", () => {
   };
   const base = {
     id: UsageLimitSourceId.make("hub"),
-    kind: "cliproxy" as const,
     label: "Accounts",
     checkedAt: "2026-09-03T11:00:00.000Z",
   };
@@ -1941,7 +1937,6 @@ describe("external usage settings", () => {
       usageLimitSources: [
         {
           id: UsageLimitSourceId.make("hub"),
-          kind: "cliproxy" as const,
           label: "hub",
           checkedAt,
           accounts,

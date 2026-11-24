@@ -736,7 +736,6 @@ type InstanceIdleCompaction = typeof InstanceIdleCompaction.Type;
 const isInstanceIdleCompaction = Schema.is(InstanceIdleCompaction);
 
 export const UsageLimitSourceConfig = Schema.Struct({
-  kind: Schema.Literal("cliproxy"),
   label: Schema.optional(TrimmedNonEmptyString),
   url: TrimmedNonEmptyString,
   managementKey: SettingsSecretValue.pipe(
