@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import {
   EntityVersion,
+  EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
   ProjectionCursor,
@@ -189,10 +190,18 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
     assert.isTrue(
       Object.values(EXODUS_WS_METHODS).every((method) => WsRpcGroup.requests.has(method)),
     );
+    assert.isTrue(
+      Object.values(EXODUS_PERSONA_QUERY_METHODS).every((method) =>
+        WsRpcGroup.requests.has(method),
+      ),
+    );
+    const unavailable = () => Effect.fail({ _tag: "internal_fault" as const });
     const handlers = group.toLayer({
       [EXODUS_WS_METHODS.subscribeProjection]: subscribe,
       [EXODUS_WS_METHODS.dispatchCommand]: dispatch,
       [EXODUS_WS_METHODS.queryEvidence]: query,
+      [EXODUS_PERSONA_QUERY_METHODS.current]: unavailable,
+      [EXODUS_PERSONA_QUERY_METHODS.history]: unavailable,
     });
     const readOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),

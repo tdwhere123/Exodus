@@ -8,14 +8,17 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import {
   ExecutionSnapshot,
+  isPersonaBearingBindingKind,
   type ExecutionCallerContext,
   type ExplicitPiModelSelection,
+  type PersonaVersionRefs,
 } from "@t3tools/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -26,6 +29,8 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { mainCaller, projectA } from "../authorization/Authorization.testkit.ts";
 import * as ExecutionPermitHttp from "../authorization/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { noPersonaVersions } from "../context/stableContext.ts";
+import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { associateExecutionRun, freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
@@ -65,10 +70,22 @@ export const initializeMcp = Effect.fn("ExecutionMcpFixture.initialize")(functio
   yield* Effect.promise(() => response.text());
   const sessionId = response.headers.get("mcp-session-id");
   if (response.status !== 200 || sessionId === null) {
-    return yield* Effect.die("The execution MCP session failed initialization");
+    return yield* Effect.die(
+      `The execution MCP session failed initialization (${response.status})`,
+    );
   }
   return sessionId;
 });
+
+const frozenPersonaVersionRefs = Effect.fn("ExecutionHttpFixture.frozenPersonaVersionRefs")(
+  function* (caller: ExecutionCallerContext) {
+    const documents = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
+    if (documents === undefined || !isPersonaBearingBindingKind(caller.kind)) {
+      return noPersonaVersions;
+    }
+    return yield* documents.resolveVersionRefs(caller.botId);
+  },
+);
 
 export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(function* (input: {
   readonly runId: RunId;
@@ -78,6 +95,7 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
   readonly allowedToolIds?: readonly string[];
   readonly allowedSkillIds?: readonly string[];
   readonly caller?: ExecutionCallerContext;
+  readonly personaVersionRefs?: PersonaVersionRefs;
 }) {
   const { runId, ordinal, cwd, modelSelection } = input;
   const caller = input.caller ?? mainCaller;
@@ -108,12 +126,7 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
     allowedToolIds: input.allowedToolIds ?? [],
     allowedSkillIds: input.allowedSkillIds ?? [],
     toolPolicyRevision: 1,
-    personaVersionRefs: {
-      publicBaselineVersion: null,
-      aboutMeVersion: null,
-      selfAgreementVersion: null,
-      selfHabitsVersion: null,
-    },
+    personaVersionRefs: input.personaVersionRefs ?? (yield* frozenPersonaVersionRefs(caller)),
     createdAt: now,
   });
   if (
@@ -133,6 +146,8 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
   options: { readonly failPermit?: boolean } = {},
 ) {
   const authorization = yield* SourceAuthorization.SourceAuthorization;
+  const documents = yield* Effect.serviceOption(PersonaDocuments);
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const registryLayer = McpSessionRegistry.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -173,6 +188,8 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
           Layer.mergeAll(
             Layer.succeed(SourceAuthorization.SourceAuthorization, authorization),
             ServerSettings.layerTest(),
+            ...(Option.isSome(documents) ? [Layer.succeed(PersonaDocuments, documents.value)] : []),
+            ...(Option.isSome(sql) ? [Layer.succeed(SqlClient.SqlClient, sql.value)] : []),
           ),
         ),
       ),
@@ -188,15 +205,20 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
       runId: RunId,
       providerInstanceId: ProviderInstanceId,
       caller: ExecutionCallerContext = mainCaller,
+      options: { readonly omitExecution?: boolean } = {},
     ) {
       return registry.issue({
         threadId: caller.threadId,
         providerInstanceId,
-        execution: {
-          runId,
-          bindingId: caller.bindingId,
-          bindingGeneration: caller.generation,
-        },
+        ...(options.omitExecution === true
+          ? {}
+          : {
+              execution: {
+                runId,
+                bindingId: caller.bindingId,
+                bindingGeneration: caller.generation,
+              },
+            }),
       });
     }),
   };

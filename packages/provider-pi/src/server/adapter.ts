@@ -80,7 +80,11 @@ import {
   materializePiT3McpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import { PI_FILE_CHANGE_TOOLS, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_FILE_CHANGE_TOOLS,
+  PI_T3_EXODUS_CONTEXT_COMMAND,
+  PI_T3_SERVICE_TIER_COMMAND,
+} from "./mcpExtensionSource.ts";
 import { preparePiTransportGuard } from "./transportGuard.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
@@ -3365,6 +3369,33 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
+      const applyExodusContext = Effect.fnUntraced(function* (
+        assembled: ProviderAdapter.ProviderAdapterV2AssembledContext | undefined,
+      ) {
+        if (assembled === undefined) return;
+        const prefixPath = path.join(
+          host.paths.providerStatusCacheDir,
+          `exodus-stable-prefix-${input.providerSessionId}.txt`,
+        );
+        yield* fileSystem.writeFileString(prefixPath, assembled.stablePrefix);
+        const result = yield* request({
+          type: "prompt",
+          message: `/${PI_T3_EXODUS_CONTEXT_COMMAND} ${prefixPath}`,
+        });
+        const disposition = recordString(result, "disposition");
+        if (disposition !== undefined && disposition !== "handled") {
+          return yield* protocolError("T3 Code's Pi extension did not apply Exodus context");
+        }
+      });
+
+      const promptWithDynamicContext = (
+        message: string,
+        assembled: ProviderAdapter.ProviderAdapterV2AssembledContext | undefined,
+      ) => {
+        const extra = assembled?.dynamicContext;
+        return extra === undefined || extra.length === 0 ? message : `${message}\n\n${extra}`;
+      };
+
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
         attachments: ReadonlyArray<ChatAttachment>,
@@ -3510,6 +3541,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
+            if (!continuation) yield* applyExodusContext(turnInput.assembledContext);
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",
@@ -3617,7 +3649,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     kind: "turn_start",
                     record: {
                       type: "prompt",
-                      message: payload.message,
+                      message: promptWithDynamicContext(
+                        payload.message,
+                        turnInput.assembledContext,
+                      ),
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },
@@ -3695,6 +3730,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     steerInput.message.attachments,
                   )
                 : null;
+            if (compactCommand === null) yield* applyExodusContext(steerInput.assembledContext);
             // prompt with steer atomically queues or starts; fire-and-forget under the permit avoids dialog deadlocks.
             // /compact uses its RPC, which aborts the agent first.
             yield* sessionEventPermit.withPermits(1)(
@@ -3716,7 +3752,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     messageId: steerInput.message.messageId,
                     record: {
                       type: "prompt",
-                      message: payload.message,
+                      message: promptWithDynamicContext(
+                        payload.message,
+                        steerInput.assembledContext,
+                      ),
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },

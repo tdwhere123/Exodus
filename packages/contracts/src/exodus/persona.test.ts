@@ -38,6 +38,13 @@ import {
   UpdateSelfAgreementPayload,
   UpdateSelfHabitsCommand,
   UpdateSelfHabitsPayload,
+  UpdateSelfAgreementToolName,
+  UpdateSelfHabitsToolName,
+  PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
+  PERSONA_SELF_WRITE_TOOL_NAMES,
+  isPersonaBearingBindingKind,
+  isPersonaSelfWriteToolName,
+  personaSelfWriteCeilingId,
   documentKindFromSelector,
   emptyPersonaDocument,
   ownerFromSelector,
@@ -150,6 +157,19 @@ describe("persona contracts", () => {
     expect(EXODUS_PERSONA_QUERY_METHODS.current).toBe("exodus.persona.current");
     expect(PersonaCurrentQuery.method).toBe(EXODUS_PERSONA_QUERY_METHODS.current);
     expect(PersonaHistoryQuery.method).toBe(EXODUS_PERSONA_QUERY_METHODS.history);
+    expect(UpdateSelfAgreementToolName).toBe("update_self_agreement");
+    expect(UpdateSelfHabitsToolName).toBe("update_self_habits");
+    expect(PERSONA_SELF_WRITE_TOOL_NAMES).toEqual(["update_self_agreement", "update_self_habits"]);
+    expect(isPersonaSelfWriteToolName("update_self_habits")).toBe(true);
+    expect(isPersonaBearingBindingKind("bot_main")).toBe(true);
+    expect(isPersonaBearingBindingKind("ephemeral_worker")).toBe(false);
+    expect(personaSelfWriteCeilingId("update_self_agreement")).toBe(
+      "mcp__t3-code__update_self_agreement",
+    );
+    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("long-term behavior");
+    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("this/that");
+    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("only after the save succeeds");
+    expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("not this time");
   });
 
   it("rejects blank ids and non-user-editable public baseline payloads", () => {

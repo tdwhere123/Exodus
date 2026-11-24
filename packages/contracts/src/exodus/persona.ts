@@ -33,6 +33,31 @@ export const UpdateSelfAgreementCommand = "persona.self_agreement.update";
 export const UpdateSelfHabitsCommand = "persona.self_habits.update";
 export const SeedSelfAgreementCommand = "persona.self_agreement.seed";
 
+export const UpdateSelfAgreementToolName = "update_self_agreement";
+export const UpdateSelfHabitsToolName = "update_self_habits";
+export const PERSONA_SELF_WRITE_TOOL_NAMES = [
+  UpdateSelfAgreementToolName,
+  UpdateSelfHabitsToolName,
+] as const;
+export type PersonaSelfWriteToolName = (typeof PERSONA_SELF_WRITE_TOOL_NAMES)[number];
+
+export type PersonaBearingBindingKind = "bot_main" | "room_member" | "bot_fork";
+
+/** Shared clauses every Bot self-write tool description must state. */
+export const PERSONA_SELF_WRITE_TOOL_DESCRIPTION =
+  'Write only long-term behavior and collaboration habits. Confirm what "this/that" refers to before writing. Reply that it has been remembered only after the save succeeds. Do not write one-off requests ("not this time").';
+
+export const isPersonaBearingBindingKind = (
+  kind: string | undefined,
+): kind is PersonaBearingBindingKind =>
+  kind === "bot_main" || kind === "room_member" || kind === "bot_fork";
+
+export const isPersonaSelfWriteToolName = (name: string): name is PersonaSelfWriteToolName =>
+  name === UpdateSelfAgreementToolName || name === UpdateSelfHabitsToolName;
+
+export const personaSelfWriteCeilingId = (name: PersonaSelfWriteToolName) =>
+  `mcp__t3-code__${name}` as const;
+
 export const PersonaUserCommands = [
   EditAboutMeCommand,
   RevertPersonaDocumentCommand,

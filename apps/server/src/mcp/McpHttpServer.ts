@@ -63,6 +63,7 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as McpWebhookTransport from "./McpWebhookTransport.ts";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
+import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@t3tools/contracts/exodus";
 import { isT3McpToolAllowed, resolvePiToolCeiling } from "@t3tools/provider-pi/server/toolCeiling";
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
@@ -113,6 +114,7 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { ExodusToolkit, layerExodusHandlers } from "../exodus/mcp/index.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -383,6 +385,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     }
     const thread = invocation.thread;
     let executionToolIds: ReadonlySet<string> | undefined;
+    const executionKind =
+      thread === undefined || Option.isNone(sourceAuthorization)
+        ? undefined
+        : (yield* sourceAuthorization.value
+            .readLiveCallerByThread(thread.threadId)
+            .pipe(Effect.orElseSucceed(() => undefined)))?.kind;
     if (thread?.execution !== undefined) {
       if (Option.isNone(sourceAuthorization)) return HttpServerResponse.empty({ status: 403 });
       executionToolIds = yield* sourceAuthorization.value
@@ -419,6 +427,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     return {
       ...limited,
       ...(executionToolIds === undefined ? {} : { executionToolIds }),
+      ...(executionKind === undefined ? {} : { executionKind }),
       linkedEnvironments,
       agentFeedback,
       origin,
@@ -1427,6 +1436,7 @@ export const layerThreadToolkit = toolkitRegistration(ThreadToolkit, ThreadHandl
 const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
+export const layerExodusToolkit = toolkitRegistration(ExodusToolkit, layerExodusHandlers);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
@@ -1512,6 +1522,9 @@ const layerExecutionToolCeiling = McpServer.visibility(
     const scope = Option.getOrUndefined(
       yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
     );
+    if (isPersonaSelfWriteToolName(target) && !isPersonaBearingBindingKind(scope?.executionKind)) {
+      return false;
+    }
     if (scope?.thread?.execution === undefined) return true;
     return (
       scope.executionToolIds !== undefined && isT3McpToolAllowed(scope.executionToolIds, target)
@@ -1548,6 +1561,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerExodusToolkit,
 );
 
 const layerToolExposure = Layer.effect(

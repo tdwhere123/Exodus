@@ -4,7 +4,7 @@ import { RunId, ThreadId } from "../baseSchemas.ts";
 import { TurnTokenUsage } from "../providerRuntime.ts";
 import { CommandError } from "./command.ts";
 import { PiModelSelection } from "./domain.ts";
-import { RequestId, Revision } from "./ids.ts";
+import { RequestId } from "./ids.ts";
 
 const ReportedTurnTokenUsage = TurnTokenUsage.pipe(
   Schema.refine(
@@ -46,10 +46,3 @@ export const ModelReadiness = Schema.Union([
   }),
 ]);
 export type ModelReadiness = typeof ModelReadiness.Type;
-
-export const PersonaWriteResult = Schema.Union([
-  Schema.Struct({ status: Schema.Literal("written"), revision: Revision }),
-  Schema.Struct({ status: Schema.Literal("revision_conflict"), actualRevision: Revision }),
-  Schema.Struct({ status: Schema.Literal("permission_denied") }),
-]);
-export type PersonaWriteResult = typeof PersonaWriteResult.Type;

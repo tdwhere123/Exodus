@@ -218,4 +218,4 @@ export const makePersonaCommandHandlers = (
     [UpdateSelfAgreementCommand, updateSelfAgreement(documents)],
     [UpdateSelfHabitsCommand, updateSelfHabits(documents)],
     [SeedSelfAgreementCommand, seedSelfAgreement(documents)],
-  ]) as ReadonlyMap<string, (envelope: CommandEnvelope) => PersonaWrite>;
+  ]);

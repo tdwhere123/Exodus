@@ -19,7 +19,6 @@ export const EXODUS_WS_METHODS = {
   queryEvidence: "exodus.evidence.query",
 } as const;
 
-/** Query methods for a later transport wire-up. They are not part of ExodusRpcGroup yet. */
 export const EXODUS_PERSONA_QUERY_METHODS = {
   current: "exodus.persona.current",
   history: "exodus.persona.history",
@@ -54,6 +53,16 @@ export const ExodusRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_WS_METHODS.queryEvidence, {
     payload: EvidenceQueryRequest,
     success: EvidenceQueryResponse,
+    error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.current, {
+    payload: PersonaCurrentQueryRequest,
+    success: PersonaCurrentQueryResponse,
+    error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
+  }),
+  Rpc.make(EXODUS_PERSONA_QUERY_METHODS.history, {
+    payload: PersonaHistoryQueryRequest,
+    success: PersonaHistoryQueryResponse,
     error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
   }),
 );

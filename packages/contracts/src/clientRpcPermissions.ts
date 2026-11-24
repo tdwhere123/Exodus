@@ -13,12 +13,14 @@ import {
   type AuthEnvironmentScope,
 } from "./auth.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
-import { EXODUS_WS_METHODS } from "./exodus/rpc.ts";
+import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "./exodus/rpc.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
+  [EXODUS_PERSONA_QUERY_METHODS.current]: AuthOrchestrationReadScope,
+  [EXODUS_PERSONA_QUERY_METHODS.history]: AuthOrchestrationReadScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

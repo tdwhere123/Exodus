@@ -74,6 +74,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     readonly extensionSource?: string;
     readonly modelOptions?: Readonly<Record<string, unknown>>;
     readonly codexBaseUrl?: string;
+    readonly contextFiles?: boolean;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -189,7 +190,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
         ...driver.defaultConfig(),
         binaryPath: piTestExecutable,
         launchArgs: [
-          "--offline --no-context-files --no-extensions --no-skills --no-prompt-templates --no-themes",
+          `--offline ${options.contextFiles === true ? "--approve" : "--no-context-files"} --no-extensions --no-skills --no-prompt-templates --no-themes`,
           `--provider ${modelProvider} --model baseline`,
           ...(options.extensionSource === undefined
             ? []

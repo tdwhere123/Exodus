@@ -1,6 +1,11 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as CommandAdmission from "../exodus/admission/CommandAdmission.ts";
+import * as CommandDispatch from "../exodus/admission/CommandDispatch.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
+import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
+import * as PersonaLoader from "../exodus/context/personaLoader.ts";
+import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -129,6 +134,15 @@ const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
 );
 export const layerSourceAuthorization = SourceAuthorization.layer.pipe(
   Layer.provide(layerManagedProjectFoldersProvided),
+);
+
+export const layerPersonaDocuments = PersonaDocuments.layer;
+
+export const layerContextAssembler = ContextAssembler.layer.pipe(
+  Layer.provide(PersonaLoader.layer),
+  Layer.provide(SecureRandom.layerWebCrypto),
+  Layer.provide(layerPersonaDocuments),
+  Layer.provide(layerSourceAuthorization),
 );
 
 const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
@@ -438,6 +452,8 @@ export const layer = Layer.mergeAll(
 
 export const layerProduction = Layer.mergeAll(
   CommandAdmission.layer.pipe(Layer.provide(layerStores)),
+  layerPersonaDocuments,
+  CommandDispatch.layerCommandHandlers.pipe(Layer.provide(layerPersonaDocuments)),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),
@@ -468,6 +484,7 @@ export const layerProduction = Layer.mergeAll(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
   // Cleanup constructs the scheduler and its orchestration dependencies in the same MemoMap.
   Layer.provideMerge(layerSourceAuthorization),
+  Layer.provideMerge(layerContextAssembler),
   Layer.provideMerge(layerManagedProjectFoldersProvided),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),

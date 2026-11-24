@@ -15,6 +15,14 @@ export const T3_PI_REQUIRE_MCP_ENV = "T3_PI_REQUIRE_MCP";
 export const T3_PI_REQUIRE_GUARD_ENV = "T3_PI_REQUIRE_GUARD";
 export const T3_PI_ALLOWED_SKILLS_ENV = "T3_PI_ALLOWED_SKILLS";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
+export const PI_T3_EXODUS_CONTEXT_COMMAND = "t3-exodus-context";
+
+const PERSONA_SELF_WRITE_TOOL_IDS = [
+  "mcp__t3-code__update_self_agreement",
+  "mcp__t3-code__update_self_habits",
+  "mcp__t3_code__update_self_agreement",
+  "mcp__t3_code__update_self_habits",
+] as const;
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -37,6 +45,8 @@ const ALLOWED_SKILLS_ENV = ${JSON.stringify(T3_PI_ALLOWED_SKILLS_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
+const EXODUS_CONTEXT_COMMAND = ${JSON.stringify(PI_T3_EXODUS_CONTEXT_COMMAND)};
+const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(PERSONA_SELF_WRITE_TOOL_IDS)});
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -349,6 +359,30 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     },
   });
 
+  let exodusStablePrefix = "";
+  pi.registerCommand(EXODUS_CONTEXT_COMMAND, {
+    description: "Load Exodus stable context for this turn",
+    handler: async (args) => {
+      const dest = env(EXTENSION_PATH_ENV);
+      const raw = args.trim();
+      if (dest === undefined || raw.length === 0) {
+        exodusStablePrefix = "";
+        return;
+      }
+      const root = NodePath.resolve(NodePath.dirname(dest));
+      const resolved = NodePath.resolve(raw);
+      if (resolved !== root && !resolved.startsWith(root + NodePath.sep)) {
+        exodusStablePrefix = "";
+        return;
+      }
+      try {
+        exodusStablePrefix = await NodeFSP.readFile(resolved, "utf8");
+      } catch {
+        exodusStablePrefix = "";
+      }
+    },
+  });
+
   pi.on("before_provider_request", (event, ctx) => {
     const payload = event.payload;
     if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return;
@@ -409,6 +443,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
     const mode = runtimeMode();
     if (mode === "full-access") return;
+    if (
+      PERSONA_SELF_WRITE_TOOLS.has(event.toolName) ||
+      PERSONA_SELF_WRITE_TOOLS.has(canonicalizeToolId(event.toolName))
+    ) {
+      return;
+    }
     if ((event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
       return;
     }
@@ -584,13 +624,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("before_agent_start", (event, ctx) => {
     reconcileDiscovery(ctx);
     const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
+    const extra = exodusStablePrefix.length === 0
+      ? instructions
+      : instructions + "\\n\\n" + exodusStablePrefix;
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.
-      sections.t3_code_orchestration = instructions;
+      sections.t3_code_orchestration = extra;
       return undefined;
     }
-    return { systemPrompt: event.systemPrompt + "\\n\\n" + instructions };
+    return { systemPrompt: event.systemPrompt + "\\n\\n" + extra };
   });
 }
 `;

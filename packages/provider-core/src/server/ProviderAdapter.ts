@@ -590,6 +590,11 @@ export interface ProviderAdapterV2EnsureThreadInput {
   readonly forceNewNativeThread?: boolean;
 }
 
+export interface ProviderAdapterV2AssembledContext {
+  readonly stablePrefix: string;
+  readonly dynamicContext: string;
+}
+
 export interface ProviderAdapterV2TurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
@@ -609,6 +614,8 @@ export interface ProviderAdapterV2TurnInput {
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   readonly appContext?: ReadonlyArray<{ readonly key: string; readonly text: string }>;
+  /** Frozen Exodus stable prefix and dynamic materials for this turn, when assembled. */
+  readonly assembledContext?: ProviderAdapterV2AssembledContext;
 }
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<
@@ -639,6 +646,7 @@ export interface ProviderAdapterV2SteerInput {
   readonly modelSelection?: ModelSelection;
   /** The thread's MCP app notes; the adapter sends those the agent has not seen yet. */
   readonly appContext?: ProviderAdapterV2TurnInput["appContext"];
+  readonly assembledContext?: ProviderAdapterV2AssembledContext;
 }
 
 export interface ProviderAdapterV2InterruptInput {

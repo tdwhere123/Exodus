@@ -45,7 +45,8 @@ type PreconditionError = Extract<
       | "configuration_unavailable"
       | "target_invalidated"
       | "version_conflict"
-      | "permission_denied";
+      | "permission_denied"
+      | "internal_fault";
   }
 >;
 

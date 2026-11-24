@@ -1,7 +1,9 @@
 import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
-import { EXODUS_WS_METHODS } from "@t3tools/contracts/exodus";
+import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@t3tools/contracts/exodus";
 import { makeCommandDispatch } from "./exodus/admission/CommandDispatch.ts";
 import { makeEvidenceQuery } from "./exodus/evidence/EvidenceQuery.ts";
+import { makePersonaQuery } from "./exodus/persona/PersonaQuery.ts";
+import { PersonaDocuments } from "./exodus/persona/PersonaDocuments.ts";
 import { makeProjectionSubscription } from "./exodus/projections/ProjectionStream.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -1449,6 +1451,14 @@ export const layerWsRpc = (
       const subscribeExodusProjection = yield* makeProjectionSubscription();
       const dispatchExodusCommand = yield* makeCommandDispatch();
       const evidenceQuery = yield* makeEvidenceQuery();
+      const personaDocuments = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
+      const personaQuery =
+        personaDocuments === undefined
+          ? {
+              current: () => Effect.fail({ _tag: "internal_fault" as const }),
+              history: () => Effect.fail({ _tag: "internal_fault" as const }),
+            }
+          : yield* makePersonaQuery(personaDocuments);
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -1812,6 +1822,8 @@ export const layerWsRpc = (
         [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
         [EXODUS_WS_METHODS.dispatchCommand]: dispatchExodusCommand,
         [EXODUS_WS_METHODS.queryEvidence]: evidenceQuery,
+        [EXODUS_PERSONA_QUERY_METHODS.current]: personaQuery.current,
+        [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

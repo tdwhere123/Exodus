@@ -1,0 +1,37 @@
+import { personaVersionRefsFromDocuments, type InternalFault } from "@t3tools/contracts/exodus";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
+import { PersonaContextLoader } from "./ContextAssembler.ts";
+import type { LoadPersonaContext } from "./contextMaterial.ts";
+
+const asFault = (_cause: unknown): InternalFault => ({ _tag: "internal_fault" });
+
+const materialFromPinned = (
+  loaded: Effect.Success<ReturnType<PersonaDocuments.PersonaDocuments["Service"]["readPinned"]>>,
+) => ({
+  personaVersionRefs: personaVersionRefsFromDocuments(loaded),
+  publicBaseline: loaded.publicBaseline.content,
+  aboutMe: loaded.aboutMe.content.length === 0 ? null : loaded.aboutMe.content,
+  selfAgreement: loaded.selfAgreement.content.length === 0 ? null : loaded.selfAgreement.content,
+  selfHabits: loaded.selfHabits.content.length === 0 ? null : loaded.selfHabits.content,
+});
+
+export const layer = Layer.effect(
+  PersonaContextLoader,
+  Effect.gen(function* () {
+    const documents = yield* PersonaDocuments.PersonaDocuments;
+    const sql = yield* SqlClient.SqlClient;
+    const load: LoadPersonaContext = Effect.fn("PersonaContextLoader.load")(
+      function* (botId, versions) {
+        const loaded = yield* documents
+          .readPinned(botId, versions)
+          .pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(asFault));
+        return materialFromPinned(loaded);
+      },
+    );
+    return PersonaContextLoader.of({ load });
+  }),
+);
