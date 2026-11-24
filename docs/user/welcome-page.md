@@ -2,8 +2,8 @@
 
 T3 Code shows a Welcome page when you open a new installation. Existing
 workspaces skip it. It shows your agents, lets you scan for projects from your
-Claude Code, Codex, and Pi history, and offers setup for the phone app. Only an
-agent is needed to start chatting.
+Pi history, and offers setup for the phone app. Only an agent is needed to start
+chatting.
 
 To see the page again, go to **Settings → About → Welcome page** and select
 **Open**. Direct links, such as Settings, open normally before setup is done.
@@ -28,16 +28,10 @@ is found, it reads **Set up an agent** and opens by itself:
 
 - **Turn on** enables an agent that is off on this computer, including one only
   some projects use. T3 Code then checks whether it is installed and signed in.
-- For Claude Code, **Install** or **Sign in** opens a terminal with the correct
-  command ready to run. Install uses the vendor's own installer, which keeps
-  **Update now** working in Settings.
-- For Codex, **Set up** offers sign-in with your ChatGPT account or your own
-  Codex CLI. **Use existing CLI** opens the terminal to install or sign in, and
-  **Continue with ChatGPT** stays available until Codex is signed in.
 - When T3 Code knows an installed version does not work with it, **Update** opens
   the agent in **Settings → Providers**, which shows the version to use and updates it
   when it can.
-- Other agents, and agents that could not load, open their page in
+- Agents that need setup or could not load open their page in
   **Settings → Providers**.
 
 On the desktop app, when the folder of the `t3` command is not on your `PATH`,
@@ -79,29 +73,21 @@ worked in its worktrees. Directories under `Downloads` are not offered.
 A large or malformed history can reach the scan limit. T3 Code keeps the
 projects it found and warns when projects or conversations may be missing.
 
-Imported projects include Claude, Codex and Pi conversations active within the last
-30 days. You can continue those conversations in T3 Code. Pi is off by default:
-open **Add more agents** and select **Turn on** next to Pi, and the page looks for
-its sessions too. Pi sessions
-are read from each enabled Pi provider's session directory, which follows
-`PI_CODING_AGENT_SESSION_DIR` and `PI_CODING_AGENT_DIR` in its environment. A
-Pi conversation imports its active branch, the one Pi reopens.
+Imported projects include Pi conversations active within the last 30 days. You
+can continue those conversations in T3 Code. Pi sessions are read from each
+enabled Pi provider's session directory, which follows
+`PI_CODING_AGENT_SESSION_DIR` and `PI_CODING_AGENT_DIR` in its environment. A Pi
+conversation imports its active branch, the one Pi reopens.
 
 Conversation import is best effort. T3 Code keeps the first user prompt and the
 newest remaining visible user and assistant messages, with 200 messages total.
-It omits tool activity and attachments. For Codex, it omits generated setup
-context only when a canonical user event and a valid shared turn ID identify the
-same user turn. Ambiguous legacy or response-only context stays in the imported
-conversation so T3 Code does not remove user text. For Claude, slash commands
-and `!` shell commands appear as you typed them; their output, background task
-notifications and interruption markers are left out, and a conversation that
-only ran commands such as `/clear`, with no reply, is skipped. It reads one
-conversation at a time and skips files larger than 4 GiB. It also skips a conversation when the
-message text and metadata it keeps need more than 32 MiB of memory. Tool output
-does not count toward that limit. It skips a conversation with more than 100,000
-records every time, so opening the page again does not import it. It ignores
-malformed records and conversations with no messages, such as a session opened
-in an editor but never used. It skips unreadable or unparseable conversations.
+It omits tool activity and attachments. It reads one conversation at a time and
+skips files larger than 4 GiB. It also skips a conversation when the message
+text and metadata it keeps need more than 32 MiB of memory. Tool output does not
+count toward that limit. It skips a conversation with more than 100,000 records
+every time, so opening the page again does not import it. It ignores malformed
+records and conversations with no messages, such as a session opened in an
+editor but never used. It skips unreadable or unparseable conversations.
 
 Each import attempt reads up to 100 conversations and 4 GiB per project.
 Conversations with no messages count toward the 4 GiB but not the 100. To
