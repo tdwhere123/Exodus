@@ -294,6 +294,64 @@ it.live("keeps pending IDs through credential fetches and retires them on the mo
   }).pipe(Effect.provide(layer)),
 );
 
+it.live("matches Google Generative AI inference routes strictly by the prepared model ID", () =>
+  Effect.gen(function* () {
+    const model = yield* startEndpoint(false);
+    const permitIds: Array<readonly string[] | undefined> = [];
+    const pi = yield* fixture([], {
+      beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+    });
+    const session = yield* launch(pi);
+    const execution = session.config.execution!;
+    const turnId = uuidV4Unsafe();
+    const steerId = uuidV4Unsafe();
+    const tunedSteerId = uuidV4Unsafe();
+    yield* prepareEvidence(session, turnId);
+    const delivery = (yield* execution.armContext!("Google route fixture", turnId))!;
+    yield* prepareEvidence(session, steerId).pipe(
+      Effect.andThen(execution.registerSteerContext!(delivery, steerId)),
+    );
+    yield* prepareEvidence(session, tunedSteerId).pipe(
+      Effect.andThen(execution.registerSteerContext!(delivery, tunedSteerId)),
+    );
+    const probe = yield* spawnProbe(
+      guardedCommand(pi.harness),
+      `
+      import assert from "node:assert/strict";
+      ${probeContext(session.config.endpoint)}
+      await acknowledge();
+      const baseUrl = ${JSON.stringify(model.url + "/v1beta")};
+      const tag = (id) => [guard.withPromptContext(undefined, id, () => guard.tagPromptMessage({ role: "user" }))];
+      const post = (id, url, messages) =>
+        guard.withModelAssemblies(
+          { model: { api: "google-generative-ai", id, baseUrl } },
+          { messages },
+          () => fetch(url, { method: "POST" }),
+        );
+      const messages = tag(${JSON.stringify(steerId)});
+      const continuation = guard.cloneContextMessages(messages);
+      assert.equal((await post("model-a", baseUrl + "/models/model-b:streamGenerateContent?alt=sse", messages)).status, 204);
+      assert.equal((await post("models/model-a", baseUrl + "/models/model-b:streamGenerateContent?alt=sse", messages)).status, 204);
+      assert.equal((await post("model-a", baseUrl + "/models/model-a:streamGenerateContent?alt=sse", messages)).status, 204);
+      assert.equal((await post("models/model-a", baseUrl + "/models/model-a:streamGenerateContent?alt=sse", continuation)).status, 204);
+      const tunedMessages = tag(${JSON.stringify(tunedSteerId)});
+      assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-b:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
+      assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-a:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
+    `,
+    );
+    const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+    expect(yield* probe.exitCode, diagnostic).toBe(0);
+    expect(model.traffic().requests).toBe(6);
+    expect(pi.http.permits).toEqual([204, 204, 204, 204, 204, 204]);
+    expect(permitIds).toEqual([undefined, undefined, [steerId], [], undefined, [tunedSteerId]]);
+    expect(yield* readContextEvidence(session.runId)).toMatchObject([
+      { assemblyId: turnId, status: "submitted" },
+      { assemblyId: steerId, status: "submitted" },
+      { assemblyId: tunedSteerId, status: "submitted" },
+    ]);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.live("rejects custom connection routes on the Run MCP endpoint", () =>
   Effect.gen(function* () {
     const pi = yield* fixture([]);

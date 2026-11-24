@@ -45,6 +45,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
     readonly anthropicFederation?: boolean;
+    readonly azureEndpoint?: boolean;
     readonly contextFiles?: boolean;
     readonly mcpTools?: Layer.Layer<
       never,
@@ -57,6 +58,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     replies,
     ...(options.codexBaseUrl === undefined ? {} : { codexBaseUrl: options.codexBaseUrl }),
     ...(options.anthropicFederation ? { anthropicFederation: true } : {}),
+    ...(options.azureEndpoint ? { azureEndpoint: true } : {}),
     ...(options.contextFiles === true ? { contextFiles: true } : {}),
     ...(options.cacheWarmer
       ? {

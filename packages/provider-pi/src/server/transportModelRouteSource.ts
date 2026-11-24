@@ -15,40 +15,66 @@ const modelApiPaths = {
 function azureBaseUrl(model, options) {
   const env = (name) => options?.env?.[name] || process.env[name];
   const resource = options?.azureResourceName || env("AZURE_OPENAI_RESOURCE_NAME");
-  return options?.azureBaseUrl?.trim() || env("AZURE_OPENAI_BASE_URL")?.trim() ||
+  const resolved = options?.azureBaseUrl?.trim() || env("AZURE_OPENAI_BASE_URL")?.trim() ||
     (resource ? "https://" + resource + ".openai.azure.com/openai/v1" : model.baseUrl);
+  const url = URL.parse(resolved?.trim().replace(/\/+$/, "") || "");
+  if (url === null) return "";
+  const normalizedPath = url.pathname.replace(/\/+$/, "");
+  if (/\.(?:openai|cognitiveservices|ai)\.azure\.com$/.test(url.hostname) &&
+      ["", "/openai", "/openai/v1/responses"].includes(normalizedPath)) {
+    url.pathname = "/openai/v1";
+    url.search = "";
+  }
+  return url.toString().replace(/\/+$/, "");
+}
+
+function googleModelResource(modelId) {
+  if (typeof modelId !== "string" || modelId.length === 0 ||
+      modelId.includes("..") || modelId.includes("?") || modelId.includes("&")) {
+    return undefined;
+  }
+  return modelId.startsWith("models/") || modelId.startsWith("tunedModels/")
+    ? modelId
+    : "models/" + modelId;
 }
 
 function modelRoute({ model, options }) {
   const { api } = model;
-  const base = api === "azure-openai-responses" ? azureBaseUrl(model, options) : model.baseUrl;
-  const url = URL.parse(base?.trim() ||
-    (api === "openai-codex-responses" ? "https://chatgpt.com/backend-api" : ""));
+  const isAzure = api === "azure-openai-responses" ||
+    (api === "openai-completions" && model.provider === "azure");
+  const base = isAzure ? azureBaseUrl(model, options) : model.baseUrl;
+  const fallbackBase =
+    api === "openai-codex-responses"
+      ? "https://chatgpt.com/backend-api"
+      : api === "google-generative-ai"
+        ? "https://generativelanguage.googleapis.com/v1beta"
+        : "";
+  const url = URL.parse(base?.trim() || fallbackBase);
   if (url === null) return undefined;
   const trimsBasePath = api === "mistral-conversations" || api === "pi-messages" ||
-    api === "openai-codex-responses" || (api === "azure-openai-responses" && !url.search);
-  let prefix = url.pathname.replace(trimsBasePath ? /\/+$/ : /\/$/, "");
+    api === "openai-codex-responses" || (isAzure && !url.search);
+  const prefix = url.pathname.replace(trimsBasePath ? /\/+$/ : /\/$/, "");
+  if (api === "google-generative-ai") {
+    const resource = googleModelResource(model.id);
+    if (resource === undefined) return undefined;
+    const expected = URL.parse(prefix + "/" + resource + modelApiPaths[api], url.origin);
+    return expected === null ? undefined : { origin: url.origin, pathname: expected.pathname };
+  }
   let suffix = modelApiPaths[api];
-  if (api === "azure-openai-responses" && /\.(?:openai|cognitiveservices|ai)\.azure\.com$/.test(url.hostname) &&
-      ["", "/openai", "/openai/v1/responses"].includes(prefix)) {
-    prefix = "/openai/v1";
-  } else if (api === "openai-codex-responses") {
+  if (suffix === undefined) return undefined;
+  if (api === "openai-codex-responses") {
     if (prefix.endsWith("/codex/responses")) suffix = "";
     else if (prefix.endsWith("/codex")) suffix = "/responses";
   }
-  return { origin: url.origin, prefix, suffix, modelInPath: api === "google-generative-ai" };
+  return { origin: url.origin, pathname: prefix + suffix };
 }
 
 function assembliesForRequest(method, target) {
   const scope = modelAssemblies.getStore();
   if (method !== "POST" || scope?.route === undefined) return undefined;
-  const { prefix, suffix, modelInPath } = scope.route;
   const url = URL.parse(target);
   if (url?.origin !== scope.route.origin) return undefined;
-  const matches = modelInPath
-    ? url.pathname.startsWith(prefix + "/") && url.pathname.endsWith(suffix)
-    : url.pathname === prefix + suffix;
-  return matches ? scope.assemblies : undefined;
+  return url.pathname === scope.route.pathname ? scope.assemblies : undefined;
 }
 
 function assembliesForNodeRequest(call, port) {

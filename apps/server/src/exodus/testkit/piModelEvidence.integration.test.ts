@@ -102,6 +102,30 @@ it.live("settles Anthropic evidence when federation is followed by inference", (
   }).pipe(Effect.provide(layer)),
 );
 
+it.live(
+  "settles Azure OpenAI-completions evidence when Pi resolves the configured Azure endpoint",
+  () =>
+    Effect.gen(function* () {
+      const permitIds: Array<readonly string[] | undefined> = [];
+      const pi = yield* fixture(
+        [{ path: "/openai/v1/chat/completions", chunks: [{ text: "Azure answer" }] }],
+        {
+          azureEndpoint: true,
+          beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+        },
+      );
+      const session = yield* launch(pi);
+      yield* session.start("Protected Azure question");
+      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
+      expect(pi.http.permits).toEqual([204]);
+      expect(permitIds).toEqual([[]]);
+      expect(pi.harness.endpoint.requests).toMatchObject([
+        { method: "POST", url: "/openai/v1/chat/completions" },
+      ]);
+      expect(yield* readContextEvidence(session.runId)).toMatchObject([{ status: "submitted" }]);
+    }).pipe(Effect.provide(layer)),
+);
+
 const prepareBlockedImage = Effect.fn("PiModelEvidenceFixture.prepareBlockedImage")(function* ({
   harness,
 }: Effect.Success<ReturnType<typeof fixture>>) {
