@@ -1,5 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -20,6 +20,35 @@ import {
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 
+const PI = ProviderInstanceId.make("pi");
+const PI_PROVIDER: ServerProvider = {
+  instanceId: PI,
+  driver: ProviderDriverKind.make("pi"),
+  enabled: true,
+  installed: true,
+  version: "1.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-03-17T19:12:28.000Z",
+  models: [
+    {
+      slug: "gpt-5.4",
+      name: "GPT-5.4",
+      aliases: ["gpt-5.4-alias"],
+      isCustom: false,
+      capabilities: null,
+    },
+    {
+      slug: "gpt-5.5",
+      name: "GPT-5.5",
+      isCustom: false,
+      capabilities: null,
+    },
+  ],
+  slashCommands: [],
+  skills: [],
+};
+
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
@@ -38,16 +67,19 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 // Its own file: the app's shell subscription outlives a test, and it must list this thread.
 it("a model picked for an existing thread reaches the server before any message is sent", async () => {
   const stored = {
-    instanceId: ProviderInstanceId.make("codex"),
+    instanceId: PI,
     model: "gpt-5.4",
     options: [{ id: "reasoningEffort", value: "high" }],
   };
-  const thread = { ...threadWithHistory("thread-model-pick", 1), modelSelection: stored };
-  const aliasThread = {
-    ...threadWithHistory("thread-model-alias", 1),
-    modelSelection: { ...stored, model: "gpt-5-codex" },
-  };
-  using _environment = installFakeEnvironment([thread, aliasThread], { acceptCommands: true });
+  const thread = threadWithHistory("thread-model-pick", 1, stored);
+  const aliasThread = threadWithHistory("thread-model-alias", 1, {
+    ...stored,
+    model: "gpt-5.4-alias",
+  });
+  using _environment = installFakeEnvironment([thread, aliasThread], {
+    acceptCommands: true,
+    providers: [PI_PROVIDER],
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -71,7 +103,7 @@ it("a model picked for an existing thread reaches the server before any message 
     expect(modelSets()).toEqual([
       expect.objectContaining({
         threadId: thread.id,
-        modelSelection: { instanceId: "codex", model: "gpt-5.5" },
+        modelSelection: { instanceId: "pi", model: "gpt-5.5" },
       }),
     ]),
   );

@@ -27,6 +27,7 @@ import { draftFanoutSelectionsAtom } from "./chatViewSend";
 
 const resources = vi.hoisted(() => ({
   projects: [] as EnvironmentProject[],
+  providers: [] as ServerProvider[],
   pickedEnvironmentId: null as EnvironmentId | null,
   refreshSelection: vi.fn<(ids: readonly EnvironmentId[]) => Promise<EnvironmentId | null>>(),
 }));
@@ -47,6 +48,10 @@ vi.mock("../../state/entities", () => ({
     ) ?? null,
 }));
 vi.mock("../../hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+vi.mock("../../state/environments", async (original) => ({
+  ...(await original()),
+  readEnvironmentProviders: () => resources.providers,
+}));
 
 function setup() {
   resources.refreshSelection.mockReset();
@@ -64,8 +69,8 @@ function setup() {
   });
   store.setPrompt(draftId, "Keep this prompt");
   const provider: ServerProvider = {
-    instanceId: ProviderInstanceId.make("codex"),
-    driver: ProviderDriverKind.make("codex"),
+    instanceId: ProviderInstanceId.make("pi"),
+    driver: ProviderDriverKind.make("pi"),
     enabled: true,
     installed: true,
     status: "ready",
@@ -73,10 +78,16 @@ function setup() {
     availability: "available",
     version: null,
     checkedAt: "2026-11-10T01:00:00.000Z",
-    models: [],
+    models: ["sol", "luna", "terra"].map((slug) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+    })),
     slashCommands: [],
     skills: [],
   };
+  resources.providers = [provider];
   const input: Parameters<typeof useDraftEnvironmentRouting>[0] = {
     draftId,
     draftThread: store.getDraftSession(draftId),
@@ -178,7 +189,7 @@ function RoutingProbe({ input, onPrepared }: HarnessProps) {
 it("refreshes a stored automatic choice before sending an unsent draft", async () => {
   const { a, b, draftId, input, store } = setup();
   const selections = ["model-a", "model-b"].map((model) =>
-    createModelSelection(ProviderInstanceId.make("codex"), model),
+    createModelSelection(ProviderInstanceId.make("pi"), model),
   );
   const threadId = input.draftThread!.threadId;
   const destinationSelections = draftFanoutSelectionsAtom(
@@ -279,7 +290,7 @@ function fanoutSetup() {
   const selectionsOn = (environmentId: EnvironmentId) =>
     draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
   const models = (...names: string[]) =>
-    names.map((model) => createModelSelection(ProviderInstanceId.make("codex"), model));
+    names.map((model) => createModelSelection(ProviderInstanceId.make("pi"), model));
   appAtomRegistry.set(selectionsOn(b), null);
   appAtomRegistry.set(selectionsOn(a), models("gpt-6.1-sol", "gpt-6.1-luna"));
   store.setDraftThreadContext(draftId, {
@@ -333,14 +344,14 @@ it.each([
   },
 ])("$name when the draft switches machine by hand", async ({ explicit, remoteDefault, model }) => {
   const { b, draftId, input, store } = fanoutSetup();
-  const codex = ProviderInstanceId.make("codex");
+  const pi = ProviderInstanceId.make("pi");
   resources.projects = resources.projects.map((project) =>
     project.environmentId === b && remoteDefault
-      ? { ...project, defaultModelSelection: createModelSelection(codex, "luna") }
+      ? { ...project, defaultModelSelection: createModelSelection(pi, "luna") }
       : project,
   );
-  store.setStickyModelSelection(createModelSelection(codex, "sol"));
-  store.setModelSelection(draftId, createModelSelection(codex, "sol"), { explicit });
+  store.setStickyModelSelection(createModelSelection(pi, "sol"));
+  store.setModelSelection(draftId, createModelSelection(pi, "sol"), { explicit });
   await using screen = await render(
     <Harness
       input={{ ...input, automaticEnvironment: false, draftThread: store.getDraftSession(draftId) }}
@@ -349,7 +360,7 @@ it.each([
   await screen.getByRole("button", { name: `Switch to ${b}` }).click();
   await expect.element(screen.getByText(b)).toBeInTheDocument();
   const draft = store.getComposerDraft(draftId);
-  expect(draft?.activeProvider).toBe(codex);
-  expect(draft?.modelSelectionByProvider[codex]?.model).toBe(model);
+  expect(draft?.activeProvider).toBe(pi);
+  expect(draft?.modelSelectionByProvider[pi]?.model).toBe(model);
   expect(draft?.modelSelectionExplicit === true).toBe(explicit);
 });

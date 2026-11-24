@@ -63,8 +63,8 @@ import { toastManager } from "./ui/toast";
 import { useCheckProviderUpdates, useProviderUpdates } from "./ProviderUpdatesAction";
 
 const provider: ServerProvider = {
-  instanceId: ProviderInstanceId.make("codex"),
-  driver: ProviderDriverKind.make("codex"),
+  instanceId: ProviderInstanceId.make("pi"),
+  driver: ProviderDriverKind.make("pi"),
   enabled: true,
   installed: true,
   version: "1.0.0",
@@ -78,7 +78,7 @@ const provider: ServerProvider = {
     status: "behind_latest",
     currentVersion: "1.0.0",
     latestVersion: "1.1.0",
-    updateCommand: "npm install -g @openai/codex",
+    updateCommand: "pnpm add -g @mariozechner/pi-coding-agent@latest",
     canUpdate: true,
     checkedAt: "2026-10-21T00:00:00.000Z",
     message: "Update available.",
