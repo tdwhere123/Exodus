@@ -1,8 +1,8 @@
 # B10 — 富内容、产物与三层能力解耦（一）
 
-| 状态    | 依赖   | 实现                                          | 评审                   |
-| ------- | ------ | --------------------------------------------- | ---------------------- |
-| planned | B5, B7 | Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | 双评审（Astra + Neon） |
+| 状态    | 依赖   | 实现                                                        | 评审                   |
+| ------- | ------ | ----------------------------------------------------------- | ---------------------- |
+| planned | B5, B7 | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh → Grok 收口 | 双评审（Astra + Neon） |
 
 **规范**：[rich-content.md](../../specs/rich-content.md)、[architecture §3–§4](../../specs/architecture.md#3-领域对象与身份)、[architecture §9–§10](../../specs/architecture.md#9-工具上限能力解耦渐进披露与发送屏障)；产品决定 D23、D26、D27、D28。
 
@@ -34,11 +34,11 @@
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
-| 波次                 | 切片              | 模型             | 独占写入范围                                                                                                                                                                                      | 负责内容与独立自绿检查                                                                                                                                                                                                                                    |
-| -------------------- | ----------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（并行顺序组） | `B10a`（`a1→a2`） | Grok 4.6 xhigh   | `packages/contracts/src/exodus/{sources,authorization}.ts` 与富内容合同、迁移、`apps/server/src/exodus/{sources,authorization,rich-content}/`、`packages/client-runtime/src/exodus/rich-content/` | `a1` 先交付 `SourceRef`/`SourceReader`/`SourceAuthorization` 的 `user_private` 受众、`environment_event` 定位及媒体资源元数据读写与撤权拒读（合入后即可解锁 `B12a/b`）；`a2` 再交付 `exodus_ui` 6 类 Schema/上限、视图回放、动作幂等重验与 `B11` 清理接口 |
-| Wave 1（并行）       | `B10b`            | GPT-6.2 Sol high | `apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、HTTP 附件响应头模块                                                                               | 零外联 CSP 与响应头、统一收口 `html_render`/`html_preview` `path` 与 `inlineLocalImages` 准入/防穿越/无项目禁读盘、`AssetAccess` Room 实时撤权                                                                                                            |
-| Wave 2（合流）       | `B10c`            | Grok 4.6 xhigh   | 基于 `B10a`+`B10b` 合流分支：声明式 MCP toolkit 清单与通道选择描述                                                                                                                                | 挂载 `exodus_ui`、对齐双工具通道选择描述，完成 S28 与本地交互零模型请求实测（合入后通知 `B12e` 做真实双消费者核对）                                                                                                                                       |
+| 波次                 | 切片              | 模型                                            | 独占写入范围                                                                                                                                                                                      | 负责内容与独立自绿检查                                                                                                                                                                                                                                    |
+| -------------------- | ----------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行顺序组） | `B10a`（`a1→a2`） | `a1` GPT-6.2 Sol high；`a2` AGY2 Hydrogen xhigh | `packages/contracts/src/exodus/{sources,authorization}.ts` 与富内容合同、迁移、`apps/server/src/exodus/{sources,authorization,rich-content}/`、`packages/client-runtime/src/exodus/rich-content/` | `a1` 先交付 `SourceRef`/`SourceReader`/`SourceAuthorization` 的 `user_private` 受众、`environment_event` 定位及媒体资源元数据读写与撤权拒读（合入后即可解锁 `B12a/b`）；`a2` 再交付 `exodus_ui` 6 类 Schema/上限、视图回放、动作幂等重验与 `B11` 清理接口 |
+| Wave 1（并行）       | `B10b`            | GPT-6.2 Sol high                                | `apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、HTTP 附件响应头模块                                                                               | 零外联 CSP 与响应头、统一收口 `html_render`/`html_preview` `path` 与 `inlineLocalImages` 准入/防穿越/无项目禁读盘、`AssetAccess` Room 实时撤权                                                                                                            |
+| Wave 2（合流）       | `B10c`            | Grok 4.6 xhigh                                  | 基于 `B10a`+`B10b` 合流分支：声明式 MCP toolkit 清单与通道选择描述                                                                                                                                | 挂载 `exodus_ui`、对齐双工具通道选择描述，完成 S28 与本地交互零模型请求实测（合入后通知 `B12e` 做真实双消费者核对）                                                                                                                                       |
 
 ## 关键事实与落点
 

@@ -1,8 +1,8 @@
 # B6 — 执行段、Pi 空闲压缩、交接与轨道投影
 
-| 状态    | 依赖 | 实现                                           | 评审                   |
-| ------- | ---- | ---------------------------------------------- | ---------------------- |
-| planned | B5   | 2×GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | 双评审（Astra + Neon） |
+| 状态    | 依赖 | 实现                                                                 | 评审                   |
+| ------- | ---- | -------------------------------------------------------------------- | ---------------------- |
+| planned | B5   | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh → AGY2 Hydrogen 收口 | 双评审（Astra + Neon） |
 
 **规范**：[conversations §3–§5](../../specs/conversations.md#3-main-连续时间线与执行段)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §4](../../specs/architecture.md#4-状态域与环境观察六分离)；产品决定 D08–D13、D25、D27。
 
@@ -34,12 +34,12 @@
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
-| 波次                 | 切片             | 模型             | 独占写入范围                                                                                                                                                                            | 负责内容与独立自绿检查                                                                                                                                 |
-| -------------------- | ---------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Wave 1（并行顺序组） | `B6a`（`a1→a2`） | GPT-6.2 Sol high | `apps/server/src/exodus/{segments,handoff}/`、`B4R2` 交接规划模块与 `ContextHandoffService.ts`                                                                                          | `a1` 版本化发送指针、项目/无项目往返续接与重新开始/安全失效换段；`a2` 首 Run 授权交接选材与证据（S14 段部分、S15）                                     |
-| Wave 1（并行顺序组） | `B6b`（`b1→b2`） | GPT-6.2 Sol high | `IdleCompaction*`、`packages/contracts/src/settings.ts`、`packages/shared/` 及 `package.json`、`contextWindow.ts`、`MessagesTimeline.logic.ts`、`apps/mobile/src/lib/threadActivity.ts` | `b1` 原子替换 `claudeCompaction` 共享模块及 `shared`/`client-runtime`/`web`/`mobile`/`server` 五包全部消费者；`b2` 真实 Pi 窗口阈值+TTL 调度与摘要记录 |
-| Wave 1（并行）       | `B6c`            | Grok 4.6 xhigh   | `apps/server/src/exodus/{chapters,timeline}/`、`B4R2` 时间线只读查询扩展、章节迁移、轨道合同、`packages/client-runtime/src/exodus/{segments,timeline}/`                                 | `exodus_chapter_anchors` 与自动路标、单事务一致 `windowAround(anchorId)` 与整线刻度桶、早期历史检索与客户端投影（S17）                                 |
-| Wave 2（合流）       | `B6d`            | GPT-6.2 Sol high | 基于 `B6a`–`B6c` 合流分支及根装配                                                                                                                                                       | 串联 `B6b` 真实压缩摘要被 `B6a` 交接消费并由 `B6c` 时间线投影轻提示，闭合 S14（段）、S15、S16、S17                                                     |
+| 波次                 | 切片             | 模型                                            | 独占写入范围                                                                                                                                                                            | 负责内容与独立自绿检查                                                                                                                                 |
+| -------------------- | ---------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Wave 1（并行顺序组） | `B6a`（`a1→a2`） | GPT-6.2 Sol high                                | `apps/server/src/exodus/{segments,handoff}/`、`B4R2` 交接规划模块与 `ContextHandoffService.ts`                                                                                          | `a1` 版本化发送指针、项目/无项目往返续接与重新开始/安全失效换段；`a2` 首 Run 授权交接选材与证据（S14 段部分、S15）                                     |
+| Wave 1（并行顺序组） | `B6b`（`b1→b2`） | `b1` AGY2 Hydrogen xhigh；`b2` GPT-6.2 Sol high | `IdleCompaction*`、`packages/contracts/src/settings.ts`、`packages/shared/` 及 `package.json`、`contextWindow.ts`、`MessagesTimeline.logic.ts`、`apps/mobile/src/lib/threadActivity.ts` | `b1` 原子替换 `claudeCompaction` 共享模块及 `shared`/`client-runtime`/`web`/`mobile`/`server` 五包全部消费者；`b2` 真实 Pi 窗口阈值+TTL 调度与摘要记录 |
+| Wave 1（并行）       | `B6c`            | AGY2 Hydrogen xhigh                             | `apps/server/src/exodus/{chapters,timeline}/`、`B4R2` 时间线只读查询扩展、章节迁移、轨道合同、`packages/client-runtime/src/exodus/{segments,timeline}/`                                 | `exodus_chapter_anchors` 与自动路标、单事务一致 `windowAround(anchorId)` 与整线刻度桶、早期历史检索与客户端投影（S17）                                 |
+| Wave 2（合流）       | `B6d`            | AGY2 Hydrogen xhigh                             | 基于 `B6a`–`B6c` 合流分支及根装配                                                                                                                                                       | 串联 `B6b` 真实压缩摘要被 `B6a` 交接消费并由 `B6c` 时间线投影轻提示，闭合 S14（段）、S15、S16、S17                                                     |
 
 ## 关键事实与落点
 

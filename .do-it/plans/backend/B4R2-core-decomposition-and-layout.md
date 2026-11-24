@@ -1,58 +1,85 @@
-# B4R2 — 核心大模块职责拆解、Pi 适配器重整与服务端顶层归拢
+# B4R2 — 服务端五大宿主拆解、10 级无环目录拓扑与 AST 结构守卫
 
-| 状态    | 依赖 | 实现                                                             | 评审                   |
-| ------- | ---- | ---------------------------------------------------------------- | ---------------------- |
-| planned | B4R1 | 4 条独立宿主车道（单宿主内按子域短片交付）→ WS 薄化 → 纯目录归拢 | 双评审（Astra + Neon） |
+| 状态    | 依赖 | 实现                                                                                    | 评审                   |
+| ------- | ---- | --------------------------------------------------------------------------------------- | ---------------------- |
+| planned | B4R1 | Sol high + AGY2 Gemini 4 Hydrogen xhigh + Grok xhigh（多车道短片 → WS → 纯移动 → 守卫） | 双评审（Astra + Neon） |
 
-**规范**：[product §1–§2](../../specs/product.md#1-产品定位)、[architecture §1–§2](../../specs/architecture.md#1-运行结构与目录)、[architecture §7–§9](../../specs/architecture.md#7-pi-only-与执行适配)。
+**规范**：[product §1–§2](../../specs/product.md#1-产品定位)、[architecture §1–§2](../../specs/architecture.md#1-运行结构与目录)、[architecture §7–§9](../../specs/architecture.md#7-pi-only-与执行适配)、`AGENTS.md`（结构、导出与体量预算）。
 
 ## 目标
 
-在 `B4R1` 清空死模块与废弃协议后的干净基线上，将 `Orchestrator`、`ProjectionStore`、`provider-pi/adapter`、`mcp`、`ws` 五大核心单体按真实状态权威与读写/传输边界拆解精简，最后以独立纯移动提交收拢 `apps/server/src/` 顶层散落文件并同步全仓导入路径，解除 `B5–B12` 的并行阻塞并刷新下游全部卡片的真实代码落点。
+在 `B4R1` 清空死模块与退役协议后的干净基线上，切断服务端现存 3 条运行时循环依赖，按单切片 ≤800 行语义变更将 `Orchestrator`（17,252 行）、`ProjectionStore`（10,074 行）、`provider-pi/adapter`（4,743 行）、`mcp`（`OrchestratorMcpService` 3,996 行 + `McpHttpServer` 1,442 行）与 `ws`（3,464 行）拆解为清晰的高内聚领域模块；建立 10 级单向无环 `orchestration-v2/` 目录拓扑并归拢 `apps/server/src/` 顶层 43 个散落文件（消除 `utils/`）；并行完成零冲突的早期顶层清理（非 Pi 文档、技能归位、README/品牌残余）；最后落地基于真实 TS/JS AST 与 export-map 解析的 `pnpm check:structure` 守卫与单向棘轮，为 `B4R3` 包边界重整和 `B5–B14` 奠定干净边界。
 
-## 拆解与单次派发预算铁律
+## 拆解、目录拓扑与并发铁律
 
-- **不造新抽象层**：保持“单一事务/状态/鉴权宿主 + 无多余 Service/Interface 包装的领域决策函数/只读查询模块/静态路由组”。
-- **按子域拆成短周期顺序工作组**：下方表格中每个宿主车道如包含多个子域（如 `Orchestrator` 四个命令域、`ProjectionStore` 四个查询域、`mcp` 两个独立宿主文件），协调者按标号子项**逐个短片顺序派发**（每次仅提取 1–2 个内聚子域，目标 **15–25 分钟、≤800 行语义编辑**，当次自绿提交），禁止让单个 Agent 一次性搬空上万行宿主文件。
-- **目录移动与语义拆解严格分离**：`apps/server/src/` 顶层散落文件归拢放在最后一步按目录族做**纯文件移动 + 全仓真实 importers 路径改写提交**（零逻辑改动）。
+- **不造新抽象层**：保持“单一事务/状态/鉴权宿主 + 无多余 Service/Interface 包装的领域决策函数/只读查询模块/静态路由组”。新提取的模块**直接落位到目标领域目录**，避免先平铺再搬家。
+- **严格单向无环 DAG（`orchestration-v2/` 10 级上限）**：
+  - **Rank 0**：`policy/`、`history/`、`workflow-files/`
+  - **Rank 1**：`journal/`、`projects/`、`live/`（含 `ThreadCommandExecutor` 锁原语）
+  - **Rank 2**：`projection/`（含 `projection/queries/`）、`streams/`
+  - **Rank 3**：`commit/`（`EventSink`、`RunMetrics`）
+  - **Rank 4**：`sessions/`、`checkpoints/`
+  - **Rank 5**：`execution/`、`continuity/`（`continuity` 低于 `execution`）
+  - **Rank 6**：`commands/`（`Orchestrator` 宿主 + 拆出的命令域模块 + `ThreadDeletion`）
+  - **Rank 7**：`threads/`（调用命令或读服务的上层线程服务）
+  - **Rank 8**：`reactions/`、`effects/`（`EffectWorker`、`ResourceCleanupService`；仅 worker 解释 committed outbox）
+  - **Rank 9**：`transport/http.ts`、`runtimeLayer.ts`（装配根）、`testkit/`（生产零导入）
+  - **同级跨目录默认禁止互导**，跨边界外部依赖（Exodus 授权、provider 装配、传输入口）只允许显式白名单边。
+- **服务端根部归拢（`apps/server/src/`）**：根部仅保留 `bin.ts`、`binMain.ts`、`binCli.ts`、`server.ts`、`config.ts`；其余 38 个散落文件在 `B4R2f` 纯移动提交中按族归入 `cli/`、`host/{startup,service,filesystem}/`、`process/`、`http/`、`ws/`、`attachments/`、`settings/`、`observability/`、`workspace/`、`persistence/maintenance/`（`storageCleanup` 标注为高层维护消费方，底层 SQLite 禁引）、`preview/`（`zipArchive`）、`resourceTelemetry/`（吸收 `utils/subscribeBeforeSnapshot` 并删除 `apps/server/src/utils/`）。
+- **单切片预算与内存纪律**：语义切片目标 15–25 分钟、≤800 行（超 1,200 行拆薄），各自在自身 worktree 跑通受影响包定向检查；可同时扇出 5–8 个写集完全互斥的编码 worktree，但 WSL2 11 GB 内存下保持**共享 1 个重型 `effect-tsgo`/测试槽位**。纯目录移动单独提交，零逻辑混改。
 
 ## 范围内
 
-1. **`Orchestrator.ts` 车道（独占 `Orchestrator.ts`）**：保留唯一线程锁、回执幂等、`ExecutionSnapshot` 绑定与 `commitCommand` 提交权威；按顺序工作组依次提取：① 线程组织元数据与 PR/Issue 关联；② 回合派发、队列、插话与中断（供 `B5`）；③ 子执行委派、完成投递与唤醒规划（供 `B8`）；④ 分叉、合并与交接规划（供 `B6`、`B9`）。
-2. **`ProjectionStore.ts` 车道（独占 `ProjectionStore.ts`）**：保留写一致性与单次查询共享 SQLite 读事务边界；按顺序工作组依次提取：① 时间线与分页窗口（供 `B6`）；② 委派与子任务状态（供 `B8`）；③ 恢复候选（供 `B11`）；④ PR 与外部关联（供 `B12`）。
-3. **`provider-pi` 车道（独占 `packages/provider-pi/`、`packages/provider-core/`、`apps/server/src/provider/`）**：按顺序工作组拆解 `adapter.ts`：① session 分支遍历与 fork 切点推导、UI 提问/审批协议映射；② 流式块与压缩状态辅助及 `provider-core`/`provider` 无消费者死文件清理；保持 `B3/B4` 发送屏障、工具上限与上下文注入零退化。
-4. **`mcp/` 车道（独占 `apps/server/src/mcp/` 两个独立宿主）**：按顺序工作组推进：① 固定共享调用方鉴权上下文，将 `OrchestratorMcpService.ts`（4,027 行）按线程控制、委派/等待、定时任务、能力目录拆出；② 独立提交将 `McpHttpServer.ts`（1,674 行）改为声明式静态 toolkit 清单装配。
-5. **`ws.ts` 薄化与服务端顶层目录纯移动归拢（Wave 2 顺序推进）**：
-   - 先按顺序短片拆解 `ws.ts`：① 提取流订阅桥与环境发现；② 按领域提取静态 RPC handler 组，并将 PR 修改后触发刷新等业务后置动作迁回 `pullRequest/` 等对应领域服务（拆解时保持“环境状态同步/游标更新”与“会话回合/唤醒命令派发”边界清晰分离，不在本卡改行为或预加新表，供 `B12` 直接接入）。
-   - 最后按目录族执行 `apps/server/src/` 顶层散落文件纯移动归拢（如 `http/`、`ws/`、`host/`、`attachments/`、`settings/`，根部仅留 `bin*.ts`、`server.ts`、`config.ts`），**同批更新全仓所有真实 importers 与可执行路径清单**（含包外 `evals/thread-titles/run.ts` 及根 `package.json` 中 `test:perf:v2-wire` 等硬编码测试路径）。
-6. **仓库结构自动守卫与单向收缩白名单基线（`Wave 2` 收口）**：移植适配 Alaya 成熟的 `scripts/ci/check-repository-structure.mjs` 与 `scripts/ci/repository-structure-policy.json`，接入根 `package.json`（`check:structure` 与 `check:changed`），用机器规则固化：文件/函数体量阈值与声明式豁免、同级目录审查线（10–12）、禁建 `utils`/`helpers`/`misc`/`common` 与卡号/波次目录、包依赖单向无环、`.do-it/` 零生产导入、`B4R1` 已退役路径禁回流及私有 barrel 禁令；对尚未进入 `F0R` 的 `apps/web` 存量单体建立带理由的冻结棘轮白名单（只许随重构单向删除，禁止新增超标单体）。
+1. **切断 3 条现存服务端运行时环依赖**：
+   - `ProjectionStore ↔ ThreadFind`：先将读错误类与编解码迁入 `projection/` 底层（在 `B4R2b1` 完成）；
+   - `mcp/threadAccess ↔ linkOrigin`：将调用方/链接分类下沉至鉴权判定之下（在 `B4R2d1` 完成）；
+   - `Orchestrator → SourceAuthorization → ManagedProjectFolders → GitWorkflowService → GitManager → linkCreatedPullRequest → Orchestrator`：将纯函数 `createdPullRequestKey` 移至 PR 身份归属模块，使 `GitManager` 不再拉入整个 `Orchestrator`（独立短片 `B4R2x`）。
+2. **Wave 1 宿主车道（并行推进，单宿主内按子片顺序自绿）**：
+   - **`B4R2a`（`a1→a10`，`Orchestrator.ts`）**：保留唯一 `ThreadCommandExecutor.withLock`、回执查重、`ExecutionSnapshot` 绑定与 `EventSink.commitCommand` 提交权威，拆分命令契约/规划边界 → 元数据与 PR/Issue 链接 → fork/merge/handoff 决策 → 队列编辑/重排/取消 → 队列启动/claim → 消息投递/插话 → 中断/Stop 与级联 → 委派请求与远端路由 → 完成 cohort/确认/唤醒顺序 → 提交后/重启响应。
+   - **`B4R2b`（`b1→b7`，`ProjectionStore.ts`）**：保留单 `SqlClient` 与 `NodeSqliteClient.readOnly` / 同事务快照序边界，拆出读错误/编解码与 `ThreadFind` 断环 → 本地时间线/索引读 → 历史分页窗口与同事务快照序 → 委派子任务查询 → 恢复候选 → PR/外链快照 → shell 快照解码。
+   - **`B4R2c`（`c1→c6`，`provider-pi` / `provider-core` / `server/provider/`）**：保留唯一 session-scoped 事件泵/活跃回合/UI 挂起响应/发送屏障/工具上限/人格注入边界，拆出 native session 树与 fork 切点 → extension UI/审批映射 → 流式块聚合/刷新 → 压缩与 prompt 生命周期；清理实测无生产消费者的 `provider-core/server/providerAuthFlow.ts`、`server/provider/resetCreditCoordinator.ts`（并核实 `ProviderEventLoggers`/`EventNdjsonLogger` 诊断合同）；最后按 `session/`、`protocol/`、`execution/`（Pi）、`adapter/`/`sessions/`/`catalog/`/`maintenance/`/`auth/`/`text-generation/`/`usage/`（`provider-core`）、`registry/`/`installation/`/`credentials/`/`catalog/`/`host/`（`server/provider/`，文档提取与 worker 迁至 `attachments/`）做纯移动。
+   - **`B4R2d`（`d1→d7`，`apps/server/src/mcp/`）**：分组为 `mcp/access/`、`mcp/orchestrator/`、`mcp/transport/` 与既有 `mcp/toolkits/<domain>/`；保留 request-local `McpInvocationContext`、`assertLiveCaller` 实时重读与 `McpToolAccess` 包装；按 caller 鉴权与断环 → 线程控制/读 → 委派/等待/跟进 → 定时任务 → 能力/模型目录 → 特殊图片/HTML 注册 → 静态标准 toolkit 清单推进。
+   - **Wave 1 并行零冲突上游清理切片（与 `a–d` 写集完全互斥）**：
+     - `B4R2x`：纯 PR-key 断环（`GitManager` / `linkCreatedPullRequest`）；
+     - `B4R2u1`：退役 7 份非 Pi provider 用户文档与旧编排迁移指南并同步 `docs/README.md` 及入链；
+     - `B4R2u2`：整合顶层 `skills/t3-workflows` → `.agents/skills/t3-workflows`（修正上游 home 路径假设、同步 `evals/workflow-authoring/run.ts` 与文档，删顶层 `skills/`；完整保留 `.agents/skills/` 现有 5 个技能）；
+     - `B4R2u3`：仓库门面清扫（删除无消费者的 `assets/prod/logo.svg` 与 `.github/readme/hero.webp`，清理 `README.md` 上游下载/宣传段、清理上游 `SECURITY.md` / `.github/SECURITY.md` 联系邮箱及 `CONTRIBUTING.md` 上游规则、移除过时 Cursor Cloud 规则）。
+3. **Wave 2（基于 Wave 1 合流）：`B4R2e`（`e1→e6`，`ws.ts` + `pullRequest/`）**：
+   - 保留升级前鉴权、惰性 scanner/importer 与单权威 scoped `McpAppRequests`；拆出线程/shell 订阅与重连桥 → 环境发现与 scoped 惰性服务 → PR 变更/失效编排（置于 `PullRequestService` 与 `PullRequestSyncReactor` 之上，不引入新环）→ 分族静态 RPC handler 组。
+4. **Wave 3（基于 `B4R2e` 绿灯）：`B4R2f`（纯目录移动提交族，零逻辑改动）**：
+   - 按依赖族将 `orchestration-v2/` 存量平铺模块与 `apps/server/src/` 顶层 38 个散落文件 + `utils/` 迁入最终目标目录，同提交改写全仓所有真实 importers 与硬编码路径（含 `evals/thread-titles/run.ts`、根 `package.json` `test:perf:v2-wire`、SEA/document worker 入口）。
+5. **Wave 4（基于 `B4R2f` 绿灯）：`B4R2g`（`g1→g3`，AST 级仓库结构守卫与单向棘轮）**：
+   - 落地基于真实 TS/JS AST 与 workspace/export-map 解析的 `scripts/ci/check-repository-structure.mjs` 与 `scripts/ci/repository-structure-policy.json`，接入根 `package.json`（`check:structure` / `check:changed`）、`.github/workflows/ci.yml` 与 `docs/handbook/README.md`；覆盖体量阈值（文件 `<500` / `500+` 需理由 / `800+` 禁增混责；函数 `<50` / `80+` 审查 / `120+` 禁扩）、同级目录审查线（10 提示 / 12 必决）、禁建 `utils`/`helpers`/`misc`/`common`/卡号目录与私有 barrel、生产运行时环与类型环分报、跨层方向与浏览器侧禁碰 Node/Electron/Server、`.do-it/` 零生产导入、`B4R1` 退役路径禁回流、以及对比 merge-base 只减不增的棘轮白名单（对 `B4R3` 的 `contracts`/`shared` 及 `F0R` 的 `web`/`client-runtime` 存量例外逐项登记归属与退场卡）。
 
 ## 范围外
 
-- `B5–B12` 的任何新产品行为与 `B14` 的统一重命名；`git/`、`vcs/`、`sourceControl/` 保留驱动的内部重写。
+- `packages/contracts` / `packages/shared` 物理重整、`source-control`/`onepassword` 跨包泄漏修复与上游发布/社区工作流完整收口（紧接本卡在 **`B4R3`** 完成）。
+- `B5–B12` 新产品行为与 `B14` `@exodus/*` 命名统一；`apps/web` 重整（`F0R`）。
 
 ## 写入范围
 
-`apps/server/src/orchestration-v2/`、`apps/server/src/mcp/`、`apps/server/src/provider/`、`packages/provider-pi/`、`packages/provider-core/`、`apps/server/src/ws.ts`、`apps/server/src/pullRequest/`（承接后置同步下沉）、`apps/server/src/` 顶层被移动文件及**仓内全部真实 importers 与脚本路径**（含 `apps/`、`packages/`、`evals/`、`scripts/`、根 `package.json` 测试与结构守卫脚本）、`docs/handbook/fork-baseline.md`、`docs/handbook/README.md`、`.do-it/plans/backend/B5–B12`。
+`apps/server/src/orchestration-v2/`、`apps/server/src/mcp/`、`apps/server/src/provider/`、`packages/provider-pi/`、`packages/provider-core/`、`apps/server/src/ws.ts` 及 `apps/server/src/ws/`、`apps/server/src/pullRequest/`、`apps/server/src/git/`（仅 `createdPullRequestKey` 断环）、`apps/server/src/` 顶层移动文件及全仓真实 importers（含 `evals/`、根 `package.json`）、Wave 1 并行上游清理涉及的 `docs/`、`.agents/skills/`、`skills/`、`assets/prod/logo.svg`、`.github/readme/hero.webp`、`README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`.github/SECURITY.md`、`.cursor/rules/`、`scripts/ci/*repository-structure*`、`scripts/check-changed.ts`、`.github/workflows/ci.yml`、`docs/handbook/{README,fork-baseline}.md`。
 
 ## 分片与并行计划
 
-| 波次                                       | 车道 / 顺序工作组  | 模型                               | 独占写入范围                                                                                                                                | 派发粒度与独立自绿检查                                                                                                                              |
-| ------------------------------------------ | ------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（四车道并行，车道内按子片顺序自绿） | `B4R2a`（`a1→a4`） | GPT-6.2 Sol high                   | `apps/server/src/orchestration-v2/Orchestrator.ts` 及同目录新增决策模块                                                                     | 按①外围链接 → ②队列回合 → ③委派唤醒 → ④分叉交接分次提取；每子片跑绿对应命令重放/竞态/委派/插话测试                                                  |
-| Wave 1（四车道并行，车道内按子片顺序自绿） | `B4R2b`（`b1→b4`） | GPT-6.2 Sol high                   | `apps/server/src/orchestration-v2/ProjectionStore.ts` 及同目录新增只读查询模块                                                              | 按①时间线分页 → ②委派查询 → ③恢复候选 → ④PR 关联分次提取，保持单事务一致读；每子片跑绿 `ProjectionStore`/分页/恢复测试                              |
-| Wave 1（四车道并行，车道内按子片顺序自绿） | `B4R2c`（`c1→c2`） | GPT-6.2 Sol high                   | `packages/provider-pi/`、`packages/provider-core/`、`apps/server/src/provider/`                                                             | `c1` 提取 session/fork 切点与提问审批映射；`c2` 提取流/压缩辅助并清理 `provider-core` 无消费者文件；每子片跑绿真实 Pi 兼容与安全边界套件            |
-| Wave 1（四车道并行，车道内按子片顺序自绿） | `B4R2d`（`d1→d2`） | GPT-6.2 Sol high（`d2` 可用 Grok） | `apps/server/src/mcp/`                                                                                                                      | `d1` 固定 caller 鉴权并按域拆 `OrchestratorMcpService`；`d2` 独立提交 `McpHttpServer` 静态 toolkit 装配；每子片跑绿真实 HTTP MCP 鉴权/搜索/调用测试 |
-| Wave 2（顺序工作组 1）                     | `B4R2e`（`e1→e2`） | GPT-6.2 Sol high                   | 基于 Wave 1 合流：`apps/server/src/ws.ts` 及新增 `ws/` 子模块、`pullRequest/` 后置同步承接点                                                | `e1` 提取流订阅桥与发现逻辑；`e2` 提取领域静态 RPC handler 组并下沉 PR 后置刷新；跑绿 `ws.test.ts`、权限与重连测试                                  |
-| Wave 2（顺序工作组 2）                     | `B4R2f`            | Grok 4.6 xhigh                     | 基于 `B4R2e` 绿灯：`apps/server/src/` 顶层散落文件移动 + 全仓真实 importers（含 `evals/`、根 `package.json` 测试路径）                      | 按目录族纯文件移动与路径改写独立提交（零逻辑变更）；跑通全仓 `typecheck`、`lint`、`knip:check`、`evals` 与 `test:perf:v2-wire`                      |
-| Wave 2（顺序工作组 3）                     | `B4R2g`            | Grok 4.6 xhigh                     | 基于 `B4R2f` 绿灯：`scripts/ci/*repository-structure*`、根 `package.json`（`check:structure` / `check:changed`）、`docs/handbook/README.md` | 落地仓库结构守卫与单向棘轮白名单，锁死 `B4R1` 退役路径与 `B4R2` 新边界；跑通 `pnpm check:structure` 及守卫自测                                      |
-| 收尾（必做）                               | 协调者             | 协调者                             | `docs/handbook/fork-baseline.md`、`.do-it/plans/backend/B5–B12`                                                                             | 更新模块地图；在实际合入路径上逐卡写实 `B5–B12` 的分片表、精确写域与验收命令                                                                        |
+| 波次                        | 车道 / 切片            | 模型                                        | 独占写入范围                                                                                                            | 派发粒度与独立自绿检查                                                                                                                      |
+| --------------------------- | ---------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（最多 8 路并行）     | `B4R2a`（`a1→a10`）    | `a1–a3,a8` Hydrogen；`a4–a7,a9–a10` Sol     | `orchestration-v2/Orchestrator.ts` 及 `orchestration-v2/commands/`                                                      | 10 片按序自绿提取；跑绿 `Orchestrator.receipt-race`、`DelegatedCompletionDelivery`、`ThreadFork.execution`、`executionDispatch.integration` |
+| Wave 1（并行）              | `B4R2b`（`b1→b7`）     | `b1,b2,b4,b6,b7` Hydrogen；`b3,b5` Sol      | `orchestration-v2/ProjectionStore.ts`、`ThreadFind.ts` 及 `orchestration-v2/projection/`                                | 7 片按序自绿；先断 `ThreadFind` 环；跑绿 `ProjectionStore`、`ProjectionControlReads`、`ProjectionRecovery`、`threadHistoryPaging`           |
+| Wave 1（并行）              | `B4R2c`（`c1→c6`）     | `c1–c3` Hydrogen；`c4` Sol；`c5–c6` Grok    | `packages/provider-pi/`、`packages/provider-core/`、`apps/server/src/provider/`                                         | 拆 `adapter.ts` + 清无消费服务 + 纯移动分组；跑绿真实 Pi 兼容、传输守卫、工具上限、执行许可与人格注入套件                                   |
+| Wave 1（并行）              | `B4R2d`（`d1→d7`）     | `d1,d3` Sol；`d2,d4–d6` Hydrogen；`d7` Grok | `apps/server/src/mcp/`                                                                                                  | 先断 `threadAccess↔linkOrigin` 环并锁 `assertLiveCaller`，按域拆 `OrchestratorMcpService` 与 `McpHttpServer`；跑绿 HTTP/race/budget 套件    |
+| Wave 1（并行，零冲突清理）  | `B4R2x`                | AGY2 Hydrogen xhigh                         | `apps/server/src/git/{GitManager,linkCreatedPullRequest}.ts` 及 PR 身份模块                                             | 迁出纯函数 `createdPullRequestKey`，切断 6 跳 `Orchestrator↔Git↔SourceAuthorization` 环                                                     |
+| Wave 1（并行，零冲突清理）  | `B4R2u1` / `u2` / `u3` | Grok 4.6 xhigh（3 路互斥）                  | `u1` `docs/`；`u2` `skills/`+`.agents/skills/`+`evals/workflow-authoring/`；`u3` 门面文件与孤儿资产                     | 各自独立校验断链、eval 路径与 `knip`                                                                                                        |
+| Wave 2（基于 Wave 1 合流）  | `B4R2e`（`e1→e6`）     | `e1,e2,e4–e6` Hydrogen；`e3` Sol            | `apps/server/src/ws.ts`、`apps/server/src/ws/`、`apps/server/src/pullRequest/`                                          | 拆流桥/发现/惰性服务/静态 RPC 组，下沉 PR 刷新编排（零新环）；跑绿 `ws.test.ts`、PR reactor 与 wire-perf 套件                               |
+| Wave 3（基于 `B4R2e` 绿灯） | `B4R2f`（按族纯移动）  | Grok 4.6 xhigh                              | `orchestration-v2/` 存量文件、`apps/server/src/` 根部 38 文件 + `utils/` 及全仓真实 importers                           | 零逻辑纯移动提交；跑通受影响包 `typecheck`、`lint`、`knip`、`evals/thread-titles` 与 `test:perf:v2-wire`                                    |
+| Wave 4（基于 `B4R2f` 绿灯） | `B4R2g`（`g1→g3`）     | `g1` Hydrogen；`g2–g3` Grok                 | `scripts/ci/*repository-structure*`、`scripts/check-changed.ts`、根 `package.json`、`ci.yml`、`docs/handbook/README.md` | `g1` AST/export-map/DAG 解析器；`g2` 体量/目录/退役规则与正反夹具自测；`g3` 接通 `check:changed` 与 CI；随后双评审 + 独立串行全量门禁       |
 
 ## 验收
 
-- **S36（本卡最终关闭）**：
-  - 五大单体完成解耦且零空壳透传层，顶层目录归拢清晰；`pnpm check:structure` 落地全绿且历史白名单分类清晰；逐一指出 `B5` 队列/无项目旁路、`B6` 时间线/交接、`B8` 委派唤醒的独立修改文件。
-  - `S01–S05`、`S07–S10` 及 `S06`/`S31`/`S34` 已落地前置子场景与保留能力全部核心测试通过，独立全量门禁全绿，`B5–B12` 落点已同步刷新。
+- **S36（服务端半程闭环，完整 S36 随 `B4R3` 最终关闭）**：
+  - 3 条运行时环依赖清零；五大单体完成解耦且零空壳透传层；`orchestration-v2/` 10 级拓扑与 `apps/server/src/` 顶层归拢到位（`apps/server/src/utils/` 清零）；`pnpm check:structure` 全绿并附正反夹具测试。
+  - **可独立演进证明**：明确列出 `B5` 改队列 claim、`B6` 改时间线窗口与交接、`B8` 改完成唤醒策略、`B12` 观察 PR 变更各自的独立落点文件，证明均无需改他域命令分支、复制鉴权、另开 SQLite 事务或在 WS 追加后置副作用。
+  - `S01–S05`、`S07–S10` 及 `S06`/`S31`/`S34` 已落地前置子场景与保留能力核心回归全绿，独立串行全量门禁全绿。
 
 ## 完成记录
 

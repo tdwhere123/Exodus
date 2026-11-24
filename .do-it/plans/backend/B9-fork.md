@@ -1,8 +1,8 @@
 # B9 — 严格原生 Fork 与带摘要续接
 
-| 状态    | 依赖   | 实现                                         | 评审  |
-| ------- | ------ | -------------------------------------------- | ----- |
-| planned | B6, B8 | GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | Astra |
+| 状态    | 依赖   | 实现                                                                 | 评审                   |
+| ------- | ------ | -------------------------------------------------------------------- | ---------------------- |
+| planned | B6, B8 | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh → AGY2 Hydrogen 收口 | 双评审（Astra + Neon） |
 
 **规范**：[conversations §9](../../specs/conversations.md#9-fork)、[conversations §4](../../specs/conversations.md#4-空闲压缩与交接摘要)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)；产品决定 D20、D21、D27。
 
@@ -28,11 +28,11 @@
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
-| 波次                 | 切片             | 模型             | 独占写入范围                                                                                                                                         | 负责内容与独立自绿检查                                                                                                |
-| -------------------- | ---------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（并行顺序组） | `B9a`（`a1→a2`） | GPT-6.2 Sol high | `packages/provider-pi/src/server/` 切点推导模块、`B4R2` 分叉规划模块、`CommandPolicy.ts`、`ProviderTurnStartService.ts` 分叉启动段                   | `a1` 已关闭切点边界证明与不复制父队列；`a2` 严格阻断规划期与首次实际 `native_fork` 运行期两处 `portable_context` 降级 |
-| Wave 1（并行）       | `B9b`            | Grok 4.6 xhigh   | `apps/server/src/exodus/fork/`、轨道投影 Fork/Worker 锚点扩展、Exodus Fork 合同（含 L1 锚点）、`packages/client-runtime/src/exodus/{fork,timeline}/` | 显式“带摘要续接”命令与重验、跨项目引导、Fork 独立模型配置、“带回结论”纯引用消息（零请求）与客户端投影                 |
-| Wave 2（合流）       | `B9c`            | GPT-6.2 Sol high | 基于 `B9a`+`B9b` 合流分支：开放严格 Fork 正式入口并完成根层接线                                                                                      | 联调真实 Pi 严格原生 Fork、两类失败测试端点零 portable history 请求，交付 **S27** 与 **S34（Fork 子证据）**           |
+| 波次                 | 切片             | 模型                | 独占写入范围                                                                                                                                         | 负责内容与独立自绿检查                                                                                                |
+| -------------------- | ---------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行顺序组） | `B9a`（`a1→a2`） | GPT-6.2 Sol high    | `packages/provider-pi/src/server/` 切点推导模块、`B4R2` 分叉规划模块、`CommandPolicy.ts`、`ProviderTurnStartService.ts` 分叉启动段                   | `a1` 已关闭切点边界证明与不复制父队列；`a2` 严格阻断规划期与首次实际 `native_fork` 运行期两处 `portable_context` 降级 |
+| Wave 1（并行）       | `B9b`            | AGY2 Hydrogen xhigh | `apps/server/src/exodus/fork/`、轨道投影 Fork/Worker 锚点扩展、Exodus Fork 合同（含 L1 锚点）、`packages/client-runtime/src/exodus/{fork,timeline}/` | 显式“带摘要续接”命令与重验、跨项目引导、Fork 独立模型配置、“带回结论”纯引用消息（零请求）与客户端投影                 |
+| Wave 2（合流）       | `B9c`            | AGY2 Hydrogen xhigh | 基于 `B9a`+`B9b` 合流分支：开放严格 Fork 正式入口并完成根层接线                                                                                      | 联调真实 Pi 严格原生 Fork、两类失败测试端点零 portable history 请求，交付 **S27** 与 **S34（Fork 子证据）**           |
 
 ## 关键事实与落点
 

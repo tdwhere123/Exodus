@@ -1,8 +1,8 @@
 # B7 — Room 协作、路由与正式历史装配
 
-| 状态    | 依赖   | 实现                                                        | 评审                   |
-| ------- | ------ | ----------------------------------------------------------- | ---------------------- |
-| planned | B6, B8 | Grok 基座片 → 2×GPT-6.2 Sol high + Grok 并行 → Sol 合流收口 | 双评审（Astra + Neon） |
+| 状态    | 依赖   | 实现                                                                     | 评审                   |
+| ------- | ------ | ------------------------------------------------------------------------ | ---------------------- |
+| planned | B6, B8 | Grok 基座片 → Sol + AGY2 Hydrogen + Grok 并行 → Sol + AGY2 Hydrogen 收口 | 双评审（Astra + Neon） |
 
 **规范**：[conversations §7](../../specs/conversations.md#7-room)、[architecture §2–§5](../../specs/architecture.md#2-事实权威与正交边界)、[architecture §10](../../specs/architecture.md#10-项目准入与来源授权)；产品决定 D15–D17、D27。
 
@@ -30,14 +30,14 @@
 
 ## 分片与并行计划（表/合同基座先行，五窗口对账置于派发链合入之后）
 
-| 波次                            | 切片  | 模型             | 独占写入范围                                                             | 负责内容与独立自绿检查                                                                                                                                                                                                                       |
-| ------------------------------- | ----- | ---------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（先行基座）              | `B7a` | Grok 4.6 xhigh   | Room SQLite 迁移、Exodus Room 合同、`apps/server/src/exodus/rooms/crud/` | 落地四张 Room 表与严格 Schema、Room/成员/原子换 Coordinator/挂载项目存储与命令基线；通过迁移与 S18 管理边界单测                                                                                                                              |
-| Wave 2（并行，基于 `a`）        | `B7b` | GPT-6.2 Sol high | `apps/server/src/exodus/rooms/{routing,admission,delivery}/`             | 结构化提及纯路由、**单事务原子接纳**（正式消息+唯一 `SourceRef`+冻结 Delivery+outbox）、逐成员独立排队与暂停及单人失败重试（S18、S19）                                                                                                       |
-| Wave 2（并行，基于 `a`）        | `B7c` | GPT-6.2 Sol high | `apps/server/src/exodus/rooms/timeline/`                                 | 回复 `seq` 分配与乱序完成不重排、移除成员即时阻断与未完成回复标“已中断”并排除出他人上下文（S21 时间线与移除作者部分）                                                                                                                        |
-| Wave 2（并行，基于 `a`）        | `B7d` | Grok 4.6 xhigh   | `packages/client-runtime/src/exodus/rooms/`                              | 客户端 Room `seq` 时间线、重连去重与逐收件人投递状态投影及单测                                                                                                                                                                               |
-| Wave 3（并行，基于 `b–d` 合流） | `B7e` | GPT-6.2 Sol high | `apps/server/src/exodus/rooms/recovery/`                                 | 在真实接纳+outbox+回执链路上实现并实测 **5 个崩溃窗口真实 `SIGKILL` 对账恢复**（交付 **S20**，确保不盲重发、不丢正式消息）                                                                                                                   |
-| Wave 3（并行，基于 `b–d` 合流） | `B7f` | GPT-6.2 Sol high | `apps/server/src/exodus/rooms/{context,worker}/` 及根层装配              | 正式历史接入 `ContextAssembler`（验证翻页/入群零请求）、对接 `work.startWorker` 与实时挂载披露重验，交付 **S11/S14/S18/S19/S21/S22/S31** 集成部分及 **S34（Room 子证据）**；整卡在 `B7e`+`B7f` 均合流后收齐关闭含 `S20` 在内的全部 Room 验收 |
+| 波次                            | 切片  | 模型                | 独占写入范围                                                             | 负责内容与独立自绿检查                                                                                                                                                                                                                       |
+| ------------------------------- | ----- | ------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（先行基座）              | `B7a` | Grok 4.6 xhigh      | Room SQLite 迁移、Exodus Room 合同、`apps/server/src/exodus/rooms/crud/` | 落地四张 Room 表与严格 Schema、Room/成员/原子换 Coordinator/挂载项目存储与命令基线；通过迁移与 S18 管理边界单测                                                                                                                              |
+| Wave 2（并行，基于 `a`）        | `B7b` | GPT-6.2 Sol high    | `apps/server/src/exodus/rooms/{routing,admission,delivery}/`             | 结构化提及纯路由、**单事务原子接纳**（正式消息+唯一 `SourceRef`+冻结 Delivery+outbox）、逐成员独立排队与暂停及单人失败重试（S18、S19）                                                                                                       |
+| Wave 2（并行，基于 `a`）        | `B7c` | AGY2 Hydrogen xhigh | `apps/server/src/exodus/rooms/timeline/`                                 | 回复 `seq` 分配与乱序完成不重排、移除成员即时阻断与未完成回复标“已中断”并排除出他人上下文（S21 时间线与移除作者部分）                                                                                                                        |
+| Wave 2（并行，基于 `a`）        | `B7d` | Grok 4.6 xhigh      | `packages/client-runtime/src/exodus/rooms/`                              | 客户端 Room `seq` 时间线、重连去重与逐收件人投递状态投影及单测                                                                                                                                                                               |
+| Wave 3（并行，基于 `b–d` 合流） | `B7e` | GPT-6.2 Sol high    | `apps/server/src/exodus/rooms/recovery/`                                 | 在真实接纳+outbox+回执链路上实现并实测 **5 个崩溃窗口真实 `SIGKILL` 对账恢复**（交付 **S20**，确保不盲重发、不丢正式消息）                                                                                                                   |
+| Wave 3（并行，基于 `b–d` 合流） | `B7f` | AGY2 Hydrogen xhigh | `apps/server/src/exodus/rooms/{context,worker}/` 及根层装配              | 正式历史接入 `ContextAssembler`（验证翻页/入群零请求）、对接 `work.startWorker` 与实时挂载披露重验，交付 **S11/S14/S18/S19/S21/S22/S31** 集成部分及 **S34（Room 子证据）**；整卡在 `B7e`+`B7f` 均合流后收齐关闭含 `S20` 在内的全部 Room 验收 |
 
 ## 关键事实与落点
 
