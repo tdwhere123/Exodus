@@ -20,7 +20,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createProviderVersionAdvisory } from "../maintenance/maintenanceResolver.ts";
-import { collectUint8StreamText } from "../adapter/collectStreamText.ts";
+import { collectUint8StreamText } from "../runtime/collectStreamText.ts";
 
 const WINDOWS_COMMAND_NOT_FOUND_PATTERNS = [
   /is not recognized as an internal or external command/i,

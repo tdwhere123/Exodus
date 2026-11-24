@@ -35,7 +35,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { collectUint8StreamText } from "../adapter/collectStreamText.ts";
+import { collectUint8StreamText } from "../runtime/collectStreamText.ts";
 import * as ProviderLatestVersions from "../catalog/ProviderLatestVersions.ts";
 
 const LATEST_VERSION_TIMEOUT_MS = 4_000;

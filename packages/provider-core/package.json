@@ -28,8 +28,8 @@
       "import": "./src/server/auth/auth.ts"
     },
     "./server/collectStreamText": {
-      "types": "./src/server/adapter/collectStreamText.ts",
-      "import": "./src/server/adapter/collectStreamText.ts"
+      "types": "./src/server/runtime/collectStreamText.ts",
+      "import": "./src/server/runtime/collectStreamText.ts"
     },
     "./server/driver": {
       "types": "./src/server/adapter/driver.ts",
@@ -52,8 +52,8 @@
       "import": "./src/server/adapter/IdAllocator.ts"
     },
     "./server/instanceEnvironment": {
-      "types": "./src/server/adapter/instanceEnvironment.ts",
-      "import": "./src/server/adapter/instanceEnvironment.ts"
+      "types": "./src/server/runtime/instanceEnvironment.ts",
+      "import": "./src/server/runtime/instanceEnvironment.ts"
     },
     "./server/maintenance": {
       "types": "./src/server/maintenance/maintenance.ts",
@@ -92,12 +92,12 @@
       "import": "./src/server/sessions/orchestrationInstructions.ts"
     },
     "./server/pathExpansion": {
-      "types": "./src/server/adapter/pathExpansion.ts",
-      "import": "./src/server/adapter/pathExpansion.ts"
+      "types": "./src/server/runtime/pathExpansion.ts",
+      "import": "./src/server/runtime/pathExpansion.ts"
     },
     "./server/processGroup": {
-      "types": "./src/server/adapter/processGroup.ts",
-      "import": "./src/server/adapter/processGroup.ts"
+      "types": "./src/server/runtime/processGroup.ts",
+      "import": "./src/server/runtime/processGroup.ts"
     },
     "./server/ProviderAdapter": {
       "types": "./src/server/adapter/ProviderAdapter.ts",
