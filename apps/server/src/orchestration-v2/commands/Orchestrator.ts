@@ -222,20 +222,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
     command: OrchestrationV2ServerCommand,
     receipt: CommandReceiptV2,
+    committedEvents?: ReadonlyArray<OrchestrationV2StoredEvent>,
   ) {
     yield* validateThreadCommandReceipt(command, receipt);
-    const storedEvents = yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
-      Stream.runCollect,
-      Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
-      mapDispatchError(command),
-    );
-    if (command.type === "queue.resume" || command.type === "queued-run.start") {
+    const storedEvents =
+      committedEvents ??
+      (yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
+        Stream.runCollect,
+        Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
+        mapDispatchError(command),
+      ));
+    if (command.type === "queued-run.start") {
+      const target = storedEvents.find(
+        ({ event, sequence }) =>
+          sequence <= receipt.resultSequence &&
+          event.type === "run.updated" &&
+          event.threadId === receipt.threadId &&
+          event.queuedRunStartTarget === true &&
+          event.payload.status === "queued" &&
+          event.payload.queueHeld === false,
+      );
+      if (target?.event.runId !== command.runId) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            "The receipt does not identify the requested run as the accepted queue start target.",
+        });
+      }
       yield* mapDispatchError(command)(
-        startNextQueuedRun(command.threadId, {
+        startNextQueuedRun(receipt.threadId, {
           userStarted: true,
-          ...(command.type === "queued-run.start" ? { queuedRunId: command.runId } : {}),
+          queuedRunId: target.event.runId,
         }),
       );
+    } else if (command.type === "queue.resume") {
+      yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, { userStarted: true }));
     }
     return {
       sequence: receipt.resultSequence,
@@ -391,6 +413,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
       .pipe(mapDispatchError(command));
 
+    if (!committed.committed && command.type === "queued-run.start") {
+      return yield* replayCommandReceipt(command, committed.receipt, committed.storedEvents);
+    }
     yield* validateThreadCommandReceipt(command, committed.receipt);
     const followUps = planPostCommitFollowUps(command, committed.storedEvents);
     if (followUps.startQueuedRun !== undefined) {

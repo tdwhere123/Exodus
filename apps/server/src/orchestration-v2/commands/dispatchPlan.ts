@@ -368,22 +368,23 @@ export function isReceiptOnlyDispatchPlan(
 
 export function validateThreadCommandReceipt(
   command: OrchestrationV2ServerCommand,
-  receipt: Pick<CommandReceiptV2, "status" | "error" | "threadId">,
+  receipt: Pick<CommandReceiptV2, "status" | "error" | "threadId" | "commandType">,
 ): Effect.Effect<
   void,
-  OrchestratorCommandPreviouslyRejectedError | OrchestratorCommandIdConflictError
+  | OrchestratorCommandPreviouslyRejectedError
+  | OrchestratorCommandIdConflictError
+  | OrchestratorDispatchError
 > {
-  if (receipt.status === "rejected") {
+  if (receipt.commandType !== command.type) {
     return Effect.fail(
-      new OrchestratorCommandPreviouslyRejectedError({
+      new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        detail: receipt.error ?? "Previously rejected.",
+        cause: `The command id was already used for ${receipt.commandType}.`,
       }),
     );
   }
   const dispatchThreadId = commandThreadId(command);
-  // Receipts only prove execution for the thread they were recorded against.
   if (receipt.threadId !== dispatchThreadId) {
     return Effect.fail(
       new OrchestratorCommandIdConflictError({
@@ -391,6 +392,15 @@ export function validateThreadCommandReceipt(
         commandType: command.type,
         receiptThreadId: receipt.threadId,
         commandThreadId: dispatchThreadId,
+      }),
+    );
+  }
+  if (receipt.status === "rejected") {
+    return Effect.fail(
+      new OrchestratorCommandPreviouslyRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        detail: receipt.error ?? "Previously rejected.",
       }),
     );
   }

@@ -729,6 +729,8 @@ export function makeQueueMutationCommands({
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
+        // Starting one run releases the entire queue. Mark the run the user selected.
+        ...(run.id === selectedRunId ? { queuedRunStartTarget: true as const } : {}),
         payload: { ...run, queueHeld: false },
       });
     }
