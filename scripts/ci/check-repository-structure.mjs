@@ -12,12 +12,13 @@ import {
   evaluatePackageManifests,
   evaluatePrivateBarrels,
   evaluateRatchetExpansion,
+  evaluateRatchetOwners,
   evaluateTestkitIsolation,
   matchesAnyGlob,
   matchesRootSet,
 } from "./structureRules.mjs";
 
-export { evaluateRatchetExpansion };
+export { evaluateRatchetExpansion, evaluateRatchetOwners };
 
 const USAGE = `Usage: node scripts/ci/check-repository-structure.mjs [options]
 
@@ -369,6 +370,7 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
     ...functionResult.findings,
     ...evaluateRootFileAllowlists(graph, policy),
     ...evaluateForbiddenIds(graph, policy),
+    ...evaluateRatchetOwners(policy),
   ];
   const errors = findings.filter((f) => f.severity === "error");
   const staleRatchets = findings.filter((f) => f.severity === "stale-ratchet");
@@ -463,23 +465,35 @@ const parseGitRenamesZ = (stdout) => {
   return renames;
 };
 
-const resolveMergeBaseSha = (rootDir, explicitBaseRef) => {
+const resolveCommitSha = (rootDir, ref) => {
+  const verify = runGit(rootDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return verify.status === 0 ? verify.stdout.trim() || null : null;
+};
+
+const resolveMergeBaseSha = (rootDir, explicitBaseRef, env = NodeProcess.env) => {
   if (explicitBaseRef) {
+    if (!resolveCommitSha(rootDir, explicitBaseRef)) {
+      return {
+        error: `Unable to resolve git commit for --base-ref "${explicitBaseRef}"`,
+      };
+    }
     const mb = runGit(rootDir, ["merge-base", "HEAD", explicitBaseRef]);
-    if (mb.status !== 0) {
+    if (mb.status !== 0 || !mb.stdout.trim()) {
       return {
         error: `Unable to resolve git merge-base for --base-ref "${explicitBaseRef}"`,
       };
     }
     return { sha: mb.stdout.trim(), ref: explicitBaseRef };
   }
-  const envBase = NodeProcess.env.GITHUB_BASE_REF;
-  const candidates = envBase
-    ? [`origin/${envBase}`, "main", "origin/main"]
-    : ["main", "origin/main"];
-  for (const ref of candidates) {
-    const verify = runGit(rootDir, ["rev-parse", "--verify", "--quiet", ref]);
-    if (verify.status !== 0) continue;
+  const candidates = [];
+  if (env.GITHUB_EVENT_NAME === "pull_request" && resolveCommitSha(rootDir, "HEAD^2")) {
+    candidates.push("HEAD^1");
+  }
+  if (env.GITHUB_BASE_REF) candidates.push(`origin/${env.GITHUB_BASE_REF}`);
+  candidates.push("main", "origin/main");
+
+  for (const ref of new Set(candidates)) {
+    if (!resolveCommitSha(rootDir, ref)) continue;
     const mb = runGit(rootDir, ["merge-base", "HEAD", ref]);
     if (mb.status === 0 && mb.stdout.trim()) {
       return { sha: mb.stdout.trim(), ref };
@@ -488,11 +502,11 @@ const resolveMergeBaseSha = (rootDir, explicitBaseRef) => {
   return { sha: null, ref: null };
 };
 
-const resolveBasePolicyExplicit = ({ rootDir, basePolicyPath, baseRef, renamedFiles }) => {
+const resolveBasePolicyExplicit = ({ rootDir, basePolicyPath, baseRef, renamedFiles, env }) => {
   const basePolicy = JSON.parse(NodeFS.readFileSync(basePolicyPath, "utf8"));
   let detectedRenames = renamedFiles;
   if (!detectedRenames && baseRef) {
-    const mb = resolveMergeBaseSha(rootDir, baseRef);
+    const mb = resolveMergeBaseSha(rootDir, baseRef, env);
     if (mb.error) return { basePolicy: null, error: mb.error, infoNotes: [] };
     if (mb.sha) {
       const diff = runGit(rootDir, ["diff", "--find-renames", "--name-status", "-z", mb.sha]);
@@ -502,6 +516,11 @@ const resolveBasePolicyExplicit = ({ rootDir, basePolicyPath, baseRef, renamedFi
   return { basePolicy, renamedFiles: detectedRenames, infoNotes: [] };
 };
 
+const ratchetError = (file, message) => ({
+  findings: [{ rule: "ratchet-expansion", severity: "error", file, message }],
+  infoNotes: [],
+});
+
 const resolveMergeBaseComparison = ({
   rootDir,
   policyPath,
@@ -510,17 +529,17 @@ const resolveMergeBaseComparison = ({
   baseRef,
   basePolicyPath,
   renamedFiles,
+  env = NodeProcess.env,
 }) => {
   if (basePolicyPath) {
-    const explicit = resolveBasePolicyExplicit({ rootDir, basePolicyPath, baseRef, renamedFiles });
-    if (explicit.error) {
-      return {
-        findings: [
-          { rule: "ratchet-expansion", severity: "error", file: ".", message: explicit.error },
-        ],
-        infoNotes: [],
-      };
-    }
+    const explicit = resolveBasePolicyExplicit({
+      rootDir,
+      basePolicyPath,
+      baseRef,
+      renamedFiles,
+      env,
+    });
+    if (explicit.error) return ratchetError(".", explicit.error);
     return {
       findings: evaluateRatchetExpansion({
         basePolicy: explicit.basePolicy,
@@ -532,39 +551,34 @@ const resolveMergeBaseComparison = ({
   }
   if (!checkMergeBase) return { findings: [], infoNotes: [] };
 
+  const isCi = env.CI === "true" || Boolean(env.GITHUB_BASE_REF);
+  const isPullRequest = env.GITHUB_EVENT_NAME === "pull_request";
   const inRepo = runGit(rootDir, ["rev-parse", "--is-inside-work-tree"]);
   if (inRepo.status !== 0 || inRepo.stdout.trim() !== "true") {
-    return baseRef
-      ? {
-          findings: [
-            {
-              rule: "ratchet-expansion",
-              severity: "error",
-              file: ".",
-              message: `Cannot resolve --base-ref "${baseRef}" outside a git worktree`,
-            },
-          ],
-          infoNotes: [],
-        }
-      : { findings: [], infoNotes: [] };
+    if (baseRef)
+      return ratchetError(".", `Cannot resolve --base-ref "${baseRef}" outside a git worktree`);
+    if (isCi) return ratchetError(".", "Cannot resolve merge-base in CI outside a git worktree");
+    return { findings: [], infoNotes: [] };
   }
 
   const relPolicy = toPosix(
     NodePath.relative(NodePath.resolve(rootDir), NodePath.resolve(policyPath)),
   );
-  if (!relPolicy || relPolicy.startsWith("../") || NodePath.isAbsolute(relPolicy))
-    return { findings: [], infoNotes: [] };
-
-  const resolved = resolveMergeBaseSha(rootDir, baseRef);
-  if (resolved.error) {
-    return {
-      findings: [
-        { rule: "ratchet-expansion", severity: "error", file: relPolicy, message: resolved.error },
-      ],
-      infoNotes: [],
-    };
+  if (!relPolicy || relPolicy.startsWith("../") || NodePath.isAbsolute(relPolicy)) {
+    return baseRef || isCi
+      ? ratchetError(".", "Policy path must reside inside repository root for merge-base check")
+      : { findings: [], infoNotes: [] };
   }
+
+  const resolved = resolveMergeBaseSha(rootDir, baseRef, env);
+  if (resolved.error) return ratchetError(relPolicy, resolved.error);
   if (!resolved.sha) {
+    if (baseRef || isCi) {
+      return ratchetError(
+        relPolicy,
+        `Unable to resolve a base commit for ratchet-expansion check (CI=${String(env.CI ?? "")}, GITHUB_BASE_REF=${String(env.GITHUB_BASE_REF ?? "")})`,
+      );
+    }
     return {
       findings: [],
       infoNotes: [
@@ -573,8 +587,39 @@ const resolveMergeBaseComparison = ({
     };
   }
 
-  const show = runGit(rootDir, ["show", `${resolved.sha}:${relPolicy}`]);
-  if (show.status !== 0) {
+  const headSha = resolveCommitSha(rootDir, "HEAD");
+  if (!headSha)
+    return ratchetError(relPolicy, "Unable to resolve HEAD commit for merge-base check");
+  if (isPullRequest && resolved.sha === headSha) {
+    return ratchetError(
+      relPolicy,
+      `Resolved base commit (${resolved.ref ?? resolved.sha}) equals HEAD on pull_request`,
+    );
+  }
+
+  const ancestorCheck = runGit(rootDir, ["merge-base", "--is-ancestor", resolved.sha, "HEAD"]);
+  if (ancestorCheck.status !== 0) {
+    return ratchetError(
+      relPolicy,
+      `Resolved base commit ${resolved.sha.slice(0, 7)} is not a valid ancestor of HEAD`,
+    );
+  }
+
+  const treeCheck = runGit(rootDir, [
+    "ls-tree",
+    "-r",
+    "--name-only",
+    resolved.sha,
+    "--",
+    relPolicy,
+  ]);
+  if (treeCheck.status !== 0) {
+    return ratchetError(
+      relPolicy,
+      `Failed to inspect ${relPolicy} at base commit ${resolved.sha.slice(0, 7)}`,
+    );
+  }
+  if (!treeCheck.stdout.trim()) {
     return {
       findings: [],
       infoNotes: [
@@ -583,7 +628,24 @@ const resolveMergeBaseComparison = ({
     };
   }
 
-  const basePolicy = JSON.parse(show.stdout);
+  const show = runGit(rootDir, ["show", `${resolved.sha}:${relPolicy}`]);
+  if (show.status !== 0) {
+    return ratchetError(
+      relPolicy,
+      `Unable to read ${relPolicy} at base commit ${resolved.sha.slice(0, 7)}`,
+    );
+  }
+
+  let basePolicy;
+  try {
+    basePolicy = JSON.parse(show.stdout);
+  } catch (error) {
+    return ratchetError(
+      relPolicy,
+      `Invalid JSON in ${relPolicy} at base commit ${resolved.sha.slice(0, 7)}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
   let detectedRenames = renamedFiles;
   if (!detectedRenames) {
     const diff = runGit(rootDir, ["diff", "--find-renames", "--name-status", "-z", resolved.sha]);
@@ -607,6 +669,7 @@ export const runStructureCheck = ({
   baseRef = null,
   basePolicyPath = null,
   renamedFiles = null,
+  env = NodeProcess.env,
 }) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
   const graph = collectRepositoryGraph(rootDir, policy.scan);
@@ -619,6 +682,7 @@ export const runStructureCheck = ({
     baseRef,
     basePolicyPath,
     renamedFiles,
+    env,
   });
   if (mergeBase.findings.length === 0 && mergeBase.infoNotes.length === 0) return report;
 

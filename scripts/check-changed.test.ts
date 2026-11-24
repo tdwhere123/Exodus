@@ -499,6 +499,10 @@ it("checks changed source paths through the Windows launcher", () => {
 it("runs the repository structure check for workspace and tsconfig changes", () => {
   assert.isTrue(shouldRunStructureCheck(["pnpm-workspace.yaml"]));
   assert.isTrue(shouldRunStructureCheck(["apps/server/tsconfig.json"]));
+  assert.isTrue(shouldRunStructureCheck(["tsconfig.base.json"]));
+  assert.isTrue(shouldRunStructureCheck(["tsconfig.effect.json"]));
+  assert.isTrue(shouldRunStructureCheck(["apps/web/tsconfig.base.json"]));
+  assert.isFalse(shouldRunStructureCheck(["apps/web/my-tsconfig.json"]));
   assert.isFalse(shouldRunStructureCheck(["docs/handbook/README.md"]));
 });
 
