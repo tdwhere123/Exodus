@@ -1,11 +1,5 @@
-import {
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  type EnvironmentId,
-  managedCapabilityDenial,
-} from "@t3tools/contracts";
+import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@t3tools/contracts";
 
-import { useManagedPolicy } from "../state/managedPolicy";
 import { useEnvironmentCanConfigureRelay, useEnvironmentScope } from "../state/session";
 import { useCloudLinkState } from "./cloudLinkState";
 import { hasCloudPublicConfig } from "./publicConfig";
@@ -16,7 +10,6 @@ export function useT3ConnectTurnOn(environmentId: EnvironmentId | null) {
   const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
   const canConfigureRelay = useEnvironmentCanConfigureRelay(environmentId);
-  const connectDenial = managedCapabilityDenial(useManagedPolicy(environmentId), "connect");
   const linkState = useCloudLinkState(environmentId).data;
   return resolveT3ConnectTurnOn({
     // Unknown while loading and on older servers, which keep today's switch in Settings.
@@ -24,6 +17,5 @@ export function useT3ConnectTurnOn(environmentId: EnvironmentId | null) {
     cloudConfigured: hasCloudPublicConfig(),
     canReadRelay,
     canWriteRelay: canWriteRelay && canConfigureRelay,
-    connectDenial,
   });
 }
