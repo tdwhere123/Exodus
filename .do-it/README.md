@@ -10,7 +10,7 @@ Exodus 正在从 DSH 实现整体改造为 **T3 Code 固定版 fork + Pi 唯一 
 | [specs/architecture.md](specs/architecture.md)                 | 事实权威、领域对象、状态域、事务接纳、投影、Pi-only、冻结、工具上限、发送屏障、准入与授权、生命周期、Alaya 二期、本机隔离 |
 | [specs/conversations.md](specs/conversations.md)               | Bot 创建、人格、Main 与执行段、空闲压缩与交接、章节与轨道投影、发送与队列、Room、Worker、Fork、WorkItem                   |
 | [specs/rich-content.md](specs/rich-content.md)                 | 富内容三层分工、`exodus_ui` 组件、动作重验、`html_render` 加固                                                            |
-| [ui-ux/README.md](ui-ux/README.md)                             | 前端：已确定的约束与待讨论问题（**待 F0 设计**）                                                                          |
+| [ui-ux/README.md](ui-ux/README.md)                             | 前端：已确定的产品约束、八条前端架构与组件准则及待讨论问题（**待 F0 设计**）                                              |
 | [plans/README.md](plans/README.md)                             | 路线图、卡片总表与状态、依赖与并行车道、**编排规则**、卡片模板                                                            |
 | [plans/acceptance.md](plans/acceptance.md)                     | 验收场景与证据记录                                                                                                        |
 | [plans/backlog.md](plans/backlog.md)                           | T3 继承功能登记表、Alaya 二期、ui-craft 候选、其他后置                                                                    |
