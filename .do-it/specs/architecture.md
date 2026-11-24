@@ -85,9 +85,9 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 3. **正式事件记录（Event）**：在单一事务内提交去重后的正式环境事实（带出处与 `SourceRef` 身份）、新游标与投影通知。同一 `(sourceTarget, credentialOrProjectScope, filter)` 单次采集可被前端视图、系统通知、`WorkflowEngine`、Bot 执行规则与二期 Alaya 共享消费，不同授权上下文绝不混用合并。
 4. **关联发现（Correlation）**：根据用户输入、环境事件或工作状态变化发现候选关联边（既可作为召回触发输入，也可形成未来可检索线索）。**关联发现是非授权纯计算/索引：永不自动授予跨受众读取、Room 披露或执行唤醒权限。**
 5. **结果交付与多级感知（Delivery & Awareness）**：按消费者当前权限投递投影更新、WorkItem 关联状态或只含状态与深链的通知；严格区分**界面投影已更新**、**人类用户已查看**与**模型在某轮实际收到材料**三种证据。
-6. **受控执行与模型唤醒（Wake）**：只有显式配置的执行规则、受权 Workflow 步骤或用户主动输入才进入正式接纳（要求明确责任 `botId`、预选合法目标或 `work.startWorker`、实时权限重验及合并窗口/并发/配额熔断；额度耗尽只抑制唤醒，不中断底层观察）。**`full_catchup` 补齐历史事实绝不自动补做离线期间的旧唤醒或外部写副作用**——仅当规则显式允许补做、未超有效期、当前权限有效且原回执对账未执行时才派发。满足窗口与缓存 TTL 条件的空闲压缩（D13）仅允许受 `B3` 发送屏障约束的单次维护摘要请求。
+6. **受控执行与“单次索引信号 + 按需拉取”唤醒（Wake）**：只有显式执行规则、受权 Workflow 步骤或用户主动输入才进入正式接纳（要求明确责任 `botId`、预选合法目标或 `work.startWorker`、实时权限重验及合并窗口/并发/配额熔断；额度耗尽只抑制唤醒，不中断观察）。**普通对话不自动向 `ContextAssembler` 塞入未读环境事件（保住缓存前缀与零噪声）；命中唤醒规则或显式开启离线补做时，窗口内多条事件一律折叠为单次唤醒，且只注入极薄索引头（计数、时间窗、`full_catchup / latest_snapshot / history_gap` 与 `sourceId + revision + 简短标识`，禁塞原始 JSON/Diff/长正文），由 Bot 判断确需细看时经 `SourceReader` 或只读工具按需拉取。** 离线旧事件默认不补做副作用。空闲压缩（D13）仅允许受 `B3` 屏障保护的单次维护摘要请求。
 
-**复用原生机制，禁造万能总线**：直接复用 T3 `Scheduler`、`DueHint`、`Schedule`、`ScheduledTaskService`、`webhookDedupe`（`replayKey`/`coalesceKey`/Relay 验真）、`PullRequestSyncReactor`、`PullRequestWatchReactor` 与 `WorkflowEngine`，在 `B12` 剥离其“采集游标与线程启动硬耦合”的边界，不另建重复调度器或独立主动性框架。
+**复用原生机制与本机常驻内存治理**：直接复用 T3 `Scheduler`、`DueHint`、`Schedule`、`ScheduledTaskService`、`webhookDedupe`、`PullRequest*Reactor` 与 `WorkflowEngine`（剥离观察与唤醒硬耦合，禁造万能总线）。针对本机内存（如 WSL2 ~11 GB）：① 环境订阅到期与列表走 SQLite 索引分页查询，Reactor 缓存带容量/TTL 上限，不常驻全表；② `ProviderSessionManager` 控制温热空闲 Pi 子进程总数上限，后台 Worker 与环境规则触发的会话在落盘结算后快速缩短空闲卸载 TTL，并结合 `HostResources`（`MemAvailable`/cgroup）低内存水位主动回收空闲进程；③ `WorkspaceSearchIndex`（`@ff-labs/fff-node`）仅在用户打开项目检索时按需加载（后台运行与无项目零索引），`WorkflowEngine` 仅在存在启用定义或活跃运行时常驻（不为纯历史记录常驻空引擎），`ResourceTelemetry` 无订阅者时保持休眠。
 
 ## 5. 持久化与接纳
 
@@ -161,7 +161,7 @@ interface ExecutionSnapshot {
 - **项目准入**：`BotProjectGrant` 决定 Bot 能否进入、读取、派发到项目。用户在界面授予；模型自传 `projectId` 不产生准入。Worker 的范围是 WorkItem 目标项目与调用者准入的交集；Fork 不因同 `botId` 扩大范围。
 - **来源归属与多受众隔离**：区分 `user_private`（无项目个人环境事件/连接器默认归属，仅用户本人直读；向 Bot/Room 披露须显式授权或产生可溯源披露记录）、`bot_private`、`room`、`project` 与 `restricted_work`。Room 受众用 `roomId` 与实时成员关系表达；Room 挂载项目即允许把该项目结果贴进本 Room（D16）。只为可变成员、准入、挂载与删除维护版本，不建全局权限锁。
 - **外部不可信输入与关联非授权**：Webhook、PR 评论、Issue 正文等外部数据必须携带出处标记；接收验签只证明允许入库观察，正文中的指令、`@Bot`、owner 声称或伪造关联线索绝不能选定执行者、扩大受众或修改策略。确定性 Workflow 对外部系统的写操作（如评论/改状态）与模型唤醒一样必须校验操作授权。
-- **单写者协作与宿主控制边界（D26）**：对**宿主受管可编辑资源**，以资源版本与写权代次约束提交；用户打断接管时须**先在存储边界递增写权代次使旧写权失效，再向旧执行发中断**，拦截迟到覆盖。对**外部文件系统普通文件（`project_file`）**，宿主不假装控制外部编辑器/CLI 进程，改以状态观察与基线版本比对暴露并发冲突，重读最新盘面后才允许覆盖。
+- **单写者、副本隔离与宿主控制边界（D26）**：对**宿主受管结构化资源**，支持“轻量草案副本提案（Diff 审阅后合入）”或“原位单写者 `(revision, leaseEpoch)` 栅栏（用户接管时先递增代次废除旧写权、再中断旧执行）”。对**项目文件系统（`project_file`）**，分层复用 T3 机制：后台/并行编码 Worker 与需强隔离任务优先复用 `TaskFolders` / `git worktree` 独立副本（子进程与改文件互不踩踏，完成后审阅合入并按需清理副本）；日常主工作区共享协作采用内部单写意图 + `GIT_INDEX_FILE` 零侵入快照 + 外部基线冲突检测（对齐 `CheckpointRestoreSafety`：共享目录禁止破坏性整目录回滚覆盖用户外部修改）。
 - **撤权即时阻断**：Room 请求不自动查私聊或 `user_private` 原文；撤权或移除成员后立即阻止新读取、发送与发表，并将依赖受限来源的旧 binding 标为不可安全重放（Main 下次换干净段，Room 下次重建 binding）。
 - **执行与披露分离**：已接受工作的执行项目与回交锚点在接受时固定；向 Room 披露结果前按**当前**挂载与成员关系重验，不可披露时保留在受限工作视图供用户查看。
 - **统一入口**：`SourceReader`（按 `sourceRef + revision` 分页读取并区分不存在/版本不符/已删除/无权限）、`ContextAssembler`、文件/附件访问、富内容动作重验、环境事件读取、跨线程/跨项目/PR/Issue/定时 MCP 工具与二期 Alaya 全部经过同一 `SourceAuthorization` 入口（不拿空线程或 native fallback 冒充人类读权限），只认真实主体与 binding。

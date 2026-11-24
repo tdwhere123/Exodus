@@ -15,7 +15,7 @@
 - **定时与双路 Webhook 的观察-执行解耦（复用 `Scheduler` / `DueHint` / `ScheduledTaskService` / `webhookDedupe`，D24、D27）**：
   - 拆分“订阅一个定时/Webhook 来源”与“授权某个 Bot 对事件采取行动”：支持无 Bot 订阅持续运行、跨重启从持久记录重建 `DueHint`、按**计划到期点**（而非实际启动时刻）幂等记录正式环境事件（默认 `user_private` 或绑定项目 `project` 受众，复用 `B10a1` `SourceRef` 权威）并更新视图/通知（零模型请求）。
   - 统一收口 `webhookRoute` 两条分支（scheduled hook 的 `replayKey`/`coalesceKey` + 持久 pending 窗口，以及 workflow hook 的投递去重键），分别记账**已接收环境事实**、**已合并通知/视图更新**与**已准入执行**（`relayReceivedAt` 仅判过期，不充当离线无缺口证明）。
-  - 只有显式配置执行策略时才要求责任 `botId`、预选合法目标会话或 `work.startWorker`、实时权限重验（废除用目标 `threadId` 自身冒充授权调用者的旧逻辑）及合并窗口/并发/配额上限（超额只抑制唤醒，保留观察事实）；离线旧事件默认只补事实不自动补发回合。打通全部定时 MCP 入口（含 `run_scheduled_task_now`）与供 `B11` 调用的规则查询/暂停/解绑接口。
+  - 只有显式配置执行策略时才要求责任 `botId`、预选合法目标会话或 `work.startWorker`、实时权限重验（废除用目标 `threadId` 自身冒充授权调用者的旧逻辑）及合并窗口/并发/配额上限（超额只抑制唤醒，保留观察事实）；**合并窗口或显式开启的离线补做一律折叠为单次唤醒且仅发送极薄 `sourceId` 索引头（禁推塞原始载荷，由 Bot 按需经 `SourceReader` 拉取）**；到期扫描改为 SQLite 索引查询且无启用定义时不常驻空 `WorkflowEngine`。打通全部定时 MCP 入口（含 `run_scheduled_task_now`）与供 `B11` 调用的规则查询/暂停/解绑接口。
 - **PR / Issues / Workflows 共享观察、三态游标与受控执行收口（D26、D27）**：
   - 重整 `PullRequestSyncReactor` 与 `PullRequestWatchReactor`（及下游 watch 更新命令）：同一 `(target, credentialOrProjectScope, filter)` 的独立订阅与线程 PR 链接共享宿主读取与指纹缓存（严禁跨不同凭据上下文合并）；切开 **watch 状态/变更事实提交** 与 **有权消费者选择通知或启动会话**。
   - 重整 `WorkflowEngine` 的定时与 `issues.opened` / `pullRequests.opened` 游标：显式记录 `full_catchup`、`latest_snapshot` 与 `history_gap`（修复单页超 `LOOK_AT_MOST` 100 项时仅告警就推进游标掩盖缺口的问题），并按幂等键消费已提交定时/Webhook 事实。
