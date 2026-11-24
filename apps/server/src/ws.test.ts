@@ -23,6 +23,7 @@ import {
   VcsProcessSpawnError,
   MessageId,
   ProjectId,
+  ProviderThreadId,
   ThreadId,
   TurnItemId,
   ProviderDriverKind,
@@ -87,7 +88,6 @@ import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
-import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -832,7 +832,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(HostResources.HostResources)({}),
-  Layer.mock(McpAppRequests.McpAppRequests)({}),
   Layer.mock(McpSignIn.McpSignIn)({}),
   Layer.mock(ModelManifest.ModelManifest)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
@@ -1048,6 +1047,124 @@ it.live("loads session services only for authorized scan and import RPCs", () =>
     assert.equal(agentSessionLifecycle.importerLoaded.mock.calls.length, 1);
     assert.equal(agentSessionLifecycle.importerBuilt.mock.calls.length, 1);
   }).pipe(Effect.provide(layerConfigSources), Effect.scoped),
+);
+
+const mcpAppRequestsBuilt = vi.hoisted(() => vi.fn());
+vi.mock(import("./mcpApps/McpAppRequests.ts"), async (importOriginal) => {
+  const requests = await importOriginal();
+  return {
+    ...requests,
+    layer: requests.layer.pipe(Layer.tap(() => Effect.sync(mcpAppRequestsBuilt))),
+  };
+});
+
+it.effect("loads MCP App requests on the first authorized WebSocket RPC", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:mcp-app");
+    const itemId = TurnItemId.make("item:mcp-app");
+    const now = yield* DateTime.now;
+    const sql = yield* SqlClient.SqlClient;
+    const lookup = vi.fn<Orchestrator.OrchestratorV2["Service"]["getTurnItem"]>(() =>
+      Effect.succeed({
+        id: itemId,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: ProviderThreadId.make("provider-thread:mcp-app"),
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed" as const,
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: now,
+        type: "dynamic_tool" as const,
+        toolName: "weather.forecast",
+        input: {},
+        output: {
+          t3McpApp: {
+            attachmentId: "forecast.html",
+            server: "weather",
+            tool: "forecast",
+            resourceUri: "ui://weather/forecast",
+          },
+        },
+      }),
+    );
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(Orchestrator.OrchestratorV2)({ getTurnItem: lookup }),
+    );
+    const method = WS_METHODS.mcpAppsUpdateModelContext;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, typeof method> =>
+          tag !== method,
+      ),
+    );
+    const browser = yield* ServerBrowser.ServerBrowser;
+    const connect = (scopes: AuthEnvironmentScope[]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("mcp-app-test"),
+              subject: "mcp-app-test",
+              method: "browser-session-cookie",
+              scopes,
+            },
+            {},
+            browser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+    const input = {
+      threadId,
+      itemId,
+      conversationThreadId: threadId,
+      content: [{ type: "text", text: "Forecast updated" }],
+    };
+    const reader = yield* connect([AuthOrchestrationReadScope]);
+    assert.equal(
+      (yield* reader[method](input).pipe(Effect.flip))._tag,
+      "EnvironmentAuthorizationError",
+    );
+    assert.equal(lookup.mock.calls.length, 0);
+
+    const operator = yield* connect([AuthOrchestrationOperateScope]);
+    assert.equal(mcpAppRequestsBuilt.mock.calls.length, 0);
+    yield* operator[method](input);
+    assert.equal(mcpAppRequestsBuilt.mock.calls.length, 1);
+    assert.deepEqual(lookup.mock.calls, [[{ threadId, itemId }]]);
+    assert.deepEqual(
+      yield* sql`
+      SELECT text FROM mcp_app_model_context WHERE thread_id = ${threadId} AND item_id = ${itemId}
+    `,
+      [{ text: "Forecast updated" }],
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+    Effect.scoped,
+  ),
 );
 
 it.live.each([
