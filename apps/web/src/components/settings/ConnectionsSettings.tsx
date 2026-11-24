@@ -12,7 +12,6 @@ import {
   AuthEnvironmentMaintainScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
-  allowsPreviewTunnel,
   type AuthClientSession,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
@@ -1397,7 +1396,7 @@ function ConnectionsSettingsContent({
                 )}
                 control={
                   <Switch
-                    checked={allowsPreviewTunnel(accessServerConfig)}
+                    checked={accessServerConfig.settings.enablePreviewTunnel}
                     disabled={!canWriteAccess}
                     aria-label={gt("Allow the preview tunnel")}
                     onCheckedChange={(enabled) =>
