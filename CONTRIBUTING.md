@@ -51,8 +51,7 @@ Report bugs in issues. Put feature requests in
 
 ## Rules for a PR
 
-These rules apply to every PR from outside the team, drafts included. The team is the logins in
-[.github/TRIAGE_EXEMPTIONS.td](.github/TRIAGE_EXEMPTIONS.td). A PR that follows the rules can still be
+These rules apply to every PR from outside the team, drafts included. A PR that follows the rules can still be
 closed. We do not owe a review or a merge.
 
 <a id="prior-approval"></a>
