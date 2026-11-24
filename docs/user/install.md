@@ -270,19 +270,18 @@ default is already longer keeps its default. Providers with several phases can
 take longer than one deadline in total. Values must be whole milliseconds no
 greater than 2147483647; unset or invalid values keep the defaults.
 
-| Provider            | Environment variable                   |
-| ------------------- | -------------------------------------- |
-| Codex               | `T3CODE_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude              | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Cursor              | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity         | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Grok                | `T3CODE_GROK_PROBE_TIMEOUT_MS`         |
-| Kiro                | `T3CODE_KIRO_PROBE_TIMEOUT_MS`         |
-| fx                  | `T3CODE_FX_PROBE_TIMEOUT_MS`           |
-| Pi                  | `T3CODE_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code           | `T3CODE_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode            | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`     |
-| ACP Registry agents | `T3CODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+| Provider    | Environment variable                  |
+| ----------- | ------------------------------------- |
+| Codex       | `T3CODE_CODEX_PROBE_TIMEOUT_MS`       |
+| Claude      | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`      |
+| Cursor      | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`      |
+| Antigravity | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS` |
+| Grok        | `T3CODE_GROK_PROBE_TIMEOUT_MS`        |
+| Kiro        | `T3CODE_KIRO_PROBE_TIMEOUT_MS`        |
+| fx          | `T3CODE_FX_PROBE_TIMEOUT_MS`          |
+| Pi          | `T3CODE_PI_PROBE_TIMEOUT_MS`          |
+| Muse Code   | `T3CODE_MUSE_PROBE_TIMEOUT_MS`        |
+| OpenCode    | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`    |
 
 Longer deadlines also take longer to report a stalled check. These overrides
 cover readiness and discovery, including OpenCode server startup. Usage and
@@ -296,4 +295,3 @@ installation, update checks, and shutdown limits keep their existing behavior.
 - [Remote access](./remote-access.md): connect from another device.
 - [Running in the background](./background-service.md): keep a host available.
 - [Updating T3 Code](./updating.md): update the app and connected servers.
-- [Managed policy](./managed-policy.md): configure T3 Code for everyone on a machine.

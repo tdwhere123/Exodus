@@ -7,14 +7,10 @@ whether a turn runs. This page lists the decisions and evidence a new driver nee
 
 ## Choose the integration shape
 
-- **ACP agents** start as [ACP Registry](../user/providers-acp.md) entries, which follow the ACP
-  spec with no per-agent handling. An agent gets a dedicated driver only when it needs behavior the
-  spec does not cover, and then it is a small flavor over the
-  [shared ACP adapter](../../packages/provider-acp/src/server/adapter.ts), like Grok
-  and Antigravity. Never add agent-id checks to the generic registry adapter.
+- **ACP-style agents** get a dedicated driver only when they need behavior the protocol spec does
+  not cover. Never add agent-id checks to a generic protocol adapter.
 - **Other protocols** get a native adapter that implements
-  [`ProviderAdapterV2`](../../packages/provider-core/src/server/ProviderAdapter.ts), like Codex,
-  Claude, Cursor, OpenCode, Pi, and Muse.
+  [`ProviderAdapterV2`](../../packages/provider-core/src/server/ProviderAdapter.ts), like Pi.
 
 Provider-specific behavior stays in the adapter and driver. Orchestration and clients read
 capabilities, never the driver kind.

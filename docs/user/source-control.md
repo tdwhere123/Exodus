@@ -1,7 +1,7 @@
 # Source control
 
-T3 Code integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, and Cursor
-Origin to clone and publish repositories, create pull requests, and review changes.
+T3 Code integrates with GitHub, GitLab, Forgejo, Bitbucket, and Azure DevOps
+to clone and publish repositories, create pull requests, and review changes.
 
 ## Review turn changes
 
@@ -126,24 +126,6 @@ az extension add --name azure-devops
 az login
 ```
 
-### GitCafe
-
-Install the GitCafe CLI and sign in:
-
-```bash
-bun install -g @gitcafe/cli
-cafe auth login --host https://git.cafe/api
-```
-
-Alternatively, open **Settings → Source control & issues**, expand **GitCafe**, and enter a token. It is
-kept in the server's secret store, applies right away, and is used before `CAFE_TOKEN` and the
-`cafe` login. Or set `CAFE_TOKEN` in the server's environment and restart it. Both tokens are only
-sent to `git.cafe`; `CAFE_TOKEN` follows `CAFE_HOST` if you set it. Repositories on
-`staging.git.cafe` need their own login with `--host https://staging.git.cafe/api`.
-
-Line comments are not available for GitCafe pull requests yet.
-Merging a stack lands it through GitCafe, and updating a branch restacks the layers above it.
-
 ### TanStack Source
 
 TanStack Source is in private beta, so the server shows it only when its environment turns the flag
@@ -166,20 +148,6 @@ to the repository's private companion and never to the repository itself. Issues
 can be listed, filed, edited, commented on and closed. Reactions and picking reviewers or assignees
 from a list are not available yet.
 
-### Cursor Origin
-
-Install the [Origin CLI](https://cursor.com/docs/origin/cli) and sign in. Signing in also sets up Git
-credentials for `origin.cursor.com`:
-
-```bash
-curl -fsSL https://downloads.cursor.com/origin/install.sh | sh
-origin auth login
-```
-
-If cloning or pushing asks for a username, run `origin auth setup-git` to point Git at the CLI's
-credentials again. Origin repositories use HTTPS and are published privately. Repositories mirrored
-from GitHub keep their pull requests on GitHub; open those from the GitHub remote.
-
 ## Start, clone, or publish a project
 
 To start from nothing, choose **New project** in the command palette (`Cmd/Ctrl+K`), or
@@ -195,7 +163,7 @@ Use **Add Project** in the command palette (`Cmd/Ctrl+K`) to clone a repository.
 provider or paste a Git URL, then choose where to save it. Only GitHub is listed at first. To list
 another provider here and in **Publish Repository**, turn on its switch under
 **Settings → Source control & issues**. A branch or file page copied from GitHub,
-GitLab, GitCafe, Codeberg or Bitbucket also works: T3 Code clones that repository's default branch.
+GitLab, Codeberg or Bitbucket also works: T3 Code clones that repository's default branch.
 On other hosts, paste the repository's clone URL. The project opens right away while the
 clone runs in the background: you can write your first prompt, and sending waits until the files
 are in place. A toast tracks progress and lets you cancel; if the clone fails, retry it from the
@@ -328,7 +296,7 @@ running count. A tick belongs to the pull request rather than to a commit, so sc
 single commit keeps them. A file pushed to after you cleared it comes back marked **Changed**.
 
 On GitHub these are GitHub's own viewed marks, so a review carries between T3 Code and github.com
-in either direction. Forgejo, GitLab, Bitbucket, Azure DevOps, and Cursor Origin expose no record
+in either direction. Forgejo, GitLab, Bitbucket, and Azure DevOps expose no record
 T3 Code can read, so the server you are connected to keeps them instead: they follow you across the
 apps connected to that server, but the host's own site will not show them, and the count reads **viewed in T3 Code**.
 

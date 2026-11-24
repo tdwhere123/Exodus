@@ -39,7 +39,6 @@ is found, it reads **Set up an agent** and opens by itself:
   when it can.
 - Other agents, and agents that could not load, open their page in
   **Settings → Providers**.
-- **Browse** opens the ACP Registry for more agents.
 
 On the desktop app, when the folder of the `t3` command is not on your `PATH`,
 **Add to PATH** adds one line to your shell's startup file.
