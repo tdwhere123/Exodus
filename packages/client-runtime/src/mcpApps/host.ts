@@ -93,7 +93,7 @@ export interface McpAppHostOptions {
   readonly openLink: (url: string) => Promise<void>;
   readonly sendMessage: (text: string) => Promise<void>;
   /** Replaces what this app tells the agent on its next turn; undefined content clears it. */
-  readonly updateModelContext: (context: {
+  readonly updateModelContext?: (context: {
     readonly content?: ReadonlyArray<unknown>;
     readonly structuredContent?: Record<string, unknown>;
   }) => Promise<void>;
@@ -246,7 +246,9 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
             serverResources: {},
             logging: {},
             message: { text: {} },
-            updateModelContext: { text: {}, structuredContent: {} },
+            ...(options.updateModelContext === undefined
+              ? {}
+              : { updateModelContext: { text: {}, structuredContent: {} } }),
             downloadFile: {},
             sandbox: {
               ...(options.app.csp === undefined ? {} : { csp: options.app.csp }),
@@ -335,6 +337,11 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
         return;
       }
       case "ui/update-model-context": {
+        const { updateModelContext } = options;
+        if (updateModelContext === undefined) {
+          fail(id, -32601, "Model context updates are not supported.");
+          return;
+        }
         const content = params.content;
         const structured = params.structuredContent;
         if (
@@ -349,14 +356,12 @@ export function makeMcpAppHost(options: McpAppHostOptions): McpAppHost {
           return;
         }
         answer(id, () =>
-          options
-            .updateModelContext({
-              ...(content === undefined ? {} : { content }),
-              ...(structured === undefined
-                ? {}
-                : { structuredContent: structured as Record<string, unknown> }),
-            })
-            .then(() => ({})),
+          updateModelContext({
+            ...(content === undefined ? {} : { content }),
+            ...(structured === undefined
+              ? {}
+              : { structuredContent: structured as Record<string, unknown> }),
+          }).then(() => ({})),
         );
         return;
       }
