@@ -237,7 +237,7 @@ const normalizedEdgeSpecifier = (edge) =>
   edge.normalizedSpecifier ?? stripSpecifierSuffix(edge.rawSpecifier);
 
 const isTestkitSpecifier = (specifier) =>
-  /(?:^|\/)testkit(?:\.[cm]?[jt]sx?)?(?:\/|$)/.test(specifier) ||
+  /(?:^|[/#])testkit(?:\.[cm]?[jt]sx?)?(?:\/|$)/.test(specifier) ||
   /\.testkit(?:\.[cm]?[jt]sx?)?$/.test(specifier);
 
 export const evaluateTestkitIsolation = (graph, policy) => {
@@ -261,8 +261,7 @@ export const evaluateTestkitIsolation = (graph, policy) => {
         target?.isTestkit ||
         target?.isTest ||
         (targetPath !== "" && testkitMatchers.some((match) => match(targetPath))) ||
-        isTestkitSpecifier(normalizedSpec) ||
-        isTestkitSpecifier(edge.rawSpecifier);
+        isTestkitSpecifier(normalizedSpec);
       if (!isKit) continue;
       const edgeKey = `${file.path} -> ${edge.resolvedFile ?? edge.rawSpecifier}`;
       seen.add(edgeKey);
@@ -355,7 +354,7 @@ export const evaluateDisallowedImports = (graph, policy) => {
         const normalizedSpec = normalizedEdgeSpecifier(edge);
         const hit =
           (rule.forbidBuiltins && edge.isBuiltin) ||
-          specRegexes.some((re) => re.test(edge.rawSpecifier) || re.test(normalizedSpec)) ||
+          specRegexes.some((re) => re.test(normalizedSpec)) ||
           (targetPath !== "" && matchesAnyGlob(targetPath, rule.forbidTargetPaths)) ||
           (edge.targetPackage !== null &&
             matchesAnyGlob(edge.targetPackage, rule.forbidTargetPackages));

@@ -2553,13 +2553,15 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       ]);
     }
 
-    // 5. Leading `#` package-internal subpath imports (e.g. `#internal/testkit` and `#internal/testkit?raw`)
-    // must preserve the leading `#` during normalization and stay caught by testkit isolation.
+    // 5. Leading `#` package-internal subpath imports (`#internal/testkit`, `#internal/testkit?raw`, `#testkit`)
+    // stay caught by testkit isolation while query parameters on production files (e.g. `?label=/testkit`)
+    // do not trigger false positives.
     {
       using fixture = createFixture({
         ...makeBaseFixture(),
+        "packages/shared/src/content/textDirection.ts": "export const dir = 'ltr';\n",
         "packages/shared/src/content/preview.ts":
-          'import { a } from "#internal/testkit"; import { b } from "#internal/testkit?raw"; export const x = { a, b };\n',
+          'import { dir as d1 } from "./textDirection.ts"; import { dir as d2 } from "./textDirection.ts?label=/testkit"; import { a } from "#internal/testkit"; import { b } from "#internal/testkit?raw"; import { c } from "#testkit"; export const x = { d1, d2, a, b, c };\n',
       });
       const policy = fixture.writePolicy({
         ratchetOwners: {},
@@ -2581,6 +2583,11 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
           "testkit-isolation",
           "packages/shared/src/content/preview.ts",
           "packages/shared/src/content/preview.ts -> #internal/testkit?raw",
+        ],
+        [
+          "testkit-isolation",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> #testkit",
         ],
       ]);
     }
