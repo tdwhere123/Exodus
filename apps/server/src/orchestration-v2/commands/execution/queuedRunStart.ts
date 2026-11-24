@@ -672,6 +672,17 @@ export function makeQueuedRunStart({
       const scoped = options?.queuedRunId !== undefined || options?.allowedRunIds !== undefined;
       if (scoped && worktreeSetupPending(projection)) return;
       const replayingReceipt = options?.replayingReceipt === true;
+      const now = yield* DateTime.now;
+      if (
+        replayingReceipt &&
+        usageLimitHoldsQueue(
+          projection,
+          queuedRunModelSelection(projection, firstRun).instanceId,
+          options?.userStarted ? undefined : now,
+        )
+      ) {
+        return;
+      }
 
       // Discover stale wakes without writing: skipping one can expose a different provider.
       const staleWakes = yield* findStaleQuestionWakes(projection, options);
@@ -703,7 +714,6 @@ export function makeQueuedRunStart({
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const projectProviders =
         settings.projectSettingsOverrides[projection.thread.projectId]?.providerInstances;
-      const now = yield* DateTime.now;
       const modelSelection = queuedRunModelSelection(projection, run);
       const providerId = modelSelection.instanceId;
       if (usageLimitHoldsQueue(projection, providerId, options?.userStarted ? undefined : now))

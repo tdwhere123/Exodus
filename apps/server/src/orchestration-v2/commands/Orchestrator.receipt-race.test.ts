@@ -31,16 +31,21 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const secondaryInstanceId = ProviderInstanceId.make("codex-secondary");
+const secondaryModelSelection = { instanceId: secondaryInstanceId, model: "gpt-5.1-codex" };
 // Holds model-selection planning until both racing commands have read no receipt.
 let capabilityGate: Effect.Effect<void> | undefined;
-const adapter = {
-  instanceId,
-  driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () =>
-    (capabilityGate ?? Effect.void).pipe(Effect.as(CodexProviderCapabilitiesV2)),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
-  openSession: () => Effect.die("No provider process needed for metadata controls"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+const makeAdapter = (id: ProviderInstanceId) =>
+  ({
+    instanceId: id,
+    driver: ProviderDriverKind.make("codex"),
+    getCapabilities: () =>
+      (capabilityGate ?? Effect.void).pipe(Effect.as(CodexProviderCapabilitiesV2)),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+    openSession: () => Effect.die("No provider process needed for metadata controls"),
+  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+const adapter = makeAdapter(instanceId);
+const secondaryAdapter = makeAdapter(secondaryInstanceId);
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
@@ -48,7 +53,7 @@ const layerTest = Layer.mergeAll(
   CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "receipt-race" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    ProviderAdapterRegistry.layerFromAdapters([adapter, secondaryAdapter]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 );
@@ -71,7 +76,11 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
     createdBy: "user",
     creationSource: "web",
   });
-  const send = (text: string, dispatchMode: "start_immediately" | "queue_after_active") =>
+  const send = (
+    text: string,
+    dispatchMode: "start_immediately" | "queue_after_active",
+    selection?: typeof modelSelection,
+  ) =>
     orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`send:${text}`),
@@ -79,6 +88,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
       messageId: MessageId.make(`message:${text}`),
       text,
       attachments: [],
+      ...(selection === undefined ? {} : { modelSelection: selection }),
       dispatchMode: { type: dispatchMode },
       createdBy: "user",
       creationSource: "web",
@@ -614,4 +624,93 @@ it.effect("replaying a resume after its released run completed leaves a new run 
     assert.equal((yield* readRun("later")).status, "queued");
     assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "replaying queue.resume stops when the first accepted stale wake is on a usage-limited provider",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeQueueThread();
+      const { threadId, orchestrator, projections, send, readRun, readRuns, completeRun } = fixture;
+      const eventSink = yield* EventSink.EventSinkV2;
+      yield* send("blocker", "start_immediately");
+      yield* send("first wake", "queue_after_active", modelSelection);
+      yield* send("next provider", "queue_after_active", secondaryModelSelection);
+      const blocker = yield* readRun("blocker");
+      const firstWake = yield* readRun("first wake");
+      const nextProvider = yield* readRun("next provider");
+      assert.equal(nextProvider.providerInstanceId, secondaryInstanceId);
+      yield* completeRun(blocker);
+
+      const command = {
+        type: "queue.resume",
+        commandId: CommandId.make("resume:two-provider-stale-first"),
+        threadId,
+      } as const;
+      const accepted = yield* orchestrator.dispatch(command);
+      const startedFirst = yield* readRun("first wake");
+      assert.equal(startedFirst.status, "starting");
+
+      // Queue an unrelated later wake and also mark the first accepted target as a stale question wake.
+      yield* queueStaleQuestionWake(fixture, startedFirst);
+      const { messages, subagents } = yield* projections.getThreadRecords(threadId, [
+        "messages",
+        "subagents",
+      ]);
+      const firstMessage = messages.find((entry) => entry.id === firstWake.userMessageId);
+      const task = subagents[0];
+      assert.ok(firstMessage);
+      assert.ok(task?.childThreadId);
+      const now = yield* DateTime.now;
+      // Record the usage limit while first wake is still active so run-end reactions do not drain the queue early.
+      yield* recordUsageLimit(blocker);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("first-wake-notification"),
+            type: "message.updated",
+            threadId,
+            runId: firstWake.id,
+            occurredAt: now,
+            payload: {
+              ...firstMessage,
+              notification: {
+                source: {
+                  kind: "delegated_task",
+                  taskIds: [task.id],
+                  childThreadId: task.childThreadId,
+                },
+                outcome: "updated",
+                summary: "Delegated task has a question",
+              },
+            },
+          },
+          {
+            id: EventId.make("restore-first-wake"),
+            type: "run.updated",
+            threadId,
+            runId: firstWake.id,
+            occurredAt: now,
+            payload: { ...firstWake, queueHeld: false },
+          },
+        ],
+      });
+      assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+      const before = yield* readRuns;
+      assert.equal(before.filter((r) => r.status === "queued").length, 3);
+      const sequence = yield* eventSink.latestSequence();
+
+      const freshError = yield* orchestrator
+        .dispatch({ ...command, commandId: CommandId.make("resume:two-provider-fresh") })
+        .pipe(Effect.flip);
+      assert.instanceOf(freshError, Orchestrator.OrchestratorDispatchError);
+      assert.match(String(freshError.cause), /Continue the limited thread/);
+
+      assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+      assert.equal((yield* readRun("first wake")).status, "queued");
+      assert.equal((yield* readRun("next provider")).status, "queued");
+      assert.equal((yield* readRun("later wake")).status, "queued");
+      assert.deepEqual(yield* readRuns, before);
+      assert.equal(yield* eventSink.latestSequence(), sequence);
+    }).pipe(Effect.provide(layerTest)),
 );

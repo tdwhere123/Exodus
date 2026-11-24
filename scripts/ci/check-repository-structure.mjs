@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
 import { collectRepositoryGraph, toPosix } from "./structureGraph.mjs";
+import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
 import {
   createCollector,
   evaluateCycles,
@@ -14,8 +15,6 @@ import {
   evaluateRatchetExpansion,
   evaluateRatchetOwners,
   evaluateTestkitIsolation,
-  matchesAnyGlob,
-  matchesRootSet,
 } from "./structureRules.mjs";
 
 export { evaluateRatchetExpansion, evaluateRatchetOwners };

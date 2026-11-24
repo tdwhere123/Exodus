@@ -3,79 +3,12 @@ import {
   collectManifestEntrypoints,
   findStronglyConnectedComponents,
 } from "./structureGraph.mjs";
-
-const globCache = new Map();
-
-const expandBraces = (pattern) => {
-  const start = pattern.indexOf("{");
-  if (start === -1) return [pattern];
-  let end = -1;
-  for (let i = start, depth = 0; i < pattern.length; i += 1) {
-    if (pattern[i] === "{") depth += 1;
-    else if (pattern[i] === "}" && --depth === 0) {
-      end = i;
-      break;
-    }
-  }
-  if (end === -1) return [pattern];
-  const body = pattern.slice(start + 1, end);
-  const parts = [];
-  let partStart = 0;
-  for (let i = 0, inner = 0; i < body.length; i += 1) {
-    if (body[i] === "{") inner += 1;
-    else if (body[i] === "}") inner -= 1;
-    else if (body[i] === "," && inner === 0) {
-      parts.push(body.slice(partStart, i));
-      partStart = i + 1;
-    }
-  }
-  parts.push(body.slice(partStart));
-  return parts.flatMap((part) =>
-    expandBraces(`${pattern.slice(0, start)}${part}${pattern.slice(end + 1)}`),
-  );
-};
-
-const singleGlobToRegex = (glob) => {
-  let regex = "^";
-  for (let i = 0; i < glob.length; i += 1) {
-    const ch = glob[i];
-    if (ch === "*" && glob[i + 1] === "*" && glob[i + 2] === "/") {
-      regex += "(?:.*/)?";
-      i += 2;
-    } else if (ch === "*" && glob[i + 1] === "*") {
-      regex += ".*";
-      i += 1;
-    } else if (ch === "*") regex += "[^/]*";
-    else if (ch === "?") regex += "[^/]";
-    else regex += ".+^$()|[]\\".includes(ch) ? `\\${ch}` : ch;
-  }
-  return new RegExp(`${regex}$`);
-};
-
-export const compileGlob = (pattern) => {
-  let matcher = globCache.get(pattern);
-  if (!matcher) {
-    const regexes = expandBraces(pattern).map(singleGlobToRegex);
-    matcher = (value) => regexes.some((re) => re.test(value));
-    globCache.set(pattern, matcher);
-  }
-  return matcher;
-};
-
-export const matchesAnyGlob = (value, patterns) =>
-  Array.isArray(patterns) && patterns.some((pattern) => compileGlob(pattern)(value));
-
-export const matchesRootSet = (filePath, roots) =>
-  !roots?.length ||
-  roots.some((r) => {
-    const clean = r.replace(/\/+$/, "");
-    return (
-      filePath === clean ||
-      filePath.startsWith(`${clean}/`) ||
-      compileGlob(clean)(filePath) ||
-      compileGlob(`${clean}/**`)(filePath)
-    );
-  });
+import {
+  compileGlob,
+  isValidOwnerScope,
+  matchesAnyGlob,
+  matchesRootSet,
+} from "./structureGlobs.mjs";
 
 export const createCollector = (findings, rule) => (severity, file, message, extra) =>
   findings.push({ rule, severity, file, message, ...extra });
@@ -504,47 +437,6 @@ const normalizeRenameMap = (renamedFiles) => {
 
 const extractEdgeSource = (k) => (k.includes(" -> ") ? k.slice(0, k.indexOf(" -> ")) : k);
 const stripFnSuffix = (k) => (k.includes("#") ? k.slice(0, k.lastIndexOf("#")) : k);
-const isValidOwnerScope = (s) => {
-  if (typeof s !== "string" || !s.replace(/\/+$/, "") || s.startsWith("/") || s.includes("//"))
-    return false;
-  if (/(?:^|[/{,])\.\.(?:$|[/},])/.test(s) || /[\x00-\x1f\x7f]/.test(s)) return false;
-  if (/(?:^|[^\\])(?:\\\\)*[\s()]/.test(s) || /(?:^|[^\\])(?:\\\\)*\\$/.test(s)) return false;
-  const braces = [];
-  let inClass = false;
-  let classCount = 0;
-  let classStart = -1;
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s[i];
-    if (ch === "\\") {
-      i += 1;
-      if (inClass) classCount += 1;
-      else if (braces.length > 0) braces[braces.length - 1] += 1;
-    } else if (inClass) {
-      if (ch === "]" && classCount > 0) {
-        inClass = false;
-        if (braces.length > 0) braces[braces.length - 1] += 1;
-      } else if (ch === "]" || ch === "[") return false;
-      else if (!(classCount === 0 && i === classStart + 1 && (ch === "!" || ch === "^")))
-        classCount += 1;
-    } else if (ch === "[") {
-      inClass = true;
-      classCount = 0;
-      classStart = i;
-    } else if (ch === "]") return false;
-    else if (ch === "{") braces.push(0);
-    else if (ch === ",") {
-      if (braces.length > 0) {
-        if (braces[braces.length - 1] === 0) return false;
-        braces[braces.length - 1] = 0;
-      }
-    } else if (ch === "}") {
-      const len = braces.pop();
-      if (!len) return false;
-      if (braces.length > 0) braces[braces.length - 1] += 1;
-    } else if (braces.length > 0) braces[braces.length - 1] += 1;
-  }
-  return !inClass && braces.length === 0;
-};
 const matchesOwnerScope = (target, scope) => {
   const clean = scope.replace(/\/+$/, "");
   return (

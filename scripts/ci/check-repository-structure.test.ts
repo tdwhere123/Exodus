@@ -94,12 +94,23 @@ type CliModule = {
   };
 };
 
-const loadModules = async (): Promise<{ graph: GraphModule; cli: CliModule }> => {
+type GlobsModule = {
+  compileGlob: (pattern: string) => (value: string) => boolean;
+};
+
+const loadModules = async (): Promise<{
+  graph: GraphModule;
+  globs: GlobsModule;
+  cli: CliModule;
+}> => {
   const graph = (await import(
     NodeURL.pathToFileURL(NodePath.join(ciDir, "structureGraph.mjs")).href
   )) as GraphModule;
+  const globs = (await import(
+    NodeURL.pathToFileURL(NodePath.join(ciDir, "structureGlobs.mjs")).href
+  )) as GlobsModule;
   const cli = (await import(NodeURL.pathToFileURL(cliPath).href)) as CliModule;
-  return { graph, cli };
+  return { graph, globs, cli };
 };
 
 const createFixture = (files: Record<string, string>) => {
@@ -2274,5 +2285,51 @@ exit 1
       "apps/server/src/assignExports/index.cjs",
       "apps/server/src/assignModuleExports/index.cjs",
     ]);
+  });
+
+  it("matches and validates bracket character classes identically in glob scopes and owner retention", async () => {
+    const { globs, cli } = await loadModules();
+    const lowerMatcher = globs.compileGlob("scripts/[a-z]*.mjs");
+    expect(lowerMatcher("scripts/check.mjs")).toBe(true);
+    expect(lowerMatcher("scripts/1check.mjs")).toBe(false);
+    expect(globs.compileGlob("scripts/[!0-9]*.mjs")("scripts/check.mjs")).toBe(true);
+    expect(globs.compileGlob("scripts/[!0-9]*.mjs")("scripts/9check.mjs")).toBe(false);
+    // Ranges spanning ASCII '/' (47), such as '.' (46) through '0' (48), never cross path segments.
+    expect(globs.compileGlob("scripts/[.-0].mjs")("scripts//.mjs")).toBe(false);
+    expect(globs.compileGlob("scripts/[.-0].mjs")("scripts/0.mjs")).toBe(true);
+
+    const invalidRange = cli.evaluateRatchetOwners({
+      ratchetOwners: {
+        broad: { scopes: ["scripts/**"], ownerCard: "C1", retirementGate: "G1" },
+        badRange: { scopes: ["scripts/[z-a]*.mjs"], ownerCard: "C2", retirementGate: "G2" },
+        badSlash: { scopes: ["scripts/[a/b]*.mjs"], ownerCard: "C3", retirementGate: "G3" },
+      },
+      sizeBudgets: { warnLines: 500, errorLines: 800, maxLines: { "scripts/check.mjs": 900 } },
+    });
+    expect(invalidRange.map((f) => f.ruleId).sort()).toEqual(["badRange", "badSlash"]);
+
+    const basePolicy = {
+      ratchetOwners: {
+        broad: { scopes: ["scripts/**"], ownerCard: "C1", retirementGate: "G1" },
+        bracketOwner: { scopes: ["scripts/[a-z]*.mjs"], ownerCard: "C2", retirementGate: "G2" },
+      },
+      sizeBudgets: { warnLines: 500, errorLines: 800, maxLines: { "scripts/check.mjs": 900 } },
+    };
+    expect(cli.evaluateRatchetOwners(basePolicy)).toEqual([]);
+
+    const removedBracketOwner = cli.evaluateRatchetExpansion({
+      basePolicy,
+      candidatePolicy: {
+        ...basePolicy,
+        ratchetOwners: {
+          broad: basePolicy.ratchetOwners.broad,
+        },
+      },
+    });
+    expect(
+      removedBracketOwner.some(
+        (f) => f.rule === "ratchet-expansion" && f.message.includes('removed "bracketOwner"'),
+      ),
+    ).toBe(true);
   });
 });
