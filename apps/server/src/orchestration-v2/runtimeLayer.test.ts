@@ -102,7 +102,6 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "../project/ScratchThreadPromotion.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ScheduledTasksTestkit from "../scheduledTasks/ScheduledTaskService.testkit.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as DeviceHost from "../device/DeviceHost.ts";
@@ -186,59 +185,17 @@ const alternateProviderInstance = {
     instanceId: alternateInstanceId,
   },
 } satisfies ProviderInstance;
-const claudeInstanceId = ProviderInstanceId.make("claude_test");
-const claudeDriver = ProviderDriverKind.make("claudeAgent");
-const claudeProviderInstance = {
-  ...providerInstance,
-  instanceId: claudeInstanceId,
-  driverKind: claudeDriver,
-  continuationIdentity: { driverKind: claudeDriver, continuationKey: "claude:test" },
-  displayName: "Claude test",
-  orchestrationAdapter: {
-    ...orchestrationAdapter,
-    instanceId: claudeInstanceId,
-    driver: claudeDriver,
-  },
-} satisfies ProviderInstance;
-
-const antigravityInstanceId = ProviderInstanceId.make("antigravity_test");
-const antigravityDriver = ProviderDriverKind.make("antigravity");
-const antigravityProviderInstance = {
-  ...providerInstance,
-  instanceId: antigravityInstanceId,
-  driverKind: antigravityDriver,
-  continuationIdentity: { driverKind: antigravityDriver, continuationKey: "antigravity:test" },
-  displayName: "Antigravity test",
-  orchestrationAdapter: {
-    ...orchestrationAdapter,
-    instanceId: antigravityInstanceId,
-    driver: antigravityDriver,
-    getCapabilities: () =>
-      Effect.succeed({
-        ...PiProviderCapabilitiesV2,
-        turns: { ...PiProviderCapabilitiesV2.turns, supportsNativeGoals: true },
-      }),
-  },
-} satisfies ProviderInstance;
 
 const layerTestProviderInstanceRegistry = Layer.merge(
   ModelManifest.layerTest,
   Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
     getInstance: (instanceId) =>
       Effect.succeed(
-        [
-          providerInstance,
-          alternateProviderInstance,
-          claudeProviderInstance,
-          antigravityProviderInstance,
-        ].find((instance) => instanceId === instance.instanceId),
+        [providerInstance, alternateProviderInstance].find(
+          (instance) => instanceId === instance.instanceId,
+        ),
       ),
-    listInstances: Effect.succeed([
-      providerInstance,
-      alternateProviderInstance,
-      claudeProviderInstance,
-      antigravityProviderInstance,
-    ]),
+    listInstances: Effect.succeed([providerInstance, alternateProviderInstance]),
     listUnavailable: Effect.succeed([]),
     streamChanges: Stream.empty,
     subscribeChanges: Effect.never,
@@ -381,7 +338,6 @@ const layerTest = Layer.mergeAll(
 const layerScheduledTasksTest = ScheduledTasksTestkit.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      ManagedPolicy.layerTest(),
       Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
       // The orchestrator depends on this layer, so read the shell from its projection.
       Layer.unwrap(
@@ -10199,118 +10155,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       );
       assert.deepEqual(wake?.modelSelection, modelSelection);
       assert.equal(wake?.providerThreadId, active?.providerThreadId);
-    }),
-  );
-
-  it.effect.each(["", "pause", "resume", "clear", "edit"])(
-    "refuses unsupported Antigravity goal controls: %s",
-    (control) =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const threadId = ThreadId.make(`antigravity-goal-control-${control}`);
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make(`${threadId}:create`),
-          threadId,
-          projectId: ProjectId.make(`${threadId}:project`),
-          createdBy: "user",
-          creationSource: "web",
-          title: "Native goal",
-          modelSelection: { ...modelSelection, instanceId: antigravityInstanceId },
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: process.cwd(),
-        });
-        const sequence = yield* orchestrator.getThreadEventSequence(threadId);
-        const refused = yield* Effect.flip(
-          orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`${threadId}:goal`),
-            threadId,
-            messageId: MessageId.make(`${threadId}:goal`),
-            text: `/goal ${control}`,
-            attachments: [],
-            dispatchMode: { type: "start_immediately" },
-            createdBy: "user",
-            creationSource: "web",
-          }),
-        );
-        assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
-        assert.equal(
-          refused.cause,
-          "Antigravity accepts /goal followed by an objective. Interrupt the running turn, then ask Antigravity to stop the current goal.",
-        );
-        assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
-      }),
-  );
-
-  it.effect("checks a queued goal pause against the model picked ahead of it", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const threadId = ThreadId.make("runtime-layer-goal-pause-behind-queued-pick");
-      const claudeSelection = { ...modelSelection, instanceId: claudeInstanceId };
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make(`${threadId}:create`),
-        threadId,
-        projectId: ProjectId.make(`${threadId}:project`),
-        createdBy: "user",
-        creationSource: "web",
-        title: "Goal pause behind a pick",
-        modelSelection: claudeSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: process.cwd(),
-      });
-      for (const [key, selection] of [
-        ["active", claudeSelection],
-        ["picked", modelSelection],
-      ] as const) {
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:${key}`),
-          threadId,
-          messageId: MessageId.make(`${threadId}:${key}`),
-          text: key,
-          attachments: [],
-          modelSelection: selection,
-          dispatchMode: { type: key === "active" ? "start_immediately" : "queue_after_active" },
-          createdBy: "user",
-          creationSource: "web",
-        });
-      }
-      const sendGoal = (key: string, text: string, deliveryIntent?: "auto") =>
-        orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:${key}`),
-          threadId,
-          messageId: MessageId.make(`${threadId}:${key}`),
-          text,
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          ...(deliveryIntent === undefined ? {} : { deliveryIntent }),
-          createdBy: "agent",
-          creationSource: "mcp",
-        });
-      // It runs after the pick, on a provider that can pause goals.
-      yield* sendGoal("pause", "/goal pause");
-      // A resume stops the active run and starts before the pick, so the thread's
-      // Claude instance still refuses it.
-      const sequence = yield* orchestrator.getThreadEventSequence(threadId);
-      const refused = yield* Effect.flip(sendGoal("resume", "/goal resume", "auto"));
-      assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
-      assert.equal(
-        refused.cause,
-        "Claude goals cannot be paused or resumed. Send /goal clear to remove the goal.",
-      );
-      assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
-
-      const pause = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-        (run) => run.userMessageId === MessageId.make(`${threadId}:pause`),
-      );
-      assert.deepEqual(pause?.modelSelection, modelSelection);
     }),
   );
 

@@ -1565,7 +1565,7 @@ export const ServerSettingsOperation = Schema.Literals([
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
 /** Why a provider the administrator's policy leaves out cannot be used. */
-export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
+const disallowedProviderMessage = (organization: string | undefined, label: string) =>
   `${organization === undefined ? "Your organization" : `${organization}'s`} policy does not allow the ${label} provider.`;
 
 export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(

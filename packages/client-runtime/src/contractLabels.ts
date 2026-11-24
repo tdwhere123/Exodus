@@ -4,10 +4,6 @@
  */
 import {
   type BrowserImportFailureReason,
-  isRuntimeModeAbove,
-  managedCapabilityDenial as contractsManagedCapabilityDenial,
-  managedUpdatesDenial as contractsManagedUpdatesDenial,
-  type ManagedPolicySummary,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
   type RuntimeMode,
@@ -66,36 +62,6 @@ export function projectCloneProgressSummary(
 }
 
 /** @public */
-export function managedUpdatesMessage(
-  organization: string,
-  resolve: MFunctionType = mFallback,
-): string {
-  return resolve(msg("{organization} manages T3 Code updates.", { organization }));
-}
-
-/** @public */
-export function managedNightlyDeniedMessage(
-  organization: string,
-  resolve: MFunctionType = mFallback,
-): string {
-  return resolve(
-    msg("{organization} manages T3 Code updates. Only stable releases can be installed.", {
-      organization,
-    }),
-  );
-}
-
-/** @public */
-export function managedUpdatesDenial(
-  summary: ManagedPolicySummary | undefined,
-  resolve: MFunctionType = mFallback,
-): string | undefined {
-  return summary !== undefined && contractsManagedUpdatesDenial(summary) !== undefined
-    ? managedUpdatesMessage(summary.organization, resolve)
-    : undefined;
-}
-
-/** @public */
 export function managedRuntimeModeCeilingMessage(
   organization: string,
   ceiling: RuntimeMode,
@@ -111,71 +77,6 @@ export function managedRuntimeModeCeilingMessage(
     case "full-access":
       return resolve(msg("{organization} limits threads to Full access.", { organization }));
   }
-}
-
-/** @public */
-export function managedRuntimeModeDenial(
-  summary: ManagedPolicySummary | undefined,
-  mode: RuntimeMode,
-  resolve: MFunctionType = mFallback,
-): string | undefined {
-  const ceiling = summary?.limits?.maxRuntimeMode;
-  return summary !== undefined && ceiling !== undefined && isRuntimeModeAbove(mode, ceiling)
-    ? managedRuntimeModeCeilingMessage(summary.organization, ceiling, resolve)
-    : undefined;
-}
-
-export type ManagedCapability =
-  | "remoteClients"
-  | "connect"
-  | "webhookTasks"
-  | "browserCookieImport"
-  | "previewTunnel";
-
-function managedCapabilityDeniedMessage(
-  organization: string,
-  capability: ManagedCapability,
-  resolve: MFunctionType,
-): string {
-  switch (capability) {
-    case "remoteClients":
-      return resolve(
-        msg("{organization}'s policy does not allow connecting from other devices.", {
-          organization,
-        }),
-      );
-    case "connect":
-      return resolve(msg("{organization}'s policy does not allow T3 Connect.", { organization }));
-    case "webhookTasks":
-      return resolve(
-        msg("{organization}'s policy does not allow webhook tasks.", { organization }),
-      );
-    case "browserCookieImport":
-      return resolve(
-        msg("{organization}'s policy does not allow importing browser cookies.", {
-          organization,
-        }),
-      );
-    case "previewTunnel":
-      return resolve(
-        msg(
-          "{organization}'s policy does not allow opening this machine's local servers on other devices.",
-          { organization },
-        ),
-      );
-  }
-}
-
-/** @public */
-export function managedCapabilityDenial(
-  summary: ManagedPolicySummary | undefined,
-  capability: ManagedCapability,
-  resolve: MFunctionType = mFallback,
-): string | undefined {
-  return summary !== undefined &&
-    contractsManagedCapabilityDenial(summary, capability) !== undefined
-    ? managedCapabilityDeniedMessage(summary.organization, capability, resolve)
-    : undefined;
 }
 
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string> = {
