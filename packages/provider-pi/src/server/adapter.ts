@@ -80,11 +80,7 @@ import {
   materializePiT3McpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import {
-  PI_FILE_CHANGE_TOOLS,
-  PI_T3_EXODUS_CONTEXT_COMMAND,
-  PI_T3_SERVICE_TIER_COMMAND,
-} from "./mcpExtensionSource.ts";
+import { PI_FILE_CHANGE_TOOLS, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
 import { preparePiTransportGuard } from "./transportGuard.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 
@@ -2117,10 +2113,21 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         };
       });
 
+      let contextDeliveryId: string | undefined;
+      const finishExodusContext = Effect.suspend(() => {
+        const deliveryId = contextDeliveryId;
+        contextDeliveryId = undefined;
+        return deliveryId === undefined
+          ? Effect.void
+          : (credential?.finishContext?.(deliveryId) ?? Effect.void);
+      });
+      yield* Effect.addFinalizer(() => finishExodusContext);
+
       const finalizeTurn = Effect.fnUntraced(function* (state: PiThreadState, readUsage = true) {
         const turn = state.activeTurn;
         if (turn === null) return;
         state.activeTurn = null;
+        yield* finishExodusContext;
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
@@ -3369,32 +3376,39 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
-      const applyExodusContext = Effect.fnUntraced(function* (
+      const armExodusContext = Effect.fn("PiAdapter.armExodusContext")(function* (
         assembled: ProviderAdapter.ProviderAdapterV2AssembledContext | undefined,
       ) {
-        if (assembled === undefined) return;
-        const prefixPath = path.join(
-          host.paths.providerStatusCacheDir,
-          `exodus-stable-prefix-${input.providerSessionId}.txt`,
+        if (assembled === undefined) {
+          if (execution !== undefined)
+            return yield* protocolError("Protected Pi turns require assembled Run context");
+          return;
+        }
+        contextDeliveryId = yield* (
+          credential?.armContext?.(assembled.stablePrefix) ?? Effect.undefined
         );
-        yield* fileSystem.writeFileString(prefixPath, assembled.stablePrefix);
-        const result = yield* request({
-          type: "prompt",
-          message: `/${PI_T3_EXODUS_CONTEXT_COMMAND} ${prefixPath}`,
-        });
-        const disposition = recordString(result, "disposition");
-        if (disposition !== undefined && disposition !== "handled") {
-          return yield* protocolError("T3 Code's Pi extension did not apply Exodus context");
+        if (contextDeliveryId === undefined) {
+          return yield* protocolError("Pi cannot register context for this Run");
         }
       });
 
-      const promptWithDynamicContext = (
+      const promptText = Effect.fn("PiAdapter.promptText")(function* (
         message: string,
         assembled: ProviderAdapter.ProviderAdapterV2AssembledContext | undefined,
-      ) => {
-        const extra = assembled?.dynamicContext;
-        return extra === undefined || extra.length === 0 ? message : `${message}\n\n${extra}`;
-      };
+      ) {
+        if (assembled === undefined) return message;
+        const command = /^\/(\S+)/.exec(message)?.[1];
+        if (command !== undefined) {
+          const commands = recordField(yield* request({ type: "get_commands" }), "commands");
+          if (
+            Array.isArray(commands) &&
+            commands.some((entry) => recordString(entry, "name") === command)
+          ) {
+            return message;
+          }
+        }
+        return assembled.dynamicContext + assembled.currentRequest;
+      });
 
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
@@ -3540,8 +3554,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             const continuation =
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
-            if (!continuation) yield* applySelection(turnInput.modelSelection);
-            if (!continuation) yield* applyExodusContext(turnInput.assembledContext);
+            if (!continuation) {
+              yield* armExodusContext(turnInput.assembledContext);
+              yield* applySelection(turnInput.modelSelection);
+            }
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",
@@ -3560,7 +3576,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               : parsePiCompactCommand(turnInput.message.text);
             const payload =
               !continuation && compactCommand === null
-                ? yield* resolvePromptPayload(turnInput.message.text, turnInput.message.attachments)
+                ? yield* resolvePromptPayload(
+                    yield* promptText(turnInput.message.text, turnInput.assembledContext),
+                    turnInput.message.attachments,
+                  )
                 : null;
             const startedAt = yield* DateTime.now;
             const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
@@ -3649,10 +3668,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     kind: "turn_start",
                     record: {
                       type: "prompt",
-                      message: promptWithDynamicContext(
-                        payload.message,
-                        turnInput.assembledContext,
-                      ),
+                      message: payload.message,
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },
@@ -3726,11 +3742,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             const payload =
               compactCommand === null
                 ? yield* resolvePromptPayload(
-                    steerInput.message.text,
+                    yield* promptText(steerInput.message.text, steerInput.assembledContext),
                     steerInput.message.attachments,
                   )
                 : null;
-            if (compactCommand === null) yield* applyExodusContext(steerInput.assembledContext);
+            if (execution !== undefined && steerInput.runId !== execution.identity.runId) {
+              return yield* protocolError("Pi steering must target the active protected Run");
+            }
             // prompt with steer atomically queues or starts; fire-and-forget under the permit avoids dialog deadlocks.
             // /compact uses its RPC, which aborts the agent first.
             yield* sessionEventPermit.withPermits(1)(
@@ -3752,10 +3770,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     messageId: steerInput.message.messageId,
                     record: {
                       type: "prompt",
-                      message: promptWithDynamicContext(
-                        payload.message,
-                        steerInput.assembledContext,
-                      ),
+                      message: payload.message,
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },

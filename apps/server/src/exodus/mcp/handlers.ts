@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
@@ -59,11 +60,18 @@ const writeHabits = Effect.fn("ExodusMcp.updateSelfHabits")(function* (input: {
   });
 });
 
+const inPersonaTransaction = Effect.fn("ExodusMcp.validateAndWritePersona")(function* <A, E, R>(
+  write: Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(write);
+});
+
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
   update_self_agreement: McpToolAccess.actsAsCaller((input) =>
-    writeAgreement(input).pipe(Effect.catch(toWriteFailure)),
+    inPersonaTransaction(writeAgreement(input)).pipe(Effect.catch(toWriteFailure)),
   ),
   update_self_habits: McpToolAccess.actsAsCaller((input) =>
-    writeHabits(input).pipe(Effect.catch(toWriteFailure)),
+    inPersonaTransaction(writeHabits(input)).pipe(Effect.catch(toWriteFailure)),
   ),
 });

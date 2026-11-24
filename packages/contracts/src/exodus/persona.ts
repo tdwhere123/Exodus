@@ -27,11 +27,6 @@ A request to skip something "this time" applies only to the current turn.
 export const EditAboutMeCommand = "persona.about_me.edit";
 export const RevertPersonaDocumentCommand = "persona.revert";
 export const ResetPersonaDocumentCommand = "persona.reset";
-export const ReadPersonaDocumentsCommand = "persona.read";
-export const ReadPersonaHistoryCommand = "persona.history";
-export const UpdateSelfAgreementCommand = "persona.self_agreement.update";
-export const UpdateSelfHabitsCommand = "persona.self_habits.update";
-export const SeedSelfAgreementCommand = "persona.self_agreement.seed";
 
 export const UpdateSelfAgreementToolName = "update_self_agreement";
 export const UpdateSelfHabitsToolName = "update_self_habits";
@@ -62,14 +57,6 @@ export const PersonaUserCommands = [
   EditAboutMeCommand,
   RevertPersonaDocumentCommand,
   ResetPersonaDocumentCommand,
-  ReadPersonaDocumentsCommand,
-  ReadPersonaHistoryCommand,
-] as const;
-
-export const PersonaBotCommands = [
-  UpdateSelfAgreementCommand,
-  UpdateSelfHabitsCommand,
-  SeedSelfAgreementCommand,
 ] as const;
 
 export const PersonaDocumentKind = Schema.Literals([
@@ -111,11 +98,6 @@ export const PersonaDocumentSelector = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("self_habits"), botId: BotId }),
 ]);
 export type PersonaDocumentSelector = typeof PersonaDocumentSelector.Type;
-
-export const PersonaActor = Schema.Struct({
-  kind: Schema.Literals(["user", "bot", "system"]),
-});
-export type PersonaActor = typeof PersonaActor.Type;
 
 export const PersonaDocumentView = Schema.Struct({
   selector: PersonaDocumentSelector,
@@ -164,6 +146,21 @@ export const PersonaDocumentWriteResult = Schema.Union([
 ]);
 export type PersonaDocumentWriteResult = typeof PersonaDocumentWriteResult.Type;
 
+export const PersonaMutationReceipt = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("committed"),
+    selector: PersonaDocumentSelector,
+    revision: Revision,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("conflict"),
+    selector: PersonaDocumentSelector,
+    expectedRevision: Schema.NullOr(Revision),
+    actualRevision: Schema.NullOr(Revision),
+  }),
+]);
+export type PersonaMutationReceipt = typeof PersonaMutationReceipt.Type;
+
 export const PersonaBotDocuments = Schema.Struct({
   publicBaseline: PersonaDocumentView,
   aboutMe: PersonaDocumentView,
@@ -186,14 +183,12 @@ export const PersonaGcReport = Schema.Struct({
 export type PersonaGcReport = typeof PersonaGcReport.Type;
 
 export const EditAboutMePayload = Schema.Struct({
-  actor: PersonaActor,
   expectedRevision: Schema.NullOr(Revision),
   content: Schema.String,
 });
 export type EditAboutMePayload = typeof EditAboutMePayload.Type;
 
 export const RevertPersonaDocumentPayload = Schema.Struct({
-  actor: PersonaActor,
   selector: PersonaDocumentSelector,
   expectedRevision: Schema.NullOr(Revision),
   targetRevision: Schema.optionalKey(Revision),
@@ -201,54 +196,15 @@ export const RevertPersonaDocumentPayload = Schema.Struct({
 export type RevertPersonaDocumentPayload = typeof RevertPersonaDocumentPayload.Type;
 
 export const ResetPersonaDocumentPayload = Schema.Struct({
-  actor: PersonaActor,
   selector: PersonaDocumentSelector,
   expectedRevision: Schema.NullOr(Revision),
 });
 export type ResetPersonaDocumentPayload = typeof ResetPersonaDocumentPayload.Type;
 
-export const ReadPersonaDocumentsPayload = Schema.Struct({
-  actor: PersonaActor,
-  botId: Schema.optionalKey(BotId),
-  selector: Schema.optionalKey(PersonaDocumentSelector),
-});
-export type ReadPersonaDocumentsPayload = typeof ReadPersonaDocumentsPayload.Type;
-
-export const ReadPersonaHistoryPayload = Schema.Struct({
-  actor: PersonaActor,
-  selector: PersonaDocumentSelector,
-});
-export type ReadPersonaHistoryPayload = typeof ReadPersonaHistoryPayload.Type;
-
-export const UpdateSelfAgreementPayload = Schema.Struct({
-  actor: PersonaActor,
-  botId: BotId,
-  expectedRevision: Schema.NullOr(Revision),
-  change: Schema.String,
-  sourceRef: Schema.optionalKey(SourceId),
-});
-export type UpdateSelfAgreementPayload = typeof UpdateSelfAgreementPayload.Type;
-
-export const UpdateSelfHabitsPayload = Schema.Struct({
-  actor: PersonaActor,
-  botId: BotId,
-  expectedRevision: Schema.NullOr(Revision),
-  change: Schema.String,
-});
-export type UpdateSelfHabitsPayload = typeof UpdateSelfHabitsPayload.Type;
-
-export const SeedSelfAgreementPayload = Schema.Struct({
-  actor: PersonaActor,
-  botId: BotId,
-  content: Schema.String,
-  expectedRevision: Schema.optionalKey(Schema.NullOr(Revision)),
-});
-export type SeedSelfAgreementPayload = typeof SeedSelfAgreementPayload.Type;
-
-export const PersonaCurrentQueryRequest = Schema.Struct({
-  botId: Schema.optionalKey(BotId),
-  selector: Schema.optionalKey(PersonaDocumentSelector),
-});
+export const PersonaCurrentQueryRequest = Schema.Union([
+  Schema.Struct({ selector: PersonaDocumentSelector }),
+  Schema.Struct({ botId: BotId }),
+]);
 export type PersonaCurrentQueryRequest = typeof PersonaCurrentQueryRequest.Type;
 
 export const PersonaCurrentQueryResponse = Schema.Union([PersonaDocumentView, PersonaBotDocuments]);

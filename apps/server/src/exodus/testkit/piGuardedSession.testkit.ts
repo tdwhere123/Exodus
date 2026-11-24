@@ -9,21 +9,17 @@ import {
 } from "@t3tools/contracts";
 import type { ExecutionCallerContext, ExplicitPiModelSelection } from "@t3tools/contracts/exodus";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type { ProviderAdapterV2AssembledContext } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { McpServer } from "effect/ai";
 import type { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
-import { ContextAssembler } from "../context/ContextAssembler.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "../context/contextMaterial.ts";
-import { assembledTurnInput, prepareExodusTurn } from "../context/turnContext.ts";
+import { bindExodusTurnSession, getExodusTurnServices } from "../context/turnSession.ts";
 import {
   grantProject,
-  layer as authorizationLayer,
   mainCaller,
   projectA,
   seedMainBot,
@@ -31,15 +27,18 @@ import {
 import { executionDispatchSelection } from "../runtime/executionStart.ts";
 import { resolveExecutionSkills } from "../runtime/skillResolution.ts";
 import { makeExecutionHttp, seedExecutionRun } from "./executionHttpTestkit.ts";
+import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "./piTestHarness.ts";
 import type { ModelReply } from "./localModelEndpoint.ts";
 
-export const layer = Layer.merge(piTestServices, authorizationLayer);
+export const layer = Layer.merge(piTestServices, personaRuntimeLayer);
 
 export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   replies: readonly ModelReply[],
   options: {
     readonly failPermit?: boolean;
+    readonly failContext?: boolean;
+    readonly beforeContextFetch?: Effect.Effect<void>;
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
     readonly contextFiles?: boolean;
@@ -191,10 +190,7 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     lastVisitedAt: null,
     deletedAt: null,
   } satisfies OrchestrationV2AppThread;
-  const start = (
-    text: string,
-    extras: { readonly assembledContext?: ProviderAdapterV2AssembledContext } = {},
-  ) =>
+  const start = (text: string) =>
     Effect.gen(function* () {
       const turn = {
         appThread,
@@ -214,22 +210,16 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
         },
         modelSelection,
         runtimePolicy,
-        ...(extras.assembledContext === undefined
-          ? {}
-          : { assembledContext: extras.assembledContext }),
       };
-      if (extras.assembledContext !== undefined) return yield* runtime.startTurn(turn);
-      const assembler = Option.getOrUndefined(yield* Effect.serviceOption(ContextAssembler));
-      if (assembler === undefined) return yield* runtime.startTurn(turn);
-      const prepared = yield* prepareExodusTurn({
-        caller,
-        personaVersionRefs: snapshot.personaVersionRefs,
-        allowedToolIds: snapshot.allowedToolIds,
-        current: { author: { kind: "user" }, text },
+      const services = yield* getExodusTurnServices();
+      const bound = bindExodusTurnSession(runtime, {
+        services,
+        snapshot,
+        threadId,
         ...(options?.references === undefined ? {} : { references: options.references }),
         ...(options?.budget === undefined ? {} : { budget: options.budget }),
-      }).pipe(Effect.provideService(ContextAssembler, assembler));
-      return yield* runtime.startTurn(assembledTurnInput(turn, prepared));
+      });
+      return yield* bound.startTurn(turn);
     });
   const settle = runtime.events.pipe(
     Stream.takeUntil((event) => event.type === "turn.terminal"),

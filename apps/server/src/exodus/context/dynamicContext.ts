@@ -1,6 +1,7 @@
 import type { SourceId, SourceRevisionRef } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
 
 import type * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import type {
@@ -20,7 +21,6 @@ const referencePriority = {
   handoff_summary: 0,
   room_history: 1,
   explicit_reference: 2,
-  experience_excerpt: 3,
 } satisfies Record<ContextReferenceMaterial["category"], number>;
 
 function sourceIdentity({ sourceId, revision }: SourceRevisionRef): SourceRevisionRef {
@@ -70,44 +70,29 @@ export function selectedSource(
   return source === undefined ? [] : [{ ...sourceIdentity(source), category, charCount }];
 }
 
-const resolveExperience = Effect.fn("ContextAssembler.resolveExperience")(function* (
-  experience: ContextAssemblyInput["experience"],
-  references: Array<ContextReferenceMaterial>,
-  excluded: Array<ExcludedMaterial>,
-) {
-  if (experience?.kind !== "retrieved") return true;
-  for (const fragment of experience.fragments) {
-    const resolved = yield* Effect.result(experience.resolveSource(fragment.source));
-    const identity = {
-      ...sourceIdentity(fragment.source),
-      category: "experience_excerpt",
-    } as const;
-    if (Result.isFailure(resolved)) {
-      excluded.push({ ...identity, reason: "internal_fault" });
-      return false;
-    }
-    const source = resolved.success;
-    if (source?.sourceId !== identity.sourceId || source.revision !== identity.revision) {
-      excluded.push({ ...identity, reason: "source_unavailable" });
-    } else {
-      references.push({ category: identity.category, source, text: fragment.text });
-    }
-  }
-  return true;
-});
-
-const checkMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* (
+const checkMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* <
+  Category extends DynamicSection,
+>(
   caller: ContextAssemblyInput["caller"],
   authorizeSourceRead: SourceAuthorization.SourceAuthorization["Service"]["authorizeSourceRead"],
-  candidate: Candidate,
+  candidate: Candidate<Category>,
 ) {
   const { source } = candidate.material;
-  if (source === undefined) return undefined;
-  const result = yield* Effect.result(authorizeSourceRead(caller, source));
+  if (source === undefined) return { kind: "authorized", candidate } as const;
+  const lookup = yield* Effect.result(lookupFormalSource(source.sourceId));
+  if (Result.isFailure(lookup)) return exclude(candidate, "internal_fault");
+  const live = lookup.success;
+  if (live === undefined) return exclude(candidate, "source_unavailable");
+  if (live.deletedAt !== null) return exclude(candidate, "deleted");
+  if (live.revision !== source.revision) return exclude(candidate, "revision_mismatch");
+  if (live.digest !== source.digest) return exclude(candidate, "digest_mismatch");
+  const result = yield* Effect.result(authorizeSourceRead(caller, live));
   if (Result.isFailure(result)) return exclude(candidate, "internal_fault");
   if (result.success.decision === "deny") return exclude(candidate, result.success.reason);
-  if (source.deletedAt !== null) return exclude(candidate, "source_unavailable");
-  return undefined;
+  return {
+    kind: "authorized",
+    candidate: { ...candidate, material: { text: candidate.material.text, source: live } },
+  } as const;
 });
 
 type ReferenceCandidate = Candidate<ContextReferenceMaterial["category"]>;
@@ -119,16 +104,12 @@ export const authorizeDynamicContext = Effect.fn("ContextAssembler.authorizeDyna
     authorizeSourceRead: SourceAuthorization.SourceAuthorization["Service"]["authorizeSourceRead"],
     excluded: Array<ExcludedMaterial>,
   ) {
-    const references = [...(input.references ?? [])];
-    if (!(yield* resolveExperience(input.experience, references, excluded))) {
-      return { kind: "experience_resolution_fault" } as const;
-    }
     const current = yield* checkMaterial(input.caller, authorizeSourceRead, {
       material: input.current,
       category: currentCategory,
       index: 0,
     });
-    if (current !== undefined) {
+    if (!("candidate" in current)) {
       excluded.push(current);
       return {
         kind:
@@ -137,17 +118,17 @@ export const authorizeDynamicContext = Effect.fn("ContextAssembler.authorizeDyna
     }
 
     const authorized: Array<ReferenceCandidate> = [];
-    for (const [index, material] of references.entries()) {
+    for (const [index, material] of (input.references ?? []).entries()) {
       const candidate = { material, category: material.category, index };
       const denial = yield* checkMaterial(input.caller, authorizeSourceRead, candidate);
-      if (denial === undefined) {
-        authorized.push(candidate);
+      if ("candidate" in denial) {
+        authorized.push(denial.candidate);
       } else {
         excluded.push(denial);
         if (denial.reason === "internal_fault") return { kind: "authorization_fault" } as const;
       }
     }
-    return { kind: "authorized", authorized } as const;
+    return { kind: "authorized", authorized, current: current.candidate.material } as const;
   },
 );
 

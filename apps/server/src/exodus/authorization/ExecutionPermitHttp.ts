@@ -1,7 +1,12 @@
-import { EXECUTION_BARRIER_PATH } from "@t3tools/provider-core/server/mcpSession";
+import {
+  EXECUTION_BARRIER_PATH,
+  EXECUTION_CONTEXT_PATH,
+  EXECUTION_CONTEXT_ACK_PATH,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
+import * as Layer from "effect/Layer";
 
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
@@ -21,27 +26,71 @@ export const allowProviderCredential = Effect.fn("ExodusExecutionPermit.authoriz
   },
 );
 
-export const layer = HttpRouter.add(
-  "POST",
-  EXECUTION_BARRIER_PATH,
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const peer = Option.getOrUndefined(request.peerAddress);
-    if (
-      request.headers.origin !== undefined ||
-      (peer !== "127.0.0.1" && peer !== "::ffff:127.0.0.1" && peer !== "::1")
-    )
-      return HttpServerResponse.empty({ status: 403 });
-    const registry = yield* McpSessionRegistry.McpSessionRegistry;
-    const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
-    const token = parseBearerToken(request);
-    const scope =
-      token === null || token === undefined || registry.resolveBarrier === undefined
-        ? undefined
-        : yield* registry.resolveBarrier(token);
-    const allowed =
-      scope?.thread.execution !== undefined &&
-      (yield* allowProviderCredential(authorization, scope.thread));
-    return HttpServerResponse.empty({ status: allowed ? 204 : 403 });
-  }),
+const forbidden = HttpServerResponse.empty({ status: 403 });
+
+const resolveRun = Effect.fn("ExodusExecutionPermit.resolveLoopbackRun")(function* (
+  purpose: "mcp" | "barrier",
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const peer = Option.getOrUndefined(request.peerAddress);
+  if (
+    request.headers.origin !== undefined ||
+    (peer !== "127.0.0.1" && peer !== "::ffff:127.0.0.1" && peer !== "::1")
+  )
+    return undefined;
+  const token = parseBearerToken(request);
+  if (token == null) return undefined;
+  const registry = yield* McpSessionRegistry.McpSessionRegistry;
+  const scope = yield* purpose === "mcp"
+    ? registry.resolve(token)
+    : (registry.resolveBarrier?.(token) ?? Effect.undefined);
+  if (scope?.thread.execution === undefined) return undefined;
+  const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
+  return (yield* allowProviderCredential(authorization, scope.thread))
+    ? { registry, caller: scope.thread, request }
+    : undefined;
+});
+
+const permit = Effect.fn("ExodusExecutionPermit.check")(function* () {
+  const run = yield* resolveRun("barrier");
+  if (run === undefined) return forbidden;
+  const ready = yield* run.registry.canSendExecutionContext?.(run.caller) ?? Effect.succeed(true);
+  return ready ? HttpServerResponse.empty({ status: 204 }) : forbidden;
+});
+
+const getContext = Effect.fn("ExodusExecutionPermit.getContext")(function* () {
+  const run = yield* resolveRun("mcp");
+  if (run === undefined) return forbidden;
+  const context = yield* run.registry.getExecutionContext?.(run.caller) ?? Effect.undefined;
+  if (context?.stablePrefix == null) return forbidden;
+  return HttpServerResponse.jsonUnsafe(
+    {
+      deliveryId: context.deliveryId,
+      stablePrefix: context.stablePrefix,
+    },
+    { headers: { "cache-control": "no-store" } },
+  );
+});
+
+const acknowledge = Effect.fn("ExodusExecutionPermit.acknowledgeContext")(function* () {
+  const run = yield* resolveRun("mcp");
+  if (run === undefined) return forbidden;
+  const body = yield* run.request.json.pipe(Effect.orElseSucceed(() => undefined));
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("deliveryId" in body) ||
+    typeof body.deliveryId !== "string"
+  )
+    return forbidden;
+  const confirmed = yield* (
+    run.registry.acknowledgeExecutionContext?.(run.caller, body.deliveryId) ?? Effect.succeed(false)
+  );
+  return confirmed ? HttpServerResponse.empty({ status: 204 }) : forbidden;
+});
+
+export const layer = Layer.mergeAll(
+  HttpRouter.add("POST", EXECUTION_BARRIER_PATH, permit()),
+  HttpRouter.add("POST", EXECUTION_CONTEXT_PATH, getContext()),
+  HttpRouter.add("POST", EXECUTION_CONTEXT_ACK_PATH, acknowledge()),
 );

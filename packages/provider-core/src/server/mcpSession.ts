@@ -15,6 +15,8 @@ export interface ExecutionRunIdentity {
 }
 
 export const EXECUTION_BARRIER_PATH = "/mcp/execution-permit";
+export const EXECUTION_CONTEXT_PATH = "/mcp/execution-context";
+export const EXECUTION_CONTEXT_ACK_PATH = "/mcp/execution-context/ack";
 
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
@@ -26,6 +28,8 @@ export interface McpProviderSessionConfig {
   readonly execution?: ExecutionRunIdentity & {
     readonly barrierEndpoint: string;
     readonly barrierToken: string;
+    readonly armContext?: (stablePrefix: string) => Effect.Effect<string | undefined>;
+    readonly finishContext?: (deliveryId: string) => Effect.Effect<void>;
   };
   /** Omit preview_* instructions when the user withholds agent browser access. */
   readonly browserToolsAvailable: boolean;

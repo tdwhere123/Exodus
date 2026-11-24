@@ -593,6 +593,7 @@ export interface ProviderAdapterV2EnsureThreadInput {
 export interface ProviderAdapterV2AssembledContext {
   readonly stablePrefix: string;
   readonly dynamicContext: string;
+  readonly currentRequest: string;
 }
 
 export interface ProviderAdapterV2TurnInput {

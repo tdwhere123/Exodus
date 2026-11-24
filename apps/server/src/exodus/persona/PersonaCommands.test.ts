@@ -1,20 +1,16 @@
 import {
   EditAboutMeCommand,
-  ReadPersonaDocumentsCommand,
   RequestId,
   ResetPersonaDocumentCommand,
-  SeedSelfAgreementCommand,
-  UpdateSelfHabitsCommand,
+  PERSONA_DOCUMENT_MAX_BYTES,
   type CommandEnvelope,
 } from "@t3tools/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
 
 import { makePersonaCommandHandlers } from "./PersonaCommands.ts";
 import { layer } from "./Persona.testkit.ts";
-import * as PersonaDocuments from "./PersonaDocuments.ts";
-import * as Persona from "./index.ts";
+import { PersonaDocuments } from "./PersonaDocuments.ts";
 
 const envelope = (command: string, payload: CommandEnvelope["payload"]): CommandEnvelope => ({
   requestId: RequestId.make(`request:${command}`),
@@ -24,86 +20,53 @@ const envelope = (command: string, payload: CommandEnvelope["payload"]): Command
 });
 
 describe("persona command handlers", () => {
-  it.effect("edits about_me for a user and rejects a bot actor", () =>
+  it.effect("uses the authenticated user actor and returns only revision identity", () =>
     Effect.gen(function* () {
-      const documents = yield* PersonaDocuments.PersonaDocuments;
-      const handlers = Persona.makePersonaCommandHandlers(documents);
-      expect(handlers.get(EditAboutMeCommand)).toBeDefined();
-      const write = handlers.get(EditAboutMeCommand)!;
-      const allowed = yield* write(
+      const documents = yield* PersonaDocuments;
+      const handlers = makePersonaCommandHandlers(documents);
+      const allowed = yield* handlers.get(EditAboutMeCommand)!(
         envelope(EditAboutMeCommand, {
-          actor: { kind: "user" },
+          actor: { kind: "bot" },
           expectedRevision: null,
           content: "I keep notes short.",
         }),
       );
-      expect(allowed.changes).toEqual([]);
-      expect(allowed.value).toMatchObject({
+      expect(allowed.value).toEqual({
         kind: "committed",
-        document: { content: "I keep notes short." },
+        selector: { kind: "about_me" },
+        revision: 1,
       });
-      const denied = yield* Effect.result(
-        write(
-          envelope(EditAboutMeCommand, {
-            actor: { kind: "bot" },
-            expectedRevision: 1,
-            content: "nope",
-          }),
-        ),
-      );
-      expect(Result.isFailure(denied)).toBe(true);
-      if (Result.isFailure(denied)) expect(denied.failure).toEqual({ _tag: "permission_denied" });
+      expect(yield* documents.readDocument({ kind: "about_me" })).toMatchObject({
+        triggerSource: "user_edit",
+        content: "I keep notes short.",
+      });
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("maps a public baseline reset to permission_denied and seeds for system", () =>
+  it.effect("preserves the document-size error and refuses edits to the public baseline", () =>
     Effect.gen(function* () {
-      const documents = yield* PersonaDocuments.PersonaDocuments;
-      const handlers = makePersonaCommandHandlers(documents);
-      const reset = yield* Effect.result(
+      const handlers = makePersonaCommandHandlers(yield* PersonaDocuments);
+      const tooLarge = yield* Effect.flip(
+        handlers.get(EditAboutMeCommand)!(
+          envelope(EditAboutMeCommand, {
+            expectedRevision: null,
+            content: "x".repeat(PERSONA_DOCUMENT_MAX_BYTES + 1),
+          }),
+        ),
+      );
+      expect(tooLarge).toMatchObject({
+        _tag: "PersonaDocumentTooLargeError",
+        maxBytes: PERSONA_DOCUMENT_MAX_BYTES,
+      });
+      const reset = yield* Effect.flip(
         handlers.get(ResetPersonaDocumentCommand)!(
           envelope(ResetPersonaDocumentCommand, {
-            actor: { kind: "user" },
             selector: { kind: "public_baseline" },
             expectedRevision: 1,
           }),
         ),
       );
-      expect(Result.isFailure(reset)).toBe(true);
-      if (Result.isFailure(reset)) expect(reset.failure).toEqual({ _tag: "permission_denied" });
-      const seeded = yield* handlers.get(SeedSelfAgreementCommand)!(
-        envelope(SeedSelfAgreementCommand, {
-          actor: { kind: "system" },
-          botId: "bot-orchid",
-          content: "You are Orchid.",
-        }),
-      );
-      expect(seeded.value).toMatchObject({
-        kind: "committed",
-        document: { content: "You are Orchid.", triggerSource: "seed" },
-      });
-      const habits = yield* handlers.get(UpdateSelfHabitsCommand)!(
-        envelope(UpdateSelfHabitsCommand, {
-          actor: { kind: "bot" },
-          botId: "bot-orchid",
-          expectedRevision: null,
-          change: "Ask before long edits.",
-        }),
-      );
-      expect(habits.value).toMatchObject({
-        kind: "committed",
-        document: { content: "Ask before long edits." },
-      });
-      const current = yield* handlers.get(ReadPersonaDocumentsCommand)!(
-        envelope(ReadPersonaDocumentsCommand, {
-          actor: { kind: "user" },
-          botId: "bot-orchid",
-        }),
-      );
-      expect(current.value).toMatchObject({
-        selfAgreement: { content: "You are Orchid." },
-        selfHabits: { content: "Ask before long edits." },
-      });
+      expect(reset).toEqual({ _tag: "permission_denied" });
     }).pipe(Effect.provide(layer)),
   );
 });

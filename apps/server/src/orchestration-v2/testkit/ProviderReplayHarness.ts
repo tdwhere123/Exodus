@@ -26,6 +26,10 @@ import * as ThreadManagementService from "../ThreadManagementService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as ContextAssembler from "../../exodus/context/ContextAssembler.ts";
+import * as PersonaLoader from "../../exodus/context/personaLoader.ts";
+import * as PersonaDocuments from "../../exodus/persona/PersonaDocuments.ts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
 import { layerNoScratchProjects } from "../../exodus/authorization/Authorization.testkit.ts";
 import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
@@ -331,6 +335,22 @@ export function layerWithRegistry<Error>(
       : SourceAuthorization.layer.pipe(
           Layer.provide(Layer.merge(layerDatabase, layerNoScratchProjects)),
         );
+  const layerExodusTurn =
+    options.executionMcp === undefined
+      ? Layer.empty
+      : ContextAssembler.layer.pipe(
+          Layer.provide(PersonaLoader.layer),
+          Layer.provide(
+            Layer.mergeAll(
+              layerAuthorization,
+              layerDatabase,
+              SecureRandom.layerWebCrypto,
+              PersonaDocuments.layer.pipe(
+                Layer.provide(Layer.merge(layerServerConfig, NodeServices.layer)),
+              ),
+            ),
+          ),
+        );
   const layerMcpSessions =
     options.executionMcp === undefined
       ? McpProviderSessions.layer
@@ -494,6 +514,8 @@ export function layerWithRegistry<Error>(
         layerDatabase,
         layerContextHandoffServiceProvided,
         layerEventSinkProvided,
+        layerAuthorization,
+        layerExodusTurn,
         IdAllocator.layer,
         layerStores,
         layerProviderSessionManagerProvided,
@@ -512,7 +534,10 @@ export function layerWithRegistry<Error>(
     Layer.provide(
       Layer.mergeAll(
         layerEventSinkProvided,
+        layerAuthorization,
+        layerExodusTurn,
         McpAppModelContext.layerEmpty,
+        layerDatabase,
         layerStores,
         layerProviderSessionManagerProvided,
       ),

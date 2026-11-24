@@ -9,8 +9,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { projectSource } from "../context/ContextAssembler.testkit.ts";
-import { prepareExodusTurn } from "../context/turnContext.ts";
+import { persistProjectSource, projectSource } from "../context/ContextAssembler.testkit.ts";
+import { assembleExodusTurn } from "../context/turnContext.ts";
 import {
   botId,
   grantProject,
@@ -165,16 +165,18 @@ it.live("trims over-budget dynamic context without truncating persona", () =>
       nativeId: "revoked.md",
     });
     yield* grantProject("grant-dynamic-b", { projectId: projectB });
+    const hugeSource = projectSource("huge");
+    yield* persistProjectSource(hugeSource);
     const references = [
+      { category: "explicit_reference" as const, source: hugeSource, text: huge },
       { category: "explicit_reference" as const, source: keepSource, text: kept },
       { category: "explicit_reference" as const, source: keepSource, text: dropped },
       { category: "explicit_reference" as const, source: revokedSource, text: revoked },
-      { category: "experience_excerpt" as const, source: projectSource("huge"), text: huge },
     ];
     const session = yield* launch(pi, { references, budget });
     yield* revokeProject("revoke-dynamic-b", { projectId: projectB });
     const refs = yield* freezePersonaVersionRefs(botId, mainCaller.kind);
-    const prepared = yield* prepareExodusTurn({
+    const prepared = yield* assembleExodusTurn({
       caller: mainCaller,
       personaVersionRefs: refs,
       allowedToolIds: [],
@@ -182,6 +184,7 @@ it.live("trims over-budget dynamic context without truncating persona", () =>
       references,
       budget,
     });
+    expect(prepared.kind).toBe("prepared");
     expect(
       prepared.evidence.excludedMaterials.some((item) => item.reason === "budget_exceeded"),
     ).toBe(true);
@@ -200,6 +203,12 @@ it.live("trims over-budget dynamic context without truncating persona", () =>
     expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "completed" });
     const text = systemText(pi.harness.endpoint.requests[0]?.body);
     const payload = payloadText(pi.harness.endpoint.requests[0]?.body);
+    expect(payload.indexOf("## capabilities")).toBeLessThan(
+      payload.indexOf("## explicit_reference"),
+    );
+    expect(payload.indexOf("## explicit_reference")).toBeLessThan(
+      payload.indexOf("## current_request"),
+    );
     expect(text).toContain(PUBLIC_BASELINE_CONTENT);
     expect(text).toContain(aboutMe);
     expect(text).toContain(agreement);

@@ -66,7 +66,7 @@ export function buildStableContext(
   include("identity_and_scene", frameIdentity(input));
   for (const { section, field } of personaDocuments) {
     const body = persona?.[field];
-    if (body === undefined || body === null || (body.length === 0 && field !== "publicBaseline")) {
+    if (body === undefined || body === null || body.length === 0) {
       statuses.push({ section, status: "omitted", charCount: 0 });
     } else if (body.length > input.budget.maxPersonaDocumentChars) {
       statuses.push({ section, status: "over_document_limit", charCount: body.length });

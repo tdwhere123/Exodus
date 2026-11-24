@@ -1,19 +1,17 @@
 import type {
   BotId,
   ExecutionCallerContext,
-  ExperienceResult,
   InternalFault,
   PersonaVersionRefs,
   SourceAuthor,
   SourceRef,
-  SourceRevisionRef,
   ToolId,
 } from "@t3tools/contracts/exodus";
 import type * as Effect from "effect/Effect";
 
 export interface PersonaContextMaterial {
   readonly personaVersionRefs: PersonaVersionRefs;
-  readonly publicBaseline: string;
+  readonly publicBaseline: string | null;
   readonly aboutMe: string | null;
   readonly selfAgreement: string | null;
   readonly selfHabits: string | null;
@@ -38,17 +36,8 @@ export type ContextBody =
 export type ContextReferenceMaterial =
   | ({ readonly category: "handoff_summary" } & ContextBody)
   | ({
-      readonly category: "room_history" | "explicit_reference" | "experience_excerpt";
+      readonly category: "room_history" | "explicit_reference";
     } & SourceMaterial);
-
-type ExperienceMaterial =
-  | Extract<ExperienceResult, { kind: "disabled" }>
-  | (Extract<ExperienceResult, { kind: "retrieved" }> & {
-      // Retrieval yields revision identities. The host resolves them through the formal source owner.
-      readonly resolveSource: (
-        ref: SourceRevisionRef,
-      ) => Effect.Effect<SourceRef | undefined, InternalFault>;
-    });
 
 // All budgets count UTF-16 code units. The output reserve uses the same unit.
 export interface ContextBudget {
@@ -66,5 +55,4 @@ export interface ContextAssemblyInput {
   readonly current: ContextBody;
   // The provider supplies each category in chronological order, oldest first.
   readonly references?: ReadonlyArray<ContextReferenceMaterial>;
-  readonly experience?: ExperienceMaterial;
 }

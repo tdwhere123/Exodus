@@ -10,6 +10,7 @@ import {
   PersonaCurrentQueryResponse,
   PersonaHistoryQueryRequest,
   PersonaHistoryQueryResponse,
+  PersonaIntegrityError,
 } from "./persona.ts";
 import { DomainProjectionStreamItem, DomainProjectionSubscribeRequest } from "./projection.ts";
 
@@ -24,18 +25,24 @@ export const EXODUS_PERSONA_QUERY_METHODS = {
   history: "exodus.persona.history",
 } as const;
 
+const PersonaQueryError = Schema.Union([
+  InternalFault,
+  PersonaIntegrityError,
+  EnvironmentAuthorizationError,
+]);
+
 export const PersonaCurrentQuery = {
   method: EXODUS_PERSONA_QUERY_METHODS.current,
   request: PersonaCurrentQueryRequest,
   success: PersonaCurrentQueryResponse,
-  error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
+  error: PersonaQueryError,
 } as const;
 
 export const PersonaHistoryQuery = {
   method: EXODUS_PERSONA_QUERY_METHODS.history,
   request: PersonaHistoryQueryRequest,
   success: PersonaHistoryQueryResponse,
-  error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
+  error: PersonaQueryError,
 } as const;
 
 export const ExodusRpcGroup = RpcGroup.make(
@@ -58,11 +65,11 @@ export const ExodusRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_PERSONA_QUERY_METHODS.current, {
     payload: PersonaCurrentQueryRequest,
     success: PersonaCurrentQueryResponse,
-    error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
+    error: PersonaQueryError,
   }),
   Rpc.make(EXODUS_PERSONA_QUERY_METHODS.history, {
     payload: PersonaHistoryQueryRequest,
     success: PersonaHistoryQueryResponse,
-    error: Schema.Union([InternalFault, EnvironmentAuthorizationError]),
+    error: PersonaQueryError,
   }),
 );

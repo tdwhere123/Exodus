@@ -2,17 +2,16 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeOS from "node:os";
 import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 
 import {
-  PI_T3_EXODUS_CONTEXT_COMMAND,
   PI_T3_MCP_EXTENSION_SOURCE,
   T3_MCP_BEARER_ENV,
   T3_MCP_URL_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
+  T3_PI_REQUIRE_GUARD_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_TOOL_CEILING_ENV,
 } from "./mcpExtensionSource.ts";
@@ -35,9 +34,18 @@ type ToolCallHook = (
   ctx: { ui: { confirm: (title: string, detail?: string) => Promise<boolean> } },
 ) => Promise<{ block: true; reason: string } | undefined>;
 
-async function loadExtension(env: NodeJS.ProcessEnv = {}, options: { mcp?: boolean } = {}) {
+async function loadExtension(
+  env: NodeJS.ProcessEnv = {},
+  options: {
+    mcp?: boolean;
+    tools?: ReadonlyArray<string>;
+    installedPath?: string;
+    context?: (route: string, body: string | undefined) => Response;
+  } = {},
+) {
   const handlers = new Map<string, unknown>();
   const commands = new Map<string, CommandHandler>();
+  const registered: Array<{ name: string; sourceInfo: { path: string } }> = [];
   const source = NodeModule.stripTypeScriptTypes(
     PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
       "export default async function",
@@ -54,18 +62,33 @@ async function loadExtension(env: NodeJS.ProcessEnv = {}, options: { mcp?: boole
   await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
     process: { env: processEnv },
     AbortSignal,
+    URL,
+    ...(options.context === undefined
+      ? {}
+      : {
+          __exodusTransportGuard: {
+            bridgeToken: () => "fixture-token",
+            enableBridge: () => undefined,
+          },
+        }),
     NodeCrypto,
     NodeFSP,
     NodePath,
-    Type: { Unsafe: (schema: unknown) => schema },
+    Type: { Unsafe: (schema: unknown) => schema, Object: () => ({ type: "object" }) },
     stripFrontmatter: (content: string) => content,
     fetch: async (
-      _url: string,
+      url: string | URL,
       transport: { body: string; headers: Record<string, string>; signal?: AbortSignal },
     ) => {
       transport.signal?.throwIfAborted();
+      const route = new URL(url).pathname;
+      if (route !== "/mcp" && options.context !== undefined)
+        return options.context(route, transport.body);
       const request = JSON.parse(transport.body) as { id: number; method: string };
-      const result = request.method === "tools/list" ? { tools: [] } : {};
+      const result =
+        request.method === "tools/list"
+          ? { tools: options.tools?.map((name) => ({ name })) ?? [] }
+          : {};
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
         headers: { "content-type": "application/json" },
       });
@@ -74,66 +97,76 @@ async function loadExtension(env: NodeJS.ProcessEnv = {}, options: { mcp?: boole
       on: (name: string, handler: unknown) => handlers.set(name, handler),
       registerCommand: (name: string, options: { handler: CommandHandler }) =>
         commands.set(name, options.handler),
-      registerTool: () => undefined,
+      registerMcpServer: () => undefined,
+      registerTool: (tool: { name: string }) =>
+        registered.push({
+          name: tool.name,
+          sourceInfo: { path: options.installedPath ?? "/fixture/bridge.ts" },
+        }),
       getActiveTools: () => [],
       setActiveTools: () => undefined,
-      getAllTools: () => [],
+      getAllTools: () => registered,
     },
   });
   return { handlers, commands };
 }
 
-describe("Pi Exodus context command", () => {
-  it("appends a prefix loaded from the extension directory", async () => {
-    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-context-"));
-    try {
-      const extensionPath = NodePath.join(root, "pi-t3-mcp-extension.ts");
-      const prefixPath = NodePath.join(root, "prefix.txt");
-      await NodeFSP.writeFile(prefixPath, "## identity_and_scene\nstable prefix");
-      const { handlers, commands } = await loadExtension(
-        { [T3_PI_MCP_EXTENSION_PATH_ENV]: extensionPath },
-        { mcp: true },
-      );
-      const setPrefix = commands.get(PI_T3_EXODUS_CONTEXT_COMMAND);
-      assert.isDefined(setPrefix);
-      await setPrefix!(prefixPath);
-      const hook = handlers.get("before_agent_start") as AgentStartHook;
-      const sections: Record<string, string> = {};
-      assert.isUndefined(
-        await hook(
-          { systemPrompt: "base", systemPromptOptions: { sections } },
-          { isProjectTrusted: () => true, ui: { notify: assert.fail } },
-        ),
-      );
-      assert.include(sections.t3_code_orchestration, "## identity_and_scene\nstable prefix");
-    } finally {
-      await NodeFSP.rm(root, { recursive: true });
-    }
+describe("Pi Run context", () => {
+  it("acknowledges after assembling authenticated context into the system prompt", async () => {
+    const sections: Record<string, string> = {};
+    const calls: string[] = [];
+    const { handlers, commands } = await loadExtension(
+      { [T3_PI_REQUIRE_GUARD_ENV]: "1" },
+      {
+        mcp: true,
+        context: (route, body) => {
+          calls.push(route);
+          if (route === "/mcp/execution-context") {
+            return Response.json({ stablePrefix: "persona prefix", deliveryId: "delivery-id" });
+          }
+          assert.include(sections.t3_code_orchestration, "persona prefix");
+          assert.deepEqual(JSON.parse(body!), { deliveryId: "delivery-id" });
+          return new Response(null, { status: 204 });
+        },
+      },
+    );
+    assert.isFalse(commands.has("t3-exodus-context"));
+    const hook = handlers.get("before_agent_start") as AgentStartHook;
+    await hook(
+      { systemPrompt: "base", systemPromptOptions: { sections } },
+      {
+        isProjectTrusted: () => true,
+        ui: { notify: assert.fail },
+      },
+    );
+    assert.deepEqual(calls, ["/mcp/execution-context", "/mcp/execution-context/ack"]);
   });
 
-  it("clears the prefix when the path escapes the extension directory", async () => {
-    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-context-"));
-    try {
-      const extensionPath = NodePath.join(root, "pi-t3-mcp-extension.ts");
-      const prefixPath = NodePath.join(root, "prefix.txt");
-      await NodeFSP.writeFile(prefixPath, "should not leak");
-      const { handlers, commands } = await loadExtension(
-        { [T3_PI_MCP_EXTENSION_PATH_ENV]: extensionPath },
-        { mcp: true },
-      );
-      const setPrefix = commands.get(PI_T3_EXODUS_CONTEXT_COMMAND)!;
-      await setPrefix(prefixPath);
-      await setPrefix("/etc/passwd");
-      const hook = handlers.get("before_agent_start") as AgentStartHook;
-      const sections: Record<string, string> = {};
-      await hook(
+  it("throws on an unsuccessful fetch without acknowledging it", async () => {
+    const calls: string[] = [];
+    const { handlers } = await loadExtension(
+      { [T3_PI_REQUIRE_GUARD_ENV]: "1" },
+      {
+        mcp: true,
+        context: (route) => {
+          calls.push(route);
+          return new Response(null, { status: 503 });
+        },
+      },
+    );
+    const hook = handlers.get("before_agent_start") as AgentStartHook;
+    const sections = {};
+    await expect(
+      hook(
         { systemPrompt: "base", systemPromptOptions: { sections } },
-        { isProjectTrusted: () => true, ui: { notify: assert.fail } },
-      );
-      assert.notInclude(sections.t3_code_orchestration ?? "", "should not leak");
-    } finally {
-      await NodeFSP.rm(root, { recursive: true });
-    }
+        {
+          isProjectTrusted: () => true,
+          ui: { notify: assert.fail },
+        },
+      ),
+    ).rejects.toThrow("Run context delivery failed");
+    assert.deepEqual(calls, ["/mcp/execution-context"]);
+    assert.deepEqual(sections, {});
   });
 });
 
@@ -156,15 +189,18 @@ describe("Pi persona self-write permission", () => {
     }
   });
 
-  it("allows persona writes after the ceiling without a confirmation prompt", async () => {
-    const { handlers } = await loadExtension({
+  it("exempts only registered persona tools with canonical bridge provenance", async () => {
+    const env = {
+      [T3_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
       [T3_PI_RUNTIME_MODE_ENV]: "approval-required",
       [T3_PI_TOOL_CEILING_ENV]: JSON.stringify([
         "mcp__t3-code__update_self_agreement",
         "mcp__t3-code__update_self_habits",
         "bash",
       ]),
-    });
+    };
+    const tools = ["update_self_agreement", "update_self_habits"];
+    const { handlers } = await loadExtension(env, { mcp: true, tools });
     const hook = handlers.get("tool_call") as ToolCallHook;
     const confirmations: string[] = [];
     const ctx = {
@@ -183,6 +219,18 @@ describe("Pi persona self-write permission", () => {
     );
     const denied = await hook({ toolName: "bash", input: {} }, ctx);
     assert.equal(denied?.block, true);
-    assert.deepEqual(confirmations, ["Allow bash?"]);
+    const tool = { toolName: "mcp__t3-code__update_self_agreement", input: {} };
+    for (const options of [
+      { mcp: true },
+      { mcp: true, tools, installedPath: "/fixture/other.ts" },
+    ]) {
+      const other = (await loadExtension(env, options)).handlers.get("tool_call") as ToolCallHook;
+      assert.equal((await other(tool, ctx))?.block, true);
+    }
+    assert.deepEqual(confirmations, [
+      "Allow bash?",
+      "Allow mcp__t3-code__update_self_agreement?",
+      "Allow mcp__t3-code__update_self_agreement?",
+    ]);
   });
 });

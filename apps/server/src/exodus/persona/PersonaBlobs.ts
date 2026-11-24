@@ -1,13 +1,20 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Node exposes exclusive and no-follow file opens.
+import * as NodeFS from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Publish immutable files with a no-replace hard link.
+import * as NodeFSP from "node:fs/promises";
 import {
   PersonaIntegrityError,
   type PersonaDocumentKind,
   type Revision,
 } from "@t3tools/contracts/exodus";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type * as PlatformError from "effect/PlatformError";
 
 import {
+  assertSafeRelativePath,
   PERSONA_TEMP_PREFIX,
   PersonaStorageError,
   isInsideRoot,
@@ -61,18 +68,100 @@ export const readVerifiedBlob = Effect.fn("PersonaBlobs.readVerified")(function*
   return new TextDecoder().decode(bytes);
 });
 
-const existingDigest = Effect.fn("PersonaBlobs.existingDigest")(function* (
-  fs: FileSystem.FileSystem,
-  target: string,
-) {
-  const bytes = yield* fs.readFile(target).pipe(
-    Effect.catchTags({
-      PlatformError: (error) =>
-        error.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(error),
-    }),
+const hasCode = (error: unknown, code: string) =>
+  typeof error === "object" && error !== null && "code" in error && error.code === code;
+
+class UnsafePersonaPath extends Schema.TaggedError<
+  UnsafePersonaPath,
+  { readonly brand: unique symbol }
+>()("UnsafePersonaPath", {}) {}
+
+const isUnsafePath = Schema.is(UnsafePersonaPath);
+
+async function directoryHandle(directory: string, pin: boolean) {
+  const info = await NodeFSP.lstat(directory);
+  if (!info.isDirectory()) throw new UnsafePersonaPath();
+  if (!pin) return undefined;
+  return NodeFSP.open(
+    directory,
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_DIRECTORY | NodeFS.constants.O_NOFOLLOW,
   );
-  return bytes === undefined ? undefined : sha256Hex(bytes);
-});
+}
+
+async function mkdirIfMissing(directory: string) {
+  try {
+    await NodeFSP.mkdir(directory, { mode: 0o700 });
+  } catch (error) {
+    if (!hasCode(error, "EEXIST")) throw error;
+  }
+}
+
+async function withinDirectory<T>(
+  directory: string,
+  children: ReadonlyArray<string>,
+  path: PersonaFileContext["path"],
+  pin: boolean,
+  use: (directory: string) => Promise<T>,
+): Promise<T> {
+  await mkdirIfMissing(directory);
+  const handle = await directoryHandle(directory, pin);
+  try {
+    // Descriptor-relative traversal keeps each component pinned while a child is opened.
+    const parent = handle === undefined ? directory : `/proc/self/fd/${handle.fd}`;
+    const [child, ...rest] = children;
+    return child === undefined
+      ? await use(parent)
+      : await withinDirectory(path.join(parent, child), rest, path, pin, use);
+  } finally {
+    await handle?.close();
+  }
+}
+
+async function readExisting(target: string, digest: string) {
+  const info = await NodeFSP.lstat(target).catch((error: unknown) => {
+    if (hasCode(error, "ENOENT")) return undefined;
+    throw error;
+  });
+  if (info === undefined) return "missing";
+  if (!info.isFile()) throw new UnsafePersonaPath();
+  const file = await NodeFSP.open(
+    target,
+    NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    return sha256Hex(await file.readFile()) === digest ? "match" : "tampered";
+  } finally {
+    await file.close();
+  }
+}
+
+async function publishBlob(
+  directory: string,
+  input: { content: string; digest: string; files: PersonaFileContext },
+) {
+  const { path } = input.files;
+  const target = path.join(directory, input.digest);
+  const existing = await readExisting(target, input.digest);
+  if (existing !== "missing") return existing;
+  const staging = path.join(directory, `${PERSONA_TEMP_PREFIX}${input.digest}-${uuidV4Unsafe()}`);
+  const file = await NodeFSP.open(staging, "wx", 0o600);
+  try {
+    try {
+      await file.writeFile(input.content);
+    } finally {
+      await file.close();
+    }
+    try {
+      await NodeFSP.link(staging, target);
+      return "match";
+    } catch (error) {
+      if (!hasCode(error, "EEXIST")) throw error;
+      return await readExisting(target, input.digest);
+    }
+  } finally {
+    await NodeFSP.unlink(staging);
+  }
+}
 
 export const writePersonaBlob = Effect.fn("PersonaBlobs.write")(function* (input: {
   readonly files: PersonaFileContext;
@@ -81,63 +170,25 @@ export const writePersonaBlob = Effect.fn("PersonaBlobs.write")(function* (input
   readonly digest: string;
   readonly documentKind: PersonaDocumentKind;
 }) {
-  const { fs, path } = input.files;
-  yield* fs.makeDirectory(input.files.root, { recursive: true }).pipe(
-    Effect.catchTags({
-      PlatformError: (cause) => new PersonaStorageError({ operation: "write", cause }),
-    }),
-  );
-  const { realRoot, candidate } = yield* resolveBlobPath({
-    files: input.files,
-    relativePath: input.relativePath,
-    documentKind: input.documentKind,
-    revision: null,
-  });
-  if (!isInsideRoot(path, candidate, realRoot)) {
-    return yield* new PersonaIntegrityError({
-      anomaly: "escaped",
-      documentKind: input.documentKind,
-      revision: null,
-    });
+  const { files, documentKind } = input;
+  const segments = yield* assertSafeRelativePath(input.relativePath, documentKind, null);
+  const pinDirectories = (yield* HostProcess.Platform) === "linux";
+  const status = yield* Effect.tryPromise({
+    try: async () => {
+      const stateDir = files.path.dirname(files.root);
+      await NodeFSP.mkdir(stateDir, { recursive: true });
+      const canonicalState = await NodeFSP.realpath(stateDir);
+      const root = files.path.join(canonicalState, files.path.basename(files.root));
+      return withinDirectory(root, segments.slice(0, -1), files.path, pinDirectories, (directory) =>
+        publishBlob(directory, input),
+      );
+    },
+    catch: (cause) =>
+      isUnsafePath(cause) || hasCode(cause, "ELOOP") || hasCode(cause, "ENOTDIR")
+        ? new PersonaIntegrityError({ anomaly: "escaped", documentKind, revision: null })
+        : new PersonaStorageError({ operation: "write", cause }),
+  }).pipe(Effect.uninterruptible);
+  if (status !== "match") {
+    return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision: null });
   }
-  const existing = yield* existingDigest(fs, candidate).pipe(
-    Effect.catchTags({
-      PlatformError: (cause) => new PersonaStorageError({ operation: "read", cause }),
-    }),
-  );
-  if (existing === input.digest) return;
-  if (existing !== undefined) {
-    return yield* new PersonaIntegrityError({
-      anomaly: "tampered",
-      documentKind: input.documentKind,
-      revision: null,
-    });
-  }
-  yield* writeAtomically(input.files, candidate, input.content, input.digest);
-});
-
-const writeAtomically = Effect.fn("PersonaBlobs.writeAtomically")(function* (
-  files: PersonaFileContext,
-  target: string,
-  content: string,
-  digest: string,
-) {
-  const { fs, path } = files;
-  const directory = path.dirname(target);
-  yield* fs.makeDirectory(directory, { recursive: true }).pipe(
-    Effect.catchTags({
-      PlatformError: (cause) => new PersonaStorageError({ operation: "write", cause }),
-    }),
-  );
-  const tempPath = path.join(directory, `${PERSONA_TEMP_PREFIX}${digest}`);
-  yield* fs.writeFileString(tempPath, content).pipe(
-    Effect.catchTags({
-      PlatformError: (cause) => new PersonaStorageError({ operation: "write", cause }),
-    }),
-  );
-  yield* fs.rename(tempPath, target).pipe(
-    Effect.catchTags({
-      PlatformError: (cause) => new PersonaStorageError({ operation: "write", cause }),
-    }),
-  );
 });

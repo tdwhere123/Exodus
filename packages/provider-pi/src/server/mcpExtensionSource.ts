@@ -1,3 +1,7 @@
+import {
+  EXECUTION_CONTEXT_PATH,
+  EXECUTION_CONTEXT_ACK_PATH,
+} from "@t3tools/provider-core/server/mcpSession";
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -15,7 +19,6 @@ export const T3_PI_REQUIRE_MCP_ENV = "T3_PI_REQUIRE_MCP";
 export const T3_PI_REQUIRE_GUARD_ENV = "T3_PI_REQUIRE_GUARD";
 export const T3_PI_ALLOWED_SKILLS_ENV = "T3_PI_ALLOWED_SKILLS";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
-export const PI_T3_EXODUS_CONTEXT_COMMAND = "t3-exodus-context";
 
 const PERSONA_SELF_WRITE_TOOL_IDS = [
   "mcp__t3-code__update_self_agreement",
@@ -45,7 +48,6 @@ const ALLOWED_SKILLS_ENV = ${JSON.stringify(T3_PI_ALLOWED_SKILLS_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
-const EXODUS_CONTEXT_COMMAND = ${JSON.stringify(PI_T3_EXODUS_CONTEXT_COMMAND)};
 const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(PERSONA_SELF_WRITE_TOOL_IDS)});
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
@@ -359,30 +361,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     },
   });
 
-  let exodusStablePrefix = "";
-  pi.registerCommand(EXODUS_CONTEXT_COMMAND, {
-    description: "Load Exodus stable context for this turn",
-    handler: async (args) => {
-      const dest = env(EXTENSION_PATH_ENV);
-      const raw = args.trim();
-      if (dest === undefined || raw.length === 0) {
-        exodusStablePrefix = "";
-        return;
-      }
-      const root = NodePath.resolve(NodePath.dirname(dest));
-      const resolved = NodePath.resolve(raw);
-      if (resolved !== root && !resolved.startsWith(root + NodePath.sep)) {
-        exodusStablePrefix = "";
-        return;
-      }
-      try {
-        exodusStablePrefix = await NodeFSP.readFile(resolved, "utf8");
-      } catch {
-        exodusStablePrefix = "";
-      }
-    },
-  });
-
   pi.on("before_provider_request", (event, ctx) => {
     const payload = event.payload;
     if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return;
@@ -427,9 +405,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     pi.getAllTools().some((tool) => tool.name === "tool_search" && BUILTIN_TOOL_SEARCH_PATHS.has(tool.sourceInfo?.path ?? ""));
 
   const readOnlyMcpTools = new Set<string>();
-  const isReadOnlyMcpTool = (name: string) => {
+  const registeredPersonaTools = new Set<string>();
+  const isRegisteredBridgeTool = (name: string, registered: ReadonlySet<string>) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
-    if (extensionPath === undefined || !readOnlyMcpTools.has(name) || typeof pi.getAllTools !== "function") return false;
+    if (extensionPath === undefined || !registered.has(name) || typeof pi.getAllTools !== "function") return false;
     // A user extension may own the same name. Only our registered HTTP bridge
     // may inherit the canonical T3 server's read-only annotation.
     return pi.getAllTools().some((tool) => tool.name === name &&
@@ -444,14 +423,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if (
-      PERSONA_SELF_WRITE_TOOLS.has(event.toolName) ||
-      PERSONA_SELF_WRITE_TOOLS.has(canonicalizeToolId(event.toolName))
-    ) {
-      return;
-    }
-    if ((event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
-      return;
-    }
+      isRegisteredBridgeTool(event.toolName, registeredPersonaTools) ||
+      (event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
+      isRegisteredBridgeTool(event.toolName, readOnlyMcpTools)
+    ) return;
     if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
       return;
     }
@@ -504,10 +479,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // model-only keeps it out of codemode; it hides its own declaration.
     const prefixes = supportsExposure ? ["mcp__t3-code__", ALIAS_PREFIX] : ["mcp__t3-code__"];
     readOnlyMcpTools.clear();
+    registeredPersonaTools.clear();
     for (const tool of catalog) {
       const name = tool.name;
       for (const prefix of prefixes) {
         const toolName = \`\${prefix}\${name}\`;
+        if (PERSONA_SELF_WRITE_TOOLS.has(toolName)) registeredPersonaTools.add(toolName);
         if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(toolName);
         const isAlias = prefix === ALIAS_PREFIX;
         const exposure = isAlias ? "model-only" : isDeferred(name) ? "deferred" : "direct";
@@ -620,20 +597,37 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
 
+  const contextRequest = (path: string, deliveryId?: string) => fetch(new URL(path, endpoint), {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    ...(deliveryId === undefined ? {} : { body: JSON.stringify({ deliveryId }) }),
+    signal: AbortSignal.timeout(5_000),
+  });
+
   // Keep guidance in the system prompt so leading slash commands still expand.
-  pi.on("before_agent_start", (event, ctx) => {
+  pi.on("before_agent_start", async (event, ctx) => {
     reconcileDiscovery(ctx);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
-    const extra = exodusStablePrefix.length === 0
-      ? instructions
-      : instructions + "\\n\\n" + exodusStablePrefix;
-    const sections = event.systemPromptOptions?.sections;
-    if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
-      // A full prompt override bypasses Pi's later section rendering.
-      sections.t3_code_orchestration = extra;
-      return undefined;
+    let extra = ORCHESTRATION_INSTRUCTIONS + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS;
+    let deliveryId: string | undefined;
+    if (requiresGuard) {
+      const response = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_PATH)});
+      if (response.status !== 200) throw new Error("Exodus Run context delivery failed.");
+      const context = await response.json();
+      if (typeof context?.stablePrefix !== "string" || typeof context.deliveryId !== "string") {
+        throw new Error("Exodus Run context is invalid.");
+      }
+      extra += "\\n\\n" + context.stablePrefix;
+      deliveryId = context.deliveryId;
     }
-    return { systemPrompt: event.systemPrompt + "\\n\\n" + extra };
+    const sections = event.systemPromptOptions?.sections;
+    const useSections = sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined;
+    const assembled = useSections ? undefined : { systemPrompt: event.systemPrompt + "\\n\\n" + extra };
+    if (useSections) sections.t3_code_orchestration = extra;
+    if (deliveryId !== undefined) {
+      const response = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, deliveryId);
+      if (response.status !== 204) throw new Error("Exodus Run context acknowledgement failed.");
+    }
+    return assembled;
   });
 }
 `;

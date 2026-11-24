@@ -3,7 +3,6 @@ import { ThreadId } from "@t3tools/contracts";
 import { BindingId, Revision, ToolId } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 
-import * as ExperiencePort from "../experience/ExperiencePort.ts";
 import {
   fixtureFault,
   input,
@@ -215,13 +214,8 @@ it.effect(
 it.effect("records body-free evidence and marks outcomes from prepared evidence", () =>
   Effect.gen(function* () {
     const { assemble } = yield* ContextAssembler;
-    const experience = yield* ExperiencePort.DisabledExperiencePort.retrieve({
-      query: "fixture query",
-    });
-    assert(experience.kind === "disabled");
     const result = yield* assemble({
       ...input,
-      experience,
       references: [
         {
           category: "handoff_summary",

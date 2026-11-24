@@ -4,6 +4,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { EnvironmentId, type ProviderInstanceId, type RunId } from "@t3tools/contracts";
 import {
   EXECUTION_BARRIER_PATH,
+  EXECUTION_CONTEXT_PATH,
   type McpProviderSessionConfig,
 } from "@t3tools/provider-core/server/mcpSession";
 import {
@@ -16,7 +17,7 @@ import {
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -143,7 +144,11 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
 
 export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(function* <A, E, R>(
   registrations: Layer.Layer<A, E, R>,
-  options: { readonly failPermit?: boolean } = {},
+  options: {
+    readonly failPermit?: boolean;
+    readonly failContext?: boolean;
+    readonly beforeContextFetch?: Effect.Effect<void>;
+  } = {},
 ) {
   const authorization = yield* SourceAuthorization.SourceAuthorization;
   const documents = yield* Effect.serviceOption(PersonaDocuments);
@@ -169,9 +174,18 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
         )
       : ExecutionPermitHttp.layer;
   const recordPermit = HttpRouter.middleware()((effect) =>
-    effect.pipe(
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      if (request.url === EXECUTION_CONTEXT_PATH) {
+        if (options.beforeContextFetch !== undefined) yield* options.beforeContextFetch;
+        if (options.failContext === true) return HttpServerResponse.empty({ status: 503 });
+      }
+      return yield* effect;
+    }).pipe(
       Effect.tap((response) =>
         Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.url !== EXECUTION_BARRIER_PATH) return;
           permits.push(response.status);
           if (response.status === 403) yield* Deferred.succeed(denied, undefined);
         }),

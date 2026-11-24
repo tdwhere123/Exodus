@@ -5,10 +5,12 @@ import {
   type ToolId,
 } from "@t3tools/contracts/exodus";
 import type { ProviderAdapterV2TurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { ContextAssembler } from "./ContextAssembler.ts";
+import { ContextAssembler, type ContextAssemblyResult } from "./ContextAssembler.ts";
+import type { ContextAssemblyEvidence } from "./contextEvidence.ts";
 import type { ContextBody, ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
 
 const DEFAULT_CONTEXT_BUDGET: ContextBudget = {
@@ -17,6 +19,26 @@ const DEFAULT_CONTEXT_BUDGET: ContextBudget = {
   maxPersonaDocumentChars: PERSONA_DOCUMENT_MAX_BYTES,
   maxStableSectionBudget: 80_000,
 };
+
+export const rejectedTurnEvidence = (
+  personaVersionRefs: PersonaVersionRefs,
+  budget = DEFAULT_CONTEXT_BUDGET,
+): ContextAssemblyEvidence<"unknown"> => ({
+  assemblyId: uuidV4Unsafe(),
+  status: "unknown",
+  personaVersionRefs,
+  stableSectionStatus: [],
+  selectedSources: [],
+  excludedMaterials: [],
+  budgetSummary: {
+    totalBudget: budget.totalBudget,
+    reservedOutputBudget: budget.reservedOutputBudget,
+    stableChars: 0,
+    currentRequestChars: 0,
+    dynamicChars: 0,
+    remainingDynamicBudget: 0,
+  },
+});
 
 export class ExodusTurnPrepareError extends Schema.TaggedError<ExodusTurnPrepareError>()(
   "ExodusTurnPrepareError",
@@ -27,36 +49,37 @@ export class ExodusTurnPrepareError extends Schema.TaggedError<ExodusTurnPrepare
   }
 }
 
-export const prepareExodusTurn = Effect.fn("ContextAssembler.prepareExodusTurn")(function* (input: {
-  readonly caller: ExecutionCallerContext;
-  readonly personaVersionRefs: PersonaVersionRefs;
-  readonly allowedToolIds: ReadonlyArray<ToolId>;
-  readonly current: ContextBody;
-  readonly references?: ReadonlyArray<ContextReferenceMaterial>;
-  readonly budget?: ContextBudget;
-}) {
-  const assembler = yield* ContextAssembler;
-  const result = yield* assembler.assemble({
-    caller: input.caller,
-    personaVersionRefs: input.personaVersionRefs,
-    capabilities: { allowedToolIds: input.allowedToolIds },
-    budget: input.budget ?? DEFAULT_CONTEXT_BUDGET,
-    current: input.current,
-    ...(input.references === undefined ? {} : { references: input.references }),
-  });
-  if (result.kind === "rejected") {
-    return yield* new ExodusTurnPrepareError({ reason: result.rejection.kind });
-  }
-  return result;
-});
+export const assembleExodusTurn = Effect.fn("ContextAssembler.assembleExodusTurn")(
+  function* (input: {
+    readonly caller: ExecutionCallerContext;
+    readonly personaVersionRefs: PersonaVersionRefs;
+    readonly allowedToolIds: ReadonlyArray<ToolId>;
+    readonly current: ContextBody;
+    readonly references?: ReadonlyArray<ContextReferenceMaterial>;
+    readonly budget?: ContextBudget;
+  }) {
+    const assembler = yield* ContextAssembler;
+    return yield* assembler.assemble({
+      caller: input.caller,
+      personaVersionRefs: input.personaVersionRefs,
+      capabilities: { allowedToolIds: input.allowedToolIds },
+      budget: input.budget ?? DEFAULT_CONTEXT_BUDGET,
+      current: input.current,
+      ...(input.references === undefined ? {} : { references: input.references }),
+    });
+  },
+);
 
-export const assembledTurnInput = (
-  turn: ProviderAdapterV2TurnInput,
-  prepared: Effect.Success<ReturnType<typeof prepareExodusTurn>>,
-): ProviderAdapterV2TurnInput => ({
+export const assembledTurnInput = <
+  T extends { readonly assembledContext?: ProviderAdapterV2TurnInput["assembledContext"] },
+>(
+  turn: T,
+  prepared: Extract<ContextAssemblyResult, { kind: "prepared" }>,
+): T => ({
   ...turn,
   assembledContext: {
     stablePrefix: prepared.stablePrefix,
     dynamicContext: prepared.dynamicContext,
+    currentRequest: prepared.currentRequest,
   },
 });

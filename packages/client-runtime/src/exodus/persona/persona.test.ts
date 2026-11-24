@@ -36,7 +36,7 @@ describe("persona client helpers", () => {
     expect(envelope.command).toBe("persona.about_me.edit");
   });
 
-  it("builds revert, reset, read, and history envelopes", () => {
+  it("builds mutation envelopes and read RPC requests", () => {
     const revert = Persona.makeRevertPersonaEnvelope({
       requestId: "request-2",
       selector: { kind: "about_me" },
@@ -45,7 +45,6 @@ describe("persona client helpers", () => {
     });
     expect(revert.command).toBe("persona.revert");
     expect(revert.payload).toMatchObject({
-      actor: { kind: "user" },
       targetRevision: revision1,
     });
     const reset = Persona.makeResetPersonaEnvelope({
@@ -54,17 +53,8 @@ describe("persona client helpers", () => {
       expectedRevision: revision1,
     });
     expect(reset.command).toBe("persona.reset");
-    const read = Persona.makeReadPersonaEnvelope({
-      requestId: "request-4",
-      botId,
-    });
-    expect(read.command).toBe("persona.read");
-    const history = Persona.makeReadPersonaHistoryEnvelope({
-      requestId: "request-5",
-      selector: { kind: "about_me" },
-    });
-    expect(history.command).toBe("persona.history");
     expect(Persona.personaCurrentQuery.method).toBe("exodus.persona.current");
+    expect(Persona.personaCurrentQuery.request({ botId })).toEqual({ botId });
     expect(Persona.personaHistoryQuery.request({ kind: "about_me" })).toEqual({
       selector: { kind: "about_me" },
     });
@@ -74,21 +64,23 @@ describe("persona client helpers", () => {
     const empty = Persona.emptyPersonaDocument({ kind: "about_me" });
     expect(empty.revision).toBeNull();
     expect(empty.content).toBe("");
+    const document = { ...empty, revision: revision1, content: "hi", digest: "a".repeat(64) };
     const committed = {
       kind: "committed" as const,
-      document: { ...empty, revision: revision1, content: "hi", digest: "a".repeat(64) },
+      selector: empty.selector,
+      revision: revision1,
     };
     const conflict = {
       kind: "conflict" as const,
       expectedRevision: revision1,
-      latest: committed.document,
+      actualRevision: revision2,
+      selector: empty.selector,
     };
-    expect(Persona.committedPersonaDocument(committed)?.content).toBe("hi");
     expect(Persona.isPersonaWriteConflict(conflict)).toBe(true);
     expect(Persona.isPersonaWriteConflict(committed)).toBe(false);
     const documents = {
       publicBaseline: Persona.emptyPersonaDocument({ kind: "public_baseline" }),
-      aboutMe: committed.document,
+      aboutMe: document,
       selfAgreement: Persona.emptyPersonaDocument({
         kind: "self_agreement",
         botId,

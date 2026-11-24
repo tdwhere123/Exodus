@@ -1,20 +1,31 @@
 // @effect-diagnostics globalFetchInEffect:off - exercise the actual MCP HTTP boundary.
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId, RunId } from "@t3tools/contracts";
+import {
+  MessageId,
+  OrchestrationV2ConversationMessageJson,
+  ProviderInstanceId,
+  RunId,
+} from "@t3tools/contracts";
 import {
   personaSelfWriteCeilingId,
   SourceId,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@t3tools/contracts/exodus";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import {
   grantProject,
+  revokeProject,
   insertSource,
   mainCaller,
   otherBotId,
@@ -30,6 +41,7 @@ import {
   sourceId,
   workerCaller,
 } from "../authorization/Authorization.testkit.ts";
+import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import {
   initializeMcp,
@@ -182,6 +194,83 @@ it.live("commits one concurrent habit write and returns conflict with latest to 
   }).pipe(Effect.provide(personaRuntimeLayer)),
 );
 
+const persistHumanMessage = Effect.fn("PersonaMcp.persistHumanMessage")(function* (
+  id: string,
+  createdBy: "user" | "agent" = "user",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* DateTime.now;
+  const timestamp = DateTime.formatIso(now);
+  const encode = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2ConversationMessageJson));
+  const message = yield* encode({
+    id: MessageId.make(id),
+    threadId: mainCaller.threadId,
+    createdBy,
+    creationSource: "web",
+    role: "user",
+    text: "Always confirm the intended recipient.",
+    streaming: false,
+    createdAt: now,
+    updatedAt: now,
+    attachments: [],
+    runId: null,
+    nodeId: null,
+  });
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_messages
+      (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+    VALUES (${id}, ${mainCaller.threadId}, 'user', 0, ${timestamp}, ${timestamp}, ${message})
+  `;
+  const sourceRef = SourceId.make(`source:${id}`);
+  yield* insertSource({
+    sourceId: sourceRef,
+    ownerKind: "project",
+    ownerId: projectA,
+    nativeKind: "thread_message",
+    scopeId: mainCaller.threadId,
+    nativeId: id,
+  });
+  return sourceRef;
+});
+
+const observeWriteTransaction = Effect.fn("PersonaMcp.observeWriteTransaction")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const policy = yield* SourceAuthorization.SourceAuthorization;
+  const preflight = yield* Deferred.make<void>();
+  const release = yield* Deferred.make<void>();
+  let holdPreflight = false;
+  let observedSourceTransaction = false;
+  const authorization = SourceAuthorization.SourceAuthorization.of({
+    ...policy,
+    readAuthorizedToolIds: Effect.fn("PersonaMcp.gateAuthorizedExecution")(function* (credential) {
+      const toolIds = yield* policy.readAuthorizedToolIds(credential);
+      if (holdPreflight && toolIds !== undefined) {
+        holdPreflight = false;
+        yield* Deferred.succeed(preflight, undefined);
+        yield* Deferred.await(release);
+      }
+      return toolIds;
+    }),
+    authorizeSourceRead: Effect.fn("PersonaMcp.observeSourceTransaction")(
+      function* (caller, source) {
+        observedSourceTransaction =
+          (yield* Effect.serviceOption(sql.transactionService))._tag === "Some";
+        return yield* policy.authorizeSourceRead(caller, source);
+      },
+    ),
+  });
+  yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined));
+  return {
+    authorization,
+    hold: () => {
+      holdPreflight = true;
+    },
+    preflight: Deferred.await(preflight).pipe(Effect.timeout("5 seconds")),
+    release: Deferred.succeed(release, undefined),
+    sawSourceTransaction: () => observedSourceTransaction,
+  };
+});
+
 it.live("rejects missing, unauthorized, and peer-bot source refs and accepts a human source", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
@@ -214,7 +303,13 @@ it.live("rejects missing, unauthorized, and peer-bot source refs and accepts a h
       authorKind: "bot",
       authorBotId: otherBotId,
     });
-    const { config, session } = yield* openPersonaHttp(RunId.make("persona-source"));
+    const observer = yield* observeWriteTransaction();
+    const { config, session } = yield* openPersonaHttp(RunId.make("persona-source")).pipe(
+      Effect.provideService(SourceAuthorization.SourceAuthorization, observer.authorization),
+    );
+    const messageSource = yield* persistHumanMessage("human-msg");
+    const fakeHuman = yield* persistHumanMessage("agent-msg", "agent");
+    const sql = yield* SqlClient.SqlClient;
     const missing = yield* invoke(config, session, UpdateSelfAgreementToolName, {
       expectedRevision: null,
       change: "Always confirm.",
@@ -234,15 +329,60 @@ it.live("rejects missing, unauthorized, and peer-bot source refs and accepts a h
     });
     expect(restated).toContain("capability_denied");
     expect(restated).toContain("human user");
+    const file = yield* invoke(config, session, UpdateSelfAgreementToolName, {
+      expectedRevision: null,
+      change: "An authored file cannot authorize a change.",
+      sourceRef: sourceId,
+    });
+    expect(file).toContain("capability_denied");
+    const mismatchedAuthor = yield* invoke(config, session, UpdateSelfAgreementToolName, {
+      expectedRevision: null,
+      change: "Do not trust a mismatched author.",
+      sourceRef: fakeHuman,
+    });
+    expect(mismatchedAuthor).toContain("capability_denied");
     const accepted = structured(
       yield* invoke(config, session, UpdateSelfAgreementToolName, {
         expectedRevision: null,
         change: "Always confirm.",
-        sourceRef: sourceId,
+        sourceRef: messageSource,
       }),
     ) as { kind: string; document?: { content: string } };
     expect(accepted.kind).toBe("committed");
     expect(accepted.document?.content).toContain("Always confirm.");
+    expect(observer.sawSourceTransaction()).toBe(true);
+    observer.hold();
+    const pending = yield* invoke(config, session, UpdateSelfAgreementToolName, {
+      expectedRevision: 1,
+      change: "Do not write after deletion.",
+      sourceRef: messageSource,
+    }).pipe(Effect.forkScoped);
+    yield* observer.preflight.pipe(
+      Effect.andThen(
+        sql`UPDATE exodus_source_refs SET deleted_at = 'now' WHERE source_id = ${messageSource}`,
+      ),
+      Effect.ensuring(observer.release),
+    );
+    const deleted = yield* Fiber.join(pending);
+    expect(deleted).toContain("capability_denied");
+    yield* revokeProject("revoke-persona-write");
+    const revoked = yield* mcpRequest(
+      config,
+      "tools/call",
+      {
+        name: UpdateSelfHabitsToolName,
+        arguments: { expectedRevision: null, change: "Do not write after revocation." },
+      },
+      session,
+    );
+    expect(revoked.status).toBe(403);
+    const documents = yield* PersonaDocuments;
+    expect(
+      yield* documents.readDocument({ kind: "self_agreement", botId: mainCaller.botId }),
+    ).toMatchObject({ revision: 1, content: "Always confirm." });
+    expect(
+      yield* documents.readDocument({ kind: "self_habits", botId: mainCaller.botId }),
+    ).toMatchObject({ revision: null });
   }).pipe(Effect.provide(personaRuntimeLayer)),
 );
 

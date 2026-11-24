@@ -35,6 +35,16 @@ export interface McpSessionRegistryShape {
   readonly resolveBarrier?: (
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
+  readonly canSendExecutionContext?: (
+    caller: McpInvocationContext.McpThreadCaller,
+  ) => Effect.Effect<boolean>;
+  readonly getExecutionContext?: (
+    caller: McpInvocationContext.McpThreadCaller,
+  ) => Effect.Effect<RunContext | undefined>;
+  readonly acknowledgeExecutionContext?: (
+    caller: McpInvocationContext.McpThreadCaller,
+    deliveryId: string,
+  ) => Effect.Effect<boolean>;
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
@@ -51,6 +61,12 @@ interface AliveMark {
   readonly monotonicMs: number;
 }
 
+interface RunContext {
+  readonly deliveryId: string;
+  readonly stablePrefix: string | null;
+  readonly acked: boolean;
+}
+
 interface CredentialRecord {
   readonly tokenHash: string;
   readonly purpose: "mcp" | "barrier";
@@ -58,6 +74,7 @@ interface CredentialRecord {
   readonly lastAlive: AliveMark;
   /** Set when a request finds the token idle; only `touch` clears it, whatever the clocks do. */
   readonly expired: boolean;
+  readonly context?: RunContext;
 }
 
 interface RegistryState {
@@ -125,6 +142,40 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       .digest(Digest.sha256, new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
 
+  const matching = (record: CredentialRecord, caller: McpInvocationContext.McpThreadCaller) =>
+    record.scope.thread.providerSessionId === caller.providerSessionId &&
+    caller.execution !== undefined &&
+    record.scope.thread.execution?.runId === caller.execution.runId &&
+    record.scope.thread.execution.bindingId === caller.execution.bindingId &&
+    record.scope.thread.execution.bindingGeneration === caller.execution.bindingGeneration;
+
+  const setContext = Effect.fn("McpSessionRegistry.setExecutionContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    update: (context: RunContext | undefined) => RunContext | undefined,
+  ) {
+    return yield* SynchronizedRef.modify(state, ({ records }) => {
+      const next = new Map(records);
+      let changed = false;
+      for (const [key, record] of records) {
+        if (!matching(record, caller)) continue;
+        const context = update(record.context);
+        if (context === undefined) continue;
+        next.set(key, { ...record, context });
+        changed = true;
+      }
+      return [changed, { records: next }] as const;
+    });
+  });
+
+  const getExecutionContext = Effect.fn("McpSessionRegistry.getExecutionContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+  ) {
+    const { records } = yield* SynchronizedRef.get(state);
+    return Array.from(records.values()).find(
+      (record) => record.purpose === "mcp" && !record.expired && matching(record, caller),
+    )?.context;
+  });
+
   const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
     function* (request) {
       const issuedAlive = yield* currentAliveMark;
@@ -186,6 +237,25 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
                   ...execution,
                   barrierEndpoint: barrierEndpoint.href,
                   barrierToken: barrier.token,
+                  armContext: Effect.fn("McpSessionRegistry.armExecutionContext")(
+                    function* (stablePrefix) {
+                      const deliveryId = yield* random.uuidV4();
+                      const armed = yield* setContext(scope.thread, () => ({
+                        deliveryId,
+                        stablePrefix,
+                        acked: false,
+                      }));
+                      return armed ? deliveryId : undefined;
+                    },
+                  ),
+                  finishContext: Effect.fn("McpSessionRegistry.finishExecutionContext")(
+                    (deliveryId) =>
+                      setContext(scope.thread, (context) =>
+                        context?.deliveryId === deliveryId
+                          ? { ...context, stablePrefix: null }
+                          : undefined,
+                      ).pipe(Effect.asVoid),
+                  ),
                 },
               }),
           browserToolsAvailable: scope.capabilities.has("preview"),
@@ -243,6 +313,24 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     resolve: Effect.fn("McpSessionRegistry.resolve")((rawToken) => resolve(rawToken, "mcp")),
     resolveBarrier: Effect.fn("McpSessionRegistry.resolveBarrier")((rawToken) =>
       resolve(rawToken, "barrier"),
+    ),
+    canSendExecutionContext: Effect.fn("McpSessionRegistry.canSendExecutionContext")(
+      function* (caller) {
+        const { records } = yield* SynchronizedRef.get(state);
+        const record = Array.from(records.values()).find(
+          (record) => record.purpose === "barrier" && !record.expired && matching(record, caller),
+        );
+        return record !== undefined && record.context?.acked !== false;
+      },
+    ),
+    getExecutionContext,
+    acknowledgeExecutionContext: Effect.fn("McpSessionRegistry.acknowledgeExecutionContext")(
+      (caller, deliveryId) =>
+        setContext(caller, (context) =>
+          context?.deliveryId === deliveryId && context.stablePrefix !== null
+            ? { ...context, acked: true }
+            : undefined,
+        ),
     ),
     touch,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(

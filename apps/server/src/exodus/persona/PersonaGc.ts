@@ -12,6 +12,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import {
   PERSONA_TEMP_PREFIX,
+  botPersonaDirectory,
   PersonaStorageError,
   isInsideRoot,
   type PersonaFileContext,
@@ -113,6 +114,13 @@ const collectFiles = Effect.fn("PersonaGc.collectFiles")(function* (
   acc: Array<CollectedFile>,
 ): Effect.fn.Return<Array<CollectedFile>, PlatformError.PlatformError> {
   const { fs, path, root } = files;
+  const realDirectory = yield* fs.realPath(directory).pipe(
+    Effect.catchTags({
+      PlatformError: (error) =>
+        error.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(error),
+    }),
+  );
+  if (realDirectory !== directory) return acc;
   const names = yield* fs.readDirectory(directory).pipe(
     Effect.catchTags({
       PlatformError: (error) =>
@@ -130,7 +138,7 @@ const collectFiles = Effect.fn("PersonaGc.collectFiles")(function* (
             error.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(error),
         }),
       );
-      if (real === undefined || !isInsideRoot(path, real, root)) continue;
+      if (real !== absolute) continue;
       yield* collectFiles(files, absolute, acc);
       continue;
     }
@@ -143,9 +151,12 @@ const toPosix = (relative: string) => relative.split("\\").join("/");
 
 export const sweepUnreferencedFiles = Effect.fn("PersonaGc.sweepUnreferencedFiles")(function* (
   files: PersonaFileContext,
+  botId?: BotId,
 ): Effect.fn.Return<PersonaGcReport, PersonaStorageError | SqlError, SqlClient.SqlClient> {
   const referenced = new Set(yield* listRelativePaths());
-  const found = yield* collectFiles(files, files.root, []).pipe(
+  const directory =
+    botId === undefined ? files.root : files.path.join(files.root, botPersonaDirectory(botId));
+  const found = yield* collectFiles(files, directory, []).pipe(
     Effect.catchTags({
       PlatformError: (cause) => new PersonaStorageError({ operation: "list", cause }),
     }),
@@ -155,7 +166,7 @@ export const sweepUnreferencedFiles = Effect.fn("PersonaGc.sweepUnreferencedFile
     const name = files.path.basename(entry.absolute);
     const orphan = name.startsWith(PERSONA_TEMP_PREFIX) || !referenced.has(entry.relative);
     if (!orphan) continue;
-    yield* removeFile(files.fs, entry.absolute);
+    yield* removeFile(files.fs, entry.absolute).pipe(Effect.uninterruptible);
     removed += 1;
   }
   return { removed };

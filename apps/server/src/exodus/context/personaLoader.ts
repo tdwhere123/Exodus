@@ -13,10 +13,10 @@ const materialFromPinned = (
   loaded: Effect.Success<ReturnType<PersonaDocuments.PersonaDocuments["Service"]["readPinned"]>>,
 ) => ({
   personaVersionRefs: personaVersionRefsFromDocuments(loaded),
-  publicBaseline: loaded.publicBaseline.content,
-  aboutMe: loaded.aboutMe.content.length === 0 ? null : loaded.aboutMe.content,
-  selfAgreement: loaded.selfAgreement.content.length === 0 ? null : loaded.selfAgreement.content,
-  selfHabits: loaded.selfHabits.content.length === 0 ? null : loaded.selfHabits.content,
+  publicBaseline: loaded.publicBaseline.revision === null ? null : loaded.publicBaseline.content,
+  aboutMe: loaded.aboutMe.revision === null ? null : loaded.aboutMe.content,
+  selfAgreement: loaded.selfAgreement.revision === null ? null : loaded.selfAgreement.content,
+  selfHabits: loaded.selfHabits.revision === null ? null : loaded.selfHabits.content,
 });
 
 export const layer = Layer.effect(

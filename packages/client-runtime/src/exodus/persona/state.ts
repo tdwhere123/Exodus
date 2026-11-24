@@ -3,19 +3,14 @@ import {
   personaVersionRefsFromDocuments,
   type PersonaBotDocuments,
   type PersonaDocumentView,
-  type PersonaDocumentWriteResult,
+  type PersonaMutationReceipt,
 } from "@t3tools/contracts/exodus";
 
 export { emptyPersonaDocument, personaVersionRefsFromDocuments };
 
 export const isPersonaWriteConflict = (
-  result: PersonaDocumentWriteResult,
-): result is Extract<PersonaDocumentWriteResult, { kind: "conflict" }> =>
-  result.kind === "conflict";
-
-export const committedPersonaDocument = (
-  result: PersonaDocumentWriteResult,
-): PersonaDocumentView | undefined => (result.kind === "committed" ? result.document : undefined);
+  result: PersonaMutationReceipt,
+): result is Extract<PersonaMutationReceipt, { kind: "conflict" }> => result.kind === "conflict";
 
 export const currentPersonaDocument = (
   documents: PersonaBotDocuments,

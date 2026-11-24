@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
+  insertSource,
   layer as authorizationFixture,
   mainCaller,
   projectA,
@@ -64,9 +65,24 @@ export function projectSource(id: string, projectId = projectA): SourceRef {
     owner: { kind: "project", projectId },
     locator: { kind: "project_file", projectId, path: `${id}.md` },
     author: { kind: "user" },
-    digest: "fixture-digest",
+    digest: "digest",
     publicationStatus: "committed",
     createdAt: "2026-11-20T00:00:00.000Z",
     deletedAt: null,
   };
 }
+
+export const persistProjectSource = Effect.fn("ContextFixture.persistProjectSource")(function* (
+  source: SourceRef,
+) {
+  if (source.locator.kind !== "project_file") return yield* Effect.die("Expected a project file");
+  const { projectId, path } = source.locator;
+  yield* insertSource({
+    sourceId: source.sourceId,
+    ownerKind: "project",
+    ownerId: projectId,
+    nativeKind: "project_file",
+    scopeId: projectId,
+    nativeId: path,
+  });
+});

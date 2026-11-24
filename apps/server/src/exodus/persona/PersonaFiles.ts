@@ -6,6 +6,7 @@ import {
   PersonaDocumentTooLargeError,
   PersonaIntegrityError,
   Revision,
+  type BotId,
   type PersonaDocumentKind,
   type PersonaOwner,
 } from "@t3tools/contracts/exodus";
@@ -73,8 +74,11 @@ export const preparePersonaBody = Effect.fn("PersonaFiles.prepareBody")(function
   };
 });
 
+export const botPersonaDirectory = (botId: BotId) =>
+  `bot/${encodeURIComponent(botId).replaceAll(".", "%2E")}`;
+
 const ownerDirectory = (owner: PersonaOwner) =>
-  owner.kind === "bot" ? `bot/${encodeURIComponent(owner.botId)}` : owner.kind;
+  owner.kind === "bot" ? botPersonaDirectory(owner.botId) : owner.kind;
 
 export const blobRelativePath = (
   owner: PersonaOwner,
@@ -93,13 +97,18 @@ export const isInsideRoot = (path: Path.Path, candidate: string, root: string) =
   );
 };
 
-const assertSafeRelativePath = Effect.fn("PersonaFiles.assertSafeRelativePath")(function* (
+export const assertSafeRelativePath = Effect.fn("PersonaFiles.assertSafeRelativePath")(function* (
   relativePath: string,
   documentKind: PersonaDocumentKind,
   revision: Revision | null,
 ) {
   const escaped = new PersonaIntegrityError({ anomaly: "escaped", documentKind, revision });
-  if (relativePath.includes("\0") || relativePath.includes("..") || relativePath.startsWith("/")) {
+  if (
+    relativePath.includes("\0") ||
+    relativePath.includes("..") ||
+    relativePath.includes("\\") ||
+    relativePath.startsWith("/")
+  ) {
     return yield* escaped;
   }
   const segments = relativePath.split("/");

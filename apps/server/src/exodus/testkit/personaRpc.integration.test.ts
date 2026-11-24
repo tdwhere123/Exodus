@@ -17,6 +17,10 @@ import {
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ServerConfig from "../../config.ts";
+import { blobRelativePath, PERSONA_DIRECTORY } from "../persona/PersonaFiles.ts";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Stream from "effect/Stream";
 
@@ -84,7 +88,7 @@ it.effect("reads persona current and history and dispatches user persona command
     );
     expect(edited.outcome).toMatchObject({
       kind: "success",
-      value: { kind: "committed", document: { content: "I prefer terse answers.", revision: 1 } },
+      value: { kind: "committed", selector: { kind: "about_me" }, revision: 1 },
     });
     const current = yield* readOnly[EXODUS_PERSONA_QUERY_METHODS.current]({
       selector: { kind: "about_me" },
@@ -108,7 +112,7 @@ it.effect("reads persona current and history and dispatches user persona command
     );
     expect(reverted.outcome).toMatchObject({
       kind: "success",
-      value: { kind: "committed", document: { content: "I prefer terse answers.", revision: 3 } },
+      value: { kind: "committed", selector: { kind: "about_me" }, revision: 3 },
     });
     const reset = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
       envelope(ResetPersonaDocumentCommand, "request-about-reset", {
@@ -119,7 +123,7 @@ it.effect("reads persona current and history and dispatches user persona command
     );
     expect(reset.outcome).toMatchObject({
       kind: "success",
-      value: { kind: "committed", document: { content: "", revision: 4 } },
+      value: { kind: "committed", selector: { kind: "about_me" }, revision: 4 },
     });
     const history = yield* readOnly[EXODUS_PERSONA_QUERY_METHODS.history]({
       selector: { kind: "about_me" },
@@ -140,5 +144,62 @@ it.effect("reads persona current and history and dispatches user persona command
       aboutMe: { content: "", revision: 4 },
       selfHabits: { content: "", revision: null },
     });
+  }).pipe(Effect.provide(personaRuntimeLayer)),
+);
+
+it.effect("refuses public Bot writes, seeds and reads at the authenticated RPC boundary", () =>
+  Effect.gen(function* () {
+    const { operator } = yield* clients();
+    for (const command of [
+      "persona.self_agreement.update",
+      "persona.self_habits.update",
+      "persona.self_agreement.seed",
+      "persona.read",
+      "persona.history",
+    ]) {
+      const denied = yield* operator[EXODUS_WS_METHODS.dispatchCommand](
+        envelope(command, `request:${command}`, {
+          actor: { kind: "bot" },
+          botId,
+          expectedRevision: null,
+          change: "forged",
+        }),
+      ).pipe(Effect.flip);
+      expect(denied._tag).toBe("configuration_unavailable");
+    }
+  }).pipe(Effect.provide(personaRuntimeLayer)),
+);
+
+it.effect("returns only receipt metadata on replay and reports integrity through read RPC", () =>
+  Effect.gen(function* () {
+    const { operator } = yield* clients();
+    const dispatch = operator[EXODUS_WS_METHODS.dispatchCommand];
+    const request = envelope(EditAboutMeCommand, "private-body", {
+      expectedRevision: null,
+      content: "A private body.",
+    });
+    const receipt = yield* dispatch(request);
+    const documents = yield* PersonaDocuments;
+    const { digest } = yield* documents.readDocument({ kind: "about_me" });
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.writeFileString(
+      path.join(
+        stateDir,
+        PERSONA_DIRECTORY,
+        blobRelativePath({ kind: "user" }, "about_me", digest!),
+      ),
+      "A tampered body.",
+    );
+    expect(yield* dispatch(request)).toEqual(receipt);
+    expect(JSON.stringify(receipt)).not.toContain("body.");
+    expect(
+      yield* Effect.flip(
+        operator[EXODUS_PERSONA_QUERY_METHODS.current]({
+          selector: { kind: "about_me" },
+        }),
+      ),
+    ).toMatchObject({ _tag: "PersonaIntegrityError", anomaly: "tampered", revision: 1 });
   }).pipe(Effect.provide(personaRuntimeLayer)),
 );

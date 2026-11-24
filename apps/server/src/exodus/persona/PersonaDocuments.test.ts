@@ -10,7 +10,9 @@ import {
   type PersonaDocumentWriteResult,
 } from "@t3tools/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -18,6 +20,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
 import { freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import { personaMutations } from "./PersonaMutations.ts";
+import { personaReads } from "./PersonaReads.ts";
 import { PERSONA_DIRECTORY, PERSONA_TEMP_PREFIX, blobRelativePath } from "./PersonaFiles.ts";
 import { layer } from "./Persona.testkit.ts";
 import * as PersonaDocuments from "./PersonaDocuments.ts";
@@ -125,10 +129,12 @@ describe("persona documents", () => {
           ))._tag,
         ).toBe("PersonaKindNotWritableError");
 
-        const seeded = committed(yield* documents.seedInitialAgreement(botA, "You are Orchid."));
+        const seeded = committed(
+          yield* documents.seedInitialAgreement(botA, "You are Orchid.", null),
+        );
         expect(seeded.content).toBe("You are Orchid.");
         expect(seeded.triggerSource).toBe("seed");
-        const conflict = yield* documents.seedInitialAgreement(botA, "Other");
+        const conflict = yield* documents.seedInitialAgreement(botA, "Other", null);
         expect(conflict.kind).toBe("conflict");
         if (conflict.kind === "conflict") expect(conflict.latest.content).toBe("You are Orchid.");
 
@@ -279,7 +285,7 @@ describe("persona documents", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* insertBot(botA);
       expect((yield* documents.readDocument({ kind: "public_baseline" })).revision).toBe(1);
-      committed(yield* documents.seedInitialAgreement(botA, "Stay curious."));
+      committed(yield* documents.seedInitialAgreement(botA, "Stay curious.", null));
       committed(
         yield* documents.updateSelfAgreement({
           botId: botA,
@@ -320,3 +326,103 @@ describe("persona documents", () => {
     }).pipe(Effect.provide(layer)),
   );
 });
+
+it.effect(
+  "advances an older baseline pointer to the declared release and retains both revisions",
+  () =>
+    Effect.gen(function* () {
+      const documents = yield* PersonaDocuments.PersonaDocuments;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const files = { fs, path, root: path.join(stateDir, PERSONA_DIRECTORY) };
+      const selector = { kind: "public_baseline" } as const;
+      expect(yield* documents.readDocument(selector)).toMatchObject({
+        revision: revision1,
+        content: PUBLIC_BASELINE_CONTENT,
+      });
+      yield* personaMutations(files, personaReads(files)).ensurePublicBaseline({
+        revision: revision2,
+        content: "The next product baseline",
+      });
+      expect(yield* documents.readDocument(selector)).toMatchObject({
+        revision: revision2,
+        content: "The next product baseline",
+        previousRevision: revision1,
+      });
+      expect(
+        (yield* documents.readHistory(selector)).entries.map(({ revision }) => revision),
+      ).toEqual([revision2, revision1]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses a symlinked descendant and leaves its target empty", () =>
+  Effect.gen(function* () {
+    const documents = yield* PersonaDocuments.PersonaDocuments;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const outside = yield* fs.makeTempDirectoryScoped();
+    const root = path.join(stateDir, PERSONA_DIRECTORY);
+    yield* fs.makeDirectory(root);
+    yield* fs.symlink(outside, path.join(root, "user"));
+    const failure = yield* Effect.flip(
+      documents.editAboutMe({
+        expectedRevision: null,
+        content: "Stay in the persona directory.",
+      }),
+    );
+    expect(failure).toMatchObject({ _tag: "PersonaIntegrityError", anomaly: "escaped" });
+    expect(yield* fs.readDirectory(outside)).toEqual([]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "classifies concurrent identical first writes as one commit and one revision conflict",
+  () =>
+    Effect.gen(function* () {
+      const documents = yield* PersonaDocuments.PersonaDocuments;
+      const write = documents.editAboutMe({ expectedRevision: null, content: "Identical" });
+      const results = yield* Effect.all([write, write], { concurrency: 2 });
+      expect(results.map(({ kind }) => kind).sort()).toEqual(["committed", "conflict"]);
+      expect(results.find(({ kind }) => kind === "conflict")).toMatchObject({
+        expectedRevision: null,
+        latest: { revision: revision1, content: "Identical" },
+      });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "preserves an in-flight persona write through a global sweep and another Bot's cleanup",
+  () =>
+    Effect.gen(function* () {
+      const documents = yield* PersonaDocuments.PersonaDocuments;
+      const sql = yield* SqlClient.SqlClient;
+      const published = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* insertBot(botA);
+      yield* insertBot(botB);
+      yield* documents.seedInitialAgreement(botB, "Delete this Bot's agreement", null);
+      const write = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const result = yield* documents.seedInitialAgreement(botA, "Keep this agreement", null);
+            yield* Deferred.succeed(published, undefined);
+            yield* Deferred.await(release);
+            return result;
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(published);
+      const gc = yield* Effect.forkScoped(documents.gcUnreferencedFiles());
+      const deletion = yield* Effect.forkScoped(documents.deleteBotPersona(botB));
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(write)).kind).toBe("committed");
+      yield* Fiber.join(gc);
+      expect((yield* Fiber.join(deletion)).kind).toBe("deleted");
+      expect(yield* documents.readDocument({ kind: "self_agreement", botId: botA })).toMatchObject({
+        revision: revision1,
+        content: "Keep this agreement",
+      });
+    }).pipe(Effect.provide(layer)),
+);

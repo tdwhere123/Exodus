@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
@@ -32,10 +33,7 @@ type AssemblyRejection =
       readonly limit: number;
     }
   | {
-      readonly kind:
-        | "authorization_fault"
-        | "experience_resolution_fault"
-        | "current_material_denied";
+      readonly kind: "authorization_fault" | "current_material_denied";
     };
 
 export type ContextAssemblyResult =
@@ -227,17 +225,19 @@ const make = Effect.gen(function* () {
   const { load } = yield* PersonaContextLoader;
   const { authorizeSourceRead } = yield* SourceAuthorization.SourceAuthorization;
   const random = yield* SecureRandom.SecureRandom;
+  const sql = yield* SqlClient.SqlClient;
 
   const assemble = Effect.fn("ContextAssembler.assemble")(function* (input: ContextAssemblyInput) {
     const { budget, current } = input;
     const draft: EvidenceDraft = {
       assemblyId: yield* random.uuidV4(),
-      personaVersionRefs: noPersonaVersions,
+      personaVersionRefs:
+        input.caller.kind === "ephemeral_worker" ? noPersonaVersions : input.personaVersionRefs,
       stableSectionStatus: [],
       excludedMaterials: [],
     };
     const category = input.caller.kind === "ephemeral_worker" ? "worker_brief" : "current_request";
-    const currentRequest = renderCurrent(category, current);
+    let currentRequest = renderCurrent(category, current);
     const reject = (rejection: AssemblyRejection): ContextAssemblyResult => ({
       kind: "rejected",
       rejection,
@@ -249,6 +249,16 @@ const make = Effect.gen(function* () {
     if (invalidField !== undefined) return reject({ kind: "invalid_budget", field: invalidField });
     const stable = yield* prepareStable(input, load, draft);
     if (stable.kind !== "stable") return reject(stable);
+    const access = yield* sql
+      .withTransaction(
+        authorizeDynamicContext(input, category, authorizeSourceRead, draft.excludedMaterials),
+      )
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orElseSucceed(() => ({ kind: "authorization_fault" as const })),
+      );
+    if (access.kind !== "authorized") return reject(access);
+    currentRequest = renderCurrent(category, access.current);
     const available = allocateDynamicBudget(
       budget,
       stable.text.length,
@@ -256,16 +266,9 @@ const make = Effect.gen(function* () {
       category,
     );
     if (typeof available !== "number") return reject(available);
-    const access = yield* authorizeDynamicContext(
-      input,
-      category,
-      authorizeSourceRead,
-      draft.excludedMaterials,
-    );
-    if (access.kind !== "authorized") return reject(access);
 
     return prepareResult(
-      input,
+      { ...input, current: access.current },
       draft,
       category,
       stable.text,

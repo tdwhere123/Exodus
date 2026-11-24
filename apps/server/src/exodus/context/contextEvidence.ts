@@ -1,4 +1,10 @@
+import type { RunId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
 import type {
+  ExecutionSnapshotId,
   AuthorizationDenyReason,
   PersonaVersionRefs,
   SourceRevisionRef,
@@ -34,6 +40,9 @@ export type ExcludedMaterial = (SourceRevisionRef | { readonly materialKey: stri
     | "duplicate_source"
     | "budget_exceeded"
     | "source_unavailable"
+    | "deleted"
+    | "revision_mismatch"
+    | "digest_mismatch"
     | "internal_fault"
     | AuthorizationDenyReason;
 };
@@ -67,3 +76,39 @@ export function recordContextSubmission<Status extends "submitted" | "unknown">(
 ): ContextAssemblyEvidence<Status> {
   return { ...evidence, status };
 }
+
+const EvidenceJson = Schema.fromJsonString(Schema.Unknown);
+const encodeEvidence = Schema.encodeEffect(EvidenceJson);
+
+export const persistContextEvidence = Effect.fn("ContextAssemblyEvidence.persist")(function* (
+  runId: RunId,
+  snapshotId: ExecutionSnapshotId,
+  evidence: ContextAssemblyEvidence,
+  rejection?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const json = yield* encodeEvidence(evidence);
+  yield* sql`
+    INSERT INTO exodus_context_evidence (run_id, snapshot_id, assembly_id, status, rejection, evidence_json)
+    VALUES (${runId}, ${snapshotId}, ${evidence.assemblyId}, ${evidence.status},
+      ${rejection ?? null}, ${json})
+    ON CONFLICT (run_id, snapshot_id, assembly_id) DO UPDATE SET
+      status = excluded.status,
+      evidence_json = excluded.evidence_json
+    WHERE exodus_context_evidence.status = 'prepared'
+  `;
+});
+
+export const readContextEvidence = Effect.fn("ContextAssemblyEvidence.read")(function* (
+  runId: RunId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly evidence_json: string; readonly rejection: string | null }>`
+    SELECT evidence_json, rejection FROM exodus_context_evidence
+    WHERE run_id = ${runId} ORDER BY rowid
+  `;
+  return rows.map((row) => ({
+    ...(JSON.parse(row.evidence_json) as ContextAssemblyEvidence),
+    rejection: row.rejection,
+  }));
+});

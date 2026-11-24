@@ -2,11 +2,8 @@ import {
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_WS_METHODS,
   EditAboutMeCommand,
-  ReadPersonaDocumentsCommand,
-  ReadPersonaHistoryCommand,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
-  type BotId,
   type CommandEnvelope,
   type PersonaCurrentQueryRequest,
   type PersonaDocumentSelector,
@@ -36,7 +33,6 @@ export const makeEditAboutMeEnvelope = (input: {
     requestId: input.requestId,
     command: EditAboutMeCommand,
     payload: {
-      actor: { kind: "user" },
       expectedRevision: input.expectedRevision,
       content: input.content,
     },
@@ -52,7 +48,6 @@ export const makeRevertPersonaEnvelope = (input: {
     requestId: input.requestId,
     command: RevertPersonaDocumentCommand,
     payload: {
-      actor: { kind: "user" },
       selector: input.selector,
       expectedRevision: input.expectedRevision,
       ...(input.targetRevision === undefined ? {} : { targetRevision: input.targetRevision }),
@@ -68,40 +63,14 @@ export const makeResetPersonaEnvelope = (input: {
     requestId: input.requestId,
     command: ResetPersonaDocumentCommand,
     payload: {
-      actor: { kind: "user" },
       selector: input.selector,
       expectedRevision: input.expectedRevision,
     },
   });
 
-export const makeReadPersonaEnvelope = (input: {
-  readonly requestId: string;
-  readonly botId?: BotId;
-  readonly selector?: PersonaDocumentSelector;
-}): CommandEnvelope =>
-  makeCommandEnvelope({
-    requestId: input.requestId,
-    command: ReadPersonaDocumentsCommand,
-    payload: {
-      actor: { kind: "user" },
-      ...(input.botId === undefined ? {} : { botId: input.botId }),
-      ...(input.selector === undefined ? {} : { selector: input.selector }),
-    },
-  });
-
-export const makeReadPersonaHistoryEnvelope = (input: {
-  readonly requestId: string;
-  readonly selector: PersonaDocumentSelector;
-}): CommandEnvelope =>
-  makeCommandEnvelope({
-    requestId: input.requestId,
-    command: ReadPersonaHistoryCommand,
-    payload: { actor: { kind: "user" }, selector: input.selector },
-  });
-
 export const personaCurrentQuery = {
   method: EXODUS_PERSONA_QUERY_METHODS.current,
-  request: (input: PersonaCurrentQueryRequest = {}): PersonaCurrentQueryRequest => input,
+  request: (input: PersonaCurrentQueryRequest): PersonaCurrentQueryRequest => input,
 };
 
 export const personaHistoryQuery = {

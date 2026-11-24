@@ -46,6 +46,8 @@ type PreconditionError = Extract<
       | "target_invalidated"
       | "version_conflict"
       | "permission_denied"
+      | "PersonaIntegrityError"
+      | "PersonaDocumentTooLargeError"
       | "internal_fault";
   }
 >;

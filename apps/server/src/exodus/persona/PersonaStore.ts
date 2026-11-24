@@ -140,17 +140,18 @@ export const insertVersion = Effect.fn("PersonaStore.insertVersion")(function* (
   return rows.length === 1;
 });
 
-export const deleteVersion = Effect.fn("PersonaStore.deleteVersion")(function* (
+export const hasVersions = Effect.fn("PersonaStore.hasVersions")(function* (
   owner: PersonaOwner,
   documentKind: PersonaDocumentKind,
-  revision: Revision,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`
-    DELETE FROM exodus_persona_versions
+  const [row] = yield* sql`
+    SELECT 1 FROM exodus_persona_versions
     WHERE owner_kind = ${owner.kind} AND owner_id = ${ownerIdOf(owner)}
-      AND document_kind = ${documentKind} AND revision = ${revision}
+      AND document_kind = ${documentKind}
+    LIMIT 1
   `;
+  return row !== undefined;
 });
 
 export const casPointer = Effect.fn("PersonaStore.casPointer")(function* (input: {

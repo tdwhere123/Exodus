@@ -1,3 +1,7 @@
+import {
+  EXECUTION_CONTEXT_PATH,
+  EXECUTION_CONTEXT_ACK_PATH,
+} from "@t3tools/provider-core/server/mcpSession";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 
 export const PI_EXECUTION_GUARD_ENV = "T3_PI_EXECUTION_GUARD";
@@ -60,6 +64,10 @@ const permitHeaders = Object.freeze({ authorization: "Bearer " + context.token }
 const mcpAuthorization = "Bearer " + context.mcpToken;
 const mcpAgent = new http.Agent({ keepAlive: false });
 const mcpOptions = urlToHttpOptions(mcp);
+const loopbackOptions = new Map([mcp.href,
+  new URL(${JSON.stringify(EXECUTION_CONTEXT_PATH)}, mcp).href,
+  new URL(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, mcp).href,
+].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
 
 async function permit(signal) {
@@ -83,22 +91,42 @@ async function guardedFetch(input, init) {
   // The bridge still authenticates its own Run on every request. Do not send its
   // credential to a redirect or use it to exempt other localhost endpoints.
   if (request.headers.get("authorization") === mcpAuthorization) {
-    if (request.url !== mcp.href || request.method !== "POST" ||
+    const options = loopbackOptions.get(request.url);
+    if (options === undefined || request.method !== "POST" ||
         init?.dispatcher !== undefined || init?.agent !== undefined ||
         (request.headers.has("host") && request.headers.get("host") !== mcp.host)) {
       throw new Error("Pi MCP requests require the local bridge route.");
     }
-    return fetchMcpLoopback(request);
+    return fetchMcpLoopback(request, options);
   }
   await guard.permit(request.signal);
   return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
 }
 
-function fetchMcpLoopback(request) {
+async function withManualCompactionContext(instructions, signal) {
+  const request = (path, deliveryId) => guardedFetch(new URL(path, mcp), {
+    method: "POST",
+    headers: { authorization: mcpAuthorization, "content-type": "application/json" },
+    ...(deliveryId === undefined ? {} : { body: JSON.stringify({ deliveryId }) }),
+    signal: signal ? combineSignals([signalTimeout(5_000), signal]) : signalTimeout(5_000),
+  });
+  const response = await request(${JSON.stringify(EXECUTION_CONTEXT_PATH)});
+  if (response.status !== 200) throw new Error("Exodus Run context delivery failed during compaction.");
+  const body = await response.json();
+  if (typeof body?.stablePrefix !== "string" || typeof body.deliveryId !== "string") {
+    throw new Error("Exodus Run context is invalid.");
+  }
+  const assembled = [body.stablePrefix, instructions].filter(Boolean).join("\n\n");
+  const ack = await request(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, body.deliveryId);
+  if (ack.status !== 204) throw new Error("Exodus Run context acknowledgement failed during compaction.");
+  return assembled;
+}
+
+function fetchMcpLoopback(request, options) {
   request.signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const outgoing = localRequest({
-      ...mcpOptions,
+      ...options,
       method: "POST",
       headers: Object.fromEntries(request.headers),
       agent: mcpAgent,
@@ -250,6 +278,7 @@ const guard = Object.freeze({
     bridgeReady = true;
   },
   bridgeToken: () => context.mcpToken,
+  withManualCompactionContext,
   modelOptions(model, options) {
     if (!bridgeReady || !guardedApis.has(model.api) || model.provider + "/" + model.id !== context.model) {
       throw new Error("Pi execution does not permit this model or transport.");
@@ -302,13 +331,17 @@ const modelRuntime = (source) => replaceOnce(
   "registerNativeProvider(provider){if(!provider.id.trim())",
   'registerNativeProvider(provider){if(globalThis.__exodusTransportGuard)throw new Error("Native extension providers are disabled for protected Pi executions.");if(!provider.id.trim())',
 );
-const codingAgent = (source) => replaceOnce(
-  replaceOnce(source,
-    "undici.install?.()",
-    "globalThis.__exodusTransportGuard.installTransport(undici)"),
-  "updateSkillsFromPaths(skillPaths,metadataByPath){let skillsResult;",
-  "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;",
-);
+const codingAgent = (source) => {
+  let patched = replaceOnce(source, "undici.install?.()", "globalThis.__exodusTransportGuard.installTransport(undici)");
+  patched = replaceOnce(patched,
+    "updateSkillsFromPaths(skillPaths,metadataByPath){let skillsResult;",
+    "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;");
+  // A standalone native /compact starts without before_agent_start. Assemble its
+  // instructions before acknowledging this Run; automatic compaction uses the agent turn's ack.
+  return replaceOnce(patched,
+    "async _runDefaultCompaction(preparation,model,customInstructions,signal,reason){let request=",
+    'async _runDefaultCompaction(preparation,model,customInstructions,signal,reason){if(reason==="manual")customInstructions=await globalThis.__exodusTransportGuard.withManualCompactionContext(customInstructions,signal);let request=');
+};
 const codex = (source) => replaceOnce(
   replaceOnce(source,
     'return delete wsHeaders["OpenAI-Beta"],new Promise((resolve,reject)=>{let settled=!1,timeout,socket;try{socket=new WebSocketCtor(url,{headers:wsHeaders})}catch(error){reject(error instanceof Error?error:new Error(String(error)));return}',

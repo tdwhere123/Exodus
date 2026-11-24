@@ -3,6 +3,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -216,6 +218,8 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     instanceId,
     model: `${modelProvider}/${model}`,
     apiKey,
+    providerStatusCacheDir: Context.get(host, ProviderHost.ProviderHost).paths
+      .providerStatusCacheDir,
     launches,
   };
 });

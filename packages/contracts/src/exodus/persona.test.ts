@@ -9,7 +9,6 @@ import {
   PERSONA_DOCUMENT_MAX_BYTES,
   PUBLIC_BASELINE_CONTENT,
   PUBLIC_BASELINE_REVISION,
-  PersonaBotCommands,
   PersonaBotDocuments,
   PersonaCurrentQueryRequest,
   PersonaCurrentQueryResponse,
@@ -24,20 +23,10 @@ import {
   PersonaKindNotWritableError,
   PersonaUserCommands,
   PersonaDocumentWriteResult,
-  ReadPersonaDocumentsCommand,
-  ReadPersonaDocumentsPayload,
-  ReadPersonaHistoryCommand,
-  ReadPersonaHistoryPayload,
   ResetPersonaDocumentCommand,
   ResetPersonaDocumentPayload,
   RevertPersonaDocumentCommand,
   RevertPersonaDocumentPayload,
-  SeedSelfAgreementCommand,
-  SeedSelfAgreementPayload,
-  UpdateSelfAgreementCommand,
-  UpdateSelfAgreementPayload,
-  UpdateSelfHabitsCommand,
-  UpdateSelfHabitsPayload,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
   PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
@@ -56,7 +45,6 @@ const decodeView = Schema.decodeUnknownSync(PersonaDocumentView);
 const decodeWrite = Schema.decodeUnknownSync(PersonaDocumentWriteResult);
 const decodeSelector = Schema.decodeUnknownSync(PersonaDocumentSelector);
 const decodeEdit = Schema.decodeUnknownSync(EditAboutMePayload);
-const decodeSeed = Schema.decodeUnknownSync(SeedSelfAgreementPayload);
 const decodeHistory = Schema.decodeUnknownSync(PersonaHistoryEntry);
 const decodeBotDocuments = Schema.decodeUnknownSync(PersonaBotDocuments);
 const decodeQuery = Schema.decodeUnknownSync(PersonaCurrentQueryRequest);
@@ -139,7 +127,7 @@ describe("persona contracts", () => {
     expect(() => decodeSelector({ kind: "self_habits" })).toThrow();
   });
 
-  it("maps selectors onto owners and keeps user and bot command names stable", () => {
+  it("maps selectors onto owners and keeps user command and bot tool names stable", () => {
     expect(ownerFromSelector({ kind: "public_baseline" })).toEqual({ kind: "product" });
     expect(ownerFromSelector({ kind: "about_me" })).toEqual({ kind: "user" });
     expect(ownerFromSelector({ kind: "self_habits", botId: BotId.make("bot-1") })).toEqual({
@@ -152,8 +140,6 @@ describe("persona contracts", () => {
     expect(EditAboutMeCommand).toBe("persona.about_me.edit");
     expect(RevertPersonaDocumentCommand).toBe("persona.revert");
     expect(ResetPersonaDocumentCommand).toBe("persona.reset");
-    expect(ReadPersonaDocumentsCommand).toBe("persona.read");
-    expect(UpdateSelfAgreementCommand).toBe("persona.self_agreement.update");
     expect(EXODUS_PERSONA_QUERY_METHODS.current).toBe("exodus.persona.current");
     expect(PersonaCurrentQuery.method).toBe(EXODUS_PERSONA_QUERY_METHODS.current);
     expect(PersonaHistoryQuery.method).toBe(EXODUS_PERSONA_QUERY_METHODS.history);
@@ -172,22 +158,17 @@ describe("persona contracts", () => {
     expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("not this time");
   });
 
-  it("rejects blank ids and non-user-editable public baseline payloads", () => {
+  it("requires a current query selector or Bot and accepts actor-free edits", () => {
     expectRoundTrip(EditAboutMePayload, {
-      actor: { kind: "user" },
       expectedRevision: null,
       content: "I prefer terse answers.",
     });
-    expect(() =>
-      decodeEdit({ actor: { kind: "peer" }, expectedRevision: null, content: "" }),
-    ).toThrow();
-    expectRoundTrip(SeedSelfAgreementPayload, {
-      actor: { kind: "system" },
-      botId: "bot-1",
-      content: "You are Orchid.",
+    expect(decodeEdit({ actor: { kind: "bot" }, expectedRevision: null, content: "" })).toEqual({
+      expectedRevision: null,
+      content: "",
     });
-    expect(() => decodeSeed({ actor: { kind: "system" }, botId: " ", content: "x" })).toThrow();
-    expect(decodeQuery({})).toEqual({});
+    expect(() => decodeQuery({})).toThrow();
+    expect(() => decodeQuery({ botId: " " })).toThrow();
     expectRoundTrip(PersonaBotDocuments, {
       publicBaseline: { ...emptyAboutMe, selector: { kind: "public_baseline" } },
       aboutMe: emptyAboutMe,
@@ -225,18 +206,11 @@ describe("persona contracts", () => {
     ).toContain("public_baseline");
   });
 
-  it("publishes user and bot command names and empty-document helpers", () => {
+  it("publishes user command names and empty-document helpers", () => {
     expect(PersonaUserCommands).toEqual([
       EditAboutMeCommand,
       RevertPersonaDocumentCommand,
       ResetPersonaDocumentCommand,
-      ReadPersonaDocumentsCommand,
-      ReadPersonaHistoryCommand,
-    ]);
-    expect(PersonaBotCommands).toEqual([
-      UpdateSelfAgreementCommand,
-      UpdateSelfHabitsCommand,
-      SeedSelfAgreementCommand,
     ]);
     expect(emptyPersonaDocument({ kind: "about_me" })).toEqual(emptyAboutMe);
     const documents = decodeBotDocuments({
@@ -251,32 +225,13 @@ describe("persona contracts", () => {
       selfAgreementVersion: null,
       selfHabitsVersion: null,
     });
-    expectRoundTrip(ReadPersonaDocumentsPayload, { actor: { kind: "user" } });
-    expectRoundTrip(ReadPersonaHistoryPayload, {
-      actor: { kind: "user" },
-      selector: { kind: "about_me" },
-    });
     expectRoundTrip(RevertPersonaDocumentPayload, {
-      actor: { kind: "user" },
       selector: { kind: "about_me" },
       expectedRevision: 1,
     });
     expectRoundTrip(ResetPersonaDocumentPayload, {
-      actor: { kind: "user" },
       selector: { kind: "self_habits", botId: "bot-1" },
       expectedRevision: null,
-    });
-    expectRoundTrip(UpdateSelfAgreementPayload, {
-      actor: { kind: "bot" },
-      botId: "bot-1",
-      expectedRevision: 1,
-      change: "Keep replies short.",
-    });
-    expectRoundTrip(UpdateSelfHabitsPayload, {
-      actor: { kind: "bot" },
-      botId: "bot-1",
-      expectedRevision: null,
-      change: "Ask before long edits.",
     });
     expectRoundTrip(PersonaGcReport, { removed: 0 });
     expectRoundTrip(PersonaHistoryQueryRequest, { selector: { kind: "about_me" } });

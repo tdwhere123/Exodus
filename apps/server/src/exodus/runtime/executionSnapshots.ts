@@ -1,10 +1,20 @@
 import type { RunId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ExecutionSnapshot, type ExecutionSnapshotId } from "@t3tools/contracts/exodus";
+import {
+  ExecutionSnapshot,
+  type ExecutionCallerContext,
+  type ExecutionSnapshotId,
+} from "@t3tools/contracts/exodus";
+
+import { noPersonaVersions } from "../context/stableContext.ts";
+import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
+import { freezePersonaVersionRefs } from "../persona/personaFreeze.ts";
+import { BotId } from "@t3tools/contracts/exodus";
 
 const SnapshotJson = Schema.fromJsonString(ExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);
@@ -16,25 +26,52 @@ export class DispatchExecutionSnapshot extends Context.Reference<ExecutionSnapsh
   { defaultValue: () => undefined },
 ) {}
 
-// Let admission's transaction commit the snapshot, receipt and outbox together.
-export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freeze")(function* (
-  snapshot: ExecutionSnapshot,
+type SnapshotAdmission = Omit<ExecutionSnapshot, "personaVersionRefs"> &
+  Partial<Pick<ExecutionSnapshot, "personaVersionRefs">>;
+
+const loadSnapshotBinding = Effect.fn("ExodusExecutionSnapshots.readBinding")(function* (
+  snapshot: SnapshotAdmission,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const json = yield* encodeSnapshot(snapshot);
-  const rows = yield* sql`
-    INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
-    SELECT ${snapshot.snapshotId}, ${json}
-    FROM exodus_execution_bindings
-    WHERE binding_id = ${snapshot.bindingId}
-      AND generation = ${snapshot.bindingGeneration}
-      AND conversation_id = ${snapshot.conversationId}
-      AND project_id IS ${snapshot.projectId}
-      AND thread_id = ${snapshot.t3ThreadId}
-      AND status = 'valid'
-    RETURNING snapshot_id
+  const [binding] = yield* sql<{ botId: BotId; kind: ExecutionCallerContext["kind"] }>`
+    SELECT binding.bot_id AS botId, binding.kind
+    FROM exodus_execution_bindings AS binding
+    WHERE binding.binding_id = ${snapshot.bindingId}
+      AND binding.generation = ${snapshot.bindingGeneration}
+      AND binding.conversation_id = ${snapshot.conversationId}
+      AND binding.project_id IS ${snapshot.projectId}
+      AND binding.thread_id = ${snapshot.t3ThreadId}
+      AND binding.status = 'valid'
   `;
-  return rows.length === 1;
+  return binding;
+});
+
+// The snapshot is prepared under the same admission transaction that can commit its receipt and outbox.
+export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freeze")(function* (
+  snapshot: SnapshotAdmission,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const binding = yield* loadSnapshotBinding(snapshot);
+      if (binding === undefined) return false;
+      let personaVersionRefs =
+        binding.kind === "ephemeral_worker" ? noPersonaVersions : snapshot.personaVersionRefs;
+      if (personaVersionRefs === undefined) {
+        const documents = yield* Effect.serviceOption(PersonaDocuments);
+        if (Option.isNone(documents)) return false;
+        personaVersionRefs = yield* freezePersonaVersionRefs(binding.botId, binding.kind).pipe(
+          Effect.provideService(PersonaDocuments, documents.value),
+        );
+      }
+      const json = yield* encodeSnapshot({ ...snapshot, personaVersionRefs });
+      yield* sql`
+      INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
+      VALUES (${snapshot.snapshotId}, ${json})
+    `;
+      return true;
+    }),
+  );
 });
 
 type SnapshotKey = { readonly snapshotId: ExecutionSnapshotId } | { readonly runId: RunId };

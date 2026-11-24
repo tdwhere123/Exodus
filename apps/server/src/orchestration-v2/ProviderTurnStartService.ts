@@ -33,7 +33,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import { bindExodusTurnSession } from "../exodus/context/turnSession.ts";
+import { bindExodusTurnSession, getExodusTurnServices } from "../exodus/context/turnSession.ts";
 import { readExecutionSnapshot } from "../exodus/runtime/executionSnapshots.ts";
 import {
   executionDispatchSelection,
@@ -186,6 +186,7 @@ const PROMPT_REFUSAL_TAGS = [
   "ClaudeAppendSystemPromptMissingValueError",
   "ClaudeSettingsLaunchArgError",
   "ClaudeMcpRegistrationTimeoutError",
+  "ExodusTurnPrepareError",
 ] as const;
 
 const refusedBeforePrompt = (error: unknown): boolean =>
@@ -330,6 +331,7 @@ export const layer: Layer.Layer<
       ProviderInstanceRegistry.ProviderInstanceRegistry,
     );
     const skillCatalog = yield* ExecutionSkillCatalog;
+    const exodusTurnServices = yield* getExodusTurnServices();
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -2223,10 +2225,6 @@ export const layer: Layer.Layer<
       let promptDroppedOnTerminal = false;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
-      const boundSession = yield* bindExodusTurnSession(session, {
-        snapshot,
-        threadId: projection.thread.id,
-      });
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const delivery = yield* deliverContextHandoffs({
@@ -2235,7 +2233,7 @@ export const layer: Layer.Layer<
             providerThread: runningProviderThread,
             budget,
             alreadyDeliveredItemIds: deliveredItemIds,
-            ...(session.injectHistory === undefined
+            ...(snapshot !== undefined || session.injectHistory === undefined
               ? {}
               : {
                   inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
@@ -2247,7 +2245,7 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? boundSession.compactThread! : boundSession.startTurn;
+
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             sideChatHandoff === undefined || compact || slashCommand
@@ -2277,11 +2275,31 @@ export const layer: Layer.Layer<
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
           // Like pending history, pending images need a prompt; native resume carries none.
-          const prompted = context !== "" || missedAttachments.length > 0;
+          const protectedPrompt = snapshot !== undefined && !compact;
+          const prompted = context !== "" || missedAttachments.length > 0 || protectedPrompt;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
-          const text = slashCommand ? userText : withInlineContext(context, requestText);
+          const text = slashCommand
+            ? userText
+            : withInlineContext(protectedPrompt ? "" : context, requestText);
+          let handoffDelivered = true;
+          const boundSession = bindExodusTurnSession(session, {
+            services: exodusTurnServices,
+            snapshot,
+            threadId: projection.thread.id,
+            references:
+              context === "" || compact || slashCommand
+                ? []
+                : [{ category: "handoff_summary", author: { kind: "system" }, text: context }],
+            onPrepared: (prepared) => {
+              if (context !== "" && prepared.dynamicContext === "") {
+                handoffDelivered = false;
+                inlineDeliveredHandoffs = [];
+              }
+            },
+          });
+          const start = compact ? boundSession.compactThread! : boundSession.startTurn;
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -2326,8 +2344,9 @@ export const layer: Layer.Layer<
               const nativeThreadId = runningProviderThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(
                 [
-                  delivery.delivered,
-                  ...(sideChatContext === "" ||
+                  handoffDelivered ? delivery.delivered : delivery.unsent,
+                  ...(!handoffDelivered ||
+                  sideChatContext === "" ||
                   sideChatHandoff === undefined ||
                   nativeThreadId == null
                     ? []
@@ -2365,9 +2384,10 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(boundSession, startWithHandoffs)
-        : boundSession;
+      const deliverySession =
+        carriesPendingContext || snapshot !== undefined
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
