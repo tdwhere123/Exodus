@@ -46,6 +46,10 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     readonly codexBaseUrl?: string;
     readonly anthropicFederation?: boolean;
     readonly azureEndpoint?: boolean;
+    readonly googleEndpoint?: {
+      readonly baseUrlPath: string;
+      readonly vertexAi?: boolean;
+    };
     readonly contextFiles?: boolean;
     readonly mcpTools?: Layer.Layer<
       never,
@@ -59,6 +63,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
     ...(options.codexBaseUrl === undefined ? {} : { codexBaseUrl: options.codexBaseUrl }),
     ...(options.anthropicFederation ? { anthropicFederation: true } : {}),
     ...(options.azureEndpoint ? { azureEndpoint: true } : {}),
+    ...(options.googleEndpoint === undefined ? {} : { googleEndpoint: options.googleEndpoint }),
     ...(options.contextFiles === true ? { contextFiles: true } : {}),
     ...(options.cacheWarmer
       ? {

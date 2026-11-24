@@ -126,6 +126,39 @@ it.live(
     }).pipe(Effect.provide(layer)),
 );
 
+it.live.each([
+  {
+    label: "Vertex mode",
+    googleEndpoint: { baseUrlPath: "/v1", vertexAi: true },
+    expectedPath: "/v1/publishers/google/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+  },
+  {
+    label: "a double-slash base path",
+    googleEndpoint: { baseUrlPath: "//v1beta" },
+    expectedPath: "//v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+  },
+] as const)(
+  "settles Google Generative AI evidence through the pinned stream with $label",
+  ({ googleEndpoint, expectedPath }) =>
+    Effect.gen(function* () {
+      const permitIds: Array<readonly string[] | undefined> = [];
+      const pi = yield* fixture(
+        [{ path: expectedPath, status: 400, message: "Captured Google inference" }],
+        {
+          googleEndpoint,
+          beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+        },
+      );
+      const session = yield* launch(pi);
+      yield* session.start("Protected Google question");
+      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+      expect(pi.http.permits).toEqual([204]);
+      expect(permitIds).toEqual([[]]);
+      expect(pi.harness.endpoint.requests).toMatchObject([{ method: "POST", url: expectedPath }]);
+      expect(yield* readContextEvidence(session.runId)).toMatchObject([{ status: "submitted" }]);
+    }).pipe(Effect.provide(layer)),
+);
+
 const prepareBlockedImage = Effect.fn("PiModelEvidenceFixture.prepareBlockedImage")(function* ({
   harness,
 }: Effect.Success<ReturnType<typeof fixture>>) {

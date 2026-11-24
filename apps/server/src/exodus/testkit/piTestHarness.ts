@@ -78,6 +78,10 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     readonly codexBaseUrl?: string;
     readonly anthropicFederation?: boolean;
     readonly azureEndpoint?: boolean;
+    readonly googleEndpoint?: {
+      readonly baseUrlPath: string;
+      readonly vertexAi?: boolean;
+    };
     readonly contextFiles?: boolean;
   } = {},
 ) {
@@ -122,6 +126,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
           AZURE_OPENAI_API_KEY: "fixture-azure-key",
         }
       : {}),
+    ...(options.googleEndpoint?.vertexAi ? { GOOGLE_GENAI_USE_VERTEXAI: "true" } : {}),
   };
   if (piTestArtifact === undefined) {
     return yield* Effect.die(
@@ -145,12 +150,18 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     ? "anthropic"
     : options.azureEndpoint
       ? "azure"
-      : "local-contract";
+      : options.googleEndpoint !== undefined
+        ? "google"
+        : "local-contract";
   const apiKey =
     options.codexBaseUrl === undefined
       ? "fixture-only"
       : `fixture.${Buffer.from(encodeJson({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture" } })).toString("base64")}.fixture`;
-  const model = options.azureEndpoint ? "deepseek-v4-pro" : "deliberate";
+  const model = options.azureEndpoint
+    ? "deepseek-v4-pro"
+    : options.googleEndpoint !== undefined
+      ? "gemini-2.5-flash"
+      : "deliberate";
   const models = [
     { id: "baseline", contextWindow: 32_768 },
     { id: model, contextWindow: 65_536, reasoning: true, ...options.modelOptions },
@@ -162,18 +173,25 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
         providers: {
           [modelProvider]: options.anthropicFederation
             ? { baseUrl: new URL(endpoint.baseUrl).origin, api: "anthropic-messages", models }
-            : {
-                baseUrl: options.codexBaseUrl ?? endpoint.baseUrl,
-                apiKey,
-                api:
-                  options.codexBaseUrl === undefined
-                    ? "openai-completions"
-                    : "openai-codex-responses",
-                ...(options.codexBaseUrl === undefined
-                  ? { compat: { supportsReasoningEffort: true, thinkingFormat: "openai" } }
-                  : {}),
-                models,
-              },
+            : options.googleEndpoint !== undefined
+              ? {
+                  baseUrl: `${new URL(endpoint.baseUrl).origin}${options.googleEndpoint.baseUrlPath}`,
+                  apiKey: "fixture-google-key",
+                  api: "google-generative-ai",
+                  models,
+                }
+              : {
+                  baseUrl: options.codexBaseUrl ?? endpoint.baseUrl,
+                  apiKey,
+                  api:
+                    options.codexBaseUrl === undefined
+                      ? "openai-completions"
+                      : "openai-codex-responses",
+                  ...(options.codexBaseUrl === undefined
+                    ? { compat: { supportsReasoningEffort: true, thinkingFormat: "openai" } }
+                    : {}),
+                  models,
+                },
         },
       }),
     );

@@ -303,16 +303,18 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
     });
     const session = yield* launch(pi);
     const execution = session.config.execution!;
-    const turnId = uuidV4Unsafe();
-    const steerId = uuidV4Unsafe();
-    const tunedSteerId = uuidV4Unsafe();
-    yield* prepareEvidence(session, turnId);
-    const delivery = (yield* execution.armContext!("Google route fixture", turnId))!;
-    yield* prepareEvidence(session, steerId).pipe(
-      Effect.andThen(execution.registerSteerContext!(delivery, steerId)),
+    const [turnId, steerId, tunedSteerId, vertexSteerId] = Array.from({ length: 4 }, () =>
+      uuidV4Unsafe(),
     );
-    yield* prepareEvidence(session, tunedSteerId).pipe(
-      Effect.andThen(execution.registerSteerContext!(delivery, tunedSteerId)),
+    yield* prepareEvidence(session, turnId!);
+    const delivery = (yield* execution.armContext!("Google route fixture", turnId!))!;
+    yield* Effect.forEach(
+      [steerId!, tunedSteerId!, vertexSteerId!],
+      (id) =>
+        prepareEvidence(session, id).pipe(
+          Effect.andThen(execution.registerSteerContext!(delivery, id)),
+        ),
+      { discard: true },
     );
     const probe = yield* spawnProbe(
       guardedCommand(pi.harness),
@@ -337,17 +339,31 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
       const tunedMessages = tag(${JSON.stringify(tunedSteerId)});
       assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-b:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
       assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-a:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
+      process.env.GOOGLE_GENAI_USE_VERTEXAI = "true";
+      const vertexMessages = tag(${JSON.stringify(vertexSteerId)});
+      assert.equal((await post("model-a", baseUrl + "/models/model-a:streamGenerateContent?alt=sse", vertexMessages)).status, 204);
+      assert.equal((await post("model-a", baseUrl + "/publishers/google/models/model-a:streamGenerateContent?alt=sse", vertexMessages)).status, 204);
     `,
     );
     const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
     expect(yield* probe.exitCode, diagnostic).toBe(0);
-    expect(model.traffic().requests).toBe(6);
-    expect(pi.http.permits).toEqual([204, 204, 204, 204, 204, 204]);
-    expect(permitIds).toEqual([undefined, undefined, [steerId], [], undefined, [tunedSteerId]]);
+    expect(model.traffic().requests).toBe(8);
+    expect(pi.http.permits).toEqual([204, 204, 204, 204, 204, 204, 204, 204]);
+    expect(permitIds).toEqual([
+      undefined,
+      undefined,
+      [steerId],
+      [],
+      undefined,
+      [tunedSteerId],
+      undefined,
+      [vertexSteerId],
+    ]);
     expect(yield* readContextEvidence(session.runId)).toMatchObject([
       { assemblyId: turnId, status: "submitted" },
       { assemblyId: steerId, status: "submitted" },
       { assemblyId: tunedSteerId, status: "submitted" },
+      { assemblyId: vertexSteerId, status: "submitted" },
     ]);
   }).pipe(Effect.provide(layer)),
 );

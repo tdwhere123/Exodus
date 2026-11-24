@@ -28,38 +28,53 @@ function azureBaseUrl(model, options) {
   return url.toString().replace(/\/+$/, "");
 }
 
-function googleModelResource(modelId) {
+function googleModelResource(modelId, vertexai) {
   if (typeof modelId !== "string" || modelId.length === 0 ||
       modelId.includes("..") || modelId.includes("?") || modelId.includes("&")) {
     return undefined;
+  }
+  if (vertexai) {
+    if (modelId.startsWith("publishers/") || modelId.startsWith("projects/") || modelId.startsWith("models/")) {
+      return modelId;
+    }
+    if (modelId.includes("/")) {
+      const [publisher, name] = modelId.split("/", 2);
+      return "publishers/" + publisher + "/models/" + name;
+    }
+    return "publishers/google/models/" + modelId;
   }
   return modelId.startsWith("models/") || modelId.startsWith("tunedModels/")
     ? modelId
     : "models/" + modelId;
 }
 
+function googleRoute(model) {
+  const env = (name) => process.env[name]?.trim();
+  const enterprise = env("GOOGLE_GENAI_USE_ENTERPRISE");
+  const vertexai =
+    (enterprise !== undefined ? enterprise : env("GOOGLE_GENAI_USE_VERTEXAI"))?.toLowerCase() === "true";
+  const resource = googleModelResource(model.id, vertexai);
+  if (resource === undefined) return undefined;
+  const rawBase = model.baseUrl || env(vertexai ? "GOOGLE_VERTEX_BASE_URL" : "GOOGLE_GEMINI_BASE_URL") ||
+    (vertexai ? "https://aiplatform.googleapis.com/" : "https://generativelanguage.googleapis.com/");
+  const base = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
+  const version = model.baseUrl ? "" : vertexai ? "/v1beta1" : "/v1beta";
+  const url = URL.parse(base + version + "/" + resource + modelApiPaths["google-generative-ai"]);
+  return url === null ? undefined : { origin: url.origin, pathname: url.pathname };
+}
+
 function modelRoute({ model, options }) {
   const { api } = model;
+  if (api === "google-generative-ai") return googleRoute(model);
   const isAzure = api === "azure-openai-responses" ||
     (api === "openai-completions" && model.provider === "azure");
   const base = isAzure ? azureBaseUrl(model, options) : model.baseUrl;
-  const fallbackBase =
-    api === "openai-codex-responses"
-      ? "https://chatgpt.com/backend-api"
-      : api === "google-generative-ai"
-        ? "https://generativelanguage.googleapis.com/v1beta"
-        : "";
+  const fallbackBase = api === "openai-codex-responses" ? "https://chatgpt.com/backend-api" : "";
   const url = URL.parse(base?.trim() || fallbackBase);
   if (url === null) return undefined;
   const trimsBasePath = api === "mistral-conversations" || api === "pi-messages" ||
     api === "openai-codex-responses" || (isAzure && !url.search);
   const prefix = url.pathname.replace(trimsBasePath ? /\/+$/ : /\/$/, "");
-  if (api === "google-generative-ai") {
-    const resource = googleModelResource(model.id);
-    if (resource === undefined) return undefined;
-    const expected = URL.parse(prefix + "/" + resource + modelApiPaths[api], url.origin);
-    return expected === null ? undefined : { origin: url.origin, pathname: expected.pathname };
-  }
   let suffix = modelApiPaths[api];
   if (suffix === undefined) return undefined;
   if (api === "openai-codex-responses") {
