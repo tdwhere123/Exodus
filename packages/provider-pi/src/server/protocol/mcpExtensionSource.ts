@@ -5,8 +5,8 @@ import {
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
-import { canonicalizeToolId, makeIsToolAllowed } from "./toolCeiling.ts";
-import { allowsPiSkillCommand } from "./skillFilter.ts";
+import { canonicalizeToolId, makeIsToolAllowed } from "../execution/toolCeiling.ts";
+import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 

@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import pins from "../../../../pins.json" with { type: "json" };
+import pins from "../../../../../pins.json" with { type: "json" };
 import { PI_EXECUTION_GUARD_ENV, PI_TRANSPORT_GUARD_SOURCE } from "./transportGuardSource.ts";
 
 class PiTransportGuardUnavailable extends Schema.TaggedError<

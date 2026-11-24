@@ -11,12 +11,12 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { PiCompactCommand } from "../commands.ts";
+import type { PiCompactCommand } from "../protocol/commands.ts";
 import {
   piRecordNumber as recordNumber,
   piRecordString as recordString,
   type PiRpcRecord,
-} from "../rpc.ts";
+} from "../protocol/rpc.ts";
 import {
   baseItemFields,
   emitItemNode,

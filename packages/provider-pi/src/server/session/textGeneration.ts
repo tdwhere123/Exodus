@@ -12,10 +12,15 @@ import {
   type ProviderCompatibilityLookup,
 } from "@t3tools/provider-core/server/compatibility";
 import { parseGenericCliVersion } from "@t3tools/provider-core/server/snapshotProbe";
-import type { PiSettings } from "../settings.ts";
+import type { PiSettings } from "../../settings.ts";
 
-import { makePiRpcConnection, piRecordField, piRecordString, resolvePiModelSlug } from "./rpc.ts";
-import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
+import {
+  makePiRpcConnection,
+  piRecordField,
+  piRecordString,
+  resolvePiModelSlug,
+} from "../protocol/rpc.ts";
+import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import { isPiThinkingLevel } from "./modelCapabilities.ts";
 import { runPiVersionCommand } from "./status.ts";

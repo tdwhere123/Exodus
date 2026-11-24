@@ -5,7 +5,7 @@ import {
   type ServerProvider,
   type ServerProviderModel,
 } from "@t3tools/contracts";
-import type { PiSettings } from "../settings.ts";
+import type { PiSettings } from "../../settings.ts";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
@@ -26,14 +26,14 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
+import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
 import {
   makePiRpcConnection,
   PiRpcError,
   PiRpcTimeoutError,
   piRecordField as recordField,
   piRecordString as recordString,
-} from "./rpc.ts";
+} from "../protocol/rpc.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import {
   buildServerProvider,
@@ -54,7 +54,7 @@ import {
   parsePiDiscoveredCommands,
   withPiBuiltinSlashCommands,
   type PiDiscoveredCommands,
-} from "./commands.ts";
+} from "../protocol/commands.ts";
 
 const PI_PRESENTATION = {
   displayName: "Pi",

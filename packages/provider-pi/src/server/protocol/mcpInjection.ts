@@ -15,8 +15,12 @@ import {
   T3_PI_ALLOWED_SKILLS_ENV,
   T3_PI_REQUIRE_GUARD_ENV,
 } from "./mcpExtensionSource.ts";
-import { buildPiToolFlags, resolvePiToolCeiling, type PiToolCeiling } from "./toolCeiling.ts";
-import { buildPiSkillArgs } from "./skillFilter.ts";
+import {
+  buildPiToolFlags,
+  resolvePiToolCeiling,
+  type PiToolCeiling,
+} from "../execution/toolCeiling.ts";
+import { buildPiSkillArgs } from "../session/skillFilter.ts";
 import { PI_EXECUTION_GUARD_ENV } from "./transportGuardSource.ts";
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([

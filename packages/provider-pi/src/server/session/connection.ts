@@ -24,13 +24,13 @@ import {
   buildPiRpcLaunch,
   materializePiT3McpExtension,
   resolvePiLaunchArgs,
-} from "../mcpInjection.ts";
+} from "../protocol/mcpInjection.ts";
 import {
   makePiRpcConnection,
   piRecordField as recordField,
   piRecordString as recordString,
-} from "../rpc.ts";
-import { preparePiTransportGuard } from "../transportGuard.ts";
+} from "../protocol/rpc.ts";
+import { preparePiTransportGuard } from "../protocol/transportGuard.ts";
 import { piForkEntry, piSessionHeaderNamesCwd, type PiForkBoundary } from "./sessionTree.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");

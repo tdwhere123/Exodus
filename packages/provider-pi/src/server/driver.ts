@@ -10,8 +10,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { piUsageReader, withExodusPiAgentEnvironment } from "./usage.ts";
-import { makePiTextGeneration } from "./textGeneration.ts";
+import { piUsageReader, withExodusPiAgentEnvironment } from "./execution/usage.ts";
+import { makePiTextGeneration } from "./session/textGeneration.ts";
 import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import {
@@ -19,7 +19,7 @@ import {
   checkPiProviderStatus,
   discoverPiCommandsForCwd,
   enrichPiSnapshot,
-} from "./status.ts";
+} from "./session/status.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import {
   defaultProviderContinuationIdentity,

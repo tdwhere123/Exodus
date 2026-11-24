@@ -4,8 +4,8 @@ import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { PI_T3_SERVICE_TIER_COMMAND } from "../mcpExtensionSource.ts";
-import { PI_STANDARD_SERVICE_TIER } from "../modelCapabilities.ts";
+import { PI_T3_SERVICE_TIER_COMMAND } from "../protocol/mcpExtensionSource.ts";
+import { PI_STANDARD_SERVICE_TIER } from "../session/modelCapabilities.ts";
 import {
   findReportedPiModel,
   resolvePiModelSlug,
@@ -14,7 +14,7 @@ import {
   type PiRpcError,
   type PiRpcRecord,
   type PiRpcTimeoutError,
-} from "../rpc.ts";
+} from "../protocol/rpc.ts";
 import { nonNegativeInteger } from "./streamProjection.ts";
 
 // Inherit Pi's configured defaultProvider/defaultModel without calling set_model.
