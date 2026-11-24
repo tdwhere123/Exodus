@@ -233,7 +233,7 @@ export const shouldRunStructureCheck = (files: ReadonlyArray<string>) =>
     (file) =>
       CODE.test(file) ||
       fileName(file) === "package.json" ||
-      fileName(file) === "tsconfig.json" ||
+      /^tsconfig(?:\.[^/\\]+)?\.json$/i.test(fileName(file)) ||
       file === "pnpm-workspace.yaml" ||
       file === "scripts/ci/repository-structure-policy.json" ||
       file === "scripts/ci/check-repository-structure.mjs" ||

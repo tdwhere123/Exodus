@@ -17,7 +17,7 @@ const TEST_SEGMENT_RE =
 const TESTKIT_SUFFIX_RE = /\.(?:testkit|fixture|test-fixtures)\.[cm]?[jt]sx?$/i;
 const TESTKIT_SEGMENT_RE = /(?:^|\/)(?:testkit|testFixtures|fixtures)\//;
 const TESTKIT_BASENAME_RE = /(?:^|\/)testkit\.[cm]?[jt]sx?$/i;
-const INDEX_BASENAME_RE = /(?:^|\/)index\.(?:ts|tsx|mts|cts|js|mjs)$/;
+export const INDEX_BASENAME_RE = /(?:^|\/)index\.(?:[cm]?[jt]sx?)$/i;
 const GENERATED_FILE_RE = /\.(?:graphql|gen)\.[cm]?[jt]sx?$/;
 
 const RELATIVE_EXT_FALLBACKS = new Map([
@@ -31,8 +31,9 @@ const EXTENSION_CANDIDATES =
   ".ts .tsx .mts .cts .js .jsx .mjs .cjs .native.ts .native.tsx .ios.ts .ios.tsx .android.ts .android.tsx .web.ts .web.tsx".split(
     " ",
   );
-const RUNTIME_EXPORT_CONDITIONS = ["import", "default", "node", "browser", "module"];
-const TYPE_EXPORT_CONDITIONS = ["types", "import", "default", "node", "browser", "module"];
+const EXPORT_CONDITIONS = ["node", "import", "module", "browser", "default"];
+const RUNTIME_EXPORT_CONDITION_SET = new Set(EXPORT_CONDITIONS);
+const TYPE_EXPORT_CONDITION_SET = new Set(["types", ...EXPORT_CONDITIONS]);
 
 export const toPosix = (filePath) => filePath.replaceAll("\\", "/");
 
@@ -131,27 +132,21 @@ const extractDependenciesFromSourceFile = (sourceFile) => {
 export const extractModuleDependencies = (filePath, sourceText) =>
   extractDependenciesFromSourceFile(createTsSourceFile(filePath, sourceText));
 
-const isEffectFnCallee = (callee) =>
-  (ts.isPropertyAccessExpression(callee) &&
-    (callee.name.text === "fn" || callee.name.text === "fnUntraced")) ||
-  (ts.isIdentifier(callee) && (callee.text === "fn" || callee.text === "fnUntraced"));
+const isEffectFnCallee = (c) =>
+  (ts.isPropertyAccessExpression(c) && (c.name.text === "fn" || c.name.text === "fnUntraced")) ||
+  (ts.isIdentifier(c) && (c.text === "fn" || c.text === "fnUntraced"));
 
 const getNamedBindingParent = (expr) => {
-  const parent = expr.parent;
-  if (!parent) return null;
+  const p = expr.parent;
+  if (!p) return null;
+  if (ts.isVariableDeclaration(p) && p.initializer === expr && ts.isIdentifier(p.name))
+    return p.name.text;
   if (
-    ts.isVariableDeclaration(parent) &&
-    parent.initializer === expr &&
-    ts.isIdentifier(parent.name)
+    ts.isPropertyAssignment(p) &&
+    p.initializer === expr &&
+    (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))
   )
-    return parent.name.text;
-  if (
-    ts.isPropertyAssignment(parent) &&
-    parent.initializer === expr &&
-    (ts.isIdentifier(parent.name) || ts.isStringLiteralLike(parent.name))
-  ) {
-    return parent.name.text;
-  }
+    return p.name.text;
   return null;
 };
 
@@ -162,27 +157,22 @@ const getNamedFunctionName = (node) => {
     ts.isGetAccessorDeclaration(node) ||
     ts.isSetAccessorDeclaration(node)
   ) {
-    if (!node.name) return null;
-    if (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name)) return node.name.text;
-    return null;
+    return node.name && (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name))
+      ? node.name.text
+      : null;
   }
   const direct = getNamedBindingParent(node);
   if (direct) return direct;
-  const parent = node.parent;
-  if (ts.isCallExpression(parent) && parent.arguments[0] === node) {
-    if (
-      ts.isCallExpression(parent.expression) &&
-      isEffectFnCallee(parent.expression.expression) &&
-      parent.expression.arguments[0] &&
-      ts.isStringLiteralLike(parent.expression.arguments[0])
-    ) {
-      return parent.expression.arguments[0].text;
-    }
-    if (isEffectFnCallee(parent.expression)) {
-      return getNamedBindingParent(parent);
-    }
-  }
-  return null;
+  const p = node.parent;
+  if (!ts.isCallExpression(p) || p.arguments[0] !== node) return null;
+  if (
+    ts.isCallExpression(p.expression) &&
+    isEffectFnCallee(p.expression.expression) &&
+    p.expression.arguments[0] &&
+    ts.isStringLiteralLike(p.expression.arguments[0])
+  )
+    return p.expression.arguments[0].text;
+  return isEffectFnCallee(p.expression) ? getNamedBindingParent(p) : null;
 };
 
 const extractFunctionLengthsFromSourceFile = (sourceFile) => {
@@ -213,13 +203,83 @@ const extractFunctionLengthsFromSourceFile = (sourceFile) => {
 export const extractFunctionLengths = (filePath, sourceText) =>
   extractFunctionLengthsFromSourceFile(createTsSourceFile(filePath, sourceText));
 
-const isPureReExportBarrelSourceFile = (sourceFile) =>
-  sourceFile.statements.length > 0 &&
-  sourceFile.statements.every(
-    (statement) =>
-      ts.isExportDeclaration(statement) ||
-      (ts.isImportDeclaration(statement) && Boolean(statement.importClause)),
+const isCjsRequire = (n) =>
+  (ts.isCallExpression(n) &&
+    ts.isIdentifier(n.expression) &&
+    n.expression.text === "require" &&
+    n.arguments.length === 1 &&
+    ts.isStringLiteralLike(n.arguments[0])) ||
+  (ts.isPropertyAccessExpression(n) && isCjsRequire(n.expression));
+
+const addBindingNames = (nameNode, out) => {
+  if (ts.isIdentifier(nameNode)) out.add(nameNode.text);
+  else if (ts.isObjectBindingPattern(nameNode) || ts.isArrayBindingPattern(nameNode))
+    for (const el of nameNode.elements) if (el?.name) addBindingNames(el.name, out);
+};
+
+const isCjsExportsLhs = (n) => {
+  if (!ts.isPropertyAccessExpression(n)) return false;
+  const e = n.expression;
+  if (ts.isIdentifier(e))
+    return (e.text === "module" && n.name.text === "exports") || e.text === "exports";
+  return (
+    ts.isPropertyAccessExpression(e) &&
+    ts.isIdentifier(e.expression) &&
+    e.expression.text === "module" &&
+    e.name.text === "exports"
   );
+};
+
+const isCjsReExportRhs = (n, bindings) => {
+  if (isCjsRequire(n)) return true;
+  if (ts.isIdentifier(n)) return bindings.has(n.text);
+  if (ts.isPropertyAccessExpression(n)) return isCjsReExportRhs(n.expression, bindings);
+  return (
+    ts.isObjectLiteralExpression(n) &&
+    n.properties.length > 0 &&
+    n.properties.every((p) =>
+      ts.isSpreadAssignment(p)
+        ? isCjsReExportRhs(p.expression, bindings)
+        : ts.isShorthandPropertyAssignment(p)
+          ? bindings.has(p.name.text)
+          : ts.isPropertyAssignment(p) && isCjsReExportRhs(p.initializer, bindings),
+    )
+  );
+};
+
+const isPureReExportBarrelSourceFile = (sourceFile) => {
+  if (sourceFile.statements.length === 0) return false;
+  const bindings = new Set();
+  let hasExport = false;
+  for (const st of sourceFile.statements) {
+    if (ts.isExportDeclaration(st)) hasExport = true;
+    else if (
+      (ts.isImportDeclaration(st) && Boolean(st.importClause)) ||
+      (ts.isExpressionStatement(st) && ts.isStringLiteral(st.expression))
+    )
+      continue;
+    else if (ts.isVariableStatement(st)) {
+      if (
+        !st.declarationList.declarations.every(
+          (d) =>
+            d.initializer &&
+            isCjsRequire(d.initializer) &&
+            (addBindingNames(d.name, bindings), true),
+        )
+      )
+        return false;
+    } else if (
+      ts.isExpressionStatement(st) &&
+      ts.isBinaryExpression(st.expression) &&
+      st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      isCjsExportsLhs(st.expression.left) &&
+      isCjsReExportRhs(st.expression.right, bindings)
+    )
+      hasExport = true;
+    else return false;
+  }
+  return hasExport;
+};
 
 const parseWorkspaceGlobsFromYaml = (yamlText) => {
   const patterns = [];
@@ -293,20 +353,30 @@ const relDirFromAbs = (rootDir, absDir) => {
 };
 
 const resolveExtendsTsconfig = (fromTsconfigAbs, extSpec) => {
-  if (
-    typeof extSpec !== "string" ||
-    (!extSpec.startsWith("./") && !extSpec.startsWith("../") && !NodePath.isAbsolute(extSpec))
-  ) {
+  if (typeof extSpec !== "string" || extSpec.length === 0) return null;
+  if (extSpec.startsWith("./") || extSpec.startsWith("../") || NodePath.isAbsolute(extSpec)) {
+    const base = NodePath.isAbsolute(extSpec)
+      ? extSpec
+      : NodePath.resolve(NodePath.dirname(fromTsconfigAbs), extSpec);
+    for (const candidate of [base, `${base}.json`, NodePath.join(base, "tsconfig.json")]) {
+      try {
+        if (NodeFS.statSync(candidate).isFile()) return candidate;
+      } catch {
+        // Ignore missing extends candidate.
+      }
+    }
     return null;
   }
-  const base = NodePath.isAbsolute(extSpec)
-    ? extSpec
-    : NodePath.resolve(NodePath.dirname(fromTsconfigAbs), extSpec);
-  for (const candidate of [base, `${base}.json`]) {
+  const req = NodeModule.createRequire(fromTsconfigAbs);
+  const candidates = extSpec.endsWith(".json")
+    ? [extSpec]
+    : [extSpec, `${extSpec}.json`, `${extSpec}/tsconfig.json`];
+  for (const candidate of candidates) {
     try {
-      if (NodeFS.statSync(candidate).isFile()) return candidate;
+      const resolved = req.resolve(candidate);
+      if (NodeFS.statSync(resolved).isFile()) return resolved;
     } catch {
-      // Ignore missing extends candidate.
+      // Ignore unresolvable package extends candidate.
     }
   }
   return null;
@@ -403,15 +473,14 @@ export const resolveExportConditionTarget = (target, kind = "runtime") => {
     return null;
   }
   if (!target || typeof target !== "object") return null;
-  const conditions = isRuntime ? RUNTIME_EXPORT_CONDITIONS : TYPE_EXPORT_CONDITIONS;
-  for (const cond of conditions) {
-    if (cond in target) {
-      const resolved = resolveExportConditionTarget(target[cond], kind);
-      if (resolved) return resolved;
-    }
+  if (!isRuntime && Object.hasOwn(target, "types")) {
+    const resolvedTypes = resolveExportConditionTarget(target.types, kind);
+    if (resolvedTypes) return resolvedTypes;
   }
+  const allowed = isRuntime ? RUNTIME_EXPORT_CONDITION_SET : TYPE_EXPORT_CONDITION_SET;
   for (const [cond, value] of Object.entries(target)) {
     if (isRuntime && cond === "types") continue;
+    if (!allowed.has(cond)) continue;
     const resolved = resolveExportConditionTarget(value, kind);
     if (resolved) return resolved;
   }
@@ -573,15 +642,12 @@ export const resolveImportEdge = (rootDir, fromFile, edge, workspaces, aliases) 
   return base;
 };
 
-const collectManifestEntrypoints = (manifest, baseDir, out) => {
-  const addTarget = (value) => {
-    if (typeof value === "string") {
-      out.add(NodePath.posix.normalize(NodePath.posix.join(baseDir, toPosix(value))));
-    } else if (Array.isArray(value)) {
-      for (const item of value) addTarget(item);
-    } else if (value && typeof value === "object") {
-      for (const item of Object.values(value)) addTarget(item);
-    }
+export const collectManifestEntrypoints = (manifest, baseDir, out) => {
+  const addTarget = (v) => {
+    if (typeof v === "string")
+      out.add(NodePath.posix.normalize(NodePath.posix.join(baseDir, toPosix(v))));
+    else if (Array.isArray(v)) v.forEach(addTarget);
+    else if (v && typeof v === "object") Object.values(v).forEach(addTarget);
   };
   addTarget(manifest?.exports);
   addTarget(manifest?.main);
@@ -594,12 +660,14 @@ const collectPackageEntryFiles = (rootDir, workspaces, allFiles) => {
   for (const relPath of allFiles) {
     if (relPath !== "package.json" && !relPath.endsWith("/package.json")) continue;
     const baseDir = NodePath.posix.dirname(relPath);
-    const dirKey = baseDir === "." ? "" : baseDir;
     try {
-      const manifest = JSON.parse(NodeFS.readFileSync(NodePath.join(rootDir, relPath), "utf8"));
-      collectManifestEntrypoints(manifest, dirKey, out);
+      collectManifestEntrypoints(
+        JSON.parse(NodeFS.readFileSync(NodePath.join(rootDir, relPath), "utf8")),
+        baseDir === "." ? "" : baseDir,
+        out,
+      );
     } catch {
-      // Ignore malformed fixture manifests when collecting entrypoint metadata.
+      /* Ignore malformed fixture manifests. */
     }
   }
   return out;

@@ -17,6 +17,7 @@ type GraphModule = {
     filePath: string,
     sourceText: string,
   ) => ReadonlyArray<{ rawSpecifier: string; kind: "runtime" | "type"; line: number }>;
+  resolveExportConditionTarget: (target: unknown, kind?: "runtime" | "type") => string | null;
   collectRepositoryGraph: (
     rootDir: string,
     options?: { sourceRoots?: ReadonlyArray<string> },
@@ -50,6 +51,7 @@ type Finding = {
 };
 
 type CliModule = {
+  evaluateRatchetOwners: (policy: Record<string, unknown>) => ReadonlyArray<Finding>;
   evaluateRatchetExpansion: (input: {
     basePolicy: Record<string, unknown>;
     candidatePolicy: Record<string, unknown>;
@@ -63,6 +65,7 @@ type CliModule = {
     baseRef?: string | null;
     basePolicyPath?: string | null;
     renamedFiles?: Map<string, string> | null;
+    env?: Record<string, string | undefined>;
   }) => {
     ok: boolean;
     findings: ReadonlyArray<Finding>;
@@ -125,11 +128,35 @@ const createFixture = (files: Record<string, string>) => {
   };
 };
 
-const runCli = (args: ReadonlyArray<string>, cwd = repoRoot) =>
-  NodeChildProcess.spawnSync(NodeProcess.execPath, [cliPath, ...args], {
+const defaultOwners = (scopes: ReadonlyArray<string> = []) => ({
+  testOwner: {
+    scopes: scopes.length > 0 ? scopes : ["apps/**", "packages/**", "scripts/**"],
+    ownerCard: "test-card",
+    retirementGate: "Test retirement gate",
+  },
+});
+
+const runCli = (
+  args: ReadonlyArray<string>,
+  cwd = repoRoot,
+  envOverrides?: Record<string, string | undefined>,
+) => {
+  const cleanEnv: Record<string, string | undefined> = { ...NodeProcess.env };
+  delete cleanEnv.CI;
+  delete cleanEnv.GITHUB_BASE_REF;
+  delete cleanEnv.GITHUB_EVENT_NAME;
+  if (envOverrides) {
+    for (const [k, v] of Object.entries(envOverrides)) {
+      if (v === undefined) delete cleanEnv[k];
+      else cleanEnv[k] = v;
+    }
+  }
+  return NodeChildProcess.spawnSync(NodeProcess.execPath, [cliPath, ...args], {
     cwd,
     encoding: "utf8",
+    env: cleanEnv,
   });
+};
 
 const runGitInFixture = (cwd: string, args: ReadonlyArray<string>) => {
   const res = NodeChildProcess.spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -274,6 +301,7 @@ describe("AST extraction and workspace resolution", () => {
     expect(rootAlias?.resolvedFile).toBe("root-src/rootOnly.ts");
 
     const policy = fixture.writePolicy({
+      ratchetOwners: {},
       disallowedImports: [
         {
           id: "no-missing-state",
@@ -282,7 +310,7 @@ describe("AST extraction and workspace resolution", () => {
         },
       ],
     });
-    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(report.ok).toBe(false);
     expect(report.findings[0]?.message).toContain("~/state/missing");
   });
@@ -379,6 +407,7 @@ describe("Rule 1: Cycles (Tarjan SCC) and ratchets", () => {
     });
 
     const failPolicy = fixture.writePolicy({
+      ratchetOwners: {},
       cycles: [
         {
           id: "domain",
@@ -398,7 +427,11 @@ describe("Rule 1: Cycles (Tarjan SCC) and ratchets", () => {
         },
       ],
     });
-    const failed = cli.runStructureCheck({ rootDir: fixture.root, policyPath: failPolicy });
+    const failed = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: failPolicy,
+      env: {},
+    });
     expect(failed.ok).toBe(false);
     expect(failed.findings.map((f) => [f.ruleId, f.severity, f.message])).toEqual([
       [
@@ -414,6 +447,7 @@ describe("Rule 1: Cycles (Tarjan SCC) and ratchets", () => {
     ]);
 
     const ratchetedPolicy = fixture.writePolicy({
+      ratchetOwners: defaultOwners(["apps/server/src/**"]),
       cycles: [
         {
           id: "domain",
@@ -433,13 +467,17 @@ describe("Rule 1: Cycles (Tarjan SCC) and ratchets", () => {
         },
       ],
     });
-    expect(cli.runStructureCheck({ rootDir: fixture.root, policyPath: ratchetedPolicy }).ok).toBe(
-      true,
-    );
+    expect(
+      cli.runStructureCheck({ rootDir: fixture.root, policyPath: ratchetedPolicy, env: {} }).ok,
+    ).toBe(true);
 
     // Cut the domain cycle and verify stale ratchet fails by default unless disabled.
     fixture.write("apps/server/src/domain/b.ts", "export const b = 2;\n");
-    const stale = cli.runStructureCheck({ rootDir: fixture.root, policyPath: ratchetedPolicy });
+    const stale = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: ratchetedPolicy,
+      env: {},
+    });
     expect(stale.ok).toBe(false);
     expect(stale.counts.staleRatchets).toBe(1);
     expect(
@@ -447,6 +485,7 @@ describe("Rule 1: Cycles (Tarjan SCC) and ratchets", () => {
         rootDir: fixture.root,
         policyPath: ratchetedPolicy,
         checkStaleRatchets: false,
+        env: {},
       }).ok,
     ).toBe(true);
   });
@@ -469,6 +508,7 @@ describe("Rule 2: Directory ranks and testkit isolation", () => {
     });
 
     const policy = fixture.writePolicy({
+      ratchetOwners: {},
       directoryRanks: [
         {
           id: "dag",
@@ -491,7 +531,11 @@ describe("Rule 2: Directory ranks and testkit isolation", () => {
       },
     });
 
-    const explicitFail = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const explicitFail = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: policy,
+      env: {},
+    });
     expect(explicitFail.ok).toBe(false);
     expect(explicitFail.findings.map((f) => f.message)).toEqual([
       expect.stringContaining("Forbidden rank direction continuity/ -> execution/"),
@@ -502,7 +546,9 @@ describe("Rule 2: Directory ranks and testkit isolation", () => {
       "apps/server/src/dag/continuity/c.ts",
       'import { p } from "../policy/p.ts"; export const c = p;\n',
     );
-    expect(cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy }).ok).toBe(true);
+    expect(cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} }).ok).toBe(
+      true,
+    );
 
     fixture.write(
       "apps/server/src/dag/policy/p.ts",
@@ -512,7 +558,7 @@ describe("Rule 2: Directory ranks and testkit isolation", () => {
       "apps/server/src/dag/commands/cmd.ts",
       'import { fixtureHelper } from "../testkit/harness.ts"; export const cmd = fixtureHelper;\n',
     );
-    const multiFail = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const multiFail = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(multiFail.ok).toBe(false);
     expect(multiFail.findings.map((f) => f.rule)).toEqual(
       expect.arrayContaining(["directory-ranks", "testkit-isolation"]),
@@ -553,6 +599,7 @@ describe("Rule 3: Package manifests and disallowed import boundaries", () => {
     });
 
     const policy = fixture.writePolicy({
+      ratchetOwners: {},
       packageManifestRules: [
         { id: "shared-no-root", packages: ["packages/shared"], forbidRootExport: true },
         {
@@ -585,7 +632,7 @@ describe("Rule 3: Package manifests and disallowed import boundaries", () => {
       ],
     });
 
-    const result = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const result = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(result.ok).toBe(false);
     expect(result.counts.errors).toBe(6);
     expect(result.findings.map((f) => f.ruleId ?? f.rule)).toEqual(
@@ -621,6 +668,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     });
 
     const policy = fixture.writePolicy({
+      ratchetOwners: defaultOwners(["apps/server/src/**"]),
       bannedDirectories: {
         roots: ["apps", "packages"],
         bannedExactNames: ["utils", "helpers", "misc", "common"],
@@ -659,7 +707,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       },
     });
 
-    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(report.ok).toBe(false);
     expect(report.counts.warnings).toBe(1);
     expect(report.findings.map((f) => [f.rule, f.severity, f.file])).toEqual(
@@ -711,8 +759,11 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       [`apps/server/src/${pathTokenB}.ts`]: "export const p2 = 2;\n",
       [`apps/server/src/${pathTokenC}/mod.ts`]: "export const p3 = 3;\n",
     });
-    const policy = fixture.writePolicy({ forbiddenIds: livePolicy.forbiddenIds });
-    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(report.ok).toBe(false);
     expect(report.findings.map((f) => f.file).sort()).toEqual(
       [
@@ -738,6 +789,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
     });
 
     const policy = fixture.writePolicy({
+      ratchetOwners: {},
       cycles: [
         {
           id: "type-cycle-runtime-only",
@@ -769,7 +821,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
       ],
     });
 
-    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(report.ok).toBe(false);
     expect(report.findings.some((f) => f.ruleId === "type-cycle-runtime-only")).toBe(false);
     expect(report.findings).toEqual(
@@ -788,6 +840,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
     );
 
     const typeCheckPolicy = fixture.writePolicy({
+      ratchetOwners: {},
       cycles: [
         {
           id: "type-cycle-with-types",
@@ -799,7 +852,11 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
         },
       ],
     });
-    const typeFail = cli.runStructureCheck({ rootDir: fixture.root, policyPath: typeCheckPolicy });
+    const typeFail = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: typeCheckPolicy,
+      env: {},
+    });
     expect(typeFail.ok).toBe(false);
     expect(typeFail.findings[0]?.message).toContain("Disallowed type cycle");
   });
@@ -826,6 +883,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
     });
 
     const policy = fixture.writePolicy({
+      ratchetOwners: {},
       cycles: [
         {
           id: "backend-combined",
@@ -843,7 +901,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
       },
     });
 
-    const failed = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const failed = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(failed.ok).toBe(false);
     expect(failed.findings).toEqual(
       expect.arrayContaining([
@@ -863,7 +921,9 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
 
     fixture.write("packages/provider-core/src/driver.ts", "export const d = 1;\n");
     fixture.write("packages/provider-pi/src/server/adapter.ts", "export const ok = 1;\n");
-    expect(cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy }).ok).toBe(true);
+    expect(cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} }).ok).toBe(
+      true,
+    );
   });
 
   it("enforces orchestration-v2 externalImports, privateBarrels, and functionBudgets", async () => {
@@ -908,6 +968,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
     });
 
     const policy = fixture.writePolicy({
+      ratchetOwners: {},
       directoryRanks: [
         {
           id: "orchestration-v2-dag",
@@ -935,7 +996,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
       },
     });
 
-    const failed = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy });
+    const failed = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
     expect(failed.ok).toBe(false);
     expect(failed.findings.filter((f) => f.rule === "directory-ranks")).toHaveLength(3);
     expect(failed.findings.filter((f) => f.rule === "private-barrels")).toEqual([
@@ -963,6 +1024,7 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
     );
     fixture.write("apps/server/src/exodus/index.ts", "export const direct = 1;\n");
     const ratcheted = fixture.writePolicy({
+      ratchetOwners: defaultOwners(["apps/server/src/orchestration-v2/**"]),
       directoryRanks: [
         {
           id: "orchestration-v2-dag",
@@ -990,7 +1052,11 @@ describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimMo
         },
       },
     });
-    const staleFn = cli.runStructureCheck({ rootDir: fixture.root, policyPath: ratcheted });
+    const staleFn = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: ratcheted,
+      env: {},
+    });
     expect(staleFn.ok).toBe(false);
     expect(staleFn.counts.errors).toBe(0);
     expect(staleFn.counts.staleRatchets).toBe(1);
@@ -1125,6 +1191,7 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     using fixture = createFixture({
       "apps/server/src/Legacy.ts": makeLines(850),
       "policy.json": JSON.stringify({
+        ratchetOwners: defaultOwners(["apps/server/src/**"]),
         sizeBudgets: {
           roots: ["apps/*/src"],
           maxLines: { "apps/server/src/Legacy.ts": 860 },
@@ -1154,6 +1221,7 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     fixture.write(
       "policy.json",
       JSON.stringify({
+        ratchetOwners: defaultOwners(["apps/server/src/**"]),
         sizeBudgets: {
           roots: ["apps/*/src"],
           maxLines: { "apps/server/src/RenamedLegacy.ts": 855 },
@@ -1178,6 +1246,7 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     fixture.write(
       "policy.json",
       JSON.stringify({
+        ratchetOwners: defaultOwners(["apps/server/src/**"]),
         sizeBudgets: {
           roots: ["apps/*/src"],
           maxLines: {
@@ -1207,11 +1276,10 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     expect(bypassFlag.status, bypassFlag.stdout + bypassFlag.stderr).toBe(0);
 
     // Explicit --base-policy detects expansion even with --no-check-merge-base disabled/omitted.
-    const explicitBase = fixture.write(
+    fixture.write(
       "base-only.json",
-      JSON.stringify({ sizeBudgets: { maxLines: {} } }),
+      JSON.stringify({ ratchetOwners: {}, sizeBudgets: { maxLines: {} } }),
     );
-    void explicitBase;
     const basePolicyFail = runCli(
       [
         "--root",
@@ -1240,7 +1308,10 @@ describe("Monotonic merge-base ratchet enforcement", () => {
     ]);
     runGitInFixture(initialRepo.root, ["checkout", "-b", "feat/initial-policy"]);
     initialRepo.write("apps/server/src/a.ts", "export const a = 1;\n");
-    initialRepo.write("policy.json", JSON.stringify({ sizeBudgets: { roots: ["apps/*/src"] } }));
+    initialRepo.write(
+      "policy.json",
+      JSON.stringify({ ratchetOwners: {}, sizeBudgets: { roots: ["apps/*/src"] } }),
+    );
     const initialPass = runCli(
       ["--root", initialRepo.root, "--policy", NodePath.join(initialRepo.root, "policy.json")],
       initialRepo.root,
@@ -1273,6 +1344,7 @@ describe("CLI execution and live repository verification", () => {
       "packages/shared/src/a.ts": "export const a = 1;\n",
     });
     const policy = fixture.writePolicy({
+      ratchetOwners: {},
       packageManifestRules: [
         { id: "shared-no-root", packages: ["packages/shared"], forbidRootExport: true },
       ],
@@ -1295,9 +1367,417 @@ describe("CLI execution and live repository verification", () => {
       rootDir: repoRoot,
       policyPath: livePolicyPath,
       checkStaleRatchets: true,
+      checkMergeBase: false,
     });
     expect(report.counts.errors).toBe(0);
     expect(report.counts.staleRatchets).toBe(0);
     expect(report.ok).toBe(true);
+  });
+});
+
+describe("Round 2 hardening: export-map order, package tsconfig extends, CJS/renamed barrels, ratchetOwners, and CI fail-closed merge-base", () => {
+  it("preserves declared key order for runtime export conditions and prioritizes types for type edges", async () => {
+    const { graph } = await loadModules();
+    expect(
+      graph.resolveExportConditionTarget({ node: "./node.ts", default: "./default.ts" }, "runtime"),
+    ).toBe("./node.ts");
+    expect(
+      graph.resolveExportConditionTarget({ default: "./default.ts", node: "./node.ts" }, "runtime"),
+    ).toBe("./default.ts");
+    expect(
+      graph.resolveExportConditionTarget(
+        { default: "./runtime.ts", types: "./types.d.ts" },
+        "type",
+      ),
+    ).toBe("./types.d.ts");
+    expect(graph.resolveExportConditionTarget({ types: "./only.d.ts" }, "runtime")).toBeNull();
+    expect(graph.resolveExportConditionTarget({ default: "./only.d.cts" }, "runtime")).toBeNull();
+
+    using fixture = createFixture({
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+      "packages/ordered/package.json": JSON.stringify({
+        name: "@demo/ordered",
+        exports: {
+          ".": { node: "./src/node.ts", default: "./src/default.ts" },
+          "./dual": { default: "./src/runtime.ts", types: "./src/types.d.ts" },
+        },
+      }),
+      "packages/ordered/src/node.ts": "export const target = 'node';\n",
+      "packages/ordered/src/default.ts": "export const target = 'default';\n",
+      "packages/ordered/src/runtime.ts": "export const v = 1;\n",
+      "packages/ordered/src/types.d.ts": "export type Dual = string;\n",
+      "apps/server/package.json": JSON.stringify({ name: "@demo/server" }),
+      "apps/server/src/entry.ts": `
+        import { target } from "@demo/ordered";
+        import type { Dual } from "@demo/ordered/dual";
+        export type Out = Dual;
+        export const out = target;
+      `,
+    });
+    const result = graph.collectRepositoryGraph(fixture.root);
+    const entry = result.files.get("apps/server/src/entry.ts")!;
+    expect(entry.edges.find((e) => e.rawSpecifier === "@demo/ordered")?.resolvedFile).toBe(
+      "packages/ordered/src/node.ts",
+    );
+    expect(entry.edges.find((e) => e.rawSpecifier === "@demo/ordered/dual")?.resolvedFile).toBe(
+      "packages/ordered/src/types.d.ts",
+    );
+  });
+
+  it("resolves package-based tsconfig extends via node_modules and skips missing external extends gracefully", async () => {
+    const { graph } = await loadModules();
+    using fixture = createFixture({
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n  - packages/*\n",
+      "node_modules/@demo/tsconfig/package.json": JSON.stringify({
+        name: "@demo/tsconfig",
+        version: "1.0.0",
+      }),
+      "node_modules/@demo/tsconfig/tsconfig.base.json": JSON.stringify({
+        compilerOptions: {
+          paths: { "@pkg-alias/*": ["../../../apps/mobile/src/aliased/*"] },
+        },
+      }),
+      "node_modules/@demo/tsconfig-root/package.json": JSON.stringify({
+        name: "@demo/tsconfig-root",
+        version: "1.0.0",
+      }),
+      "node_modules/@demo/tsconfig-root/tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          paths: { "@root-alias/*": ["../../../apps/other/src/rootAliased/*"] },
+        },
+      }),
+      "apps/mobile/package.json": JSON.stringify({ name: "@demo/mobile" }),
+      "apps/mobile/tsconfig.json": JSON.stringify({
+        extends: ["@demo/tsconfig/tsconfig.base", "@demo/missing-package/tsconfig.base"],
+      }),
+      "apps/mobile/src/aliased/one.ts": "export const one = 1;\n",
+      "apps/mobile/src/entry.ts": `
+        import { one } from "@pkg-alias/one";
+        export const out = { one };
+      `,
+      "apps/other/package.json": JSON.stringify({ name: "@demo/other" }),
+      "apps/other/tsconfig.json": JSON.stringify({
+        extends: "@demo/tsconfig-root",
+      }),
+      "apps/other/src/rootAliased/two.ts": "export const two = 2;\n",
+      "apps/other/src/entry.ts": `
+        import { two } from "@root-alias/two";
+        export const out = { two };
+      `,
+    });
+    const result = graph.collectRepositoryGraph(fixture.root);
+    const mobileEntry = result.files.get("apps/mobile/src/entry.ts")!;
+    const otherEntry = result.files.get("apps/other/src/entry.ts")!;
+    expect(mobileEntry.edges.find((e) => e.rawSpecifier === "@pkg-alias/one")?.resolvedFile).toBe(
+      "apps/mobile/src/aliased/one.ts",
+    );
+    expect(otherEntry.edges.find((e) => e.rawSpecifier === "@root-alias/two")?.resolvedFile).toBe(
+      "apps/other/src/rootAliased/two.ts",
+    );
+  });
+
+  it("detects privateBarrels across .cjs/.jsx extensions, distinguishes pure CJS re-exports, and tracks one-to-one barrel renames", async () => {
+    const { cli } = await loadModules();
+    using fixture = createFixture({
+      "apps/server/src/cjsBarrel/impl.cjs": "module.exports = { a: 1 };\n",
+      "apps/server/src/cjsBarrel/index.cjs": 'module.exports = require("./impl.cjs");\n',
+      "apps/server/src/cjsSpread/index.cjs":
+        '"use strict"; module.exports = { ...require("./a.cjs"), ...require("./b.cjs") };\n',
+      "apps/server/src/cjsSpread/a.cjs": "module.exports = { a: 1 };\n",
+      "apps/server/src/cjsSpread/b.cjs": "module.exports = { b: 2 };\n",
+      "apps/server/src/cjsReal/index.cjs": "module.exports = { ownValue: 42 };\n",
+      "apps/web/src/jsxBarrel/Comp.jsx": "export const Comp = () => null;\n",
+      "apps/web/src/jsxBarrel/index.jsx": 'export * from "./Comp.jsx";\n',
+    });
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      privateBarrels: { roots: ["apps/*/src"], allowedBarrels: [] },
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    expect(
+      report.findings
+        .filter((f) => f.rule === "private-barrels")
+        .map((f) => f.file)
+        .sort(),
+    ).toEqual([
+      "apps/server/src/cjsBarrel/index.cjs",
+      "apps/server/src/cjsSpread/index.cjs",
+      "apps/web/src/jsxBarrel/index.jsx",
+    ]);
+
+    const basePolicy = {
+      ratchetOwners: defaultOwners(["apps/web/**"]),
+      privateBarrels: { allowedBarrels: ["apps/web/src/old/index.ts"] },
+    };
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy,
+        candidatePolicy: {
+          ratchetOwners: defaultOwners(["apps/web/**"]),
+          privateBarrels: { allowedBarrels: ["apps/web/src/new/index.ts"] },
+        },
+        renamedFiles: new Map([["apps/web/src/old/index.ts", "apps/web/src/new/index.ts"]]),
+      }),
+    ).toEqual([]);
+
+    const duplicatedRename = cli.evaluateRatchetExpansion({
+      basePolicy,
+      candidatePolicy: {
+        ratchetOwners: defaultOwners(["apps/web/**"]),
+        privateBarrels: {
+          allowedBarrels: ["apps/web/src/old/index.ts", "apps/web/src/new/index.ts"],
+        },
+      },
+      renamedFiles: new Map([["apps/web/src/old/index.ts", "apps/web/src/new/index.ts"]]),
+    });
+    expect(duplicatedRename.map((f) => f.details?.label)).toContain(
+      "privateBarrels.allowedBarrels",
+    );
+
+    const unratchetedRename = cli.evaluateRatchetExpansion({
+      basePolicy,
+      candidatePolicy: {
+        ratchetOwners: defaultOwners(["apps/web/**"]),
+        privateBarrels: {
+          allowedBarrels: ["apps/web/src/old/index.ts", "apps/web/src/unlistedNew/index.ts"],
+        },
+      },
+      renamedFiles: new Map([
+        ["apps/web/src/unlistedOld/index.ts", "apps/web/src/unlistedNew/index.ts"],
+      ]),
+    });
+    expect(unratchetedRename.map((f) => f.details?.label)).toContain(
+      "privateBarrels.allowedBarrels",
+    );
+  });
+
+  it("enforces ratchetOwners presence, valid glob scopes, full coverage, and monotonic owner retention", async () => {
+    const { cli } = await loadModules();
+    using fixture = createFixture({
+      "apps/server/src/big.ts": makeLines(805),
+    });
+
+    const noOwnersPolicy = fixture.writePolicy({
+      sizeBudgets: { roots: ["apps/*/src"], maxLines: { "apps/server/src/big.ts": 810 } },
+    });
+    const noOwnersReport = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: noOwnersPolicy,
+      env: {},
+    });
+    expect(noOwnersReport.ok).toBe(false);
+    expect(noOwnersReport.findings.some((f) => f.rule === "ratchet-owners")).toBe(true);
+
+    const uncoveredPolicy = fixture.writePolicy({
+      ratchetOwners: {
+        webOnly: { scopes: ["apps/web/**"], ownerCard: "F0R", retirementGate: "Web cleanup" },
+      },
+      sizeBudgets: { roots: ["apps/*/src"], maxLines: { "apps/server/src/big.ts": 810 } },
+    });
+    const uncoveredReport = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: uncoveredPolicy,
+      env: {},
+    });
+    expect(uncoveredReport.ok).toBe(false);
+    expect(
+      uncoveredReport.findings.some(
+        (f) => f.rule === "ratchet-owners" && f.file === "apps/server/src/big.ts",
+      ),
+    ).toBe(true);
+
+    const proseScopeFindings = cli.evaluateRatchetOwners({
+      ratchetOwners: {
+        bad: {
+          scopes: ["apps/server/src (remaining monoliths)"],
+          ownerCard: "post-B4R2",
+          retirementGate: "Split monolith",
+        },
+      },
+      sizeBudgets: { maxLines: { "apps/server/src/big.ts": 810 } },
+    });
+    expect(proseScopeFindings.length).toBeGreaterThanOrEqual(2);
+
+    const baseOwnersPolicy = {
+      ratchetOwners: {
+        serverGroup: {
+          scopes: ["apps/server/src/**"],
+          ownerCard: "B4R3",
+          retirementGate: "Decompose server monolith",
+        },
+      },
+      sizeBudgets: { maxLines: { "apps/server/src/big.ts": 810 } },
+    };
+    expect(
+      cli
+        .evaluateRatchetExpansion({
+          basePolicy: baseOwnersPolicy,
+          candidatePolicy: {
+            ratchetOwners: {
+              serverGroup: {
+                scopes: ["apps/server/src/**"],
+                ownerCard: "later",
+                retirementGate: "Decompose server monolith",
+              },
+            },
+            sizeBudgets: { maxLines: { "apps/server/src/big.ts": 810 } },
+          },
+        })
+        .some((f) => f.details?.label === "ratchetOwners.serverGroup.ownerCard"),
+    ).toBe(true);
+    expect(
+      cli
+        .evaluateRatchetExpansion({
+          basePolicy: baseOwnersPolicy,
+          candidatePolicy: {
+            ratchetOwners: {},
+            sizeBudgets: { maxLines: { "apps/server/src/big.ts": 810 } },
+          },
+        })
+        .some((f) => f.details?.label === "ratchetOwners"),
+    ).toBe(true);
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy: baseOwnersPolicy,
+        candidatePolicy: { ratchetOwners: {}, sizeBudgets: { maxLines: {} } },
+      }),
+    ).toEqual([]);
+  });
+
+  it("checks shallow PR merge commits against HEAD^1 and fails closed in CI when base commit is missing or equals HEAD", () => {
+    // (a) Shallow PR merge commit (GITHUB_EVENT_NAME=pull_request, GITHUB_BASE_REF=main, no main/origin/main refs)
+    using prRepo = createFixture({
+      "apps/server/src/BaseBig.ts": makeLines(820),
+      "policy.json": JSON.stringify({
+        ratchetOwners: defaultOwners(["apps/server/src/**"]),
+        sizeBudgets: {
+          roots: ["apps/*/src"],
+          maxLines: { "apps/server/src/BaseBig.ts": 830 },
+        },
+      }),
+    });
+    runGitInFixture(prRepo.root, ["init", "-b", "main"]);
+    runGitInFixture(prRepo.root, ["add", "."]);
+    runGitInFixture(prRepo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "base",
+    ]);
+    const baseSha = runGitInFixture(prRepo.root, ["rev-parse", "HEAD"]);
+    runGitInFixture(prRepo.root, ["checkout", "-b", "feat/pr"]);
+    prRepo.write("apps/server/src/AddedBig.ts", makeLines(820));
+    prRepo.write(
+      "policy.json",
+      JSON.stringify({
+        ratchetOwners: defaultOwners(["apps/server/src/**"]),
+        sizeBudgets: {
+          roots: ["apps/*/src"],
+          maxLines: {
+            "apps/server/src/BaseBig.ts": 830,
+            "apps/server/src/AddedBig.ts": 830,
+          },
+        },
+      }),
+    );
+    runGitInFixture(prRepo.root, ["add", "."]);
+    runGitInFixture(prRepo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "pr change",
+    ]);
+    const prSha = runGitInFixture(prRepo.root, ["rev-parse", "HEAD"]);
+    runGitInFixture(prRepo.root, ["checkout", baseSha]);
+    runGitInFixture(prRepo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "merge",
+      "--no-ff",
+      "-m",
+      "merge pr",
+      prSha,
+    ]);
+    // Remove main and feat/pr branches so only HEAD, HEAD^1, and HEAD^2 exist (simulating fetch-depth: 2 PR checkout).
+    runGitInFixture(prRepo.root, ["branch", "-D", "main", "feat/pr"]);
+
+    const prEnv = { CI: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main" };
+    const prExpandedFail = runCli(
+      ["--root", prRepo.root, "--policy", NodePath.join(prRepo.root, "policy.json")],
+      prRepo.root,
+      prEnv,
+    );
+    expect(prExpandedFail.status).toBe(1);
+    expect(prExpandedFail.stdout).toContain("Ratchet expansion in sizeBudgets.maxLines");
+
+    // Self-comparison on pull_request fails closed even if --base-ref HEAD is passed.
+    const selfCompareFail = runCli(
+      [
+        "--root",
+        prRepo.root,
+        "--policy",
+        NodePath.join(prRepo.root, "policy.json"),
+        "--base-ref",
+        "HEAD",
+      ],
+      prRepo.root,
+      prEnv,
+    );
+    expect(selfCompareFail.status).toBe(1);
+    expect(selfCompareFail.stdout).toContain("equals HEAD on pull_request");
+
+    // (b) Shallow fetch-depth: 1 repo (no HEAD^1, no HEAD^2, no main/origin/main) fails closed in CI.
+    using shallowRepo = createFixture({
+      "apps/server/src/clean.ts": "export const c = 1;\n",
+      "policy.json": JSON.stringify({
+        ratchetOwners: {},
+        sizeBudgets: { roots: ["apps/*/src"] },
+      }),
+    });
+    runGitInFixture(shallowRepo.root, ["init", "-b", "detached-pr"]);
+    runGitInFixture(shallowRepo.root, ["add", "."]);
+    runGitInFixture(shallowRepo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "shallow tip",
+    ]);
+    const shallowFail = runCli(
+      ["--root", shallowRepo.root, "--policy", NodePath.join(shallowRepo.root, "policy.json")],
+      shallowRepo.root,
+      prEnv,
+    );
+    expect(shallowFail.status).toBe(1);
+    expect(shallowFail.stdout).toContain(
+      "Unable to resolve a base commit for ratchet-expansion check",
+    );
+
+    // Non-git dir under CI=true also fails closed.
+    using nonGit = createFixture({
+      "apps/server/src/clean.ts": "export const c = 1;\n",
+      "policy.json": JSON.stringify({
+        ratchetOwners: {},
+        sizeBudgets: { roots: ["apps/*/src"] },
+      }),
+    });
+    const nonGitCiFail = runCli(
+      ["--root", nonGit.root, "--policy", NodePath.join(nonGit.root, "policy.json")],
+      nonGit.root,
+      { CI: "true" },
+    );
+    expect(nonGitCiFail.status).toBe(1);
+    expect(nonGitCiFail.stdout).toContain("Cannot resolve merge-base in CI outside a git worktree");
   });
 });

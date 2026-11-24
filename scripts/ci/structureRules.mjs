@@ -1,5 +1,8 @@
-import * as NodePath from "node:path";
-import { findStronglyConnectedComponents, toPosix } from "./structureGraph.mjs";
+import {
+  INDEX_BASENAME_RE,
+  collectManifestEntrypoints,
+  findStronglyConnectedComponents,
+} from "./structureGraph.mjs";
 
 const globCache = new Map();
 
@@ -77,6 +80,15 @@ export const matchesRootSet = (filePath, roots) =>
 export const createCollector = (findings, rule) => (severity, file, message, extra) =>
   findings.push({ rule, severity, file, message, ...extra });
 
+const reportStale = (add, allowed, seen, formatMsg, getFile = () => ".", extraFor) => {
+  for (const s of allowed) {
+    if (!seen.has(s)) {
+      const extra = typeof extraFor === "function" ? extraFor(s) : extraFor;
+      add("stale-ratchet", getFile(s), formatMsg(s), extra);
+    }
+  }
+};
+
 const checkCyclesInSubtree = (graph, rule, add) => {
   const roots =
     Array.isArray(rule.roots) && rule.roots.length > 0 ? rule.roots : rule.root ? [rule.root] : [];
@@ -96,9 +108,8 @@ const checkCyclesInSubtree = (graph, rule, add) => {
           edge.resolvedFile &&
           nodeSet.has(edge.resolvedFile) &&
           (includeTypes || edge.kind !== "type")
-        ) {
+        )
           targets.add(edge.resolvedFile);
-        }
       }
       adj.set(filePath, targets);
     }
@@ -107,23 +118,20 @@ const checkCyclesInSubtree = (graph, rule, add) => {
   const checkKind = (observed, allowedList, kind) => {
     const allowed = new Set(allowedList ?? []);
     for (const key of observed) {
-      if (!allowed.has(key)) {
+      if (!allowed.has(key))
         add("error", reportFile, `Disallowed ${kind} cycle in ${rule.id}: ${key}`, {
           ruleId: rule.id,
           details: { cycleKey: key, kind },
         });
-      }
     }
-    for (const stale of allowed) {
-      if (!observed.has(stale)) {
-        add(
-          "stale-ratchet",
-          reportFile,
-          `Stale ${kind} cycle ratchet in ${rule.id} (cycle resolved): ${stale}`,
-          { ruleId: rule.id, details: { cycleKey: stale, kind } },
-        );
-      }
-    }
+    reportStale(
+      add,
+      allowed,
+      observed,
+      (stale) => `Stale ${kind} cycle ratchet in ${rule.id} (cycle resolved): ${stale}`,
+      () => reportFile,
+      (stale) => ({ ruleId: rule.id, details: { cycleKey: stale, kind } }),
+    );
   };
   const runtimeKeys = new Set(
     rule.checkRuntime !== false
@@ -164,18 +172,8 @@ const matchesExternalPrefix = (relPath, prefix) =>
     ? relPath.startsWith(prefix)
     : relPath === prefix || relPath.startsWith(`${prefix}/`);
 
-const checkInternalRankEdge = ({
-  rule,
-  file,
-  fromRank,
-  edge,
-  prefix,
-  add,
-  seenUpward,
-  seenSame,
-  allowedUpward,
-  allowedSame,
-}) => {
+const checkInternalRankEdge = (ctx, file, fromRank, edge) => {
+  const { rule, prefix, add, seenUpward, seenSame, allowedUpward, allowedSame } = ctx;
   const toRank = matchRankBucket(edge.resolvedFile.slice(prefix.length), rule.ranks);
   if (!toRank) return;
   const edgeKey = `${file.path} -> ${edge.resolvedFile}`;
@@ -193,30 +191,26 @@ const checkInternalRankEdge = ({
   }
   if (fromRank.rank < toRank.rank) {
     seenUpward.add(edgeKey);
-    if (!allowedUpward.has(edgeKey)) {
+    if (!allowedUpward.has(edgeKey))
       add(
         "error",
         file.path,
         `Lower rank ${fromRank.rank} (${fromRank.bucket}) imports higher rank ${toRank.rank} (${toRank.bucket}): ${edgeKey}`,
         { ruleId: rule.id, line: edge.line, details: { edgeKey } },
       );
-    }
-    return;
-  }
-  if (
+  } else if (
     rule.forbidSameRankCrossBucket &&
     fromRank.rank === toRank.rank &&
     fromRank.bucket !== toRank.bucket
   ) {
     seenSame.add(edgeKey);
-    if (!allowedSame.has(edgeKey)) {
+    if (!allowedSame.has(edgeKey))
       add(
         "error",
         file.path,
         `Same-rank cross-bucket import in rank ${fromRank.rank} (${fromRank.bucket} -> ${toRank.bucket}): ${edgeKey}`,
         { ruleId: rule.id, line: edge.line, details: { edgeKey } },
       );
-    }
   }
 };
 
@@ -228,50 +222,37 @@ const evaluateDirectoryRankRule = (graph, rule, add) => {
   const seenUpward = new Set();
   const seenSame = new Set();
   const seenExternal = new Set();
+  const ctx = { rule, prefix, add, seenUpward, seenSame, allowedUpward, allowedSame };
 
   const extConfig = rule.externalImports ?? null;
   const extScopeRoot = (extConfig?.scopeRoot ?? "").replace(/\/+$/, "");
   const extScopePrefix = extScopeRoot ? `${extScopeRoot}/` : "";
-  const normalizeExtPrefixes = (list) =>
+  const normExt = (list) =>
     (list ?? []).map((p) =>
       extScopePrefix && p.startsWith(extScopePrefix) ? p.slice(extScopePrefix.length) : p,
     );
-  const forbidExtPrefixes = normalizeExtPrefixes(extConfig?.forbidExternalPrefixes);
+  const forbidExtPrefixes = normExt(extConfig?.forbidExternalPrefixes);
   const allowedExtPrefixes = extConfig?.allowedExternalPrefixes
-    ? normalizeExtPrefixes(extConfig.allowedExternalPrefixes)
+    ? normExt(extConfig.allowedExternalPrefixes)
     : null;
 
   for (const file of graph.files.values()) {
     if (!file.path.startsWith(prefix) || (!rule.includeTests && file.isTest)) continue;
     const fromRel = file.path.slice(prefix.length);
     const fromRank = matchRankBucket(fromRel, rule.ranks);
-    if (!fromRank && rule.requireAllFilesAssigned) {
+    if (!fromRank && rule.requireAllFilesAssigned)
       add("error", file.path, `Unassigned file outside rank buckets in ${rule.id}: ${fromRel}`, {
         ruleId: rule.id,
       });
-    }
 
     for (const edge of file.edges) {
       if (rule.checkTypeEdges === false && edge.kind === "type") continue;
       if (edge.resolvedFile?.startsWith(prefix)) {
-        if (!fromRank) continue;
-        const target = graph.files.get(edge.resolvedFile);
-        if (!target || (!rule.includeTests && target.isTest)) continue;
-        checkInternalRankEdge({
-          rule,
-          file,
-          fromRank,
-          edge,
-          prefix,
-          add,
-          seenUpward,
-          seenSame,
-          allowedUpward,
-          allowedSame,
-        });
+        const target = fromRank ? graph.files.get(edge.resolvedFile) : null;
+        if (target && (rule.includeTests || !target.isTest))
+          checkInternalRankEdge(ctx, file, fromRank, edge);
         continue;
       }
-
       if (!extConfig) continue;
       const targetPath = edge.resolvedFile ?? edge.tentativeTargetPath;
       if (
@@ -308,13 +289,15 @@ const evaluateDirectoryRankRule = (graph, rule, add) => {
     ["upward-edge", allowedUpward, seenUpward],
     ["same-rank", allowedSame, seenSame],
     ["external-import", allowedExternal, seenExternal],
-  ]) {
-    for (const s of allowed)
-      if (!seen.has(s))
-        add("stale-ratchet", rule.root, `Stale ${label} ratchet in ${rule.id}: ${s}`, {
-          ruleId: rule.id,
-        });
-  }
+  ])
+    reportStale(
+      add,
+      allowed,
+      seen,
+      (s) => `Stale ${label} ratchet in ${rule.id}: ${s}`,
+      () => rule.root,
+      { ruleId: rule.id },
+    );
 };
 
 export const evaluateDirectoryRanks = (graph, policy) => {
@@ -335,19 +318,18 @@ export const evaluateTestkitIsolation = (graph, policy) => {
     compileGlob(r.endsWith("/**") ? r : `${r}/**`),
   );
   const testkitMatchers = (config.testkitMatchers ?? []).map(compileGlob);
-
   for (const file of graph.files.values()) {
     if (file.isTest || file.isTestkit || !prodMatchers.some((match) => match(file.path))) continue;
     for (const edge of file.edges) {
       const targetPath = edge.resolvedFile ?? edge.tentativeTargetPath ?? "";
       const target = edge.resolvedFile ? graph.files.get(edge.resolvedFile) : null;
-      const pointsToTestkit =
+      const isKit =
         target?.isTestkit ||
         target?.isTest ||
         (targetPath !== "" && testkitMatchers.some((match) => match(targetPath))) ||
         /(?:^|\/)testkit(?:\.[cm]?[jt]sx?)?(?:\/|$)/.test(edge.rawSpecifier) ||
         /\.testkit(?:\.[cm]?[jt]sx?)?$/.test(edge.rawSpecifier);
-      if (!pointsToTestkit) continue;
+      if (!isKit) continue;
       const edgeKey = `${file.path} -> ${edge.resolvedFile ?? edge.rawSpecifier}`;
       seen.add(edgeKey);
       if (!allowed.has(edgeKey)) {
@@ -358,8 +340,7 @@ export const evaluateTestkitIsolation = (graph, policy) => {
       }
     }
   }
-  for (const s of allowed)
-    if (!seen.has(s)) add("stale-ratchet", ".", `Stale testkit isolation ratchet entry: ${s}`);
+  reportStale(add, allowed, seen, (s) => `Stale testkit isolation ratchet entry: ${s}`);
   return findings;
 };
 
@@ -372,7 +353,6 @@ export const evaluatePackageManifests = (graph, policy) => {
     );
     const allowed = new Set(rule.allowedPackages ?? []);
     const seen = new Set();
-
     for (const ws of matched) {
       if (rule.forbidRootExport) {
         const exps = ws.manifest.exports;
@@ -409,11 +389,14 @@ export const evaluatePackageManifests = (graph, policy) => {
         }
       }
     }
-    for (const s of allowed)
-      if (!seen.has(s))
-        add("stale-ratchet", s, `Stale package manifest dependency ratchet in ${rule.id}: ${s}`, {
-          ruleId: rule.id,
-        });
+    reportStale(
+      add,
+      allowed,
+      seen,
+      (s) => `Stale package manifest dependency ratchet in ${rule.id}: ${s}`,
+      (s) => s,
+      { ruleId: rule.id },
+    );
   }
   return findings;
 };
@@ -425,14 +408,13 @@ export const evaluateDisallowedImports = (graph, policy) => {
     const specRegexes = (rule.forbidSpecifiers ?? []).map((p) => new RegExp(p));
     const allowed = new Set(rule.allowedEdges ?? []);
     const seen = new Set();
-
     for (const file of graph.files.values()) {
       if (
         !matchesAnyGlob(file.path, rule.from) ||
-        (!rule.includeTests && (file.isTest || file.isTestkit))
+        (!rule.includeTests && (file.isTest || file.isTestkit)) ||
+        (rule.excludeFrom && matchesAnyGlob(file.path, rule.excludeFrom))
       )
         continue;
-      if (rule.excludeFrom && matchesAnyGlob(file.path, rule.excludeFrom)) continue;
       for (const edge of file.edges) {
         if (rule.checkTypeEdges === false && edge.kind === "type") continue;
         const targetPath = edge.resolvedFile ?? edge.tentativeTargetPath ?? "";
@@ -449,49 +431,28 @@ export const evaluateDisallowedImports = (graph, policy) => {
             matchesAnyGlob(targetPath, rule.allowTargetPaths))
         )
           continue;
-
         const specKey = `${file.path} -> ${edge.rawSpecifier}`;
         const targetKey = targetPath ? `${file.path} -> ${targetPath}` : specKey;
         const allowKey = allowed.has(specKey) ? specKey : allowed.has(targetKey) ? targetKey : null;
         if (allowKey) seen.add(allowKey);
-        else {
+        else
           add("error", file.path, `${rule.description ?? rule.id}: ${specKey}`, {
             ruleId: rule.id,
             line: edge.line,
             details: { edgeKey: specKey, targetPath: targetPath || null, kind: edge.kind },
           });
-        }
       }
     }
-    for (const s of allowed)
-      if (!seen.has(s))
-        add("stale-ratchet", ".", `Stale disallowed-imports ratchet in ${rule.id}: ${s}`, {
-          ruleId: rule.id,
-        });
+    reportStale(
+      add,
+      allowed,
+      seen,
+      (s) => `Stale disallowed-imports ratchet in ${rule.id}: ${s}`,
+      () => ".",
+      { ruleId: rule.id },
+    );
   }
   return findings;
-};
-
-const INDEX_BASENAME_RE = /(?:^|\/)index\.(?:ts|tsx|mts|cts|js|mjs)$/;
-
-const collectWorkspaceEntrypoints = (graph) => {
-  if (graph.packageEntryFiles instanceof Set) return graph.packageEntryFiles;
-  const out = new Set();
-  const addTarget = (baseDir, value) => {
-    if (typeof value === "string") {
-      out.add(NodePath.posix.normalize(NodePath.posix.join(baseDir, toPosix(value))));
-    } else if (Array.isArray(value)) {
-      for (const item of value) addTarget(baseDir, item);
-    } else if (value && typeof value === "object") {
-      for (const item of Object.values(value)) addTarget(baseDir, item);
-    }
-  };
-  for (const ws of graph.workspaces ?? []) {
-    addTarget(ws.dir, ws.manifest?.exports);
-    addTarget(ws.dir, ws.manifest?.main);
-    addTarget(ws.dir, ws.manifest?.module);
-  }
-  return out;
 };
 
 export const evaluatePrivateBarrels = (graph, policy) => {
@@ -499,46 +460,52 @@ export const evaluatePrivateBarrels = (graph, policy) => {
   if (!config) return [];
   const findings = [];
   const add = createCollector(findings, "private-barrels");
-  const entrypoints = collectWorkspaceEntrypoints(graph);
+  const entrypoints =
+    graph.packageEntryFiles instanceof Set
+      ? graph.packageEntryFiles
+      : (() => {
+          const out = new Set();
+          for (const ws of graph.workspaces ?? [])
+            collectManifestEntrypoints(ws.manifest, ws.dir, out);
+          return out;
+        })();
   const allowed = new Set(config.allowedBarrels ?? []);
   const seen = new Set();
-
   for (const file of graph.files.values()) {
-    if (!matchesRootSet(file.path, config.roots)) continue;
-    if (file.isTest || file.isTestkit || file.isGenerated) continue;
-    if (matchesAnyGlob(file.path, config.excludePaths)) continue;
-    if (!INDEX_BASENAME_RE.test(file.path)) continue;
-    if (entrypoints.has(file.path)) continue;
-    if (!file.isPureBarrel) continue;
-
+    if (
+      !matchesRootSet(file.path, config.roots) ||
+      file.isTest ||
+      file.isTestkit ||
+      file.isGenerated ||
+      matchesAnyGlob(file.path, config.excludePaths) ||
+      !INDEX_BASENAME_RE.test(file.path) ||
+      entrypoints.has(file.path) ||
+      !file.isPureBarrel
+    )
+      continue;
     seen.add(file.path);
-    if (!allowed.has(file.path)) {
+    if (!allowed.has(file.path))
       add("error", file.path, `Disallowed private re-export barrel: ${file.path}`);
-    }
   }
-  for (const s of allowed) {
-    if (!seen.has(s)) {
-      add(
-        "stale-ratchet",
-        s,
-        `Stale private-barrel ratchet (removed or no longer a pure barrel): ${s}`,
-      );
-    }
-  }
+  reportStale(
+    add,
+    allowed,
+    seen,
+    (s) => `Stale private-barrel ratchet (removed or no longer a pure barrel): ${s}`,
+    (s) => s,
+  );
   return findings;
 };
 
 const normalizeRenameMap = (renamedFiles) => {
   const oldToNew = new Map();
   const newToOld = new Map();
-  if (!renamedFiles) return { oldToNew, newToOld };
-  const entries =
-    renamedFiles instanceof Map
-      ? renamedFiles.entries()
-      : Array.isArray(renamedFiles)
-        ? renamedFiles
-        : Object.entries(renamedFiles);
-  for (const [oldPath, newPath] of entries) {
+  const raw = !renamedFiles
+    ? []
+    : renamedFiles instanceof Map || Array.isArray(renamedFiles)
+      ? renamedFiles
+      : Object.entries(renamedFiles);
+  for (const [oldPath, newPath] of raw) {
     if (typeof oldPath === "string" && typeof newPath === "string") {
       oldToNew.set(oldPath, newPath);
       newToOld.set(newPath, oldPath);
@@ -547,49 +514,208 @@ const normalizeRenameMap = (renamedFiles) => {
   return { oldToNew, newToOld };
 };
 
-const indexById = (items) => {
-  const map = new Map();
-  for (const item of items ?? []) {
-    if (item?.id) map.set(item.id, item);
+const extractEdgeSource = (k) => (k.includes(" -> ") ? k.slice(0, k.indexOf(" -> ")) : k);
+const stripFnSuffix = (k) => (k.includes("#") ? k.slice(0, k.lastIndexOf("#")) : k);
+const isValidOwnerScope = (s) => typeof s === "string" && s.length > 0 && !/\s|[()]/.test(s);
+const matchesOwnerScope = (target, scope) => {
+  const clean = scope.replace(/\/+$/, "");
+  return (
+    matchesRootSet(target, [clean]) ||
+    (clean.endsWith("/**") && compileGlob(clean.slice(0, -3))(target))
+  );
+};
+const groupCoversTarget = (group, target) =>
+  Array.isArray(group?.scopes) &&
+  group.scopes.some((s) => isValidOwnerScope(s) && matchesOwnerScope(target, s));
+
+const selfT = (k) => [k];
+const edgeT = (k) => [extractEdgeSource(k)];
+const RATCHET_SPECS = [
+  ["map", "sizeBudgets", "maxLines", selfT, "path"],
+  ["map", "siblingBudgets", "maxSiblings", selfT, "none"],
+  ["map", "functionBudgets", "maxFunctionLines", (k) => [stripFnSuffix(k)], "fn"],
+  [
+    "rule",
+    "cycles",
+    ["allowedRuntimeCycles", "allowedTypeCycles"],
+    (k) => k.split(" <-> "),
+    "cycle",
+    (r) => r.root ?? r.roots?.[0] ?? ".",
+  ],
+  [
+    "rule",
+    "directoryRanks",
+    ["allowedUpwardEdges", "allowedSameRankEdges", "allowedExternalImports"],
+    edgeT,
+    "edge",
+    (r) => r.root ?? ".",
+  ],
+  ["rule", "packageManifestRules", ["allowedPackages"], edgeT, "none", () => "."],
+  ["rule", "disallowedImports", ["allowedEdges"], edgeT, "edge", () => "."],
+  [
+    "rule",
+    "rootFileAllowlists",
+    ["legacyAllowedFiles"],
+    (k, r) => [r?.directory ? `${r.directory.replace(/\/+$/, "")}/${k}` : k],
+    "none",
+    (r) => r.directory ?? ".",
+  ],
+  ["list", "testkitIsolation", "allowedImports", edgeT, "edge"],
+  ["list", "bannedDirectories", "allowedDirectories", selfT, "none"],
+  ["list", "privateBarrels", "allowedBarrels", selfT, "path", true],
+];
+
+const collectPolicyRatchetEntries = (policy) => {
+  const out = [];
+  const push = (section, key, targets, remap) => out.push({ section, key, targets, remap });
+  for (const [kind, sec, fld, toTargets, remap] of RATCHET_SPECS) {
+    if (kind === "map")
+      for (const k of Object.keys(policy[sec]?.[fld] ?? {}))
+        push(`${sec}.${fld}`, k, toTargets(k), remap);
+    else if (kind === "list")
+      for (const k of policy[sec]?.[fld] ?? []) push(`${sec}.${fld}`, k, toTargets(k), remap);
+    else
+      for (const r of policy[sec] ?? [])
+        for (const f of fld)
+          for (const k of r[f] ?? []) push(`${sec}.${r.id}.${f}`, k, toTargets(k, r), remap);
   }
-  return map;
+  return out;
 };
 
-const remapCycleKey = (cycleKey, oldToNew) =>
-  cycleKey
-    .split(" <-> ")
-    .map((part) => oldToNew.get(part) ?? part)
-    .sort()
-    .join(" <-> ");
+const isPlainObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
-const remapEdgeKey = (edgeKey, oldToNew) => {
-  const sep = edgeKey.indexOf(" -> ");
-  if (sep === -1) return edgeKey;
-  const from = edgeKey.slice(0, sep);
-  const to = edgeKey.slice(sep + 4);
-  return `${oldToNew.get(from) ?? from} -> ${oldToNew.get(to) ?? to}`;
-};
-
-const checkNumericBudgetExpansion = ({ add, label, baseMap, candidateMap, resolveRenamedKey }) => {
-  for (const [key, ceiling] of Object.entries(candidateMap ?? {})) {
-    let baseCeiling = Object.hasOwn(baseMap, key) ? baseMap[key] : undefined;
-    if (baseCeiling === undefined && resolveRenamedKey) {
-      const oldKey = resolveRenamedKey(key);
-      if (oldKey !== null && Object.hasOwn(baseMap, oldKey) && !Object.hasOwn(candidateMap, oldKey))
-        baseCeiling = baseMap[oldKey];
+export const evaluateRatchetOwners = (policy) => {
+  const findings = [];
+  const add = createCollector(findings, "ratchet-owners");
+  const owners = policy?.ratchetOwners;
+  if (!isPlainObject(owners)) {
+    add(
+      "error",
+      ".",
+      "Policy must define ratchetOwners mapping owner groups to { scopes, ownerCard, retirementGate }",
+    );
+    return findings;
+  }
+  const allScopes = [];
+  for (const [name, g] of Object.entries(owners)) {
+    if (!isPlainObject(g)) {
+      add("error", ".", `ratchetOwners.${name} must be an object`, { ruleId: name });
+      continue;
     }
-    if (baseCeiling === undefined) {
-      add("error", key, `Ratchet expansion in ${label}: new entry "${key}" (${ceiling})`, {
-        details: { label, key, ceiling },
-      });
-    } else if (ceiling > baseCeiling) {
+    const metaValid = ["ownerCard", "retirementGate"].every((f) => {
+      const ok = typeof g[f] === "string" && g[f].trim().length > 0;
+      if (!ok)
+        add("error", ".", `ratchetOwners.${name}.${f} must be a non-empty string`, {
+          ruleId: name,
+        });
+      return ok;
+    });
+    if (!Array.isArray(g.scopes) || g.scopes.length === 0) {
+      add("error", ".", `ratchetOwners.${name}.scopes must be a non-empty array`, { ruleId: name });
+      continue;
+    }
+    for (const s of g.scopes) {
+      if (!isValidOwnerScope(s))
+        add(
+          "error",
+          ".",
+          `ratchetOwners.${name}.scopes contains invalid scope pattern "${String(s)}"`,
+          { ruleId: name },
+        );
+      else if (metaValid) allScopes.push(s);
+    }
+  }
+  for (const e of collectPolicyRatchetEntries(policy)) {
+    if (!e.targets.every((t) => allScopes.some((s) => matchesOwnerScope(t, s))))
       add(
         "error",
-        key,
-        `Ratchet expansion in ${label}: raised ceiling for "${key}" (${baseCeiling} -> ${ceiling})`,
-        { details: { label, key, baseCeiling, ceiling } },
+        e.key,
+        `Ratchet entry in ${e.section} has no matching ratchetOwners scope: ${e.key}`,
+        { ruleId: e.section },
       );
-    }
+  }
+  return findings;
+};
+
+const remapByKind = (kind, key, map) => {
+  if (kind === "path") return map.get(key) ?? null;
+  if (kind === "fn") {
+    const sep = key.lastIndexOf("#");
+    const mapped = sep === -1 ? undefined : map.get(key.slice(0, sep));
+    return mapped !== undefined ? `${mapped}#${key.slice(sep + 1)}` : null;
+  }
+  if (kind === "cycle")
+    return key
+      .split(" <-> ")
+      .map((p) => map.get(p) ?? p)
+      .sort()
+      .join(" <-> ");
+  if (kind === "edge") {
+    const sep = key.indexOf(" -> ");
+    return sep === -1
+      ? key
+      : `${map.get(key.slice(0, sep)) ?? key.slice(0, sep)} -> ${map.get(key.slice(sep + 4)) ?? key.slice(sep + 4)}`;
+  }
+  return null;
+};
+
+const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld) => {
+  const baseOwners = basePolicy.ratchetOwners;
+  if (!isPlainObject(baseOwners)) return;
+  const candOwners = candidatePolicy.ratchetOwners;
+  if (!isPlainObject(candOwners)) {
+    add("error", ".", "Ratchet expansion in ratchetOwners: removed ratchetOwners map", {
+      details: { label: "ratchetOwners" },
+    });
+    return;
+  }
+  const baseEntries = new Map(
+    collectPolicyRatchetEntries(basePolicy).map((e) => [`${e.section}\0${e.key}`, e]),
+  );
+  const reported = new Set();
+  for (const entry of collectPolicyRatchetEntries(candidatePolicy)) {
+    const direct = baseEntries.get(`${entry.section}\0${entry.key}`);
+    const oldKey = direct ? null : remapByKind(entry.remap, entry.key, newToOld);
+    const baseEntry = direct ?? (oldKey ? baseEntries.get(`${entry.section}\0${oldKey}`) : null);
+    if (!baseEntry) continue;
+    const fail = (id, msg, label) => {
+      if (reported.has(id)) return;
+      reported.add(id);
+      add("error", entry.key, msg, { details: { label } });
+    };
+    entry.targets.forEach((candTarget, i) => {
+      const baseTarget = baseEntry.targets[i] ?? candTarget;
+      for (const [name, baseGroup] of Object.entries(baseOwners)) {
+        if (!groupCoversTarget(baseGroup, baseTarget)) continue;
+        const candGroup = candOwners[name];
+        if (!isPlainObject(candGroup)) {
+          fail(
+            `rm:${name}`,
+            `Ratchet expansion in ratchetOwners: removed "${name}" for "${entry.key}"`,
+            "ratchetOwners",
+          );
+          continue;
+        }
+        if (!groupCoversTarget(candGroup, candTarget))
+          fail(
+            `sc:${name}:${candTarget}`,
+            `Ratchet expansion in ratchetOwners.${name}: removed scope for "${entry.key}"`,
+            `ratchetOwners.${name}.scopes`,
+          );
+        for (const f of ["ownerCard", "retirementGate"]) {
+          if (
+            typeof candGroup[f] !== "string" ||
+            !candGroup[f].trim() ||
+            candGroup[f].trim() !== String(baseGroup[f] ?? "").trim()
+          )
+            fail(
+              `${f}:${name}`,
+              `Ratchet expansion in ratchetOwners.${name}: weakened ${f} for "${entry.key}"`,
+              `ratchetOwners.${name}.${f}`,
+            );
+        }
+      }
+    });
   }
 };
 
@@ -598,105 +724,68 @@ export const evaluateRatchetExpansion = ({ basePolicy, candidatePolicy, renamedF
   const findings = [];
   const add = createCollector(findings, "ratchet-expansion");
   const { oldToNew, newToOld } = normalizeRenameMap(renamedFiles);
-  const cycleRemap = (key) => remapCycleKey(key, oldToNew);
-  const edgeRemap = (key) => remapEdgeKey(key, oldToNew);
 
-  const checkList = ({ ruleId, file, label, baseList, candidateList, remap }) => {
+  const checkList = (label, baseList, candList, remap, file = ".", ruleId, oneToOne = false) => {
     const allowed = new Set(baseList ?? []);
-    const remapped = remap && oldToNew.size > 0 ? new Set((baseList ?? []).map(remap)) : allowed;
-    for (const entry of candidateList ?? []) {
-      if (!allowed.has(entry) && !remapped.has(entry)) {
-        add("error", file, `Ratchet expansion in ${label}: new entry "${entry}"`, {
-          ...(ruleId ? { ruleId } : {}),
-          details: { label, entry },
-        });
-      }
+    const candSet = new Set(candList ?? []);
+    const remapped =
+      !oneToOne && remap !== "none" && oldToNew.size > 0
+        ? new Set((baseList ?? []).map((x) => remapByKind(remap, x, oldToNew)))
+        : allowed;
+    for (const entry of candList ?? []) {
+      if (allowed.has(entry) || remapped.has(entry)) continue;
+      const oldEntry = oneToOne && remap !== "none" ? remapByKind(remap, entry, newToOld) : null;
+      if (oldEntry !== null && allowed.has(oldEntry) && !candSet.has(oldEntry)) continue;
+      add("error", file, `Ratchet expansion in ${label}: new entry "${entry}"`, {
+        ...(ruleId ? { ruleId } : {}),
+        details: { label, entry },
+      });
     }
   };
 
-  for (const spec of [
-    {
-      section: "cycles",
-      fields: ["allowedRuntimeCycles", "allowedTypeCycles"],
-      getFile: (r) => r.root ?? r.roots?.[0] ?? ".",
-      remap: cycleRemap,
-    },
-    {
-      section: "directoryRanks",
-      fields: ["allowedUpwardEdges", "allowedSameRankEdges", "allowedExternalImports"],
-      getFile: (r) => r.root ?? ".",
-      remap: edgeRemap,
-    },
-    { section: "packageManifestRules", fields: ["allowedPackages"], getFile: () => "." },
-    {
-      section: "disallowedImports",
-      fields: ["allowedEdges"],
-      getFile: () => ".",
-      remap: edgeRemap,
-    },
-    {
-      section: "rootFileAllowlists",
-      fields: ["legacyAllowedFiles"],
-      getFile: (r) => r.directory ?? ".",
-    },
-  ]) {
-    const byId = indexById(basePolicy[spec.section]);
-    for (const rule of candidatePolicy[spec.section] ?? []) {
-      const baseRule = byId.get(rule.id);
-      const file = spec.getFile(rule);
-      for (const field of spec.fields) {
-        checkList({
-          ruleId: rule.id,
-          file,
-          label: `${spec.section}.${rule.id}.${field}`,
-          baseList: baseRule?.[field],
-          candidateList: rule[field],
-          remap: spec.remap,
-        });
+  for (const [kind, sec, fld, , remap, extra] of RATCHET_SPECS) {
+    if (kind === "map") {
+      const baseMap = basePolicy[sec]?.[fld] ?? {};
+      const candMap = candidatePolicy[sec]?.[fld] ?? {};
+      const label = `${sec}.${fld}`;
+      for (const [key, ceiling] of Object.entries(candMap)) {
+        const oldKey = remap !== "none" ? remapByKind(remap, key, newToOld) : null;
+        const baseCeiling = Object.hasOwn(baseMap, key)
+          ? baseMap[key]
+          : oldKey !== null && Object.hasOwn(baseMap, oldKey) && !Object.hasOwn(candMap, oldKey)
+            ? baseMap[oldKey]
+            : undefined;
+        if (baseCeiling === undefined)
+          add("error", key, `Ratchet expansion in ${label}: new entry "${key}" (${ceiling})`, {
+            details: { label, key, ceiling },
+          });
+        else if (ceiling > baseCeiling)
+          add(
+            "error",
+            key,
+            `Ratchet expansion in ${label}: raised ceiling for "${key}" (${baseCeiling} -> ${ceiling})`,
+            { details: { label, key, baseCeiling, ceiling } },
+          );
+      }
+    } else if (kind === "list") {
+      checkList(
+        `${sec}.${fld}`,
+        basePolicy[sec]?.[fld],
+        candidatePolicy[sec]?.[fld],
+        remap,
+        ".",
+        undefined,
+        extra,
+      );
+    } else {
+      const byId = new Map((basePolicy[sec] ?? []).filter((x) => x?.id).map((x) => [x.id, x]));
+      for (const rule of candidatePolicy[sec] ?? []) {
+        const baseRule = byId.get(rule.id);
+        for (const f of fld)
+          checkList(`${sec}.${rule.id}.${f}`, baseRule?.[f], rule[f], remap, extra(rule), rule.id);
       }
     }
   }
-
-  for (const spec of [
-    { section: "testkitIsolation", field: "allowedImports", remap: edgeRemap },
-    { section: "bannedDirectories", field: "allowedDirectories" },
-    { section: "privateBarrels", field: "allowedBarrels" },
-  ]) {
-    checkList({
-      file: ".",
-      label: `${spec.section}.${spec.field}`,
-      baseList: basePolicy[spec.section]?.[spec.field],
-      candidateList: candidatePolicy[spec.section]?.[spec.field],
-      remap: spec.remap,
-    });
-  }
-
-  for (const spec of [
-    {
-      section: "sizeBudgets",
-      field: "maxLines",
-      resolveRenamedKey: (fp) => newToOld.get(fp) ?? null,
-    },
-    { section: "siblingBudgets", field: "maxSiblings" },
-    {
-      section: "functionBudgets",
-      field: "maxFunctionLines",
-      resolveRenamedKey: (fnKey) => {
-        const sep = fnKey.lastIndexOf("#");
-        if (sep === -1) return null;
-        const oldPath = newToOld.get(fnKey.slice(0, sep));
-        return oldPath !== undefined ? `${oldPath}#${fnKey.slice(sep + 1)}` : null;
-      },
-    },
-  ]) {
-    checkNumericBudgetExpansion({
-      add,
-      label: `${spec.section}.${spec.field}`,
-      baseMap: basePolicy[spec.section]?.[spec.field] ?? {},
-      candidateMap: candidatePolicy[spec.section]?.[spec.field] ?? {},
-      resolveRenamedKey: spec.resolveRenamedKey,
-    });
-  }
-
+  checkRatchetOwnersExpansion(add, basePolicy, candidatePolicy, newToOld);
   return findings;
 };
