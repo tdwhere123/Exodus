@@ -153,6 +153,17 @@ marketing-only `buildT3ProjectFileJsonSchema` helper, unexported the now-interna
 deploy, desktop/mobile/server/relay jobs, and generic source-control packages
 are unchanged.
 
+#### B4R1-4a — retire triage
+
+Deleted the T3 Triage feature end-to-end: server session/prompt/service,
+`t3 triage` CLI, shared playbook helpers, WS `server.prepareTriage` RPC,
+environment capability, client-runtime command, web/mobile command-palette
+entry and draft-hero/session retargeting, user docs, and
+`.github/TRIAGE_EXEMPTIONS.td`. Generic issue/PR “triage access” copy, GitHub
+`TRIAGE` permission, Linear workflow states, and workflow-step fixtures named
+`triage` stay. `feedback/` still lists `t3 triage` as a subject until that
+module is retired.
+
 ## Known limitations (B0)
 
 - Remote SSH installer in `packages/ssh/src/tunnel.ts` still uses
