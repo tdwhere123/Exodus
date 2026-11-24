@@ -4614,8 +4614,12 @@ describe("OrchestratorMcpService provider resolution", () => {
             expected: { instanceId: peerId, model: inherited.model, options: override },
           },
           {
-            name: "Antigravity model with a thinking suffix",
-            target: { providerInstanceId: antigravityId, model: "gemini-4-neon-high" },
+            name: "Antigravity model with explicit thinking",
+            target: {
+              providerInstanceId: antigravityId,
+              model: "gemini-4-neon",
+              options: { thought_level: "high" },
+            },
             expected: {
               instanceId: antigravityId,
               model: "gemini-4-neon",
@@ -4623,21 +4627,8 @@ describe("OrchestratorMcpService provider resolution", () => {
             },
           },
           {
-            name: "explicit Antigravity thinking overrides the suffix",
-            target: {
-              providerInstanceId: antigravityId,
-              model: "gemini-4-neon-high",
-              options: { thought_level: "medium" },
-            },
-            expected: {
-              instanceId: antigravityId,
-              model: "gemini-4-neon",
-              options: [{ id: "thought_level", value: "medium" }],
-            },
-          },
-          {
-            name: "clear Antigravity suffix options",
-            target: { providerInstanceId: antigravityId, model: "gemini-4-neon-high", options: {} },
+            name: "clear Antigravity options",
+            target: { providerInstanceId: antigravityId, model: "gemini-4-neon", options: {} },
             expected: { instanceId: antigravityId, model: "gemini-4-neon", options: [] },
           },
           {

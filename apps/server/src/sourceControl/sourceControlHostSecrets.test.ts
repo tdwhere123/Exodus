@@ -132,13 +132,11 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     const read = () => resolveSourceControlHostSecrets(resolver, hosts, "bitbucket");
     const usageLimitSources = {
       [UsageLimitSourceId.make("referenced")]: {
-        kind: "cliproxy",
         url: "https://hub.test",
-        managementKey: source("cliproxy#key"),
+        managementKey: source("hub#key"),
         enabled: true,
       },
       [UsageLimitSourceId.make("literal")]: {
-        kind: "cliproxy",
         url: "https://hub.test",
         managementKey: "plain-key",
         enabled: true,
@@ -166,7 +164,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
         maxLeaseMinutes: 60,
       },
     ];
-    cache.set("cliproxy#key", "stale");
+    cache.set("hub#key", "stale");
     cache.set("voice#key", "stale");
     cache.set("expo#token", "stale");
     cache.set("simlock#token", "stale");
@@ -186,7 +184,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
         simlockDeviceHosts,
       }),
     );
-    assert.isFalse(cache.has("cliproxy#key"));
+    assert.isFalse(cache.has("hub#key"));
     assert.isFalse(cache.has("voice#key"));
     assert.isFalse(cache.has("expo#token"));
     assert.isFalse(cache.has("simlock#token"));

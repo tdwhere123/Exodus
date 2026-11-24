@@ -25,11 +25,6 @@ export function containsSecretReference(value: unknown): boolean {
   return Object.values(value).some(containsSecretReference);
 }
 
-/** The literal a credential setting holds, or `""` when it names a secret instead. */
-export function settingsSecretLiteral(value: SettingsSecretValue | undefined): string {
-  return typeof value === "string" ? value : "";
-}
-
 export class SettingsSecretUnresolvedError extends Schema.TaggedError<SettingsSecretUnresolvedError>()(
   "SettingsSecretUnresolvedError",
   { provider: Schema.String },

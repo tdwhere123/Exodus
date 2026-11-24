@@ -74,7 +74,6 @@ function hub(
 ): UsageLimitSourceSnapshot {
   return {
     id: UsageLimitSourceId.make(label),
-    kind: "cliproxy",
     label,
     origin,
     checkedAt,

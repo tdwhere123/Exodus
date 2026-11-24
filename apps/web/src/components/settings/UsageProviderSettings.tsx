@@ -1,6 +1,5 @@
 import type { EnvironmentId, UnifiedSettings } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -14,15 +13,11 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { AddUsageLimitSourceDialog } from "./AddUsageLimitSourceDialog";
-import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-
-const CLI_PROXY_NAME = "CLI Proxy";
+import { useSearchableSetting } from "./settingsSearch";
 
 export function UsageProviderSettings({
   environmentId,
-  environmentLabel,
   sources,
   readOnly,
 }: {
@@ -34,62 +29,37 @@ export function UsageProviderSettings({
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [adding, setAdding] = useState(false);
   const entries = Object.entries(sources);
 
   return (
-    <>
-      <SettingsSection
-        {...searchableSetting("usage-providers")}
-        headerAction={
-          !readOnly ? (
-            <Button size="xs" variant="outline" onClick={() => setAdding(true)}>
-              <PlusIcon className="size-3" aria-hidden />
-              <T>Add hub</T>
-            </Button>
-          ) : null
-        }
-      >
-        {entries.length === 0 ? (
-          <SettingsRow title={gt("No hubs configured.")} />
-        ) : (
-          entries.map(([id, source]) => {
-            const label = source.label?.trim() || source.url;
-            return (
-              <SettingsRow
-                key={id}
-                title={label}
-                description={
-                  <span className="break-all">
-                    {source.enabled
-                      ? CLI_PROXY_NAME
-                      : gt("{name} · Disabled", { name: CLI_PROXY_NAME })}
-                    {label !== source.url ? ` · ${source.url}` : ""}
-                  </span>
-                }
-                control={
-                  !readOnly ? (
-                    <RemoveUsageProviderButton
-                      label={label}
-                      onConfirm={() => updateSettings({ usageLimitSources: { [id]: null } })}
-                    />
-                  ) : null
-                }
-              />
-            );
-          })
-        )}
-      </SettingsSection>
-      {adding && !readOnly ? (
-        <AddUsageLimitSourceDialog
-          open
-          onOpenChange={setAdding}
-          environmentId={environmentId}
-          environmentLabel={environmentLabel}
-          sources={sources}
-        />
-      ) : null}
-    </>
+    <SettingsSection {...searchableSetting("usage-providers")}>
+      {entries.length === 0 ? (
+        <SettingsRow title={gt("No hubs configured.")} />
+      ) : (
+        entries.map(([id, source]) => {
+          const label = source.label?.trim() || source.url;
+          return (
+            <SettingsRow
+              key={id}
+              title={label}
+              description={
+                <span className="break-all">
+                  {source.enabled ? source.url : gt("{url} · Disabled", { url: source.url })}
+                </span>
+              }
+              control={
+                !readOnly ? (
+                  <RemoveUsageProviderButton
+                    label={label}
+                    onConfirm={() => updateSettings({ usageLimitSources: { [id]: null } })}
+                  />
+                ) : null
+              }
+            />
+          );
+        })
+      )}
+    </SettingsSection>
   );
 }
 
@@ -117,8 +87,7 @@ function RemoveUsageProviderButton({
             <AlertDialogDescription>
               <T>
                 The hub's management key is deleted from this server. Its accounts leave the Limits
-                view; the hub itself is untouched. Add it again with the URL and key to bring them
-                back.
+                view; the hub itself is untouched.
               </T>
             </AlertDialogDescription>
           </AlertDialogHeader>
