@@ -47,8 +47,7 @@ export type ContextAssemblyResult =
   | {
       readonly kind: "rejected";
       readonly rejection: AssemblyRejection;
-      // Submission evidence is unobserved because assembly produced no payload.
-      readonly evidence: ContextAssemblyEvidence<"unknown">;
+      readonly evidence: ContextAssemblyEvidence<"rejected">;
     };
 
 export class PersonaContextLoader extends Context.Service<
@@ -68,7 +67,7 @@ type EvidenceDraft = {
   excludedMaterials: Array<ExcludedMaterial>;
 };
 
-function buildEvidence<Status extends "prepared" | "unknown">(
+function buildEvidence<Status extends "prepared" | "rejected">(
   draft: EvidenceDraft,
   budget: ContextBudget,
   status: Status,
@@ -77,7 +76,7 @@ function buildEvidence<Status extends "prepared" | "unknown">(
   selectedSources: ReadonlyArray<SelectedSource>,
 ): ContextAssemblyEvidence<Status> {
   const stableSectionStatus = draft.stableSectionStatus.map((section) =>
-    status === "unknown" && section.status === "included"
+    status === "rejected" && section.status === "included"
       ? { ...section, status: "not_included" as const }
       : section,
   );
@@ -241,7 +240,7 @@ const make = Effect.gen(function* () {
     const reject = (rejection: AssemblyRejection): ContextAssemblyResult => ({
       kind: "rejected",
       rejection,
-      evidence: buildEvidence(draft, budget, "unknown", currentRequest.length, 0, []),
+      evidence: buildEvidence(draft, budget, "rejected", currentRequest.length, 0, []),
     });
     const invalidField = budgetFields.find(
       (field) => !Number.isSafeInteger(budget[field]) || budget[field] < 0,

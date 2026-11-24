@@ -11,7 +11,6 @@ import {
   persona,
 } from "./ContextAssembler.testkit.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
-import { recordContextSubmission } from "./contextEvidence.ts";
 import type { LoadPersonaContext } from "./contextMaterial.ts";
 
 it.effect(
@@ -63,7 +62,7 @@ it.effect(
         assert.isFalse(second.stablePrefix.includes(volatile));
       }
       assert.include(second.currentRequest, "request:second at 2026-11-24T02:00:00Z");
-      assert.include(second.dynamicContext, "volatile task list");
+      assert.equal(second.dynamicContext, "");
     }).pipe(Effect.provide(layerWithPersona(load)));
   },
 );
@@ -211,7 +210,7 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("records body-free evidence and marks outcomes from prepared evidence", () =>
+it.effect("excludes source-less handoff bodies and records body-free evidence", () =>
   Effect.gen(function* () {
     const { assemble } = yield* ContextAssembler;
     const result = yield* assemble({
@@ -227,6 +226,14 @@ it.effect("records body-free evidence and marks outcomes from prepared evidence"
     assert(result.kind === "prepared");
     const { evidence } = result;
     assert.equal(evidence.status, "prepared");
+    assert.equal(result.dynamicContext, "");
+    assert.deepEqual(evidence.excludedMaterials, [
+      {
+        category: "handoff_summary",
+        materialKey: "handoff_summary:0",
+        reason: "unverified_handoff_source",
+      },
+    ]);
     assert.deepEqual(Object.keys(evidence).sort(), [
       "assemblyId",
       "budgetSummary",
@@ -247,14 +254,5 @@ it.effect("records body-free evidence and marks outcomes from prepared evidence"
     ]) {
       assert.notInclude(recorded, body);
     }
-    assert.deepEqual(recordContextSubmission(evidence, "submitted"), {
-      ...evidence,
-      status: "submitted",
-    });
-    assert.deepEqual(recordContextSubmission(evidence, "unknown"), {
-      ...evidence,
-      status: "unknown",
-    });
-    assert.equal(evidence.status, "prepared");
   }).pipe(Effect.provide(layer)),
 );

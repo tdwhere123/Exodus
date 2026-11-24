@@ -4,6 +4,7 @@ import {
   ProviderSessionId,
   RunAttemptId,
   RunId,
+  type ThreadId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
 } from "@t3tools/contracts";
@@ -38,6 +39,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   options: {
     readonly failPermit?: boolean;
     readonly failContext?: boolean;
+    readonly failAck?: boolean;
     readonly beforeContextFetch?: Effect.Effect<void>;
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
@@ -136,6 +138,7 @@ const openExecution = Effect.fn("GuardedPiFixture.openExecution")(function* (
           runtimePolicy,
         });
   return {
+    config,
     runtime,
     thread,
     modelSelection,
@@ -156,6 +159,7 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
   },
 ) {
   const {
+    config,
     runtime,
     thread,
     modelSelection,
@@ -190,7 +194,7 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     lastVisitedAt: null,
     deletedAt: null,
   } satisfies OrchestrationV2AppThread;
-  const start = (text: string) =>
+  const start = (text: string, senderThreadId?: ThreadId) =>
     Effect.gen(function* () {
       const turn = {
         appThread,
@@ -205,8 +209,9 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
           messageId: MessageId.make(`${runId}-message`),
           text,
           attachments: [],
-          createdBy: "user" as const,
-          creationSource: "web" as const,
+          createdBy: senderThreadId === undefined ? ("user" as const) : ("agent" as const),
+          creationSource: senderThreadId === undefined ? ("web" as const) : ("mcp" as const),
+          ...(senderThreadId === undefined ? {} : { senderThreadId }),
         },
         modelSelection,
         runtimePolicy,
@@ -226,7 +231,7 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     Stream.runCollect,
     Effect.map((events) => events.at(-1)),
   );
-  return { runId, runtime, thread, start, settle };
+  return { config, runId, runtime, thread, start, settle };
 });
 
 export function guardedCommand(harness: Effect.Success<ReturnType<typeof makePiTestHarness>>) {

@@ -1,4 +1,6 @@
 import {
+  EXECUTION_BARRIER_PATH,
+  EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
 } from "@t3tools/provider-core/server/mcpSession";
@@ -7,6 +9,7 @@ import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 export const PI_EXECUTION_GUARD_ENV = "T3_PI_EXECUTION_GUARD";
 
 export const PI_TRANSPORT_GUARD_SOURCE = String.raw`
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import http from "node:http";
@@ -43,7 +46,7 @@ if (readFileSync(context.bridge, "utf8") !== ${JSON.stringify(PI_T3_MCP_EXTENSIO
 const endpoint = new URL(context.endpoint);
 const mcp = new URL(context.mcp);
 if (endpoint.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(endpoint.hostname) ||
-    !endpoint.port || endpoint.pathname !== "/mcp/execution-permit" || endpoint.search ||
+    !endpoint.port || endpoint.pathname !== ${JSON.stringify(EXECUTION_BARRIER_PATH)} || endpoint.search ||
     endpoint.username || endpoint.password || endpoint.hash) {
   throw new Error("Pi execution guard requires the local permit endpoint.");
 }
@@ -70,10 +73,10 @@ const loopbackOptions = new Map([mcp.href,
 ].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
 
-async function permit(signal) {
+async function permit(url, signal) {
   const timeout = signalTimeout(5_000);
   const status = await new Promise((resolve, reject) => {
-    const request = localRequest(endpoint, {
+    const request = localRequest(url, {
       method: "POST", headers: permitHeaders, agent: false,
       signal: signal ? combineSignals([timeout, signal]) : timeout,
     }, (response) => {
@@ -243,6 +246,20 @@ const guardedApis = new Set([
   "mistral-conversations", "openai-codex-responses", "openai-completions", "openai-responses", "pi-messages",
 ]);
 const skillPaths = new Set(context.skillPaths);
+const promptContext = new AsyncLocalStorage();
+function framePrompt(text) {
+  const current = promptContext.getStore();
+  if (current === undefined) return text;
+  return text === current.original ? current.frame : current.frame + "Pi command expansion:\n" + text;
+}
+
+function frameCustomMessage(content) {
+  if (promptContext.getStore() === undefined) return content;
+  return typeof content === "string"
+    ? framePrompt(content)
+    : [{ type: "text", text: framePrompt("") }, ...content];
+}
+
 const guard = Object.freeze({
   installTransport(undici) {
     if (installedTransport) return;
@@ -257,7 +274,7 @@ const guard = Object.freeze({
   },
   async permit(signal) {
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
-    await permit(signal);
+    await permit(endpoint, signal);
   },
   async openWebSocket(url, options, signal) {
     await guard.permit(signal);
@@ -278,6 +295,9 @@ const guard = Object.freeze({
     bridgeReady = true;
   },
   bridgeToken: () => context.mcpToken,
+  withPromptContext: (frame, send) => promptContext.run(frame, send),
+  framePrompt,
+  frameCustomMessage,
   withManualCompactionContext,
   modelOptions(model, options) {
     if (!bridgeReady || !guardedApis.has(model.api) || model.provider + "/" + model.id !== context.model) {
@@ -336,12 +356,24 @@ const codingAgent = (source) => {
   patched = replaceOnce(patched,
     "updateSkillsFromPaths(skillPaths,metadataByPath){let skillsResult;",
     "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;");
+  patched = patchPromptFraming(patched);
   // A standalone native /compact starts without before_agent_start. Assemble its
   // instructions before acknowledging this Run; automatic compaction uses the agent turn's ack.
   return replaceOnce(patched,
     "async _runDefaultCompaction(preparation,model,customInstructions,signal,reason){let request=",
     'async _runDefaultCompaction(preparation,model,customInstructions,signal,reason){if(reason==="manual")customInstructions=await globalThis.__exodusTransportGuard.withManualCompactionContext(customInstructions,signal);let request=');
 };
+function patchPromptFraming(source) {
+  let patched = replaceOnce(source,
+    'activeCommands++,session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}}).catch',
+    'activeCommands++,globalThis.__exodusTransportGuard.withPromptContext(command.exodusContext,()=>session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}})).catch');
+  patched = replaceOnce(patched,
+    "expandPromptTemplate(expandedText,[...this.promptTemplates])),this.isStreaming)",
+    "expandPromptTemplate(expandedText,[...this.promptTemplates])),expandedText=globalThis.__exodusTransportGuard.framePrompt(expandedText),this.isStreaming)");
+  return replaceOnce(patched,
+    "content:message.content??[],display:message.display",
+    "content:globalThis.__exodusTransportGuard.frameCustomMessage(message.content??[]),display:message.display");
+}
 const codex = (source) => replaceOnce(
   replaceOnce(source,
     'return delete wsHeaders["OpenAI-Beta"],new Promise((resolve,reject)=>{let settled=!1,timeout,socket;try{socket=new WebSocketCtor(url,{headers:wsHeaders})}catch(error){reject(error instanceof Error?error:new Error(String(error)));return}',
@@ -363,5 +395,5 @@ registerHooks({
 });
 
 // Refuse to initialize Pi or its extensions until the Run credential works.
-await permit();
+await permit(new URL(${JSON.stringify(EXECUTION_BOOTSTRAP_PATH)}, endpoint));
 `;

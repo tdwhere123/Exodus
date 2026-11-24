@@ -4,15 +4,15 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { EnvironmentId, type ProviderInstanceId, type RunId } from "@t3tools/contracts";
 import {
   EXECUTION_BARRIER_PATH,
+  EXECUTION_BOOTSTRAP_PATH,
+  EXECUTION_CONTEXT_ACK_PATH,
   EXECUTION_CONTEXT_PATH,
   type McpProviderSessionConfig,
 } from "@t3tools/provider-core/server/mcpSession";
 import {
   ExecutionSnapshot,
-  isPersonaBearingBindingKind,
   type ExecutionCallerContext,
   type ExplicitPiModelSelection,
-  type PersonaVersionRefs,
 } from "@t3tools/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -30,12 +30,17 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { mainCaller, projectA } from "../authorization/Authorization.testkit.ts";
 import * as ExecutionPermitHttp from "../authorization/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
-import { noPersonaVersions } from "../context/stableContext.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
-import { associateExecutionRun, freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import {
+  associateExecutionRun,
+  freezeExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../runtime/executionSnapshots.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
-const decodeSnapshot = Schema.decodeEffect(ExecutionSnapshot);
+const decodeSnapshot = Schema.decodeEffect(
+  ExecutionSnapshot.mapFields(({ personaVersionRefs: _refs, ...fields }) => fields),
+);
 const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const mcpRequest = Effect.fn("ExecutionMcpFixture.request")(function* (
@@ -78,16 +83,6 @@ export const initializeMcp = Effect.fn("ExecutionMcpFixture.initialize")(functio
   return sessionId;
 });
 
-const frozenPersonaVersionRefs = Effect.fn("ExecutionHttpFixture.frozenPersonaVersionRefs")(
-  function* (caller: ExecutionCallerContext) {
-    const documents = Option.getOrUndefined(yield* Effect.serviceOption(PersonaDocuments));
-    if (documents === undefined || !isPersonaBearingBindingKind(caller.kind)) {
-      return noPersonaVersions;
-    }
-    return yield* documents.resolveVersionRefs(caller.botId);
-  },
-);
-
 export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(function* (input: {
   readonly runId: RunId;
   readonly ordinal: number;
@@ -96,7 +91,6 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
   readonly allowedToolIds?: readonly string[];
   readonly allowedSkillIds?: readonly string[];
   readonly caller?: ExecutionCallerContext;
-  readonly personaVersionRefs?: PersonaVersionRefs;
 }) {
   const { runId, ordinal, cwd, modelSelection } = input;
   const caller = input.caller ?? mainCaller;
@@ -127,7 +121,6 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
     allowedToolIds: input.allowedToolIds ?? [],
     allowedSkillIds: input.allowedSkillIds ?? [],
     toolPolicyRevision: 1,
-    personaVersionRefs: input.personaVersionRefs ?? (yield* frozenPersonaVersionRefs(caller)),
     createdAt: now,
   });
   if (
@@ -139,7 +132,8 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
     }))
   )
     return yield* Effect.die("The fixture Run could not bind its execution snapshot.");
-  return snapshot;
+  const frozen = yield* readExecutionSnapshot({ runId });
+  return frozen ?? (yield* Effect.die("The fixture Run has no frozen execution snapshot."));
 });
 
 export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(function* <A, E, R>(
@@ -147,6 +141,7 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
   options: {
     readonly failPermit?: boolean;
     readonly failContext?: boolean;
+    readonly failAck?: boolean;
     readonly beforeContextFetch?: Effect.Effect<void>;
   } = {},
 ) {
@@ -157,6 +152,7 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
     Layer.provide(
       Layer.mergeAll(
         NodeCrypto.layer,
+        ...(Option.isSome(sql) ? [Layer.succeed(SqlClient.SqlClient, sql.value)] : []),
         Layer.mock(ServerEnvironment.ServerEnvironment)({
           getEnvironmentId: Effect.succeed(EnvironmentId.make("execution-http")),
         }),
@@ -164,18 +160,17 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
     ),
   );
   const permits: number[] = [];
+  const bootstraps: number[] = [];
   const denied = yield* Deferred.make<void>();
-  const permitRoute =
-    options.failPermit === true
-      ? HttpRouter.add(
-          "POST",
-          EXECUTION_BARRIER_PATH,
-          Effect.succeed(HttpServerResponse.empty({ status: 503 })),
-        )
-      : ExecutionPermitHttp.layer;
   const recordPermit = HttpRouter.middleware()((effect) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
+      if (request.url === EXECUTION_BOOTSTRAP_PATH && options.failPermit === true) {
+        return HttpServerResponse.empty({ status: 503 });
+      }
+      if (request.url === EXECUTION_CONTEXT_ACK_PATH && options.failAck === true) {
+        return HttpServerResponse.empty({ status: 503 });
+      }
       if (request.url === EXECUTION_CONTEXT_PATH) {
         if (options.beforeContextFetch !== undefined) yield* options.beforeContextFetch;
         if (options.failContext === true) return HttpServerResponse.empty({ status: 503 });
@@ -185,6 +180,7 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
       Effect.tap((response) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.url === EXECUTION_BOOTSTRAP_PATH) bootstraps.push(response.status);
           if (request.url !== EXECUTION_BARRIER_PATH) return;
           permits.push(response.status);
           if (response.status === 403) yield* Deferred.succeed(denied, undefined);
@@ -196,7 +192,7 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
     HttpRouter.serve(
       Layer.merge(
         McpHttpServer.layerMcpTransport(registrations),
-        permitRoute.pipe(Layer.provide(recordPermit)),
+        ExecutionPermitHttp.layer.pipe(Layer.provide(recordPermit)),
       ).pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -214,6 +210,7 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
   return {
     registry,
     permits: permits as readonly number[],
+    bootstraps: bootstraps as readonly number[],
     awaitDenial: Deferred.await(denied),
     issue: Effect.fn("ExecutionHttpFixture.issue")(function (
       runId: RunId,

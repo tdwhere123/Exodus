@@ -21,7 +21,6 @@ import {
   revokeProject,
 } from "../authorization/Authorization.testkit.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
-import { freezePersonaVersionRefs } from "../persona/personaFreeze.ts";
 import { fixture, launch } from "./piGuardedSession.testkit.ts";
 import { piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
@@ -175,7 +174,8 @@ it.live("trims over-budget dynamic context without truncating persona", () =>
     ];
     const session = yield* launch(pi, { references, budget });
     yield* revokeProject("revoke-dynamic-b", { projectId: projectB });
-    const refs = yield* freezePersonaVersionRefs(botId, mainCaller.kind);
+    const documents = yield* PersonaDocuments;
+    const refs = yield* documents.resolveVersionRefs(botId);
     const prepared = yield* assembleExodusTurn({
       caller: mainCaller,
       personaVersionRefs: refs,

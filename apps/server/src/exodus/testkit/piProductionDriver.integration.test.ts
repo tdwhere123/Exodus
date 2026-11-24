@@ -29,6 +29,7 @@ import {
   revokeProject,
 } from "../authorization/Authorization.testkit.ts";
 import { openSourceReader } from "../sources/SourceReader.ts";
+import { persistProjectSource, projectSource } from "../context/ContextAssembler.testkit.ts";
 import { initializeMcp, mcpRequest } from "./executionHttpTestkit.ts";
 import { requirePinnedPiExecutable } from "./piTestHarness.ts";
 import { startLocalCodexEndpoint } from "./localModelEndpoint.ts";
@@ -309,7 +310,7 @@ describe("Pinned Pi production driver orchestration", () => {
         }).pipe(Effect.result);
         expect(opened._tag).toBe("Failure");
         expect(pi.harness.endpoint.requestCount).toBe(0);
-        if (failure === "failingPermit") expect(pi.http.permits).toContain(503);
+        if (failure === "failingPermit") expect(pi.http.bootstraps).toContain(503);
       }).pipe(Effect.provide(layer)),
   );
 
@@ -474,6 +475,26 @@ describe("Pinned Pi production driver orchestration", () => {
           }),
         ]),
       });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.live("frames an agent's native skill expansion with attributed context", () =>
+    Effect.gen(function* () {
+      const pi = yield* fixture([{ chunks: [{ text: "Skill answer" }] }]);
+      const { catalog } = yield* writeProjectSkills(pi);
+      const source = projectSource("slash-reference");
+      yield* persistProjectSource(source);
+      const session = yield* launch(pi, {
+        catalog,
+        references: [{ category: "explicit_reference", source, text: "Verified dynamic material" }],
+      });
+      const sender = ThreadId.make("thread:skill-sender");
+      yield* session.start("/skill:approved slash argument", sender);
+      expect(yield* session.settle).toMatchObject({ status: "completed" });
+      const payload = JSON.stringify(pi.harness.endpoint.requests[0]?.body);
+      expect(payload).toMatch(
+        /## identity_and_scene.*Verified dynamic material.*## current_request.*thread:skill-sender.*\/skill:approved slash argument.*Pi command expansion:.*<skill name=/,
+      );
     }).pipe(Effect.provide(layer)),
   );
 });

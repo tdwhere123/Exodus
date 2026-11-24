@@ -303,6 +303,7 @@ export function layerWithRegistry<Error>(
     readonly executionMcp?: {
       readonly registry: McpSessionRegistry.McpSessionRegistry["Service"];
       readonly sessions: McpProviderSessions.McpProviderSessions["Service"];
+      readonly documents: PersonaDocuments.PersonaDocuments["Service"];
     };
     /** Lets a test hold a projection read open to order concurrent dispatches. */
     readonly wrapProjectionStore?: (
@@ -345,9 +346,7 @@ export function layerWithRegistry<Error>(
               layerAuthorization,
               layerDatabase,
               SecureRandom.layerWebCrypto,
-              PersonaDocuments.layer.pipe(
-                Layer.provide(Layer.merge(layerServerConfig, NodeServices.layer)),
-              ),
+              Layer.succeed(PersonaDocuments.PersonaDocuments, options.executionMcp.documents),
             ),
           ),
         );

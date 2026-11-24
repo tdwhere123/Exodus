@@ -2227,13 +2227,15 @@ export const layer: Layer.Layer<
       const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
+          const protectedExecution = snapshot !== undefined;
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
             deferInline: compact || slashCommand,
+            requireSourceAuthorization: protectedExecution,
             providerThread: runningProviderThread,
             budget,
             alreadyDeliveredItemIds: deliveredItemIds,
-            ...(snapshot !== undefined || session.injectHistory === undefined
+            ...(protectedExecution || session.injectHistory === undefined
               ? {}
               : {
                   inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
@@ -2248,7 +2250,7 @@ export const layer: Layer.Layer<
 
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
-            sideChatHandoff === undefined || compact || slashCommand
+            sideChatHandoff === undefined || compact || slashCommand || protectedExecution
               ? ""
               : sideChatHandoff.summaryText;
           // Record inline handoffs before startTurn so an immediate dropped terminal can restore them.
@@ -2260,7 +2262,7 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [delivery.context, sideChatContext, protectedExecution ? "" : restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2268,36 +2270,32 @@ export const layer: Layer.Layer<
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
-            compact || slashCommand
+            compact || slashCommand || protectedExecution
               ? []
               : retryHandoff.attachments.filter(
                   (missed) =>
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
           // Like pending history, pending images need a prompt; native resume carries none.
-          const protectedPrompt = snapshot !== undefined && !compact;
+          const protectedPrompt = protectedExecution && !compact;
           const prompted = context !== "" || missedAttachments.length > 0 || protectedPrompt;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
-          const text = slashCommand
-            ? userText
-            : withInlineContext(protectedPrompt ? "" : context, requestText);
-          let handoffDelivered = true;
+          const text = slashCommand ? userText : withInlineContext(context, requestText);
+          const excludedHistory =
+            delivery.excludedUnverifiedHistory ||
+            (protectedExecution &&
+              (sideChatHandoff !== undefined ||
+                restartNote !== "" ||
+                retryHandoff.attachments.length > 0));
           const boundSession = bindExodusTurnSession(session, {
             services: exodusTurnServices,
             snapshot,
             threadId: projection.thread.id,
-            references:
-              context === "" || compact || slashCommand
-                ? []
-                : [{ category: "handoff_summary", author: { kind: "system" }, text: context }],
-            onPrepared: (prepared) => {
-              if (context !== "" && prepared.dynamicContext === "") {
-                handoffDelivered = false;
-                inlineDeliveredHandoffs = [];
-              }
-            },
+            references: excludedHistory
+              ? [{ category: "handoff_summary", author: { kind: "system" }, text: "" }]
+              : [],
           });
           const start = compact ? boundSession.compactThread! : boundSession.startTurn;
           const operation =
@@ -2344,9 +2342,8 @@ export const layer: Layer.Layer<
               const nativeThreadId = runningProviderThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(
                 [
-                  handoffDelivered ? delivery.delivered : delivery.unsent,
-                  ...(!handoffDelivered ||
-                  sideChatContext === "" ||
+                  delivery.delivered,
+                  ...(sideChatContext === "" ||
                   sideChatHandoff === undefined ||
                   nativeThreadId == null
                     ? []
@@ -2445,6 +2442,7 @@ export const layer: Layer.Layer<
           ...(message.senderThreadId === undefined
             ? {}
             : { senderThreadId: message.senderThreadId }),
+          ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
         },
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,

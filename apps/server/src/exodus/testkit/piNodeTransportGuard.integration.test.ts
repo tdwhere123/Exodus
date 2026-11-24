@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixture measures actual loopback socket traffic.
 import { expect, it } from "@effect/vitest";
+import {
+  EXECUTION_CONTEXT_ACK_PATH,
+  EXECUTION_CONTEXT_PATH,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Stream from "effect/Stream";
@@ -94,7 +98,8 @@ it.live.each([
       const endpoint = yield* startEndpoint(secure);
       const deniedEndpoint = yield* startEndpoint(secure);
       const pi = yield* fixture([]);
-      yield* launch(pi);
+      const { config } = yield* launch(pi);
+      yield* config.execution!.armContext!("Transport fixture");
       const release = yield* Deferred.make<Uint8Array>();
       const probe = yield* spawnProbe(
         guardedCommand(pi.harness),
@@ -103,6 +108,15 @@ it.live.each([
       import { once } from "node:events";
       const guard = globalThis.__exodusTransportGuard;
       guard.enableBridge(guard.bridgeToken());
+      const mcp = ${JSON.stringify(config.endpoint)};
+      const contextRequest = (path, body) => fetch(new URL(path, mcp), {
+        method: "POST",
+        headers: { authorization: "Bearer " + guard.bridgeToken(), "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const { deliveryId } = await (await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_PATH)})).json();
+      const ack = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, { deliveryId });
+      if (ack.status !== 204) throw new Error("Expected acknowledged transport fixture context");
       const options = ${JSON.stringify(secure ? { rejectUnauthorized: false } : {})};
       const url = ${JSON.stringify(endpoint.url)};
       function discard(response) {
@@ -147,7 +161,8 @@ it.live.each([
         ),
         Stream.runCollect,
       );
-      expect(yield* probe.exitCode).toBe(0);
+      const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+      expect(yield* probe.exitCode, diagnostic).toBe(0);
       expect(output).toEqual(["socket-ready", "Exodus denied this Pi execution send."]);
       expect(endpoint.traffic()).toEqual({ requests: 2, bytes: expect.any(Number) });
       expect(endpoint.traffic().bytes).toBeGreaterThan(0);

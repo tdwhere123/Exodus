@@ -11,9 +11,7 @@ import {
   type PersonaOwner,
 } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 export const PERSONA_DIRECTORY = "persona";
@@ -46,7 +44,6 @@ export class PersonaRevisionNotFoundError extends Schema.TaggedError<PersonaRevi
 }
 
 export interface PersonaFileContext {
-  readonly fs: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly root: string;
 }
@@ -89,14 +86,6 @@ export const blobRelativePath = (
 export const personaRootFromStateDir = (path: Path.Path, stateDir: string) =>
   path.join(stateDir, PERSONA_DIRECTORY);
 
-export const isInsideRoot = (path: Path.Path, candidate: string, root: string) => {
-  const relative = path.relative(root, candidate);
-  return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  );
-};
-
 export const assertSafeRelativePath = Effect.fn("PersonaFiles.assertSafeRelativePath")(function* (
   relativePath: string,
   documentKind: PersonaDocumentKind,
@@ -117,41 +106,4 @@ export const assertSafeRelativePath = Effect.fn("PersonaFiles.assertSafeRelative
   }
   if (!DIGEST_PATTERN.test(segments.at(-1)!)) return yield* escaped;
   return segments;
-});
-
-const mapReadError = (
-  error: PlatformError.PlatformError,
-  documentKind: PersonaDocumentKind,
-  revision: Revision | null,
-) =>
-  error.reason._tag === "NotFound"
-    ? new PersonaIntegrityError({ anomaly: "missing", documentKind, revision })
-    : new PersonaStorageError({ operation: "read", cause: error });
-
-export const resolveBlobPath = Effect.fn("PersonaFiles.resolveBlobPath")(function* (input: {
-  readonly files: PersonaFileContext;
-  readonly relativePath: string;
-  readonly documentKind: PersonaDocumentKind;
-  readonly revision: Revision | null;
-}) {
-  const segments = yield* assertSafeRelativePath(
-    input.relativePath,
-    input.documentKind,
-    input.revision,
-  );
-  const { fs, path, root } = input.files;
-  const realRoot = yield* fs.realPath(root).pipe(
-    Effect.catchTags({
-      PlatformError: (error) => mapReadError(error, input.documentKind, input.revision),
-    }),
-  );
-  const candidate = path.resolve(root, ...segments);
-  if (!isInsideRoot(path, candidate, realRoot)) {
-    return yield* new PersonaIntegrityError({
-      anomaly: "escaped",
-      documentKind: input.documentKind,
-      revision: input.revision,
-    });
-  }
-  return { realRoot, candidate, segments };
 });

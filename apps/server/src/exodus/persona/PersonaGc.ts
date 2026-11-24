@@ -4,17 +4,22 @@ import {
   type PersonaDeleteRetention,
   type PersonaGcReport,
 } from "@t3tools/contracts/exodus";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
-import type * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import {
+  hasCode,
+  isUnsafePath,
+  withinPersonaDirectories,
+  withPinnedDirectory,
+} from "./PersonaDirectories.ts";
+import {
   PERSONA_TEMP_PREFIX,
   botPersonaDirectory,
   PersonaStorageError,
-  isInsideRoot,
   type PersonaFileContext,
 } from "./PersonaFiles.ts";
 import { listBotRevisions, listRelativePaths, snapshotPersonaRefs } from "./PersonaStore.ts";
@@ -106,78 +111,56 @@ const sqlClearPointers = Effect.fn("PersonaGc.clearPointers")(function* (botId: 
   `;
 });
 
-type CollectedFile = { readonly absolute: string; readonly relative: string };
+const skipUnavailableDirectory = (cause: unknown) => {
+  if (hasCode(cause, "ENOENT") || isUnsafePath(cause)) return 0;
+  throw cause;
+};
 
-const collectFiles = Effect.fn("PersonaGc.collectFiles")(function* (
-  files: PersonaFileContext,
+const isPersonaStorageError = Schema.is(PersonaStorageError);
+
+async function sweepDirectory(
   directory: string,
-  acc: Array<CollectedFile>,
-): Effect.fn.Return<Array<CollectedFile>, PlatformError.PlatformError> {
-  const { fs, path, root } = files;
-  const realDirectory = yield* fs.realPath(directory).pipe(
-    Effect.catchTags({
-      PlatformError: (error) =>
-        error.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(error),
-    }),
-  );
-  if (realDirectory !== directory) return acc;
-  const names = yield* fs.readDirectory(directory).pipe(
-    Effect.catchTags({
-      PlatformError: (error) =>
-        error.reason._tag === "NotFound" ? Effect.succeed([]) : Effect.fail(error),
-    }),
-  );
-  for (const name of names) {
-    const absolute = path.join(directory, name);
-    if (!isInsideRoot(path, absolute, root)) continue;
-    const info = yield* fs.stat(absolute);
-    if (info.type === "Directory") {
-      const real = yield* fs.realPath(absolute).pipe(
-        Effect.catchTags({
-          PlatformError: (error) =>
-            error.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(error),
-        }),
-      );
-      if (real !== absolute) continue;
-      yield* collectFiles(files, absolute, acc);
-      continue;
+  prefix: string,
+  referenced: ReadonlySet<string>,
+): Promise<number> {
+  let removed = 0;
+  for (const entry of await NodeFSP.readdir(directory, { withFileTypes: true })) {
+    const target = `${directory}/${entry.name}`;
+    const relative = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) {
+      removed += await withPinnedDirectory(target, false, (pinned) =>
+        sweepDirectory(pinned, `${relative}/`, referenced),
+      ).catch(skipUnavailableDirectory);
+    } else if (entry.name.startsWith(PERSONA_TEMP_PREFIX) || !referenced.has(relative)) {
+      try {
+        await NodeFSP.unlink(target);
+        removed += 1;
+      } catch (cause) {
+        if (!hasCode(cause, "ENOENT") && !hasCode(cause, "EISDIR")) {
+          throw new PersonaStorageError({ operation: "remove", cause });
+        }
+      }
     }
-    acc.push({ absolute, relative: toPosix(path.relative(root, absolute)) });
   }
-  return acc;
-});
-
-const toPosix = (relative: string) => relative.split("\\").join("/");
+  return removed;
+}
 
 export const sweepUnreferencedFiles = Effect.fn("PersonaGc.sweepUnreferencedFiles")(function* (
   files: PersonaFileContext,
   botId?: BotId,
 ): Effect.fn.Return<PersonaGcReport, PersonaStorageError | SqlError, SqlClient.SqlClient> {
   const referenced = new Set(yield* listRelativePaths());
-  const directory =
-    botId === undefined ? files.root : files.path.join(files.root, botPersonaDirectory(botId));
-  const found = yield* collectFiles(files, directory, []).pipe(
-    Effect.catchTags({
-      PlatformError: (cause) => new PersonaStorageError({ operation: "list", cause }),
-    }),
-  );
-  let removed = 0;
-  for (const entry of found) {
-    const name = files.path.basename(entry.absolute);
-    const orphan = name.startsWith(PERSONA_TEMP_PREFIX) || !referenced.has(entry.relative);
-    if (!orphan) continue;
-    yield* removeFile(files.fs, entry.absolute).pipe(Effect.uninterruptible);
-    removed += 1;
-  }
+  const platform = yield* HostProcess.Platform;
+  const botDirectory = botId === undefined ? undefined : botPersonaDirectory(botId);
+  const removed = yield* Effect.tryPromise({
+    try: () =>
+      withinPersonaDirectories(files, platform, botDirectory?.split("/") ?? [], false, (pinned) =>
+        sweepDirectory(pinned, botDirectory === undefined ? "" : `${botDirectory}/`, referenced),
+      ).catch(skipUnavailableDirectory),
+    catch: (cause) =>
+      isPersonaStorageError(cause) ? cause : new PersonaStorageError({ operation: "list", cause }),
+  }).pipe(Effect.uninterruptible);
   return { removed };
 });
-
-const removeFile = (fs: FileSystem.FileSystem, absolute: string) =>
-  fs.remove(absolute).pipe(
-    Effect.catchTags({
-      PlatformError: (error) =>
-        error.reason._tag === "NotFound"
-          ? Effect.void
-          : new PersonaStorageError({ operation: "remove", cause: error }),
-    }),
-  );
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Sweep through pinned directory descriptors.
+import * as NodeFSP from "node:fs/promises";

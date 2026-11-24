@@ -88,7 +88,7 @@ it.effect(
       const { assemble } = yield* ContextAssembler;
       const handoff = {
         category: "handoff_summary",
-        author: { kind: "system" },
+        source: projectSource("handoff"),
         text: "keep handoff",
       } as const;
       const newer = {
@@ -106,7 +106,9 @@ it.effect(
         source: projectSource("newest"),
         text: "drop later only when needed",
       } as const;
-      yield* Effect.forEach([old, newer, newest], ({ source }) => persistProjectSource(source));
+      yield* Effect.forEach([handoff, old, newer, newest], ({ source }) =>
+        persistProjectSource(source),
+      );
       const baseline = yield* assemble({ ...input, references: [handoff, newest] });
       assert(baseline.kind === "prepared");
       const { stableChars, currentRequestChars, dynamicChars, reservedOutputBudget } =

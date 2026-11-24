@@ -41,7 +41,6 @@ import * as ExecutionPermitHttp from "../authorization/ExecutionPermitHttp.ts";
 import * as Effect from "effect/Effect";
 
 const dependencies = Layer.mergeAll(
-  ServerSettings.layerTest(),
   ModelManifest.layerTest,
   ManagedPolicy.layerTest(),
   ProjectStore.layer,
@@ -93,7 +92,7 @@ const layerRuntime = HttpRouter.serve(
     disableLogger: true,
   },
 ).pipe(
-  Layer.provideMerge(RuntimeLayer.layerProduction),
+  Layer.provideMerge(Layer.merge(RuntimeLayer.layerProduction, RuntimeLayer.layerEventSink)),
   Layer.provideMerge(McpSessionRegistry.layer),
   Layer.provide(NodeHttpServer.layerTest),
   Layer.provideMerge(dependencies),
@@ -101,6 +100,11 @@ const layerRuntime = HttpRouter.serve(
 
 export const productionPiLayer = (pi: Effect.Success<ReturnType<typeof makePiTestHarness>>) =>
   layerRuntime.pipe(
+    Layer.provide(
+      ServerSettings.layerTest({
+        providerInstances: { [pi.instanceId]: { driver: "pi", enabled: true } },
+      }),
+    ),
     Layer.provide(
       Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
         getInstance: (id: ProviderInstanceId) =>

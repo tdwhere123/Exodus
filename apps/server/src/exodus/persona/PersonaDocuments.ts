@@ -17,7 +17,6 @@ import type {
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -101,10 +100,9 @@ export class PersonaDocuments extends Context.Service<
 >()("t3/exodus/persona/PersonaDocuments") {}
 
 const make = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
-  const files: PersonaFileContext = { fs, path, root: personaRootFromStateDir(path, stateDir) };
+  const files: PersonaFileContext = { path, root: personaRootFromStateDir(path, stateDir) };
 
   const reads = personaReads(files);
   const mutations = personaMutations(files, reads);

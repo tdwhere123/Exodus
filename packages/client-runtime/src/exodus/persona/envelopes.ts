@@ -1,11 +1,9 @@
 import {
-  EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_WS_METHODS,
   EditAboutMeCommand,
   ResetPersonaDocumentCommand,
   RevertPersonaDocumentCommand,
   type CommandEnvelope,
-  type PersonaCurrentQueryRequest,
   type PersonaDocumentSelector,
   type Revision,
 } from "@t3tools/contracts/exodus";
@@ -67,13 +65,3 @@ export const makeResetPersonaEnvelope = (input: {
       expectedRevision: input.expectedRevision,
     },
   });
-
-export const personaCurrentQuery = {
-  method: EXODUS_PERSONA_QUERY_METHODS.current,
-  request: (input: PersonaCurrentQueryRequest): PersonaCurrentQueryRequest => input,
-};
-
-export const personaHistoryQuery = {
-  method: EXODUS_PERSONA_QUERY_METHODS.history,
-  request: (selector: PersonaDocumentSelector) => ({ selector }),
-};

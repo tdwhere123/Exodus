@@ -15,6 +15,7 @@ export interface ExecutionRunIdentity {
 }
 
 export const EXECUTION_BARRIER_PATH = "/mcp/execution-permit";
+export const EXECUTION_BOOTSTRAP_PATH = "/mcp/execution-permit/bootstrap";
 export const EXECUTION_CONTEXT_PATH = "/mcp/execution-context";
 export const EXECUTION_CONTEXT_ACK_PATH = "/mcp/execution-context/ack";
 

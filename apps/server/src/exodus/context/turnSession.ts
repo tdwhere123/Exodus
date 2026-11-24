@@ -1,8 +1,7 @@
-import type { ThreadId } from "@t3tools/contracts";
+import { withMessageSenderNote, type ThreadId } from "@t3tools/contracts";
 import type { ExecutionSnapshot } from "@t3tools/contracts/exodus";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -10,7 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
-import { persistContextEvidence, recordContextSubmission } from "./contextEvidence.ts";
+import { persistContextEvidence, settlePreparedContextEvidence } from "./contextEvidence.ts";
 import {
   ExodusTurnPrepareError,
   assembleExodusTurn,
@@ -33,6 +32,19 @@ export const getExodusTurnServices = Effect.fn("ExodusTurnContext.getServices")(
 });
 
 type TurnServices = Effect.Success<ReturnType<typeof getExodusTurnServices>>;
+
+function currentRequest(message: TurnInput["message"]) {
+  const sender = /^\s*\//.test(message.text) ? withMessageSenderNote(message, "") : "";
+  return {
+    author: {
+      kind:
+        message.createdBy === "user" && message.scheduledTaskId === undefined
+          ? ("user" as const)
+          : ("system" as const),
+    },
+    text: sender === "" ? message.text : `${sender}\n\n${message.text}`,
+  };
+}
 
 const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(function* (
   services: TurnServices,
@@ -68,10 +80,7 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
     caller,
     personaVersionRefs: snapshot.personaVersionRefs,
     allowedToolIds: snapshot.allowedToolIds,
-    current: {
-      author: { kind: turn.message.createdBy === "user" ? "user" : "system" },
-      text: turn.message.text,
-    },
+    current: currentRequest(turn.message),
     references,
     ...(budget === undefined ? {} : { budget }),
   }).pipe(Effect.provideService(ContextAssembler, assembler));
@@ -112,14 +121,11 @@ export const deliverExodusTurn = Effect.fn("ExodusTurnContext.deliver")(function
     return yield* new ExodusTurnPrepareError({ reason: result.rejection.kind });
   }
   yield* persist(result.evidence);
-  return yield* send(assembledTurnInput(turn, result)).pipe(
-    Effect.onExit((exit) =>
-      persist(
-        recordContextSubmission(result.evidence, Exit.isSuccess(exit) ? "submitted" : "unknown"),
-      ).pipe(
-        Effect.catch((cause) =>
-          Effect.logError("Failed to record Exodus context submission", cause),
-        ),
+  return yield* Effect.suspend(() => send(assembledTurnInput(turn, result))).pipe(
+    Effect.onError(() =>
+      settlePreparedContextEvidence(turn.runId, "unknown", result.evidence.assemblyId).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catch((cause) => Effect.logError("Failed to settle Exodus context evidence", cause)),
       ),
     ),
   );
@@ -133,7 +139,6 @@ export const bindExodusTurnSession = (
     readonly threadId: ThreadId;
     readonly references?: ReadonlyArray<ContextReferenceMaterial>;
     readonly budget?: ContextBudget;
-    readonly onPrepared?: (context: ProviderAdapter.ProviderAdapterV2AssembledContext) => void;
   },
 ): Session => {
   if (input.snapshot === undefined) return session;
@@ -143,11 +148,7 @@ export const bindExodusTurnSession = (
         input.services,
         input.snapshot,
         turn,
-        (prepared) =>
-          Effect.sync(() => {
-            if (prepared.assembledContext !== undefined)
-              input.onPrepared?.(prepared.assembledContext);
-          }).pipe(Effect.andThen(Effect.suspend(() => start(prepared)))),
+        start,
         input.references,
         input.budget,
       ).pipe(

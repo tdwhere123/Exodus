@@ -78,6 +78,9 @@ const checkMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* 
   candidate: Candidate<Category>,
 ) {
   const { source } = candidate.material;
+  if (source === undefined && candidate.category === "handoff_summary") {
+    return exclude(candidate, "unverified_handoff_source");
+  }
   if (source === undefined) return { kind: "authorized", candidate } as const;
   const lookup = yield* Effect.result(lookupFormalSource(source.sourceId));
   if (Result.isFailure(lookup)) return exclude(candidate, "internal_fault");

@@ -53,11 +53,6 @@ describe("persona client helpers", () => {
       expectedRevision: revision1,
     });
     expect(reset.command).toBe("persona.reset");
-    expect(Persona.personaCurrentQuery.method).toBe("exodus.persona.current");
-    expect(Persona.personaCurrentQuery.request({ botId })).toEqual({ botId });
-    expect(Persona.personaHistoryQuery.request({ kind: "about_me" })).toEqual({
-      selector: { kind: "about_me" },
-    });
   });
 
   it("reads write results and empty documents", () => {

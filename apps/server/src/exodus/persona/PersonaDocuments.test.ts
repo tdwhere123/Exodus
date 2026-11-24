@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
-import { freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import { freezeExecutionSnapshot, readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { personaMutations } from "./PersonaMutations.ts";
 import { personaReads } from "./PersonaReads.ts";
 import { PERSONA_DIRECTORY, PERSONA_TEMP_PREFIX, blobRelativePath } from "./PersonaFiles.ts";
@@ -94,15 +94,22 @@ const insertSnapshot = Effect.fn("PersonaDocumentsTest.insertSnapshot")(function
     toolPolicyRevision: 1,
     allowedSkillIds: [],
     personaVersionRefs: {
+      publicBaselineVersion: 99,
+      aboutMeVersion: 99,
+      selfAgreementVersion: 99,
+      selfHabitsVersion: 99,
+    },
+    createdAt: now,
+  }).pipe(Effect.orDie);
+  expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
+  expect(yield* readExecutionSnapshot({ snapshotId: snapshot.snapshotId })).toMatchObject({
+    personaVersionRefs: {
       publicBaselineVersion: 1,
       aboutMeVersion: null,
       selfAgreementVersion: input.agreement,
       selfHabitsVersion: input.habits,
     },
-    createdAt: now,
-  }).pipe(Effect.orDie);
-  expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
-  return snapshot;
+  });
 });
 
 describe("persona documents", () => {
@@ -286,6 +293,7 @@ describe("persona documents", () => {
       yield* insertBot(botA);
       expect((yield* documents.readDocument({ kind: "public_baseline" })).revision).toBe(1);
       committed(yield* documents.seedInitialAgreement(botA, "Stay curious.", null));
+      yield* insertSnapshot({ botId: botA, agreement: revision1, habits: null });
       committed(
         yield* documents.updateSelfAgreement({
           botId: botA,
@@ -293,7 +301,6 @@ describe("persona documents", () => {
           change: "Stay curious and brief.",
         }),
       );
-      yield* insertSnapshot({ botId: botA, agreement: revision1, habits: null });
       const retained = yield* documents.deleteBotPersona(botA);
       expect(retained.kind).toBe("retained");
       expect(retained.retainedAgreementRevisions).toEqual([revision1]);

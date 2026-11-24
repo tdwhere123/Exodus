@@ -23,9 +23,9 @@ const DEFAULT_CONTEXT_BUDGET: ContextBudget = {
 export const rejectedTurnEvidence = (
   personaVersionRefs: PersonaVersionRefs,
   budget = DEFAULT_CONTEXT_BUDGET,
-): ContextAssemblyEvidence<"unknown"> => ({
+): ContextAssemblyEvidence<"rejected"> => ({
   assemblyId: uuidV4Unsafe(),
-  status: "unknown",
+  status: "rejected",
   personaVersionRefs,
   stableSectionStatus: [],
   selectedSources: [],

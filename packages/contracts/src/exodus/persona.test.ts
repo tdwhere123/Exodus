@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BotId } from "./ids.ts";
-import { EXODUS_PERSONA_QUERY_METHODS, PersonaCurrentQuery, PersonaHistoryQuery } from "./rpc.ts";
+import { ExodusRpcGroup, EXODUS_PERSONA_QUERY_METHODS } from "./rpc.ts";
 import {
   EditAboutMeCommand,
   EditAboutMePayload,
@@ -141,8 +141,8 @@ describe("persona contracts", () => {
     expect(RevertPersonaDocumentCommand).toBe("persona.revert");
     expect(ResetPersonaDocumentCommand).toBe("persona.reset");
     expect(EXODUS_PERSONA_QUERY_METHODS.current).toBe("exodus.persona.current");
-    expect(PersonaCurrentQuery.method).toBe(EXODUS_PERSONA_QUERY_METHODS.current);
-    expect(PersonaHistoryQuery.method).toBe(EXODUS_PERSONA_QUERY_METHODS.history);
+    expect(ExodusRpcGroup.requests.has(EXODUS_PERSONA_QUERY_METHODS.current)).toBe(true);
+    expect(ExodusRpcGroup.requests.has(EXODUS_PERSONA_QUERY_METHODS.history)).toBe(true);
     expect(UpdateSelfAgreementToolName).toBe("update_self_agreement");
     expect(UpdateSelfHabitsToolName).toBe("update_self_habits");
     expect(PERSONA_SELF_WRITE_TOOL_NAMES).toEqual(["update_self_agreement", "update_self_habits"]);

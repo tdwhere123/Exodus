@@ -40,6 +40,7 @@ export type ExcludedMaterial = (SourceRevisionRef | { readonly materialKey: stri
     | "duplicate_source"
     | "budget_exceeded"
     | "source_unavailable"
+    | "unverified_handoff_source"
     | "deleted"
     | "revision_mismatch"
     | "digest_mismatch"
@@ -56,7 +57,7 @@ export interface BudgetSummary {
   readonly remainingDynamicBudget: number;
 }
 
-export type ContextAssemblyStatus = "prepared" | "submitted" | "unknown";
+type ContextAssemblyStatus = "prepared" | "rejected" | "submitted" | "unknown";
 
 export interface ContextAssemblyEvidence<
   Status extends ContextAssemblyStatus = ContextAssemblyStatus,
@@ -70,13 +71,6 @@ export interface ContextAssemblyEvidence<
   readonly budgetSummary: BudgetSummary;
 }
 
-export function recordContextSubmission<Status extends "submitted" | "unknown">(
-  evidence: ContextAssemblyEvidence<"prepared">,
-  status: Status,
-): ContextAssemblyEvidence<Status> {
-  return { ...evidence, status };
-}
-
 const EvidenceJson = Schema.fromJsonString(Schema.Unknown);
 const encodeEvidence = Schema.encodeEffect(EvidenceJson);
 
@@ -87,15 +81,25 @@ export const persistContextEvidence = Effect.fn("ContextAssemblyEvidence.persist
   rejection?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const json = yield* encodeEvidence(evidence);
+  const { status, ...details } = evidence;
+  const json = yield* encodeEvidence(details);
   yield* sql`
     INSERT INTO exodus_context_evidence (run_id, snapshot_id, assembly_id, status, rejection, evidence_json)
-    VALUES (${runId}, ${snapshotId}, ${evidence.assemblyId}, ${evidence.status},
+    VALUES (${runId}, ${snapshotId}, ${evidence.assemblyId}, ${status},
       ${rejection ?? null}, ${json})
-    ON CONFLICT (run_id, snapshot_id, assembly_id) DO UPDATE SET
-      status = excluded.status,
-      evidence_json = excluded.evidence_json
-    WHERE exodus_context_evidence.status = 'prepared'
+  `;
+});
+
+export const settlePreparedContextEvidence = Effect.fn("ContextAssemblyEvidence.settle")(function* (
+  runId: RunId,
+  status: "submitted" | "unknown",
+  assemblyId?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const assembly = assemblyId === undefined ? sql`` : sql`AND assembly_id = ${assemblyId}`;
+  yield* sql`
+    UPDATE exodus_context_evidence SET status = ${status}
+    WHERE run_id = ${runId} AND status = 'prepared' ${assembly}
   `;
 });
 
@@ -103,12 +107,17 @@ export const readContextEvidence = Effect.fn("ContextAssemblyEvidence.read")(fun
   runId: RunId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly evidence_json: string; readonly rejection: string | null }>`
-    SELECT evidence_json, rejection FROM exodus_context_evidence
+  const rows = yield* sql<{
+    readonly evidence_json: string;
+    readonly status: ContextAssemblyStatus;
+    readonly rejection: string | null;
+  }>`
+    SELECT evidence_json, status, rejection FROM exodus_context_evidence
     WHERE run_id = ${runId} ORDER BY rowid
   `;
   return rows.map((row) => ({
-    ...(JSON.parse(row.evidence_json) as ContextAssemblyEvidence),
+    ...(JSON.parse(row.evidence_json) as Omit<ContextAssemblyEvidence, "status">),
+    status: row.status,
     rejection: row.rejection,
   }));
 });

@@ -28,7 +28,7 @@ type SourceMaterial = {
   readonly source: SourceRef;
 };
 
-// Source-less text must originate with the current author or trusted handoff generator.
+// Source-less references are recorded as exclusions before rendering.
 export type ContextBody =
   | SourceMaterial
   | { readonly text: string; readonly source?: never; readonly author: SourceAuthor };

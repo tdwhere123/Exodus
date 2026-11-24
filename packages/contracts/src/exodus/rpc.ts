@@ -31,20 +31,6 @@ const PersonaQueryError = Schema.Union([
   EnvironmentAuthorizationError,
 ]);
 
-export const PersonaCurrentQuery = {
-  method: EXODUS_PERSONA_QUERY_METHODS.current,
-  request: PersonaCurrentQueryRequest,
-  success: PersonaCurrentQueryResponse,
-  error: PersonaQueryError,
-} as const;
-
-export const PersonaHistoryQuery = {
-  method: EXODUS_PERSONA_QUERY_METHODS.history,
-  request: PersonaHistoryQueryRequest,
-  success: PersonaHistoryQueryResponse,
-  error: PersonaQueryError,
-} as const;
-
 export const ExodusRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_WS_METHODS.dispatchCommand, {
     payload: CommandEnvelope,

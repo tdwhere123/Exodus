@@ -48,7 +48,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { parsePiCompactCommand, type PiCompactCommand } from "./commands.ts";
+import { parsePiCompactCommand, piPromptContext, type PiCompactCommand } from "./commands.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { withExodusPiAgentEnvironment } from "./usage.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -782,10 +782,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // racing it would see Pi idle. Its ack re-arms the probe instead.
       let releasedPromptTurnId: OrchestrationV2ProviderTurn["id"] | null = null;
 
-      const compactRpcRecord = (command: PiCompactCommand): PiRpcRecord =>
-        command.customInstructions === undefined
+      const compactRpcRecord = (
+        command: PiCompactCommand,
+        context: ProviderAdapter.ProviderAdapterV2AssembledContext | undefined,
+      ): PiRpcRecord => {
+        const customInstructions =
+          context === undefined
+            ? command.customInstructions
+            : context.dynamicContext + context.currentRequest;
+        return customInstructions === undefined
           ? { type: "compact" }
-          : { type: "compact", customInstructions: command.customInstructions };
+          : { type: "compact", customInstructions };
+      };
 
       const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
@@ -3392,24 +3400,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
-      const promptText = Effect.fn("PiAdapter.promptText")(function* (
-        message: string,
-        assembled: ProviderAdapter.ProviderAdapterV2AssembledContext | undefined,
-      ) {
-        if (assembled === undefined) return message;
-        const command = /^\/(\S+)/.exec(message)?.[1];
-        if (command !== undefined) {
-          const commands = recordField(yield* request({ type: "get_commands" }), "commands");
-          if (
-            Array.isArray(commands) &&
-            commands.some((entry) => recordString(entry, "name") === command)
-          ) {
-            return message;
-          }
-        }
-        return assembled.dynamicContext + assembled.currentRequest;
-      });
-
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
         attachments: ReadonlyArray<ChatAttachment>,
@@ -3516,7 +3506,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         compactThread: (turnInput) =>
           runtime.startTurn({
             ...turnInput,
-            message: { ...turnInput.message, text: "/compact" },
+            message: {
+              ...turnInput.message,
+              text:
+                parsePiCompactCommand(turnInput.message.text) === null
+                  ? "/compact"
+                  : turnInput.message.text,
+            },
           }),
         startTurn: Effect.fn("PiAdapter.startTurn")(
           function* (turnInput) {
@@ -3554,10 +3550,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             const continuation =
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
-            if (!continuation) {
-              yield* armExodusContext(turnInput.assembledContext);
-              yield* applySelection(turnInput.modelSelection);
-            }
+            if (!continuation) yield* applySelection(turnInput.modelSelection);
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",
@@ -3570,16 +3563,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               );
             }
             // Resolve attachments before turn installation so failures cannot strand activeTurn.
-            // Inject instructions through before_agent_start; wrapping user text breaks slash-command expansion.
             const compactCommand = continuation
               ? null
               : parsePiCompactCommand(turnInput.message.text);
+            const prompt = piPromptContext(turnInput.message.text, turnInput.assembledContext);
             const payload =
               !continuation && compactCommand === null
-                ? yield* resolvePromptPayload(
-                    yield* promptText(turnInput.message.text, turnInput.assembledContext),
-                    turnInput.message.attachments,
-                  )
+                ? yield* resolvePromptPayload(prompt.text, turnInput.message.attachments)
                 : null;
             const startedAt = yield* DateTime.now;
             const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
@@ -3655,9 +3645,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   nativeThreadRef: state.providerThread.nativeThreadRef,
                 };
                 state.activeTurn = activeTurn;
+                if (!continuation) yield* armExodusContext(turnInput.assembledContext);
                 activeTurn.adoptedWake = wake !== null && !continuation;
                 if (compactCommand !== null) {
-                  yield* connection.send(compactRpcRecord(compactCommand));
+                  yield* connection.send(
+                    compactRpcRecord(compactCommand, turnInput.assembledContext),
+                  );
                   pendingCompactResponses.push({
                     providerTurnId: providerTurn.id,
                     kind: "turn_start",
@@ -3669,6 +3662,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     record: {
                       type: "prompt",
                       message: payload.message,
+                      ...(prompt.exodusContext === undefined
+                        ? {}
+                        : { exodusContext: prompt.exodusContext }),
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },
@@ -3704,9 +3700,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 return null;
               }).pipe(
                 sessionEventPermit.withPermits(1),
-                Effect.tapError(() =>
-                  Effect.sync(() => {
-                    if (state.activeTurn === activeTurn) state.activeTurn = null;
+                Effect.onError(() =>
+                  Effect.gen(function* () {
+                    if (state.activeTurn !== activeTurn) return;
+                    state.activeTurn = null;
+                    yield* finishExodusContext;
                   }),
                 ),
               );
@@ -3739,12 +3737,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               return yield* protocolError(`Pi turn ${steerInput.providerTurnId} is not active`);
             }
             const compactCommand = parsePiCompactCommand(steerInput.message.text);
+            const prompt = piPromptContext(steerInput.message.text, steerInput.assembledContext);
             const payload =
               compactCommand === null
-                ? yield* resolvePromptPayload(
-                    yield* promptText(steerInput.message.text, steerInput.assembledContext),
-                    steerInput.message.attachments,
-                  )
+                ? yield* resolvePromptPayload(prompt.text, steerInput.message.attachments)
                 : null;
             if (execution !== undefined && steerInput.runId !== execution.identity.runId) {
               return yield* protocolError("Pi steering must target the active protected Run");
@@ -3758,7 +3754,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 }
                 if (compactCommand !== null) {
                   turn.manualCompactInFlight = true;
-                  yield* connection.send(compactRpcRecord(compactCommand));
+                  yield* connection.send(
+                    compactRpcRecord(compactCommand, steerInput.assembledContext),
+                  );
                   pendingCompactResponses.push({
                     providerTurnId: turn.providerTurn.id,
                     kind: "steer",
@@ -3771,6 +3769,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     record: {
                       type: "prompt",
                       message: payload.message,
+                      ...(prompt.exodusContext === undefined
+                        ? {}
+                        : { exodusContext: prompt.exodusContext }),
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },

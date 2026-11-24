@@ -3,8 +3,6 @@ export {
   makeEditAboutMeEnvelope,
   makeResetPersonaEnvelope,
   makeRevertPersonaEnvelope,
-  personaCurrentQuery,
-  personaHistoryQuery,
 } from "./envelopes.ts";
 export {
   currentPersonaDocument,

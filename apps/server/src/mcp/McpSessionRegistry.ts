@@ -5,11 +5,14 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { settlePreparedContextEvidence } from "../exodus/context/contextEvidence.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 
@@ -35,8 +38,9 @@ export interface McpSessionRegistryShape {
   readonly resolveBarrier?: (
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
-  readonly canSendExecutionContext?: (
+  readonly authorizeExecutionSend?: (
     caller: McpInvocationContext.McpThreadCaller,
+    recordSubmission: Effect.Effect<boolean>,
   ) => Effect.Effect<boolean>;
   readonly getExecutionContext?: (
     caller: McpInvocationContext.McpThreadCaller,
@@ -63,6 +67,7 @@ interface AliveMark {
 
 interface RunContext {
   readonly deliveryId: string;
+  readonly active: boolean;
   readonly stablePrefix: string | null;
   readonly acked: boolean;
 }
@@ -117,6 +122,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const httpServer = yield* HttpServer.HttpServer;
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
   const { now } = options;
   const currentAliveMark: Effect.Effect<AliveMark> = now
@@ -174,6 +180,23 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     return Array.from(records.values()).find(
       (record) => record.purpose === "mcp" && !record.expired && matching(record, caller),
     )?.context;
+  });
+
+  const finishContext = Effect.fn("McpSessionRegistry.finishExecutionContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    deliveryId: string,
+  ) {
+    const finished = yield* setContext(caller, (context) =>
+      context?.active === true && context.deliveryId === deliveryId
+        ? { ...context, active: false, stablePrefix: null, acked: false }
+        : undefined,
+    );
+    if (finished && sql !== undefined && caller.execution !== undefined) {
+      yield* settlePreparedContextEvidence(caller.execution.runId, "unknown").pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catch((cause) => Effect.logError("Failed to settle Exodus context evidence", cause)),
+      );
+    }
   });
 
   const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
@@ -243,19 +266,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
                       const armed = yield* setContext(scope.thread, () => ({
                         deliveryId,
                         stablePrefix,
+                        active: true,
                         acked: false,
                       }));
                       return armed ? deliveryId : undefined;
                     },
                   ),
-                  finishContext: Effect.fn("McpSessionRegistry.finishExecutionContext")(
-                    (deliveryId) =>
-                      setContext(scope.thread, (context) =>
-                        context?.deliveryId === deliveryId
-                          ? { ...context, stablePrefix: null }
-                          : undefined,
-                      ).pipe(Effect.asVoid),
-                  ),
+                  finishContext: (deliveryId) => finishContext(scope.thread, deliveryId),
                 },
               }),
           browserToolsAvailable: scope.capabilities.has("preview"),
@@ -314,20 +331,23 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     resolveBarrier: Effect.fn("McpSessionRegistry.resolveBarrier")((rawToken) =>
       resolve(rawToken, "barrier"),
     ),
-    canSendExecutionContext: Effect.fn("McpSessionRegistry.canSendExecutionContext")(
-      function* (caller) {
-        const { records } = yield* SynchronizedRef.get(state);
-        const record = Array.from(records.values()).find(
-          (record) => record.purpose === "barrier" && !record.expired && matching(record, caller),
-        );
-        return record !== undefined && record.context?.acked !== false;
-      },
+    authorizeExecutionSend: Effect.fn("McpSessionRegistry.authorizeExecutionSend")(
+      (caller, recordSubmission) =>
+        SynchronizedRef.modifyEffect(state, (current) => {
+          const record = Array.from(current.records.values()).find(
+            (record) => record.purpose === "barrier" && !record.expired && matching(record, caller),
+          );
+          const ready = record?.context?.active === true && record.context.acked === true;
+          return (ready ? recordSubmission : Effect.succeed(false)).pipe(
+            Effect.map((allowed) => [allowed, current] as const),
+          );
+        }),
     ),
     getExecutionContext,
     acknowledgeExecutionContext: Effect.fn("McpSessionRegistry.acknowledgeExecutionContext")(
       (caller, deliveryId) =>
         setContext(caller, (context) =>
-          context?.deliveryId === deliveryId && context.stablePrefix !== null
+          context?.active === true && context.deliveryId === deliveryId
             ? { ...context, acked: true }
             : undefined,
         ),

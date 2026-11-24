@@ -68,7 +68,7 @@ it.live("blocks a Pi turn with no model request after a persona blob is edited o
     expect(error.cause).toMatchObject({ reason: "persona_load_fault" });
     expect(yield* readContextEvidence(session.runId)).toMatchObject([
       {
-        status: "unknown",
+        status: "rejected",
         rejection: "persona_load_fault",
         personaVersionRefs: { aboutMeVersion: 1 },
       },
@@ -141,16 +141,18 @@ it.live("does not expose a prefix command or create plaintext prefix files", () 
   }).pipe(Effect.provide(layer)),
 );
 
-it.live("blocks the pinned provider send when Run context cannot be fetched", () =>
+it.live("blocks the pinned provider send when Run context acknowledgement fails", () =>
   Effect.gen(function* () {
-    const pi = yield* fixture([], { failContext: true });
+    const pi = yield* fixture([], { failAck: true });
     const documents = yield* PersonaDocuments;
     yield* documents.editAboutMe({ expectedRevision: null, content: aboutMe });
     const session = yield* launch(pi);
     yield* session.start("Only send with the active persona.");
     yield* pi.http.awaitDenial.pipe(Effect.timeout("10 seconds"));
+    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
     expect(pi.http.permits).toContain(403);
     expect(pi.harness.endpoint.requests).toHaveLength(0);
+    expect(yield* readContextEvidence(session.runId)).toMatchObject([{ status: "unknown" }]);
   }).pipe(Effect.provide(layer)),
 );
 

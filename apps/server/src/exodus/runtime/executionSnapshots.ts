@@ -7,14 +7,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   ExecutionSnapshot,
+  type BotId,
   type ExecutionCallerContext,
   type ExecutionSnapshotId,
 } from "@t3tools/contracts/exodus";
 
 import { noPersonaVersions } from "../context/stableContext.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
-import { freezePersonaVersionRefs } from "../persona/personaFreeze.ts";
-import { BotId } from "@t3tools/contracts/exodus";
 
 const SnapshotJson = Schema.fromJsonString(ExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);
@@ -26,11 +25,10 @@ export class DispatchExecutionSnapshot extends Context.Reference<ExecutionSnapsh
   { defaultValue: () => undefined },
 ) {}
 
-type SnapshotAdmission = Omit<ExecutionSnapshot, "personaVersionRefs"> &
-  Partial<Pick<ExecutionSnapshot, "personaVersionRefs">>;
+export type ExecutionSnapshotAdmission = Omit<ExecutionSnapshot, "personaVersionRefs">;
 
 const loadSnapshotBinding = Effect.fn("ExodusExecutionSnapshots.readBinding")(function* (
-  snapshot: SnapshotAdmission,
+  snapshot: ExecutionSnapshotAdmission,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [binding] = yield* sql<{ botId: BotId; kind: ExecutionCallerContext["kind"] }>`
@@ -48,21 +46,18 @@ const loadSnapshotBinding = Effect.fn("ExodusExecutionSnapshots.readBinding")(fu
 
 // The snapshot is prepared under the same admission transaction that can commit its receipt and outbox.
 export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freeze")(function* (
-  snapshot: SnapshotAdmission,
+  snapshot: ExecutionSnapshotAdmission,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const binding = yield* loadSnapshotBinding(snapshot);
       if (binding === undefined) return false;
-      let personaVersionRefs =
-        binding.kind === "ephemeral_worker" ? noPersonaVersions : snapshot.personaVersionRefs;
-      if (personaVersionRefs === undefined) {
+      let personaVersionRefs = noPersonaVersions;
+      if (binding.kind !== "ephemeral_worker") {
         const documents = yield* Effect.serviceOption(PersonaDocuments);
         if (Option.isNone(documents)) return false;
-        personaVersionRefs = yield* freezePersonaVersionRefs(binding.botId, binding.kind).pipe(
-          Effect.provideService(PersonaDocuments, documents.value),
-        );
+        personaVersionRefs = yield* documents.value.resolveVersionRefs(binding.botId);
       }
       const json = yield* encodeSnapshot({ ...snapshot, personaVersionRefs });
       yield* sql`

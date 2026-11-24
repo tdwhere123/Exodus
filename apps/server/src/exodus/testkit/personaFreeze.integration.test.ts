@@ -1,9 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs the pinned Pi artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import { CommandId, MessageId, type OrchestrationV2Run, type RunId } from "@t3tools/contracts";
+import {
+  CommandId,
+  ContextHandoffId,
+  EventId,
+  MessageId,
+  type OrchestrationV2Run,
+  type RunId,
+} from "@t3tools/contracts";
 import {
   ExecutionSnapshotId,
+  RequestId,
   Revision,
   type PersonaDocumentWriteResult,
 } from "@t3tools/contracts/exodus";
@@ -11,21 +19,21 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
+import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { readContextEvidence } from "../context/contextEvidence.ts";
 import { PERSONA_DIRECTORY, blobRelativePath } from "../persona/PersonaFiles.ts";
 import { executionDispatchSelection } from "../runtime/executionStart.ts";
-import {
-  DispatchExecutionSnapshot,
-  freezeExecutionSnapshot,
-  readExecutionSnapshot,
-} from "../runtime/executionSnapshots.ts";
+import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
 import {
   botId,
@@ -49,6 +57,7 @@ const firstAbout = "ABOUT_REV_ONE";
 const secondAbout = "ABOUT_REV_TWO";
 const habits = "SELF_HABITS_MARKER_c3e2";
 const agentsMarker = "AGENTS_ONCE_MARKER_9d7e";
+const historyMarker = "UNVERIFIED_HISTORICAL_BODY";
 
 const committed = (result: PersonaDocumentWriteResult) => {
   expect(result.kind).toBe("committed");
@@ -89,50 +98,124 @@ const createBoundThread = Effect.fn("PersonaFreeze.createBoundThread")(function*
   return { orchestrator, selection, cwd: pi.cwd };
 });
 
+const awaitCreatedRun = (
+  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  messageId: MessageId,
+  queued: boolean,
+) =>
+  orchestrator
+    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.created" })
+    .pipe(
+      Stream.filterMap(({ event }) =>
+        event.type === "run.created" && event.payload.userMessageId === messageId
+          ? Result.succeed(event.payload)
+          : Result.failVoid,
+      ),
+      Stream.runHead,
+      Effect.timeout("15 seconds"),
+      Effect.map((run) => {
+        const admitted = Option.getOrThrow(run);
+        expect(admitted.status).toBe(queued ? "queued" : "starting");
+        return admitted.id;
+      }),
+    );
+
+const snapshotFor = (
+  { cwd, selection }: Effect.Success<ReturnType<typeof createBoundThread>>,
+  text: string,
+  createdAt: string,
+) => ({
+  snapshotId: ExecutionSnapshotId.make(text),
+  bindingId: mainCaller.bindingId,
+  bindingGeneration: mainCaller.generation,
+  conversationId: mainCaller.conversationId,
+  t3ThreadId: threadId,
+  projectId: projectA,
+  workspaceIdentity: { cwd, cwdSource: "projectRoot" as const, trackedRoots: [], extraRoots: [] },
+  modelSelection: selection,
+  allowedToolIds: [],
+  allowedSkillIds: [],
+  toolPolicyRevision: Revision.make(1),
+  createdAt,
+});
+
 const enqueue = Effect.fn("PersonaFreeze.admitTurn")(function* (
   fx: Effect.Success<ReturnType<typeof createBoundThread>>,
   text: string,
   queued = false,
 ) {
-  const snapshotId = ExecutionSnapshotId.make(text);
-  expect(
-    yield* freezeExecutionSnapshot({
-      snapshotId,
-      bindingId: mainCaller.bindingId,
-      bindingGeneration: mainCaller.generation,
-      conversationId: mainCaller.conversationId,
-      t3ThreadId: threadId,
-      projectId: projectA,
-      workspaceIdentity: {
-        cwd: fx.cwd,
-        cwdSource: "projectRoot",
-        trackedRoots: [],
-        extraRoots: [],
-      },
-      modelSelection: fx.selection,
-      allowedToolIds: [],
-      allowedSkillIds: [],
-      toolPolicyRevision: Revision.make(1),
-      createdAt: DateTime.formatIso(yield* DateTime.now),
+  const admission = yield* CommandAdmission;
+  const createdAt = DateTime.formatIso(yield* DateTime.now);
+  const messageId = MessageId.make(text);
+  const receipt = yield* admission.admit(
+    {
+      requestId: RequestId.make(text),
+      command: "conversation.send",
+      expectedVersion: null,
+      payload: { text, queued },
+    },
+    Effect.succeed({
+      value: null,
+      changes: [],
+      effects: [
+        {
+          threadId,
+          snapshot: snapshotFor(fx, text, createdAt),
+          request: {
+            type: "exodus.native.dispatch",
+            create: null,
+            message: {
+              type: "message.dispatch",
+              messageId,
+              text,
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+              dispatchMode: { type: queued ? "queue_after_active" : "start_immediately" },
+            },
+          },
+        },
+      ],
     }),
-  ).toBe(true);
-  const dispatched = yield* fx.orchestrator
-    .dispatch({
-      type: "message.dispatch",
-      threadId,
-      commandId: CommandId.make(text),
-      messageId: MessageId.make(text),
-      text,
-      attachments: [],
-      createdBy: "user",
-      creationSource: "web",
-      dispatchMode: { type: queued ? "queue_after_active" : "start_immediately" },
-    })
-    .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
-  const run = dispatched.storedEvents.find(({ event }) => event.type === "run.created")?.event;
-  if (run?.type !== "run.created") return yield* Effect.die("Expected an admitted Run.");
-  expect(run.payload.status).toBe(queued ? "queued" : "starting");
-  return run.payload.id;
+  );
+  expect(receipt.outcome).toMatchObject({ kind: "success" });
+  return awaitCreatedRun(fx.orchestrator, messageId, queued);
+});
+
+const storeUnverifiedHandoff = Effect.fn("PersonaFreeze.storeUnverifiedHandoff")(function* (
+  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  runId: RunId,
+) {
+  const projection = yield* orchestrator.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+  const run = projection.runs[0];
+  if (run?.providerThreadId == null) return yield* Effect.die("Missing queued provider thread.");
+  const sink = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  yield* sink.write({
+    events: [
+      {
+        id: EventId.make(`handoff:${runId}`),
+        type: "context-handoff.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: ContextHandoffId.make("unverified-history"),
+          threadId,
+          targetRunId: runId,
+          fromProviderThreadIds: [],
+          toProviderThreadId: run.providerThreadId,
+          coveredRunOrdinals: { from: 1, to: 1 },
+          strategy: "manual_context",
+          status: "ready",
+          summaryMessageId: null,
+          summaryText: historyMarker,
+          createdByProviderInstanceId: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    ],
+  });
 });
 
 const awaitRun = (
@@ -174,15 +257,18 @@ it.live("uses the persona revisions accepted by the production queue for each Pi
       yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
       const fx = yield* createBoundThread(pi);
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
-      yield* enqueue(fx, "Keep the first Run active");
+      yield* yield* enqueue(fx, "Keep the first Run active");
       yield* Effect.promise(() => started.promise).pipe(Effect.timeout("15 seconds"));
       const documents = yield* PersonaDocuments;
       committed(yield* documents.editAboutMe({ expectedRevision: null, content: firstAbout }));
-      const first = yield* enqueue(fx, "First queued message", true);
+      const firstDispatch = yield* enqueue(fx, "First queued message", true);
       committed(
         yield* documents.editAboutMe({ expectedRevision: Revision.make(1), content: secondAbout }),
       );
-      const second = yield* enqueue(fx, "Second queued message", true);
+      const secondDispatch = yield* enqueue(fx, "Second queued message", true);
+      const first = yield* firstDispatch;
+      const second = yield* secondDispatch;
+      yield* storeUnverifiedHandoff(fx.orchestrator, first);
       for (const [runId, revision] of [
         [first, 1],
         [second, 2],
@@ -199,11 +285,16 @@ it.live("uses the persona revisions accepted by the production queue for each Pi
       const firstText = payloadText(pi.endpoint.requests[1]?.body);
       const secondText = payloadText(pi.endpoint.requests[2]?.body);
       expect(firstText).toContain(firstAbout);
+      expect(firstText).not.toContain(historyMarker);
       expect(firstText).not.toContain(secondAbout);
       expect(secondText).toContain(secondAbout);
       expect(secondText).not.toContain(firstAbout);
       expect(yield* readContextEvidence(first)).toMatchObject([
-        { status: "submitted", personaVersionRefs: { aboutMeVersion: 1 } },
+        {
+          status: "submitted",
+          personaVersionRefs: { aboutMeVersion: 1 },
+          excludedMaterials: [{ reason: "unverified_handoff_source" }],
+        },
       ]);
     }).pipe(Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),
@@ -218,7 +309,7 @@ it.live("records a tampered frozen persona rejection from the production turn st
       const written = committed(
         yield* documents.editAboutMe({ expectedRevision: null, content: firstAbout }),
       );
-      const runId = yield* enqueue(fx, "Never forward this request");
+      const dispatched = yield* enqueue(fx, "Never forward this request");
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -231,12 +322,13 @@ it.live("records a tampered frozen persona rejection from the production turn st
         "tampered",
       );
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const runId = yield* dispatched;
       yield* awaitRun(fx.orchestrator, runId, "failed");
       expect(pi.endpoint.requests).toHaveLength(0);
       const evidence = yield* readContextEvidence(runId);
       expect(evidence).toMatchObject([
         {
-          status: "unknown",
+          status: "rejected",
           rejection: "persona_load_fault",
           personaVersionRefs: { aboutMeVersion: 1 },
         },

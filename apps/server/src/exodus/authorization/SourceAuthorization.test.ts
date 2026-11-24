@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { MessageId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import {
   BindingId,
@@ -14,6 +15,8 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as ServerConfig from "../../config.ts";
+import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
 import {
   botId,
@@ -82,11 +85,17 @@ it.effect("denies a scratch binding after its backing thread moves even before i
     assert.deepEqual(yield* auth.authorizeThreadOrProjectTool(threadId, { threadId }), denied);
   }).pipe(
     Effect.provide(
-      layerWithManagedFolders(
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: "/projects",
-          isScratchProject: (id) => Effect.succeed(id === projectA),
-        }),
+      Layer.merge(
+        PersonaDocuments.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "source-auth-persona-" })),
+          Layer.provide(NodeServices.layer),
+        ),
+        layerWithManagedFolders(
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: (id) => Effect.succeed(id === projectA),
+          }),
+        ),
       ),
     ),
   ),

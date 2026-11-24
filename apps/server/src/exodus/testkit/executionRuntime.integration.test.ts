@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
 import { CommandId, ProjectId, ProviderSessionId, RunId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { EXECUTION_BOOTSTRAP_PATH } from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -90,7 +91,7 @@ it.live("opens a managed scratch Run and issues its permit from the production r
       if (barrier === undefined) return yield* Effect.die("Expected a Run permit credential.");
       const permit = () =>
         Effect.promise(() =>
-          fetch(barrier.barrierEndpoint, {
+          fetch(new URL(EXECUTION_BOOTSTRAP_PATH, barrier.barrierEndpoint), {
             method: "POST",
             headers: { authorization: `Bearer ${barrier.barrierToken}` },
           }),

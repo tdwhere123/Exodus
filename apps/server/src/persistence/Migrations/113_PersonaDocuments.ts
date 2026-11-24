@@ -76,7 +76,7 @@ export default Effect.gen(function* () {
       run_id TEXT NOT NULL,
       snapshot_id TEXT NOT NULL,
       assembly_id TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('prepared', 'submitted', 'unknown')),
+      status TEXT NOT NULL CHECK (status IN ('prepared', 'rejected', 'submitted', 'unknown')),
       rejection TEXT,
       evidence_json TEXT NOT NULL CHECK (json_valid(evidence_json)),
       PRIMARY KEY (run_id, snapshot_id, assembly_id)

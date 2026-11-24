@@ -451,7 +451,7 @@ export const layer = Layer.mergeAll(
 );
 
 export const layerProduction = Layer.mergeAll(
-  CommandAdmission.layer.pipe(Layer.provide(layerStores)),
+  CommandAdmission.layer.pipe(Layer.provide(layerStores), Layer.provide(layerPersonaDocuments)),
   layerPersonaDocuments,
   CommandDispatch.layerCommandHandlers.pipe(Layer.provide(layerPersonaDocuments)),
   WorktreeBranchSync.layer.pipe(
