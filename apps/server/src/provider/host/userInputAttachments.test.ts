@@ -16,7 +16,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "../../config.ts";
 import * as DocumentText from "../../attachments/DocumentText.ts";
 import { extractDocumentText } from "../../attachments/documentTextWorker.ts";
-import * as Cleanup from "../../orchestration-v2/ResourceCleanupService.ts";
+import * as Cleanup from "../../orchestration-v2/reactions/ResourceCleanupService.ts";
 import * as DeviceService from "../../device/DeviceService.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 import * as PreviewManager from "../../preview/Manager.ts";

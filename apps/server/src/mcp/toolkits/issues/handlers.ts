@@ -11,8 +11,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as IssueService from "../../../issue/IssueService.ts";
-import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
-import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
+import * as Orchestrator from "../../../orchestration-v2/commands/Orchestrator.ts";
+import * as ThreadIssueService from "../../../orchestration-v2/threads/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { authorizeTarget } from "../../../exodus/authorization/McpAccess.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";

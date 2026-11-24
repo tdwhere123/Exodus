@@ -1,7 +1,7 @@
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
-} from "../orchestration-v2/ProjectionStore.ts";
+} from "../orchestration-v2/projection/ProjectionStore.ts";
 import {
   CommandId,
   type EnvironmentId,
@@ -24,8 +24,8 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
-import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import type { OrchestratorV2Error } from "../orchestration-v2/commands/Orchestrator.ts";
+import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementService.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "./access/linkOriginPolicy.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";

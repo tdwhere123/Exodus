@@ -22,10 +22,10 @@ import * as ExodusMcpAccess from "../../exodus/authorization/McpAccess.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
-} from "../../orchestration-v2/DispatchModeLimit.ts";
-import type { ThreadLaunchService } from "../../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacingErrors.ts";
+} from "../../orchestration-v2/policy/DispatchModeLimit.ts";
+import type { ThreadLaunchService } from "../../orchestration-v2/threads/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import { userFacingDispatchErrorMessage } from "../../orchestration-v2/policy/messages/UserFacingErrors.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import type { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
 import type { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";

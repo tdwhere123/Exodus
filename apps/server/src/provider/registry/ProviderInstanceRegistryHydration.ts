@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import * as Settings from "../../serverSettings.ts";
+import * as Settings from "../../settings/serverSettings.ts";
 import * as SecretResolver from "../../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS } from "./builtInDrivers.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";

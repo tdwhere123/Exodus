@@ -25,10 +25,10 @@ import * as Option from "effect/Option";
 
 import * as ExodusMcpAccess from "../../exodus/authorization/McpAccess.ts";
 import * as Metrics from "../../observability/Metrics.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import type { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
 import type { SecretRequests } from "../../secrets/SecretRequests.ts";
-import type { ServerSettingsService } from "../../serverSettings.ts";
+import type { ServerSettingsService } from "../../settings/serverSettings.ts";
 import type { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import {

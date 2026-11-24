@@ -24,8 +24,8 @@ import {
   THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
   type SelectTimelinePageResult,
   type ThreadHistoryPrefix,
-} from "../threadHistoryPaging.ts";
-import { projectTurnItemForWire } from "../WireProjection.ts";
+} from "../history/threadHistoryPaging.ts";
+import { projectTurnItemForWire } from "../history/WireProjection.ts";
 import {
   decodeMessagePayload,
   decodeRows,

@@ -23,18 +23,18 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
-import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import * as EffectOutbox from "../../orchestration-v2/EffectOutbox.ts";
-import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
-import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import * as CommandReceiptStore from "../../orchestration-v2/journal/CommandReceiptStore.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
-import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import * as ThreadSearch from "../../orchestration-v2/streams/ThreadSearch.ts";
 import {
   grantProject,
   mainCaller,

@@ -3,7 +3,7 @@ import * as Layer from "effect/Layer";
 import { ProviderDriverKind, type OrchestrationV2ProviderCapabilities } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import { admissionLayer, databaseLayer, instanceId } from "./Admission.testkit.ts";
 

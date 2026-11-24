@@ -18,9 +18,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import {
-  CodexProviderCapabilitiesV2,
-} from "./testkit/testProviderCapabilities.ts";
+import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -29,10 +27,10 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
-import * as EffectWorker from "./EffectWorker.ts";
-import * as EventSink from "./EventSink.ts";
-import * as Orchestrator from "./Orchestrator.ts";
-import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as EffectWorker from "./effects/EffectWorker.ts";
+import * as EventSink from "./commit/EventSink.ts";
+import * as Orchestrator from "./commands/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "./sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";

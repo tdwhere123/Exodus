@@ -21,7 +21,7 @@ import type { Tool, Toolkit } from "effect/ai";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
-} from "../orchestration-v2/DispatchModeLimit.ts";
+} from "../orchestration-v2/policy/DispatchModeLimit.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { authorizeTarget } from "../exodus/authorization/McpAccess.ts";
 import {

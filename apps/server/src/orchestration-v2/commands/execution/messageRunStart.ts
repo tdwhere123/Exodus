@@ -15,15 +15,15 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { modelSwitchSince } from "../../modelSwitch.ts";
-import { contextBoundaryOrdinal } from "../../contextBoundary.ts";
+import { modelSwitchSince } from "../../policy/modelSwitch.ts";
+import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import type { CheckpointServiceV2 } from "../../CheckpointService.ts";
+import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
 import { notificationTurnItem } from "@t3tools/provider-core/server/notification";
-import type { PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import type { ProviderSwitchServiceV2 } from "../../ProviderSwitchService.ts";
+import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import {
   type CommandDispatchContext,
   emitCommandEvent,
@@ -35,7 +35,7 @@ import {
   type OrchestratorProjectionError,
   OrchestratorProviderAdapterError,
 } from "../errors.ts";
-import { WORKSPACE_PREPARATION_INPUT } from "../threadLifecycle.ts";
+import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import {
   appendContextHandoffId,
   forkTransferSupersededEvent,
@@ -45,7 +45,7 @@ import {
   sessionsReleasedByFreshContext,
   shouldPrepareLegacyImportHandoff,
   uniqueSessions,
-} from "../contextTransferState.ts";
+} from "../thread/contextTransferState.ts";
 import type { MessageDispatchCommand } from "./messageDispatchPlanning.ts";
 
 import type { AdmittedMessage } from "./messageAdmission.ts";

@@ -10,25 +10,25 @@ import * as Stream from "effect/Stream";
 import {
   coalesceLiveUpdatedEvents,
   coalesceThreadLiveStream,
-} from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
+} from "../orchestration-v2/live/ThreadLiveEventCoalescer.ts";
 import {
   buildBoundedThreadStreamSnapshot,
   decideThreadResume,
   isThreadReplayRawPayloadSafe,
   threadReplayEncodedBytes,
   THREAD_RESUME_MAX_REPLAY_EVENTS,
-} from "../orchestration-v2/ThreadStream.ts";
+} from "../orchestration-v2/streams/ThreadStream.ts";
 import {
   THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-} from "../orchestration-v2/threadHistoryPaging.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+} from "../orchestration-v2/history/threadHistoryPaging.ts";
+import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 import {
   makeLiveBodyDeduper,
   projectDomainEventForWire,
   projectThreadProjectionForWire,
   threadStreamEventItem,
-} from "../orchestration-v2/WireProjection.ts";
+} from "../orchestration-v2/history/WireProjection.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 

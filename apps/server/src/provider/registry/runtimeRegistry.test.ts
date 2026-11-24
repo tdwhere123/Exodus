@@ -13,7 +13,7 @@ import { PiSettings } from "@t3tools/provider-pi/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { layerTest, ServerSettingsService } from "../../serverSettings.ts";
+import { layerTest, ServerSettingsService } from "../../settings/serverSettings.ts";
 
 import serverPackage from "../../../package.json" with { type: "json" };
 import { BUILT_IN_DRIVERS, BUILT_IN_USAGE_DRIVERS } from "./builtInDrivers.ts";

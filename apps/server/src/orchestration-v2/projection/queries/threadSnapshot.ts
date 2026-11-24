@@ -8,7 +8,10 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { threadPullRequestsOf } from "../../../sourceControl/threadPullRequests.ts";
-import { isThreadHistoryUserTurn, THREAD_HISTORY_PAGE_POLICY } from "../../threadHistoryPaging.ts";
+import {
+  isThreadHistoryUserTurn,
+  THREAD_HISTORY_PAGE_POLICY,
+} from "../../history/threadHistoryPaging.ts";
 import {
   decodePullRequestThread,
   decodeRows,
@@ -23,7 +26,7 @@ import {
   type ProjectionStoreV2Error,
 } from "../errors.ts";
 import type { makeRetainedHistory, RetainedWindowOptions } from "../retainedHistory.ts";
-import { shellSnapshotReadError } from "../shellQueries.ts";
+import { shellSnapshotReadError } from "../shell/shellQueries.ts";
 import {
   activeLocalTurnItems,
   buildVisibleTurnItems,

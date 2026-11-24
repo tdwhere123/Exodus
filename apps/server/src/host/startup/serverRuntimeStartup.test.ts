@@ -30,19 +30,19 @@ import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as ServiceLauncherClient from "../../cloud/serviceLauncherClient.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
-import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
-import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
-import * as ProviderRuntimeRecovery from "../../orchestration-v2/ProviderRuntimeRecoveryService.ts";
-import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
-import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
+import * as ProviderRuntimeRecovery from "../../orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
+import * as ThreadLaunch from "../../orchestration-v2/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ExternalLauncher from "../../process/externalLauncher.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "../../relay/AgentAwarenessRelay.ts";
 import { ServerActivation } from "./serverActivation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 
 it.effect.each([

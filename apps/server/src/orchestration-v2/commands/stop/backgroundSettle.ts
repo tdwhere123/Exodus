@@ -22,10 +22,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import type { PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderSessionManagerV2 } from "../../ProviderSessionManager.ts";
-import * as RunExecutionService from "../../RunExecutionService.ts";
+import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
+import * as RunExecutionService from "../../execution/RunExecutionService.ts";
 import { emitCommandEvent } from "../context.ts";
 import { mapDispatchError, OrchestratorProjectionError } from "../errors.ts";
 

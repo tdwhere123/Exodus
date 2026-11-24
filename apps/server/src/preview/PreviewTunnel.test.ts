@@ -20,7 +20,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
+import { ServerSettingsService } from "../settings/serverSettings.ts";
 import * as PreviewTunnel from "./PreviewTunnel.ts";
 
 const listen = (onConnection: (socket: NodeNet.Socket) => void) =>

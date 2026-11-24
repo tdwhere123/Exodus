@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
+import * as PullRequestSyncReactor from "../orchestration-v2/reactions/PullRequestSyncReactor.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { listLinkedPullRequestThreads } from "./linkedThreads.ts";
 import * as PullRequestReviewGuideService from "./PullRequestReviewGuideService.ts";

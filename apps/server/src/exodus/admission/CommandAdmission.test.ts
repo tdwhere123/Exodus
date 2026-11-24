@@ -13,8 +13,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { EffectOutboxV2 } from "../../orchestration-v2/EffectOutbox.ts";
-import { OrchestrationEffectWorkerV2 } from "../../orchestration-v2/EffectWorker.ts";
+import { EffectOutboxV2 } from "../../orchestration-v2/journal/EffectOutbox.ts";
+import { OrchestrationEffectWorkerV2 } from "../../orchestration-v2/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
 import { requireActiveBot, requireExpectedVersion } from "./CommandPreconditions.ts";

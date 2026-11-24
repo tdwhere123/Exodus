@@ -19,7 +19,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import { SECRET_REDACTED } from "../settings/settingsSecrets.ts";
 import {
   TEXT_GENERATOR_DRIVERS,

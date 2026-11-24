@@ -7,7 +7,7 @@ import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as IssueService from "../../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../issue/IssueTrackerConnections.ts";
-import * as ThreadIssueService from "../../orchestration-v2/ThreadIssueService.ts";
+import * as ThreadIssueService from "../../orchestration-v2/threads/ThreadIssueService.ts";
 import * as PeerClientPairing from "../../peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";

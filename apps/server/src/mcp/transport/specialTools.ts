@@ -13,7 +13,7 @@ import { AiError, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import * as DeviceService from "../../device/DeviceService.ts";
 import * as HtmlRender from "../../htmlRender/HtmlRender.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import { advertisedJsonSchema } from "../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccess from "../McpToolAccess.ts";

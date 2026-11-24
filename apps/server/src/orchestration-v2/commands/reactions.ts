@@ -13,9 +13,9 @@ import * as FiberSet from "effect/FiberSet";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import type { EventSinkV2 } from "../EventSink.ts";
-import type { ProjectionStoreV2 } from "../ProjectionStore.ts";
-import type { ThreadCommandExecutor } from "../ThreadCommandExecutor.ts";
+import type { EventSinkV2 } from "../commit/EventSink.ts";
+import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
+import type { ThreadCommandExecutor } from "../commit/ThreadCommandExecutor.ts";
 import type { makeCommandRouter } from "./commandRouter.ts";
 import { appOwnedSubagentParentThreadId } from "./delegation/delegationRequests.ts";
 import {

@@ -22,12 +22,18 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import { isActiveRun } from "../../CommandPolicy.ts";
-import type { EffectOutboxError, PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import { isBufferedProviderNotification } from "../../NotificationMailbox.ts";
-import type { ProjectionRecords } from "../../ProjectionStore.ts";
-import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "../../QueuedRunOrder.ts";
-import { USER_STOP_REASON } from "../../RunExecutionService.ts";
+import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import type {
+  EffectOutboxError,
+  PendingOrchestrationEffectV2,
+} from "../../journal/EffectOutbox.ts";
+import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
+import type { ProjectionRecords } from "../../projection/ProjectionStore.ts";
+import {
+  isAutomaticCompletionRun,
+  queuedRunsInDeliveryOrder,
+} from "../../policy/QueuedRunOrder.ts";
+import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
 import {
   emitCommandEvent,
   getProjectionWithPendingCommandEvents,
@@ -39,9 +45,9 @@ import {
   mapDispatchError,
   OrchestratorProjectionError,
 } from "../errors.ts";
-import { withPullRequestWatch } from "../pullRequestLinks.ts";
-import type { makeQueueMutationCommands } from "../queueMutations.ts";
-import type { makeRecordCommands } from "../recordCommands.ts";
+import { withPullRequestWatch } from "../thread/pullRequestLinks.ts";
+import type { makeQueueMutationCommands } from "../execution/queueMutations.ts";
+import type { makeRecordCommands } from "../thread/recordCommands.ts";
 import { makeBackgroundSettle, nativeSubagentRef } from "./backgroundSettle.ts";
 import { cancelledAppOwnedTask, makeRunInterruptCommands } from "./runInterrupt.ts";
 

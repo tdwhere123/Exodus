@@ -24,8 +24,8 @@ import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
   delegatedTaskRuns,
-} from "../../orchestration-v2/RestartBackgroundNote.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+} from "../../orchestration-v2/policy/messages/RestartBackgroundNote.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import type { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";

@@ -57,23 +57,23 @@ import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as DatabaseStorage from "../persistence/DatabaseStorage.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { LIVE_STREAM_MAX_ITEMS, LiveStreamBufferError } from "./LiveStreamBudget.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
+import { LIVE_STREAM_MAX_ITEMS, LiveStreamBufferError } from "./live/LiveStreamBudget.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 
-import * as CommandReceiptStore from "./CommandReceiptStore.ts";
-import * as EffectOutbox from "./EffectOutbox.ts";
-import * as EffectWorker from "./EffectWorker.ts";
-import * as EventSink from "./EventSink.ts";
-import * as ThreadViewers from "./ThreadViewers.ts";
-import * as EventStore from "./EventStore.ts";
+import * as CommandReceiptStore from "./journal/CommandReceiptStore.ts";
+import * as EffectOutbox from "./journal/EffectOutbox.ts";
+import * as EffectWorker from "./effects/EffectWorker.ts";
+import * as EventSink from "./commit/EventSink.ts";
+import * as ThreadViewers from "./live/ThreadViewers.ts";
+import * as EventStore from "./journal/EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
+import * as ProjectionMaintenance from "./projection/ProjectionMaintenance.ts";
 import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProjectStore from "./ProjectStore.ts";
-import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
-import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as ProjectionStore from "./projection/ProjectionStore.ts";
+import * as ProjectStore from "./projects/ProjectStore.ts";
+import * as ProviderRuntimeRecovery from "./reactions/ProviderRuntimeRecoveryService.ts";
+import * as TurnItemPositionStore from "./journal/TurnItemPositionStore.ts";
 
 const workerStatements = vi.hoisted(
   (): Array<{ readonly readOnly: boolean; readonly sql: string }> => [],

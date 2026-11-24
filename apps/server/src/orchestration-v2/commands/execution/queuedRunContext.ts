@@ -17,21 +17,21 @@ import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAd
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { CheckpointServiceV2 } from "../../CheckpointService.ts";
-import type { CommandPolicyV2 } from "../../CommandPolicy.ts";
+import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
+import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import {
   type ContextHandoffServiceV2,
   readInheritedHandoffItems,
-} from "../../ContextHandoffService.ts";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../ProviderAdapterRegistry.ts";
-import type { RuntimePolicyV2 } from "../../RuntimePolicy.ts";
+} from "../../continuity/ContextHandoffService.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
 import {
   appendContextHandoffId,
   contextSourcePointForRun,
   isHandoffSourceRun,
   lastDeliveredRunForProviderThread,
-} from "../contextTransferState.ts";
+} from "../thread/contextTransferState.ts";
 import { mapDispatchError, OrchestratorProjectionError } from "../errors.ts";
 import type { QueuedRunClaim } from "./queuedRunRecovery.ts";
 

@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { DEFERRED_WORK_ITEM_TYPES } from "../threadHistoryPaging.ts";
+import { DEFERRED_WORK_ITEM_TYPES } from "../history/threadHistoryPaging.ts";
 import {
   isProjectionStoreReadError,
   isProjectionStoreThreadNotFoundError,

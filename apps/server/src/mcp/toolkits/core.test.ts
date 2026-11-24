@@ -39,23 +39,23 @@ import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   OrchestratorProviderSelectionBusyError,
-} from "../../orchestration-v2/Orchestrator.ts";
+} from "../../orchestration-v2/commands/Orchestrator.ts";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
-import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import * as ThreadLaunchService from "../../orchestration-v2/threads/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
-import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import type * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as ThreadSearch from "../../orchestration-v2/streams/ThreadSearch.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";

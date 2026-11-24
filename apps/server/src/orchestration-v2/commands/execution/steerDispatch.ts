@@ -33,16 +33,16 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import type { CheckpointServiceV2 } from "../../CheckpointService.ts";
-import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../CommandPolicy.ts";
-import { contextBoundaryOrdinal } from "../../contextBoundary.ts";
-import type { ContextHandoffServiceV2 } from "../../ContextHandoffService.ts";
-import type { PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import { modelSwitchSince } from "../../modelSwitch.ts";
-import type { ProviderAdapterRegistryV2 } from "../../ProviderAdapterRegistry.ts";
-import type { ProviderSessionManagerV2 } from "../../ProviderSessionManager.ts";
-import type { ProviderSwitchServiceV2 } from "../../ProviderSwitchService.ts";
-import type { RuntimePolicyV2 } from "../../RuntimePolicy.ts";
+import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
+import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
+import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
+import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
+import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import { modelSwitchSince } from "../../policy/modelSwitch.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
+import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
+import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
 import {
   type CommandDispatchContext,
   emitCommandEvent,
@@ -51,7 +51,7 @@ import {
 import {
   contextSourcePointForRun,
   rootProviderThreadsForProvider,
-} from "../contextTransferState.ts";
+} from "../thread/contextTransferState.ts";
 import {
   mapDispatchError,
   OrchestratorCommandRejectedError,

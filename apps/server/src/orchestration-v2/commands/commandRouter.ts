@@ -11,21 +11,21 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import type * as Ref from "effect/Ref";
 
-import type { ServerSettingsService } from "../../serverSettings.ts";
+import type { ServerSettingsService } from "../../settings/serverSettings.ts";
 import type { TaskFolderStore } from "../../workspace/TaskFolderStore.ts";
-import type { CheckpointServiceV2 } from "../CheckpointService.ts";
-import type { CommandPolicyV2 } from "../CommandPolicy.ts";
-import type { ContextHandoffServiceV2 } from "../ContextHandoffService.ts";
-import type { EffectOutboxV2 } from "../EffectOutbox.ts";
-import type { EventSinkV2 } from "../EventSink.ts";
-import type { ProjectStoreV2 } from "../ProjectStore.ts";
-import type { ProjectionRecordFilter, ProjectionStoreV2 } from "../ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../ProviderAdapterRegistry.ts";
-import type { ProviderSessionManagerV2 } from "../ProviderSessionManager.ts";
-import type { ProviderSwitchServiceV2 } from "../ProviderSwitchService.ts";
-import type { RuntimePolicyV2 } from "../RuntimePolicy.ts";
-import type { ThreadCommandExecutor } from "../ThreadCommandExecutor.ts";
-import type { ThreadForkServiceV2 } from "../ThreadForkService.ts";
+import type { CheckpointServiceV2 } from "../checkpoints/CheckpointService.ts";
+import type { CommandPolicyV2 } from "../policy/CommandPolicy.ts";
+import type { ContextHandoffServiceV2 } from "../continuity/ContextHandoffService.ts";
+import type { EffectOutboxV2 } from "../journal/EffectOutbox.ts";
+import type { EventSinkV2 } from "../commit/EventSink.ts";
+import type { ProjectStoreV2 } from "../projects/ProjectStore.ts";
+import type { ProjectionRecordFilter, ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../sessions/ProviderAdapterRegistry.ts";
+import type { ProviderSessionManagerV2 } from "../sessions/ProviderSessionManager.ts";
+import type { ProviderSwitchServiceV2 } from "../sessions/ProviderSwitchService.ts";
+import type { RuntimePolicyV2 } from "../projects/RuntimePolicy.ts";
+import type { ThreadCommandExecutor } from "../commit/ThreadCommandExecutor.ts";
+import type { ThreadForkServiceV2 } from "../continuity/ThreadForkService.ts";
 import {
   createCommandDispatchContext,
   finalizeCommandDispatchPlan,
@@ -33,7 +33,7 @@ import {
   nextTurnItemOrdinalForProjection,
   readCommandProjectionRecords,
 } from "./context.ts";
-import { makeContextTransferCommands } from "./contextTransfer.ts";
+import { makeContextTransferCommands } from "./thread/contextTransfer.ts";
 import {
   delegatedCompletionWakeDetail,
   makeCompletionCohort,
@@ -63,20 +63,20 @@ import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "./execution/q
 import { makeQueuedRunRecovery } from "./execution/queuedRunRecovery.ts";
 import { makeQueuedRunStart, queuedRunModelSelection } from "./execution/queuedRunStart.ts";
 import { ensureSteeringMessage, makeSteerDispatch } from "./execution/steerDispatch.ts";
-import { makePreparedRunCommands } from "./preparedRuns.ts";
-import { makePullRequestLinkCommands } from "./pullRequestLinks.ts";
-import { makeQueueMutationCommands } from "./queueMutations.ts";
-import { makeRecordCommands } from "./recordCommands.ts";
-import { makeRuntimeRequestCommands } from "./runtimeRequests.ts";
+import { makePreparedRunCommands } from "./execution/preparedRuns.ts";
+import { makePullRequestLinkCommands } from "./thread/pullRequestLinks.ts";
+import { makeQueueMutationCommands } from "./execution/queueMutations.ts";
+import { makeRecordCommands } from "./thread/recordCommands.ts";
+import { makeRuntimeRequestCommands } from "./thread/runtimeRequests.ts";
 import { makeCheckpointRollbackCommands } from "./stop/checkpointRollback.ts";
 import { isLiveRun, makeStopCommands } from "./stop/threadStop.ts";
-import { makeThreadLifecycleCommands } from "./threadLifecycle.ts";
-import { makeThreadLinkCommands } from "./threadLinks.ts";
+import { makeThreadLifecycleCommands } from "./thread/threadLifecycle.ts";
+import { makeThreadLinkCommands } from "./thread/threadLinks.ts";
 import {
   makeThreadMetadataCommands,
   sessionHasBackgroundWork as checkSessionHasBackgroundWork,
-} from "./threadMetadata.ts";
-import { makeThreadOrganizationCommands } from "./threadOrganization.ts";
+} from "./thread/threadMetadata.ts";
+import { makeThreadOrganizationCommands } from "./thread/threadOrganization.ts";
 
 export function makeCommandRouter({
   checkpointService,

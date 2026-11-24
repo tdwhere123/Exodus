@@ -12,12 +12,12 @@ import type { ExecutionSnapshotId } from "@t3tools/contracts/exodus";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { CommandReceiptV2 } from "../CommandReceiptStore.ts";
+import type { CommandReceiptV2 } from "../journal/CommandReceiptStore.ts";
 import type {
   OrchestrationEffectRequestV2,
   PendingOrchestrationEffectV2,
-} from "../EffectOutbox.ts";
-import type { EventSinkV2Shape } from "../EventSink.ts";
+} from "../journal/EffectOutbox.ts";
+import type { EventSinkV2Shape } from "../commit/EventSink.ts";
 import {
   OrchestratorCommandIdConflictError,
   OrchestratorCommandPreviouslyRejectedError,

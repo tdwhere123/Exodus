@@ -19,7 +19,7 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import type { EventSinkV2 } from "../EventSink.ts";
+import type { EventSinkV2 } from "../commit/EventSink.ts";
 import type {
   ActiveShellIndexEntry,
   ActiveThreadListEntry,
@@ -33,7 +33,7 @@ import type {
   ProjectionTimelinePage,
   ProjectionTimelinePageOptions,
   ShellSnapshotOptions,
-} from "../ProjectionStore.ts";
+} from "../projection/ProjectionStore.ts";
 import {
   OrchestratorDomainEventStreamError,
   OrchestratorProjectionError,

@@ -8,7 +8,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type RunId,
 } from "@t3tools/contracts";
-import { isPlaceholderThreadTitle } from "../../placeholderThreadTitle.ts";
+import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
 import { DispatchExecutionSnapshot } from "../../../exodus/runtime/executionSnapshots.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,17 +17,17 @@ import {
   type CommandPolicyV2,
   isActiveRun,
   isNativeMaintenanceCommand,
-} from "../../CommandPolicy.ts";
-import { applyToProjection, type ProjectionStoreV2 } from "../../ProjectionStore.ts";
+} from "../../policy/CommandPolicy.ts";
+import { applyToProjection, type ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { type CommandDispatchContext, emitCommandEvent } from "../context.ts";
 import type { CancelUnsettledEffectsSpec } from "../dispatchPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError } from "../errors.ts";
-import { pendingThreadTitleGenerationEffect } from "../threadMetadata.ts";
+import { pendingThreadTitleGenerationEffect } from "../thread/threadMetadata.ts";
 import {
   dispatchProviderThread,
   pendingMergeBackTransfersForThread,
   rootProviderThreadsForProvider,
-} from "../contextTransferState.ts";
+} from "../thread/contextTransferState.ts";
 import { type MessageDispatchCommand, planMessageQueue } from "./messageDispatchPlanning.ts";
 import { makeMessageAdmission, type AdmittedMessage } from "./messageAdmission.ts";
 import { makeMessageRunStart } from "./messageRunStart.ts";

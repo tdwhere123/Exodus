@@ -25,14 +25,14 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import type { ServerSettingsService } from "../../../serverSettings.ts";
-import { isActiveRun } from "../../CommandPolicy.ts";
-import { contextBoundaryOrdinal } from "../../contextBoundary.ts";
-import { isBufferedProviderNotification } from "../../NotificationMailbox.ts";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../ProviderAdapterRegistry.ts";
-import type { ProviderSwitchServiceV2 } from "../../ProviderSwitchService.ts";
-import { queuedRunsInDeliveryOrder } from "../../QueuedRunOrder.ts";
+import type { ServerSettingsService } from "../../../settings/serverSettings.ts";
+import { isActiveRun } from "../../policy/CommandPolicy.ts";
+import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
+import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
+import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
 import { emitCommandEvent } from "../context.ts";
 import {
   dispatchProviderThread,
@@ -41,17 +41,20 @@ import {
   rootProviderThreadsForProvider,
   sessionsReleasedByFreshContext,
   uniqueSessions,
-} from "../contextTransferState.ts";
+} from "../thread/contextTransferState.ts";
 import {
   mapDispatchError,
   mapProjectionError,
   OrchestratorDispatchError,
   type OrchestratorProjectionError,
 } from "../errors.ts";
-import { currentPullRequestWatchWake, isStalePullRequestWatchWake } from "../pullRequestLinks.ts";
-import { queuedRunCancellationEvents } from "../queueMutations.ts";
-import { sessionHasBackgroundWork } from "../threadMetadata.ts";
-import { usageLimitHoldsQueue } from "../threadOrganization.ts";
+import {
+  currentPullRequestWatchWake,
+  isStalePullRequestWatchWake,
+} from "../thread/pullRequestLinks.ts";
+import { queuedRunCancellationEvents } from "./queueMutations.ts";
+import { sessionHasBackgroundWork } from "../thread/threadMetadata.ts";
+import { usageLimitHoldsQueue } from "../thread/threadOrganization.ts";
 import type { makeQueuedRunRecovery, WriteQueueEvents } from "./queuedRunRecovery.ts";
 
 function nextQueuedRun(

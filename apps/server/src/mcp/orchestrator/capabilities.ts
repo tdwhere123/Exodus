@@ -17,11 +17,11 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3too
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import type { ProviderAdapterRegistryV2 } from "../../orchestration-v2/ProviderAdapterRegistry.ts";
-import type * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import type { ProviderAdapterRegistryV2 } from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import type * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import type { ProjectService } from "../../project/ProjectService.ts";
 import type { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
-import type { ServerSettingsService } from "../../serverSettings.ts";
+import type { ServerSettingsService } from "../../settings/serverSettings.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import type { McpInvocationScope } from "../McpInvocationContext.ts";
 import { failure, threadManagementFailure } from "../threadAccess.ts";

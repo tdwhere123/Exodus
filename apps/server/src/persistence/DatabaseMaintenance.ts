@@ -15,8 +15,8 @@ import * as NodeURL from "node:url";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
-import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
-import { rebuildMessageSearch } from "../orchestration-v2/messageSearchIndex.ts";
+import * as ProjectionMaintenance from "../orchestration-v2/projection/ProjectionMaintenance.ts";
+import { rebuildMessageSearch } from "../orchestration-v2/history/messageSearchIndex.ts";
 
 export class DatabaseMissingError extends Schema.TaggedError<DatabaseMissingError>()(
   "DatabaseMissingError",

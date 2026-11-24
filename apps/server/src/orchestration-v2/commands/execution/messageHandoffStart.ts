@@ -16,17 +16,17 @@ import {
 } from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { type CommandPolicyV2, isActiveRun } from "../../CommandPolicy.ts";
+import { type CommandPolicyV2, isActiveRun } from "../../policy/CommandPolicy.ts";
 import {
   type ContextHandoffServiceV2,
   readForkHistoryItems,
   visibleConversationItems,
   visibleDeltaRunOrdinals,
-} from "../../ContextHandoffService.ts";
+} from "../../continuity/ContextHandoffService.ts";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@t3tools/provider-core/server/IdAllocator";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../ProviderAdapterRegistry.ts";
-import type { RuntimePolicyV2 } from "../../RuntimePolicy.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { type CommandDispatchContext, emitCommandEvent } from "../context.ts";
 import {
@@ -42,7 +42,7 @@ import {
   lastDeliveredRunForProviderThread,
   providerThreadForRun,
   rootProviderThreadsForProvider,
-} from "../contextTransferState.ts";
+} from "../thread/contextTransferState.ts";
 import type { MessageDispatchCommand } from "./messageDispatchPlanning.ts";
 
 export function makeMessageHandoffStart({

@@ -16,8 +16,8 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import * as DateTime from "effect/DateTime";
 
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import { isSnoozed } from "../../orchestration-v2/ThreadSettlementService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import { isSnoozed } from "../../orchestration-v2/reactions/ThreadSettlementService.ts";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,

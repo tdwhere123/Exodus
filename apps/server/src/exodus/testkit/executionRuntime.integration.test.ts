@@ -10,8 +10,8 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
-import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { mainCaller, seedMainBot, threadId } from "../authorization/Authorization.testkit.ts";

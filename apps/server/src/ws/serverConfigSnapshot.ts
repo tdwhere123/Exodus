@@ -25,7 +25,7 @@ import type * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts
 import type * as ProjectService from "../project/ProjectService.ts";
 import type * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
 import type * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import { invalidateSettingsSecrets } from "../sourceControl/sourceControlHostSecrets.ts";
 import { type EditorDiscovery, resolveOpenDiscoveryForConfig } from "./environmentDiscovery.ts";
 

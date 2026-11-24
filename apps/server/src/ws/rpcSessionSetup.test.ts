@@ -13,9 +13,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { vi } from "vite-plus/test";
 
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
+import * as ProviderSessionManager from "../orchestration-v2/sessions/ProviderSessionManager.ts";
+import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 import {
   authorizeScopedEffect,
   hasCompatibleOrchestrationProtocol,

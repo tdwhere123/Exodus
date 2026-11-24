@@ -26,7 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import { mainCaller, projectA } from "../authorization/Authorization.testkit.ts";
 import * as ExecutionPermitHttp from "../authorization/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";

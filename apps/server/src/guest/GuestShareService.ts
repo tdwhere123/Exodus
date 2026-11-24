@@ -40,18 +40,18 @@ import {
 } from "../attachments/attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
-import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
-import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import { coalesceThreadLiveStream } from "../orchestration-v2/ThreadLiveEventCoalescer.ts";
-import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/ThreadStream.ts";
+import * as CommandOutputHub from "../orchestration-v2/sessions/CommandOutputHub.ts";
+import { GUEST_FAILURE } from "../orchestration-v2/policy/GuestShareDecider.ts";
+import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
+import { coalesceThreadLiveStream } from "../orchestration-v2/live/ThreadLiveEventCoalescer.ts";
+import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/streams/ThreadStream.ts";
 import {
   projectTurnItemForDetail,
   projectTurnItemForWire,
   threadStreamEventItem,
-} from "../orchestration-v2/WireProjection.ts";
+} from "../orchestration-v2/history/WireProjection.ts";
 import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {
   GUEST_IMAGE_HEADER_BYTES,

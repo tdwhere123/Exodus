@@ -1,8 +1,8 @@
 import type { GitRunStackedActionInput, GitRunStackedActionResult } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import * as OrchestratorV2 from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as OrchestratorV2 from "../orchestration-v2/commands/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 
 export const refreshPushedPullRequests = Effect.fn("refreshPushedPullRequests")(

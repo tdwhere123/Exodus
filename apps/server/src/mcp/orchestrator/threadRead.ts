@@ -17,9 +17,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import * as ExodusMcpAccess from "../../exodus/authorization/McpAccess.ts";
-import { inheritedRunFork } from "../../orchestration-v2/ProjectionStore.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import { isSnoozed } from "../../orchestration-v2/ThreadSettlementService.ts";
+import { inheritedRunFork } from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import { isSnoozed } from "../../orchestration-v2/reactions/ThreadSettlementService.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "../McpInvocationContext.ts";
 import {

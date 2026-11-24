@@ -18,9 +18,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
-import type { PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import type { EventSinkV2Error } from "../../EventSink.ts";
-import type { ProjectionStoreV2, ProjectionStoreV2Error } from "../../ProjectionStore.ts";
+import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { EventSinkV2Error } from "../../commit/EventSink.ts";
+import type {
+  ProjectionStoreV2,
+  ProjectionStoreV2Error,
+} from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, loadCommandProjection } from "../context.ts";
 import { isUnobservedAcknowledgement } from "../dispatchPlan.ts";
 import {
