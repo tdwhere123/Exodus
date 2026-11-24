@@ -247,6 +247,23 @@ const isCjsReExportRhs = (n, bindings) => {
   );
 };
 
+const isCjsExportsTarget = (n) =>
+  (ts.isIdentifier(n) && n.text === "exports") ||
+  (ts.isPropertyAccessExpression(n) &&
+    ts.isIdentifier(n.expression) &&
+    n.expression.text === "module" &&
+    n.name.text === "exports");
+
+const isCjsObjectAssignReExport = (n, bindings) =>
+  ts.isCallExpression(n) &&
+  ts.isPropertyAccessExpression(n.expression) &&
+  ts.isIdentifier(n.expression.expression) &&
+  n.expression.expression.text === "Object" &&
+  n.expression.name.text === "assign" &&
+  n.arguments.length >= 2 &&
+  isCjsExportsTarget(n.arguments[0]) &&
+  n.arguments.slice(1).every((arg) => isCjsReExportRhs(arg, bindings));
+
 const isPureReExportBarrelSourceFile = (sourceFile) => {
   if (sourceFile.statements.length === 0) return false;
   const bindings = new Set();
@@ -270,10 +287,11 @@ const isPureReExportBarrelSourceFile = (sourceFile) => {
         return false;
     } else if (
       ts.isExpressionStatement(st) &&
-      ts.isBinaryExpression(st.expression) &&
-      st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      isCjsExportsLhs(st.expression.left) &&
-      isCjsReExportRhs(st.expression.right, bindings)
+      ((ts.isBinaryExpression(st.expression) &&
+        st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        isCjsExportsLhs(st.expression.left) &&
+        isCjsReExportRhs(st.expression.right, bindings)) ||
+        isCjsObjectAssignReExport(st.expression, bindings))
     )
       hasExport = true;
     else return false;
@@ -340,101 +358,51 @@ export const discoverWorkspaces = (rootDir) => {
   return workspaces.sort((a, b) => b.name.length - a.name.length || a.dir.localeCompare(b.dir));
 };
 
-const normalizeRelJoin = (baseRel, subRel) => {
-  const cleanSub = toPosix(subRel);
-  const joined = baseRel ? NodePath.posix.join(baseRel, cleanSub) : cleanSub;
-  const normalized = NodePath.posix.normalize(joined);
-  return normalized === "." ? "" : normalized;
-};
-
-const relDirFromAbs = (rootDir, absDir) => {
-  const rel = toPosix(NodePath.relative(NodePath.resolve(rootDir), NodePath.resolve(absDir)));
-  return rel === "" || rel === "." ? "" : rel;
-};
-
-const resolveExtendsTsconfig = (fromTsconfigAbs, extSpec) => {
-  if (typeof extSpec !== "string" || extSpec.length === 0) return null;
-  if (extSpec.startsWith("./") || extSpec.startsWith("../") || NodePath.isAbsolute(extSpec)) {
-    const base = NodePath.isAbsolute(extSpec)
-      ? extSpec
-      : NodePath.resolve(NodePath.dirname(fromTsconfigAbs), extSpec);
-    for (const candidate of [base, `${base}.json`, NodePath.join(base, "tsconfig.json")]) {
-      try {
-        if (NodeFS.statSync(candidate).isFile()) return candidate;
-      } catch {
-        // Ignore missing extends candidate.
-      }
-    }
-    return null;
+const isExistingFileAbs = (absPath) => {
+  try {
+    return NodeFS.statSync(absPath).isFile();
+  } catch {
+    return false;
   }
-  const req = NodeModule.createRequire(fromTsconfigAbs);
-  const candidates = extSpec.endsWith(".json")
-    ? [extSpec]
-    : [extSpec, `${extSpec}.json`, `${extSpec}/tsconfig.json`];
-  for (const candidate of candidates) {
+};
+
+const TS_PARSE_CONFIG_HOST = {
+  useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+  readDirectory: () => [],
+  fileExists: isExistingFileAbs,
+  readFile: (absPath) => {
     try {
-      const resolved = req.resolve(candidate);
-      if (NodeFS.statSync(resolved).isFile()) return resolved;
+      return NodeFS.readFileSync(absPath, "utf8");
     } catch {
-      // Ignore unresolvable package extends candidate.
+      return undefined;
     }
-  }
-  return null;
+  },
 };
 
-const readMergedTsconfigOptions = (rootDir, absTsconfigPath, visited = new Set()) => {
-  const realKey = NodePath.resolve(absTsconfigPath);
-  const empty = { baseUrlDir: null, paths: null, pathsDir: null };
-  if (visited.has(realKey) || !NodeFS.existsSync(absTsconfigPath)) return empty;
-  const nextVisited = new Set(visited);
-  nextVisited.add(realKey);
-
-  const parsed = ts.parseConfigFileTextToJson(
-    absTsconfigPath,
-    NodeFS.readFileSync(absTsconfigPath, "utf8"),
-  );
-  const config = parsed.config;
-  if (!config || typeof config !== "object") return empty;
-
-  const merged = { ...empty };
-  const extendsList = Array.isArray(config.extends)
-    ? config.extends
-    : typeof config.extends === "string"
-      ? [config.extends]
-      : [];
-  for (const extSpec of extendsList) {
-    const baseAbs = resolveExtendsTsconfig(absTsconfigPath, extSpec);
-    if (!baseAbs) continue;
-    const base = readMergedTsconfigOptions(rootDir, baseAbs, nextVisited);
-    if (base.baseUrlDir !== null) merged.baseUrlDir = base.baseUrlDir;
-    if (base.paths !== null) {
-      merged.paths = base.paths;
-      merged.pathsDir = base.pathsDir;
-    }
-  }
-
-  const tsconfigRelDir = relDirFromAbs(rootDir, NodePath.dirname(absTsconfigPath));
-  const options = config.compilerOptions;
-  if (options && typeof options === "object") {
-    if (typeof options.baseUrl === "string") {
-      merged.baseUrlDir = normalizeRelJoin(tsconfigRelDir, options.baseUrl);
-    }
-    if (options.paths && typeof options.paths === "object") {
-      merged.paths = options.paths;
-      merged.pathsDir = tsconfigRelDir;
-    }
-  }
-  return merged;
+const resolveTargetRelativeToRoot = (rootDir, baseAbs, target) => {
+  const absTarget = NodePath.resolve(baseAbs, toPosix(target));
+  const rel = toPosix(NodePath.relative(NodePath.resolve(rootDir), absTarget));
+  return rel === "" || rel === "." ? "." : rel;
 };
 
 const readTsconfigPathsForDir = (rootDir, relDir) => {
   const tsconfigPath = NodePath.join(rootDir, relDir, "tsconfig.json");
-  if (!NodeFS.existsSync(tsconfigPath)) return [];
-  const merged = readMergedTsconfigOptions(rootDir, tsconfigPath);
-  if (!merged.paths || typeof merged.paths !== "object") return [];
-  const resolvedBase = merged.baseUrlDir ?? merged.pathsDir ?? relDir;
+  if (!isExistingFileAbs(tsconfigPath)) return [];
+  const raw = ts.readConfigFile(tsconfigPath, TS_PARSE_CONFIG_HOST.readFile);
+  if (raw.error || !raw.config || typeof raw.config !== "object") return [];
+  const parsed = ts.parseJsonConfigFileContent(
+    raw.config,
+    TS_PARSE_CONFIG_HOST,
+    NodePath.dirname(tsconfigPath),
+    undefined,
+    tsconfigPath,
+  );
+  const paths = parsed.options?.paths;
+  if (!paths || typeof paths !== "object") return [];
+  const baseAbs =
+    parsed.options.baseUrl ?? parsed.options.pathsBasePath ?? NodePath.dirname(tsconfigPath);
 
-  return Object.entries(merged.paths)
+  return Object.entries(paths)
     .filter(([, targets]) => Array.isArray(targets) && targets.length > 0)
     .map(([pattern, targets]) => {
       const star = pattern.indexOf("*");
@@ -443,9 +411,12 @@ const readTsconfigPathsForDir = (rootDir, relDir) => {
         prefix: star === -1 ? pattern : pattern.slice(0, star),
         suffix: star === -1 ? "" : pattern.slice(star + 1),
         hasWildcard: star !== -1,
-        targets: targets.map((target) => normalizeRelJoin(resolvedBase, target) || "."),
+        targets: targets
+          .filter((target) => typeof target === "string")
+          .map((target) => resolveTargetRelativeToRoot(rootDir, baseAbs, target)),
       };
-    });
+    })
+    .filter((entry) => entry.targets.length > 0);
 };
 
 export const discoverTsconfigAliases = (rootDir, workspaces) => {

@@ -33,10 +33,10 @@ jobs:
             apps/server/src/provider/host/agentContextBudget.json
             apps/server/src/provider/agentContextBudget.json
           sparse-checkout-cone-mode: false
-          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 0 || 2 }}
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '2' }}
 
       # On workflow_dispatch, fetch origin/$BASE_REF and compare against merge-base.
-      # On pull_request merge commits (where HEAD^2 exists), compare against HEAD^1.
+      # Otherwise compare against HEAD^1.
       # During the host/ move, main still has the pre-B4R2 path; compare that file rather
       # than exiting as if main had no budget.
       - name: Compare with main
@@ -53,14 +53,12 @@ jobs:
                 git fetch --no-tags origin "$BASE_REF"
                 BASE_SHA="$(git merge-base HEAD FETCH_HEAD)"
               fi
-            elif git rev-parse --verify --quiet "HEAD^2^{commit}" >/dev/null; then
-              BASE_SHA="HEAD^1"
             else
               BASE_SHA="HEAD^1"
             fi
           fi
-          if [ -z "${BASE_SHA:-}" ]; then
-            echo "::error::Unable to resolve base commit for agent context budget comparison." >&2
+          if [ -z "${BASE_SHA:-}" ] || ! git rev-parse --verify --quiet "${BASE_SHA}^{commit}" >/dev/null; then
+            echo "::error::Unable to resolve base commit for agent context budget comparison (BASE_SHA=${BASE_SHA:-})." >&2
             exit 1
           fi
           if git cat-file -e "$BASE_SHA:$BUDGET" 2>/dev/null; then

@@ -27,6 +27,7 @@ type GraphModule = {
       {
         path: string;
         lines: number;
+        isPureBarrel: boolean;
         edges: ReadonlyArray<{
           rawSpecifier: string;
           kind: "runtime" | "type";
@@ -1228,6 +1229,16 @@ describe("Monotonic merge-base ratchet enforcement", () => {
         },
       }),
     );
+    runGitInFixture(fixture.root, ["add", "."]);
+    runGitInFixture(fixture.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "rename",
+    ]);
     const renamePass = runCli(
       [
         "--root",
@@ -1779,5 +1790,489 @@ describe("Round 2 hardening: export-map order, package tsconfig extends, CJS/ren
     );
     expect(nonGitCiFail.status).toBe(1);
     expect(nonGitCiFail.stdout).toContain("Cannot resolve merge-base in CI outside a git worktree");
+  });
+});
+
+describe("Round 3 hardening: multi-commit push, CI/explicit self-comparison, budget workflow, scope syntax, renamed cycles, package tsconfig, and Object.assign barrels", () => {
+  it("fails closed on self-comparison for --base-ref HEAD, CI=true on main, and GITHUB_BASE_REF=main while allowing local main", () => {
+    using repo = createFixture({
+      "apps/server/src/clean.ts": "export const c = 1;\n",
+      "policy.json": JSON.stringify({
+        ratchetOwners: {},
+        sizeBudgets: { roots: ["apps/*/src"] },
+      }),
+    });
+    runGitInFixture(repo.root, ["init", "-b", "main"]);
+    runGitInFixture(repo.root, ["add", "."]);
+    runGitInFixture(repo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "init",
+    ]);
+    repo.write("apps/server/src/clean2.ts", "export const c2 = 2;\n");
+    runGitInFixture(repo.root, ["add", "."]);
+    runGitInFixture(repo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "second",
+    ]);
+
+    const policyPath = NodePath.join(repo.root, "policy.json");
+    const explicitHead = runCli(
+      ["--root", repo.root, "--policy", policyPath, "--base-ref", "HEAD"],
+      repo.root,
+    );
+    expect(explicitHead.status).toBe(1);
+    expect(explicitHead.stdout).toContain("equals HEAD");
+
+    const ciOnMain = runCli(["--root", repo.root, "--policy", policyPath], repo.root, {
+      CI: "true",
+    });
+    expect(ciOnMain.status).toBe(1);
+    expect(ciOnMain.stdout).toContain("equals HEAD");
+
+    const ghBaseOnMain = runCli(["--root", repo.root, "--policy", policyPath], repo.root, {
+      GITHUB_BASE_REF: "main",
+    });
+    expect(ghBaseOnMain.status).toBe(1);
+    expect(ghBaseOnMain.stdout).toContain("equals HEAD");
+
+    const localOnMain = runCli(["--root", repo.root, "--policy", policyPath], repo.root);
+    expect(localOnMain.status, localOnMain.stdout + localOnMain.stderr).toBe(0);
+  });
+
+  it("validates multi-commit push unshallowing and fail-closed BEFORE_SHA handling in ci.yml", () => {
+    const ciWorkflow = NodeFS.readFileSync(
+      NodePath.join(repoRoot, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    const match = /Check repository structure[\s\S]*?run:\s*\|\n((?: {10}.*\n)+)/.exec(ciWorkflow);
+    expect(match).not.toBeNull();
+    const stepScript = match![1]!
+      .split("\n")
+      .map((line) => line.replace(/^ {10}/, ""))
+      .join("\n");
+    expect(stepScript).toContain("--unshallow");
+
+    if (NodeProcess.platform === "win32") return;
+
+    using fixture = createFixture({
+      "apps/server/src/Base.ts": "export const b = 1;\n",
+      "policy.json": JSON.stringify({
+        ratchetOwners: defaultOwners(["apps/server/src/**"]),
+        sizeBudgets: { roots: ["apps/*/src"], maxLines: {} },
+      }),
+    });
+    const remoteDir = NodePath.join(fixture.root, "remote.git");
+    const workDir = NodePath.join(fixture.root, "work");
+    const cloneDir = NodePath.join(fixture.root, "clone");
+    const binDir = NodePath.join(fixture.root, "bin");
+    NodeFS.mkdirSync(remoteDir, { recursive: true });
+    NodeFS.mkdirSync(workDir, { recursive: true });
+    NodeFS.mkdirSync(cloneDir, { recursive: true });
+    NodeFS.mkdirSync(binDir, { recursive: true });
+
+    const vpStub = NodePath.join(binDir, "vp");
+    NodeFS.writeFileSync(
+      vpStub,
+      `#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = "run" ] && [ "$2" = "check:structure" ]; then
+  shift 2
+  exec "${NodeProcess.execPath}" "${cliPath}" --root "$PWD" --policy "$PWD/policy.json" "$@"
+fi
+exit 1
+`,
+      { mode: 0o755 },
+    );
+
+    runGitInFixture(remoteDir, ["init", "--bare", "-b", "main"]);
+    runGitInFixture(workDir, ["init", "-b", "main"]);
+    const copyBaseline = () => {
+      NodeFS.mkdirSync(NodePath.join(workDir, "apps/server/src"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(workDir, "apps/server/src/Base.ts"),
+        "export const b = 1;\n",
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(workDir, "policy.json"),
+        JSON.stringify({
+          ratchetOwners: defaultOwners(["apps/server/src/**"]),
+          sizeBudgets: { roots: ["apps/*/src"], maxLines: {} },
+        }),
+      );
+    };
+    copyBaseline();
+    runGitInFixture(workDir, ["add", "."]);
+    runGitInFixture(workDir, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "c1-before",
+    ]);
+    const beforeSha = runGitInFixture(workDir, ["rev-parse", "HEAD"]);
+
+    // Commit 2 expands ratchet; Commit 3 makes a harmless edit (so HEAD^1 alone misses c2's expansion).
+    NodeFS.writeFileSync(NodePath.join(workDir, "apps/server/src/Expanded.ts"), makeLines(810));
+    NodeFS.writeFileSync(
+      NodePath.join(workDir, "policy.json"),
+      JSON.stringify({
+        ratchetOwners: defaultOwners(["apps/server/src/**"]),
+        sizeBudgets: {
+          roots: ["apps/*/src"],
+          maxLines: { "apps/server/src/Expanded.ts": 820 },
+        },
+      }),
+    );
+    runGitInFixture(workDir, ["add", "."]);
+    runGitInFixture(workDir, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "c2-ratchet-expand",
+    ]);
+
+    NodeFS.writeFileSync(
+      NodePath.join(workDir, "apps/server/src/Clean.ts"),
+      "export const clean = 1;\n",
+    );
+    runGitInFixture(workDir, ["add", "."]);
+    runGitInFixture(workDir, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "c3-clean-tip",
+    ]);
+    const headSha = runGitInFixture(workDir, ["rev-parse", "HEAD"]);
+    runGitInFixture(workDir, ["remote", "add", "origin", remoteDir]);
+    runGitInFixture(workDir, ["push", "origin", "main"]);
+
+    // Simulate actions/checkout with fetch-depth: 2 (only c3 and c2 present initially).
+    runGitInFixture(cloneDir, ["init"]);
+    runGitInFixture(cloneDir, ["remote", "add", "origin", `file://${remoteDir}`]);
+    runGitInFixture(cloneDir, [
+      "fetch",
+      "--no-tags",
+      "--depth=2",
+      "origin",
+      `+${headSha}:refs/remotes/origin/main`,
+    ]);
+    runGitInFixture(cloneDir, ["checkout", "--detach", headSha]);
+
+    const runStep = (envExtra: Record<string, string>) =>
+      NodeChildProcess.spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
+        cwd: cloneDir,
+        encoding: "utf8",
+        env: {
+          ...NodeProcess.env,
+          PATH: `${binDir}:${NodeProcess.env.PATH ?? ""}`,
+          CI: "true",
+          ...envExtra,
+        },
+      });
+
+    // Multi-commit push unshallows and catches c2's ratchet expansion against BEFORE_SHA=c1.
+    const multiCommitPush = runStep({ EVENT_NAME: "push", BEFORE_SHA: beforeSha });
+    expect(multiCommitPush.status).toBe(1);
+    expect(multiCommitPush.stdout).toContain("Ratchet expansion in sizeBudgets.maxLines");
+
+    // Non-empty non-zero missing BEFORE_SHA fails closed instead of falling back to HEAD^1.
+    const missingBefore = runStep({
+      EVENT_NAME: "push",
+      BEFORE_SHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+    });
+    expect(missingBefore.status).toBe(1);
+    expect(missingBefore.stderr).toContain("Unable to resolve a merge-base distinct from HEAD");
+
+    // BEFORE_SHA equal to HEAD fails closed instead of falling back to HEAD^1.
+    const selfBefore = runStep({ EVENT_NAME: "push", BEFORE_SHA: headSha });
+    expect(selfBefore.status).toBe(1);
+    expect(selfBefore.stderr).toContain("Unable to resolve a merge-base distinct from HEAD");
+
+    // Initial branch push (all-zeros BEFORE_SHA) falls back to HEAD^1 cleanly when HEAD^1 has no expansion.
+    const zeroBefore = runStep({
+      EVENT_NAME: "push",
+      BEFORE_SHA: "0000000000000000000000000000000000000000",
+    });
+    expect(zeroBefore.status, zeroBefore.stdout + zeroBefore.stderr).toBe(0);
+  });
+
+  it("validates agent-context-budget.yml fetch-depth truthiness and fail-closed base commit check", () => {
+    const budgetWorkflow = NodeFS.readFileSync(
+      NodePath.join(repoRoot, ".github/workflows/agent-context-budget.yml"),
+      "utf8",
+    );
+    expect(budgetWorkflow).not.toContain("&& 0 || 2");
+    expect(budgetWorkflow).toContain("&& '0' || '2'");
+    expect(budgetWorkflow).not.toContain("HEAD^2^{commit}");
+
+    const match = /Compare with main[\s\S]*?run:\s*\|\n((?: {10}.*\n)+)/.exec(budgetWorkflow);
+    expect(match).not.toBeNull();
+    const stepScript = match![1]!
+      .split("\n")
+      .map((line) => line.replace(/^ {10}/, ""))
+      .join("\n");
+    expect(stepScript).toContain('git rev-parse --verify --quiet "${BASE_SHA}^{commit}"');
+
+    if (NodeProcess.platform === "win32") return;
+
+    using repo = createFixture({
+      "apps/server/src/provider/host/agentContextBudget.json": JSON.stringify({ main: 10 }),
+    });
+    runGitInFixture(repo.root, ["init", "-b", "main"]);
+    runGitInFixture(repo.root, ["add", "."]);
+    runGitInFixture(repo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "single shallow commit",
+    ]);
+
+    const res = NodeChildProcess.spawnSync("bash", ["-eo", "pipefail", "-c", stepScript], {
+      cwd: repo.root,
+      encoding: "utf8",
+      env: {
+        ...NodeProcess.env,
+        GITHUB_EVENT_NAME: "pull_request",
+        BUDGET: "apps/server/src/provider/host/agentContextBudget.json",
+        LEGACY_BUDGET: "apps/server/src/provider/agentContextBudget.json",
+        ALLOW_INCREASE: "false",
+        RUNNER_TEMP: repo.root,
+      },
+    });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("::error::");
+    expect(res.stdout).not.toContain("main has no agent context budget yet.");
+  });
+
+  it("rejects malformed ratchetOwners glob scopes even alongside valid covering scopes", async () => {
+    const { cli } = await loadModules();
+    const invalidScopes = [
+      "apps/{server,web/**",
+      "apps/server,web}/**",
+      "apps/{,web}/**",
+      "apps/{web,}/**",
+      "apps/{a,,b}/**",
+      "apps/{}/**",
+      "apps/[]/**",
+      "apps/[!]/a",
+      "apps/[a-z/**",
+      "apps/a-z]/**",
+      "apps/foo bar/**",
+      "apps/../packages/**",
+      "apps/{..,web}/**",
+      "/apps/server/**",
+      "apps//server/**",
+    ];
+    for (const badScope of invalidScopes) {
+      const findings = cli.evaluateRatchetOwners({
+        ratchetOwners: {
+          mixed: {
+            scopes: ["apps/**", "packages/**", badScope],
+            ownerCard: "F0R",
+            retirementGate: "Cleanup",
+          },
+        },
+        sizeBudgets: { maxLines: { "apps/server/src/big.ts": 810 } },
+      });
+      expect(
+        findings.some((f) => f.rule === "ratchet-owners" && f.message.includes(badScope)),
+        `Expected invalid scope "${badScope}" to be rejected`,
+      ).toBe(true);
+    }
+
+    const validFindings = cli.evaluateRatchetOwners({
+      ratchetOwners: {
+        grouped: {
+          scopes: ["apps/{server,web}/**", "packages/{a,{b,c}}/**", "scripts/[a-z]*.mjs"],
+          ownerCard: "F0R",
+          retirementGate: "Cleanup",
+        },
+      },
+      sizeBudgets: { maxLines: { "apps/server/src/big.ts": 810 } },
+    });
+    expect(validFindings).toEqual([]);
+  });
+
+  it("preserves two-owner cycle ownership when a git rename reverses alphabetical member order", async () => {
+    const { cli } = await loadModules();
+    const owners = {
+      alphaOwner: {
+        scopes: ["apps/web/src/alpha.ts", "apps/web/src/zeta.ts"],
+        ownerCard: "F0R",
+        retirementGate: "Break alpha/zeta cycle",
+      },
+      middleOwner: {
+        scopes: ["apps/web/src/middle.ts"],
+        ownerCard: "F0R",
+        retirementGate: "Break middle cycle",
+      },
+    };
+    const basePolicy = {
+      ratchetOwners: owners,
+      cycles: [
+        {
+          id: "web",
+          root: "apps/web/src",
+          allowedRuntimeCycles: ["apps/web/src/alpha.ts <-> apps/web/src/middle.ts"],
+          allowedTypeCycles: [],
+        },
+      ],
+    };
+    const candidatePolicy = {
+      ratchetOwners: owners,
+      cycles: [
+        {
+          id: "web",
+          root: "apps/web/src",
+          allowedRuntimeCycles: ["apps/web/src/middle.ts <-> apps/web/src/zeta.ts"],
+          allowedTypeCycles: [],
+        },
+      ],
+    };
+    expect(
+      cli.evaluateRatchetExpansion({
+        basePolicy,
+        candidatePolicy,
+        renamedFiles: new Map([["apps/web/src/alpha.ts", "apps/web/src/zeta.ts"]]),
+      }),
+    ).toEqual([]);
+
+    const removedScope = cli.evaluateRatchetExpansion({
+      basePolicy,
+      candidatePolicy: {
+        ...candidatePolicy,
+        ratchetOwners: {
+          ...owners,
+          alphaOwner: { ...owners.alphaOwner, scopes: ["apps/web/src/alpha.ts"] },
+        },
+      },
+      renamedFiles: new Map([["apps/web/src/alpha.ts", "apps/web/src/zeta.ts"]]),
+    });
+    expect(removedScope.some((f) => f.details?.label === "ratchetOwners.alphaOwner.scopes")).toBe(
+      true,
+    );
+
+    using repo = createFixture({
+      "apps/web/src/alpha.ts": 'import { m } from "./middle"; export const a = () => m;\n',
+      "apps/web/src/middle.ts": 'import { a } from "./alpha"; export const m = () => a;\n',
+      "policy.json": JSON.stringify(basePolicy),
+    });
+    runGitInFixture(repo.root, ["init", "-b", "main"]);
+    runGitInFixture(repo.root, ["add", "."]);
+    runGitInFixture(repo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "base",
+    ]);
+    runGitInFixture(repo.root, ["checkout", "-b", "feat/rename-cycle"]);
+    runGitInFixture(repo.root, ["mv", "apps/web/src/alpha.ts", "apps/web/src/zeta.ts"]);
+    repo.write("apps/web/src/middle.ts", 'import { a } from "./zeta"; export const m = () => a;\n');
+    repo.write("policy.json", JSON.stringify(candidatePolicy));
+    runGitInFixture(repo.root, ["add", "."]);
+    runGitInFixture(repo.root, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "rename cycle member",
+    ]);
+    const report = cli.runStructureCheck({
+      rootDir: repo.root,
+      policyPath: NodePath.join(repo.root, "policy.json"),
+      baseRef: "main",
+      env: {},
+    });
+    expect(report.ok, JSON.stringify(report.findings)).toBe(true);
+  });
+
+  it("resolves package-based tsconfig extends via package.json tsconfig field even when main points to index.js", async () => {
+    const { graph } = await loadModules();
+    using fixture = createFixture({
+      "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+      "node_modules/cfg/package.json": JSON.stringify({
+        name: "cfg",
+        main: "./index.js",
+        tsconfig: "./base.json",
+      }),
+      "node_modules/cfg/index.js": "module.exports = {};\n",
+      "node_modules/cfg/base.json": JSON.stringify({
+        compilerOptions: {
+          paths: { "@cfg-alias/*": ["../../apps/web/src/aliased/*"] },
+        },
+      }),
+      "apps/web/package.json": JSON.stringify({ name: "@demo/web" }),
+      "apps/web/tsconfig.json": JSON.stringify({ extends: "cfg" }),
+      "apps/web/src/aliased/item.ts": "export const item = 1;\n",
+      "apps/web/src/entry.ts": 'import { item } from "@cfg-alias/item"; export const out = item;\n',
+    });
+    const result = graph.collectRepositoryGraph(fixture.root);
+    const entry = result.files.get("apps/web/src/entry.ts")!;
+    expect(entry.edges.find((e) => e.rawSpecifier === "@cfg-alias/item")?.resolvedFile).toBe(
+      "apps/web/src/aliased/item.ts",
+    );
+  });
+
+  it("classifies pure CommonJS Object.assign re-export barrels as isPureBarrel while rejecting own values", async () => {
+    const { graph, cli } = await loadModules();
+    using fixture = createFixture({
+      "apps/server/src/a.ts": "export const a = 1;\n",
+      "apps/server/src/b.ts": "export const b = 2;\n",
+      "apps/server/src/assignExports/index.cjs": 'Object.assign(exports, require("../a.ts"));\n',
+      "apps/server/src/assignModuleExports/index.cjs":
+        'Object.assign(module.exports, require("../a.ts"), require("../b.ts"));\n',
+      "apps/server/src/assignOwnValue/index.cjs": "Object.assign(exports, { own: 1 });\n",
+      "apps/server/src/assignMixed/index.cjs":
+        'Object.assign(exports, require("../a.ts"), { own: 1 });\n',
+    });
+    const result = graph.collectRepositoryGraph(fixture.root);
+    expect(result.files.get("apps/server/src/assignExports/index.cjs")?.isPureBarrel).toBe(true);
+    expect(result.files.get("apps/server/src/assignModuleExports/index.cjs")?.isPureBarrel).toBe(
+      true,
+    );
+    expect(result.files.get("apps/server/src/assignOwnValue/index.cjs")?.isPureBarrel).toBe(false);
+    expect(result.files.get("apps/server/src/assignMixed/index.cjs")?.isPureBarrel).toBe(false);
+
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      privateBarrels: { roots: ["apps/*/src"], allowedBarrels: [] },
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    expect(
+      report.findings
+        .filter((f) => f.rule === "private-barrels")
+        .map((f) => f.file)
+        .sort(),
+    ).toEqual([
+      "apps/server/src/assignExports/index.cjs",
+      "apps/server/src/assignModuleExports/index.cjs",
+    ]);
   });
 });
