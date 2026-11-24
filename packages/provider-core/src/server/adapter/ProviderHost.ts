@@ -62,4 +62,4 @@ export class ProviderHost extends Context.Service<
     /** A driver declares its minimum version in the policy and asks here, not in a constant. */
     readonly compatibility: ProviderCompatibilityLookup;
   }
->()("@t3tools/provider-core/server/ProviderHost") {}
+>()("@t3tools/provider-core/server/adapter/ProviderHost") {}

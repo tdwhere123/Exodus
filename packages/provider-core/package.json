@@ -12,168 +12,168 @@
       "import": "./src/modelShortName.ts"
     },
     "./server/adapterDriver": {
-      "types": "./src/server/adapterDriver.ts",
-      "import": "./src/server/adapterDriver.ts"
+      "types": "./src/server/adapter/adapterDriver.ts",
+      "import": "./src/server/adapter/adapterDriver.ts"
     },
     "./server/attachmentPrompt": {
-      "types": "./src/server/attachmentPrompt.ts",
-      "import": "./src/server/attachmentPrompt.ts"
+      "types": "./src/server/sessions/attachmentPrompt.ts",
+      "import": "./src/server/sessions/attachmentPrompt.ts"
     },
     "./server/compatibility": {
-      "types": "./src/server/compatibility.ts",
-      "import": "./src/server/compatibility.ts"
+      "types": "./src/server/adapter/compatibility.ts",
+      "import": "./src/server/adapter/compatibility.ts"
     },
     "./server/auth": {
-      "types": "./src/server/auth.ts",
-      "import": "./src/server/auth.ts"
+      "types": "./src/server/auth/auth.ts",
+      "import": "./src/server/auth/auth.ts"
     },
     "./server/collectStreamText": {
-      "types": "./src/server/collectStreamText.ts",
-      "import": "./src/server/collectStreamText.ts"
+      "types": "./src/server/adapter/collectStreamText.ts",
+      "import": "./src/server/adapter/collectStreamText.ts"
     },
     "./server/driver": {
-      "types": "./src/server/driver.ts",
-      "import": "./src/server/driver.ts"
+      "types": "./src/server/adapter/driver.ts",
+      "import": "./src/server/adapter/driver.ts"
     },
     "./server/errors": {
-      "types": "./src/server/errors.ts",
-      "import": "./src/server/errors.ts"
+      "types": "./src/server/adapter/errors.ts",
+      "import": "./src/server/adapter/errors.ts"
     },
     "./server/failure": {
-      "types": "./src/server/failure.ts",
-      "import": "./src/server/failure.ts"
+      "types": "./src/server/adapter/failure.ts",
+      "import": "./src/server/adapter/failure.ts"
     },
     "./server/handoffBudget": {
-      "types": "./src/server/handoffBudget.ts",
-      "import": "./src/server/handoffBudget.ts"
+      "types": "./src/server/sessions/handoffBudget.ts",
+      "import": "./src/server/sessions/handoffBudget.ts"
     },
     "./server/IdAllocator": {
-      "types": "./src/server/IdAllocator.ts",
-      "import": "./src/server/IdAllocator.ts"
+      "types": "./src/server/adapter/IdAllocator.ts",
+      "import": "./src/server/adapter/IdAllocator.ts"
     },
     "./server/instanceEnvironment": {
-      "types": "./src/server/instanceEnvironment.ts",
-      "import": "./src/server/instanceEnvironment.ts"
+      "types": "./src/server/adapter/instanceEnvironment.ts",
+      "import": "./src/server/adapter/instanceEnvironment.ts"
     },
     "./server/maintenance": {
-      "types": "./src/server/maintenance.ts",
-      "import": "./src/server/maintenance.ts"
+      "types": "./src/server/maintenance/maintenance.ts",
+      "import": "./src/server/maintenance/maintenance.ts"
     },
     "./server/maintenanceResolver": {
-      "types": "./src/server/maintenanceResolver.ts",
-      "import": "./src/server/maintenanceResolver.ts"
+      "types": "./src/server/maintenance/maintenanceResolver.ts",
+      "import": "./src/server/maintenance/maintenanceResolver.ts"
     },
     "./server/managedProvider": {
-      "types": "./src/server/managedProvider.ts",
-      "import": "./src/server/managedProvider.ts"
+      "types": "./src/server/catalog/managedProvider.ts",
+      "import": "./src/server/catalog/managedProvider.ts"
     },
     "./server/McpProviderSessions": {
-      "types": "./src/server/McpProviderSessions.ts",
-      "import": "./src/server/McpProviderSessions.ts"
+      "types": "./src/server/sessions/McpProviderSessions.ts",
+      "import": "./src/server/sessions/McpProviderSessions.ts"
     },
     "./server/mcpSession": {
-      "types": "./src/server/mcpSession.ts",
-      "import": "./src/server/mcpSession.ts"
+      "types": "./src/server/sessions/mcpSession.ts",
+      "import": "./src/server/sessions/mcpSession.ts"
     },
     "./server/mcpToolPresentation": {
-      "types": "./src/server/mcpToolPresentation.ts",
-      "import": "./src/server/mcpToolPresentation.ts"
+      "types": "./src/server/sessions/mcpToolPresentation.ts",
+      "import": "./src/server/sessions/mcpToolPresentation.ts"
     },
     "./server/ModelCatalog": {
-      "types": "./src/server/ModelCatalog.ts",
-      "import": "./src/server/ModelCatalog.ts"
+      "types": "./src/server/catalog/ModelCatalog.ts",
+      "import": "./src/server/catalog/ModelCatalog.ts"
     },
     "./server/notification": {
-      "types": "./src/server/notification.ts",
-      "import": "./src/server/notification.ts"
+      "types": "./src/server/sessions/notification.ts",
+      "import": "./src/server/sessions/notification.ts"
     },
     "./server/orchestrationInstructions": {
-      "types": "./src/server/orchestrationInstructions.ts",
-      "import": "./src/server/orchestrationInstructions.ts"
+      "types": "./src/server/sessions/orchestrationInstructions.ts",
+      "import": "./src/server/sessions/orchestrationInstructions.ts"
     },
     "./server/pathExpansion": {
-      "types": "./src/server/pathExpansion.ts",
-      "import": "./src/server/pathExpansion.ts"
+      "types": "./src/server/adapter/pathExpansion.ts",
+      "import": "./src/server/adapter/pathExpansion.ts"
     },
     "./server/processGroup": {
-      "types": "./src/server/processGroup.ts",
-      "import": "./src/server/processGroup.ts"
+      "types": "./src/server/adapter/processGroup.ts",
+      "import": "./src/server/adapter/processGroup.ts"
     },
     "./server/ProviderAdapter": {
-      "types": "./src/server/ProviderAdapter.ts",
-      "import": "./src/server/ProviderAdapter.ts"
+      "types": "./src/server/adapter/ProviderAdapter.ts",
+      "import": "./src/server/adapter/ProviderAdapter.ts"
     },
     "./server/ProviderContinuationRequests": {
-      "types": "./src/server/ProviderContinuationRequests.ts",
-      "import": "./src/server/ProviderContinuationRequests.ts"
+      "types": "./src/server/sessions/ProviderContinuationRequests.ts",
+      "import": "./src/server/sessions/ProviderContinuationRequests.ts"
     },
     "./server/ProviderHost": {
-      "types": "./src/server/ProviderHost.ts",
-      "import": "./src/server/ProviderHost.ts"
+      "types": "./src/server/adapter/ProviderHost.ts",
+      "import": "./src/server/adapter/ProviderHost.ts"
     },
     "./server/ProviderLatestVersions": {
-      "types": "./src/server/ProviderLatestVersions.ts",
-      "import": "./src/server/ProviderLatestVersions.ts"
+      "types": "./src/server/catalog/ProviderLatestVersions.ts",
+      "import": "./src/server/catalog/ProviderLatestVersions.ts"
     },
     "./server/randomUuid": {
-      "types": "./src/server/randomUuid.ts",
-      "import": "./src/server/randomUuid.ts"
+      "types": "./src/server/adapter/randomUuid.ts",
+      "import": "./src/server/adapter/randomUuid.ts"
     },
     "./server/runtimeInstructions": {
-      "types": "./src/server/runtimeInstructions.ts",
-      "import": "./src/server/runtimeInstructions.ts"
+      "types": "./src/server/sessions/runtimeInstructions.ts",
+      "import": "./src/server/sessions/runtimeInstructions.ts"
     },
     "./server/selectionTransition": {
-      "types": "./src/server/selectionTransition.ts",
-      "import": "./src/server/selectionTransition.ts"
+      "types": "./src/server/adapter/selectionTransition.ts",
+      "import": "./src/server/adapter/selectionTransition.ts"
     },
     "./server/snapshot": {
-      "types": "./src/server/snapshot.ts",
-      "import": "./src/server/snapshot.ts"
+      "types": "./src/server/catalog/snapshot.ts",
+      "import": "./src/server/catalog/snapshot.ts"
     },
     "./server/snapshotProbe": {
-      "types": "./src/server/snapshotProbe.ts",
-      "import": "./src/server/snapshotProbe.ts"
+      "types": "./src/server/catalog/snapshotProbe.ts",
+      "import": "./src/server/catalog/snapshotProbe.ts"
     },
     "./server/snapshotSettings": {
-      "types": "./src/server/snapshotSettings.ts",
-      "import": "./src/server/snapshotSettings.ts"
+      "types": "./src/server/catalog/snapshotSettings.ts",
+      "import": "./src/server/catalog/snapshotSettings.ts"
     },
     "./server/subagentProjection": {
-      "types": "./src/server/subagentProjection.ts",
-      "import": "./src/server/subagentProjection.ts"
+      "types": "./src/server/sessions/subagentProjection.ts",
+      "import": "./src/server/sessions/subagentProjection.ts"
     },
     "./server/textGeneration": {
-      "types": "./src/server/textGeneration.ts",
-      "import": "./src/server/textGeneration.ts"
+      "types": "./src/server/text-generation/textGeneration.ts",
+      "import": "./src/server/text-generation/textGeneration.ts"
     },
     "./server/textGenerationOperations": {
-      "types": "./src/server/textGenerationOperations.ts",
-      "import": "./src/server/textGenerationOperations.ts"
+      "types": "./src/server/text-generation/textGenerationOperations.ts",
+      "import": "./src/server/text-generation/textGenerationOperations.ts"
     },
     "./server/textGenerationPolicy": {
-      "types": "./src/server/textGenerationPolicy.ts",
-      "import": "./src/server/textGenerationPolicy.ts"
+      "types": "./src/server/text-generation/textGenerationPolicy.ts",
+      "import": "./src/server/text-generation/textGenerationPolicy.ts"
     },
     "./server/textGenerationPrompts": {
-      "types": "./src/server/textGenerationPrompts.ts",
-      "import": "./src/server/textGenerationPrompts.ts"
+      "types": "./src/server/text-generation/textGenerationPrompts.ts",
+      "import": "./src/server/text-generation/textGenerationPrompts.ts"
     },
     "./server/textGenerationUtils": {
-      "types": "./src/server/textGenerationUtils.ts",
-      "import": "./src/server/textGenerationUtils.ts"
+      "types": "./src/server/text-generation/textGenerationUtils.ts",
+      "import": "./src/server/text-generation/textGenerationUtils.ts"
     },
     "./server/threadTitleContext": {
-      "types": "./src/server/threadTitleContext.ts",
-      "import": "./src/server/threadTitleContext.ts"
+      "types": "./src/server/text-generation/threadTitleContext.ts",
+      "import": "./src/server/text-generation/threadTitleContext.ts"
     },
     "./server/usage": {
-      "types": "./src/server/usage.ts",
-      "import": "./src/server/usage.ts"
+      "types": "./src/server/usage/usage.ts",
+      "import": "./src/server/usage/usage.ts"
     },
     "./server/usageLimits": {
-      "types": "./src/server/usageLimits.ts",
-      "import": "./src/server/usageLimits.ts"
+      "types": "./src/server/usage/usageLimits.ts",
+      "import": "./src/server/usage/usageLimits.ts"
     }
   },
   "scripts": {

@@ -13,11 +13,11 @@ import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
 import type * as ProviderAdapter from "./ProviderAdapter.ts";
-import type { ProviderAuthController } from "./auth.ts";
+import type { ProviderAuthController } from "../auth/auth.ts";
 import type { ProviderDriverError } from "./errors.ts";
-import type { ManagedServerProvider } from "./snapshot.ts";
-import type { ProviderTextGeneration } from "./textGeneration.ts";
-import type { ProviderUsageReader } from "./usage.ts";
+import type { ManagedServerProvider } from "../catalog/snapshot.ts";
+import type { ProviderTextGeneration } from "../text-generation/textGeneration.ts";
+import type { ProviderUsageReader } from "../usage/usage.ts";
 
 export interface ProviderDriverMetadata {
   readonly displayName: string;

@@ -19,8 +19,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { createProviderVersionAdvisory } from "./maintenanceResolver.ts";
-import { collectUint8StreamText } from "./collectStreamText.ts";
+import { createProviderVersionAdvisory } from "../maintenance/maintenanceResolver.ts";
+import { collectUint8StreamText } from "../adapter/collectStreamText.ts";
 
 const WINDOWS_COMMAND_NOT_FOUND_PATTERNS = [
   /is not recognized as an internal or external command/i,

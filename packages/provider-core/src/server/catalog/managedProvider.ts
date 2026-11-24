@@ -16,12 +16,12 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 
-import * as ProviderHost from "./ProviderHost.ts";
+import * as ProviderHost from "../adapter/ProviderHost.ts";
 import {
   applyUsageLimitsUpdate,
   makeUsageLimits,
   resolveUsageLimitsAfterProbe,
-} from "./usageLimits.ts";
+} from "../usage/usageLimits.ts";
 import type { ManagedServerProvider } from "./snapshot.ts";
 
 interface ProviderSnapshotState {

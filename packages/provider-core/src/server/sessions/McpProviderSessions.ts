@@ -52,7 +52,7 @@ export class McpProviderSessions extends Context.Service<
       reported?: HtmlRenderReference,
     ) => Effect.Effect<HtmlRenderReference | undefined>;
   }
->()("@t3tools/provider-core/server/McpProviderSessions") {}
+>()("@t3tools/provider-core/server/sessions/McpProviderSessions") {}
 
 interface PageInput {
   readonly html?: unknown;

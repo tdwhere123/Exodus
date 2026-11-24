@@ -4,8 +4,10 @@ import { limitTitleMessage } from "./threadTitleContext.ts";
 import type { BranchNamingOptions, ChatAttachment } from "@t3tools/contracts";
 
 import { limitSection } from "./textGenerationUtils.ts";
-import type { ReviewGuideStackLayer } from "./textGeneration.ts";
-import type { TextGenerationPolicy } from "@t3tools/provider-core/server/textGenerationPolicy";
+import type { ReviewGuideStackLayer, ThreadTitleForkSource } from "./textGeneration.ts";
+import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
+
+export type { ThreadTitleForkSource };
 
 const EARLIER_CONTENT_TRUNCATION_MARKER = "[Earlier content truncated]\n\n";
 
@@ -362,12 +364,6 @@ export interface ThreadTitlePromptInput {
   forkSource?: ThreadTitleForkSource | undefined;
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   instructions?: string | undefined;
-}
-
-/** The thread a fork branched from, and its conversation up to the fork point. */
-export interface ThreadTitleForkSource {
-  title: string;
-  history: string;
 }
 
 // The UI shows the project beside the title; naming it lets small models actually omit it.
