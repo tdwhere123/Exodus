@@ -356,6 +356,9 @@ export class SourceAuthorization extends Context.Service<
     readonly readAuthorizedToolIds: (
       credential: ExecutionCredential & { readonly execution: ExecutionRunIdentity },
     ) => Effect.Effect<ReadonlyArray<ToolId> | undefined, InternalFault>;
+    readonly readLiveCallerByThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ExecutionCallerContext | undefined, InternalFault>;
   }
 >()("t3/exodus/authorization/SourceAuthorization") {}
 
@@ -401,6 +404,14 @@ const make = Effect.gen(function* () {
             Effect.catchTags({ SchemaError: asFault }),
           );
           return snapshot?.allowedToolIds;
+        }),
+      ).pipe(NodeSqliteClient.readOnly),
+    ),
+    readLiveCallerByThread: Effect.fn("SourceAuthorization.readLiveCallerByThread")((threadId) =>
+      run(
+        Effect.gen(function* () {
+          const current = requireLiveCaller(yield* loadLiveCallerByThread(threadId));
+          return current.ok ? current.caller : undefined;
         }),
       ).pipe(NodeSqliteClient.readOnly),
     ),

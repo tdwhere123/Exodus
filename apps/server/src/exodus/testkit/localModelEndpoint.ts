@@ -18,10 +18,12 @@ export type ModelReply = (
   | {
       readonly chunks: ReadonlyArray<ModelStreamChunk>;
       readonly finishDelayMs?: number;
+      readonly promptTokens?: number;
       readonly disconnect?: true;
     }
   | { readonly status: number; readonly message: string }
-) & { readonly beforeReply?: () => Promise<void> };
+  | { readonly json: Readonly<Record<string, unknown>> }
+) & { readonly path?: string; readonly beforeReply?: () => Promise<void> };
 
 interface CapturedModelRequest {
   readonly method: string | undefined;
@@ -90,7 +92,11 @@ async function streamCompletion(
     `data: ${JSON.stringify({
       ...envelope,
       choices: [],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      usage: {
+        prompt_tokens: reply.promptTokens ?? 10,
+        completion_tokens: 5,
+        total_tokens: (reply.promptTokens ?? 10) + 5,
+      },
     })}\n\n`,
   );
   response.end("data: [DONE]\n\n");
@@ -118,8 +124,9 @@ export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<M
         disconnected,
       };
       requests.push(request);
-      if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
-        sendError(response, 404, "Expected POST /v1/chat/completions");
+      const expectedPath = replies[0]?.path ?? "/v1/chat/completions";
+      if (request.method !== "POST" || request.url !== expectedPath) {
+        sendError(response, 404, `Expected POST ${expectedPath}`);
         return;
       }
       const reply = replies.shift();
@@ -128,6 +135,9 @@ export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<M
         sendError(response, 400, "No scripted response for this request");
       } else if ("status" in reply) {
         sendError(response, reply.status, reply.message);
+      } else if ("json" in reply) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(reply.json));
       } else {
         await streamCompletion(response, reply, request, requests.length, controller.signal);
       }
@@ -168,6 +178,7 @@ export async function startLocalCodexEndpoint() {
   let responseCreates = 0;
   const upgrade = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
+  const connected = Promise.withResolvers<void>();
   const server = NodeHttp.createServer((_request, response) => {
     httpRequests++;
     sendError(response, 400, "Unexpected Codex SSE request");
@@ -179,12 +190,13 @@ export async function startLocalCodexEndpoint() {
       void release.promise.then(() => done(true));
     },
   });
-  ws.on("connection", (socket) =>
+  ws.on("connection", (socket) => {
+    connected.resolve();
     socket.on("message", (message) => {
       if (String(message).includes('"type":"response.create"')) responseCreates++;
       socket.close(1011, "Unexpected Codex request frame");
-    }),
-  );
+    });
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
@@ -194,6 +206,7 @@ export async function startLocalCodexEndpoint() {
   return {
     baseUrl: `http://127.0.0.1:${address.port}/v1`,
     upgrade: upgrade.promise,
+    connected: connected.promise,
     releaseHandshake: release.resolve,
     get httpRequests() {
       return httpRequests;

@@ -12,6 +12,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type * as Schema from "effect/Schema";
@@ -27,6 +28,12 @@ import {
   type ExodusDispatchEffect,
   type NativeCommandReference,
 } from "../effects/DispatchEffect.ts";
+import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
+import {
+  freezeExecutionSnapshot,
+  type ExecutionSnapshotAdmission,
+} from "../runtime/executionSnapshots.ts";
+import { executionDispatchSelection } from "../runtime/executionStart.ts";
 
 type AdmissionWrite = {
   readonly value: Schema.Json;
@@ -34,7 +41,8 @@ type AdmissionWrite = {
   readonly changes: ReadonlyArray<DomainProjectionChange>;
   readonly effects: ReadonlyArray<{
     readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
-    readonly request: ExodusDispatchEffect;
+    readonly request: Omit<ExodusDispatchEffect, "snapshotId">;
+    readonly snapshot?: ExecutionSnapshotAdmission;
   }>;
 };
 
@@ -45,9 +53,47 @@ type PreconditionError = Extract<
       | "configuration_unavailable"
       | "target_invalidated"
       | "version_conflict"
-      | "permission_denied";
+      | "permission_denied"
+      | "PersonaIntegrityError"
+      | "PersonaDocumentTooLargeError"
+      | "internal_fault";
   }
 >;
+
+const freezeAdmissionEffects = Effect.fn("ExodusCommandAdmission.freezeEffects")(function* (
+  write: AdmissionWrite,
+) {
+  const effects = yield* Effect.forEach(
+    write.effects,
+    ({ threadId, request: { type, create, message }, snapshot }) =>
+      Effect.gen(function* () {
+        const request = { type, create, message };
+        if (snapshot === undefined) return { threadId, request };
+        if (
+          snapshot.t3ThreadId !== threadId ||
+          !(yield* freezeExecutionSnapshot(snapshot).pipe(
+            Effect.mapError((error) =>
+              error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
+            ),
+          ))
+        ) {
+          return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+        }
+        return {
+          threadId,
+          request: {
+            ...request,
+            snapshotId: snapshot.snapshotId,
+            message: {
+              ...request.message,
+              modelSelection: executionDispatchSelection(snapshot.modelSelection),
+            },
+          },
+        };
+      }),
+  );
+  return { ...write, effects };
+});
 
 export class CommandAdmission extends Context.Service<
   CommandAdmission,
@@ -64,6 +110,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.OrchestrationEventStore;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const documents = yield* Effect.serviceOption(PersonaDocuments);
 
   const admit: CommandAdmission["Service"]["admit"] = Effect.fn("ExodusCommandAdmission.admit")(
     function* (envelope, write) {
@@ -92,7 +139,14 @@ const make = Effect.gen(function* () {
         }
 
         // Roll back any writes preceding a business rejection, while recording that rejection.
-        const result = yield* Effect.result(sql.withTransaction(write));
+        const freeze = write.pipe(Effect.flatMap(freezeAdmissionEffects));
+        const result = yield* Effect.result(
+          sql.withTransaction(
+            Option.isSome(documents)
+              ? freeze.pipe(Effect.provideService(PersonaDocuments, documents.value))
+              : freeze,
+          ),
+        );
         const receiptId = ReceiptId.make(uuidV4Unsafe());
         const createdAt = DateTime.formatIso(yield* DateTime.now);
         let outcome: CommandOutcome;

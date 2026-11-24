@@ -1,0 +1,176 @@
+import {
+  hasLeadingProviderCommand,
+  withMessageSenderNote,
+  type ThreadId,
+} from "@t3tools/contracts";
+import type { ExecutionSnapshot } from "@t3tools/contracts/exodus";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { ContextAssembler } from "./ContextAssembler.ts";
+import type { ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
+import { persistContextEvidence, settlePreparedContextEvidence } from "./contextEvidence.ts";
+import {
+  ExodusTurnPrepareError,
+  assembleExodusTurn,
+  assembledTurnInput,
+  rejectedTurnEvidence,
+} from "./turnContext.ts";
+
+type Session = ProviderAdapter.ProviderAdapterV2SessionRuntime;
+type TurnInput = ProviderAdapter.ProviderAdapterV2TurnInput;
+type SteerInput = ProviderAdapter.ProviderAdapterV2SteerInput;
+
+export const getExodusTurnServices = Effect.fn("ExodusTurnContext.getServices")(function* () {
+  return {
+    assembler: Option.getOrUndefined(yield* Effect.serviceOption(ContextAssembler)),
+    authorization: Option.getOrUndefined(
+      yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
+    ),
+    sql: Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient)),
+  };
+});
+
+type TurnServices = Effect.Success<ReturnType<typeof getExodusTurnServices>>;
+
+function currentRequest(message: TurnInput["message"]) {
+  const sender = hasLeadingProviderCommand(message.text) ? withMessageSenderNote(message, "") : "";
+  return {
+    author: {
+      kind:
+        message.createdBy === "user" && message.scheduledTaskId === undefined
+          ? ("user" as const)
+          : ("system" as const),
+    },
+    text: sender === "" ? message.text : `${sender}\n\n${message.text}`,
+  };
+}
+
+const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(function* (
+  services: TurnServices,
+  snapshot: ExecutionSnapshot,
+  turn: TurnInput | SteerInput,
+  references: ReadonlyArray<ContextReferenceMaterial>,
+  budget?: ContextBudget,
+) {
+  const { assembler, authorization } = services;
+  if (assembler === undefined || authorization === undefined) {
+    return yield* new ExodusTurnPrepareError({ reason: "services_unavailable" });
+  }
+  const caller = yield* authorization.readLiveCallerByThread(turn.threadId);
+  if (
+    caller?.bindingId !== snapshot.bindingId ||
+    caller.generation !== snapshot.bindingGeneration
+  ) {
+    return yield* new ExodusTurnPrepareError({ reason: "caller_unavailable" });
+  }
+  const authorized = yield* authorization.authorizeExecution({
+    threadId: turn.threadId,
+    providerInstanceId: snapshot.modelSelection.instanceId,
+    execution: {
+      runId: turn.runId,
+      bindingId: caller.bindingId,
+      bindingGeneration: caller.generation,
+    },
+  });
+  if (authorized.decision !== "allow") {
+    return yield* new ExodusTurnPrepareError({ reason: authorized.reason });
+  }
+  return yield* assembleExodusTurn({
+    caller,
+    personaVersionRefs: snapshot.personaVersionRefs,
+    allowedToolIds: snapshot.allowedToolIds,
+    current: currentRequest(turn.message),
+    references,
+    ...(budget === undefined ? {} : { budget }),
+  }).pipe(Effect.provideService(ContextAssembler, assembler));
+});
+
+export const deliverExodusTurn = Effect.fn("ExodusTurnContext.deliver")(function* <
+  T extends TurnInput | SteerInput,
+  A,
+  E,
+>(
+  services: TurnServices,
+  snapshot: ExecutionSnapshot | undefined,
+  turn: T,
+  send: (input: T) => Effect.Effect<A, E>,
+  references: ReadonlyArray<ContextReferenceMaterial> = [],
+  budget?: ContextBudget,
+) {
+  if (snapshot === undefined) return yield* send(turn);
+  const { sql } = services;
+  if (sql === undefined)
+    return yield* new ExodusTurnPrepareError({ reason: "services_unavailable" });
+  const persist = (evidence: Parameters<typeof persistContextEvidence>[2], rejection?: string) =>
+    persistContextEvidence(turn.runId, snapshot.snapshotId, evidence, rejection).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+  const preparation = yield* Effect.result(
+    prepareBoundTurn(services, snapshot, turn, references, budget),
+  );
+  if (Result.isFailure(preparation)) {
+    const error = preparation.failure;
+    const reason = error._tag === "ExodusTurnPrepareError" ? error.reason : error._tag;
+    yield* persist(rejectedTurnEvidence(snapshot.personaVersionRefs, budget), reason);
+    return yield* Effect.fail(error);
+  }
+  const result = preparation.success;
+  if (result.kind === "rejected") {
+    yield* persist(result.evidence, result.rejection.kind);
+    return yield* new ExodusTurnPrepareError({ reason: result.rejection.kind });
+  }
+  yield* persist(result.evidence);
+  return yield* Effect.suspend(() => send(assembledTurnInput(turn, result))).pipe(
+    Effect.onError(() =>
+      settlePreparedContextEvidence(turn.runId, "unknown", [result.evidence.assemblyId]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catch((cause) => Effect.logError("Failed to settle Exodus context evidence", cause)),
+      ),
+    ),
+  );
+});
+
+export const bindExodusTurnSession = (
+  session: Session,
+  input: {
+    readonly services: TurnServices;
+    readonly snapshot: ExecutionSnapshot | undefined;
+    readonly threadId: ThreadId;
+    readonly references?: ReadonlyArray<ContextReferenceMaterial>;
+    readonly budget?: ContextBudget;
+  },
+): Session => {
+  if (input.snapshot === undefined) return session;
+  const wrap = (start: Session["startTurn"]): Session["startTurn"] =>
+    Effect.fn("ExodusTurnContext.start")(function* (turn) {
+      return yield* deliverExodusTurn(
+        input.services,
+        input.snapshot,
+        turn,
+        start,
+        input.references,
+        input.budget,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderAdapter.ProviderAdapterTurnStartError({
+              driver: session.driver,
+              threadId: input.threadId,
+              providerThreadId: turn.providerThread.id,
+              runId: turn.runId,
+              cause,
+            }),
+        ),
+      );
+    });
+  return {
+    ...session,
+    startTurn: wrap(session.startTurn),
+    ...(session.compactThread === undefined ? {} : { compactThread: wrap(session.compactThread) }),
+  };
+};

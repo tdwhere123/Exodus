@@ -1,0 +1,144 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Node exposes exclusive and no-follow file opens.
+import * as NodeFS from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Publish immutable files with a no-replace hard link.
+import * as NodeFSP from "node:fs/promises";
+import {
+  PERSONA_DOCUMENT_MAX_BYTES,
+  PersonaIntegrityError,
+  type PersonaDocumentKind,
+  type Revision,
+} from "@t3tools/contracts/exodus";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+
+import {
+  hasCode,
+  isUnsafePath,
+  UnsafePersonaPath,
+  withinPersonaDirectories,
+} from "./PersonaDirectories.ts";
+import {
+  assertSafeRelativePath,
+  PERSONA_TEMP_PREFIX,
+  PersonaStorageError,
+  sha256Hex,
+  type PersonaFileContext,
+} from "./PersonaFiles.ts";
+
+const blobError = (
+  cause: unknown,
+  operation: "read" | "write",
+  documentKind: PersonaDocumentKind,
+  revision: Revision | null,
+) =>
+  isUnsafePath(cause)
+    ? new PersonaIntegrityError({ anomaly: "escaped", documentKind, revision })
+    : operation === "read" && hasCode(cause, "ENOENT")
+      ? new PersonaIntegrityError({ anomaly: "missing", documentKind, revision })
+      : new PersonaStorageError({ operation, cause });
+
+export const readVerifiedBlob = Effect.fn("PersonaBlobs.readVerified")(function* (input: {
+  readonly files: PersonaFileContext;
+  readonly relativePath: string;
+  readonly digest: string;
+  readonly documentKind: PersonaDocumentKind;
+  readonly revision: Revision;
+}) {
+  const { files, documentKind, revision } = input;
+  const segments = yield* assertSafeRelativePath(input.relativePath, documentKind, revision);
+  const platform = yield* HostProcess.Platform;
+  const bytes = yield* Effect.tryPromise({
+    try: () =>
+      withinPersonaDirectories(files, platform, segments.slice(0, -1), false, (parent) =>
+        readRegularFile(files.path.join(parent, segments[segments.length - 1]!)),
+      ),
+    catch: (cause) => blobError(cause, "read", documentKind, revision),
+  });
+  if (!matchesDigest(bytes, input.digest)) {
+    return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
+  }
+  return new TextDecoder().decode(bytes);
+});
+
+async function readRegularFile(target: string) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = NodeFS.constants;
+  const file = await NodeFSP.open(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const info = await file.stat();
+    if (!info.isFile()) throw new UnsafePersonaPath();
+    if (info.size > PERSONA_DOCUMENT_MAX_BYTES) return undefined;
+    const buffer = Buffer.alloc(PERSONA_DOCUMENT_MAX_BYTES + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) return buffer.subarray(0, offset);
+      offset += bytesRead;
+    }
+    return undefined;
+  } finally {
+    await file.close();
+  }
+}
+
+const matchesDigest = (bytes: Uint8Array | undefined, digest: string): bytes is Uint8Array =>
+  bytes !== undefined && sha256Hex(bytes) === digest;
+
+async function readExisting(target: string, digest: string) {
+  try {
+    return matchesDigest(await readRegularFile(target), digest) ? "match" : "tampered";
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return "missing";
+    throw error;
+  }
+}
+
+async function publishBlob(
+  directory: string,
+  input: { content: string; digest: string; files: PersonaFileContext },
+) {
+  const { path } = input.files;
+  const target = path.join(directory, input.digest);
+  const existing = await readExisting(target, input.digest);
+  if (existing !== "missing") return existing;
+  const staging = path.join(directory, `${PERSONA_TEMP_PREFIX}${input.digest}-${uuidV4Unsafe()}`);
+  const file = await NodeFSP.open(staging, "wx", 0o600);
+  try {
+    try {
+      await file.writeFile(input.content);
+    } finally {
+      await file.close();
+    }
+    try {
+      await NodeFSP.link(staging, target);
+      return "match";
+    } catch (error) {
+      if (!hasCode(error, "EEXIST")) throw error;
+      return await readExisting(target, input.digest);
+    }
+  } finally {
+    await NodeFSP.unlink(staging);
+  }
+}
+
+export const writePersonaBlob = Effect.fn("PersonaBlobs.write")(function* (input: {
+  readonly files: PersonaFileContext;
+  readonly relativePath: string;
+  readonly content: string;
+  readonly digest: string;
+  readonly documentKind: PersonaDocumentKind;
+}) {
+  const { files, documentKind } = input;
+  const segments = yield* assertSafeRelativePath(input.relativePath, documentKind, null);
+  const platform = yield* HostProcess.Platform;
+  const status = yield* Effect.tryPromise({
+    try: () =>
+      withinPersonaDirectories(files, platform, segments.slice(0, -1), true, (directory) =>
+        publishBlob(directory, input),
+      ),
+    catch: (cause) => blobError(cause, "write", documentKind, null),
+  }).pipe(Effect.uninterruptible);
+  if (status !== "match") {
+    return yield* new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision: null });
+  }
+});

@@ -58,6 +58,13 @@ function sourceAuthor(authorKind: string, authorBotId: string | null) {
   }
 }
 
+export const lookupFormalSource = Effect.fn("ExodusSourceReader.lookupFormalSource")(function* (
+  sourceId: SourceId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* readSource(sql, sourceId);
+});
+
 const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
   sql: SqlClient.SqlClient,
   sourceId: SourceId,

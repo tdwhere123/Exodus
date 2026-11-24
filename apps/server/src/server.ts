@@ -837,6 +837,7 @@ const layerMakeRoutes = Layer.mergeAll(
     speechStreamRouteLayer,
   ),
   McpHttpServer.layer.pipe(
+    Layer.provide(RuntimeLayer.layerPersonaDocuments),
     Layer.provide(RuntimeLayer.layerSourceAuthorization),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
@@ -1339,6 +1340,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(
         McpSessionRegistry.layer.pipe(
           Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+          Layer.provide(layerPersistence),
         ),
       ),
       Layer.provide(layerActivation),

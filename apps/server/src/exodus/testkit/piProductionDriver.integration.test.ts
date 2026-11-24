@@ -1,8 +1,15 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs artifact availability synchronously.
 import { describe, expect, it } from "@effect/vitest";
-import { PI_DRIVER_KIND, ThreadId, type OrchestrationV2ProviderThread } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  PI_DRIVER_KIND,
+  ThreadId,
+  type OrchestrationV2ProviderThread,
+} from "@t3tools/contracts";
 import { BindingId, Revision, SkillId, SourceId } from "@t3tools/contracts/exodus";
 import { PiDriver } from "@t3tools/provider-pi/server";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -28,6 +35,8 @@ import {
   revokeProject,
 } from "../authorization/Authorization.testkit.ts";
 import { openSourceReader } from "../sources/SourceReader.ts";
+import { persistProjectSource, projectSource } from "../context/ContextAssembler.testkit.ts";
+import { readContextEvidence } from "../context/contextEvidence.ts";
 import { initializeMcp, mcpRequest } from "./executionHttpTestkit.ts";
 import { requirePinnedPiExecutable } from "./piTestHarness.ts";
 import { startLocalCodexEndpoint } from "./localModelEndpoint.ts";
@@ -78,6 +87,96 @@ const writeProjectSkills = Effect.fn("GuardedPiFixture.writeProjectSkills")(func
   return { catalog, accepted, otherCwd, otherPath };
 });
 
+const gateContextFetch = Effect.fn("GuardedPiFixture.gateContextFetch")(function* () {
+  const arrival = yield* Deferred.make<void>();
+  const released = yield* Deferred.make<void>();
+  const release = Deferred.succeed(released, undefined);
+  yield* Effect.addFinalizer(() => release);
+  return {
+    wait: Deferred.await(arrival).pipe(Effect.timeout("10 seconds")),
+    beforeContextFetch: Deferred.succeed(arrival, undefined).pipe(
+      Effect.andThen(Deferred.await(released)),
+    ),
+    release,
+  };
+});
+
+const seedCompactionHistory = Effect.fn("GuardedPiFixture.seedCompactionHistory")(function* (
+  pi: Effect.Success<ReturnType<typeof fixture>>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.writeFileString(
+    path.join(pi.harness.agentDir, "settings.json"),
+    '{"compaction":{"keepRecentTokens":1}}',
+  );
+  let existing: OrchestrationV2ProviderThread | undefined;
+  for (const ordinal of [1, 2]) {
+    existing = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const session = yield* launch(pi, {
+          ordinal,
+          ...(existing === undefined ? {} : { existing }),
+        });
+        yield* session.start(`Protected history ${ordinal}`);
+        expect(yield* session.settle).toMatchObject({ status: "completed" });
+        return (yield* session.runtime.readThreadSnapshot({ providerThread: session.thread }))
+          .providerThread;
+      }),
+    );
+  }
+  return existing!;
+});
+
+const awaitCompactingTurn = Effect.fn("GuardedPiFixture.awaitCompactingTurn")(function* (
+  session: Effect.Success<ReturnType<typeof launch>>,
+) {
+  const compaction = (yield* session.runtime.events.pipe(
+    Stream.takeUntil(
+      (event) =>
+        event.type === "turn_item.updated" &&
+        event.turnItem.type === "compaction" &&
+        event.turnItem.status === "running",
+    ),
+    Stream.runCollect,
+    Effect.timeout("5 seconds"),
+  )).at(-1);
+  if (compaction?.type !== "turn_item.updated" || compaction.turnItem.providerTurnId === null) {
+    return yield* Effect.die("Missing active compaction");
+  }
+  return compaction.turnItem.providerTurnId;
+});
+
+const heldSkillSteer = {
+  messageId: MessageId.make("held-skill-steer"),
+  text: "$deploy held steer",
+  attachments: [],
+  createdBy: "agent",
+  creationSource: "mcp",
+  linkedSender: {
+    threadId: ThreadId.make("steer-thread"),
+    environmentId: EnvironmentId.make("steer-environment"),
+    title: "Linked steer",
+  },
+} as const;
+
+function expectLinkedSteer(body: unknown) {
+  expect(body).toMatchObject({
+    messages: expect.arrayContaining([
+      expect.objectContaining({
+        role: "user",
+        content: expect.arrayContaining([
+          expect.objectContaining({
+            text: expect.stringContaining(
+              String.raw`agent in T3 thread \"steer-thread\" on linked environment \"steer-environment\" sent this message, not the user.]\n\n$deploy held steer`,
+            ),
+          }),
+        ]),
+      }),
+    ]),
+  });
+}
+
 describe("Pinned Pi production driver orchestration", () => {
   it("registers the production PiDriver in BUILT_IN_DRIVERS", () => {
     expect(BUILT_IN_DRIVERS).toEqual([PiDriver]);
@@ -117,10 +216,13 @@ describe("Pinned Pi production driver orchestration", () => {
 
   it.live("blocks the first send when permission was revoked after Pi opened", () =>
     Effect.gen(function* () {
-      const pi = yield* fixture([]);
+      const gate = yield* gateContextFetch();
+      const pi = yield* fixture([], { beforeContextFetch: gate.beforeContextFetch });
       const session = yield* launch(pi);
-      yield* revokeProject("revoke-before-provider-request");
       yield* session.start("Protected question");
+      yield* gate.wait;
+      yield* revokeProject("revoke-before-provider-request");
+      yield* gate.release;
       expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
       expect(pi.harness.endpoint.requestCount).toBe(0);
       expect(pi.http.permits).toContain(403);
@@ -129,7 +231,8 @@ describe("Pinned Pi production driver orchestration", () => {
 
   it.live("blocks sending a source page after revoking its separate project", () =>
     Effect.gen(function* () {
-      const pi = yield* fixture([]);
+      const gate = yield* gateContextFetch();
+      const pi = yield* fixture([], { beforeContextFetch: gate.beforeContextFetch });
       const session = yield* launch(pi);
       yield* grantProject("grant-source-project", { projectId: projectB });
       const sourceRef = SourceId.make("source:other-project");
@@ -153,8 +256,10 @@ describe("Pinned Pi production driver orchestration", () => {
         limit: 32,
       });
       if (page.kind !== "page") return yield* Effect.die("Expected an authorized source page");
-      yield* revokeProject("revoke-source-project", { projectId: projectB });
       yield* session.start(page.text);
+      yield* gate.wait;
+      yield* revokeProject("revoke-source-project", { projectId: projectB });
+      yield* gate.release;
       expect(yield* session.settle).toMatchObject({ status: "failed" });
       expect(pi.http.permits).toContain(403);
       expect(pi.harness.endpoint.requestCount).toBe(0);
@@ -189,7 +294,8 @@ describe("Pinned Pi production driver orchestration", () => {
           ),
         ),
       );
-      const pi = yield* fixture([], { mcpTools });
+      const gate = yield* gateContextFetch();
+      const pi = yield* fixture([], { mcpTools, beforeContextFetch: gate.beforeContextFetch });
       yield* grantProject("grant-mcp-source-project", { projectId: projectB });
       const session = yield* launch(pi, { tools: ["t3_thread_search"] });
       const { config } = yield* pi.http.issue(session.runId, pi.harness.instanceId);
@@ -205,8 +311,10 @@ describe("Pinned Pi production driver orchestration", () => {
       );
       expect(yield* Effect.promise(() => response.text())).toContain(title);
 
-      yield* revokeProject("revoke-mcp-source-project", { projectId: projectB });
       yield* session.start(title);
+      yield* gate.wait;
+      yield* revokeProject("revoke-mcp-source-project", { projectId: projectB });
+      yield* gate.release;
       expect(yield* session.settle).toMatchObject({ status: "failed" });
       expect(pi.http.permits).toContain(403);
       expect(pi.harness.endpoint.requestCount).toBe(0);
@@ -285,43 +393,86 @@ describe("Pinned Pi production driver orchestration", () => {
         }).pipe(Effect.result);
         expect(opened._tag).toBe("Failure");
         expect(pi.harness.endpoint.requestCount).toBe(0);
-        if (failure === "failingPermit") expect(pi.http.permits).toContain(503);
+        if (failure === "failingPermit") expect(pi.http.bootstraps).toContain(503);
       }).pipe(Effect.provide(layer)),
   );
 
-  it.live("blocks native compaction from summarizing persisted history after revocation", () =>
+  it.live("delivers context for native compaction and blocks compaction after revocation", () =>
     Effect.gen(function* () {
       const pi = yield* fixture([
         { chunks: [{ text: "First answer" }] },
         { chunks: [{ text: "Second answer" }] },
+        { chunks: [{ text: "Approved compaction" }] },
+        { chunks: [{ text: "Approved turn-prefix summary" }] },
       ]);
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      yield* fs.writeFileString(
-        path.join(pi.harness.agentDir, "settings.json"),
-        '{"compaction":{"keepRecentTokens":1}}',
+      const existing = yield* seedCompactionHistory(pi);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const compaction = yield* launch(pi, { ordinal: 3, existing });
+          yield* compaction.start("/compact");
+          const terminal = yield* compaction.settle;
+          expect(
+            terminal?.type === "turn.terminal" ? terminal.status : undefined,
+            JSON.stringify(terminal),
+          ).toBe("completed");
+        }),
       );
-      let existing: OrchestrationV2ProviderThread | undefined;
-      for (const ordinal of [1, 2]) {
-        existing = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const session = yield* launch(pi, {
-              ordinal,
-              ...(existing === undefined ? {} : { existing }),
-            });
-            yield* session.start(`Protected history ${ordinal}`);
-            expect(yield* session.settle).toMatchObject({ status: "completed" });
-            return (yield* session.runtime.readThreadSnapshot({ providerThread: session.thread }))
-              .providerThread;
-          }),
-        );
-      }
-      const compaction = yield* launch(pi, { ordinal: 3, existing: existing! });
+      expect(JSON.stringify(pi.harness.endpoint.requests[2]?.body)).toContain(
+        "## identity_and_scene",
+      );
+      const compaction = yield* launch(pi, { ordinal: 4, existing });
       yield* revokeProject("revoke-before-compaction");
-      yield* compaction.start("/compact");
-      expect(yield* compaction.settle).toMatchObject({ status: "failed" });
-      expect(pi.http.permits).toContain(403);
-      expect(pi.harness.endpoint.requestCount).toBe(2);
+      const failure = yield* Effect.flip(compaction.start("/compact"));
+      expect(failure.cause).toMatchObject({ reason: "caller_unavailable" });
+      expect(pi.harness.endpoint.requestCount).toBe(4);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.live("settles a held skill steer only when Pi sends its attributed message", () =>
+    Effect.gen(function* () {
+      const gate = yield* gateContextFetch();
+      const arrival = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let holdContext = false;
+      yield* Effect.addFinalizer(() => Effect.sync(release.resolve));
+      const pi = yield* fixture(
+        [
+          { chunks: [{ text: "First answer" }] },
+          { chunks: [{ text: "Second answer" }] },
+          {
+            chunks: [{ text: "Compaction" }],
+            beforeReply: () => {
+              arrival.resolve();
+              return release.promise;
+            },
+          },
+          { chunks: [{ text: "Turn-prefix summary" }] },
+          { chunks: [{ text: "Steer answer" }] },
+        ],
+        {
+          beforeContextFetch: Effect.suspend(() =>
+            holdContext ? gate.beforeContextFetch : Effect.void,
+          ),
+        },
+      );
+      const existing = yield* seedCompactionHistory(pi);
+      const session = yield* launch(pi, { ordinal: 3, existing });
+      holdContext = true;
+      yield* session.start("/compact");
+      yield* gate.wait;
+      const providerTurnId = yield* awaitCompactingTurn(session);
+      yield* session.steer(providerTurnId, heldSkillSteer);
+      const statuses = readContextEvidence(session.runId).pipe(
+        Effect.map((rows) => rows.map(({ status }) => status)),
+      );
+      expect(yield* statuses).toEqual(["prepared", "prepared"]);
+      yield* gate.release;
+      yield* Effect.promise(() => arrival.promise).pipe(Effect.timeout("5 seconds"));
+      expect(yield* statuses).toEqual(["submitted", "prepared"]);
+      release.resolve();
+      expect(yield* session.settle).toMatchObject({ status: "completed" });
+      expectLinkedSteer(pi.harness.endpoint.requests.at(-1)?.body);
+      expect(yield* statuses).toEqual(["submitted", "submitted"]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -349,10 +500,12 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* revokeProject("revoke-during-codex-handshake").pipe(
         Effect.ensuring(Effect.sync(() => codex.releaseHandshake())),
       );
+      yield* Effect.promise(() => codex.connected).pipe(Effect.timeout("5 seconds"));
       expect(yield* session.settle).toMatchObject({ status: "failed" });
       expect(pi.http.permits).toContain(403);
       expect(codex.responseCreates).toBe(0);
       expect(codex.httpRequests).toBe(0);
+      expect(yield* readContextEvidence(session.runId)).toMatchObject([{ status: "unknown" }]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -435,6 +588,26 @@ describe("Pinned Pi production driver orchestration", () => {
           }),
         ]),
       });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.live("frames an agent's native skill expansion with attributed context", () =>
+    Effect.gen(function* () {
+      const pi = yield* fixture([{ chunks: [{ text: "Skill answer" }] }]);
+      const { catalog } = yield* writeProjectSkills(pi);
+      const source = projectSource("slash-reference");
+      yield* persistProjectSource(source);
+      const session = yield* launch(pi, {
+        catalog,
+        references: [{ category: "explicit_reference", source, text: "Verified dynamic material" }],
+      });
+      const sender = ThreadId.make("thread:skill-sender");
+      yield* session.start("/skill:approved slash argument", sender);
+      expect(yield* session.settle).toMatchObject({ status: "completed" });
+      const payload = JSON.stringify(pi.harness.endpoint.requests[0]?.body);
+      expect(payload).toMatch(
+        /## identity_and_scene.*Verified dynamic material.*## current_request.*thread:skill-sender.*\/skill:approved slash argument.*Pi command expansion:.*<skill name=/,
+      );
     }).pipe(Effect.provide(layer)),
   );
 });

@@ -26,7 +26,7 @@ import {
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
-import { EXODUS_WS_METHODS } from "@t3tools/contracts/exodus";
+import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@t3tools/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -51,6 +51,12 @@ describe("RPC authorization scopes", () => {
     );
     expect(requiredScopeForRpcMethod(EXODUS_WS_METHODS.queryEvidence)).toBe(
       AuthDiagnosticsReadScope,
+    );
+    expect(requiredScopeForRpcMethod(EXODUS_PERSONA_QUERY_METHODS.current)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(EXODUS_PERSONA_QUERY_METHODS.history)).toBe(
+      AuthOrchestrationReadScope,
     );
   });
 

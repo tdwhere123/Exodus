@@ -23,16 +23,19 @@ import * as SourceAuthorization from "./SourceAuthorization.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
 export const botId = BotId.make("bot:authz");
-const otherBotId = BotId.make("bot:other");
+export const otherBotId = BotId.make("bot:other");
 const conversationId = ConversationId.make("conversation:main");
 const roomConversationId = ConversationId.make("conversation:room");
 const otherConversationId = ConversationId.make("conversation:other");
+const workerConversationId = ConversationId.make("conversation:worker");
 const bindingId = BindingId.make("binding:main");
 const roomBindingId = BindingId.make("binding:room");
 const otherBindingId = BindingId.make("binding:other");
+const workerBindingId = BindingId.make("binding:worker");
 export const threadId = ThreadId.make("thread:main");
 const roomThreadId = ThreadId.make("thread:room");
 export const otherThreadId = ThreadId.make("thread:other");
+const workerThreadId = ThreadId.make("thread:worker");
 export const projectA = ProjectId.make("project:granted");
 export const projectB = ProjectId.make("project:ungranted");
 export const roomId = RoomId.make("room:authz");
@@ -108,15 +111,20 @@ export const insertSource = Effect.fn("AuthorizationFixture.insertSource")(funct
   readonly nativeKind: "thread_message" | "room_message" | "project_file" | "work_artifact";
   readonly scopeId: string;
   readonly nativeId: string;
+  readonly authorKind?: "user" | "bot" | "system";
+  readonly authorBotId?: BotId;
+  readonly deletedAt?: string | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
+  const authorKind = input.authorKind ?? "user";
   yield* sql`
     INSERT INTO exodus_source_refs (
       source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-      author_kind, revision, digest, publication_status, created_at
+      author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
     ) VALUES (
       ${input.sourceId}, ${input.ownerKind}, ${input.ownerId}, ${input.nativeKind},
-      ${input.scopeId}, ${input.nativeId}, 'user', 1, 'digest', 'committed', ${now}
+      ${input.scopeId}, ${input.nativeId}, ${authorKind}, ${input.authorBotId ?? null},
+      1, 'digest', 'committed', ${now}, ${input.deletedAt ?? null}
     )
   `;
 });
@@ -159,6 +167,18 @@ export const seedOtherBot = Effect.fn("AuthorizationFixture.seedOtherBot")(funct
   });
 });
 
+export const seedWorker = Effect.fn("AuthorizationFixture.seedWorker")(function* () {
+  yield* insertConversation(workerConversationId, "fork", botId, null);
+  yield* insertBinding({
+    bindingId: workerBindingId,
+    conversationId: workerConversationId,
+    botId,
+    kind: "ephemeral_worker",
+    projectId: projectA,
+    threadId: workerThreadId,
+  });
+});
+
 export const caller = (input: {
   readonly bindingId: BindingId;
   readonly conversationId: ConversationId;
@@ -184,6 +204,24 @@ export const roomCaller = caller({
   kind: "room_member",
   projectId: projectA,
   threadId: roomThreadId,
+});
+
+export const otherCaller = caller({
+  bindingId: otherBindingId,
+  conversationId: otherConversationId,
+  botId: otherBotId,
+  kind: "bot_main",
+  projectId: projectA,
+  threadId: otherThreadId,
+});
+
+export const workerCaller = caller({
+  bindingId: workerBindingId,
+  conversationId: workerConversationId,
+  botId,
+  kind: "ephemeral_worker",
+  projectId: projectA,
+  threadId: workerThreadId,
 });
 
 const dispatch = Effect.fn("AuthorizationFixture.dispatch")(function* (envelope: CommandEnvelope) {

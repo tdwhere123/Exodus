@@ -1,4 +1,9 @@
-import { type ServerProviderSkill, type ServerProviderSlashCommand } from "@t3tools/contracts";
+import {
+  hasLeadingProviderCommand,
+  type ServerProviderSkill,
+  type ServerProviderSlashCommand,
+} from "@t3tools/contracts";
+import type { ProviderAdapterV2AssembledContext } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Predicate from "effect/Predicate";
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so T3 can map it to RPC compact.
@@ -21,6 +26,18 @@ export function parsePiCompactCommand(text: string): PiCompactCommand | null {
   if (!/^\s/.test(rest)) return null;
   const customInstructions = rest.trim();
   return customInstructions.length === 0 ? {} : { customInstructions };
+}
+
+export function piPromptContext(
+  text: string,
+  context: ProviderAdapterV2AssembledContext | undefined,
+) {
+  if (context === undefined) return { text };
+  const frame = context.dynamicContext + context.currentRequest;
+  const original = text.trimStart();
+  return hasLeadingProviderCommand(original)
+    ? { text: original, exodusContext: { original, frame } }
+    : { text: frame };
 }
 
 export function withPiBuiltinSlashCommands(

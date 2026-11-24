@@ -1,3 +1,6 @@
+import { deliverExodusTurn, getExodusTurnServices } from "../exodus/context/turnSession.ts";
+import { readExecutionSnapshot } from "../exodus/runtime/executionSnapshots.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import {
   MessageId,
@@ -122,6 +125,7 @@ export const layer: Layer.Layer<
   ProviderTurnControlServiceV2,
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
+    const exodusTurnServices = yield* getExodusTurnServices();
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
@@ -452,67 +456,89 @@ export const layer: Layer.Layer<
             mcpAppModelContext,
             input.threadId,
           );
-          yield* loaded.session.value
-            .steerTurn({
-              threadId: input.threadId,
-              runId: run.id,
-              providerThread: loaded.providerThread,
-              providerTurnId: loaded.providerTurn.id,
-              ...(input.modelSelection === undefined
-                ? {}
-                : { modelSelection: input.modelSelection }),
-              ...(appContext.length === 0 ? {} : { appContext }),
-              message: {
-                messageId: message.id,
-                text: withMessageSenderNote(
-                  message,
-                  projectComposerContextForProvider({
-                    text: message.text,
-                    records: message.context?.records ?? [],
-                  }),
-                ),
-                attachments: message.attachments,
-                createdBy: message.createdBy,
-                creationSource: message.creationSource,
-                ...(message.scheduledTaskId === undefined
+          const session = loaded.session.value;
+          const sql = exodusTurnServices.sql;
+          const operation = Effect.gen(function* () {
+            const snapshot =
+              sql === undefined
+                ? undefined
+                : yield* readExecutionSnapshot({ runId: run.id }).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                  );
+            if (snapshot === undefined && session.observeExecution !== undefined) {
+              return yield* new ProviderTurnControlError({
+                threadId: input.threadId,
+                operation: "steer",
+                providerTurnId: input.providerTurnId,
+                cause: "A protected steer requires its active Run snapshot.",
+              });
+            }
+            return yield* deliverExodusTurn(
+              exodusTurnServices,
+              snapshot,
+              {
+                threadId: input.threadId,
+                runId: run.id,
+                providerThread: loaded.providerThread,
+                providerTurnId: loaded.providerTurn.id,
+                ...(input.modelSelection === undefined
                   ? {}
-                  : { scheduledTaskId: message.scheduledTaskId }),
-                ...(message.senderThreadId === undefined
-                  ? {}
-                  : { senderThreadId: message.senderThreadId }),
-              },
-            })
-            .pipe(
-              Effect.catchTags({
-                ProviderAdapterSteerDeclinedError: (cause) =>
-                  Effect.fail(
-                    new ProviderTurnControlError({
-                      threadId: input.threadId,
-                      operation: "steer",
-                      providerTurnId: input.providerTurnId,
-                      steerDeclined: true,
-                      cause,
+                  : { modelSelection: input.modelSelection }),
+                ...(appContext.length === 0 ? {} : { appContext }),
+                message: {
+                  messageId: message.id,
+                  text: withMessageSenderNote(
+                    message,
+                    projectComposerContextForProvider({
+                      text: message.text,
+                      records: message.context?.records ?? [],
                     }),
                   ),
-              }),
-              Effect.catch((cause) =>
-                Effect.gen(function* () {
-                  if (isProviderTurnControlError(cause)) return yield* cause;
-                  const current = yield* projections.getProviderControlContext(
-                    input.threadId,
-                    input,
-                  );
-                  const status = current.providerTurn?.status;
-                  return yield* new ProviderTurnControlError({
+                  attachments: message.attachments,
+                  createdBy: message.createdBy,
+                  creationSource: message.creationSource,
+                  ...(message.scheduledTaskId === undefined
+                    ? {}
+                    : { scheduledTaskId: message.scheduledTaskId }),
+                  ...(message.senderThreadId === undefined
+                    ? {}
+                    : { senderThreadId: message.senderThreadId }),
+                  ...(message.linkedSender === undefined
+                    ? {}
+                    : { linkedSender: message.linkedSender }),
+                },
+              },
+              session.steerTurn,
+            );
+          });
+          yield* operation.pipe(
+            Effect.catchTags({
+              ProviderAdapterSteerDeclinedError: (cause) =>
+                Effect.fail(
+                  new ProviderTurnControlError({
                     threadId: input.threadId,
                     operation: "steer",
                     providerTurnId: input.providerTurnId,
-                    turnCompleted: status === "completed",
+                    steerDeclined: true,
                     cause,
-                  });
-                }),
-              ),
-            );
+                  }),
+                ),
+            }),
+            Effect.catch((cause) =>
+              Effect.gen(function* () {
+                if (isProviderTurnControlError(cause)) return yield* cause;
+                const current = yield* projections.getProviderControlContext(input.threadId, input);
+                const status = current.providerTurn?.status;
+                return yield* new ProviderTurnControlError({
+                  threadId: input.threadId,
+                  operation: "steer",
+                  providerTurnId: input.providerTurnId,
+                  turnCompleted: status === "completed",
+                  cause,
+                });
+              }),
+            ),
+          );
         },
         (effect, input) =>
           effect.pipe(

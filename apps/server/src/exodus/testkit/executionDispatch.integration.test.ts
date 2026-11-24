@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  ThreadId,
   type OrchestrationV2Run,
   type RunId,
 } from "@t3tools/contracts";
@@ -36,12 +37,13 @@ import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import {
   grantProject,
-  layer as authorizationLayer,
   mainCaller,
   projectA,
   seedMainBot,
   threadId,
 } from "../authorization/Authorization.testkit.ts";
+import { readContextEvidence } from "../context/contextEvidence.ts";
+import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { listExecutionAdoptions } from "../runtime/executionAdoption.ts";
 import {
   DispatchExecutionSnapshot,
@@ -51,11 +53,14 @@ import {
 import { makeExecutionHttp } from "./executionHttpTestkit.ts";
 import type { ModelReply } from "./localModelEndpoint.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
+import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
-const layer = Layer.merge(piTestServices, authorizationLayer);
-const decodeSnapshot = Schema.decodeSync(ExecutionSnapshot);
+const layer = Layer.merge(piTestServices, personaRuntimeLayer);
+const decodeSnapshot = Schema.decodeSync(
+  ExecutionSnapshot.mapFields(({ personaVersionRefs: _refs, ...fields }) => fields),
+);
 
 const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
   replies: readonly ModelReply[],
@@ -99,7 +104,7 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
       providerInstances: {
         getInstance: (id) => Effect.succeed(id === pi.instanceId ? pi.instance : undefined),
       },
-      executionMcp: { registry: http.registry, sessions },
+      executionMcp: { registry: http.registry, sessions, documents: yield* PersonaDocuments },
     },
   ).pipe(Layer.build);
   const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
@@ -168,12 +173,6 @@ const admitFrozen = Effect.fn("ExecutionDispatchFixture.admitFrozen")(function* 
     allowedSkillIds: [],
     toolPolicyRevision: 1,
     createdAt: now,
-    personaVersionRefs: {
-      publicBaselineVersion: null,
-      aboutMeVersion: null,
-      selfAgreementVersion: null,
-      selfHabitsVersion: null,
-    },
   });
   expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
   const sent = yield* orchestrator
@@ -194,7 +193,7 @@ const admitFrozen = Effect.fn("ExecutionDispatchFixture.admitFrozen")(function* 
   if (created?.type !== "run.created") return yield* Effect.die("Expected a persisted Run");
   const run = created.payload;
   expect(run.status).toBe(options.queue ? "queued" : "starting");
-  expect(yield* readExecutionSnapshot({ runId: run.id })).toEqual(snapshot);
+  expect(yield* readExecutionSnapshot({ runId: run.id })).toMatchObject(snapshot);
   return run.id;
 });
 
@@ -255,10 +254,11 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
     const steer = {
       type: "message.dispatch",
       threadId,
-      text: "Steer the active turn",
+      text: "$deployment Steer the active turn",
       attachments: [],
-      createdBy: "user",
-      creationSource: "web",
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: ThreadId.make("thread:steering-agent"),
       modelSelection: fx.otherSelection,
       dispatchMode: { type: "steer_active", targetRunId: runId },
     } as const;
@@ -297,6 +297,11 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
     expect(
       fx.pi.endpoint.requests.some(({ body }) => JSON.stringify(body).includes(steer.text)),
     ).toBe(true);
+    expect(JSON.stringify(fx.pi.endpoint.requests.at(-1)?.body)).toContain(steer.senderThreadId);
+    expect((yield* readContextEvidence(runId)).map(({ status }) => status)).toEqual([
+      "submitted",
+      "submitted",
+    ]);
     for (const request of fx.pi.endpoint.requests) {
       expect(request.body).toMatchObject({ model: "deliberate", reasoning_effort: "high" });
     }

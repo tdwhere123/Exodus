@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { IsoDateTime, PositiveInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { ReceiptId, RequestId } from "./ids.ts";
+import { PersonaDocumentTooLargeError, PersonaIntegrityError } from "./persona.ts";
 
 export const CommandEnvelope = Schema.Struct({
   // This is the sole idempotency key. The host fingerprints the decoded command and payload.
@@ -26,6 +27,8 @@ export const CommandError = Schema.Union([
   Schema.TaggedStruct("request_conflict", { requestId: RequestId }),
   Schema.TaggedStruct("permission_denied", {}),
   Schema.TaggedStruct("unknown_outcome", { requestId: RequestId }),
+  PersonaDocumentTooLargeError,
+  PersonaIntegrityError,
   InternalFault,
 ]);
 export type CommandError = typeof CommandError.Type;

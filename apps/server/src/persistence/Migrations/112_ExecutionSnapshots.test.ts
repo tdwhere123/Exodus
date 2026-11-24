@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { RunId, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -16,6 +17,7 @@ import {
   freezeExecutionSnapshot,
   readExecutionSnapshot,
 } from "../../exodus/runtime/executionSnapshots.ts";
+import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
 import {
   listExecutionAdoptions,
   recordExecutionAdoption,
@@ -50,7 +52,12 @@ const snapshot = Schema.decodeSync(ExecutionSnapshot)({
   createdAt: timestamp,
 });
 
-const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
+const sqlite = Layer.merge(
+  NodeSqliteClient.layer({ filename: ":memory:" }),
+  Layer.mock(PersonaDocuments)({
+    resolveVersionRefs: () => Effect.succeed(snapshot.personaVersionRefs),
+  }),
+);
 const setup = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA foreign_keys = ON`;

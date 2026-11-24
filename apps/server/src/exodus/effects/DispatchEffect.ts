@@ -1,7 +1,9 @@
 import { CommandId, MessageId, OrchestrationV2Command, type ThreadId } from "@t3tools/contracts";
-import type { ReceiptId } from "@t3tools/contracts/exodus";
+import { ExecutionSnapshotId, type ReceiptId } from "@t3tools/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+import { DispatchExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 
 type CommandSchema = (typeof OrchestrationV2Command.members)[number];
 const ThreadCreate = OrchestrationV2Command.members.find(
@@ -19,6 +21,7 @@ const MessageDispatch = OrchestrationV2Command.members.find(
 
 export const ExodusDispatchEffect = Schema.Struct({
   type: Schema.Literal("exodus.native.dispatch"),
+  snapshotId: Schema.optionalKey(ExecutionSnapshotId),
   create: Schema.NullOr(
     ThreadCreate.mapFields(
       ({
@@ -88,5 +91,5 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
     ...request.message,
     threadId,
     commandId: nativeDispatchCommandId(id),
-  });
+  }).pipe(Effect.provideService(DispatchExecutionSnapshot, request.snapshotId));
 });

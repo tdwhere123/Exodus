@@ -1,8 +1,16 @@
+import {
+  EXECUTION_BARRIER_PATH,
+  EXECUTION_BOOTSTRAP_PATH,
+  EXECUTION_CONTEXT_PATH,
+  EXECUTION_CONTEXT_ACK_PATH,
+} from "@t3tools/provider-core/server/mcpSession";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { PI_TRANSPORT_MODEL_ROUTE_SOURCE } from "./transportModelRouteSource.ts";
 
 export const PI_EXECUTION_GUARD_ENV = "T3_PI_EXECUTION_GUARD";
 
 export const PI_TRANSPORT_GUARD_SOURCE = String.raw`
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import http from "node:http";
@@ -39,7 +47,7 @@ if (readFileSync(context.bridge, "utf8") !== ${JSON.stringify(PI_T3_MCP_EXTENSIO
 const endpoint = new URL(context.endpoint);
 const mcp = new URL(context.mcp);
 if (endpoint.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(endpoint.hostname) ||
-    !endpoint.port || endpoint.pathname !== "/mcp/execution-permit" || endpoint.search ||
+    !endpoint.port || endpoint.pathname !== ${JSON.stringify(EXECUTION_BARRIER_PATH)} || endpoint.search ||
     endpoint.username || endpoint.password || endpoint.hash) {
   throw new Error("Pi execution guard requires the local permit endpoint.");
 }
@@ -60,20 +68,27 @@ const permitHeaders = Object.freeze({ authorization: "Bearer " + context.token }
 const mcpAuthorization = "Bearer " + context.mcpToken;
 const mcpAgent = new http.Agent({ keepAlive: false });
 const mcpOptions = urlToHttpOptions(mcp);
+const loopbackOptions = new Map([mcp.href,
+  new URL(${JSON.stringify(EXECUTION_CONTEXT_PATH)}, mcp).href,
+  new URL(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, mcp).href,
+].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
 
-async function permit(signal) {
+async function permit(url, signal, body) {
   const timeout = signalTimeout(5_000);
+  const headers = body === undefined ? permitHeaders : {
+    ...permitHeaders, "content-type": "application/json", "content-length": Buffer.byteLength(body),
+  };
   const status = await new Promise((resolve, reject) => {
-    const request = localRequest(endpoint, {
-      method: "POST", headers: permitHeaders, agent: false,
+    const request = localRequest(url, {
+      method: "POST", headers, agent: false,
       signal: signal ? combineSignals([timeout, signal]) : timeout,
     }, (response) => {
       response.resume();
       resolve(response.statusCode);
     });
     request.once("error", reject);
-    request.end();
+    request.end(body);
   });
   if (status !== 204) throw new Error("Exodus denied this Pi execution send.");
 }
@@ -83,22 +98,42 @@ async function guardedFetch(input, init) {
   // The bridge still authenticates its own Run on every request. Do not send its
   // credential to a redirect or use it to exempt other localhost endpoints.
   if (request.headers.get("authorization") === mcpAuthorization) {
-    if (request.url !== mcp.href || request.method !== "POST" ||
+    const options = loopbackOptions.get(request.url);
+    if (options === undefined || request.method !== "POST" ||
         init?.dispatcher !== undefined || init?.agent !== undefined ||
         (request.headers.has("host") && request.headers.get("host") !== mcp.host)) {
       throw new Error("Pi MCP requests require the local bridge route.");
     }
-    return fetchMcpLoopback(request);
+    return fetchMcpLoopback(request, options);
   }
-  await guard.permit(request.signal);
+  await guard.permit(request.signal, assembliesForRequest(request.method, request.url));
   return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
 }
 
-function fetchMcpLoopback(request) {
+async function withManualCompactionContext(instructions, signal) {
+  const request = (path, deliveryId) => guardedFetch(new URL(path, mcp), {
+    method: "POST",
+    headers: { authorization: mcpAuthorization, "content-type": "application/json" },
+    ...(deliveryId === undefined ? {} : { body: JSON.stringify({ deliveryId }) }),
+    signal: signal ? combineSignals([signalTimeout(5_000), signal]) : signalTimeout(5_000),
+  });
+  const response = await request(${JSON.stringify(EXECUTION_CONTEXT_PATH)});
+  if (response.status !== 200) throw new Error("Exodus Run context delivery failed during compaction.");
+  const body = await response.json();
+  if (typeof body?.stablePrefix !== "string" || typeof body.deliveryId !== "string") {
+    throw new Error("Exodus Run context is invalid.");
+  }
+  const assembled = [body.stablePrefix, instructions].filter(Boolean).join("\n\n");
+  const ack = await request(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, body.deliveryId);
+  if (ack.status !== 204) throw new Error("Exodus Run context acknowledgement failed during compaction.");
+  return assembled;
+}
+
+function fetchMcpLoopback(request, options) {
   request.signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const outgoing = localRequest({
-      ...mcpOptions,
+      ...options,
       method: "POST",
       headers: Object.fromEntries(request.headers),
       agent: mcpAgent,
@@ -136,7 +171,7 @@ function fetchMcpLoopback(request) {
 // Node invokes the writable implementation for both individual and corked
 // writes. Wait for the connection first, then hold the first request bytes
 // in the stream until the live permit settles.
-function gateSocketWrites(socket, secure, signal) {
+function gateSocketWrites(socket, secure, signal, assemblies) {
   const write = socket._write;
   const writev = socket._writev;
   function gate(send) {
@@ -155,7 +190,7 @@ function gateSocketWrites(socket, secure, signal) {
             socket.removeListener("close", onClose);
           }
         }
-        await guard.permit(signal);
+        await guard.permit(signal, assemblies);
         signal?.throwIfAborted();
         if (socket.destroyed) throw new Error("The Pi request socket closed.");
         socket._write = write;
@@ -198,8 +233,9 @@ function guardNodeTransport(transport) {
     if (config.socketPath != null) throw new Error("Pi execution does not permit HTTP socket paths.");
     const agent = new transport.Agent({ keepAlive: false });
     const call = request({ ...config, agent }, onResponse);
+    const assemblies = assembliesForNodeRequest(call, config.port || config.defaultPort || agent.defaultPort);
     call.prependOnceListener("socket", (socket) => {
-      gateSocketWrites(socket, transport === https, config.signal);
+      gateSocketWrites(socket, transport === https, config.signal, assemblies);
     });
     return call;
   };
@@ -210,11 +246,34 @@ function guardNodeTransport(transport) {
   };
 }
 
-const guardedApis = new Set([
-  "anthropic-messages", "azure-openai-responses", "google-generative-ai",
-  "mistral-conversations", "openai-codex-responses", "openai-completions", "openai-responses", "pi-messages",
-]);
 const skillPaths = new Set(context.skillPaths);
+const promptContext = new AsyncLocalStorage();
+const compactionAssembly = new AsyncLocalStorage();
+const modelAssemblies = new AsyncLocalStorage();
+${PI_TRANSPORT_MODEL_ROUTE_SOURCE}
+// Native message copies share a record so a permit can retire the ID from every copy.
+const messageAssemblies = new WeakMap();
+const assembliesIn = (messages) => messages.flatMap((message) => messageAssemblies.get(message) ?? []);
+
+function inheritMessageAssemblies(message, sources) {
+  const assemblies = assembliesIn(sources);
+  if (assemblies.length > 0) messageAssemblies.set(message, assemblies);
+  return message;
+}
+
+function framePrompt(text) {
+  const current = promptContext.getStore()?.framing;
+  if (current === undefined) return text;
+  return text === current.original ? current.frame : current.frame + "Pi command expansion:\n" + text;
+}
+
+function frameCustomMessage(content) {
+  if (promptContext.getStore()?.framing === undefined) return content;
+  return typeof content === "string"
+    ? framePrompt(content)
+    : [{ type: "text", text: framePrompt("") }, ...content];
+}
+
 const guard = Object.freeze({
   installTransport(undici) {
     if (installedTransport) return;
@@ -227,9 +286,14 @@ const guard = Object.freeze({
       installingTransport = false;
     }
   },
-  async permit(signal) {
+  async permit(signal, assemblies) {
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
-    await permit(signal);
+    const pending = assemblies?.filter(({ id }) => id !== undefined);
+    const body = pending === undefined
+      ? { phase: "authorize" }
+      : { phase: "send", assemblyIds: pending.map(({ id }) => id) };
+    await permit(endpoint, signal, JSON.stringify(body));
+    for (const assembly of pending ?? []) assembly.id = undefined;
   },
   async openWebSocket(url, options, signal) {
     await guard.permit(signal);
@@ -238,7 +302,7 @@ const guard = Object.freeze({
     const send = socket.send.bind(socket);
     Object.defineProperty(socket, "send", {
       async value(data, sendSignal) {
-        await guard.permit(sendSignal);
+        await guard.permit(sendSignal, modelAssemblies.getStore()?.assemblies);
         sendSignal?.throwIfAborted();
         send(data);
       },
@@ -250,8 +314,45 @@ const guard = Object.freeze({
     bridgeReady = true;
   },
   bridgeToken: () => context.mcpToken,
+  withPromptContext(framing, assemblyId, send) {
+    const assembly = assemblyId === undefined ? undefined : { id: assemblyId };
+    return promptContext.run({ framing, assembly }, send);
+  },
+  deferPrompt(send) {
+    const current = promptContext.getStore();
+    return () => promptContext.run(current, send);
+  },
+  tagPromptMessage(message) {
+    const assembly = promptContext.getStore()?.assembly;
+    if (assembly !== undefined) messageAssemblies.set(message, [assembly]);
+    return message;
+  },
+  inheritMessageAssemblies,
+  cloneContextMessages(messages) {
+    const cloned = structuredClone(messages);
+    for (const [index, message] of messages.entries()) {
+      const assemblies = messageAssemblies.get(message);
+      if (assemblies !== undefined) messageAssemblies.set(cloned[index], assemblies);
+    }
+    return cloned;
+  },
+  inheritSummaryAssemblies(summary, sources) {
+    inheritMessageAssemblies(summary.messages.at(-1), sources);
+    return summary;
+  },
+  withCompactionAssembly: (assemblyId, compact) =>
+    compactionAssembly.run(assemblyId === undefined ? undefined : { id: assemblyId }, compact),
+  withModelAssemblies(prepared, transcript, send) {
+    const assemblies = new Set(assembliesIn(transcript.messages));
+    const manualAssembly = compactionAssembly.getStore();
+    if (manualAssembly !== undefined) assemblies.add(manualAssembly);
+    return modelAssemblies.run({ route: modelRoute(prepared), assemblies: [...assemblies] }, send);
+  },
+  framePrompt,
+  frameCustomMessage,
+  withManualCompactionContext,
   modelOptions(model, options) {
-    if (!bridgeReady || !guardedApis.has(model.api) || model.provider + "/" + model.id !== context.model) {
+    if (!bridgeReady || !Object.hasOwn(modelApiPaths, model.api) || model.provider + "/" + model.id !== context.model) {
       throw new Error("Pi execution does not permit this model or transport.");
     }
     return { ...options, reasoning: context.effort === "off" ? undefined : context.effort, fetch: guardedFetch };
@@ -295,20 +396,70 @@ function replaceOnce(source, before, after) {
   return source.slice(0, index) + after + source.slice(index + before.length);
 }
 
-const modelRuntime = (source) => replaceOnce(
-  replaceOnce(source,
+const modelRuntime = (source) => {
+  let patched = replaceOnce(source,
     "async prepareRequest(model,options){let provider=",
-    "async prepareRequest(model,options){options=globalThis.__exodusTransportGuard.modelOptions(model,options);let provider="),
-  "registerNativeProvider(provider){if(!provider.id.trim())",
-  'registerNativeProvider(provider){if(globalThis.__exodusTransportGuard)throw new Error("Native extension providers are disabled for protected Pi executions.");if(!provider.id.trim())',
-);
-const codingAgent = (source) => replaceOnce(
-  replaceOnce(source,
-    "undici.install?.()",
-    "globalThis.__exodusTransportGuard.installTransport(undici)"),
-  "updateSkillsFromPaths(skillPaths,metadataByPath){let skillsResult;",
-  "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;",
-);
+    "async prepareRequest(model,options){options=globalThis.__exodusTransportGuard.modelOptions(model,options);let provider=");
+  patched = replaceOnce(patched,
+    "registerNativeProvider(provider){if(!provider.id.trim())",
+    'registerNativeProvider(provider){if(globalThis.__exodusTransportGuard)throw new Error("Native extension providers are disabled for protected Pi executions.");if(!provider.id.trim())');
+  for (const method of ["stream", "streamSimple"]) {
+    const call = "prepared.provider." + method + "(prepared.model,transcript,prepared.options)";
+    patched = replaceOnce(patched, "return " + call,
+      "return globalThis.__exodusTransportGuard.withModelAssemblies(prepared,transcript,()=>" + call + ")");
+  }
+  return patched;
+};
+const codingAgent = (source) => {
+  let patched = replaceOnce(source, "undici.install?.()", "globalThis.__exodusTransportGuard.installTransport(undici)");
+  patched = replaceOnce(patched,
+    "updateSkillsFromPaths(skillPaths,metadataByPath){let skillsResult;",
+    "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;");
+  patched = patchPromptFraming(patched);
+  patched = patchAssemblyTracking(patched);
+  // A standalone native /compact starts without before_agent_start. Assemble its
+  // instructions before acknowledging this Run; automatic compaction uses the agent turn's ack.
+  return replaceOnce(patched,
+    "async _runDefaultCompaction(preparation,model,customInstructions,signal,reason){let request=",
+    'async _runDefaultCompaction(preparation,model,customInstructions,signal,reason){if(reason==="manual")customInstructions=await globalThis.__exodusTransportGuard.withManualCompactionContext(customInstructions,signal);let request=');
+};
+function patchPromptFraming(source) {
+  let patched = replaceOnce(source,
+    'activeCommands++,session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}}).catch',
+    'activeCommands++,globalThis.__exodusTransportGuard.withPromptContext(command.exodusContext,command.assemblyId,()=>session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}})).catch');
+  patched = replaceOnce(patched,
+    "expandPromptTemplate(expandedText,[...this.promptTemplates])),this.isStreaming)",
+    "expandPromptTemplate(expandedText,[...this.promptTemplates])),expandedText=globalThis.__exodusTransportGuard.framePrompt(expandedText),this.isStreaming)");
+  return replaceOnce(patched,
+    'this._deferredSettledActions.push(async()=>await this.prompt(text,options))',
+    'this._deferredSettledActions.push(globalThis.__exodusTransportGuard.deferPrompt(()=>this.prompt(text,options)))');
+}
+function patchAssemblyTracking(source) {
+  let patched = replaceOnce(source,
+    'async emitContext(messages){let ctx=this.createContext(),currentMessages=structuredClone(messages)',
+    'async emitContext(messages){let ctx=this.createContext(),currentMessages=globalThis.__exodusTransportGuard.cloneContextMessages(messages)');
+  patched = replaceOnce(patched,
+    'messages.push({role:"user",content:[{type:"text",text},...normalized.images],timestamp:Date.now()})',
+    'messages.push(globalThis.__exodusTransportGuard.tagPromptMessage({role:"user",content:[{type:"text",text},...normalized.images],timestamp:Date.now()}))');
+  patched = replaceOnce(patched,
+    'let message={role:"user",content,timestamp:Date.now()};images?.length&&this._queuedMessagesWithImages.add(message),this.agent.steer(message)',
+    'let message=globalThis.__exodusTransportGuard.tagPromptMessage({role:"user",content,timestamp:Date.now()});images?.length&&this._queuedMessagesWithImages.add(message),this.agent.steer(message)');
+  patched = replaceOnce(patched,
+    'let appMessage={role:"custom",customType:message.customType,content:message.content??[],display:message.display,details:message.details,timestamp:Date.now()}',
+    'let appMessage=globalThis.__exodusTransportGuard.tagPromptMessage({role:"custom",customType:message.customType,content:globalThis.__exodusTransportGuard.frameCustomMessage(message.content??[]),display:message.display,details:message.details,timestamp:Date.now()})');
+  patched = replaceOnce(patched,
+    'case"custom":return{role:"user",content:typeof m.content=="string"?[{type:"text",text:m.content}]:m.content,timestamp:m.timestamp}',
+    'case"custom":return globalThis.__exodusTransportGuard.inheritMessageAssemblies({role:"user",content:typeof m.content=="string"?[{type:"text",text:m.content}]:m.content,timestamp:m.timestamp},[m])');
+  patched = replaceOnce(patched,
+    'return{...msg,content:filteredContent}}}return msg}):converted}',
+    'return globalThis.__exodusTransportGuard.inheritMessageAssemblies({...msg,content:filteredContent},[msg])}}return msg}):converted}');
+  patched = replaceOnce(patched,
+    'buildSummarizationContext(promptText),completionOptions,streamFn,retry,callbacks)',
+    'globalThis.__exodusTransportGuard.inheritSummaryAssemblies(buildSummarizationContext(promptText),llmMessages),completionOptions,streamFn,retry,callbacks)');
+  return replaceOnce(patched,
+    'await session.compact(command.customInstructions)',
+    'await globalThis.__exodusTransportGuard.withCompactionAssembly(command.assemblyId,()=>session.compact(command.customInstructions))');
+}
 const codex = (source) => replaceOnce(
   replaceOnce(source,
     'return delete wsHeaders["OpenAI-Beta"],new Promise((resolve,reject)=>{let settled=!1,timeout,socket;try{socket=new WebSocketCtor(url,{headers:wsHeaders})}catch(error){reject(error instanceof Error?error:new Error(String(error)));return}',
@@ -330,5 +481,5 @@ registerHooks({
 });
 
 // Refuse to initialize Pi or its extensions until the Run credential works.
-await permit();
+await permit(new URL(${JSON.stringify(EXECUTION_BOOTSTRAP_PATH)}, endpoint));
 `;

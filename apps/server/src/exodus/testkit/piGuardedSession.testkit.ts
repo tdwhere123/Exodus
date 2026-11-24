@@ -4,11 +4,13 @@ import {
   ProviderSessionId,
   RunAttemptId,
   RunId,
+  type ThreadId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
 } from "@t3tools/contracts";
 import type { ExecutionCallerContext, ExplicitPiModelSelection } from "@t3tools/contracts/exodus";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { ProviderAdapterV2SteerInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,9 +18,14 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { McpServer } from "effect/ai";
 import type { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
+import type { ContextBudget, ContextReferenceMaterial } from "../context/contextMaterial.ts";
+import {
+  bindExodusTurnSession,
+  deliverExodusTurn,
+  getExodusTurnServices,
+} from "../context/turnSession.ts";
 import {
   grantProject,
-  layer as authorizationLayer,
   mainCaller,
   projectA,
   seedMainBot,
@@ -26,17 +33,24 @@ import {
 import { executionDispatchSelection } from "../runtime/executionStart.ts";
 import { resolveExecutionSkills } from "../runtime/skillResolution.ts";
 import { makeExecutionHttp, seedExecutionRun } from "./executionHttpTestkit.ts";
+import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "./piTestHarness.ts";
 import type { ModelReply } from "./localModelEndpoint.ts";
 
-export const layer = Layer.merge(piTestServices, authorizationLayer);
+export const layer = Layer.merge(piTestServices, personaRuntimeLayer);
 
 export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   replies: readonly ModelReply[],
-  options: {
-    readonly failPermit?: boolean;
+  options: NonNullable<Parameters<typeof makeExecutionHttp>[1]> & {
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
+    readonly anthropicFederation?: boolean;
+    readonly azureEndpoint?: boolean;
+    readonly googleEndpoint?: {
+      readonly baseUrlPath: string;
+      readonly vertexAi?: boolean;
+    };
+    readonly contextFiles?: boolean;
     readonly mcpTools?: Layer.Layer<
       never,
       never,
@@ -47,6 +61,10 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   const harness = yield* makePiTestHarness({
     replies,
     ...(options.codexBaseUrl === undefined ? {} : { codexBaseUrl: options.codexBaseUrl }),
+    ...(options.anthropicFederation ? { anthropicFederation: true } : {}),
+    ...(options.azureEndpoint ? { azureEndpoint: true } : {}),
+    ...(options.googleEndpoint === undefined ? {} : { googleEndpoint: options.googleEndpoint }),
+    ...(options.contextFiles === true ? { contextFiles: true } : {}),
     ...(options.cacheWarmer
       ? {
           modelOptions: {
@@ -129,15 +147,39 @@ const openExecution = Effect.fn("GuardedPiFixture.openExecution")(function* (
           modelSelection,
           runtimePolicy,
         });
-  return { runtime, thread, modelSelection, runtimePolicy, runId, threadId, ordinal, caller };
+  return {
+    config,
+    runtime,
+    thread,
+    modelSelection,
+    runtimePolicy,
+    runId,
+    threadId,
+    ordinal,
+    caller,
+    snapshot,
+  };
 });
 
 export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
   fixture: Parameters<typeof openExecution>[0],
-  options?: Parameters<typeof openExecution>[1],
+  options?: Parameters<typeof openExecution>[1] & {
+    readonly references?: ReadonlyArray<ContextReferenceMaterial>;
+    readonly budget?: ContextBudget;
+  },
 ) {
-  const { runtime, thread, modelSelection, runtimePolicy, runId, threadId, ordinal, caller } =
-    yield* openExecution(fixture, options);
+  const {
+    config,
+    runtime,
+    thread,
+    modelSelection,
+    runtimePolicy,
+    runId,
+    threadId,
+    ordinal,
+    caller,
+    snapshot,
+  } = yield* openExecution(fixture, options);
   const now = yield* DateTime.now;
   const appThread = {
     id: threadId,
@@ -162,32 +204,56 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     lastVisitedAt: null,
     deletedAt: null,
   } satisfies OrchestrationV2AppThread;
-  const start = (text: string) =>
-    runtime.startTurn({
-      appThread,
-      threadId,
-      providerThread: thread,
-      runId,
-      runOrdinal: ordinal,
-      providerTurnOrdinal: ordinal,
-      attemptId: RunAttemptId.make(`${runId}-attempt`),
-      rootNodeId: NodeId.make(`${runId}-root`),
-      message: {
-        messageId: MessageId.make(`${runId}-message`),
-        text,
-        attachments: [],
-        createdBy: "user",
-        creationSource: "web",
-      },
-      modelSelection,
-      runtimePolicy,
+  const start = (text: string, senderThreadId?: ThreadId) =>
+    Effect.gen(function* () {
+      const turn = {
+        appThread,
+        threadId,
+        providerThread: thread,
+        runId,
+        runOrdinal: ordinal,
+        providerTurnOrdinal: ordinal,
+        attemptId: RunAttemptId.make(`${runId}-attempt`),
+        rootNodeId: NodeId.make(`${runId}-root`),
+        message: {
+          messageId: MessageId.make(`${runId}-message`),
+          text,
+          attachments: [],
+          createdBy: senderThreadId === undefined ? ("user" as const) : ("agent" as const),
+          creationSource: senderThreadId === undefined ? ("web" as const) : ("mcp" as const),
+          ...(senderThreadId === undefined ? {} : { senderThreadId }),
+        },
+        modelSelection,
+        runtimePolicy,
+      };
+      const services = yield* getExodusTurnServices();
+      const bound = bindExodusTurnSession(runtime, {
+        services,
+        snapshot,
+        threadId,
+        ...(options?.references === undefined ? {} : { references: options.references }),
+        ...(options?.budget === undefined ? {} : { budget: options.budget }),
+      });
+      return yield* bound.startTurn(turn);
     });
   const settle = runtime.events.pipe(
     Stream.takeUntil((event) => event.type === "turn.terminal"),
     Stream.runCollect,
     Effect.map((events) => events.at(-1)),
   );
-  return { runId, runtime, thread, start, settle };
+  const steer = Effect.fn("GuardedPiFixture.steer")(function* (
+    providerTurnId: ProviderAdapterV2SteerInput["providerTurnId"],
+    message: ProviderAdapterV2SteerInput["message"],
+  ) {
+    const services = yield* getExodusTurnServices();
+    yield* deliverExodusTurn(
+      services,
+      snapshot,
+      { threadId, runId, providerThread: thread, providerTurnId, message },
+      runtime.steerTurn,
+    );
+  });
+  return { config, runId, snapshot, runtime, thread, start, steer, settle };
 });
 
 export function guardedCommand(harness: Effect.Success<ReturnType<typeof makePiTestHarness>>) {

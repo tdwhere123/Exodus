@@ -59,7 +59,6 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import {
   grantProject,
-  layer as authorizationLayer,
   mainCaller,
   otherThreadId,
   projectA,
@@ -75,6 +74,7 @@ import {
   mcpRequest,
   seedExecutionRun,
 } from "./executionHttpTestkit.ts";
+import { layer as authorizationLayer } from "./personaRuntime.testkit.ts";
 
 const instanceId = ProviderInstanceId.make("local-pi");
 const modelSelection = { instanceId, model: "local/fixture", effort: "high" } as const;
@@ -449,7 +449,7 @@ it.live(
       ).toContain("capability_denied");
       expect(yield* fs.exists(scratch)).toBe(false);
       expect(yield* sql`SELECT project_id FROM projection_projects`).toEqual(before);
-    }).pipe(Effect.provide(Layer.merge(layerTargets, authorizationLayer))),
+    }).pipe(Effect.provide(Layer.merge(authorizationLayer, layerTargets))),
 );
 
 it.live(

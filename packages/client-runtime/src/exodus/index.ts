@@ -1,4 +1,5 @@
 export { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./command.ts";
+export * as Persona from "./persona/index.ts";
 export {
   applyDomainProjectionStreamItem,
   currentBindingKey,

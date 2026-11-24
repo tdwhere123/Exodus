@@ -3,6 +3,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -74,6 +76,13 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     readonly extensionSource?: string;
     readonly modelOptions?: Readonly<Record<string, unknown>>;
     readonly codexBaseUrl?: string;
+    readonly anthropicFederation?: boolean;
+    readonly azureEndpoint?: boolean;
+    readonly googleEndpoint?: {
+      readonly baseUrlPath: string;
+      readonly vertexAi?: boolean;
+    };
+    readonly contextFiles?: boolean;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -87,6 +96,13 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   for (const directory of [home, cwd, agentDir, sessionDir]) {
     yield* fs.makeDirectory(directory);
   }
+  const identityTokenPath = path.join(root, "identity-token");
+  if (options.anthropicFederation) {
+    yield* fs.writeFileString(identityTokenPath, "fixture.identity.token");
+  }
+  const endpoint = yield* Effect.acquireDisposable(
+    Effect.promise(() => startLocalModelEndpoint(...(options.replies ?? []))),
+  );
   // Start Pi with an allowlisted environment so no provider credentials or host Pi config carry over.
   const environment = {
     HOME: home,
@@ -97,6 +113,20 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     PI_CODING_AGENT_DIR: agentDir,
     PI_CODING_AGENT_SESSION_DIR: sessionDir,
     PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+    ...(options.anthropicFederation
+      ? {
+          ANTHROPIC_FEDERATION_RULE_ID: "fixture-rule",
+          ANTHROPIC_ORGANIZATION_ID: "fixture-org",
+          ANTHROPIC_IDENTITY_TOKEN_FILE: identityTokenPath,
+        }
+      : {}),
+    ...(options.azureEndpoint
+      ? {
+          AZURE_OPENAI_BASE_URL: new URL("/openai/v1", endpoint.baseUrl).toString(),
+          AZURE_OPENAI_API_KEY: "fixture-azure-key",
+        }
+      : {}),
+    ...(options.googleEndpoint?.vertexAi ? { GOOGLE_GENAI_USE_VERTEXAI: "true" } : {}),
   };
   if (piTestArtifact === undefined) {
     return yield* Effect.die(
@@ -116,37 +146,56 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   if (version.trim() !== pins.pi.version) {
     return yield* Effect.die(new Error(`Expected Pi ${pins.pi.version}, got ${version.trim()}`));
   }
-  const endpoint = yield* Effect.acquireDisposable(
-    Effect.promise(() => startLocalModelEndpoint(...(options.replies ?? []))),
-  );
-  const modelProvider = "local-contract";
+  const modelProvider = options.anthropicFederation
+    ? "anthropic"
+    : options.azureEndpoint
+      ? "azure"
+      : options.googleEndpoint !== undefined
+        ? "google"
+        : "local-contract";
   const apiKey =
     options.codexBaseUrl === undefined
       ? "fixture-only"
       : `fixture.${Buffer.from(encodeJson({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture" } })).toString("base64")}.fixture`;
-  const model = "deliberate";
+  const model = options.azureEndpoint
+    ? "deepseek-v4-pro"
+    : options.googleEndpoint !== undefined
+      ? "gemini-2.5-flash"
+      : "deliberate";
   const models = [
     { id: "baseline", contextWindow: 32_768 },
     { id: model, contextWindow: 65_536, reasoning: true, ...options.modelOptions },
   ];
-  yield* fs.writeFileString(
-    path.join(agentDir, "models.json"),
-    encodeJson({
-      providers: {
-        [modelProvider]: {
-          baseUrl: options.codexBaseUrl ?? endpoint.baseUrl,
-          apiKey,
-          api: options.codexBaseUrl === undefined ? "openai-completions" : "openai-codex-responses",
-          ...(options.codexBaseUrl === undefined
-            ? {
-                compat: { supportsReasoningEffort: true, thinkingFormat: "openai" },
-              }
-            : {}),
-          models,
+  if (!options.azureEndpoint) {
+    yield* fs.writeFileString(
+      path.join(agentDir, "models.json"),
+      encodeJson({
+        providers: {
+          [modelProvider]: options.anthropicFederation
+            ? { baseUrl: new URL(endpoint.baseUrl).origin, api: "anthropic-messages", models }
+            : options.googleEndpoint !== undefined
+              ? {
+                  baseUrl: `${new URL(endpoint.baseUrl).origin}${options.googleEndpoint.baseUrlPath}`,
+                  apiKey: "fixture-google-key",
+                  api: "google-generative-ai",
+                  models,
+                }
+              : {
+                  baseUrl: options.codexBaseUrl ?? endpoint.baseUrl,
+                  apiKey,
+                  api:
+                    options.codexBaseUrl === undefined
+                      ? "openai-completions"
+                      : "openai-codex-responses",
+                  ...(options.codexBaseUrl === undefined
+                    ? { compat: { supportsReasoningEffort: true, thinkingFormat: "openai" } }
+                    : {}),
+                  models,
+                },
         },
-      },
-    }),
-  );
+      }),
+    );
+  }
   const extension = path.join(root, "contract-tools.ts");
   if (options.extensionSource !== undefined) {
     yield* fs.writeFileString(extension, options.extensionSource);
@@ -189,8 +238,8 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
         ...driver.defaultConfig(),
         binaryPath: piTestExecutable,
         launchArgs: [
-          "--offline --no-context-files --no-extensions --no-skills --no-prompt-templates --no-themes",
-          `--provider ${modelProvider} --model baseline`,
+          `--offline ${options.contextFiles === true ? "--approve" : "--no-context-files"} --no-extensions --no-skills --no-prompt-templates --no-themes`,
+          `--provider ${modelProvider} --model ${options.azureEndpoint ? model : "baseline"}`,
           ...(options.extensionSource === undefined
             ? []
             : [`--extension ${encodeJson(extension)}`]),
@@ -215,6 +264,9 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     instanceId,
     model: `${modelProvider}/${model}`,
     apiKey,
+    resolveAttachmentPath: Context.get(host, ProviderHost.ProviderHost).resolveAttachmentPath,
+    providerStatusCacheDir: Context.get(host, ProviderHost.ProviderHost).paths
+      .providerStatusCacheDir,
     launches,
   };
 });

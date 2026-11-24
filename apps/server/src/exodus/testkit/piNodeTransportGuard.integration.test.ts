@@ -1,7 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixture measures actual loopback socket traffic.
 import { expect, it } from "@effect/vitest";
+import {
+  EXECUTION_CONTEXT_ACK_PATH,
+  EXECUTION_CONTEXT_PATH,
+} from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import { McpServer } from "effect/ai";
@@ -12,18 +17,23 @@ import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 
 import { revokeProject } from "../authorization/Authorization.testkit.ts";
+import { persistContextEvidence, readContextEvidence } from "../context/contextEvidence.ts";
+import { rejectedTurnEvidence } from "../context/turnContext.ts";
 import { fixture, guardedCommand, launch, layer } from "./piGuardedSession.testkit.ts";
 import { piTestExecutable, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
-const startEndpoint = Effect.fn("NodeTransportFixture.startEndpoint")(function* (secure: boolean) {
+const startEndpoint = Effect.fn("NodeTransportFixture.startEndpoint")(function* (
+  secure: boolean,
+  status = 204,
+) {
   let requests = 0;
   let bytes = 0;
   const reply: NodeHttp.RequestListener = (incoming, response) => {
     requests++;
     incoming.resume();
-    incoming.once("end", () => response.writeHead(204).end());
+    incoming.once("end", () => response.writeHead(status).end());
   };
   const server = yield* Effect.acquireRelease(
     Effect.promise(async () => {
@@ -84,6 +94,35 @@ const spawnProbe = Effect.fn("NodeTransportFixture.spawnProbe")(function* (
   );
 });
 
+function probeContext(endpoint: string) {
+  return `
+      const guard = globalThis.__exodusTransportGuard;
+      guard.enableBridge(guard.bridgeToken());
+      const mcp = ${JSON.stringify(endpoint)};
+      const contextRequest = (path, body) => fetch(new URL(path, mcp), {
+        method: "POST",
+        headers: { authorization: "Bearer " + guard.bridgeToken(), "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      async function acknowledge() {
+        const { deliveryId } = await (await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_PATH)})).json();
+        const ack = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, { deliveryId });
+        if (ack.status !== 204) throw new Error("Expected acknowledged transport fixture context");
+      }
+  `;
+}
+
+const prepareEvidence = Effect.fn("NodeTransportFixture.prepareEvidence")(function* (
+  { runId, snapshot }: Effect.Success<ReturnType<typeof launch>>,
+  assemblyId: string,
+) {
+  yield* persistContextEvidence(runId, snapshot.snapshotId, {
+    ...rejectedTurnEvidence(snapshot.personaVersionRefs),
+    status: "prepared",
+    assemblyId,
+  });
+});
+
 it.live.each([
   { transport: "http", secure: false },
   { transport: "https", secure: true },
@@ -93,16 +132,20 @@ it.live.each([
     Effect.gen(function* () {
       const endpoint = yield* startEndpoint(secure);
       const deniedEndpoint = yield* startEndpoint(secure);
-      const pi = yield* fixture([]);
-      yield* launch(pi);
+      const permitIds: Array<readonly string[] | undefined> = [];
+      const pi = yield* fixture([], {
+        beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+      });
+      const { config } = yield* launch(pi);
+      yield* config.execution!.armContext!("Transport fixture", "transport-assembly");
       const release = yield* Deferred.make<Uint8Array>();
       const probe = yield* spawnProbe(
         guardedCommand(pi.harness),
         `
       import { get, request } from "node:${transport}";
       import { once } from "node:events";
-      const guard = globalThis.__exodusTransportGuard;
-      guard.enableBridge(guard.bridgeToken());
+      ${probeContext(config.endpoint)}
+      await acknowledge();
       const options = ${JSON.stringify(secure ? { rejectUnauthorized: false } : {})};
       const url = ${JSON.stringify(endpoint.url)};
       function discard(response) {
@@ -111,11 +154,14 @@ it.live.each([
         return once(response, "end");
       }
       await discard((await once(get(url, options), "response"))[0]);
-      const post = request(url, { ...options, method: "POST" });
-      post.flushHeaders();
-      post.write("body");
-      post.end();
-      await discard((await once(post, "response"))[0]);
+      const prepared = { model: { api: "pi-messages", baseUrl: url } };
+      await guard.withModelAssemblies(prepared, { messages: [] }, async () => {
+        const post = request(url + "/messages", { ...options, method: "POST" });
+        post.flushHeaders();
+        post.write("body");
+        post.end();
+        await discard((await once(post, "response"))[0]);
+      });
       const call = request(${JSON.stringify(deniedEndpoint.url)}, { ...options, method: "POST" });
       const [socket] = await once(call, "socket");
       if (${secure} ? socket.secureConnecting : socket.connecting) {
@@ -147,12 +193,199 @@ it.live.each([
         ),
         Stream.runCollect,
       );
-      expect(yield* probe.exitCode).toBe(0);
+      const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+      expect(yield* probe.exitCode, diagnostic).toBe(0);
       expect(output).toEqual(["socket-ready", "Exodus denied this Pi execution send."]);
+      expect(permitIds).toEqual([undefined, [], undefined]);
       expect(endpoint.traffic()).toEqual({ requests: 2, bytes: expect.any(Number) });
       expect(endpoint.traffic().bytes).toBeGreaterThan(0);
       expect(deniedEndpoint.traffic()).toEqual({ requests: 0, bytes: 0 });
     }).pipe(Effect.provide(layer)),
+);
+
+it.live("finishes with unknown evidence when credential fetch fails before the model send", () =>
+  Effect.gen(function* () {
+    const credentials = yield* startEndpoint(false, 503);
+    const pi = yield* fixture([]);
+    const session = yield* launch(pi);
+    const execution = session.config.execution!;
+    const id = uuidV4Unsafe();
+    yield* prepareEvidence(session, id);
+    const delivery = (yield* execution.armContext!("Credential fixture", id))!;
+    const probe = yield* spawnProbe(
+      guardedCommand(pi.harness),
+      `
+      import assert from "node:assert/strict";
+      ${probeContext(session.config.endpoint)}
+      const refresh = () => fetch(${JSON.stringify(credentials.url)}, { method: "POST" });
+      await assert.rejects(refresh(), /Exodus denied this Pi execution send/);
+      await acknowledge();
+      const response = await refresh();
+      assert.equal(response.status, 503);
+      await response.text();
+    `,
+    );
+    const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+    expect(yield* probe.exitCode, diagnostic).toBe(0);
+    expect(pi.http.permits).toEqual([403, 204]);
+    expect(credentials.traffic().requests).toBe(1);
+    expect(pi.harness.endpoint.requestCount).toBe(0);
+    yield* execution.finishContext!(delivery);
+    expect(yield* readContextEvidence(session.runId)).toMatchObject([
+      { assemblyId: id, status: "unknown" },
+    ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.live("keeps pending IDs through credential fetches and retires them on the model send", () =>
+  Effect.gen(function* () {
+    const model = yield* startEndpoint(false);
+    const credentials = yield* startEndpoint(false, 401);
+    const permitIds: Array<readonly string[] | undefined> = [];
+    const pi = yield* fixture([], {
+      beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+    });
+    const session = yield* launch(pi);
+    const execution = session.config.execution!;
+    const turnId = uuidV4Unsafe();
+    yield* prepareEvidence(session, turnId);
+    const delivery = (yield* execution.armContext!("Batch fixture", turnId))!;
+    const steerIds = Array.from({ length: 500 }, () => uuidV4Unsafe());
+    yield* Effect.forEach(
+      steerIds,
+      (id) =>
+        prepareEvidence(session, id).pipe(
+          Effect.andThen(execution.registerSteerContext!(delivery, id)),
+        ),
+      { discard: true },
+    );
+    const probe = yield* spawnProbe(
+      guardedCommand(pi.harness),
+      `
+      import assert from "node:assert/strict";
+      ${probeContext(session.config.endpoint)}
+      const messages = ${JSON.stringify(steerIds)}.map((id) =>
+        guard.withPromptContext(undefined, id, () => guard.tagPromptMessage({ role: "user" })));
+      const continuation = guard.cloneContextMessages(messages);
+      const modelUrl = ${JSON.stringify(model.url)};
+      const prepared = { model: { api: "pi-messages", baseUrl: modelUrl } };
+      const post = (url, transcript = messages) =>
+        guard.withModelAssemblies(prepared, { messages: transcript }, () => fetch(url, { method: "POST" }));
+      const inference = modelUrl + "/messages";
+      const exchange = modelUrl + "/v1/oauth/token";
+      await assert.rejects(post(exchange), /Exodus denied this Pi execution send/);
+      await assert.rejects(post(inference), /Exodus denied this Pi execution send/);
+      await acknowledge();
+      assert.equal((await post(exchange)).status, 204);
+      assert.equal((await post(${JSON.stringify(credentials.url + "/messages")})).status, 401);
+      assert.equal((await post(inference)).status, 204);
+      assert.equal((await post(inference, continuation)).status, 204);
+    `,
+    );
+    const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+    expect(yield* probe.exitCode, diagnostic).toBe(0);
+    expect(model.traffic().requests).toBe(3);
+    expect(credentials.traffic().requests).toBe(1);
+    expect(pi.http.permits).toEqual([403, 403, 204, 204, 204, 204]);
+    expect(permitIds).toEqual([undefined, steerIds, undefined, undefined, steerIds, []]);
+    expect((yield* readContextEvidence(session.runId)).map(({ status }) => status)).toEqual(
+      Array.from({ length: 501 }, () => "submitted"),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.live("matches Google Generative AI inference routes strictly by the prepared model ID", () =>
+  Effect.gen(function* () {
+    const model = yield* startEndpoint(false);
+    const permitIds: Array<readonly string[] | undefined> = [];
+    const pi = yield* fixture([], {
+      beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+    });
+    const session = yield* launch(pi);
+    const execution = session.config.execution!;
+    const [turnId, steerId, tunedSteerId, vertexSteerId, querySteerId] = Array.from(
+      { length: 5 },
+      () => uuidV4Unsafe(),
+    );
+    yield* prepareEvidence(session, turnId!);
+    const delivery = (yield* execution.armContext!("Google route fixture", turnId!))!;
+    yield* Effect.forEach(
+      [steerId!, tunedSteerId!, vertexSteerId!, querySteerId!],
+      (id) =>
+        prepareEvidence(session, id).pipe(
+          Effect.andThen(execution.registerSteerContext!(delivery, id)),
+        ),
+      { discard: true },
+    );
+    const probe = yield* spawnProbe(
+      guardedCommand(pi.harness),
+      `
+      import assert from "node:assert/strict";
+      ${probeContext(session.config.endpoint)}
+      await acknowledge();
+      const baseUrl = ${JSON.stringify(model.url + "/v1beta")};
+      const queryBase = ${JSON.stringify(model.url + "/v1?tenant=a")};
+      const altQueryBase = ${JSON.stringify(model.url + "/v1?alt=json")};
+      const hashBase = ${JSON.stringify(model.url + "/v1#frag")};
+      const tag = (id) => [guard.withPromptContext(undefined, id, () => guard.tagPromptMessage({ role: "user" }))];
+      const post = (id, url, messages, base = baseUrl) =>
+        guard.withModelAssemblies(
+          { model: { api: "google-generative-ai", id, baseUrl: base } },
+          { messages },
+          () => fetch(url, { method: "POST" }),
+        );
+      const messages = tag(${JSON.stringify(steerId)});
+      const continuation = guard.cloneContextMessages(messages);
+      assert.equal((await post("model-a", baseUrl + "/models/model-b:streamGenerateContent?alt=sse", messages)).status, 204);
+      assert.equal((await post("models/model-a", baseUrl + "/models/model-b:streamGenerateContent?alt=sse", messages)).status, 204);
+      assert.equal((await post("model-a", baseUrl + "/models/model-a:streamGenerateContent?alt=sse", messages)).status, 204);
+      assert.equal((await post("models/model-a", baseUrl + "/models/model-a:streamGenerateContent?alt=sse", continuation)).status, 204);
+      const tunedMessages = tag(${JSON.stringify(tunedSteerId)});
+      assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-b:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
+      assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-a:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
+      const queryMessages = tag(${JSON.stringify(querySteerId)});
+      const withSse = (raw) => {
+        const parsed = new URL(raw);
+        if (parsed.searchParams.get("alt") !== "sse") parsed.searchParams.set("alt", "sse");
+        return parsed.toString();
+      };
+      assert.equal((await post("model-a", queryBase, queryMessages, queryBase)).status, 204);
+      assert.equal((await post("model-a", withSse(queryBase + "/models/model-b:streamGenerateContent?alt=sse"), queryMessages, queryBase)).status, 204);
+      assert.equal((await post("model-a", withSse(altQueryBase + "/models/model-a:streamGenerateContent?alt=sse"), queryMessages, altQueryBase)).status, 204);
+      assert.equal((await post("model-a", hashBase + "/models/model-a:streamGenerateContent?alt=sse", queryMessages, hashBase)).status, 204);
+      assert.equal((await post("model-a", withSse(queryBase + "/models/model-a:streamGenerateContent?alt=sse"), queryMessages, queryBase)).status, 204);
+      process.env.GOOGLE_GENAI_USE_VERTEXAI = "true";
+      const vertexMessages = tag(${JSON.stringify(vertexSteerId)});
+      assert.equal((await post("model-a", baseUrl + "/models/model-a:streamGenerateContent?alt=sse", vertexMessages)).status, 204);
+      assert.equal((await post("model-a", baseUrl + "/publishers/google/models/model-a:streamGenerateContent?alt=sse", vertexMessages)).status, 204);
+    `,
+    );
+    const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
+    expect(yield* probe.exitCode, diagnostic).toBe(0);
+    expect(model.traffic().requests).toBe(13);
+    expect(pi.http.permits).toEqual(Array.from({ length: 13 }, () => 204));
+    expect(permitIds).toEqual([
+      undefined,
+      undefined,
+      [steerId],
+      [],
+      undefined,
+      [tunedSteerId],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [querySteerId],
+      undefined,
+      [vertexSteerId],
+    ]);
+    expect(yield* readContextEvidence(session.runId)).toMatchObject(
+      [turnId, steerId, tunedSteerId, vertexSteerId, querySteerId].map((assemblyId) => ({
+        assemblyId,
+        status: "submitted",
+      })),
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.live("rejects custom connection routes on the Run MCP endpoint", () =>

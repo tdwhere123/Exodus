@@ -5,11 +5,14 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { settlePreparedContextEvidence } from "../exodus/context/contextEvidence.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 
@@ -35,6 +38,19 @@ export interface McpSessionRegistryShape {
   readonly resolveBarrier?: (
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
+  /** Undefined steer IDs mean authorization only. An empty list still submits the active turn. */
+  readonly authorizeExecutionSend?: (
+    caller: McpInvocationContext.McpThreadCaller,
+    requestedSteerAssemblyIds: readonly string[] | undefined,
+    authorize: (assemblyIds: readonly string[]) => Effect.Effect<boolean>,
+  ) => Effect.Effect<boolean>;
+  readonly getExecutionContext?: (
+    caller: McpInvocationContext.McpThreadCaller,
+  ) => Effect.Effect<RunContext | undefined>;
+  readonly acknowledgeExecutionContext?: (
+    caller: McpInvocationContext.McpThreadCaller,
+    deliveryId: string,
+  ) => Effect.Effect<boolean>;
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
@@ -51,6 +67,15 @@ interface AliveMark {
   readonly monotonicMs: number;
 }
 
+interface RunContext {
+  readonly deliveryId: string;
+  readonly assemblyId: string;
+  readonly steerAssemblyIds: ReadonlySet<string>;
+  readonly active: boolean;
+  readonly stablePrefix: string | null;
+  readonly acked: boolean;
+}
+
 interface CredentialRecord {
   readonly tokenHash: string;
   readonly purpose: "mcp" | "barrier";
@@ -58,6 +83,7 @@ interface CredentialRecord {
   readonly lastAlive: AliveMark;
   /** Set when a request finds the token idle; only `touch` clears it, whatever the clocks do. */
   readonly expired: boolean;
+  readonly context?: RunContext;
 }
 
 interface RegistryState {
@@ -100,6 +126,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const httpServer = yield* HttpServer.HttpServer;
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
   const { now } = options;
   const currentAliveMark: Effect.Effect<AliveMark> = now
@@ -124,6 +151,77 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     digest
       .digest(Digest.sha256, new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
+
+  const matching = (record: CredentialRecord, caller: McpInvocationContext.McpThreadCaller) =>
+    record.scope.thread.providerSessionId === caller.providerSessionId &&
+    caller.execution !== undefined &&
+    record.scope.thread.execution?.runId === caller.execution.runId &&
+    record.scope.thread.execution.bindingId === caller.execution.bindingId &&
+    record.scope.thread.execution.bindingGeneration === caller.execution.bindingGeneration;
+
+  const setContext = Effect.fn("McpSessionRegistry.setExecutionContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    update: (context: RunContext | undefined) => RunContext | undefined,
+  ) {
+    return yield* SynchronizedRef.modify(state, ({ records }) => {
+      const next = new Map(records);
+      let changed: RunContext | undefined;
+      for (const [key, record] of records) {
+        if (!matching(record, caller)) continue;
+        const context = update(record.context);
+        if (context === undefined) continue;
+        next.set(key, { ...record, context });
+        changed = context;
+      }
+      return [changed, { records: next }] as const;
+    });
+  });
+
+  const getExecutionContext = Effect.fn("McpSessionRegistry.getExecutionContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+  ) {
+    const { records } = yield* SynchronizedRef.get(state);
+    return Array.from(records.values()).find(
+      (record) => record.purpose === "mcp" && !record.expired && matching(record, caller),
+    )?.context;
+  });
+
+  const settleUnknown = Effect.fn("McpSessionRegistry.settleUnknown")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    assemblyId: string,
+  ) {
+    if (sql === undefined || caller.execution === undefined) return;
+    yield* settlePreparedContextEvidence(caller.execution.runId, "unknown", [assemblyId]).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catch((cause) => Effect.logError("Failed to settle Exodus context evidence", cause)),
+    );
+  });
+
+  const finishContext = Effect.fn("McpSessionRegistry.finishExecutionContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    deliveryId: string,
+  ) {
+    const finished = yield* setContext(caller, (context) =>
+      context?.active === true && context.deliveryId === deliveryId
+        ? { ...context, active: false, stablePrefix: null, acked: false }
+        : undefined,
+    );
+    if (finished !== undefined) yield* settleUnknown(caller, finished.assemblyId);
+  });
+
+  const finishSteerContext = Effect.fn("McpSessionRegistry.finishSteerContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    deliveryId: string,
+    assemblyId: string,
+  ) {
+    const finished = yield* setContext(caller, (context) => {
+      if (context?.deliveryId !== deliveryId || !context.steerAssemblyIds.has(assemblyId)) return;
+      const steerAssemblyIds = new Set(context.steerAssemblyIds);
+      steerAssemblyIds.delete(assemblyId);
+      return { ...context, steerAssemblyIds };
+    });
+    if (finished !== undefined) yield* settleUnknown(caller, assemblyId);
+  });
 
   const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
     function* (request) {
@@ -186,6 +284,34 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
                   ...execution,
                   barrierEndpoint: barrierEndpoint.href,
                   barrierToken: barrier.token,
+                  armContext: Effect.fn("McpSessionRegistry.armExecutionContext")(
+                    function* (stablePrefix, assemblyId) {
+                      const deliveryId = yield* random.uuidV4();
+                      const armed = yield* setContext(scope.thread, () => ({
+                        deliveryId,
+                        assemblyId,
+                        steerAssemblyIds: new Set(),
+                        stablePrefix,
+                        active: true,
+                        acked: false,
+                      }));
+                      return armed === undefined ? undefined : deliveryId;
+                    },
+                  ),
+                  finishContext: (deliveryId) => finishContext(scope.thread, deliveryId),
+                  registerSteerContext: Effect.fn("McpSessionRegistry.registerSteerContext")(
+                    (deliveryId, assemblyId) =>
+                      setContext(scope.thread, (context) =>
+                        context?.active === true && context.deliveryId === deliveryId
+                          ? {
+                              ...context,
+                              steerAssemblyIds: new Set([...context.steerAssemblyIds, assemblyId]),
+                            }
+                          : undefined,
+                      ).pipe(Effect.map((registered) => registered !== undefined)),
+                  ),
+                  finishSteerContext: (deliveryId, assemblyId) =>
+                    finishSteerContext(scope.thread, deliveryId, assemblyId),
                 },
               }),
           browserToolsAvailable: scope.capabilities.has("preview"),
@@ -243,6 +369,33 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     resolve: Effect.fn("McpSessionRegistry.resolve")((rawToken) => resolve(rawToken, "mcp")),
     resolveBarrier: Effect.fn("McpSessionRegistry.resolveBarrier")((rawToken) =>
       resolve(rawToken, "barrier"),
+    ),
+    authorizeExecutionSend: Effect.fn("McpSessionRegistry.authorizeExecutionSend")(
+      (caller, requestedSteerAssemblyIds, authorize) =>
+        SynchronizedRef.modifyEffect(state, (current) => {
+          const record = Array.from(current.records.values()).find(
+            (record) => record.purpose === "barrier" && !record.expired && matching(record, caller),
+          );
+          const context = record?.context;
+          if (context?.active !== true || !context.acked) return Effect.succeed([false, current]);
+          const assemblyIds =
+            requestedSteerAssemblyIds === undefined
+              ? []
+              : [
+                  context.assemblyId,
+                  ...requestedSteerAssemblyIds.filter((id) => context.steerAssemblyIds.has(id)),
+                ];
+          return authorize(assemblyIds).pipe(Effect.map((allowed) => [allowed, current] as const));
+        }),
+    ),
+    getExecutionContext,
+    acknowledgeExecutionContext: Effect.fn("McpSessionRegistry.acknowledgeExecutionContext")(
+      (caller, deliveryId) =>
+        setContext(caller, (context) =>
+          context?.active === true && context.deliveryId === deliveryId
+            ? { ...context, acked: true }
+            : undefined,
+        ).pipe(Effect.map((acknowledged) => acknowledged !== undefined)),
     ),
     touch,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
