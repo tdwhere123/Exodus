@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import {
@@ -14,6 +15,9 @@ import {
 import {
   latestProviderTurnForAttempt,
   OrchestrationV2CheckpointFileSummary,
+  OrchestrationV2Command,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2DomainEventJson,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
@@ -743,5 +747,88 @@ describe("withMessageSenderNote", () => {
     [{ createdBy: "agent", creationSource: "server" }, "Hi", "Hi"],
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
     expect(withMessageSenderNote(message, text)).toBe(expected);
+  });
+});
+
+describe("command and event union assembly", () => {
+  const decodeCommand = Schema.decodeUnknownExit(Schema.toCodecJson(OrchestrationV2Command));
+  const encodeEventJson = Schema.encodeSync(OrchestrationV2DomainEventJson);
+  const decodeEventJson = Schema.decodeUnknownSync(OrchestrationV2DomainEventJson);
+  const decodeEvent = Schema.decodeUnknownSync(OrchestrationV2DomainEvent);
+
+  it("accepts client commands across thread, execution, and delegation modules", () => {
+    const validCommands = [
+      {
+        type: "thread.archive",
+        commandId: "cmd-1",
+        threadId: "thread-1",
+      },
+      {
+        type: "queued-run.edit",
+        commandId: "cmd-2",
+        threadId: "thread-1",
+        runId: "run-1",
+        text: "Updated prompt",
+      },
+      {
+        type: "delegated_task.wake-policy",
+        commandId: "cmd-3",
+        parentThreadId: "thread-1",
+        taskId: "node-1",
+        completionWake: "always",
+      },
+    ];
+
+    for (const command of validCommands) {
+      expect(Exit.isSuccess(decodeCommand(command))).toBe(true);
+    }
+  });
+
+  it("rejects server-internal commands across all command modules", () => {
+    const internalCommands = [
+      {
+        type: "thread.guest-share.open",
+        commandId: "cmd-4",
+        threadId: "thread-1",
+        shareId: "share-1",
+        host: "relay.example",
+        expiresAt: "2026-04-21T00:00:00.000Z",
+      },
+      {
+        type: "secret_request.record",
+        commandId: "cmd-5",
+        threadId: "thread-1",
+        runId: "run-1",
+        nodeId: "node-1",
+        turnItemId: "item-1",
+        label: "API Key",
+        reason: "Access service",
+        secretStatus: "pending",
+      },
+      {
+        type: "delegated_task.remote.stop",
+        commandId: "cmd-6",
+        parentThreadId: "thread-1",
+        taskId: "node-1",
+      },
+    ];
+
+    for (const command of internalCommands) {
+      expect(Exit.isFailure(decodeCommand(command))).toBe(true);
+    }
+  });
+
+  it("round-trips domain events through JSON and runtime schemas", () => {
+    const event = decodeEvent({
+      id: "event-1",
+      threadId: "thread-1",
+      occurredAt: now,
+      type: "thread.visit-recorded",
+      payload: {
+        lastVisitedAt: now,
+      },
+    });
+    const encoded = encodeEventJson(event);
+    expect(decodeEventJson(encoded)).toEqual(event);
   });
 });

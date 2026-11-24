@@ -3,6 +3,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
+import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "./exodus/rpc.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
@@ -78,5 +79,17 @@ describe("WebSocket RPC contracts", () => {
 
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
+  });
+
+  it("registers every declared WebSocket RPC method in WsRpcGroup", () => {
+    const expectedMethods = [
+      ...Object.values(WS_METHODS),
+      ...Object.values(ORCHESTRATION_V2_WS_METHODS),
+      ...Object.values(EXODUS_WS_METHODS),
+      ...Object.values(EXODUS_PERSONA_QUERY_METHODS),
+    ];
+
+    expect(new Set(WsRpcGroup.requests.keys())).toEqual(new Set(expectedMethods));
+    expect(WsRpcGroup.requests.size).toBe(expectedMethods.length);
   });
 });
