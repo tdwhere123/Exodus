@@ -151,6 +151,15 @@
         "apps/mobile/src/connection/catalog.ts <-> apps/mobile/src/connection/environment-owned-data-cleanup.ts <-> apps/mobile/src/connection/platform.ts <-> apps/mobile/src/connection/runtime.ts <-> apps/mobile/src/lib/attachmentUpload.ts <-> apps/mobile/src/state/assets.ts <-> apps/mobile/src/state/attachments.ts <-> apps/mobile/src/state/presentation.ts <-> apps/mobile/src/state/projectClones.ts <-> apps/mobile/src/state/server.ts <-> apps/mobile/src/state/session.ts <-> apps/mobile/src/state/sourceControl.ts <-> apps/mobile/src/state/thread-outbox-removal.ts <-> apps/mobile/src/state/use-composer-drafts.ts"
       ],
       "allowedTypeCycles": []
+    },
+    {
+      "id": "backend-combined",
+      "roots": ["apps/server/src", "packages/provider-core/src", "packages/provider-pi/src"],
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
     }
   ],
   "directoryRanks": [
@@ -218,14 +227,66 @@
           "reason": "continuity sits below execution"
         }
       ],
+      "externalImports": {
+        "scopeRoot": "apps/server/src",
+        "forbidExternalPrefixes": [
+          "apps/server/src/ws/",
+          "apps/server/src/http/",
+          "apps/server/src/mcp/",
+          "apps/server/src/cli/",
+          "apps/server/src/server.ts",
+          "apps/server/src/bin.ts",
+          "apps/server/src/binMain.ts",
+          "apps/server/src/binCli.ts"
+        ],
+        "allowedExternalPrefixes": [
+          "attachments/",
+          "auth/",
+          "background/",
+          "checkpointing/",
+          "cloud/",
+          "config.ts",
+          "device/",
+          "environment/",
+          "exodus/",
+          "git/",
+          "guest/",
+          "host/",
+          "issue/",
+          "mcpApps/",
+          "observability/",
+          "peer/",
+          "persistence/",
+          "preview/",
+          "project/",
+          "provider/",
+          "pullRequest/",
+          "scheduledTasks/",
+          "scheduling/",
+          "secrets/",
+          "settings/",
+          "sourceControl/",
+          "terminal/",
+          "textGeneration/",
+          "vcs/",
+          "workflows/",
+          "workspace/"
+        ]
+      },
       "allowedUpwardEdges": [],
-      "allowedSameRankEdges": []
+      "allowedSameRankEdges": [],
+      "allowedExternalImports": [
+        "apps/server/src/orchestration-v2/execution/RunExecutionService.ts -> apps/server/src/mcp/McpSessionRegistry.ts",
+        "apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts -> apps/server/src/mcp/McpInvocationContext.ts",
+        "apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts -> apps/server/src/mcp/McpSessionRegistry.ts"
+      ]
     }
   ],
   "testkitIsolation": {
     "productionRoots": ["apps/*/src", "packages/*/src"],
     "testkitMatchers": [
       "**/testkit/**",
+      "**/testkit.*",
       "**/*.testkit.*",
       "packages/provider-testing/**",
       "packages/source-control-testing/**"
@@ -733,6 +794,157 @@
       "scripts/lib": 20
     }
   },
+  "privateBarrels": {
+    "roots": ["apps/*/src", "packages/*/src", "scripts"],
+    "allowedBarrels": [
+      "apps/server/src/exodus/mcp/index.ts",
+      "apps/web/src/environments/primary/index.ts",
+      "packages/client-runtime/src/exodus/persona/index.ts"
+    ]
+  },
+  "functionBudgets": {
+    "roots": [
+      "apps/server/src/exodus",
+      "apps/server/src/orchestration-v2/commands",
+      "apps/server/src/orchestration-v2/projection",
+      "apps/server/src/ws",
+      "apps/server/src/mcp/access",
+      "apps/server/src/mcp/orchestrator",
+      "apps/server/src/mcp/transport",
+      "packages/provider-pi/src/server/session",
+      "packages/provider-pi/src/server/protocol",
+      "packages/provider-pi/src/server/execution"
+    ],
+    "softWarningLines": 80,
+    "hardMaxLines": 120,
+    "staleDropThreshold": 15,
+    "maxFunctionLines": {
+      "apps/server/src/exodus/persona/PersonaMutations.ts#personaMutations": 220,
+      "apps/server/src/exodus/persona/PersonaReads.ts#personaReads": 123,
+      "apps/server/src/exodus/projections/ProjectionStream.ts#ExodusProjection.makeSubscription": 122,
+      "apps/server/src/mcp/access/callerContext.ts#makeCallerContext": 176,
+      "apps/server/src/mcp/orchestrator/capabilities.ts#makeCapabilities": 310,
+      "apps/server/src/mcp/orchestrator/delegation.ts#makeDelegation": 428,
+      "apps/server/src/mcp/orchestrator/delegation.ts#OrchestratorMcpService.cancelTask": 214,
+      "apps/server/src/mcp/orchestrator/delegation.ts#OrchestratorMcpService.delegateTask": 175,
+      "apps/server/src/mcp/orchestrator/delegationState.ts#projectLocalTaskResult": 151,
+      "apps/server/src/mcp/orchestrator/delegationStatus.ts#makeDelegationStatus": 407,
+      "apps/server/src/mcp/orchestrator/scheduledTasks.ts#makeScheduledTasks": 471,
+      "apps/server/src/mcp/orchestrator/threadControl.ts#makeThreadControl": 240,
+      "apps/server/src/mcp/orchestrator/threadCreation.ts#createSingleThread": 160,
+      "apps/server/src/mcp/orchestrator/threadCreation.ts#makeThreadCreation": 272,
+      "apps/server/src/mcp/orchestrator/threadRead.ts#makeThreadRead": 379,
+      "apps/server/src/mcp/transport/previewSnapshot.ts#McpHttpServer.registerPreviewSnapshot": 133,
+      "apps/server/src/orchestration-v2/commands/commandRouter.ts#makeCommandRouter": 616,
+      "apps/server/src/orchestration-v2/commands/commandRouter.ts#orchestrationV2.dispatch.once": 204,
+      "apps/server/src/orchestration-v2/commands/delegation/completionCohort.ts#makeCompletionCohort": 586,
+      "apps/server/src/orchestration-v2/commands/delegation/completionCohort.ts#Orchestrator.dispatchDelegatedTaskCompletionDeliveryResolution": 168,
+      "apps/server/src/orchestration-v2/commands/delegation/delegationRecovery.ts#makeDelegationRecovery": 315,
+      "apps/server/src/orchestration-v2/commands/delegation/delegationRequests.ts#makeDelegationRequestCommands": 449,
+      "apps/server/src/orchestration-v2/commands/delegation/delegationRequests.ts#orchestrationV2.dispatch.delegatedTaskRequest": 194,
+      "apps/server/src/orchestration-v2/commands/delegation/delegationRequests.ts#recordSubagentFollowup": 150,
+      "apps/server/src/orchestration-v2/commands/delegation/remoteDelegation.ts#makeRemoteDelegationCommands": 328,
+      "apps/server/src/orchestration-v2/commands/delegation/remoteDelegation.ts#orchestrationV2.dispatch.remoteDelegatedTaskComplete": 148,
+      "apps/server/src/orchestration-v2/commands/delegation/subagentFinalization.ts#makeSubagentFinalization": 575,
+      "apps/server/src/orchestration-v2/commands/delegation/subagentFinalization.ts#Orchestrator.finalizeAppOwnedSubagentTask": 246,
+      "apps/server/src/orchestration-v2/commands/execution/messageAdmission.ts#admitMessage": 412,
+      "apps/server/src/orchestration-v2/commands/execution/messageAdmission.ts#loadMessageProjection": 202,
+      "apps/server/src/orchestration-v2/commands/execution/messageAdmission.ts#makeMessageAdmission": 663,
+      "apps/server/src/orchestration-v2/commands/execution/messageDispatch.ts#makeMessageDispatchCommands": 620,
+      "apps/server/src/orchestration-v2/commands/execution/messageDispatch.ts#prepareDispatchThread": 134,
+      "apps/server/src/orchestration-v2/commands/execution/messageDispatch.ts#queueMessage": 373,
+      "apps/server/src/orchestration-v2/commands/execution/messageHandoffStart.ts#makeMessageHandoffStart": 697,
+      "apps/server/src/orchestration-v2/commands/execution/messageRunStart.ts#makeMessageRunStart": 689,
+      "apps/server/src/orchestration-v2/commands/execution/messageRunStart.ts#prepareDirectStart": 132,
+      "apps/server/src/orchestration-v2/commands/execution/preparedRuns.ts#makePreparedRunCommands": 343,
+      "apps/server/src/orchestration-v2/commands/execution/queuedRunContext.ts#makeQueuedRunContext": 279,
+      "apps/server/src/orchestration-v2/commands/execution/queuedRunContext.ts#prepareQueuedRunContext": 244,
+      "apps/server/src/orchestration-v2/commands/execution/queuedRunRecovery.ts#claimQueuedRun": 250,
+      "apps/server/src/orchestration-v2/commands/execution/queuedRunRecovery.ts#makeQueuedRunRecovery": 570,
+      "apps/server/src/orchestration-v2/commands/execution/queuedRunRecovery.ts#Orchestrator.requeueUnreadSteers": 132,
+      "apps/server/src/orchestration-v2/commands/execution/queuedRunStart.ts#makeQueuedRunStart": 572,
+      "apps/server/src/orchestration-v2/commands/execution/queuedRunStart.ts#Orchestrator.startNextQueuedRun": 331,
+      "apps/server/src/orchestration-v2/commands/execution/queueMutations.ts#makeQueueMutationCommands": 546,
+      "apps/server/src/orchestration-v2/commands/execution/queueMutations.ts#Orchestrator.dispatchQueuedMessagePromoteToSteer": 159,
+      "apps/server/src/orchestration-v2/commands/execution/steerDispatch.ts#makeSteerDispatch": 601,
+      "apps/server/src/orchestration-v2/commands/execution/steerDispatch.ts#Orchestrator.dispatchSteerIntoRun": 537,
+      "apps/server/src/orchestration-v2/commands/execution/steeringEvents.ts#steeringRestartEvents": 187,
+      "apps/server/src/orchestration-v2/commands/Orchestrator.ts#orchestrationV2.dispatch.withReceipt": 182,
+      "apps/server/src/orchestration-v2/commands/Orchestrator.ts#orchestrationV2.Orchestrator.layer": 422,
+      "apps/server/src/orchestration-v2/commands/reactions.ts#startOrchestratorReactions": 279,
+      "apps/server/src/orchestration-v2/commands/readFacade.ts#makeOrchestratorReadFacade": 211,
+      "apps/server/src/orchestration-v2/commands/stop/backgroundSettle.ts#makeBackgroundSettle": 627,
+      "apps/server/src/orchestration-v2/commands/stop/backgroundSettle.ts#Orchestrator.dispatchBackgroundWorkSettle": 140,
+      "apps/server/src/orchestration-v2/commands/stop/backgroundSettle.ts#Orchestrator.settleInterruptedRun": 195,
+      "apps/server/src/orchestration-v2/commands/stop/checkpointRollback.ts#makeCheckpointRollbackCommands": 298,
+      "apps/server/src/orchestration-v2/commands/stop/checkpointRollback.ts#Orchestrator.dispatchCheckpointRollback": 236,
+      "apps/server/src/orchestration-v2/commands/stop/runInterrupt.ts#makeRunInterruptCommands": 560,
+      "apps/server/src/orchestration-v2/commands/stop/runInterrupt.ts#Orchestrator.dispatchRunInterrupt": 422,
+      "apps/server/src/orchestration-v2/commands/stop/runInterrupt.ts#Orchestrator.dispatchSubagentStop": 124,
+      "apps/server/src/orchestration-v2/commands/stop/threadStop.ts#makeStopCommands": 564,
+      "apps/server/src/orchestration-v2/commands/stop/threadStop.ts#Orchestrator.holdStoppedThread": 149,
+      "apps/server/src/orchestration-v2/commands/thread/contextTransfer.ts#makeContextTransferCommands": 317,
+      "apps/server/src/orchestration-v2/commands/thread/contextTransfer.ts#orchestrationV2.dispatch.threadFork": 121,
+      "apps/server/src/orchestration-v2/commands/thread/contextTransfer.ts#orchestrationV2.dispatch.threadMergeBack": 152,
+      "apps/server/src/orchestration-v2/commands/thread/recordCommands.ts#makeRecordCommands": 445,
+      "apps/server/src/orchestration-v2/commands/thread/recordCommands.ts#orchestrationV2.dispatch.linkRequestRecord": 181,
+      "apps/server/src/orchestration-v2/commands/thread/runtimeRequests.ts#makeRuntimeRequestCommands": 466,
+      "apps/server/src/orchestration-v2/commands/thread/runtimeRequests.ts#Orchestrator.dispatchRuntimeRequestRespond": 350,
+      "apps/server/src/orchestration-v2/commands/thread/threadLifecycle.ts#makeThreadLifecycleCommands": 617,
+      "apps/server/src/orchestration-v2/commands/thread/threadLinks.ts#makeThreadLinkCommands": 147,
+      "apps/server/src/orchestration-v2/commands/thread/threadMetadata.ts#makeThreadMetadataCommands": 341,
+      "apps/server/src/orchestration-v2/commands/thread/threadOrganization.ts#applyOrganizationMutation": 138,
+      "apps/server/src/orchestration-v2/commands/thread/threadOrganization.ts#makeThreadOrganizationCommands": 348,
+      "apps/server/src/orchestration-v2/commands/ThreadDeletion.ts#ThreadDeletion.planThreadDeletion": 224,
+      "apps/server/src/orchestration-v2/projection/apply/inMemoryApplier.ts#applyToProjection": 198,
+      "apps/server/src/orchestration-v2/projection/apply/sqliteEventApplier.ts#makeSqliteEventApplier": 477,
+      "apps/server/src/orchestration-v2/projection/apply/sqliteRunWriter.ts#makeSqliteRunWriter": 583,
+      "apps/server/src/orchestration-v2/projection/historyWindow.ts#getThreadHistoryPage": 207,
+      "apps/server/src/orchestration-v2/projection/historyWindow.ts#makeHistoryWindow": 459,
+      "apps/server/src/orchestration-v2/projection/historyWindow.ts#ProjectionStore.selectHistoryPageInWindow": 165,
+      "apps/server/src/orchestration-v2/projection/localTimeline.ts#makeLocalTimeline": 453,
+      "apps/server/src/orchestration-v2/projection/queries/canonicalProjection.ts#makeCanonicalProjection": 608,
+      "apps/server/src/orchestration-v2/projection/queries/canonicalProjection.ts#ProjectionStore.readCanonicalProjection": 162,
+      "apps/server/src/orchestration-v2/projection/queries/canonicalProjection.ts#queryWindowedTableRows": 211,
+      "apps/server/src/orchestration-v2/projection/queries/canonicalRecordQueries.ts#makeCanonicalRecordQueries": 509,
+      "apps/server/src/orchestration-v2/projection/queries/canonicalRecordQueries.ts#queryFilteredTableRows": 344,
+      "apps/server/src/orchestration-v2/projection/queries/checkpointQueries.ts#getCheckpointRollbackContext": 125,
+      "apps/server/src/orchestration-v2/projection/queries/checkpointQueries.ts#makeCheckpointQueries": 436,
+      "apps/server/src/orchestration-v2/projection/queries/checkpointQueries.ts#ProjectionStore.getUnreadableThreadIds": 157,
+      "apps/server/src/orchestration-v2/projection/queries/controlQueries.ts#makeControlQueries": 623,
+      "apps/server/src/orchestration-v2/projection/queries/controlQueries.ts#ProjectionStore.getRuntimeRecoveryProjection": 333,
+      "apps/server/src/orchestration-v2/projection/queries/delegatedQueries.ts#makeDelegatedQueries": 548,
+      "apps/server/src/orchestration-v2/projection/queries/recoveryQueries.ts#getSettlementCandidates": 127,
+      "apps/server/src/orchestration-v2/projection/queries/recoveryQueries.ts#makeRecoveryQueries": 594,
+      "apps/server/src/orchestration-v2/projection/queries/recoveryQueries.ts#ProjectionStore.getLimitRecoveryCandidates": 130,
+      "apps/server/src/orchestration-v2/projection/queries/recoveryQueries.ts#ProjectionStore.getRecoveryThreadIds": 206,
+      "apps/server/src/orchestration-v2/projection/queries/ThreadFind.ts#makeThreadFind": 340,
+      "apps/server/src/orchestration-v2/projection/queries/ThreadFind.ts#searchThreadStream": 126,
+      "apps/server/src/orchestration-v2/projection/queries/threadSnapshot.ts#makeThreadSnapshotQueries": 388,
+      "apps/server/src/orchestration-v2/projection/retainedHistory.ts#makeRetainedHistory": 546,
+      "apps/server/src/orchestration-v2/projection/retainedHistory.ts#ProjectionStore.retainedWindowRows": 374,
+      "apps/server/src/orchestration-v2/projection/shell/shellQueries.ts#makeShellQueries": 461,
+      "apps/server/src/orchestration-v2/projection/shell/shellQueries.ts#shellThreadStateFromRow": 147,
+      "apps/server/src/orchestration-v2/projection/shell/shellRowQueries.ts#makeShellRowQueries": 461,
+      "apps/server/src/orchestration-v2/projection/shell/shellRowQueries.ts#selectShellThreadRows": 228,
+      "apps/server/src/orchestration-v2/projection/shell/threadListings.ts#makeThreadListings": 363,
+      "apps/server/src/orchestration-v2/projection/timelineIndex.ts#makeTimelineIndex": 223,
+      "apps/server/src/ws/handlers/collaborationHandlers.ts#ws.handlers.collaboration": 183,
+      "apps/server/src/ws/handlers/gitTerminalHandlers.ts#ws.handlers.gitTerminal": 176,
+      "apps/server/src/ws/handlers/orchestrationHandlers.ts#ws.handlers.orchestration": 424,
+      "apps/server/src/ws/handlers/projectWorkspaceHandlers.ts#ws.handlers.projectWorkspace": 275,
+      "apps/server/src/ws/handlers/systemDevicePreviewHandlers.ts#ws.handlers.systemDevicePreview": 344,
+      "apps/server/src/ws/serverSubscriptions.ts#subscribeServerConfigStream": 164,
+      "apps/server/src/ws/shellStreams.ts#ws.orchestrationV2.subscribeShell": 147,
+      "apps/server/src/ws/threadStreams.ts#resumeThreadFromCursor": 121,
+      "apps/server/src/ws/threadStreams.ts#ws.orchestrationV2.subscribeThread": 123,
+      "packages/provider-pi/src/server/protocol/rpc.ts#makePiRpcConnection": 263,
+      "packages/provider-pi/src/server/session/connection.ts#preparePiSessionConnection": 200,
+      "packages/provider-pi/src/server/session/status.ts#checkPiProviderStatus": 226,
+      "packages/provider-pi/src/server/session/textGeneration.ts#makePiTextGeneration": 160,
+      "packages/provider-pi/src/server/session/textGeneration.ts#PiTextGeneration.runPiJson": 122
+    }
+  },
   "rootFileAllowlists": [
     {
       "id": "server-src-root",
@@ -753,13 +965,20 @@
       {
         "id": "card-round-id",
         "description": "Card or refactor wave identifiers must stay out of code and tests",
-        "pattern": "\\b[BF]\\d+R\\d*(?:-[a-z0-9-]+)?\\b"
+        "pattern": "\\b[BF]\\d+R\\d*(?:-?[a-z]\\d*(?:-[a-z0-9-]+)?)?\\b"
       },
       {
         "id": "backend-card-id",
         "description": "Backend card identifiers must stay out of code and tests",
-        "pattern": "\\bB(?:0|1[0-4]|[3-9])\\b",
-        "ignoreLinePatterns": ["request\\(\"B1[1]\"\\)", "\"B1[1]\""]
+        "pattern": "\\bB(?:0|1[0-4]|[1-9])\\b",
+        "ignoreLinePatterns": [
+          "request\\(\"B1[1]\"\\)",
+          "\"B1[1]\"",
+          "request\\(\"B1\",",
+          "r=\"B[12]\"",
+          "topLeftCell=\"B[12]\"",
+          "cell or range, such as \"B2\""
+        ]
       },
       {
         "id": "decision-id",
@@ -770,7 +989,42 @@
         "id": "scenario-id",
         "description": "Scenario identifiers must stay out of code and tests",
         "pattern": "\\bS(?:0[1-9]|1\\d|2[1-9]|3\\d|4\\d)\\b"
+      },
+      {
+        "id": "wave-id",
+        "description": "Wave identifiers must stay out of code and tests",
+        "pattern": "\\bWave\\s*[1-9]\\b",
+        "flags": "gi"
       }
     ]
+  },
+  "ratchetOwners": {
+    "contractsAndPluggableProviders": {
+      "scopes": [
+        "packages/contracts",
+        "packages/shared",
+        "packages/source-control-*",
+        "packages/secret-provider-onepassword"
+      ],
+      "ownerCard": "B4R3",
+      "retirementGate": "Extract shared contracts and decouple pluggable providers from provider-core"
+    },
+    "webAndClientRuntime": {
+      "scopes": ["apps/web", "packages/client-runtime"],
+      "ownerCard": "F0R",
+      "retirementGate": "Frontend redesign and state/cycle decomposition"
+    },
+    "desktopAndMobile": {
+      "scopes": ["apps/desktop", "apps/mobile"],
+      "ownerCard": "phase-2",
+      "retirementGate": "Phase 2 native client decomposition"
+    },
+    "legacyServerMonoliths": {
+      "scopes": [
+        "apps/server/src (remaining sizeBudgets/siblingBudgets, functionBudgets, and McpSessionRegistry externalImports)"
+      ],
+      "ownerCard": "post-B4R2-incremental",
+      "retirementGate": "Incremental server monolith decomposition and MCP registry decoupling"
+    }
   }
 }

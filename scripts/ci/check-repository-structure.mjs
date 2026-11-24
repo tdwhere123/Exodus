@@ -1,24 +1,33 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
-import { collectRepositoryGraph } from "./structureGraph.mjs";
+import { collectRepositoryGraph, toPosix } from "./structureGraph.mjs";
 import {
   createCollector,
   evaluateCycles,
   evaluateDirectoryRanks,
   evaluateDisallowedImports,
   evaluatePackageManifests,
+  evaluatePrivateBarrels,
+  evaluateRatchetExpansion,
   evaluateTestkitIsolation,
   matchesAnyGlob,
   matchesRootSet,
 } from "./structureRules.mjs";
+
+export { evaluateRatchetExpansion };
 
 const USAGE = `Usage: node scripts/ci/check-repository-structure.mjs [options]
 
 Options:
   --policy <path>             Path to repository structure policy JSON
   --root <dir>                Repository root directory to inspect
+  --base-ref <ref>            Git base ref for merge-base ratchet check (default: auto main)
+  --base-policy <path>        Explicit base policy JSON for ratchet-expansion comparison
+  --check-merge-base          Enforce monotonic ratchet comparison against merge-base (default)
+  --no-check-merge-base       Skip git merge-base ratchet-expansion comparison
   --json                      Print JSON report to stdout
   --verbose                   Include soft warnings in text output
   --check-stale-ratchets      Fail on stale ratchet allowlist entries (default)
@@ -205,6 +214,49 @@ const evaluateSiblingBudgets = (graph, policy) => {
   };
 };
 
+const evaluateFunctionBudgets = (graph, policy) => {
+  const rule = policy.functionBudgets;
+  if (!rule) {
+    return {
+      findings: [],
+      metrics: { checkedFunctions: 0, softWarnings: 0, overLimitRatchets: 0 },
+    };
+  }
+  const counts = new Map();
+  for (const file of graph.files.values()) {
+    if (
+      !matchesRootSet(file.path, rule.roots) ||
+      file.isTest ||
+      file.isTestkit ||
+      file.isGenerated ||
+      matchesAnyGlob(file.path, rule.excludePaths)
+    )
+      continue;
+    for (const [fnName, lines] of file.functions ?? []) {
+      const fnKey = `${file.path}#${fnName}`;
+      counts.set(fnKey, Math.max(counts.get(fnKey) ?? 0, lines));
+    }
+  }
+  const result = evaluateNumericRatchetBudget({
+    counts,
+    ratchets: rule.maxFunctionLines ?? {},
+    ruleName: "function-budgets",
+    unit: "lines",
+    ratchetField: "maxFunctionLines",
+    softLimit: rule.softWarningLines ?? 80,
+    hardLimit: rule.hardMaxLines ?? 120,
+    staleDropThreshold: rule.staleDropThreshold ?? 15,
+  });
+  return {
+    findings: result.findings,
+    metrics: {
+      checkedFunctions: result.checkedCount,
+      softWarnings: result.softWarnings,
+      overLimitRatchets: result.ratchetedCount,
+    },
+  };
+};
+
 const evaluateRootFileAllowlists = (graph, policy) => {
   const findings = [];
   const add = createCollector(findings, "root-file-allowlist");
@@ -259,6 +311,22 @@ const evaluateForbiddenIds = (graph, policy) => {
       matchesAnyGlob(relPath, rule.excludePaths)
     )
       continue;
+    for (const item of compiled) {
+      if (matchesAnyGlob(relPath, item.excludePaths)) continue;
+      item.regex.lastIndex = 0;
+      const pathMatch = item.regex.exec(relPath);
+      if (pathMatch) {
+        add(
+          "error",
+          relPath,
+          `Forbidden identifier "${pathMatch[0]}" in path (${item.description})`,
+          {
+            ruleId: item.id,
+            details: { token: pathMatch[0], inPath: true },
+          },
+        );
+      }
+    }
     const lines = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8").split(/\r?\n/);
     for (let i = 0; i < lines.length; i += 1) {
       const lineText = lines[i];
@@ -287,15 +355,18 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
   const checkStaleRatchets = options.checkStaleRatchets ?? true;
   const sizeResult = evaluateSizeBudgets(graph, policy);
   const siblingResult = evaluateSiblingBudgets(graph, policy);
+  const functionResult = evaluateFunctionBudgets(graph, policy);
   const findings = [
     ...evaluateCycles(graph, policy),
     ...evaluateDirectoryRanks(graph, policy),
     ...evaluateTestkitIsolation(graph, policy),
     ...evaluatePackageManifests(graph, policy),
     ...evaluateDisallowedImports(graph, policy),
+    ...evaluatePrivateBarrels(graph, policy),
     ...evaluateBannedDirectoriesAndRetiredPaths(graph, policy),
     ...sizeResult.findings,
     ...siblingResult.findings,
+    ...functionResult.findings,
     ...evaluateRootFileAllowlists(graph, policy),
     ...evaluateForbiddenIds(graph, policy),
   ];
@@ -307,6 +378,7 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
     ok: errors.length === 0 && (!checkStaleRatchets || staleRatchets.length === 0),
     checkStaleRatchets,
     findings,
+    infoNotes: [],
     counts: {
       errors: errors.length,
       staleRatchets: staleRatchets.length,
@@ -314,7 +386,11 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
       totalFilesAnalyzed: graph.files.size,
       totalWorkspaces: graph.workspaces.length,
     },
-    metrics: { sizeBudgets: sizeResult.metrics, siblingBudgets: siblingResult.metrics },
+    metrics: {
+      sizeBudgets: sizeResult.metrics,
+      siblingBudgets: siblingResult.metrics,
+      functionBudgets: functionResult.metrics,
+    },
   };
 };
 
@@ -322,6 +398,9 @@ export const parseCliArgs = (argv, defaultPolicyPath, defaultRootDir) => {
   const options = {
     policyPath: defaultPolicyPath,
     rootDir: defaultRootDir,
+    baseRef: null,
+    basePolicyPath: null,
+    checkMergeBase: true,
     json: false,
     verbose: false,
     checkStaleRatchets: true,
@@ -335,6 +414,8 @@ export const parseCliArgs = (argv, defaultPolicyPath, defaultRootDir) => {
     else if (arg === "--check-stale-ratchets" || arg === "--strict-ratchet")
       options.checkStaleRatchets = true;
     else if (arg === "--no-check-stale-ratchets") options.checkStaleRatchets = false;
+    else if (arg === "--check-merge-base") options.checkMergeBase = true;
+    else if (arg === "--no-check-merge-base") options.checkMergeBase = false;
     else if (arg === "--policy") {
       const value = argv[++i];
       if (!value) throw new Error("--policy requires a file path");
@@ -343,6 +424,14 @@ export const parseCliArgs = (argv, defaultPolicyPath, defaultRootDir) => {
       const value = argv[++i];
       if (!value) throw new Error("--root requires a directory path");
       options.rootDir = NodePath.resolve(value);
+    } else if (arg === "--base-ref") {
+      const value = argv[++i];
+      if (!value) throw new Error("--base-ref requires a git ref");
+      options.baseRef = value;
+    } else if (arg === "--base-policy") {
+      const value = argv[++i];
+      if (!value) throw new Error("--base-policy requires a file path");
+      options.basePolicyPath = NodePath.resolve(value);
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
@@ -350,10 +439,205 @@ export const parseCliArgs = (argv, defaultPolicyPath, defaultRootDir) => {
   return options;
 };
 
-export const runStructureCheck = ({ rootDir, policyPath, checkStaleRatchets = true }) => {
+const runGit = (rootDir, args) =>
+  NodeChildProcess.spawnSync("git", args, { cwd: rootDir, encoding: "utf8" });
+
+const parseGitRenamesZ = (stdout) => {
+  const renames = new Map();
+  if (!stdout) return renames;
+  const tokens = stdout.split("\0");
+  for (let i = 0; i < tokens.length; i += 1) {
+    const status = tokens[i];
+    if (!status) continue;
+    if (status.startsWith("R")) {
+      const oldPath = tokens[i + 1];
+      const newPath = tokens[i + 2];
+      if (oldPath && newPath) renames.set(toPosix(oldPath), toPosix(newPath));
+      i += 2;
+    } else if (status.startsWith("C")) {
+      i += 2;
+    } else {
+      i += 1;
+    }
+  }
+  return renames;
+};
+
+const resolveMergeBaseSha = (rootDir, explicitBaseRef) => {
+  if (explicitBaseRef) {
+    const mb = runGit(rootDir, ["merge-base", "HEAD", explicitBaseRef]);
+    if (mb.status !== 0) {
+      return {
+        error: `Unable to resolve git merge-base for --base-ref "${explicitBaseRef}"`,
+      };
+    }
+    return { sha: mb.stdout.trim(), ref: explicitBaseRef };
+  }
+  const envBase = NodeProcess.env.GITHUB_BASE_REF;
+  const candidates = envBase
+    ? [`origin/${envBase}`, "main", "origin/main"]
+    : ["main", "origin/main"];
+  for (const ref of candidates) {
+    const verify = runGit(rootDir, ["rev-parse", "--verify", "--quiet", ref]);
+    if (verify.status !== 0) continue;
+    const mb = runGit(rootDir, ["merge-base", "HEAD", ref]);
+    if (mb.status === 0 && mb.stdout.trim()) {
+      return { sha: mb.stdout.trim(), ref };
+    }
+  }
+  return { sha: null, ref: null };
+};
+
+const resolveBasePolicyExplicit = ({ rootDir, basePolicyPath, baseRef, renamedFiles }) => {
+  const basePolicy = JSON.parse(NodeFS.readFileSync(basePolicyPath, "utf8"));
+  let detectedRenames = renamedFiles;
+  if (!detectedRenames && baseRef) {
+    const mb = resolveMergeBaseSha(rootDir, baseRef);
+    if (mb.error) return { basePolicy: null, error: mb.error, infoNotes: [] };
+    if (mb.sha) {
+      const diff = runGit(rootDir, ["diff", "--find-renames", "--name-status", "-z", mb.sha]);
+      if (diff.status === 0) detectedRenames = parseGitRenamesZ(diff.stdout);
+    }
+  }
+  return { basePolicy, renamedFiles: detectedRenames, infoNotes: [] };
+};
+
+const resolveMergeBaseComparison = ({
+  rootDir,
+  policyPath,
+  policy,
+  checkMergeBase,
+  baseRef,
+  basePolicyPath,
+  renamedFiles,
+}) => {
+  if (basePolicyPath) {
+    const explicit = resolveBasePolicyExplicit({ rootDir, basePolicyPath, baseRef, renamedFiles });
+    if (explicit.error) {
+      return {
+        findings: [
+          { rule: "ratchet-expansion", severity: "error", file: ".", message: explicit.error },
+        ],
+        infoNotes: [],
+      };
+    }
+    return {
+      findings: evaluateRatchetExpansion({
+        basePolicy: explicit.basePolicy,
+        candidatePolicy: policy,
+        renamedFiles: explicit.renamedFiles,
+      }),
+      infoNotes: [],
+    };
+  }
+  if (!checkMergeBase) return { findings: [], infoNotes: [] };
+
+  const inRepo = runGit(rootDir, ["rev-parse", "--is-inside-work-tree"]);
+  if (inRepo.status !== 0 || inRepo.stdout.trim() !== "true") {
+    return baseRef
+      ? {
+          findings: [
+            {
+              rule: "ratchet-expansion",
+              severity: "error",
+              file: ".",
+              message: `Cannot resolve --base-ref "${baseRef}" outside a git worktree`,
+            },
+          ],
+          infoNotes: [],
+        }
+      : { findings: [], infoNotes: [] };
+  }
+
+  const relPolicy = toPosix(
+    NodePath.relative(NodePath.resolve(rootDir), NodePath.resolve(policyPath)),
+  );
+  if (!relPolicy || relPolicy.startsWith("../") || NodePath.isAbsolute(relPolicy))
+    return { findings: [], infoNotes: [] };
+
+  const resolved = resolveMergeBaseSha(rootDir, baseRef);
+  if (resolved.error) {
+    return {
+      findings: [
+        { rule: "ratchet-expansion", severity: "error", file: relPolicy, message: resolved.error },
+      ],
+      infoNotes: [],
+    };
+  }
+  if (!resolved.sha) {
+    return {
+      findings: [],
+      infoNotes: [
+        "[structure-check] no base ref (main / origin/main) found; skipping ratchet-expansion diff",
+      ],
+    };
+  }
+
+  const show = runGit(rootDir, ["show", `${resolved.sha}:${relPolicy}`]);
+  if (show.status !== 0) {
+    return {
+      findings: [],
+      infoNotes: [
+        `[structure-check] merge-base ${resolved.sha.slice(0, 7)} has no prior ${NodePath.posix.basename(relPolicy)}; skipping ratchet-expansion diff (initial baseline)`,
+      ],
+    };
+  }
+
+  const basePolicy = JSON.parse(show.stdout);
+  let detectedRenames = renamedFiles;
+  if (!detectedRenames) {
+    const diff = runGit(rootDir, ["diff", "--find-renames", "--name-status", "-z", resolved.sha]);
+    detectedRenames = diff.status === 0 ? parseGitRenamesZ(diff.stdout) : new Map();
+  }
+  return {
+    findings: evaluateRatchetExpansion({
+      basePolicy,
+      candidatePolicy: policy,
+      renamedFiles: detectedRenames,
+    }),
+    infoNotes: [],
+  };
+};
+
+export const runStructureCheck = ({
+  rootDir,
+  policyPath,
+  checkStaleRatchets = true,
+  checkMergeBase = true,
+  baseRef = null,
+  basePolicyPath = null,
+  renamedFiles = null,
+}) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
   const graph = collectRepositoryGraph(rootDir, policy.scan);
-  return evaluateAllRules(graph, policy, { checkStaleRatchets });
+  const report = evaluateAllRules(graph, policy, { checkStaleRatchets });
+  const mergeBase = resolveMergeBaseComparison({
+    rootDir,
+    policyPath,
+    policy,
+    checkMergeBase,
+    baseRef,
+    basePolicyPath,
+    renamedFiles,
+  });
+  if (mergeBase.findings.length === 0 && mergeBase.infoNotes.length === 0) return report;
+
+  const findings = [...report.findings, ...mergeBase.findings];
+  const errors = findings.filter((f) => f.severity === "error");
+  const staleRatchets = findings.filter((f) => f.severity === "stale-ratchet");
+  const warnings = findings.filter((f) => f.severity === "warning");
+  return {
+    ...report,
+    ok: errors.length === 0 && (!report.checkStaleRatchets || staleRatchets.length === 0),
+    findings,
+    infoNotes: [...report.infoNotes, ...mergeBase.infoNotes],
+    counts: {
+      ...report.counts,
+      errors: errors.length,
+      staleRatchets: staleRatchets.length,
+      warnings: warnings.length,
+    },
+  };
 };
 
 const formatFindingLine = (item) => {
@@ -383,6 +667,7 @@ export const formatHumanReport = (report, options = {}) => {
     lines.push(`Soft Review Warnings (${warnings.length}):`);
     for (const item of warnings) lines.push(formatFindingLine(item));
   }
+  for (const note of report.infoNotes ?? []) lines.push(note);
   const status = report.ok ? "PASS" : "FAIL";
   lines.push(
     `[structure-check] ${status}: ${report.counts.totalFilesAnalyzed} code files across ${report.counts.totalWorkspaces} workspaces | errors=${report.counts.errors} staleRatchets=${report.counts.staleRatchets} warnings=${report.counts.warnings}`,

@@ -16,6 +16,8 @@ const TEST_SEGMENT_RE =
   /(?:^|\/)(?:test|tests|testkit|testing|fixtures|testUtils|testFixtures|integration|scenarios|__tests__|__mocks__)\//;
 const TESTKIT_SUFFIX_RE = /\.(?:testkit|fixture|test-fixtures)\.[cm]?[jt]sx?$/i;
 const TESTKIT_SEGMENT_RE = /(?:^|\/)(?:testkit|testFixtures|fixtures)\//;
+const TESTKIT_BASENAME_RE = /(?:^|\/)testkit\.[cm]?[jt]sx?$/i;
+const INDEX_BASENAME_RE = /(?:^|\/)index\.(?:ts|tsx|mts|cts|js|mjs)$/;
 const GENERATED_FILE_RE = /\.(?:graphql|gen)\.[cm]?[jt]sx?$/;
 
 const RELATIVE_EXT_FALLBACKS = new Map([
@@ -29,7 +31,8 @@ const EXTENSION_CANDIDATES =
   ".ts .tsx .mts .cts .js .jsx .mjs .cjs .native.ts .native.tsx .ios.ts .ios.tsx .android.ts .android.tsx .web.ts .web.tsx".split(
     " ",
   );
-const EXPORT_CONDITIONS = ["import", "types", "default", "node", "browser", "require"];
+const RUNTIME_EXPORT_CONDITIONS = ["import", "default", "node", "browser", "module"];
+const TYPE_EXPORT_CONDITIONS = ["types", "import", "default", "node", "browser", "module"];
 
 export const toPosix = (filePath) => filePath.replaceAll("\\", "/");
 
@@ -45,12 +48,14 @@ export const isDeclarationFile = (relPath) =>
 export const isTestOrFixturePath = (relPath) =>
   TEST_SUFFIX_RE.test(relPath) ||
   TEST_SEGMENT_RE.test(relPath) ||
+  TESTKIT_BASENAME_RE.test(relPath) ||
   relPath.startsWith("packages/provider-testing/") ||
   relPath.startsWith("packages/source-control-testing/");
 
 export const isTestkitPath = (relPath) =>
   TESTKIT_SUFFIX_RE.test(relPath) ||
   TESTKIT_SEGMENT_RE.test(relPath) ||
+  TESTKIT_BASENAME_RE.test(relPath) ||
   relPath.startsWith("packages/provider-testing/") ||
   relPath.startsWith("packages/source-control-testing/");
 
@@ -64,33 +69,16 @@ const scriptKindForPath = (filePath) => {
   return ts.ScriptKind.TS;
 };
 
-const isImportClauseTypeOnly = (clause) => {
-  if (!clause) return false;
-  if (clause.isTypeOnly) return true;
-  if (!clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
-    const elts = clause.namedBindings.elements;
-    return elts.length > 0 && elts.every((el) => el.isTypeOnly);
-  }
-  return false;
-};
-
-const isExportClauseTypeOnly = (node) => {
-  if (node.isTypeOnly) return true;
-  if (node.exportClause && ts.isNamedExports(node.exportClause)) {
-    const elts = node.exportClause.elements;
-    return elts.length > 0 && elts.every((el) => el.isTypeOnly);
-  }
-  return false;
-};
-
-export const extractModuleDependencies = (filePath, sourceText) => {
-  const sourceFile = ts.createSourceFile(
+const createTsSourceFile = (filePath, sourceText) =>
+  ts.createSourceFile(
     filePath,
     sourceText,
     ts.ScriptTarget.Latest,
     true,
     scriptKindForPath(filePath),
   );
+
+const extractDependenciesFromSourceFile = (sourceFile) => {
   const edges = [];
   const record = (node, rawSpecifier, kind) => {
     const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
@@ -102,20 +90,26 @@ export const extractModuleDependencies = (filePath, sourceText) => {
       record(
         node,
         node.moduleSpecifier.text,
-        isImportClauseTypeOnly(node.importClause) ? "type" : "runtime",
+        node.importClause?.isTypeOnly === true ? "type" : "runtime",
       );
     } else if (
       ts.isExportDeclaration(node) &&
       node.moduleSpecifier &&
       ts.isStringLiteralLike(node.moduleSpecifier)
     ) {
-      record(node, node.moduleSpecifier.text, isExportClauseTypeOnly(node) ? "type" : "runtime");
+      record(node, node.moduleSpecifier.text, node.isTypeOnly === true ? "type" : "runtime");
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference) &&
       ts.isStringLiteralLike(node.moduleReference.expression)
     ) {
       record(node, node.moduleReference.expression.text, node.isTypeOnly ? "type" : "runtime");
+    } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)
+    ) {
+      record(node, node.argument.literal.text, "type");
     } else if (
       ts.isCallExpression(node) &&
       node.arguments[0] &&
@@ -133,6 +127,99 @@ export const extractModuleDependencies = (filePath, sourceText) => {
   visit(sourceFile);
   return edges;
 };
+
+export const extractModuleDependencies = (filePath, sourceText) =>
+  extractDependenciesFromSourceFile(createTsSourceFile(filePath, sourceText));
+
+const isEffectFnCallee = (callee) =>
+  (ts.isPropertyAccessExpression(callee) &&
+    (callee.name.text === "fn" || callee.name.text === "fnUntraced")) ||
+  (ts.isIdentifier(callee) && (callee.text === "fn" || callee.text === "fnUntraced"));
+
+const getNamedBindingParent = (expr) => {
+  const parent = expr.parent;
+  if (!parent) return null;
+  if (
+    ts.isVariableDeclaration(parent) &&
+    parent.initializer === expr &&
+    ts.isIdentifier(parent.name)
+  )
+    return parent.name.text;
+  if (
+    ts.isPropertyAssignment(parent) &&
+    parent.initializer === expr &&
+    (ts.isIdentifier(parent.name) || ts.isStringLiteralLike(parent.name))
+  ) {
+    return parent.name.text;
+  }
+  return null;
+};
+
+const getNamedFunctionName = (node) => {
+  if (
+    ts.isFunctionDeclaration(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isGetAccessorDeclaration(node) ||
+    ts.isSetAccessorDeclaration(node)
+  ) {
+    if (!node.name) return null;
+    if (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name)) return node.name.text;
+    return null;
+  }
+  const direct = getNamedBindingParent(node);
+  if (direct) return direct;
+  const parent = node.parent;
+  if (ts.isCallExpression(parent) && parent.arguments[0] === node) {
+    if (
+      ts.isCallExpression(parent.expression) &&
+      isEffectFnCallee(parent.expression.expression) &&
+      parent.expression.arguments[0] &&
+      ts.isStringLiteralLike(parent.expression.arguments[0])
+    ) {
+      return parent.expression.arguments[0].text;
+    }
+    if (isEffectFnCallee(parent.expression)) {
+      return getNamedBindingParent(parent);
+    }
+  }
+  return null;
+};
+
+const extractFunctionLengthsFromSourceFile = (sourceFile) => {
+  const lengths = new Map();
+  const visit = (node) => {
+    const isFn =
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node) ||
+      ts.isGetAccessorDeclaration(node) ||
+      ts.isSetAccessorDeclaration(node);
+    if (isFn && node.body) {
+      const name = getNamedFunctionName(node);
+      if (name) {
+        const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line;
+        const endLine = sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line;
+        const lines = endLine - startLine + 1;
+        lengths.set(name, Math.max(lengths.get(name) ?? 0, lines));
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return lengths;
+};
+
+export const extractFunctionLengths = (filePath, sourceText) =>
+  extractFunctionLengthsFromSourceFile(createTsSourceFile(filePath, sourceText));
+
+const isPureReExportBarrelSourceFile = (sourceFile) =>
+  sourceFile.statements.length > 0 &&
+  sourceFile.statements.every(
+    (statement) =>
+      ts.isExportDeclaration(statement) ||
+      (ts.isImportDeclaration(statement) && Boolean(statement.importClause)),
+  );
 
 const parseWorkspaceGlobsFromYaml = (yamlText) => {
   const patterns = [];
@@ -193,21 +280,91 @@ export const discoverWorkspaces = (rootDir) => {
   return workspaces.sort((a, b) => b.name.length - a.name.length || a.dir.localeCompare(b.dir));
 };
 
+const normalizeRelJoin = (baseRel, subRel) => {
+  const cleanSub = toPosix(subRel);
+  const joined = baseRel ? NodePath.posix.join(baseRel, cleanSub) : cleanSub;
+  const normalized = NodePath.posix.normalize(joined);
+  return normalized === "." ? "" : normalized;
+};
+
+const relDirFromAbs = (rootDir, absDir) => {
+  const rel = toPosix(NodePath.relative(NodePath.resolve(rootDir), NodePath.resolve(absDir)));
+  return rel === "" || rel === "." ? "" : rel;
+};
+
+const resolveExtendsTsconfig = (fromTsconfigAbs, extSpec) => {
+  if (
+    typeof extSpec !== "string" ||
+    (!extSpec.startsWith("./") && !extSpec.startsWith("../") && !NodePath.isAbsolute(extSpec))
+  ) {
+    return null;
+  }
+  const base = NodePath.isAbsolute(extSpec)
+    ? extSpec
+    : NodePath.resolve(NodePath.dirname(fromTsconfigAbs), extSpec);
+  for (const candidate of [base, `${base}.json`]) {
+    try {
+      if (NodeFS.statSync(candidate).isFile()) return candidate;
+    } catch {
+      // Ignore missing extends candidate.
+    }
+  }
+  return null;
+};
+
+const readMergedTsconfigOptions = (rootDir, absTsconfigPath, visited = new Set()) => {
+  const realKey = NodePath.resolve(absTsconfigPath);
+  const empty = { baseUrlDir: null, paths: null, pathsDir: null };
+  if (visited.has(realKey) || !NodeFS.existsSync(absTsconfigPath)) return empty;
+  const nextVisited = new Set(visited);
+  nextVisited.add(realKey);
+
+  const parsed = ts.parseConfigFileTextToJson(
+    absTsconfigPath,
+    NodeFS.readFileSync(absTsconfigPath, "utf8"),
+  );
+  const config = parsed.config;
+  if (!config || typeof config !== "object") return empty;
+
+  const merged = { ...empty };
+  const extendsList = Array.isArray(config.extends)
+    ? config.extends
+    : typeof config.extends === "string"
+      ? [config.extends]
+      : [];
+  for (const extSpec of extendsList) {
+    const baseAbs = resolveExtendsTsconfig(absTsconfigPath, extSpec);
+    if (!baseAbs) continue;
+    const base = readMergedTsconfigOptions(rootDir, baseAbs, nextVisited);
+    if (base.baseUrlDir !== null) merged.baseUrlDir = base.baseUrlDir;
+    if (base.paths !== null) {
+      merged.paths = base.paths;
+      merged.pathsDir = base.pathsDir;
+    }
+  }
+
+  const tsconfigRelDir = relDirFromAbs(rootDir, NodePath.dirname(absTsconfigPath));
+  const options = config.compilerOptions;
+  if (options && typeof options === "object") {
+    if (typeof options.baseUrl === "string") {
+      merged.baseUrlDir = normalizeRelJoin(tsconfigRelDir, options.baseUrl);
+    }
+    if (options.paths && typeof options.paths === "object") {
+      merged.paths = options.paths;
+      merged.pathsDir = tsconfigRelDir;
+    }
+  }
+  return merged;
+};
+
 const readTsconfigPathsForDir = (rootDir, relDir) => {
   const tsconfigPath = NodePath.join(rootDir, relDir, "tsconfig.json");
   if (!NodeFS.existsSync(tsconfigPath)) return [];
-  const parsed = ts.parseConfigFileTextToJson(
-    tsconfigPath,
-    NodeFS.readFileSync(tsconfigPath, "utf8"),
-  );
-  const options = parsed.config?.compilerOptions;
-  if (!options?.paths || typeof options.paths !== "object") return [];
-  const baseUrl = typeof options.baseUrl === "string" ? options.baseUrl : ".";
-  const resolvedBase = relDir
-    ? NodePath.posix.normalize(NodePath.posix.join(relDir, toPosix(baseUrl)))
-    : toPosix(baseUrl);
+  const merged = readMergedTsconfigOptions(rootDir, tsconfigPath);
+  if (!merged.paths || typeof merged.paths !== "object") return [];
+  const resolvedBase = merged.baseUrlDir ?? merged.pathsDir ?? relDir;
 
-  return Object.entries(options.paths)
+  return Object.entries(merged.paths)
     .filter(([, targets]) => Array.isArray(targets) && targets.length > 0)
     .map(([pattern, targets]) => {
       const star = pattern.indexOf("*");
@@ -216,52 +373,63 @@ const readTsconfigPathsForDir = (rootDir, relDir) => {
         prefix: star === -1 ? pattern : pattern.slice(0, star),
         suffix: star === -1 ? "" : pattern.slice(star + 1),
         hasWildcard: star !== -1,
-        targets: targets.map((target) =>
-          resolvedBase === "."
-            ? NodePath.posix.normalize(toPosix(target))
-            : NodePath.posix.normalize(NodePath.posix.join(resolvedBase, toPosix(target))),
-        ),
+        targets: targets.map((target) => normalizeRelJoin(resolvedBase, target) || "."),
       };
     });
 };
 
-export const discoverTsconfigAliases = (rootDir, workspaces) => [
-  ...readTsconfigPathsForDir(rootDir, ""),
-  ...workspaces.flatMap((ws) => readTsconfigPathsForDir(rootDir, ws.dir)),
-];
+export const discoverTsconfigAliases = (rootDir, workspaces) => {
+  const dirs = new Set(["", ...workspaces.map((ws) => ws.dir)]);
+  const aliases = [...dirs].flatMap((dir) => readTsconfigPathsForDir(rootDir, dir));
+  return aliases.sort((a, b) => {
+    if (b.scopeDir.length !== a.scopeDir.length) return b.scopeDir.length - a.scopeDir.length;
+    const scopeCmp = a.scopeDir.localeCompare(b.scopeDir);
+    if (scopeCmp !== 0) return scopeCmp;
+    if (a.hasWildcard !== b.hasWildcard) return a.hasWildcard ? 1 : -1;
+    return b.prefix.length + b.suffix.length - (a.prefix.length + a.suffix.length);
+  });
+};
 
-export const resolveExportConditionTarget = (target) => {
-  if (typeof target === "string") return target;
+export const resolveExportConditionTarget = (target, kind = "runtime") => {
+  const isRuntime = kind !== "type";
+  if (typeof target === "string") {
+    return isRuntime && isDeclarationFile(target) ? null : target;
+  }
   if (Array.isArray(target)) {
     for (const item of target) {
-      const resolved = resolveExportConditionTarget(item);
+      const resolved = resolveExportConditionTarget(item, kind);
       if (resolved) return resolved;
     }
     return null;
   }
   if (!target || typeof target !== "object") return null;
-  for (const cond of EXPORT_CONDITIONS) {
+  const conditions = isRuntime ? RUNTIME_EXPORT_CONDITIONS : TYPE_EXPORT_CONDITIONS;
+  for (const cond of conditions) {
     if (cond in target) {
-      const resolved = resolveExportConditionTarget(target[cond]);
+      const resolved = resolveExportConditionTarget(target[cond], kind);
       if (resolved) return resolved;
     }
   }
-  for (const value of Object.values(target)) {
-    const resolved = resolveExportConditionTarget(value);
+  for (const [cond, value] of Object.entries(target)) {
+    if (isRuntime && cond === "types") continue;
+    const resolved = resolveExportConditionTarget(value, kind);
     if (resolved) return resolved;
   }
   return null;
 };
 
-export const resolveExportsSubpath = (exportsField, subpath) => {
+export const resolveExportsSubpath = (exportsField, subpath, kind = "runtime") => {
   if (!exportsField) return null;
-  if (typeof exportsField === "string") return subpath === "." ? exportsField : null;
+  if (typeof exportsField === "string") {
+    if (subpath !== ".") return null;
+    return kind !== "type" && isDeclarationFile(exportsField) ? null : exportsField;
+  }
   if (typeof exportsField !== "object") return null;
 
   const keys = Object.keys(exportsField);
   if (keys.length === 0) return null;
   const map = keys.some((key) => key.startsWith(".")) ? exportsField : { ".": exportsField };
-  if (subpath in map) return resolveExportConditionTarget(map[subpath]);
+  if (subpath in map) return resolveExportConditionTarget(map[subpath], kind);
 
   let best = null;
   for (const key of Object.keys(map)) {
@@ -284,8 +452,10 @@ export const resolveExportsSubpath = (exportsField, subpath) => {
     }
   }
   if (!best) return null;
-  const template = resolveExportConditionTarget(best.rawTarget);
-  return template ? template.replaceAll("*", best.captured) : null;
+  const template = resolveExportConditionTarget(best.rawTarget, kind);
+  if (!template) return null;
+  const resolved = template.replaceAll("*", best.captured);
+  return kind !== "type" && isDeclarationFile(resolved) ? null : resolved;
 };
 
 const isExistingFile = (rootDir, relPath) => {
@@ -329,11 +499,14 @@ const resolveAliasTarget = (rootDir, fromFile, cleanSpec, aliases) => {
       captured = "";
     }
     if (captured === null) continue;
+    let firstTentative = null;
     for (const template of alias.targets) {
-      const candidate = template.replaceAll("*", captured);
+      const candidate = NodePath.posix.normalize(template.replaceAll("*", captured));
+      if (firstTentative === null) firstTentative = candidate;
       const resolvedFile = resolveFileCandidate(rootDir, candidate);
       if (resolvedFile) return { resolvedFile, tentativeTargetPath: candidate };
     }
+    return { resolvedFile: null, tentativeTargetPath: firstTentative };
   }
   return null;
 };
@@ -374,9 +547,17 @@ export const resolveImportEdge = (rootDir, fromFile, edge, workspaces, aliases) 
   for (const ws of workspaces) {
     if (cleanSpec === ws.name || cleanSpec.startsWith(`${ws.name}/`)) {
       const subpath = cleanSpec === ws.name ? "." : `./${cleanSpec.slice(ws.name.length + 1)}`;
-      let exportRel = resolveExportsSubpath(ws.manifest.exports, subpath);
-      if (!exportRel && subpath === ".")
-        exportRel = ws.manifest.types ?? ws.manifest.module ?? ws.manifest.main ?? null;
+      let exportRel = resolveExportsSubpath(ws.manifest.exports, subpath, edge.kind);
+      if (!exportRel && subpath === ".") {
+        const fallback =
+          edge.kind === "type"
+            ? (ws.manifest.types ?? ws.manifest.module ?? ws.manifest.main ?? null)
+            : (ws.manifest.module ?? ws.manifest.main ?? null);
+        exportRel =
+          edge.kind !== "type" && typeof fallback === "string" && isDeclarationFile(fallback)
+            ? null
+            : fallback;
+      }
       const tentative =
         typeof exportRel === "string"
           ? NodePath.posix.normalize(NodePath.posix.join(ws.dir, toPosix(exportRel)))
@@ -390,6 +571,38 @@ export const resolveImportEdge = (rootDir, fromFile, edge, workspaces, aliases) 
     }
   }
   return base;
+};
+
+const collectManifestEntrypoints = (manifest, baseDir, out) => {
+  const addTarget = (value) => {
+    if (typeof value === "string") {
+      out.add(NodePath.posix.normalize(NodePath.posix.join(baseDir, toPosix(value))));
+    } else if (Array.isArray(value)) {
+      for (const item of value) addTarget(item);
+    } else if (value && typeof value === "object") {
+      for (const item of Object.values(value)) addTarget(item);
+    }
+  };
+  addTarget(manifest?.exports);
+  addTarget(manifest?.main);
+  addTarget(manifest?.module);
+};
+
+const collectPackageEntryFiles = (rootDir, workspaces, allFiles) => {
+  const out = new Set();
+  for (const ws of workspaces) collectManifestEntrypoints(ws.manifest, ws.dir, out);
+  for (const relPath of allFiles) {
+    if (relPath !== "package.json" && !relPath.endsWith("/package.json")) continue;
+    const baseDir = NodePath.posix.dirname(relPath);
+    const dirKey = baseDir === "." ? "" : baseDir;
+    try {
+      const manifest = JSON.parse(NodeFS.readFileSync(NodePath.join(rootDir, relPath), "utf8"));
+      collectManifestEntrypoints(manifest, dirKey, out);
+    } catch {
+      // Ignore malformed fixture manifests when collecting entrypoint metadata.
+    }
+  }
+  return out;
 };
 
 const walkDirectoryTree = (rootDir, startRel, ignoreDirs, outFiles, outDirs) => {
@@ -418,27 +631,49 @@ export const collectRepositoryGraph = (rootDir, options = {}) => {
   for (const root of sourceRoots)
     walkDirectoryTree(rootDir, toPosix(root), ignoreDirs, allFiles, allDirs);
 
+  const packageEntryFiles = collectPackageEntryFiles(rootDir, workspaces, allFiles);
   const files = new Map();
   for (const relPath of allFiles) {
     const ext = NodePath.posix.extname(relPath);
     if (!CODE_EXTENSIONS.has(ext) || isDeclarationFile(relPath)) continue;
     const text = NodeFS.readFileSync(NodePath.join(rootDir, relPath), "utf8");
-    const edges = extractModuleDependencies(relPath, text).map((edge) =>
+    const sourceFile = createTsSourceFile(relPath, text);
+    const isTest = isTestOrFixturePath(relPath);
+    const isTestkit = isTestkitPath(relPath);
+    const isGenerated = isGeneratedCodePath(relPath);
+    const edges = extractDependenciesFromSourceFile(sourceFile).map((edge) =>
       resolveImportEdge(rootDir, relPath, edge, workspaces, aliases),
     );
+    const functions =
+      !isTest && !isTestkit && !isGenerated
+        ? extractFunctionLengthsFromSourceFile(sourceFile)
+        : new Map();
+    const isPureBarrel = INDEX_BASENAME_RE.test(relPath)
+      ? isPureReExportBarrelSourceFile(sourceFile)
+      : false;
     files.set(relPath, {
       path: relPath,
       dir: NodePath.posix.dirname(relPath),
       ext,
       lines: countFileLines(text),
-      isTest: isTestOrFixturePath(relPath),
-      isTestkit: isTestkitPath(relPath),
-      isGenerated: isGeneratedCodePath(relPath),
+      isTest,
+      isTestkit,
+      isGenerated,
+      isPureBarrel,
+      functions,
       edges,
     });
   }
 
-  return { rootDir, workspaces, aliases, allFiles, directories: allDirs.sort(), files };
+  return {
+    rootDir,
+    workspaces,
+    aliases,
+    packageEntryFiles,
+    allFiles,
+    directories: allDirs.sort(),
+    files,
+  };
 };
 
 export const findStronglyConnectedComponents = (nodes, adjacency) => {
