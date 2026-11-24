@@ -7,7 +7,7 @@
 1. **后端阶段（`B0–B4 → B4R1 → B4R2 → B5–B14`）**：
    - **基座与安全边界（`B0–B4`）**：导入并本机隔离 → Pi-only 收敛 → 领域骨架、事务接纳与投影 → Pi 执行与安全边界 → 人格存储与唯一公共上下文装配。
    - **两步集中减负与核心解耦（`B4R1 → B4R2`）**：分成两张可独立门禁验证的短周期卡——`B4R1` 先以端到端自绿切片清空 `marketing`、`triage`、云端 `telemetry`、`feedback`、企业 `policy`、`LegacyV1` 导入链与退役协议残余并隔离边缘参考模块；`B4R2` 再在干净基线上拆解 `Orchestrator`、`ProjectionStore`、`provider-pi/adapter`、`mcp`、`ws` 并归拢 `apps/server/src/` 散乱顶层，彻底破除后续并行锁。
-   - **业务实现与随卡深度局部重整（`B5–B12`）**：实现 Bot/Main（无项目彻底去 ADE 化）、执行段与 Pi 空闲压缩、Room、Worker（事件/交付/感知/唤醒四分离）、严格 Fork、三层富内容与产物、继承功能 Bot 化与工具渐进披露、生命周期与恢复。每张卡同步重整所属模块的旧假设并清理被取代路径。
+   - **业务实现与随卡深度局部重整（`B5–B12`）**：实现 Bot/Main（无项目彻底去 ADE 化）、执行段与 Pi 空闲压缩、Room、Worker、严格 Fork、三层富内容与正式来源受众扩展、独立于 Bot 的通用环境观察解耦与受控执行/工具渐进披露（`B12`）、生命周期与恢复（`B11`）。每张卡同步重整所属模块的旧假设并清理被取代路径。
    - **全局架构审计重整与收口（`B13 → B14`）**：`B13` 先做跨模块全局架构与简洁度审计，按问题独立派发有界消肿与修复，再在**同一最终候选 SHA** 上完成调试检查条、隔离并存启动与真实 Pi 全旅程 E2E 验收；随后在 `B14` 静默窗口完成 `@exodus/*` 包名 codemod 及运行时/MCP/Prompt/`EXODUS_*` 环境变量统一。
 2. **前端阶段（`F0 → F0R → F1 → F2`）**：F0 与用户定稿设计及 `DESIGN.md` 语义契约，并在定稿后复刻 `B4R/B13` 范式拆卡：`F0R` 在 `B14` 后先行完成 `apps/web` 集中减负、百 KB 单体/扁平目录重整、语义 Token 与容器槽位基座及前端结构守卫收紧；`F1` 按“组件优先、页面组合、随卡替代删除旧组件”实现 personal agent Web；`F2` 完成 ui-craft 精修与前端全局架构审计消肿封板。
 3. **二期及远期**：Alaya 多模态关联记忆、Exodus Connect 自有部署与移动端重塑、外部程序化资源/设备/世界接口，见 [backlog.md](backlog.md)。
@@ -16,37 +16,37 @@
 
 状态取值：`planned` / `in_progress` / `in_review` / `done` / `blocked`。完成时在卡片“完成记录”写提交与验证结果，并更新本表。
 
-| 卡                                                     | 名称                                              | 状态        | 依赖                     | 实现（分片配比）                                   | 评审                |
-| ------------------------------------------------------ | ------------------------------------------------- | ----------- | ------------------------ | -------------------------------------------------- | ------------------- |
-| [B0](backend/B0-repo-import-and-isolation.md)          | 仓库导入与本机隔离                                | done        | —                        | Grok + Sol 收尾                                    | 协调者检查          |
-| [B1](backend/B1-pi-only-runtime.md)                    | 只保留 Pi                                         | done        | B0                       | 3×Grok + Sol → Grok 收口                           | Neon                |
-| [B2](backend/B2-domain-skeleton-and-admission.md)      | 领域骨架、接纳与投影                              | done        | B0                       | Sol 基座 → Sol + Grok                              | 双评审              |
-| [B3](backend/B3-execution-boundary.md)                 | Pi 执行边界：冻结、工具上限、发送屏障、准入       | done        | B1, B2                   | 2×Sol + Grok → Sol 收口                            | 双评审              |
-| [B4](backend/B4-persona.md)                            | 人格与上下文装配                                  | done        | B2, B3                   | Grok + Sol → Grok 收口                             | Astra               |
-| [B4R1](backend/B4R1-dead-module-and-legacy-purge.md)   | 无价值外围模块清除、历史兼容退役与边缘隔离        | in_progress | B1, B2, B3, B4           | Grok + Sol（单能力自绿短片）                       | 双评审              |
-| [B4R2](backend/B4R2-core-decomposition-and-layout.md)  | 核心大模块职责拆解、Pi 适配器重整与服务端顶层归拢 | planned     | B4R1                     | 4×Sol 单宿主子片 → Sol/Grok 收拢 WS 与顶层         | 双评审              |
-| [B5](backend/B5-bot-and-main.md)                       | Bot、无项目去 ADE 化与 Main 发送/队列/停止        | planned     | B3, B4, B4R2             | Grok + Sol（三波紧凑切片）                         | 双评审              |
-| [B6](backend/B6-segments-and-continuity.md)            | 执行段、Pi 空闲压缩、交接与轨道投影               | planned     | B5                       | 2×Sol + Grok → Sol 收口                            | 双评审              |
-| [B7](backend/B7-room.md)                               | Room 协作、路由与正式历史装配                     | planned     | B6, B8                   | Grok 基座 → 2×Sol + Grok → 2×Sol 收口              | 双评审              |
-| [B8](backend/B8-worker.md)                             | Worker、子执行解耦与完成零唤醒                    | planned     | B5                       | Grok + Sol（三波四片）                             | 双评审              |
-| [B9](backend/B9-fork.md)                               | 严格原生 Fork 与带摘要续接                        | planned     | B6, B8                   | Sol + Grok → Sol 收口                              | Astra               |
-| [B10](backend/B10-rich-content-and-artifacts.md)       | 富内容、产物与三层能力解耦（一）                  | planned     | B5, B7                   | Grok + Sol → Grok 收口                             | 双评审              |
-| [B11](backend/B11-lifecycle-and-recovery.md)           | 生命周期、屏障与恢复收敛                          | planned     | B5–B10, B12              | Grok + Sol → Sol 收口                              | Astra               |
-| [B12](backend/B12-inherited-features-bot-ownership.md) | 继承功能 Bot 化、渐进披露与三层能力解耦（二）     | planned     | B5, B7, B8（收口看 B10） | 3×Grok + Sol → Sol 收口                            | 双评审              |
-| [B13](backend/B13-backend-acceptance.md)               | 全局架构审计、冗余清理与后端整体验收              | planned     | B0–B4, B4R1/2, B5–B12    | 双评审审计 → Sol/Grok 收敛 → 全旅程 E2E 终验       | 双评审 + 协调者检查 |
-| [B14](backend/B14-exodus-naming-unification.md)        | Exodus 引擎包名、运行时、MCP 与环境变量命名统一   | planned     | B13                      | Grok（Codemod/外围）+ Sol（协议族串行）→ Grok 收口 | 双评审              |
-| [F0](frontend/F0-frontend-design.md)                   | 前端设计与前端架构重整规划                        | planned     | —                        | 协调者 + 用户                                      | Neon                |
-| F0R                                                    | 前端集中减负、大组件拆解与槽位/Token 基座         | planned     | F0, B14                  | F0 定稿后拆卡                                      | F0 后定             |
-| F1                                                     | personal agent Web 组件优先实现与随卡替代重整     | planned     | F0R                      | F0 定稿后拆卡                                      | F0 后定             |
-| F2                                                     | ui-craft 精修与前端全局架构审计收口               | planned     | F1                       | F0 定稿后拆卡                                      | F0 后定             |
+| 卡                                                     | 名称                                              | 状态        | 依赖                               | 实现（分片配比）                                   | 评审                |
+| ------------------------------------------------------ | ------------------------------------------------- | ----------- | ---------------------------------- | -------------------------------------------------- | ------------------- |
+| [B0](backend/B0-repo-import-and-isolation.md)          | 仓库导入与本机隔离                                | done        | —                                  | Grok + Sol 收尾                                    | 协调者检查          |
+| [B1](backend/B1-pi-only-runtime.md)                    | 只保留 Pi                                         | done        | B0                                 | 3×Grok + Sol → Grok 收口                           | Neon                |
+| [B2](backend/B2-domain-skeleton-and-admission.md)      | 领域骨架、接纳与投影                              | done        | B0                                 | Sol 基座 → Sol + Grok                              | 双评审              |
+| [B3](backend/B3-execution-boundary.md)                 | Pi 执行边界：冻结、工具上限、发送屏障、准入       | done        | B1, B2                             | 2×Sol + Grok → Sol 收口                            | 双评审              |
+| [B4](backend/B4-persona.md)                            | 人格与上下文装配                                  | done        | B2, B3                             | Grok + Sol → Grok 收口                             | Astra               |
+| [B4R1](backend/B4R1-dead-module-and-legacy-purge.md)   | 无价值外围模块清除、历史兼容退役与边缘隔离        | in_progress | B1, B2, B3, B4                     | Grok + Sol（单能力自绿短片）                       | 双评审              |
+| [B4R2](backend/B4R2-core-decomposition-and-layout.md)  | 核心大模块职责拆解、Pi 适配器重整与服务端顶层归拢 | planned     | B4R1                               | 4×Sol 单宿主子片 → Sol/Grok 收拢 WS 与顶层         | 双评审              |
+| [B5](backend/B5-bot-and-main.md)                       | Bot、无项目去 ADE 化与 Main 发送/队列/停止        | planned     | B3, B4, B4R2                       | Grok + Sol（三波紧凑切片）                         | 双评审              |
+| [B6](backend/B6-segments-and-continuity.md)            | 执行段、Pi 空闲压缩、交接与轨道投影               | planned     | B5                                 | 2×Sol + Grok → Sol 收口                            | 双评审              |
+| [B7](backend/B7-room.md)                               | Room 协作、路由与正式历史装配                     | planned     | B6, B8                             | Grok 基座 → 2×Sol + Grok → 2×Sol 收口              | 双评审              |
+| [B8](backend/B8-worker.md)                             | Worker、子执行解耦与完成零唤醒                    | planned     | B5                                 | Grok + Sol（三波四片）                             | 双评审              |
+| [B9](backend/B9-fork.md)                               | 严格原生 Fork 与带摘要续接                        | planned     | B6, B8                             | Sol + Grok → Sol 收口                              | Astra               |
+| [B10](backend/B10-rich-content-and-artifacts.md)       | 富内容、产物与三层能力解耦（一）                  | planned     | B5, B7                             | Grok + Sol → Grok 收口                             | 双评审              |
+| [B11](backend/B11-lifecycle-and-recovery.md)           | 生命周期、屏障与恢复收敛                          | planned     | B5–B10, B12                        | Grok + Sol → Sol 收口                              | Astra               |
+| [B12](backend/B12-inherited-features-bot-ownership.md) | 环境观察解耦、继承能力收口与工具渐进披露          | planned     | B5, B7, B8（`a/b/e` 依赖 `B10a1`） | Grok + Sol（短片独立自绿）                         | 双评审              |
+| [B13](backend/B13-backend-acceptance.md)               | 全局架构审计、冗余清理与后端整体验收              | planned     | B0–B4, B4R1/2, B5–B12              | 双评审审计 → Sol/Grok 收敛 → 全旅程 E2E 终验       | 双评审 + 协调者检查 |
+| [B14](backend/B14-exodus-naming-unification.md)        | Exodus 引擎包名、运行时、MCP 与环境变量命名统一   | planned     | B13                                | Grok（Codemod/外围）+ Sol（协议族串行）→ Grok 收口 | 双评审              |
+| [F0](frontend/F0-frontend-design.md)                   | 前端设计与前端架构重整规划                        | planned     | —                                  | 协调者 + 用户                                      | Neon                |
+| F0R                                                    | 前端集中减负、大组件拆解与槽位/Token 基座         | planned     | F0, B14                            | F0 定稿后拆卡                                      | F0 后定             |
+| F1                                                     | personal agent Web 组件优先实现与随卡替代重整     | planned     | F0R                                | F0 定稿后拆卡                                      | F0 后定             |
+| F2                                                     | ui-craft 精修与前端全局架构审计收口               | planned     | F1                                 | F0 定稿后拆卡                                      | F0 后定             |
 
 ## 3. 依赖、并行车道与单切片粒度预算
 
 ```text
 B0 ─────────────────┬─→ B1 ─┬─→ B3 ─┬─→ B4 ─→ B4R1 ─→ B4R2 ─→ B5 ─┬─→ B6 ─┬─→ B7
                     └─→ B2 ─┴───────┘                             └─→ B8 ─┴─→ B9
-                                                                  B5 + B7 ──────→ B10 ─────┐
-                                                                  B5 + B7 + B8 ─→ B12a..d ─┴─→ B12e
+                                                                  B5 + B7 ──────→ B10（`a1` 先解锁 `B12a/b`）─┐
+                                                                  B5 + B7 + B8 ─→ B12c/d ──→ B12a/b ──────────┴─→ B12e
                                                                   B5–B10 + B12 ──────────────→ B11
                                                                   B0–B12 ────────────────────→ B13 ─→ B14
 F0 + B14 ────────────────────────────────────────────────────────────────────────────────────→ F0R ─→ F1 ─→ F2

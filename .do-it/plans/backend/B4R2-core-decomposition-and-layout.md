@@ -23,7 +23,7 @@
 3. **`provider-pi` 车道（独占 `packages/provider-pi/`、`packages/provider-core/`、`apps/server/src/provider/`）**：按顺序工作组拆解 `adapter.ts`：① session 分支遍历与 fork 切点推导、UI 提问/审批协议映射；② 流式块与压缩状态辅助及 `provider-core`/`provider` 无消费者死文件清理；保持 `B3/B4` 发送屏障、工具上限与上下文注入零退化。
 4. **`mcp/` 车道（独占 `apps/server/src/mcp/` 两个独立宿主）**：按顺序工作组推进：① 固定共享调用方鉴权上下文，将 `OrchestratorMcpService.ts`（4,027 行）按线程控制、委派/等待、定时任务、能力目录拆出；② 独立提交将 `McpHttpServer.ts`（1,674 行）改为声明式静态 toolkit 清单装配。
 5. **`ws.ts` 薄化与服务端顶层目录纯移动归拢（Wave 2 顺序推进）**：
-   - 先按顺序短片拆解 `ws.ts`：① 提取流订阅桥与环境发现；② 按领域提取静态 RPC handler 组，并将 PR 修改后触发刷新等业务后置动作迁回 `pullRequest/` 等对应领域服务。
+   - 先按顺序短片拆解 `ws.ts`：① 提取流订阅桥与环境发现；② 按领域提取静态 RPC handler 组，并将 PR 修改后触发刷新等业务后置动作迁回 `pullRequest/` 等对应领域服务（拆解时保持“环境状态同步/游标更新”与“会话回合/唤醒命令派发”边界清晰分离，不在本卡改行为或预加新表，供 `B12` 直接接入）。
    - 最后按目录族执行 `apps/server/src/` 顶层散落文件纯移动归拢（如 `http/`、`ws/`、`host/`、`attachments/`、`settings/`，根部仅留 `bin*.ts`、`server.ts`、`config.ts`），**同批更新全仓所有真实 importers 与可执行路径清单**（含包外 `evals/thread-titles/run.ts` 及根 `package.json` 中 `test:perf:v2-wire` 等硬编码测试路径）。
 6. **仓库结构自动守卫与单向收缩白名单基线（`Wave 2` 收口）**：移植适配 Alaya 成熟的 `scripts/ci/check-repository-structure.mjs` 与 `scripts/ci/repository-structure-policy.json`，接入根 `package.json`（`check:structure` 与 `check:changed`），用机器规则固化：文件/函数体量阈值与声明式豁免、同级目录审查线（10–12）、禁建 `utils`/`helpers`/`misc`/`common` 与卡号/波次目录、包依赖单向无环、`.do-it/` 零生产导入、`B4R1` 已退役路径禁回流及私有 barrel 禁令；对尚未进入 `F0R` 的 `apps/web` 存量单体建立带理由的冻结棘轮白名单（只许随重构单向删除，禁止新增超标单体）。
 

@@ -4,7 +4,7 @@
 | ------- | ---- | ---------------------------------------------- | ---------------------- |
 | planned | B5   | 2×GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | 双评审（Astra + Neon） |
 
-**规范**：[conversations §3–§5](../../specs/conversations.md#3-main-连续时间线与执行段)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §4](../../specs/architecture.md#4-状态域与事件--交付--感知--唤醒四分离)；产品决定 D08–D13、D25、D27。
+**规范**：[conversations §3–§5](../../specs/conversations.md#3-main-连续时间线与执行段)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §4](../../specs/architecture.md#4-状态域与环境观察六分离)；产品决定 D08–D13、D25、D27。
 
 ## 目标
 
