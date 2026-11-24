@@ -17,8 +17,8 @@
 | [B0](backend/B0-repo-import-and-isolation.md)          | 仓库导入与本机隔离                          | done        | —           | Grok + Sol 收尾           | 协调者检查 |
 | [B1](backend/B1-pi-only-runtime.md)                    | 只保留 Pi                                   | done        | B0          | 3×Grok + Sol → Grok 收口  | Neon       |
 | [B2](backend/B2-domain-skeleton-and-admission.md)      | 领域骨架、接纳与投影                        | done        | B0          | Sol 基座 → Sol + Grok     | 双评审     |
-| [B3](backend/B3-execution-boundary.md)                 | Pi 执行边界：冻结、工具上限、发送屏障、准入 | in_progress | B1, B2      | 2×Sol + Grok → Sol 收口   | 双评审     |
-| [B4](backend/B4-persona.md)                            | 人格与上下文装配                            | planned     | B2, B3      | Grok + Sol → Grok 收口    | Astra      |
+| [B3](backend/B3-execution-boundary.md)                 | Pi 执行边界：冻结、工具上限、发送屏障、准入 | done        | B1, B2      | 2×Sol + Grok → Sol 收口   | 双评审     |
+| [B4](backend/B4-persona.md)                            | 人格与上下文装配                            | in_progress | B2, B3      | Grok + Sol → Grok 收口    | Astra      |
 | [B5](backend/B5-bot-and-main.md)                       | Bot 与 Main 发送、队列、停止                | planned     | B3, B4      | Grok + Sol → Sol 收口     | 双评审     |
 | [B6](backend/B6-segments-and-continuity.md)            | 执行段、空闲压缩、交接与轨道投影            | planned     | B5          | 2×Sol + Grok → Sol 收口   | 双评审     |
 | [B7](backend/B7-room.md)                               | Room                                        | planned     | B6, B8      | Grok + Sol → Sol 收口     | 双评审     |

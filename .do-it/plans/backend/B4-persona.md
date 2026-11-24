@@ -1,8 +1,8 @@
 # B4 — 人格与上下文装配
 
-| 状态    | 依赖   | 实现                                          | 评审  |
-| ------- | ------ | --------------------------------------------- | ----- |
-| planned | B2, B3 | Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Astra |
+| 状态        | 依赖   | 实现                                          | 评审  |
+| ----------- | ------ | --------------------------------------------- | ----- |
+| in_progress | B2, B3 | Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Astra |
 
 **规范**：[conversations §2](../../specs/conversations.md#2-人格)；产品决定 D03–D07（[product §4](../../specs/product.md#4-已确认的产品决定)）。
 

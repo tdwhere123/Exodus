@@ -1,8 +1,8 @@
 # B3 — Pi 执行边界：冻结、工具上限、发送屏障、准入
 
-| 状态        | 依赖   | 实现                                           | 评审                   |
-| ----------- | ------ | ---------------------------------------------- | ---------------------- |
-| in_progress | B1, B2 | 2×GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | 双评审（Astra + Neon） |
+| 状态 | 依赖   | 实现                                           | 评审                   |
+| ---- | ------ | ---------------------------------------------- | ---------------------- |
+| done | B1, B2 | 2×GPT-6.2 Sol high + Grok 4.6 xhigh → Sol 收口 | 双评审（Astra + Neon） |
 
 **规范**：[architecture §8–§10](../../specs/architecture.md#8-接受时冻结)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)。
 
@@ -56,4 +56,14 @@ Exodus 的执行配置在接受时冻结、起跑时校验；禁用的工具在�
 
 ## 完成记录
 
-（待填写）
+- **集成提交**：本地 `main` 合并提交 `dc4ab62`（合入 `B3a` `a251eff`、`B3b` `3e65449`、`B3c` `d06865a`、`B3d` `13636f6` 与双审修复 `c425472`、`873994c`、`588eda3`、`69125c3`、`06590af`、`089cefb`）。
+- **固定版本与发送屏障方案**：Pi `1.6.0`（`earendil-works/pi@69a6993486acee850d14a4a1547daa4a167228ad`，未改写 `~/.pi/`）。因实测 Pi `before_provider_request` 抛错仅记日志不阻断，且 `HTTP_PROXY` 无法覆盖复用连接与 Codex WebSocket `response.create` 帧，经协调者确认采用方案 1 的 Exodus 自有 Node preload 传输守卫：校验 `pins.json` 中固定 Pi bundle 块 SHA-256，并在 `fetch`、Node `http`/`https` 首次 socket 写入及 Codex WebSocket 升级/帧发送前实时调用回环 `POST /mcp/execution-permit`，同时将已鉴权 MCP 回环 `fetch` 固定在 preload 自有 loopback `node:http` Agent（免疫 Undici per-request/global dispatcher 与 3xx 重定向）。核心改动已登记至 [`docs/handbook/fork-baseline.md`](../../../docs/handbook/fork-baseline.md)。
+- **双评审签收**：Astra R7 `APPROVE`、Neon R7 `APPROVE`（全部安全、并发、DI 装配与反膨胀项闭环）。
+- **独立全量验证门禁（Grok 4.6 xhigh，WSL2 Linux x64 / Node `v26.13.1` / pnpm `12.14.0`）**：**`PASS`**
+  - `pnpm install --frozen-lockfile`（0）、`build` 8/8（0，源码与 `dist/` 零 `.do-it/` 引用）、`typecheck` 33/33 + `t3` & `@t3tools/desktop` `effect-tsgo`（0）、`pnpm lint`（0 errors，7045 文件）、`vp run knip:check` 3/3（0）、`graphqlgen --check`（0）。
+  - 全仓串行测试（`--maxWorkers 2`）：**1,928 文件，26,192 通过，0 失败，23 跳过**（含 `apps/server` 489 文件 7,239 通过、`@t3tools/provider-pi` 9 文件 265 通过、`@t3tools/contracts` 34 文件 219 通过、`@t3tools/client-runtime` 191 文件 2,424 通过、`@t3tools/web` unit 395 文件 5,810 通过、`@t3tools/mobile` 328 文件 3,735 通过、`@t3tools/desktop` 126 文件 1,257 通过）。
+  - 验收场景真实边界覆盖：S06 前置（5 文件 32 用例）、S07（5 文件 58 用例，真实 Pi 1.6.0）、S08（3 文件 37 用例，真实 Pi 1.6.0 + Node HTTP/S + Codex WS + 标题生成跳过）、S09（13 文件 194 用例，真实 HTTP MCP + 生产 `RuntimeLayer` + 远程委派/定时任务/Fork 祖先隔离）、S31 授权部分（4 文件 16 用例，含跨项目来源依赖撤权失效）、S34 执行部分（3 文件 19 用例，真实 Pi 1.6.0）、B1/B2 回归（2 文件 11 用例）。
+  - 结构与命名审计：33 个新增文件全部 `<800` 行，新增源码文件全部 `<500` 行；`8ff46f7..dc4ab62` 源码/测试 diff 零卡号/决定号/场景号。
+- **已知限制与 `NOT_VERIFIED`**：
+  - 受保护调用方对定时任务的创建/更新/删除/立即执行统一 fail-closed 返回 `capability_denied`，待 B12 引入定时任务 Bot 归属与冻结快照派发后放开；`restricted_work` 来源读取统一 fail-closed 返回 `source_scope_denied`，待 B8 引入持久化 WorkItem 归属后放开。
+  - `apps/web` browser 项目（~250 文件，上游 Vitest browser mocker 问题）、打包桌面安装器 E2E、商用模型外网端点、S31 Room 多投递同来源（B7）、非 `linux-x64` 平台 Pi digest 与 46 个 B3 之外既有的 `vp fmt --check` 上游漂移文件记为 `NOT_VERIFIED`。
