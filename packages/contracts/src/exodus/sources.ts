@@ -7,7 +7,7 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "../baseSchemas.ts";
+} from "../identity/baseSchemas.ts";
 import type { InternalFault } from "./command.ts";
 import { BotId, MessageId, Revision, RoomId, SourceId, WorkItemId } from "./ids.ts";
 

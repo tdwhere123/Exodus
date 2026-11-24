@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { PositiveInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("ExodusBotId"));
 export type BotId = typeof BotId.Type;

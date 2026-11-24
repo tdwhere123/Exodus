@@ -3,7 +3,7 @@
 Citations carry the selected excerpt and source identity in ordinary message text.
 Drafts, clipboard copies, stashes, and sent messages keep that representation
 without a separate citation store. The saved quote remains usable when its source
-disappears or changes. The [shared format](../../packages/shared/src/assistantCitations.ts) uses
+disappears or changes. The [shared format](../../packages/shared/src/orchestration/composer/assistantCitations.ts) uses
 stable environment IDs without a browser origin, so moving between local, remote,
 and tunnel connections does not change a citation's identity.
 
@@ -26,7 +26,7 @@ highlight. The [navigation hash](../../apps/web/src/lib/assistantCitationNavigat
 uses base64url because router normalization otherwise decodes whitespace and
 source IDs inside the citation URI.
 
-Expand citations with the [shared formatter](../../packages/shared/src/assistantCitations.ts)
+Expand citations with the [shared formatter](../../packages/shared/src/orchestration/composer/assistantCitations.ts)
 before dispatch to a provider adapter. Send the saved excerpt without looking up
 the source, distinguish quoted reference material from the user's comment, and
 leave persisted messages in their original form. Input limits apply after

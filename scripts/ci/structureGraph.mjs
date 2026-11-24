@@ -551,11 +551,20 @@ const resolveAliasTarget = (rootDir, fromFile, cleanSpec, aliases) => {
   return null;
 };
 
+export const stripSpecifierSuffix = (specifier) => {
+  const start = specifier.startsWith("#") ? 1 : 0;
+  const queryIdx = specifier.indexOf("?", start);
+  const hashIdx = specifier.indexOf("#", start);
+  const cut = queryIdx === -1 ? hashIdx : hashIdx === -1 ? queryIdx : Math.min(queryIdx, hashIdx);
+  return cut === -1 ? specifier : specifier.slice(0, cut);
+};
+
 export const resolveImportEdge = (rootDir, fromFile, edge, workspaces, aliases) => {
-  const cleanSpec = edge.rawSpecifier.split(/[?#]/, 1)[0] ?? edge.rawSpecifier;
+  const cleanSpec = stripSpecifierSuffix(edge.rawSpecifier);
   const base = {
     fromFile,
     rawSpecifier: edge.rawSpecifier,
+    normalizedSpecifier: cleanSpec,
     kind: edge.kind,
     line: edge.line,
     resolvedFile: null,

@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 
 import { expect } from "e2e";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { T3_HOME } from "./e2e.config.ts";
 import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 // An OpenCode 1.19.5 server with background subagents on (OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS,

@@ -93,12 +93,13 @@ T3_SCENARIO_INHERIT_ENV='SHELL,MY_FIXTURE_*' vp run scenarios:prove scripts/scen
 ## Run
 
 ```sh
-vp run scenarios                                                  # all of them
-cd scripts && pnpm exec e2e run scenarios/replay-turn-streams.e2e.ts --headed
+vp run scenarios                                                                          # all of them
+vp run scenarios replay-turn-streams.e2e.ts --headed                                      # one file
+cd scripts && pnpm exec e2e run --config scenarios/e2e.config.ts replay-turn-streams.e2e.ts --headed
 ```
 
 e2e starts the dev stack through [`start-app.ts`](../../scripts/scenarios/start-app.ts) on a free
-port, runs the tests, and stops it. Results land in `scripts/.e2e`: `report.json`, `summary.md`,
+port, runs the tests, and stops it. Results land in `scripts/scenarios/.e2e`: `report.json`, `summary.md`,
 and per test a `trace.md`, its screenshots, and a video. `vp run scenarios --target web` runs one
 target; flags go straight after the script name, without `--`.
 
@@ -124,7 +125,7 @@ vp run scenarios:prove scripts/scenarios/add-project-tab-reaches-submit.e2e.ts \
   --base e509db3a2f^ --head e509db3a2f --upload-command "ghdrop upload"
 ```
 
-[`prove-scenario.ts`](../../scripts/prove-scenario.ts) runs `e2e run` for that scenario on both
+[`prove-scenario.ts`](../../scripts/dev/prove-scenario.ts) runs `e2e run` for that scenario on both
 commits and compares the two reports. It prints, and writes to `scripts/.e2e/prove/proof.json`,
 `failsOnBase`, `passesOnHead`, `baseSha`, `headSha`, `verdict`, each side's `steps`, `captures`,
 `videos`, and `markdown`: a table with base and head captures side by side, each labelled with
@@ -141,7 +142,7 @@ which:
   control it did not find. Read that side's `message` and `steps`, fix the scenario, and run it
   again.
 - **2, `app`:** the app did not start or no test ran: a bad revision, a failed install, a port in
-  use. `scripts/.e2e/app.log` has the app's output.
+  use. `scripts/scenarios/.e2e/app.log` has the app's output.
 
 Each side's result is also written as it ends, to `scripts/.e2e/prove/base.json` and
 `head.json`, so a run that is cut short keeps the side it finished.
@@ -191,7 +192,7 @@ and `AGENT_DEVICE_DAEMON_AUTH_TOKEN`, as `mobile:e2e` does, and a gateway on Sim
 later. A web-only run leases nothing. The device reaches this machine over the tailnet on ports
 13990 (server) and 8190 (Metro); set `T3_SCENARIO_SERVER_PORT` and `T3_SCENARIO_METRO_PORT` when
 another run on the machine holds them. An iOS run takes two to three minutes, most of it the
-device and the first bundle. `e2e run --target web` or `--target ios` runs one side.
+device and the first bundle. `vp run scenarios --target web` or `--target ios` runs one side.
 
 `scenarios:prove` works the same for an iOS scenario. Each commit gets the dev client built for
 its own native code.

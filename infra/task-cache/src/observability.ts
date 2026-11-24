@@ -23,7 +23,7 @@ export const savingsQuery = (
 
 const summaryRows = (dataset: string) => savingsQuery(dataset).split("\n").slice(0, -1).join("\n");
 
-// One row per native-client install report (scripts/mobile-native-client.ts), deduplicated by report id.
+// One row per native-client install report (scripts/mobile/mobile-native-client.ts), deduplicated by report id.
 const nativeInstalls = (dataset: string) =>
   [
     `['${dataset}']`,

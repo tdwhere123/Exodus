@@ -13,7 +13,7 @@ Keeping that logic shared prevents reconnect and multi-environment behavior from
 web and mobile. See [connection runtime](./connection-runtime.md) and
 [remote environments](./remote.md).
 
-The [RPC contract](../../packages/contracts/src/rpc.ts) is the boundary between independently
+The [RPC contract](../../packages/contracts/src/transport/rpc.ts) is the boundary between independently
 versioned clients and servers. Subscriptions send the state a client needs, so a client viewing one
 thread does not pay for every thread's history. Authentication of a socket does not authorize every
 method on it. See [environment auth](./environment-auth.md).
@@ -128,7 +128,7 @@ derive settlement from their own clocks or PR caches.
 
 ## Waiting for asynchronous work
 
-Tests use [drainable workers](../../packages/shared/src/DrainableWorker.ts) to wait until both the
+Tests use [drainable workers](../../packages/shared/src/host/process/DrainableWorker.ts) to wait until both the
 queue and its current item have finished. An empty queue alone does not prove the worker is idle.
 
 V2 tests also drain the effect worker or await a specific persisted event or receipt. Test signals

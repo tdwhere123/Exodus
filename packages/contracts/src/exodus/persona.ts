@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { IsoDateTime, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { type PersonaVersionRefs } from "./execution.ts";
 import { BotId, Revision, SourceId } from "./ids.ts";
 

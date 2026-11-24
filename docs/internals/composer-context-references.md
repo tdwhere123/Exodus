@@ -86,9 +86,9 @@ Messages sent before this feature carry trailing `<terminal_context>`, `<element
 Event history is never rewritten. Existing web parsers in `apps/web/src/lib/` stay until the
 transcript renderer moves to records.
 
-[contract]: ../../packages/contracts/src/composerContext.ts
-[shared]: ../../packages/shared/src/composerContextReferences.ts
-[legacy]: ../../packages/shared/src/composerContextLegacy.ts
+[contract]: ../../packages/contracts/src/content/composerContext.ts
+[shared]: ../../packages/shared/src/orchestration/composer/composerContextReferences.ts
+[legacy]: ../../packages/shared/src/orchestration/composer/composerContextLegacy.ts
 
 ## Editor model (web and desktop)
 

@@ -2,7 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 
-import { EnvironmentAuthorizationError } from "../auth.ts";
+import { EnvironmentAuthorizationError } from "../identity/auth.ts";
 import { CommandEnvelope, CommandError, CommandReceipt, InternalFault } from "./command.ts";
 import { EvidenceQueryRequest, EvidenceQueryResponse } from "./evidence.ts";
 import {

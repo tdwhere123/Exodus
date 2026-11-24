@@ -5,7 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { T3_HOME } from "./e2e.config.ts";
 import { ScenarioError } from "./shell.ts";
 import { makeState, runPromise, test, WEB } from "./t3.ts";
 

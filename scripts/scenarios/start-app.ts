@@ -17,7 +17,7 @@ import * as Stream from "effect/Stream";
 import { Argument, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { ScenarioError } from "./shell.ts";
+import { resolveCheckoutScript, ScenarioError } from "./shell.ts";
 
 // The dev runner's web port is 6877 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
 const BASE_WEB_PORT = 6877;
@@ -132,8 +132,12 @@ const startApp = Effect.fn("startApp")(function* (input: {
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     ...SCENARIO_MACHINE_ENV,
   };
-  const devRunner = (mode: string, args: ReadonlyArray<string>) => [
+  const devRunnerScript = yield* resolveCheckoutScript(checkout, [
+    "scripts/dev/dev-runner.ts",
     "scripts/dev-runner.ts",
+  ]);
+  const devRunner = (mode: string, args: ReadonlyArray<string>) => [
+    devRunnerScript,
     mode,
     "--home-dir",
     input.home,

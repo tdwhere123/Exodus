@@ -16,7 +16,7 @@ it.each([
   async ({ platform, hostArch, arch, reason, untrusted }) => {
     const { spawnSync } = await import("node:child_process");
     const hook = NodeURL.fileURLToPath(
-      new URL("../prepare-server-compile-cache.cjs", import.meta.url),
+      new URL("../distribution/prepare-server-compile-cache.cjs", import.meta.url),
     );
     const result = spawnSync(
       process.execPath,
@@ -66,7 +66,7 @@ it.each([
       `module.exports = require(${JSON.stringify(NodeURL.fileURLToPath(new URL("./server-compile-cache.ts", import.meta.url)))});`,
     );
     const hook = NodeURL.fileURLToPath(
-      new URL("../prepare-server-compile-cache.cjs", import.meta.url),
+      new URL("../distribution/prepare-server-compile-cache.cjs", import.meta.url),
     );
     // Node stands in for the packaged engine.
     const result = spawnSync(

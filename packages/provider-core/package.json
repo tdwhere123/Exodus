@@ -27,10 +27,6 @@
       "types": "./src/server/auth/auth.ts",
       "import": "./src/server/auth/auth.ts"
     },
-    "./server/collectStreamText": {
-      "types": "./src/server/runtime/collectStreamText.ts",
-      "import": "./src/server/runtime/collectStreamText.ts"
-    },
     "./server/driver": {
       "types": "./src/server/adapter/driver.ts",
       "import": "./src/server/adapter/driver.ts"

@@ -12,12 +12,12 @@
       "import": "./src/index.ts"
     },
     "./settings": {
-      "types": "./src/settings.ts",
-      "import": "./src/settings.ts"
+      "types": "./src/settings/settings.ts",
+      "import": "./src/settings/settings.ts"
     },
     "./relay": {
-      "types": "./src/relay.ts",
-      "import": "./src/relay.ts"
+      "types": "./src/transport/relay.ts",
+      "import": "./src/transport/relay.ts"
     },
     "./exodus": {
       "types": "./src/exodus/index.ts",

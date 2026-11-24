@@ -74,15 +74,13 @@ update it with `git pull` and a rebuild.
 Download a release from [GitHub Releases](https://github.com/pingdotgg/t3code/releases),
 or use a package manager:
 
-| Platform           | Install                                                      |
-| ------------------ | ------------------------------------------------------------ |
-| Windows            | `winget install T3Tools.T3Code`                              |
-| Windows (Scoop)    | `scoop install extras/t3code`                                |
-| macOS              | `brew install --cask t3-code`                                |
-| Debian, Ubuntu     | `sudo apt install ./T3-Code-*.deb`                           |
-| Arch Linux         | `yay -S t3code-bin`                                          |
-| Arch Linux nightly | `yay -S t3code-nightly-bin`                                  |
-| Nix                | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code` |
+| Platform        | Install                                                      |
+| --------------- | ------------------------------------------------------------ |
+| Windows         | `winget install T3Tools.T3Code`                              |
+| Windows (Scoop) | `scoop install extras/t3code`                                |
+| macOS           | `brew install --cask t3-code`                                |
+| Debian, Ubuntu  | `sudo apt install ./T3-Code-*.deb`                           |
+| Nix             | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code` |
 
 ### Linux
 
@@ -102,10 +100,6 @@ chmod +x ./T3-Code.AppImage
 The `.deb` updates itself like the other desktop builds. It asks for your
 password to install each update. If your desktop has no password prompt, the
 update fails. Download the new `.deb` and install it the same way.
-
-The AUR packages support x86_64 and ARM64.
-Update AUR installs with your AUR helper, such as `yay -Syu`, instead of the
-in-app updater.
 
 ### Nix (nixpkgs)
 

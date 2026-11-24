@@ -386,7 +386,7 @@ export default defineConfig({
         rules: { "t3code/no-rpc-permission-bypass": "off" },
       },
       {
-        files: ["packages/shared/src/HostProcess.ts"],
+        files: ["packages/shared/src/host/process/HostProcess.ts"],
         rules: { "t3code/no-global-process-runtime": "off" },
       },
       {

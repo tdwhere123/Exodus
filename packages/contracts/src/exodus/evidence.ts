@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { CommandId, RunId, ThreadId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { CommandId, RunId, ThreadId, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { ReceiptId, RequestId, WorkAttemptId } from "./ids.ts";
 
 export const EvidenceQueryRequest = Schema.Union([

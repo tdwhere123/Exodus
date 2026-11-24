@@ -2,6 +2,7 @@ import {
   INDEX_BASENAME_RE,
   collectManifestEntrypoints,
   findStronglyConnectedComponents,
+  stripSpecifierSuffix,
 } from "./structureGraph.mjs";
 import {
   compileGlob,
@@ -232,6 +233,13 @@ export const evaluateDirectoryRanks = (graph, policy) => {
   return findings;
 };
 
+const normalizedEdgeSpecifier = (edge) =>
+  edge.normalizedSpecifier ?? stripSpecifierSuffix(edge.rawSpecifier);
+
+const isTestkitSpecifier = (specifier) =>
+  /(?:^|[/#])testkit(?:\.[cm]?[jt]sx?)?(?:\/|$)/.test(specifier) ||
+  /\.testkit(?:\.[cm]?[jt]sx?)?$/.test(specifier);
+
 export const evaluateTestkitIsolation = (graph, policy) => {
   const config = policy.testkitIsolation;
   if (!config) return [];
@@ -248,12 +256,12 @@ export const evaluateTestkitIsolation = (graph, policy) => {
     for (const edge of file.edges) {
       const targetPath = edge.resolvedFile ?? edge.tentativeTargetPath ?? "";
       const target = edge.resolvedFile ? graph.files.get(edge.resolvedFile) : null;
+      const normalizedSpec = normalizedEdgeSpecifier(edge);
       const isKit =
         target?.isTestkit ||
         target?.isTest ||
         (targetPath !== "" && testkitMatchers.some((match) => match(targetPath))) ||
-        /(?:^|\/)testkit(?:\.[cm]?[jt]sx?)?(?:\/|$)/.test(edge.rawSpecifier) ||
-        /\.testkit(?:\.[cm]?[jt]sx?)?$/.test(edge.rawSpecifier);
+        isTestkitSpecifier(normalizedSpec);
       if (!isKit) continue;
       const edgeKey = `${file.path} -> ${edge.resolvedFile ?? edge.rawSpecifier}`;
       seen.add(edgeKey);
@@ -343,17 +351,22 @@ export const evaluateDisallowedImports = (graph, policy) => {
       for (const edge of file.edges) {
         if (rule.checkTypeEdges === false && edge.kind === "type") continue;
         const targetPath = edge.resolvedFile ?? edge.tentativeTargetPath ?? "";
+        const normalizedSpec = normalizedEdgeSpecifier(edge);
         const hit =
           (rule.forbidBuiltins && edge.isBuiltin) ||
-          specRegexes.some((re) => re.test(edge.rawSpecifier)) ||
+          specRegexes.some((re) => re.test(normalizedSpec)) ||
           (targetPath !== "" && matchesAnyGlob(targetPath, rule.forbidTargetPaths)) ||
           (edge.targetPackage !== null &&
             matchesAnyGlob(edge.targetPackage, rule.forbidTargetPackages));
+        const excludedTargetPaths = [
+          ...(rule.allowTargetPaths ?? []),
+          ...(rule.excludeTargetPaths ?? []),
+        ];
         if (
           !hit ||
-          (rule.allowTargetPaths &&
+          (excludedTargetPaths.length > 0 &&
             targetPath !== "" &&
-            matchesAnyGlob(targetPath, rule.allowTargetPaths))
+            matchesAnyGlob(targetPath, excludedTargetPaths))
         )
           continue;
         const specKey = `${file.path} -> ${edge.rawSpecifier}`;

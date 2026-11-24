@@ -2333,3 +2333,321 @@ exit 1
     ).toBe(true);
   });
 });
+
+describe("Boundary tightening: shared browser-safe guard, root allowlists, bottom-layer identity, and domain->transport isolation", () => {
+  it("blocks Node builtins, self-specifier imports of Node-only modules, effect/process, and @effect/platform-node across all browser-safe shared files while respecting excludeFrom", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      disallowedImports: Array<{ id: string } & Record<string, unknown>>;
+    };
+    const sharedRule = livePolicy.disallowedImports.find(
+      (r) => r.id === "shared-browser-safe-no-node",
+    );
+    const sharedCrossWorkspaceRule = livePolicy.disallowedImports.find(
+      (r) => r.id === "shared-no-cross-workspace-imports",
+    );
+    const contractsPureRule = livePolicy.disallowedImports.find(
+      (r) => r.id === "contracts-browser-safe-no-node",
+    );
+    expect(sharedRule).toBeDefined();
+    expect(sharedCrossWorkspaceRule).toBeDefined();
+    expect(contractsPureRule).toBeDefined();
+    const browserBoundaryRules = [sharedRule!, sharedCrossWorkspaceRule!, contractsPureRule!];
+
+    const makeBaseFixture = () => ({
+      "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "packages/contracts/package.json": JSON.stringify({
+        name: "@t3tools/contracts",
+        exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
+      }),
+      "packages/contracts/src/index.ts": "export const version = 1;\n",
+      "packages/tailscale/package.json": JSON.stringify({
+        name: "@t3tools/tailscale",
+        exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
+      }),
+      "packages/tailscale/src/index.ts":
+        'import * as NodeOS from "node:os"; export const ts = NodeOS.hostname();\n',
+      "packages/shared/package.json": JSON.stringify({
+        name: "@t3tools/shared",
+        exports: {
+          "./HostProcess": {
+            types: "./src/host/process/HostProcess.ts",
+            import: "./src/host/process/HostProcess.ts",
+          },
+          "./collectStreamText": {
+            types: "./src/streams/collectStreamText.ts",
+            import: "./src/streams/collectStreamText.ts",
+          },
+          "./preview": {
+            types: "./src/content/preview.ts",
+            import: "./src/content/preview.ts",
+          },
+          "./helper": {
+            types: "./src/network/helper.ts",
+            import: "./src/network/helper.ts",
+          },
+        },
+      }),
+      "packages/shared/src/host/process/HostProcess.ts":
+        'import * as NodeOS from "node:os"; export const host = NodeOS.hostname();\n',
+      "packages/shared/src/host/node/shell.ts":
+        'import * as NodeFS from "node:fs"; export const fs = NodeFS;\n',
+      "packages/shared/src/host/process/spawnAndCollect.ts":
+        'import * as ChildProcess from "effect/process/ChildProcess"; import * as HostProcess from "./HostProcess.ts"; export const s = { ChildProcess, HostProcess };\n',
+      "packages/shared/src/streams/collectStreamText.ts": "export const collect = () => 'ok';\n",
+      "packages/shared/src/content/preview.ts":
+        'import { version } from "@t3tools/contracts"; export const preview = () => version;\n',
+      "packages/shared/src/network/helper.ts": "export const helper = () => 'ok';\n",
+      "packages/shared/src/projects/fileLinks.ts":
+        'import { helper } from "../network/helper.ts"; export const link = helper;\n',
+    });
+
+    // Clean baseline passes because Node-only files are excluded via excludeFrom and @t3tools/contracts is pure.
+    {
+      using fixture = createFixture(makeBaseFixture());
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        disallowedImports: browserBoundaryRules,
+      });
+      const clean = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(clean.ok, JSON.stringify(clean.findings)).toBe(true);
+    }
+
+    // 1. Direct Node builtin in streams/collectStreamText.ts must fail.
+    {
+      using fixture = createFixture({
+        ...makeBaseFixture(),
+        "packages/shared/src/streams/collectStreamText.ts":
+          'import { Buffer } from "node:buffer"; export const b = Buffer.from("a");\n',
+      });
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        disallowedImports: [sharedRule!],
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings).toEqual([
+        expect.objectContaining({
+          ruleId: "shared-browser-safe-no-node",
+          severity: "error",
+          file: "packages/shared/src/streams/collectStreamText.ts",
+          details: expect.objectContaining({
+            edgeKey: "packages/shared/src/streams/collectStreamText.ts -> node:buffer",
+          }),
+        }),
+      ]);
+    }
+
+    // 2. Package self-specifier @t3tools/shared/HostProcess in content/preview.ts must resolve and fail.
+    {
+      using fixture = createFixture({
+        ...makeBaseFixture(),
+        "packages/shared/src/content/preview.ts":
+          'import * as HostProcess from "@t3tools/shared/HostProcess"; export const h = HostProcess;\n',
+      });
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        disallowedImports: [sharedRule!],
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings).toEqual([
+        expect.objectContaining({
+          ruleId: "shared-browser-safe-no-node",
+          severity: "error",
+          file: "packages/shared/src/content/preview.ts",
+          details: expect.objectContaining({
+            edgeKey: "packages/shared/src/content/preview.ts -> @t3tools/shared/HostProcess",
+            targetPath: "packages/shared/src/host/process/HostProcess.ts",
+          }),
+        }),
+      ]);
+    }
+
+    // 3. Transitive reachability: any non-excluded file importing a Node-only file (or effect/process / @effect/platform-node) fails,
+    // cutting off transitive reachability from any browser-safe caller like projects/fileLinks.ts.
+    {
+      using fixture = createFixture({
+        ...makeBaseFixture(),
+        "packages/shared/src/network/helper.ts":
+          'import { fs } from "../host/node/shell.ts"; import * as NodeCrypto from "@effect/platform-node/NodeCrypto"; export const helper = { fs, NodeCrypto };\n',
+      });
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        disallowedImports: [sharedRule!],
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings.map((f) => [f.ruleId, f.file, f.details?.edgeKey])).toEqual([
+        [
+          "shared-browser-safe-no-node",
+          "packages/shared/src/network/helper.ts",
+          "packages/shared/src/network/helper.ts -> ../host/node/shell.ts",
+        ],
+        [
+          "shared-browser-safe-no-node",
+          "packages/shared/src/network/helper.ts",
+          "packages/shared/src/network/helper.ts -> @effect/platform-node/NodeCrypto",
+        ],
+      ]);
+    }
+
+    // 4. Cross-workspace escape via relative path or workspace package specifier (e.g. tailscale/t3)
+    // and Node / Node-loading subpath imports (including query/fragment suffixes like effect/testing?worker)
+    // in shared or contracts must fail while preserving rawSpecifier in diagnostics.
+    {
+      using fixture = createFixture({
+        ...makeBaseFixture(),
+        "packages/shared/src/content/preview.ts":
+          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as WorkerTesting from "effect/testing?worker"; import * as Server from "t3"; export const p = { ts, Tailscale, TestSchema, WorkerTesting, Server };\n',
+        "packages/contracts/src/index.ts":
+          'import * as NodeFS from "node:fs"; export { TestSchema } from "effect/testing"; import * as WorkerTesting from "effect/testing?worker"; export const fs = { NodeFS, WorkerTesting };\n',
+      });
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        disallowedImports: browserBoundaryRules,
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings.map((f) => [f.ruleId, f.file, f.details?.edgeKey])).toEqual([
+        [
+          "shared-browser-safe-no-node",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> effect/testing/TestSchema",
+        ],
+        [
+          "shared-browser-safe-no-node",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> effect/testing?worker",
+        ],
+        [
+          "shared-no-cross-workspace-imports",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> ../../../tailscale/src/index.ts",
+        ],
+        [
+          "shared-no-cross-workspace-imports",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> @t3tools/tailscale",
+        ],
+        [
+          "shared-no-cross-workspace-imports",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> t3",
+        ],
+        [
+          "contracts-browser-safe-no-node",
+          "packages/contracts/src/index.ts",
+          "packages/contracts/src/index.ts -> node:fs",
+        ],
+        [
+          "contracts-browser-safe-no-node",
+          "packages/contracts/src/index.ts",
+          "packages/contracts/src/index.ts -> effect/testing",
+        ],
+        [
+          "contracts-browser-safe-no-node",
+          "packages/contracts/src/index.ts",
+          "packages/contracts/src/index.ts -> effect/testing?worker",
+        ],
+      ]);
+    }
+
+    // 5. Leading `#` package-internal subpath imports (`#internal/testkit`, `#internal/testkit?raw`, `#testkit`)
+    // stay caught by testkit isolation while query parameters on production files (e.g. `?label=/testkit`)
+    // do not trigger false positives.
+    {
+      using fixture = createFixture({
+        ...makeBaseFixture(),
+        "packages/shared/src/content/textDirection.ts": "export const dir = 'ltr';\n",
+        "packages/shared/src/content/preview.ts":
+          'import { dir as d1 } from "./textDirection.ts"; import { dir as d2 } from "./textDirection.ts?label=/testkit"; import { a } from "#internal/testkit"; import { b } from "#internal/testkit?raw"; import { c } from "#testkit"; export const x = { d1, d2, a, b, c };\n',
+      });
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        testkitIsolation: {
+          productionRoots: ["packages/shared/src"],
+          testkitMatchers: ["**/*.testkit.ts"],
+          allowedImports: [],
+        },
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings.map((f) => [f.rule, f.file, f.details?.edgeKey])).toEqual([
+        [
+          "testkit-isolation",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> #internal/testkit",
+        ],
+        [
+          "testkit-isolation",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> #internal/testkit?raw",
+        ],
+        [
+          "testkit-isolation",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> #testkit",
+        ],
+      ]);
+    }
+  });
+
+  it("enforces excludeTargetPaths on contracts-identity-bottom-layer, domain->transport isolation, and exact root file allowlists", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      disallowedImports: Array<{ id: string } & Record<string, unknown>>;
+      rootFileAllowlists: Array<{ id: string } & Record<string, unknown>>;
+    };
+    const identityRule = livePolicy.disallowedImports.find(
+      (r) => r.id === "contracts-identity-bottom-layer",
+    );
+    const domainRule = livePolicy.disallowedImports.find(
+      (r) => r.id === "contracts-domains-no-rpc-or-root-index",
+    );
+    const rootRules = livePolicy.rootFileAllowlists.filter((r) =>
+      ["contracts-src-root", "shared-src-root", "scripts-root"].includes(r.id),
+    );
+    expect(identityRule).toBeDefined();
+    expect(domainRule).toBeDefined();
+    expect(rootRules).toHaveLength(3);
+
+    using fixture = createFixture({
+      "packages/contracts/src/index.ts": 'export * from "./identity/auth.ts";\n',
+      "packages/contracts/src/identity/baseSchemas.ts": "export const id = 1;\n",
+      "packages/contracts/src/identity/auth.ts":
+        'import { id } from "./baseSchemas.ts"; import { future } from "../future.ts"; export const auth = { id, future };\n',
+      "packages/contracts/src/environment/server.ts":
+        'import { ipc } from "../transport/ipc.ts"; export const srv = ipc;\n',
+      "packages/contracts/src/transport/ipc.ts": "export const ipc = 1;\n",
+      "packages/contracts/src/stray.ts": "export const stray = 1;\n",
+      "packages/shared/src/stray.ts": "export const stray = 1;\n",
+      "scripts/package.json": JSON.stringify({ name: "@t3tools/scripts" }),
+      "scripts/tsconfig.json": "{}",
+      "scripts/stray.ts": "export const stray = 1;\n",
+    });
+
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      disallowedImports: [identityRule!, domainRule!],
+      rootFileAllowlists: rootRules,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    expect(report.findings.map((f) => [f.ruleId, f.file])).toEqual(
+      expect.arrayContaining([
+        ["contracts-identity-bottom-layer", "packages/contracts/src/identity/auth.ts"],
+        ["contracts-domains-no-rpc-or-root-index", "packages/contracts/src/environment/server.ts"],
+        ["contracts-src-root", "packages/contracts/src/stray.ts"],
+        ["shared-src-root", "packages/shared/src/stray.ts"],
+        ["scripts-root", "scripts/stray.ts"],
+      ]),
+    );
+    // Intra-identity import and JSON configs in scripts/ must not trigger errors.
+    expect(report.findings.some((f) => f.file === "scripts/package.json")).toBe(false);
+    expect(report.findings.some((f) => f.file === "scripts/tsconfig.json")).toBe(false);
+    expect(
+      report.findings.filter((f) => f.ruleId === "contracts-identity-bottom-layer"),
+    ).toHaveLength(1);
+  });
+});

@@ -305,12 +305,7 @@
       "packages": ["packages/source-control-*", "packages/secret-provider-*"],
       "forbiddenDependencies": ["@t3tools/provider-core", "@t3tools/provider-pi"],
       "includeDevDependencies": false,
-      "allowedPackages": [
-        "packages/secret-provider-onepassword",
-        "packages/source-control-bitbucket",
-        "packages/source-control-forgejo",
-        "packages/source-control-github"
-      ]
+      "allowedPackages": []
     }
   ],
   "disallowedImports": [
@@ -349,13 +344,7 @@
       "from": ["packages/source-control-*/src/**", "packages/secret-provider-*/src/**"],
       "includeTests": false,
       "forbidTargetPackages": ["@t3tools/provider-core", "@t3tools/provider-pi"],
-      "allowedEdges": [
-        "packages/secret-provider-onepassword/src/server/driver.ts -> @t3tools/provider-core/server/snapshotProbe",
-        "packages/source-control-bitbucket/src/server/BitbucketApi.ts -> @t3tools/provider-core/server/collectStreamText",
-        "packages/source-control-forgejo/src/server/ForgejoCli.ts -> @t3tools/provider-core/server/collectStreamText",
-        "packages/source-control-github/src/server/GitHubRest.ts -> @t3tools/provider-core/server/collectStreamText",
-        "packages/source-control-github/src/server/gitHubGraphQlClient.ts -> @t3tools/provider-core/server/collectStreamText"
-      ]
+      "allowedEdges": []
     },
     {
       "id": "shared-forge-definitions-pure",
@@ -429,6 +418,111 @@
       "includeTests": false,
       "forbidTargetPaths": ["apps/server/src/persistence/maintenance/**"],
       "allowedEdges": []
+    },
+    {
+      "id": "contracts-identity-bottom-layer",
+      "description": "Identity contracts must not import other contracts modules",
+      "from": ["packages/contracts/src/identity/**"],
+      "includeTests": false,
+      "forbidTargetPaths": ["packages/contracts/src/**"],
+      "excludeTargetPaths": ["packages/contracts/src/identity/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "contracts-domains-no-rpc-or-root-index",
+      "description": "Contracts domain folders must not import the root barrel or transport modules",
+      "from": [
+        "packages/contracts/src/identity/**",
+        "packages/contracts/src/orchestration/**",
+        "packages/contracts/src/providers/**",
+        "packages/contracts/src/projects/**",
+        "packages/contracts/src/source-control/**",
+        "packages/contracts/src/content/**",
+        "packages/contracts/src/environment/**",
+        "packages/contracts/src/device/**",
+        "packages/contracts/src/settings/**",
+        "packages/contracts/src/exodus/**"
+      ],
+      "includeTests": false,
+      "forbidTargetPaths": [
+        "packages/contracts/src/index.ts",
+        "packages/contracts/src/transport/**"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "shared-browser-safe-no-node",
+      "description": "Browser-safe shared modules must not import Node builtins, platform-node, effect/process, or Node-only shared modules",
+      "from": ["packages/shared/src/**"],
+      "excludeFrom": [
+        "packages/shared/src/host/node/**",
+        "packages/shared/src/host/process/HostProcess.ts",
+        "packages/shared/src/host/process/FeatureFlags.ts",
+        "packages/shared/src/host/process/spawnAndCollect.ts",
+        "packages/shared/src/host/process/AgentScope.ts",
+        "packages/shared/src/host/process/PtyAdapter.ts",
+        "packages/shared/src/host/observability/logging.ts",
+        "packages/shared/src/host/observability/observability.ts",
+        "packages/shared/src/host/observability/otelEnvironment.ts",
+        "packages/shared/src/persistence/**",
+        "packages/shared/src/relay/relayClient.ts",
+        "packages/shared/src/testing/**"
+      ],
+      "includeTests": false,
+      "forbidBuiltins": true,
+      "forbidSpecifiers": [
+        "^@effect/platform-node(?:/|$)",
+        "^effect/process(?:/|$)",
+        "^effect/testing(?:/|$)",
+        "^@effect/vitest(?:/|$)",
+        "^vite-plus(?:/|$)"
+      ],
+      "forbidTargetPaths": [
+        "packages/shared/src/host/node/**",
+        "packages/shared/src/host/process/HostProcess.ts",
+        "packages/shared/src/host/process/FeatureFlags.ts",
+        "packages/shared/src/host/process/spawnAndCollect.ts",
+        "packages/shared/src/host/process/AgentScope.ts",
+        "packages/shared/src/host/process/PtyAdapter.ts",
+        "packages/shared/src/host/observability/logging.ts",
+        "packages/shared/src/host/observability/observability.ts",
+        "packages/shared/src/host/observability/otelEnvironment.ts",
+        "packages/shared/src/persistence/**",
+        "packages/shared/src/relay/relayClient.ts",
+        "packages/shared/src/testing/**"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "shared-no-cross-workspace-imports",
+      "description": "Shared source modules must not import files or packages outside packages/shared/src and packages/contracts/src",
+      "from": ["packages/shared/src/**"],
+      "includeTests": false,
+      "forbidSpecifiers": ["^@t3tools/(?!shared(?:/|$)|contracts(?:/|$))", "^t3(?:/|$)"],
+      "forbidTargetPackages": ["t3"],
+      "forbidTargetPaths": ["**"],
+      "excludeTargetPaths": ["packages/shared/src/**", "packages/contracts/src/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "contracts-browser-safe-no-node",
+      "description": "Contracts source modules must stay pure and browser-safe with no Node builtins, Node-loading subpaths, or cross-workspace imports",
+      "from": ["packages/contracts/src/**"],
+      "includeTests": false,
+      "forbidBuiltins": true,
+      "forbidSpecifiers": [
+        "^@effect/platform-node(?:/|$)",
+        "^effect/process(?:/|$)",
+        "^effect/testing(?:/|$)",
+        "^@effect/vitest(?:/|$)",
+        "^vite-plus(?:/|$)",
+        "^@t3tools/(?!contracts(?:/|$))",
+        "^t3(?:/|$)"
+      ],
+      "forbidTargetPackages": ["t3"],
+      "forbidTargetPaths": ["**"],
+      "excludeTargetPaths": ["packages/contracts/src/**"],
+      "allowedEdges": []
     }
   ],
   "bannedDirectories": {
@@ -452,7 +546,9 @@
     "apps/server/src/codex",
     "apps/server/src/claude",
     "apps/server/src/provider/Layers/CodexAdapter.ts",
-    "apps/server/src/provider/Layers/ClaudeAdapter.ts"
+    "apps/server/src/provider/Layers/ClaudeAdapter.ts",
+    "packaging/aur",
+    ".github/triage"
   ],
   "sizeBudgets": {
     "roots": ["apps/*/src", "packages/*/src", "scripts"],
@@ -669,25 +765,9 @@
       "packages/client-runtime/src/work-log/commandLabel.ts": 1455,
       "packages/client-runtime/src/work-log/presentation.ts": 852,
       "packages/client-runtime/src/work-log/t3ToolSentences.ts": 876,
-      "packages/contracts/src/environmentHttp.ts": 1113,
-      "packages/contracts/src/ipc.ts": 1448,
-      "packages/contracts/src/orchestrationV2.ts": 4842,
-      "packages/contracts/src/orchestratorMcp.ts": 1010,
-      "packages/contracts/src/previewAutomation.ts": 1032,
-      "packages/contracts/src/pullRequest.ts": 1071,
-      "packages/contracts/src/relay.ts": 1343,
-      "packages/contracts/src/rpc.ts": 2552,
-      "packages/contracts/src/server.ts": 1045,
-      "packages/contracts/src/settings.ts": 1919,
       "packages/provider-core/src/server/adapter/ProviderAdapter.ts": 926,
       "packages/provider-core/src/server/maintenance/maintenanceResolver.ts": 1557,
       "packages/provider-pi/src/server/adapter.ts": 2789,
-      "packages/shared/src/nodeSqliteClient.ts": 1153,
-      "packages/shared/src/observability.ts": 889,
-      "packages/shared/src/paletteSearch.ts": 1297,
-      "packages/shared/src/shell.ts": 1299,
-      "packages/shared/src/terminalOutput.ts": 967,
-      "packages/shared/src/themePalettes.ts": 927,
       "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.ts": 1042,
       "packages/source-control-azure-devops/src/server/AzureDevOpsPullRequestCli.ts": 879,
       "packages/source-control-bitbucket/src/server/BitbucketApi.ts": 1261,
@@ -702,11 +782,24 @@
       "packages/source-control-gitlab/src/server/GitLabPullRequestCli.ts": 3072,
       "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts": 2316,
       "packages/ssh/src/tunnel.ts": 2285,
-      "scripts/build-desktop-artifact.ts": 4268,
-      "scripts/dev-runner.ts": 1053,
       "scripts/lib/third-party-licenses.ts": 1072,
-      "scripts/mobile-native-client.ts": 1430,
-      "scripts/mobile-showcase.ts": 1683
+      "packages/contracts/src/transport/environmentHttp.ts": 1113,
+      "packages/contracts/src/transport/ipc.ts": 1362,
+      "packages/contracts/src/orchestration/orchestratorMcp.ts": 1010,
+      "packages/contracts/src/device/previewAutomation.ts": 1032,
+      "packages/contracts/src/source-control/pullRequest.ts": 1071,
+      "packages/contracts/src/transport/relay.ts": 1343,
+      "packages/contracts/src/environment/server.ts": 1045,
+      "packages/contracts/src/settings/settings.ts": 1919,
+      "packages/shared/src/persistence/nodeSqliteClient.ts": 1153,
+      "packages/shared/src/host/observability/observability.ts": 889,
+      "packages/shared/src/content/search/paletteSearch.ts": 1297,
+      "packages/shared/src/host/node/shell.ts": 1299,
+      "packages/shared/src/host/terminal/terminalOutput.ts": 967,
+      "packages/shared/src/appearance/themePalettes.ts": 927,
+      "scripts/distribution/build-desktop-artifact.ts": 4268,
+      "scripts/dev/dev-runner.ts": 1053,
+      "scripts/mobile/mobile-native-client.ts": 1271
     }
   },
   "siblingBudgets": {
@@ -785,12 +878,9 @@
       "packages/client-runtime/src/connection": 21,
       "packages/client-runtime/src/device": 19,
       "packages/client-runtime/src/state": 113,
-      "packages/contracts/src": 79,
       "packages/contracts/src/exodus": 15,
-      "packages/shared/src": 160,
       "packages/source-control-azure-devops/src/server": 13,
       "packages/source-control-github/src/server": 26,
-      "scripts": 45,
       "scripts/lib": 20
     }
   },
@@ -1020,6 +1110,27 @@
       "directory": "apps/server/src",
       "includeTests": false,
       "allowedFiles": ["bin.ts", "binCli.ts", "binMain.ts", "config.ts", "server.ts"],
+      "legacyAllowedFiles": []
+    },
+    {
+      "id": "contracts-src-root",
+      "directory": "packages/contracts/src",
+      "includeTests": true,
+      "allowedFiles": ["index.ts"],
+      "legacyAllowedFiles": []
+    },
+    {
+      "id": "shared-src-root",
+      "directory": "packages/shared/src",
+      "includeTests": true,
+      "allowedFiles": [],
+      "legacyAllowedFiles": []
+    },
+    {
+      "id": "scripts-root",
+      "directory": "scripts",
+      "includeTests": true,
+      "allowedFiles": [],
       "legacyAllowedFiles": []
     }
   ],
