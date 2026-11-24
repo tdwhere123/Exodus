@@ -82,7 +82,7 @@ describe("mobile overview review status", () => {
 });
 
 describe("mobile review state spelling", () => {
-  it("reads GitHub's uppercase and Bitbucket's or GitCafe's lowercase verdicts alike", () => {
+  it("reads GitHub's uppercase and Bitbucket's lowercase verdicts alike", () => {
     expect(normalizedReviewState("APPROVED")).toBe("APPROVED");
     expect(normalizedReviewState("approved")).toBe("APPROVED");
     expect(normalizedReviewState("CHANGES_REQUESTED")).toBe("CHANGES_REQUESTED");

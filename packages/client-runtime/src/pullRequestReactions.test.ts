@@ -1,5 +1,4 @@
 import {
-  SourceControlProviderKind,
   type PullRequestDetail,
   type PullRequestReaction,
   type PullRequestReactionContent,
@@ -22,9 +21,8 @@ function reaction(overrides: Partial<PullRequestReaction> = {}): PullRequestReac
 }
 
 describe("comment reaction permissions", () => {
-  it("excludes only GitCafe review summaries from comment reactions", () => {
+  it("allows comment reactions when the host reports the capability", () => {
     const detail = {
-      provider: SourceControlProviderKind.make("gitcafe"),
       capabilities: {
         diff: true,
         comment: true,
@@ -35,17 +33,15 @@ describe("comment reaction permissions", () => {
         review: { inlineComment: true, reply: true, resolve: true, verdicts: [] },
         reviewers: { request: true, listCandidates: true },
       },
-    } satisfies Pick<PullRequestDetail, "provider" | "capabilities">;
+    } satisfies Pick<PullRequestDetail, "capabilities">;
 
-    expect(canReactPullRequestComment(detail, { kind: "issue-comment" })).toBe(true);
-    expect(canReactPullRequestComment(detail, { kind: "review-comment" })).toBe(true);
+    expect(canReactPullRequestComment(detail)).toBe(true);
     expect(
-      canReactPullRequestComment(
-        { ...detail, provider: SourceControlProviderKind.make("github") },
-        { kind: "review" },
-      ),
-    ).toBe(true);
-    expect(canReactPullRequestComment(detail, { kind: "review" })).toBe(false);
+      canReactPullRequestComment({
+        ...detail,
+        capabilities: { ...detail.capabilities, reactions: false },
+      }),
+    ).toBe(false);
   });
 });
 

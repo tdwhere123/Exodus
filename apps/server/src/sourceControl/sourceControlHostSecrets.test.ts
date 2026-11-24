@@ -25,8 +25,11 @@ const perHostHosts = {
 
 const hosts = {
   bitbucket: { email: "me@example.test", accessToken: source("bitbucket#token") },
-  gitcafe: { token: source("missing#token") },
   github: { tokens: { "github.com": "ghp_literal" } },
+};
+
+const unreadHosts = {
+  github: { tokens: { "ghe.acme.test": source("missing#token") } },
 };
 
 function countingResolver() {
@@ -62,8 +65,8 @@ it.effect(
 it.effect("keeps a reference the provider cannot read, so it never passes for an unset one", () =>
   Effect.gen(function* () {
     const { reads, resolver } = countingResolver();
-    const resolved = yield* resolveSourceControlHostSecrets(resolver, hosts, "gitcafe");
-    assert.deepEqual(resolved.gitcafe, { token: source("missing#token") });
+    const resolved = yield* resolveSourceControlHostSecrets(resolver, unreadHosts, "github");
+    assert.deepEqual(resolved.github, { tokens: { "ghe.acme.test": source("missing#token") } });
     assert.deepEqual(reads, ["missing#token"]);
   }),
 );
@@ -89,9 +92,9 @@ it.effect("replaces a per-host token reference and keeps the literal beside it",
 );
 
 it("collects the references held in credential fields and skips literal values", () => {
-  assert.deepEqual(collectSourceControlHostSecretReferences(hosts), [
+  assert.deepEqual(collectSourceControlHostSecretReferences(hosts), [source("bitbucket#token")]);
+  assert.deepEqual(collectSourceControlHostSecretReferences(unreadHosts), [
     source("missing#token"),
-    source("bitbucket#token"),
   ]);
   assert.deepEqual(collectSourceControlHostSecretReferences(perHostHosts), [
     source("github#token"),

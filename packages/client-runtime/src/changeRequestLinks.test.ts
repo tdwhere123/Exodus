@@ -102,27 +102,27 @@ describe("resolveChangeRequestLinkTarget", () => {
     repositoryIdentity: {
       canonicalKey,
       provider: SourceControlProviderKind.make(
-        canonicalKey.startsWith("git.cafe") ? "gitcafe" : "github",
+        canonicalKey.startsWith("gitlab.com") ? "gitlab" : "github",
       ),
       displayName: canonicalKey.split("/").slice(1).join("/"),
       locator: { source: "git-remote", remoteName: "origin", remoteUrl: `https://${canonicalKey}` },
     } satisfies RepositoryIdentity,
   });
-  const mirrored = project("mirrored", local, "git.cafe/acme/app");
+  const otherHost = project("other-host", local, "gitlab.com/acme/app");
   const sibling = project("sibling", local, "github.com/acme/tools");
   const elsewhere = project("elsewhere", remote, "github.com/acme/app");
-  const projects = [mirrored, sibling, elsewhere];
+  const projects = [otherHost, sibling, elsewhere];
   const loaded = () => true;
   const url = "https://github.com/acme/app/pull/7";
 
-  it("opens a mirror's link in its own environment under a project on the link's host", () => {
+  it("opens a link from another host using a project on the link's host", () => {
     expect(
       resolveChangeRequestLinkTarget({
         url,
         projects,
         configLoaded: loaded,
         environmentId: local,
-        projectId: mirrored.id,
+        projectId: otherHost.id,
         lendHostProject: true,
       }),
     ).toEqual({ project: sibling, host: "github.com", repository: "acme/app", number: 7 });
