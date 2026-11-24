@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import ts from "typescript-legacy";
 
 export const DEFAULT_IGNORE_DIRS = new Set(
-  "node_modules .git dist dist-electron .repos .t3 .exodus .codegraph .worktrees coverage build .alchemy .astro .tanstack vendor".split(
+  "node_modules .git dist dist-electron .repos .t3 .exodus .codegraph .worktrees coverage build .alchemy .astro .generated .tanstack vendor".split(
     " ",
   ),
 );

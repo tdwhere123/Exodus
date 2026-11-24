@@ -483,9 +483,24 @@ it("checks changed source paths through the Windows launcher", () => {
   });
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "run" && args.includes("typecheck"))).toBe(true);
+  expect(calls.map(({ args }) => args)).toContainEqual([
+    "exec",
+    "node",
+    "scripts/ci/check-repository-structure.mjs",
+  ]);
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);
   expect(result.stdout).toContain("fixture stdout: lint");
   expect(result.stdout).toContain("fixture stderr: lint");
+});
+
+it("runs the repository structure check when only the structure policy changes", () => {
+  using project = launcherFixture();
+  project.write("scripts/ci/repository-structure-policy.json", "{}\n");
+  const result = project.run();
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  const commands = project.calls().map(({ args }) => args);
+  expect(commands).toContainEqual(["exec", "node", "scripts/ci/check-repository-structure.mjs"]);
+  expect(commands.some((args) => args[0] === "lint")).toBe(false);
 });
 
 it("lints an Astro component and runs knip when only it changed", () => {

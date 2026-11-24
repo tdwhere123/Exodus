@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - hashes inputs with node:crypto and sizes the budget with node:os.
 // Runs CI's fast checks for this branch's changes: format and lint of the
-// changed files, knip, generated GraphQL operations, typecheck of the affected
-// packages and their dependents, the test files beside the changed files, and
-// the cross-file checks those miss (agent context budget, React Compiler
-// coverage of the changed client files).
+// changed files, knip, repository structure, generated GraphQL operations,
+// typecheck of the affected packages and their dependents, the test files
+// beside the changed files, and the cross-file checks those miss (agent
+// context budget, React Compiler coverage of the changed client files).
 // A dependency change also gets the unused-patch install check below. CI still
 // runs the full test suites and the jobs listed in the summary.
 //
@@ -408,6 +408,16 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const runKnip = files.some(
     (file) => CODE.test(file) || path.basename(file) === "package.json" || file === "knip.jsonc",
   );
+  // Structure policy is repo-wide. Any code, manifest, or structure-scanner
+  // change can introduce a cycle, rank inversion, or stale ratchet.
+  const runStructure = files.some(
+    (file) =>
+      CODE.test(file) ||
+      path.basename(file) === "package.json" ||
+      file === "scripts/ci/repository-structure-policy.json" ||
+      file === "scripts/ci/check-repository-structure.mjs" ||
+      file.startsWith("scripts/ci/structure"),
+  );
   // CI runs knip:check as a task that depends on one script per pass. The passes
   // do not depend on each other, so they run side by side here.
   const rootPackage = yield* fs
@@ -519,6 +529,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(runKnip
       ? knipPasses.map((args, index) => command(`knip ${index + 1}/${knipPasses.length}`, args))
       : []),
+    ...(runStructure
+      ? [command("check:structure", ["exec", "node", "scripts/ci/check-repository-structure.mjs"])]
+      : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
@@ -602,6 +615,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   if (ciOnly.length > 0) summary.push(`  CI also runs: ${ciOnly.join(", ")}`);
   if (!runPatchCheck) summary.push("  unused patch check skipped: no dependency files changed");
   if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  if (!runStructure) summary.push("  check:structure skipped: no code or structure policy changed");
   yield* Console.log(`\n${summary.join("\n")}`);
 
   if (results.some((result) => result.outcome !== "pass")) return false;

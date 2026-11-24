@@ -230,6 +230,17 @@ describe("AST extraction and workspace resolution", () => {
     });
     expect(bySpec.get("node:fs")?.isBuiltin).toBe(true);
   });
+
+  it("does not scan gitignored generated bundles under .generated or .astro", async () => {
+    const { graph } = await loadModules();
+    using fixture = createFixture({
+      "apps/mobile/src/ok.ts": "export const ok = 1;\n",
+      "apps/mobile/.generated/preview-stream/index.js": "var B0=1;export{B0};\n",
+      "apps/web/.astro/generated.js": "export const generated = 1;\n",
+    });
+    const result = graph.collectRepositoryGraph(fixture.root);
+    expect([...result.files.keys()]).toEqual(["apps/mobile/src/ok.ts"]);
+  });
 });
 
 describe("Rule 1: Cycles (Tarjan SCC) and ratchets", () => {

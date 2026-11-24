@@ -7,8 +7,8 @@ Product `build`, `typecheck`, and `test` must not import `.do-it/`.
 Pinned toolchain and T3 SHA live in [`pins.json`](../../pins.json). Do not
 duplicate version numbers here.
 
-| Page | Owns |
-| --- | --- |
+| Page                                 | Owns                                                  |
+| ------------------------------------ | ----------------------------------------------------- |
 | [fork-baseline.md](fork-baseline.md) | T3 baseline SHA, module map, T3/Pi core-change ledger |
 
 ## Full verification gates
@@ -21,12 +21,14 @@ pnpm install
 pnpm build
 pnpm typecheck
 pnpm lint
+pnpm check:structure
 pnpm test
 ```
 
 `pnpm check:changed` is the fast changed-file gate (format, lint, knip,
-affected typecheck and tests). Use it while iterating on a slice. It is not
-a substitute for the full commands above after integration.
+repository structure, affected typecheck and tests). Use it while iterating
+on a slice. It is not a substitute for the full commands above after
+integration.
 
 Iterate on a few files with `vp test run <files>`. Typecheck a package
 through `vp run typecheck` (each package runs `effect-tsgo tsrs --noEmit`).
