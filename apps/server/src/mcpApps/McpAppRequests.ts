@@ -60,7 +60,7 @@ const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-  const modelContext = yield* McpAppModelContext.McpAppModelContext;
+  const modelContext = yield* Effect.serviceOption(McpAppModelContext.McpAppModelContext);
 
   const fail = (threadId: ThreadId, reason: McpAppRequestError["reason"], cause?: unknown) =>
     new McpAppRequestError({ threadId, reason, ...(cause === undefined ? {} : { cause }) });
@@ -185,6 +185,9 @@ const make = Effect.gen(function* () {
   const updateModelContext = Effect.fn("McpAppRequests.updateModelContext")(function* (
     input: McpAppUpdateModelContextInput,
   ) {
+    if (Option.isNone(modelContext)) {
+      return yield* fail(input.threadId, "model-context-unsupported");
+    }
     const { app } = yield* resolveApp(input);
     // Context belongs only to the app's thread or its descendants.
     if (!(yield* descendsFrom(input.conversationThreadId, input.threadId))) {
@@ -208,7 +211,7 @@ const make = Effect.gen(function* () {
         new Error("Model context is too large."),
       );
     }
-    yield* modelContext
+    yield* modelContext.value
       .set({
         threadId: input.conversationThreadId,
         itemId: input.itemId,

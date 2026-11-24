@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import {
   makeMcpAppHost,
@@ -36,6 +37,7 @@ import { cn } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
+import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { observeResize } from "~/lib/observeResize";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
@@ -103,6 +105,9 @@ export function McpAppFrame(props: {
   const [displayMode, setDisplayMode] = useState<McpAppDisplayMode>("inline");
   const [closed, setClosed] = useState(false);
   const [documentGeneration, setDocumentGeneration] = useState(0);
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const supportsModelContext = config?.environment.capabilities?.mcpAppModelContext === true;
+  const documentKey = `${documentGeneration}:${supportsModelContext}`;
   // Closing and reopening replaces the box, which re-attaches this.
   const attachBox = (box: HTMLDivElement) => {
     boxRef.current = box;
@@ -217,10 +222,10 @@ export function McpAppFrame(props: {
   };
 
   // Navigation retains the frame window; reject second loads to prevent impersonation.
-  const loads = useRef({ generation: 0, count: 0 });
+  const loads = useRef({ key: documentKey, count: 0 });
   const onFrameLoad = () => {
-    if (loads.current.generation !== documentGeneration) {
-      loads.current = { generation: documentGeneration, count: 0 };
+    if (loads.current.key !== documentKey) {
+      loads.current = { key: documentKey, count: 0 };
     }
     loads.current.count += 1;
     if (loads.current.count > 1) {
@@ -324,18 +329,22 @@ export function McpAppFrame(props: {
         if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         await send(text);
       },
-      updateModelContext: async (context) => {
-        const { environmentId, input } = scope();
-        const result = await readLive().updateModelContext({
-          environmentId,
-          input: {
-            ...input,
-            ...context,
-            conversationThreadId: readLive().props.conversationThreadId,
-          },
-        });
-        if (result._tag !== "Success") throw commandFailure(result);
-      },
+      ...(supportsModelContext
+        ? {
+            updateModelContext: async (context) => {
+              const { environmentId, input } = scope();
+              const result = await readLive().updateModelContext({
+                environmentId,
+                input: {
+                  ...input,
+                  ...context,
+                  conversationThreadId: readLive().props.conversationThreadId,
+                },
+              });
+              if (result._tag !== "Success") throw commandFailure(result);
+            },
+          }
+        : {}),
       requestDisplayMode: async (mode) => {
         const otherFullscreen = document.querySelector("[data-mcp-app-fullscreen]");
         if (
@@ -423,7 +432,7 @@ export function McpAppFrame(props: {
   useEffect(() => {
     if (toolCall !== undefined) hostRef.current?.setToolCall(toolCall);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Each new document needs the call.
-  }, [toolCall, src, documentGeneration]);
+  }, [toolCall, src, documentKey]);
 
   if (closed) {
     return (
@@ -493,6 +502,7 @@ export function McpAppFrame(props: {
           </p>
         ) : src !== null ? (
           <iframe
+            key={documentKey}
             ref={attachFrame}
             src={src}
             title={gt("{server} app", { server: app.server })}

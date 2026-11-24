@@ -87,6 +87,7 @@ import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
+import * as McpAppModelContext from "./mcpApps/McpAppModelContext.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1048,8 +1049,9 @@ vi.mock(import("./mcpApps/McpAppRequests.ts"), async (importOriginal) => {
   };
 });
 
-it.effect("loads MCP App requests on the first authorized WebSocket RPC", () =>
+it.effect.each([false, true])("gates MCP app WebSocket updates when enabled=%s", (enabled) =>
   Effect.gen(function* () {
+    mcpAppRequestsBuilt.mockClear();
     const threadId = ThreadId.make("thread:mcp-app");
     const itemId = TurnItemId.make("item:mcp-app");
     const now = yield* DateTime.now;
@@ -1134,19 +1136,26 @@ it.effect("loads MCP App requests on the first authorized WebSocket RPC", () =>
 
     const operator = yield* connect([AuthOrchestrationOperateScope]);
     assert.equal(mcpAppRequestsBuilt.mock.calls.length, 0);
-    yield* operator[method](input);
+    if (enabled) {
+      yield* operator[method](input);
+    } else {
+      assert.include(yield* operator[method](input).pipe(Effect.flip), {
+        _tag: "McpAppRequestError",
+        reason: "model-context-unsupported",
+      });
+    }
     assert.equal(mcpAppRequestsBuilt.mock.calls.length, 1);
-    assert.deepEqual(lookup.mock.calls, [[{ threadId, itemId }]]);
+    assert.deepEqual(lookup.mock.calls, enabled ? [[{ threadId, itemId }]] : []);
     assert.deepEqual(
-      yield* sql`
-      SELECT text FROM mcp_app_model_context WHERE thread_id = ${threadId} AND item_id = ${itemId}
-    `,
-      [{ text: "Forecast updated" }],
+      yield* sql`SELECT thread_id, item_id, text FROM mcp_app_model_context`.withoutTransform,
+      enabled ? [{ thread_id: threadId, item_id: itemId, text: "Forecast updated" }] : [],
     );
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
+        (enabled ? McpAppModelContext.layer : Layer.empty).pipe(
+          Layer.provideMerge(Layer.fresh(layerConfigSources)),
+        ),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ServerBrowser.ServerBrowser)({}),
       ),
