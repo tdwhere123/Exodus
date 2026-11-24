@@ -10,4 +10,5 @@ export * from "./sources.ts";
 export * from "./experience.ts";
 export * from "./execution.ts";
 export * from "./authorization.ts";
+export * from "./persona.ts";
 export * from "./rpc.ts";
