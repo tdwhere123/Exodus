@@ -29,7 +29,7 @@ import {
   isPrivateNetworkAddress,
   isVirtualInterface,
   WINDOWS_HOST_ADAPTER_MAC,
-} from "../startupAccess.ts";
+} from "../host/startup/startupAccess.ts";
 
 type NetworkInterfacesMap = ReturnType<typeof NodeOS.networkInterfaces>;
 

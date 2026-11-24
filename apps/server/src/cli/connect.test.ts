@@ -26,7 +26,7 @@ import {
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
-} from "../serverRuntimeState.ts";
+} from "../host/startup/serverRuntimeState.ts";
 import { acquireRelayClientForLink } from "./connect.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 

@@ -19,7 +19,7 @@ import type * as ServerConfig from "../config.ts";
 import type * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "../environment/RemoteOpenTargets.ts";
 import type * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import type * as Keybindings from "../keybindings.ts";
+import type * as Keybindings from "../settings/keybindings.ts";
 import type * as EventLoopMonitor from "../observability/EventLoopMonitor.ts";
 import type * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import type * as ProjectService from "../project/ProjectService.ts";

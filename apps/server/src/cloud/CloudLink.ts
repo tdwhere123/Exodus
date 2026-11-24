@@ -66,7 +66,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import { makeRelayEnvironmentClient } from "../relay/relayEnvironmentClient.ts";
-import { loopbackUrlHostForAddress } from "../startupAccess.ts";
+import { loopbackUrlHostForAddress } from "../host/startup/startupAccess.ts";
 import {
   type CliDesiredLinkMode,
   dropRevokedCloudLink,

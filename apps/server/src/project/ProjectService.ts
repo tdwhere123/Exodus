@@ -40,8 +40,8 @@ import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecuto
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
-import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
-import * as ProcessRunner from "../processRunner.ts";
+import { makeIsManagedWorktreePath } from "../workspace/worktreesDirectory.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import { makeIsWorktreeContainer } from "./worktreeContainer.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";

@@ -30,13 +30,13 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
 import * as ServiceLauncherClient from "../cloud/serviceLauncherClient.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as ServerOwnership from "../serverOwnership.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
+import * as ServerOwnership from "../host/service/serverOwnership.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
   type PersistedServerRuntimeState,
-} from "../serverRuntimeState.ts";
+} from "../host/startup/serverRuntimeState.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import {
   DevServerNotProxiableError,

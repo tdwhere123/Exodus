@@ -17,14 +17,14 @@ import * as Schema from "effect/Schema";
 
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
-import * as ProcessRunner from "../processRunner.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 import {
   serviceLauncherIsRunning,
   serviceLauncherLockPath,
   serviceTaskName,
   waitForServiceLauncherExit,
-} from "../serviceLauncher.ts";
+} from "../host/service/serviceLauncher.ts";
 import {
   ensurePinnedRuntimeInstalled,
   launcherOwnsVersionsDir,

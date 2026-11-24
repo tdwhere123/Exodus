@@ -1,4 +1,4 @@
-import * as DocumentText from "../provider/DocumentText.ts";
+import * as DocumentText from "../attachments/DocumentText.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -26,7 +26,7 @@ import {
   createAttachmentId,
   createPendingAttachmentId,
   resolveAttachmentPath,
-} from "../attachmentStore.ts";
+} from "../attachments/attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {

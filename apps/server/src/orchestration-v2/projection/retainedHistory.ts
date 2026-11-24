@@ -4,7 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
-import { threadHtmlRenderAttachmentIds } from "../../attachmentStore.ts";
+import { threadHtmlRenderAttachmentIds } from "../../attachments/attachmentStore.ts";
 import {
   DEFERRED_WORK_ITEM_TYPES,
   THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT,

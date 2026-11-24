@@ -1,4 +1,7 @@
-import { type LauncherOptions, main as runServiceLauncher } from "../serviceLauncher.ts";
+import {
+  type LauncherOptions,
+  main as runServiceLauncher,
+} from "../host/service/serviceLauncher.ts";
 
 /** The flags a Windows task passes, parsed here so the launcher starts without the full CLI. */
 export function parseServiceLauncherArgs(args: ReadonlyArray<string>): LauncherOptions | undefined {

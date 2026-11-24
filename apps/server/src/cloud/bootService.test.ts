@@ -18,8 +18,8 @@ import { HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
 
-import * as ProcessRunner from "../processRunner.ts";
-import { serviceLauncherLockPath } from "../serviceLauncher.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
+import { serviceLauncherLockPath } from "../host/service/serviceLauncher.ts";
 import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import {
@@ -1091,7 +1091,7 @@ fs.readFile = async (...args) => {
   return contents;
 };
 syncBuiltinESMExports();
-const { Launcher, readServiceState } = await import(${JSON.stringify(import.meta.resolve("../serviceLauncher.ts"))});
+const { Launcher, readServiceState } = await import(${JSON.stringify(import.meta.resolve("../host/service/serviceLauncher.ts"))});
 const launcher = new Launcher(${JSON.stringify(plan.baseDir)}, await readServiceState(${JSON.stringify(statePath)}), {
   serviceUnit: { path: ${JSON.stringify(plan.unitPath)}, reload: async () => {} },
 });

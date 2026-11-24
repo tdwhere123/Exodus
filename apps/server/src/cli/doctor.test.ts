@@ -13,9 +13,9 @@ import * as TestConsole from "effect/testing/TestConsole";
 import * as BootService from "../cloud/bootService.ts";
 import { runDoctor } from "./doctor.ts";
 import { DatabaseMaintenance } from "../persistence/DatabaseMaintenance.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import { acquireServerOwnership } from "../serverOwnership.ts";
-import { makePersistedServerRuntimeState } from "../serverRuntimeState.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
+import { acquireServerOwnership } from "../host/service/serverOwnership.ts";
+import { makePersistedServerRuntimeState } from "../host/startup/serverRuntimeState.ts";
 
 // An empty home, so no boot service unit installed on this machine is read.
 const layerHost = Layer.mergeAll(

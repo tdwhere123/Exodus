@@ -44,7 +44,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
-} from "../serverRuntimeState.ts";
+} from "../host/startup/serverRuntimeState.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 

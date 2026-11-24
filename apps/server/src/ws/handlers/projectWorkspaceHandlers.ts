@@ -39,9 +39,9 @@ import {
   attachmentRelativePath,
   chatAttachmentStableKey,
   createDeterministicAttachmentId,
-} from "../../attachmentStore.ts";
+} from "../../attachments/attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
-import { parseBase64DataUrl } from "../../imageMime.ts";
+import { parseBase64DataUrl } from "../../attachments/imageMime.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ExternalLauncher from "../../process/externalLauncher.ts";
@@ -52,7 +52,7 @@ import { mutateProjectWithClone } from "../../project/ProjectMutation.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as ScratchThreadPromotion from "../../project/ScratchThreadPromotion.ts";
-import * as ServerRuntimeStartup from "../../serverRuntimeStartup.ts";
+import * as ServerRuntimeStartup from "../../host/startup/serverRuntimeStartup.ts";
 import type * as KnownWorkspaces from "../../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as WorkspaceEntries from "../../workspace/WorkspaceEntries.ts";

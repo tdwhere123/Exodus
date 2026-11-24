@@ -13,9 +13,9 @@ import {
   PENDING_ATTACHMENT_THREAD_SEGMENT,
   planAttachmentClaim,
   resolveAttachmentPath,
-} from "../attachmentStore.ts";
+} from "../attachments/attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
+import * as DocumentText from "../attachments/DocumentText.ts";
 
 export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimError>()(
   "AttachmentClaimError",

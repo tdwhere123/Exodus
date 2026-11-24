@@ -49,9 +49,9 @@ import {
 } from "../../orchestration-v2/threadHistoryPaging.ts";
 import { readWorkflowScript } from "../../orchestration-v2/workflowScriptQuery.ts";
 import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
-import * as DocumentText from "../../provider/DocumentText.ts";
+import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
-import * as ServerRuntimeStartup from "../../serverRuntimeStartup.ts";
+import * as ServerRuntimeStartup from "../../host/startup/serverRuntimeStartup.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import type { CoreWsRpcGroup } from "../rpcSessionSetup.ts";
 import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../shellStreams.ts";

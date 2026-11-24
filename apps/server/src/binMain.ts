@@ -1,13 +1,13 @@
-import { enableCliCompileCache } from "./cliCompileCache.ts";
+import { enableCliCompileCache } from "./cli/cliCompileCache.ts";
 
 // Packaged builds load this graph with require(esm): top-level await anywhere in it breaks them.
 export async function runCliCommand() {
   const command = process.argv[2];
   // Install the socket guard before importing code that can open outbound connections.
-  const { ignoreMacosTypeOfServiceEinval } = await import("./outboundHttp.ts");
+  const { ignoreMacosTypeOfServiceEinval } = await import("./http/outboundHttp.ts");
   ignoreMacosTypeOfServiceEinval();
   if (command === "__document-text") {
-    const { extractDocumentText } = await import("./provider/documentTextWorker.ts");
+    const { extractDocumentText } = await import("./attachments/documentTextWorker.ts");
     try {
       process.stdout.write(await extractDocumentText(process.argv[3]!, process.argv[4]!));
     } catch (error) {

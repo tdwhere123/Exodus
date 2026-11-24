@@ -52,7 +52,7 @@ import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
-import * as DocumentText from "../../provider/DocumentText.ts";
+import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";

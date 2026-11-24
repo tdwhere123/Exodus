@@ -13,12 +13,12 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as ServerOwnership from "../serverOwnership.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
+import * as ServerOwnership from "../host/service/serverOwnership.ts";
 import {
   clearPersistedServerRuntimeState,
   readLiveServerRuntimeState,
-} from "../serverRuntimeState.ts";
+} from "../host/startup/serverRuntimeState.ts";
 
 export class RunningServerUnreachableError extends Schema.TaggedError<RunningServerUnreachableError>()(
   "RunningServerUnreachableError",

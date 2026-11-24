@@ -30,7 +30,7 @@ import {
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import { rpcInitialItems } from "../rpcInitialItems.ts";
+import { rpcInitialItems } from "./rpcInitialItems.ts";
 
 export interface SubscribeOrchestrationV2ThreadInput {
   readonly threadId: ThreadId;

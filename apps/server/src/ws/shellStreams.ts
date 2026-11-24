@@ -34,7 +34,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { rpcInitialItems } from "../rpcInitialItems.ts";
+import { rpcInitialItems } from "./rpcInitialItems.ts";
 
 export interface SubscribeOrchestrationV2ShellInput {
   readonly afterSequence?: number | undefined;

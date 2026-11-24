@@ -15,7 +15,7 @@ import { migrationManifest, runMigrations } from "./persistence/Migrations.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
-} from "./serverRuntimeState.ts";
+} from "./host/startup/serverRuntimeState.ts";
 
 it.live("keeps migration warnings out of JSON thread output", () =>
   Effect.gen(function* () {
