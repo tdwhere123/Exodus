@@ -25,7 +25,7 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as SourceControlProviderRegistry from "../../sourceControl/SourceControlProviderRegistry.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import * as TextGenerators from "../../textGeneration/TextGenerators.ts";

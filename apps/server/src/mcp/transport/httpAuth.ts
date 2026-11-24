@@ -29,10 +29,10 @@ import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import * as ExecutionPermitHttp from "../../exodus/authorization/ExecutionPermitHttp.ts";
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
-import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
 import { requestUrl } from "../../http/requestUrl.ts";
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpSessionRegistry from "../McpSessionRegistry.ts";
 

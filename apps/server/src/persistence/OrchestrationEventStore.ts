@@ -28,7 +28,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
-import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
+import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/live/LiveStreamBudget.ts";
 import * as ExodusEvents from "../exodus/persistence/DomainEvents.ts";
 
 import {

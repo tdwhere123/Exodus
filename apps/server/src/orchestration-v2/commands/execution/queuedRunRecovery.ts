@@ -25,15 +25,18 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { isActiveRun, type CommandPolicyCapabilityUnsupportedError } from "../../CommandPolicy.ts";
-import type { EffectOutboxV2, PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import type { EventSinkV2Error } from "../../EventSink.ts";
-import { modelSwitchSince } from "../../modelSwitch.ts";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderSwitchPlanV2 } from "../../ProviderSwitchService.ts";
-import { continuationStartRetryDelayMs } from "../../RestartBackgroundNote.ts";
-import type { ThreadCommandExecutor } from "../../ThreadCommandExecutor.ts";
-import { forkTransferSupersededEvent } from "../contextTransferState.ts";
+import {
+  isActiveRun,
+  type CommandPolicyCapabilityUnsupportedError,
+} from "../../policy/CommandPolicy.ts";
+import type { EffectOutboxV2, PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type { EventSinkV2Error } from "../../commit/EventSink.ts";
+import { modelSwitchSince } from "../../policy/modelSwitch.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderSwitchPlanV2 } from "../../sessions/ProviderSwitchService.ts";
+import { continuationStartRetryDelayMs } from "../../policy/messages/RestartBackgroundNote.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import { forkTransferSupersededEvent } from "../thread/contextTransferState.ts";
 import type { OrchestratorV2DispatchResult } from "../dispatchPlan.ts";
 import {
   mapDispatchError,
@@ -41,7 +44,7 @@ import {
   type OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "../errors.ts";
-import { worktreeSetupPending } from "../queueMutations.ts";
+import { worktreeSetupPending } from "./queueMutations.ts";
 
 export type WriteQueueEvents = (
   events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,

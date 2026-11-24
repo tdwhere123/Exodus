@@ -28,7 +28,7 @@ import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as DefectReporter from "../observability/DefectReporter.ts";
 import * as OtlpEndpointCheck from "../observability/OtlpEndpointCheck.ts";
 import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
-import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
+import * as ThreadIssueService from "../orchestration-v2/threads/ThreadIssueService.ts";
 import * as PeerClientPairing from "../peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";

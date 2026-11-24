@@ -13,7 +13,7 @@ import { ExodusToolkit, layerExodusHandlers } from "../exodus/mcp/index.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import { MCP_HTTP_PATH } from "../http/httpCors.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
-import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
+import * as ThreadCommandExecutor from "../orchestration-v2/commit/ThreadCommandExecutor.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";

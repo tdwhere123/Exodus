@@ -11,7 +11,7 @@ import {
   THREAD_HISTORY_MAX_RAW_TURNS,
   THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
-} from "../threadHistoryPaging.ts";
+} from "../history/threadHistoryPaging.ts";
 import { parseEncodedPayload } from "./codecs.ts";
 import { ProjectionStoreReadError } from "./errors.ts";
 import { conversationIndexExcludedTypes } from "./timelineIndex.ts";

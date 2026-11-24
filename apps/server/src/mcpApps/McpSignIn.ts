@@ -13,8 +13,8 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderSessionManager from "../orchestration-v2/sessions/ProviderSessionManager.ts";
+import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 
 /**
  * Signs an agent's MCP server in through the session that reported it needs

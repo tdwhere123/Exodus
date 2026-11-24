@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool } from "effect/ai";
 
 import * as ServerConfig from "../../config.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import { advertisedJsonSchema } from "../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../PreviewAutomationBroker.ts";

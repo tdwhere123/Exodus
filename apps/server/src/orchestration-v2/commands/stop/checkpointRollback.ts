@@ -15,14 +15,14 @@ import type * as TaskFolderStore from "../../../workspace/TaskFolderStore.ts";
 import {
   isCheckpointRestoreIsolated,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
-} from "../../CheckpointRestoreSafety.ts";
-import type { CommandPolicyV2 } from "../../CommandPolicy.ts";
-import type { PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import type * as ProjectStore from "../../ProjectStore.ts";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../ProviderAdapterRegistry.ts";
+} from "../../checkpoints/CheckpointRestoreSafety.ts";
+import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
+import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import type * as ProjectStore from "../../projects/ProjectStore.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import { emitCommandEvent, loadCommandProjection } from "../context.ts";
-import { providerTurnForRun } from "../contextTransferState.ts";
+import { providerTurnForRun } from "../thread/contextTransferState.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,

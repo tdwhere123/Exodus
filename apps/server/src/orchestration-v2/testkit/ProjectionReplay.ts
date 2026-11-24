@@ -7,8 +7,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as EventStore from "../EventStore.ts";
-import * as ProjectionStore from "../ProjectionStore.ts";
+import * as EventStore from "../journal/EventStore.ts";
+import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 export interface ProjectionReplayVerification {
   readonly valid: boolean;

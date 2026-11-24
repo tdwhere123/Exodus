@@ -26,12 +26,12 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
+import * as PullRequestSyncReactor from "../orchestration-v2/reactions/PullRequestSyncReactor.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as PullRequestMutationCoordinator from "./PullRequestMutationCoordinator.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";

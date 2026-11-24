@@ -11,8 +11,8 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
+import { ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION } from "../orchestration-v2/projection/ProjectionStore.ts";
 import {
   bufferShellLiveStream,
   canResumeShellFrom,
@@ -29,8 +29,8 @@ import {
   skipUnchangedThreadShells,
   toShellApplicationEvent,
   type ShellApplicationEvent,
-} from "../orchestration-v2/ShellStream.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+} from "../orchestration-v2/streams/ShellStream.ts";
+import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";

@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { encodeThreadHistoryCursor } from "../../threadHistoryPaging.ts";
+import { encodeThreadHistoryCursor } from "../../history/threadHistoryPaging.ts";
 import {
   decodeCheckpointPayload,
   decodeCheckpointScopePayload,

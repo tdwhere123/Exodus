@@ -46,7 +46,7 @@ import * as ProviderInstallationGate from "../installation/ProviderInstallationG
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ServerConfig from "../../config.ts";
-import * as ServerSettingsModule from "../../serverSettings.ts";
+import * as ServerSettingsModule from "../../settings/serverSettings.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import {
   readProviderStatusCache,

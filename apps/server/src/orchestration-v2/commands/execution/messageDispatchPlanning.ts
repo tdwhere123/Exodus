@@ -11,9 +11,9 @@ import {
   isActiveRun,
   resolveMessageDispatch,
   resolveMessageDispatchIntent,
-} from "../../CommandPolicy.ts";
-import { isBufferedProviderNotification } from "../../NotificationMailbox.ts";
-import { worktreeSetupPending } from "../queueMutations.ts";
+} from "../../policy/CommandPolicy.ts";
+import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
+import { worktreeSetupPending } from "./queueMutations.ts";
 import { followsCurrentConversation, queueTailModelSelection } from "./queuedRunStart.ts";
 
 export type MessageDispatchCommand = Extract<

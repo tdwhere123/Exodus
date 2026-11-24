@@ -9,12 +9,12 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { DELEGATED_TASK_MESSAGE_CONDITION } from "../../delegatedTaskMessage.ts";
+import { DELEGATED_TASK_MESSAGE_CONDITION } from "../../policy/messages/delegatedTaskMessage.ts";
 import {
   anchorsModelSwitch,
   isModelSwitchCandidate,
   isShownUserMessageItem,
-} from "../../modelSwitch.ts";
+} from "../../policy/modelSwitch.ts";
 import { decodeRows, decodeTurnItemPayload, encodeIdList, type PayloadRow } from "../codecs.ts";
 import { conversationIndexExcludedTypes } from "../timelineIndex.ts";
 import type { ProjectionRecordField, ProjectionRecordFilter } from "./delegatedQueries.ts";

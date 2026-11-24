@@ -21,14 +21,14 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import type { CommandPolicyV2 } from "../../CommandPolicy.ts";
+import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type {
   OrchestrationEffectRequestV2,
   PendingOrchestrationEffectV2,
-} from "../../EffectOutbox.ts";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderSessionManagerV2 } from "../../ProviderSessionManager.ts";
-import { USER_STOP_REASON } from "../../RunExecutionService.ts";
+} from "../../journal/EffectOutbox.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
+import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
 import {
   emitCommandEvent,
   getProjectionWithPendingCommandEvents,
@@ -42,7 +42,7 @@ import {
   OrchestratorProviderAdapterError,
   type OrchestratorV2Error,
 } from "../errors.ts";
-import { WORKSPACE_PREPARATION_INPUT } from "../threadLifecycle.ts";
+import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import type { makeBackgroundSettle } from "./backgroundSettle.ts";
 
 /** Stop ended this task, so its result is not delivered to the parent agent. */

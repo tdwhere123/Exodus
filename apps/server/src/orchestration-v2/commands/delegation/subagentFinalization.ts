@@ -25,21 +25,24 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import type { EffectOutboxV2 } from "../../EffectOutbox.ts";
-import type { ProjectionStoreV2, ProjectionStoreV2Error } from "../../ProjectionStore.ts";
+import type { EffectOutboxV2 } from "../../journal/EffectOutbox.ts";
+import type {
+  ProjectionStoreV2,
+  ProjectionStoreV2Error,
+} from "../../projection/ProjectionStore.ts";
 import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
   delegatedTaskRuns,
   runOutcome,
-} from "../../RestartBackgroundNote.ts";
-import type { ThreadCommandExecutor } from "../../ThreadCommandExecutor.ts";
+} from "../../policy/messages/RestartBackgroundNote.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import {
   contextSourcePointForRun,
   type DelegatedChildControls,
   ranSince,
   reportRunsRead,
-} from "../contextTransferState.ts";
+} from "../thread/contextTransferState.ts";
 import type { OrchestratorV2DispatchResult } from "../dispatchPlan.ts";
 import type { OrchestratorV2Error } from "../errors.ts";
 import {

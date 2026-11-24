@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
-import { encodeThreadHistoryCursor } from "../threadHistoryPaging.ts";
+import { encodeThreadHistoryCursor } from "../history/threadHistoryPaging.ts";
 import { encodeThreadPayload, encodeTurnItemPayload } from "./codecs.ts";
 import { ProjectionStoreReadError } from "./errors.ts";
 import { makeHistoryWindow } from "./historyWindow.ts";

@@ -5,8 +5,8 @@ import { authorizeTarget } from "../../exodus/authorization/McpAccess.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
-} from "../../orchestration-v2/ProjectionStore.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+} from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,

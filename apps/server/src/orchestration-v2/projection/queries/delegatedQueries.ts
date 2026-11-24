@@ -24,7 +24,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
   JAVASCRIPT_TRIM_WHITESPACE,
-} from "../../deferredCommandMessage.ts";
+} from "../../policy/messages/deferredCommandMessage.ts";
 import {
   decodeCheckpointScopePayload,
   decodeContextHandoffPayload,

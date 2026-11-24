@@ -17,9 +17,9 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { runOutcome } from "../../orchestration-v2/RestartBackgroundNote.ts";
-import type * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacingErrors.ts";
+import { runOutcome } from "../../orchestration-v2/policy/messages/RestartBackgroundNote.ts";
+import type * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import { userFacingDispatchErrorMessage } from "../../orchestration-v2/policy/messages/UserFacingErrors.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import { type McpInvocationScope, threadLinkFor } from "../McpInvocationContext.ts";
 import {

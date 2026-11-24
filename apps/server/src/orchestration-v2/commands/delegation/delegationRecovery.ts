@@ -10,14 +10,14 @@ import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentPro
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
   delegatedTaskRuns,
   runOutcome,
-} from "../../RestartBackgroundNote.ts";
-import type { ThreadCommandExecutor } from "../../ThreadCommandExecutor.ts";
+} from "../../policy/messages/RestartBackgroundNote.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import type { makeCommandRouter } from "../commandRouter.ts";
 import { commandThreadId, type OrchestratorV2DispatchResult } from "../dispatchPlan.ts";
 import {

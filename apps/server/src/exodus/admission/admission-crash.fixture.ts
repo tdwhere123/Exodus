@@ -1,8 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 
-import { EffectOutboxV2 } from "../../orchestration-v2/EffectOutbox.ts";
-import { OrchestrationEffectWorkerV2 } from "../../orchestration-v2/EffectWorker.ts";
+import { EffectOutboxV2 } from "../../orchestration-v2/journal/EffectOutbox.ts";
+import { OrchestrationEffectWorkerV2 } from "../../orchestration-v2/effects/EffectWorker.ts";
 import { admitFixture } from "./Admission.testkit.ts";
 import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
 

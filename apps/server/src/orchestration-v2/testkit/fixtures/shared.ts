@@ -28,7 +28,7 @@ import type {
   OrchestratorV2ScenarioStep,
 } from "../OrchestratorScenario.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import type { RuntimePolicyV2Override } from "../../RuntimePolicy.ts";
+import type { RuntimePolicyV2Override } from "../../projects/RuntimePolicy.ts";
 
 export const SIMPLE_PROMPT = "Respond with the following text: fixture simple ok";
 export const MULTI_TURN_FIRST_PROMPT = "Respond with exactly: first fixture turn complete";

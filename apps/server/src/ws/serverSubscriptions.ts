@@ -29,7 +29,7 @@ import type * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts
 import type * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import type * as ServerLifecycleEvents from "../host/startup/serverLifecycleEvents.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 

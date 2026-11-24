@@ -12,7 +12,7 @@ import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ServerLifecycleEvents from "../../host/startup/serverLifecycleEvents.ts";
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as ModelManifest from "../catalog/ModelManifest.ts";
 import * as ProviderCredentialStore from "../credentials/ProviderCredentialStore.ts";

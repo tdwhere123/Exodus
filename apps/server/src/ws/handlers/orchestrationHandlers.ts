@@ -28,31 +28,31 @@ import { makeEvidenceQuery } from "../../exodus/evidence/EvidenceQuery.ts";
 import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../exodus/persona/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../../exodus/projections/ProjectionStream.ts";
-import * as CommandOutputHub from "../../orchestration-v2/CommandOutputHub.ts";
-import * as NativeChildWorkQuery from "../../orchestration-v2/NativeChildWorkQuery.ts";
-import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
-import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
+import * as CommandOutputHub from "../../orchestration-v2/sessions/CommandOutputHub.ts";
+import * as NativeChildWorkQuery from "../../orchestration-v2/execution/NativeChildWorkQuery.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
 import {
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
-} from "../../orchestration-v2/ShellStream.ts";
-import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadMessageIntake from "../../orchestration-v2/ThreadMessageIntake.ts";
-import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
-import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
-import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacingErrors.ts";
-import { projectThreadProjectionForWire } from "../../orchestration-v2/WireProjection.ts";
+} from "../../orchestration-v2/streams/ShellStream.ts";
+import * as ThreadLaunchService from "../../orchestration-v2/threads/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import * as ThreadMessageIntake from "../../orchestration-v2/threads/ThreadMessageIntake.ts";
+import * as ThreadSearch from "../../orchestration-v2/streams/ThreadSearch.ts";
+import * as ThreadViewers from "../../orchestration-v2/live/ThreadViewers.ts";
+import { userFacingDispatchErrorMessage } from "../../orchestration-v2/policy/messages/UserFacingErrors.ts";
+import { projectThreadProjectionForWire } from "../../orchestration-v2/history/WireProjection.ts";
 import {
   buildBoundedThreadProjection,
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-} from "../../orchestration-v2/threadHistoryPaging.ts";
-import { readWorkflowScript } from "../../orchestration-v2/workflowScriptQuery.ts";
+} from "../../orchestration-v2/history/threadHistoryPaging.ts";
+import { readWorkflowScript } from "../../orchestration-v2/workflow-files/workflowScriptQuery.ts";
 import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
 import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as ServerRuntimeStartup from "../../host/startup/serverRuntimeStartup.ts";
-import * as ServerSettings from "../../serverSettings.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
 import type { CoreWsRpcGroup } from "../rpcSessionSetup.ts";
 import { enrichProjectShells, subscribeOrchestrationV2Shell } from "../shellStreams.ts";
 import { subscribeOrchestrationV2Thread } from "../threadStreams.ts";

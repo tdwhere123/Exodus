@@ -18,7 +18,7 @@ import { SCAN_CACHE_FILE_NAME } from "../../usage/usageScanCache.ts";
 import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../Sqlite.ts";
-import { checkpointRefForScopeOrdinal } from "../../orchestration-v2/CheckpointService.ts";
+import { checkpointRefForScopeOrdinal } from "../../orchestration-v2/checkpoints/CheckpointService.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type WorktreeKeepWhen,
@@ -35,12 +35,12 @@ import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { layerTaskFoldersWithGit } from "../../workspace/TaskFolders.testkit.ts";
 import * as GitManager from "../../git/GitManager.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
-import * as Settings from "../../serverSettings.ts";
-import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
-import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
-import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
-import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import * as Settings from "../../settings/serverSettings.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 
 import { ServerActivation } from "../../host/startup/serverActivation.ts";

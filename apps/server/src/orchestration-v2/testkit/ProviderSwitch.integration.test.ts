@@ -45,14 +45,14 @@ import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import { CommandPolicyCapabilityUnsupportedError } from "../CommandPolicy.ts";
+import { CommandPolicyCapabilityUnsupportedError } from "../policy/CommandPolicy.ts";
 
-import * as EventSink from "../EventSink.ts";
-import * as Orchestrator from "../Orchestrator.ts";
-import * as EffectWorker from "../EffectWorker.ts";
-import * as EffectOutbox from "../EffectOutbox.ts";
-import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
-import * as ProviderSessionManager from "../ProviderSessionManager.ts";
+import * as EventSink from "../commit/EventSink.ts";
+import * as Orchestrator from "../commands/Orchestrator.ts";
+import * as EffectWorker from "../effects/EffectWorker.ts";
+import * as EffectOutbox from "../journal/EffectOutbox.ts";
+import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
+import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   CLAUDE_MODEL_SELECTION,

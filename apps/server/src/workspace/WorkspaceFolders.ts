@@ -23,7 +23,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import { isWithinRoot } from "./WorkspacePaths.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 

@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { applyThreadPullRequestLinkUpdate } from "../../../sourceControl/threadPullRequests.ts";
-import { readableSearchText } from "../../messageSearchIndex.ts";
+import { readableSearchText } from "../../history/messageSearchIndex.ts";
 import {
   booleanInt,
   encodeCheckpointPayload,

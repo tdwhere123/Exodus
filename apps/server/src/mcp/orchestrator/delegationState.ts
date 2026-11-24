@@ -19,8 +19,8 @@ import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { runOutcome } from "../../orchestration-v2/RestartBackgroundNote.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import { runOutcome } from "../../orchestration-v2/policy/messages/RestartBackgroundNote.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import type { McpThreadInvocationScope } from "../McpInvocationContext.ts";
 import { runExecutedModel } from "./threadTimeline.ts";
 

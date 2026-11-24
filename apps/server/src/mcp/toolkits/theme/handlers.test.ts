@@ -13,8 +13,8 @@ import {
   EnvironmentThemeRefusedError,
   EnvironmentThemeService,
 } from "../../../settings/environmentTheme.ts";
-import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
-import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadCommandExecutor from "../../../orchestration-v2/commit/ThreadCommandExecutor.ts";
+import * as ThreadManagement from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";

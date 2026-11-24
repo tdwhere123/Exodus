@@ -26,17 +26,17 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import { followUpOwnerRun, isActiveRun } from "../../CommandPolicy.ts";
-import type { PendingOrchestrationEffectV2 } from "../../EffectOutbox.ts";
-import { isUndeliveredMailboxSteer } from "../../NotificationMailbox.ts";
-import type { ProjectionStoreV2 } from "../../ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../ProviderAdapterRegistry.ts";
+import { followUpOwnerRun, isActiveRun } from "../../policy/CommandPolicy.ts";
+import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import {
   emitCommandEvent,
   getProjectionWithPendingCommandEvents,
   nextTurnItemOrdinalForProjection,
 } from "../context.ts";
-import { contextSourcePointForRun, providerTurnForRun } from "../contextTransferState.ts";
+import { contextSourcePointForRun, providerTurnForRun } from "../thread/contextTransferState.ts";
 import { mayStartSubagentFollowup } from "../dispatchPlan.ts";
 import {
   mapDispatchError,

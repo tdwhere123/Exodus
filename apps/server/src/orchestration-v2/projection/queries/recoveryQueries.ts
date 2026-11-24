@@ -22,9 +22,9 @@ import {
   type PayloadRow,
 } from "../codecs.ts";
 import { ProjectionStoreSetupError } from "../errors.ts";
-import type { makeShellQueries } from "../shellQueries.ts";
-import type { makeShellRowQueries, ShellThreadRow } from "../shellRowQueries.ts";
-import { shellStatusFromStoredRunStatus } from "../shellState.ts";
+import type { makeShellQueries } from "../shell/shellQueries.ts";
+import type { makeShellRowQueries, ShellThreadRow } from "../shell/shellRowQueries.ts";
+import { shellStatusFromStoredRunStatus } from "../shell/shellState.ts";
 
 export type ProjectionRecoveryKind =
   | "queued-runs"

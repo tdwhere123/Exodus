@@ -21,10 +21,10 @@ import * as ExodusMcpAccess from "../../exodus/authorization/McpAccess.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
-} from "../../orchestration-v2/DispatchModeLimit.ts";
-import { placeholderThreadTitle } from "../../orchestration-v2/placeholderThreadTitle.ts";
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
-import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacingErrors.ts";
+} from "../../orchestration-v2/policy/DispatchModeLimit.ts";
+import { placeholderThreadTitle } from "../../orchestration-v2/policy/messages/placeholderThreadTitle.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import { userFacingDispatchErrorMessage } from "../../orchestration-v2/policy/messages/UserFacingErrors.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "../delegatedTaskModes.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "../McpInvocationContext.ts";

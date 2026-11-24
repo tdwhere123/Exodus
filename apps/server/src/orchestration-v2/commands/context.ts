@@ -14,15 +14,15 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import { DispatchModeLimit, exceededDispatchModeLimit } from "../DispatchModeLimit.ts";
-import type { PendingOrchestrationEffectV2 } from "../EffectOutbox.ts";
+import { DispatchModeLimit, exceededDispatchModeLimit } from "../policy/DispatchModeLimit.ts";
+import type { PendingOrchestrationEffectV2 } from "../journal/EffectOutbox.ts";
 import {
   applyToProjection,
   emptyProjection,
   type ProjectionRecordField,
   type ProjectionRecordFilter,
   type ProjectionStoreV2,
-} from "../ProjectionStore.ts";
+} from "../projection/ProjectionStore.ts";
 import {
   type CancelUnsettledEffectsSpec,
   type CommandDispatchPlan,

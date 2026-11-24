@@ -15,7 +15,7 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { outputRequestProblem } from "../../runOutput.ts";
+import { outputRequestProblem } from "../../policy/messages/runOutput.ts";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -27,21 +27,21 @@ import {
   isNativeMaintenanceCommand,
   providerSwitchWaitsForTurn,
   providerTurnCapabilities,
-} from "../../CommandPolicy.ts";
+} from "../../policy/CommandPolicy.ts";
 import {
   cancelledBeforeStart,
   continuationFailedBeforePrompt,
   isRestartContinuationSource,
-} from "../../RestartBackgroundNote.ts";
-import { isUndeliveredMailboxSteer } from "../../NotificationMailbox.ts";
+} from "../../policy/messages/RestartBackgroundNote.ts";
+import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   threadShellFromProjection,
   type ProjectionStoreV2,
   type ProjectionRecordFilter,
-} from "../../ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../ProviderAdapterRegistry.ts";
-import type { ProviderSessionManagerV2 } from "../../ProviderSessionManager.ts";
+} from "../../projection/ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { type CommandDispatchContext, emitCommandEvent } from "../context.ts";
 import {
   mapDispatchError,

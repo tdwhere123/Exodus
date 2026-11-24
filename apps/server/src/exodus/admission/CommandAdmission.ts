@@ -19,7 +19,7 @@ import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import * as EffectOutbox from "../../orchestration-v2/EffectOutbox.ts";
+import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import { fingerprintRequest, insertReceipt, readReceipt } from "../persistence/CommandReceipts.ts";
 import {

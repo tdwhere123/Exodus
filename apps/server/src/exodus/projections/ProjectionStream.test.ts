@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
-import * as ProjectionMaintenance from "../../orchestration-v2/ProjectionMaintenance.ts";
+import * as ProjectionMaintenance from "../../orchestration-v2/projection/ProjectionMaintenance.ts";
 import {
   EVENT_LOG_PRUNE_MARK,
   OrchestrationEventStore,
