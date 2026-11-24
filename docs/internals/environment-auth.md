@@ -48,7 +48,9 @@ token carries.
 ### Guest links are not sessions
 
 A [guest link](../user/guest-links.md) gives one browser read-only access to one
-thread. Its tokens are HMACs of the thread and share id under a server key
+thread. Its invite token is an HMAC of the share id under a server key (resolving
+the thread on redemption), and its session cookie is an HMAC of claims containing
+both the thread and share ids
 ([GuestShareService](../../apps/server/src/guest/GuestShareService.ts)),
 so nothing secret is stored. The share in the thread projection is the only
 state: replacing, closing, or archiving it revokes every token, and the

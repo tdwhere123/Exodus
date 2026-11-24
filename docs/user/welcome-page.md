@@ -57,16 +57,16 @@ iPhone and Google Play on Android. Then select **Sign in to T3 Connect** and all
 this computer when T3 Code asks, so the app can reach it. Sign in to the app with
 the same account. If you are signed in but this computer is not shared yet, select
 **Set up T3 Connect**. If T3 Connect is on but the app cannot reach this computer,
-select **Check T3 Connect** to see why. The page leaves the phone out on builds
-without T3 Connect, or when your organization turns it off. You can still pair the
+select **Check T3 Connect** to see why. The page leaves the phone out on non-primary
+environments, builds without T3 Connect, or sessions without relay sharing permissions. You can still pair the
 app with a code from **Settings → Sharing & access**.
 
 ## Projects
 
-Select **Scan for projects** to find directories that Claude Code, Codex or Pi
-has used. Git repositories are listed first, newest activity on top. When the
-remote is on GitHub, the group shows the repository as `owner/name`. Clones with
-the same remote share one group. Other folders appear in a separate group.
+Select **Scan for projects** to find directories that Pi has used. Git repositories
+are listed first, newest activity on top. When the remote is on GitHub, the group shows
+the repository as `owner/name`. Clones with the same remote share one group. Other
+folders appear in a separate group.
 
 The page highlights git repositories active within the last 30 days with at least
 three conversations. The first scan starts with zero projects selected. Check the
@@ -74,8 +74,7 @@ projects you want to import, or select **Review all** to pick from everything fo
 using **Select all** and **Select none**. Linked worktrees of bare repositories
 can be offered as separate projects. Conversations in other linked git worktrees
 count toward their main checkout, so a repository is offered even if you only
-worked in its worktrees. Codex scratch directories under `Documents/Codex`, and
-anything under `Downloads` are not offered.
+worked in its worktrees. Directories under `Downloads` are not offered.
 
 A large or malformed history can reach the scan limit. T3 Code keeps the
 projects it found and warns when projects or conversations may be missing.

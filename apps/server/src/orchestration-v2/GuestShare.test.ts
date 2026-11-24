@@ -22,9 +22,11 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -246,7 +248,108 @@ it.effect.each(["thread.guest-share.close", "thread.guest-share.open", "thread.a
         (yield* outbox.listByCommandId(commandId))
           .map((effect) => effect.request)
           .filter((request) => request.type === "attachment.cleanup"),
-        [{ type: "attachment.cleanup", attachmentIds: ["pending-file"] }],
+        [{ type: "attachment.cleanup", attachmentIds: ["pending-file"], skipReferenced: true }],
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["thread.guest-share.close", "thread.guest-share.open", "thread.archive"] as const)(
+  "%s cleanup preserves files still referenced by a thread message while removing guest-only pending files",
+  (type) => {
+    const cleaned: Array<string> = [];
+    const layerWithCleanupRecorder = layerTest.pipe(
+      Layer.provide(
+        Layer.succeed(ResourceCleanupService.ResourceCleanupService, {
+          cleanupScheduledTasks: () => Effect.void,
+          cleanupTerminals: () => Effect.void,
+          cleanupPreviews: () => Effect.void,
+          cleanupDevices: () => Effect.void,
+          cleanupAttachments: (attachmentIds) =>
+            Effect.sync(() => {
+              cleaned.push(...attachmentIds);
+            }),
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const orchestrator = yield* setup;
+      const projection = yield* ProjectionStore.ProjectionStoreV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const now = yield* DateTime.now;
+      const sharedAttachment = {
+        type: "file" as const,
+        id: "shared-file",
+        name: "shared.txt",
+        mimeType: "text/plain",
+        sizeBytes: 6,
+      };
+      const guestOnlyAttachment = {
+        type: "file" as const,
+        id: "guest-only-file",
+        name: "guest-only.txt",
+        mimeType: "text/plain",
+        sizeBytes: 10,
+      };
+      yield* projection.apply({
+        id: EventId.make("owner-message-with-shared-file"),
+        type: "message.updated",
+        threadId,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        payload: {
+          id: MessageId.make("owner-msg-shared"),
+          threadId,
+          runId: null,
+          nodeId: null,
+          role: "user",
+          text: "Keep this attachment",
+          attachments: [sharedAttachment],
+          streaming: false,
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      const thread = yield* projection.getThread(threadId);
+      const share = thread.guestShare!;
+      yield* projection.apply({
+        id: EventId.make("historical-guest-share-shared-file"),
+        type: "thread.guest-share-updated",
+        threadId,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        payload: {
+          ...thread,
+          guestShare: {
+            ...share,
+            messages: [
+              {
+                id: GuestMessageId.make("historical-pending-shared"),
+                status: "pending",
+                text: "Historical pending with shared and guest-only files",
+                submittedAt: DateTime.formatIso(now),
+                attachments: [sharedAttachment, guestOnlyAttachment],
+              },
+            ],
+          },
+        },
+      });
+      const commandId = CommandId.make("drain-guest-attachment-cleanup");
+      const command =
+        type === "thread.guest-share.open"
+          ? {
+              type,
+              commandId,
+              threadId,
+              shareId: GuestShareId.make("share:replacement"),
+              host: share.host,
+              expiresAt: share.expiresAt,
+            }
+          : { type, commandId, threadId };
+      yield* orchestrator.dispatch(command);
+      yield* worker.drain();
+      assert.deepEqual(cleaned, ["guest-only-file"]);
+    }).pipe(Effect.provide(layerWithCleanupRecorder));
+  },
 );

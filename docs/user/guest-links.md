@@ -24,8 +24,10 @@ unlinking the machine from T3 Connect also ends it. You can stop sharing from th
 The guest sees the thread's recent history and everything after, in the same timeline you see, as
 it streams: messages and their files, the agent's replies with the images they show from your
 machine, its reasoning, plans, questions, and its work, with command output when they expand a
-command. They can view historical guest submissions and their attachments. Unsent submissions
-appear as **Not sent**. The view excludes diffs and provides no controls for changing the thread
+command. They can view historical guest submissions; unsent submissions appear as
+**Not sent**. Historical pending submissions remain readable with their files, while
+dismissed submissions retain attachment names only because their files were deleted.
+The view excludes diffs and provides no controls for changing the thread
 or browsing files on your machine.
 
 Anything the agent read or printed can show, such as a value from a file. Share only threads you
