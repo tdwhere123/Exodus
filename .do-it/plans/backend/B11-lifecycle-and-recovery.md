@@ -21,6 +21,8 @@
 - **启动恢复链路收敛重整（局部重整，含三态环境同步与副作用门禁）**：
   - 严格固定为 **5 步启动顺序**：① **在启动 `EffectOutbox`、`Scheduler`、环境同步 Reactor 与延续服务之前**先装载删除/撤权/取消屏障 → ② 核实 provider session、原生 Run、outbox/receipt，并恢复环境订阅 `DueHint` 与持久游标（按区间如实记账 `full_catchup / latest_snapshot / history_gap`；离线期间旧事件默认只补事实与视图，仅显式允许补做、未过期、当前权限有效且原回执确认未执行的规则才可派发） → ③ 对账 Delivery、Attempt、结果与未完结清理任务 → ④ 可安全继续的沿原生路径恢复，需重做的显式建新 Attempt，副作用未知的保持 `unknown` 待核实 → ⑤ 客户端先拉快照再续流。
   - 活跃进程内的临时审批回调在进程丢失/重启后统一投影为“已失效”。
+- **空闲 Pi 会话进程池内存治理（局部重整，与 `B6` 空闲压缩协同）**：
+  - 在 `ProviderSessionManager` 收敛本机温热空闲 Pi 子进程上限，显著缩短已结算后台 `Worker` 与环境规则会话的空闲卸载 TTL；结合 `HostResources`（`MemAvailable`/cgroup）低内存水位优先淘汰**非待压缩**的 LRU 空闲会话，绝不中断活跃 Run 或进行中的 `B6` 空闲压缩（仅当极端低内存必须卸载待压缩空闲会话时跳过该次可选压缩，依赖磁盘 session 文件无损恢复）。
 
 ## 范围外
 
@@ -28,15 +30,15 @@
 
 ## 写入范围
 
-`apps/server/src/exodus/{lifecycle,recovery}/`、`B4R2` 恢复候选查询与 `ProviderRuntimeRecoveryService` / `Scheduler` 启动顺序接线、生命周期与清理进度迁移、Exodus 生命周期与恢复合同、`packages/client-runtime/src/exodus/{lifecycle,recovery}/`。调用 `B4`、`B10`、`B12` 暴露接口。**具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
+`apps/server/src/exodus/{lifecycle,recovery}/`、`B4R2` 恢复候选查询、`ProviderRuntimeRecoveryService` / `ProviderSessionManager`（空闲进程池上限与低内存卸载）/ `Scheduler` 启动顺序接线、生命周期与清理进度迁移、Exodus 生命周期与恢复合同、`packages/client-runtime/src/exodus/{lifecycle,recovery}/`。调用 `B4`、`B10`、`B12` 暴露接口。**具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
-| 波次                 | 切片              | 模型             | 独占写入范围                                                                                                                      | 负责内容与独立自绿检查                                                                                                                                                                                    |
-| -------------------- | ----------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（并行顺序组） | `B11a`（`a1→a2`） | Grok 4.6 xhigh   | `apps/server/src/exodus/lifecycle/`、生命周期与清理进度迁移、Exodus 生命周期合同、`packages/client-runtime/src/exodus/lifecycle/` | `a1` 可恢复归档影响面检查（含唯一活跃主 Bot 回首次创建）与归档/恢复屏障；`a2` 永久删除不可逆屏障、分项断点续清（区分专属订阅清理与共享订阅规则解绑）及 Room 墓碑（S30 存储/服务层）                       |
-| Wave 1（并行）       | `B11b`            | GPT-6.2 Sol high | `apps/server/src/exodus/recovery/`、`ProviderRuntimeRecoveryService` 恢复决策点、`packages/client-runtime/src/exodus/recovery/`   | 原生 session/receipt/Attempt 对账、环境订阅跨重启 `full_catchup / latest_snapshot / history_gap` 恢复与离线旧事件默认零唤醒、取消防复活、失效审批投影、`unknown` 不盲重跑及快照续流（S26/S29 对账层）     |
-| Wave 2（合流顺序组） | `B11c`（`c1→c2`） | GPT-6.2 Sol high | 基于 `B11a`+`B11b` 合流分支及服务端启动根装配                                                                                     | `c1` 在持久屏障与根启动装配就位后，先实测证明“步骤 ① 屏障早于生产 outbox、`Scheduler` 与环境同步 Reactor 生效”；`c2` 再接入可继续执行的恢复派发与 `B4`/`B10`/`B12` 跨进程续清联调，闭合 **S26、S29、S30** |
+| 波次                 | 切片              | 模型             | 独占写入范围                                                                                                                                                                                     | 负责内容与独立自绿检查                                                                                                                                                                                              |
+| -------------------- | ----------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行顺序组） | `B11a`（`a1→a2`） | Grok 4.6 xhigh   | `apps/server/src/exodus/lifecycle/`、生命周期与清理进度迁移、Exodus 生命周期合同、`packages/client-runtime/src/exodus/lifecycle/`                                                                | `a1` 可恢复归档影响面检查（含唯一活跃主 Bot 回首次创建）与归档/恢复屏障；`a2` 永久删除不可逆屏障、分项断点续清（区分专属订阅清理与共享订阅规则解绑）及 Room 墓碑（S30 存储/服务层）                                 |
+| Wave 1（并行）       | `B11b`（`b1→b2`） | GPT-6.2 Sol high | `b1`：`apps/server/src/exodus/recovery/`、`ProviderRuntimeRecoveryService`、`packages/client-runtime/src/exodus/recovery/`；`b2`：`ProviderSessionManager` 空闲卸载与 `HostResources` 低水位回收 | `b1` 原生 session/receipt/Attempt 对账、环境订阅三态区间恢复与离线默认零唤醒、取消防复活、失效审批与快照续流；`b2` 温热 Pi 进程上限、Worker 快速卸载与低内存优先淘汰非待压缩会话（保护活跃 Run 与进行中 `B6` 压缩） |
+| Wave 2（合流顺序组） | `B11c`（`c1→c2`） | GPT-6.2 Sol high | 基于 `B11a`+`B11b` 合流分支及服务端启动根装配                                                                                                                                                    | `c1` 在持久屏障与根启动装配就位后，先实测证明“步骤 ① 屏障早于生产 outbox、`Scheduler` 与环境同步 Reactor 生效”；`c2` 再接入可继续执行的恢复派发与 `B4`/`B10`/`B12` 跨进程续清联调，闭合 **S26、S29、S30**           |
 
 ## 关键事实与落点
 

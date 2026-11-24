@@ -16,12 +16,12 @@
 
 ## 2. 前端架构与组件工程准则（强制基线）
 
-为根治 T3 存量前端的单体膨胀与目录失控（基线实测：`composerDraftStore.ts` 198 KB、`ChatView.tsx` 185 KB、`ChatComposer.tsx` 169 KB、`Sidebar.tsx` 157 KB、`CommandPalette.tsx` 118 KB、`MessagesTimeline.logic.ts` 107 KB、`SettingsPanels.tsx` 101 KB；`components/chat/` 单目录扁平堆积 286 个文件、`components/settings/` 165 个、`components/` 根 128 个、`src/` 根 110 个），Exodus 前端开发强制执行以下八条准则：
+为根治 T3 存量前端的单体膨胀与目录失控（基线实测：`composerDraftStore.ts` 198 KB、`ChatView.tsx` 185 KB、`ChatComposer.tsx` 169 KB、`Sidebar.tsx` 157 KB、`CommandPalette.tsx` 118 KB、`MessagesTimeline.logic.ts` 107 KB、`SettingsPanels.tsx` 101 KB；`components/chat/` 单目录扁平堆积 286 个文件、`components/settings/` 165 个、`components/` 根 128 个、`src/` 根 110 个），Exodus 前端开发强制执行以下九条准则：
 
 1. **组件优先、页面组合**：每个新建组件具备独立、显式的输入与事件契约，不依赖具体路由或外层大页面即可直接挂载、预览、测试与组合；页面与路由只负责布局编排与数据源接线。
 2. **职责与状态分离**：严格划清纯展示组件、局部交互逻辑、领域投影订阅（`packages/client-runtime` 为唯一客户端业务状态源，禁建第二套全局状态库）与宿主能力/RPC 命令（统一经 `createEnvironmentRpcCommand`，裸 RPC 限定在 `rpc/` 内）。同一业务状态全站唯一权威，不因挂载位置不同而复制两套状态机。
 3. **容器、内容与对话形态解耦**：中央时间线、右侧折叠面板、悬浮层与独立工作区只是**挂载容器与布局槽位（Slots）**，不是领域能力的实现边界；**关闭任意或全部前端视图绝不终止后台环境观察或执行工作**，重开视图直接从同一投影恢复。文件、Diff、预览、环境动态与富内容基于资源引用跨容器一致承载；对话本身也与页面形态解耦（可表现为完整时间线、侧栏、悬浮 Composer 或内联交互，一期具体落点由 F0 定稿）。
-4. **共享可编辑资源的协作表达（单写者、多观察者）**：面向人机共用数字空间，界面须清晰区分“多观察者审阅/建议”与“当前唯一写控制权归属”，支持用户一键打断并接管宿主受管资源的编辑权，并如实区分宿主可控写状态与外部编辑器/CLI 修改磁盘文件的冲突提示。
+4. **共享可编辑资源的协作状态表达（分阶段边界）**：一期（`F1`）如实呈现当前活跃写执行、停止中断入口、`worktree` 独立副本 Diff 与共享目录外部文件变更冲突提示（不伪造 OS 文件锁）；后续演进多 Bot 共编受管画布/资源时，按同一容器契约扩展“多观察者建议 + 单写者租约与一键接管”交互（见 [backlog §4](../plans/backlog.md#4-共享灵活工作空间与单写者人机协作后续设计方向)）。
 5. **统一设计体系（`DESIGN.md` 单一权威）**：颜色、字阶、间距、圆角、图标、动效曲线与交互态由 F0 定稿的 `.do-it/ui-ux/DESIGN.md` 与语义化 CSS/Tailwind Token 统一治理，`apps/web/src/components/ui` 原语统一封装基础外观；禁止各页面自造局部视觉规则或用 `className` 覆写基础原语样式。
 6. **替代式重构，拒绝盲目复用旧单体**：不盲目包装或迁就职责混杂的 T3 旧大组件。实现新功能触及混杂模块（如硬编码 `ThreadSidebar` 的 `AppSidebarLayout`、直接读 URL 线程的 `DiffPanel`、按底层线程键耦合的 `rightPanelStore`）时，主动拆解替换并同步删除被取代的旧逻辑、旧状态与废弃组件，绝不在旧单体上继续叠分支。
 7. **局部可理解性**：杜绝巨型组件、巨型草稿/UI Store、多层自定义 Hook 嵌套金字塔、隐式 Context/URL 状态穿透、深层 prop drilling 与循环引用。每次拆分组件或提取 Hook 必须真实收敛耦合边界，严禁制造仅做参数转发的透传微文件（同样遵守 `<500 / 800` 行文件与 `10–12` 同级模块审查线）。

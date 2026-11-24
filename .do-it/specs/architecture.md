@@ -85,33 +85,25 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 3. **正式事件记录（Event）**：在单一事务内提交去重后的正式环境事实（带出处与 `SourceRef` 身份）、新游标与投影通知。同一 `(sourceTarget, credentialOrProjectScope, filter)` 单次采集可被前端视图、系统通知、`WorkflowEngine`、Bot 执行规则与二期 Alaya 共享消费，不同授权上下文绝不混用合并。
 4. **关联发现（Correlation）**：根据用户输入、环境事件或工作状态变化发现候选关联边（既可作为召回触发输入，也可形成未来可检索线索）。**关联发现是非授权纯计算/索引：永不自动授予跨受众读取、Room 披露或执行唤醒权限。**
 5. **结果交付与多级感知（Delivery & Awareness）**：按消费者当前权限投递投影更新、WorkItem 关联状态或只含状态与深链的通知；严格区分**界面投影已更新**、**人类用户已查看**与**模型在某轮实际收到材料**三种证据。
-6. **受控执行与“单次索引信号 + 按需拉取”唤醒（Wake）**：只有显式执行规则、受权 Workflow 步骤或用户主动输入才进入正式接纳（要求明确责任 `botId`、预选合法目标或 `work.startWorker`、实时权限重验及合并窗口/并发/配额熔断；额度耗尽只抑制唤醒，不中断观察）。**普通对话不自动向 `ContextAssembler` 塞入未读环境事件（保住缓存前缀与零噪声）；命中唤醒规则或显式开启离线补做时，窗口内多条事件一律折叠为单次唤醒，且只注入极薄索引头（计数、时间窗、`full_catchup / latest_snapshot / history_gap` 与 `sourceId + revision + 简短标识`，禁塞原始 JSON/Diff/长正文），由 Bot 判断确需细看时经 `SourceReader` 或只读工具按需拉取。** 离线旧事件默认不补做副作用。空闲压缩（D13）仅允许受 `B3` 屏障保护的单次维护摘要请求。
+6. **受控执行与“单次索引信号 + 按需拉取”唤醒（Wake）**：仅显式执行规则、受权 Workflow 或用户输入可进入接纳——**无模型的确定性 Workflow 步骤**绑定受权项目/规则范围并校验外部写权限（无需 `botId`）；**任何发起模型回合或 Agent 执行的路径**（Bot 定时/Webhook 规则、PR watch 唤醒、`WorkflowAgents` 步骤）必须显式绑定责任 `botId`、预选合法目标或 `work.startWorker`、实时权限重验及合并/并发/配额熔断（超额只抑唤醒，不断观察）。**普通对话绝不向 `ContextAssembler` 自动塞入未读环境事件；命中唤醒或显式开启离线补做时，窗口内多事件一律折叠为单次唤醒，且只注入极薄 `sourceId` 索引头（计数、时间窗、三态覆盖与 `sourceId + revision + 简短标识`，禁塞原始 JSON/Diff/长正文），由 Bot 按需经 `SourceReader` 拉取。** 离线旧事件默认零副作用。空闲压缩（D13）仅发单次受 `B3` 保护的维护摘要请求。
 
-**复用原生机制与本机常驻内存治理**：直接复用 T3 `Scheduler`、`DueHint`、`Schedule`、`ScheduledTaskService`、`webhookDedupe`、`PullRequest*Reactor` 与 `WorkflowEngine`（剥离观察与唤醒硬耦合，禁造万能总线）。针对本机内存（如 WSL2 ~11 GB）：① 环境订阅到期与列表走 SQLite 索引分页查询，Reactor 缓存带容量/TTL 上限，不常驻全表；② `ProviderSessionManager` 控制温热空闲 Pi 子进程总数上限，后台 Worker 与环境规则触发的会话在落盘结算后快速缩短空闲卸载 TTL，并结合 `HostResources`（`MemAvailable`/cgroup）低内存水位主动回收空闲进程；③ `WorkspaceSearchIndex`（`@ff-labs/fff-node`）仅在用户打开项目检索时按需加载（后台运行与无项目零索引），`WorkflowEngine` 仅在存在启用定义或活跃运行时常驻（不为纯历史记录常驻空引擎），`ResourceTelemetry` 无订阅者时保持休眠。
+**原生机制复用与一期内存分工（WSL2 ~11 GB）**：复用 T3 `Scheduler`、`DueHint`、`Schedule`、`ScheduledTaskService`、`webhookDedupe`、`PullRequest*Reactor` 与 `WorkflowEngine`（禁造万能总线）。常驻内存治理在一期明确分工：① **`B12` 负责**：到期与列表改为 SQLite 索引分页查询，Reactor 缓存设容量/TTL 上限；无启用定义且无活跃运行时不启动 `WorkflowEngine`（历史 `workflow_runs` 只读查询直读 `WorkflowStore`）；② **`B11` 负责**：`ProviderSessionManager` 设温热空闲 Pi 子进程上限并缩短已结算 Worker/后台规则会话的卸载 TTL，结合 `HostResources`（`MemAvailable`/cgroup）低水位优先淘汰无待压缩任务的 LRU 空闲会话（绝不中断活跃 Run 或进行中的 `B6` 压缩；极端内存紧缺需提前卸载待压缩空闲会话时跳过该次可选空闲压缩，依赖磁盘 session 保底）；③ **既有按需基线（`B5c2` 守卫零退化）**：`WorkspaceSearchIndex` 仅前端检索打开时驻留（无项目、Worker 与环境订阅零索引），`ResourceTelemetry` 无订阅者休眠。
 
 ## 5. 持久化与接纳
 
-- `exodus_` 表与底座共用 SQLite 数据库、迁移机制与 `SqlClient`。
-- 领域命令在**同一事务**内写领域记录、业务回执、领域事件与 outbox effect。
-- **业务回执**保存规范化请求摘要：同 `requestId` 同载荷返回原结果，异载荷返回冲突。
-- **effect** 复用统一 `EffectOutbox`，各类型声明进程丢失后的恢复分类。派发类 effect 只等原生命令接纳，不占住同线程执行槽位等待 provider 结束，不另起轮询服务。
-- **懒创建线程**：事务内先确定稳定目标 ID；提交后由幂等 effect 创建执行线程再派发。事务内不做进程或文件 I/O，不得把 `roomId` 冒充 `threadId`。
-- **超时与未知**：先查原回执；无法确认是否执行时保持 `unknown`，不换随机键盲目重派。
-- **不依赖全量事件日志重放**：事件日志按水位裁剪，恢复、来源读取、二期回补一律读持久记录与投影快照。
-- 一期不建 capture queue、embedding 表或记忆同步库。
+- `exodus_` 表与底座共用 SQLite、迁移与 `SqlClient`；领域命令在**单事务**内写领域记录、业务回执（规范化摘要幂等：同键同载荷回原结果，异载荷报冲突）、领域事件与 `EffectOutbox` effect。
+- 派发类 effect 声明崩溃恢复分类，只等原生接纳即释放槽位，不轮询。懒创建线程在事务内先定稳定 ID，提交后幂等建线程派发（禁做事务内进程/文件 I/O，禁把 `roomId` 冒充 `threadId`）。
+- 超时先查原回执，未明保持 `unknown`（禁换随机键盲重派）。事件日志按水位裁剪；恢复、来源读取与二期回补一律读持久记录与投影快照。一期不建 capture queue 或记忆同步库。
 
 ## 6. 投影、实时连接与重连
 
-- Exodus 领域投影走同一连接监管、快照、分页、游标与断线重连机制（支撑 Web、桌面与跨设备/移动端实时同步）。重复事件按稳定 ID 与实体版本去重；日志缺口、服务实例变化或游标过旧时回读快照。
-- 跨段 Main 的每一行保留 `conversationId / bindingId / threadId / runId / messageId`。当前选中的段只决定新发送目标。
-- 后端正式对外边界保持收敛：已认证的领域命令、可重连的领域投影流、受限只读查询（人格只读视图与不暴露原始 prompt 的开发期证据查询）。
+- 领域投影复用统一连接监管、快照、分页游标与重连机制（支撑 Web、桌面与移动端同步）；按稳定 ID 与版本去重，缺口或游标过旧时回读快照。
+- 跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`，当前选中段只决定新发送目标。对外边界收敛为认证命令、可重连投影流与受限只读查询。
 
 ## 7. Pi-only 与执行适配
 
-- 当前生产依赖树、服务注册、可写配置、安装器与发行物只启用 **Pi runtime**，彻底清除已退役 runtime 的死分支与兼容垫片。
-- 保留窄而清晰的 `ProviderAdapter` 执行契约（启动回合、插话、中断、原生分叉、运行时提问/审批响应、规范化事件流）与 `App ID ≠ Provider Ref` 规则。这一窄边界足以保持未来接入 DSH 的开放性，当前**不为尚不存在的第二运行时编写抽象兼容层**。
-- 固定实际启动的 Pi 制品（路径、版本、摘要写入 `pins.json`）；Pi 升级时重跑兼容与安全边界合同（RPC、工具上限、发送屏障、原生 session/fork、重启恢复、usage）。
-- `ExodusRuntimeAdapter` 是薄映射层：通过正式线程启动、管理与编排命令提交，只负责 Bot/项目/用途映射、冻结配置传递、稳定命令 ID 与结果关联，复用底层单线程队列、插话、停止、checkpoint 与审批通道。
+- 生产依赖、服务注册、配置与发行物只启用 **Pi runtime**，清零退役 runtime 分支。保留窄 `ProviderAdapter` 契约与 `App ID ≠ Provider Ref` 规则，保持未来接入其他 Runtime 的开放性，一期零预设兼容层。
+- 固定实际启动的 Pi 制品（`pins.json`），升级重跑兼容与安全合同。`ExodusRuntimeAdapter` 仅做 Bot/项目/冻结配置映射与稳定命令提交，复用底层单线程队列、插话、停止、checkpoint 与审批。
 
 ## 8. 接受时冻结
 
