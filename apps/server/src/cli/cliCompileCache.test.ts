@@ -15,8 +15,8 @@ it.live("loads the CLI with its cache settings only when the command needs it", 
     const report = `
       import { getCompileCacheDir, registerHooks } from 'node:module';
       registerHooks({ resolve(specifier, context, nextResolve) {
-        if (specifier === '../binMain.ts') console.error('LOADED_CLI_MAIN');
-        if (specifier === '../binCli.ts') console.error('CACHE=' + (getCompileCacheDir() ?? 'disabled'));
+        if (specifier === './binMain.ts') console.error('LOADED_CLI_MAIN');
+        if (specifier === './binCli.ts') console.error('CACHE=' + (getCompileCacheDir() ?? 'disabled'));
         return nextResolve(specifier, context);
       } });
     `;

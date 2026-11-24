@@ -582,6 +582,28 @@ describe("orchestrator MCP toolkit", () => {
               }),
             ),
           );
+        // Pi uses one session per thread, so finalization releases the child session right after
+        // recording the parent's completion; wait for that detach before comparing read snapshots.
+        const childSessionReleasePrefix = `command:system:delegated-task-release:${queuedFollowup.runId}:`;
+        yield* orchestrator
+          .streamStoredEventsFrom({
+            threadId: localChild(delegated.childThreadId),
+            afterSequence: finalSequence,
+          })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "provider-session.detached" &&
+                String(stored.commandId).startsWith(childSessionReleasePrefix),
+            ),
+            Stream.runHead,
+            Effect.flatMap(
+              Option.match({
+                onNone: () => Effect.die("Follow-up child provider session did not detach."),
+                onSome: () => Effect.void,
+              }),
+            ),
+          );
         const finishedParent = yield* orchestrator.getThreadProjection(parentThreadId);
         expect(
           finishedParent.subagents.find((task) => task.id === followupTasks[0]!.id)?.status,

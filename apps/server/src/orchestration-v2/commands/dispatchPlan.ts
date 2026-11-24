@@ -370,15 +370,6 @@ export function validateThreadCommandReceipt(
   | OrchestratorCommandIdConflictError
   | OrchestratorDispatchError
 > {
-  if (receipt.commandType !== command.type) {
-    return Effect.fail(
-      new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `The command id was already used for ${receipt.commandType}.`,
-      }),
-    );
-  }
   const dispatchThreadId = commandThreadId(command);
   if (receipt.threadId !== dispatchThreadId) {
     return Effect.fail(
@@ -387,6 +378,15 @@ export function validateThreadCommandReceipt(
         commandType: command.type,
         receiptThreadId: receipt.threadId,
         commandThreadId: dispatchThreadId,
+      }),
+    );
+  }
+  if (receipt.commandType !== command.type) {
+    return Effect.fail(
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `The command id was already used for ${receipt.commandType}.`,
       }),
     );
   }

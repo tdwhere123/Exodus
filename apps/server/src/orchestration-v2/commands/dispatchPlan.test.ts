@@ -340,15 +340,25 @@ describe("commands/dispatchPlan", () => {
       );
       assert.isTrue(Exit.isFailure(rejected));
 
-      const conflict = yield* Effect.exit(
+      const conflict = yield* Effect.flip(
         validateThreadCommandReceipt(baseMessageCommand, {
           status: "accepted",
           error: null,
           threadId: parentThreadId,
-          commandType: baseMessageCommand.type,
+          commandType: "thread.create",
         }),
       );
-      assert.isTrue(Exit.isFailure(conflict));
+      assert.equal(conflict._tag, "OrchestratorCommandIdConflictError");
+
+      const typeMismatch = yield* Effect.flip(
+        validateThreadCommandReceipt(baseMessageCommand, {
+          status: "accepted",
+          error: null,
+          threadId,
+          commandType: "thread.create",
+        }),
+      );
+      assert.equal(typeMismatch._tag, "OrchestratorDispatchError");
 
       yield* validateThreadCommandReceipt(baseMessageCommand, {
         status: "accepted",
