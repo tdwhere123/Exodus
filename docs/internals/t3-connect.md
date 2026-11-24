@@ -182,7 +182,7 @@ raise it
 ## The relay client follows the server's pin
 
 The host runs `cloudflared` pinned by `CLOUDFLARED_VERSION` in
-[`relayClient.ts`](../../packages/shared/src/relayClient.ts), and bumping it there
+[`relayClient.ts`](../../packages/shared/src/relay/relayClient.ts), and bumping it there
 (version, URLs, and checksums) is the whole release step. A linked host that
 starts a server with a new pin keeps its connector up on the newest older managed
 release, installs the pinned one in the background, then starts a second
@@ -216,7 +216,7 @@ The CLI is a public OAuth client using PKCE and stores no client secret.
 Loopback CLI authorization starts on the hosted `/connect` page so sign-in
 completes before entering Clerk's authorize endpoint. Sending a signed-out
 browser straight to that endpoint loses the authorize parameters during the
-sign-in redirect. The [shared flow](../../packages/shared/src/connectAuth.ts)
+sign-in redirect. The [shared flow](../../packages/shared/src/network/auth/connectAuth.ts)
 preserves PKCE and state for the loopback callback.
 
 SSH and headless sessions use Clerk's OAuth device authorization grant because

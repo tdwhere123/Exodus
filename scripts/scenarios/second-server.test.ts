@@ -10,7 +10,7 @@ const root = await vi.hoisted(async () => {
   return fs.mkdtemp(path.join(os.tmpdir(), "second-server-exit-"));
 });
 
-vi.mock("../e2e.config.ts", () => ({
+vi.mock("../dev/e2e.config.ts", () => ({
   APP_DIR: root,
   T3_HOME: NodePath.join(root, "home"),
 }));

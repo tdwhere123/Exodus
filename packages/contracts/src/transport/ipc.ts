@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 import type { PreviewCaptureFailureEncoded } from "../device/previewCapture.ts";
-
 import { SnapShotSource } from "../content/chatAttachment.ts";
 import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { BrowserProfileId } from "../device/browserProfile.ts";
@@ -76,7 +75,6 @@ export const ContextMenuItemSchema: Schema.Codec<ContextMenuItemSchemaType> = Sc
 // moves a screen reader into the menu. Electron assumes a mouse unless told.
 export const ContextMenuSource = Schema.Literals(["mouse", "keyboard"]);
 export type ContextMenuSource = typeof ContextMenuSource.Type;
-
 export type DesktopUpdateStatus =
   | "disabled"
   | "idle"
@@ -86,12 +84,10 @@ export type DesktopUpdateStatus =
   | "downloading"
   | "downloaded"
   | "error";
-
 export type DesktopRuntimeArch = "arm64" | "x64" | "other";
 export type DesktopTheme = "light" | "dark" | "system";
 export type DesktopUpdateChannel = "latest" | "nightly";
 export type DesktopAppStageLabel = "Alpha" | "Beta" | "Dev" | "Nightly";
-
 export const DesktopUpdateStatusSchema = Schema.Literals([
   "disabled",
   "idle",

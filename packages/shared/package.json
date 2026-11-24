@@ -484,16 +484,16 @@
       "import": "./src/network/auth/providerAuthReturnUrl.ts"
     },
     "./codexArtifactTemplates": {
-      "types": "./src/content/codex/codexArtifactTemplates.ts",
-      "import": "./src/content/codex/codexArtifactTemplates.ts"
+      "types": "./src/content/directives/codexArtifactTemplates.ts",
+      "import": "./src/content/directives/codexArtifactTemplates.ts"
     },
     "./codexFileCitations": {
-      "types": "./src/content/codex/codexFileCitations.ts",
-      "import": "./src/content/codex/codexFileCitations.ts"
+      "types": "./src/content/directives/codexFileCitations.ts",
+      "import": "./src/content/directives/codexFileCitations.ts"
     },
     "./codexMarkdownDirectives": {
-      "types": "./src/content/codex/codexMarkdownDirectives.ts",
-      "import": "./src/content/codex/codexMarkdownDirectives.ts"
+      "types": "./src/content/directives/codexMarkdownDirectives.ts",
+      "import": "./src/content/directives/codexMarkdownDirectives.ts"
     },
     "./markdownGithubAlerts": {
       "types": "./src/content/markdown/syntax/markdownGithubAlerts.ts",
@@ -620,8 +620,8 @@
       "import": "./src/orchestration/v2/orchestrationTimingCopy.ts"
     },
     "./codexArtifactTemplatesCopy": {
-      "types": "./src/content/codex/codexArtifactTemplatesCopy.ts",
-      "import": "./src/content/codex/codexArtifactTemplatesCopy.ts"
+      "types": "./src/content/directives/codexArtifactTemplatesCopy.ts",
+      "import": "./src/content/directives/codexArtifactTemplatesCopy.ts"
     },
     "./toolActivityCopy": {
       "types": "./src/orchestration/tools/toolActivityCopy.ts",

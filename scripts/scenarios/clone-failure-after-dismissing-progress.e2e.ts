@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Stream from "effect/Stream";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { T3_HOME } from "../dev/e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(

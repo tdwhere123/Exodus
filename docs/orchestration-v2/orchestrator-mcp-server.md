@@ -71,7 +71,7 @@ Code Mode yields a script after about 30 seconds, so the model polls a blocking
 `t3_thread_wait` or `delegate_task` with `mode: "wait"`, resending its context
 on each poll. The second entry makes both direct tool calls, like Codex's own
 wait tools. Codex reports calls as `<server>.<tool>`, so
-`packages/shared/src/t3McpToolPresentation.ts` must resolve both server names.
+`packages/shared/src/orchestration/tools/t3McpToolPresentation.ts` must resolve both server names.
 Tool display and pending-work detection depend on it.
 
 ### Claude Agent SDK V2
@@ -206,7 +206,7 @@ any catalog model.
 Creates a T3-owned child thread and immediately dispatches the supplied task
 prompt.
 
-The [shared contract](../../packages/contracts/src/orchestratorMcp.ts) is authoritative for
+The [shared contract](../../packages/contracts/src/orchestration/orchestratorMcp.ts) is authoritative for
 inputs and results, including target options and linked-environment fields.
 
 ```ts
@@ -572,8 +572,8 @@ orchestration_error
 
 ## Code Ownership
 
-- Shared schemas: `packages/contracts/src/orchestratorMcp.ts` and
-  `packages/contracts/src/threadMetadataMcp.ts`
+- Shared schemas: `packages/contracts/src/orchestration/orchestratorMcp.ts` and
+  `packages/contracts/src/orchestration/threadMetadataMcp.ts`
 - MCP services: `apps/server/src/mcp/OrchestratorMcpService.ts` and the focused
   `apps/server/src/mcp/ThreadMetadataMcpService.ts`
 - Tool definitions and handlers:

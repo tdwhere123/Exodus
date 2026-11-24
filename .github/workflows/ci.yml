@@ -252,7 +252,7 @@ jobs:
         timeout-minutes: 4
         run: |
           electron=$(node -p "require('./apps/desktop/node_modules/electron')")
-          xvfb-run -a node scripts/smoke-desktop-app.ts --executable "$electron" --app apps/desktop \
+          xvfb-run -a node scripts/distribution/smoke-desktop-app.ts --executable "$electron" --app apps/desktop \
             --artifacts-dir "$RUNNER_TEMP/desktop-launch-check"
 
       - name: Upload desktop launch check
@@ -682,7 +682,7 @@ jobs:
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
 
       - name: Exercise release-only workflow steps
-        run: node scripts/release-smoke.ts
+        run: node scripts/distribution/release/release-smoke.ts
 
   # Branch protection requires this job by its name, `Check`. It fails when any
   # other job fails, is cancelled, or is skipped without a reason, so splitting

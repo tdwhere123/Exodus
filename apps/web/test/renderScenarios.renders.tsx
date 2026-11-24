@@ -1,4 +1,4 @@
-// Render scenarios for scripts/render-metrics.ts. Each one mounts real components on
+// Render scenarios for scripts/dev/render-metrics.ts. Each one mounts real components on
 // fixed fixtures, counts React commits and component renders while it drives them,
 // and writes the counts through the writeRenderReport browser command. They mount the
 // components ChatView composes, not ChatView, which needs a live environment connection.

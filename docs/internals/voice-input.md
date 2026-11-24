@@ -67,7 +67,7 @@ transcribe-cpp in a child process so a hung native call can be killed without
 taking the server down; see [native.ts](../../apps/server/src/speech/native.ts)
 for the packaging constraints (Node SEA, Electron ASAR). One native request runs
 at a time. Batch uploads carry their options in the body framing defined in
-[shared/speech.ts](../../packages/shared/src/speech.ts); streaming sends them in
+[shared/speech.ts](../../packages/shared/src/content/media/speech.ts); streaming sends them in
 the socket's first command. Model files and the selected model, hardware
 placement, and unload timeout are environment state in server settings.
 A model file from another app is installed as a symlink only after its SHA-256

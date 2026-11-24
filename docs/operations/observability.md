@@ -55,7 +55,7 @@ Important fields common to both record types:
 records instead carry OTLP resource, scope, and optional status fields.
 
 The `TraceRecord`, `EffectTraceRecord`, and `OtlpTraceRecord` schemas live in
-`packages/shared/src/observability.ts`.
+`packages/shared/src/host/observability/observability.ts`.
 
 SQL statement spans (named `sqlite`) and `sql.transaction` spans carry `db.connection` and
 `db.lock_wait_ms`. `db.connection` is `writer` for the read-write connection or `reader` for a

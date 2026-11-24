@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "scenarios": "E2E_TELEMETRY_DISABLED=1 e2e run",
+    "scenarios": "E2E_TELEMETRY_DISABLED=1 e2e run --config dev/e2e.config.ts",
     "test": "vp test run --config ../vite.config.ts --dir ."
   },
   "dependencies": {

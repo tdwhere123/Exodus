@@ -133,7 +133,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
     ...SCENARIO_MACHINE_ENV,
   };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
-    "scripts/dev-runner.ts",
+    "scripts/dev/dev-runner.ts",
     mode,
     "--home-dir",
     input.home,

@@ -2,7 +2,7 @@ import { isLocalEditorFileUrl, LOCAL_FILE_LINK_SCHEMES } from "@t3tools/contract
 import type { Root } from "hast";
 import { defaultSchema, sanitize, type Schema } from "hast-util-sanitize";
 
-import { CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES } from "../codex/codexArtifactTemplates.ts";
+import { CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES } from "../directives/codexArtifactTemplates.ts";
 import { isWindowsDrivePathHref, normalizeMarkdownLinkDestination } from "./markdownLinks.ts";
 import { THREAD_LINK_PROTOCOL } from "../../orchestration/threads/threadLinks.ts";
 

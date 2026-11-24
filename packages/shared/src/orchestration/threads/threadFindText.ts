@@ -5,11 +5,11 @@ import {
   formatProviderSkillDisplayName,
   type InlineSkill,
 } from "../composer/inlineSkills.ts";
-import { renderCodexInlineDirectivesAsMarkdown } from "../../content/codex/codexMarkdownDirectives.ts";
+import { renderCodexInlineDirectivesAsMarkdown } from "../../content/directives/codexMarkdownDirectives.ts";
 import {
   artifactTemplateFromHastProperties,
   codexArtifactTemplatePresentationLabel,
-} from "../../content/codex/codexArtifactTemplates.ts";
+} from "../../content/directives/codexArtifactTemplates.ts";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "../../projects/fileLinks.ts";
 import {
   classifyMarkdownImageSource,

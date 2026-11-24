@@ -50,7 +50,7 @@ or a cloud simulator, instead of a local device: `vp run mobile:install android 
 --metro http://<this-machine>:8081`. It uses only the cached build (x86_64 by default; `--abi`
 for ARM) and fails with the next step when no machine has built this fingerprint yet.
 
-For a read-only decision, run `node ../../scripts/mobile-native-client.ts check <ios|android>
+For a read-only decision, run `node ../../scripts/mobile/mobile-native-client.ts check <ios|android>
 [device]`: exit 0 means compatible, 2 means an install is needed, and 1 means an operational error.
 An externally installed client is unverified until the helper installs it once.
 
@@ -123,7 +123,7 @@ vp run config:preview
 Run static checks for mobile native code:
 
 ```bash
-node ../../scripts/mobile-native-static-check.ts
+node ../../scripts/mobile/mobile-native-static-check.ts
 ```
 
 The native lint task runs SwiftLint for Swift plus ktlint and detekt for Kotlin. Missing native tools are reported as warnings and skipped locally. CI installs the default toolset from `apps/mobile/Brewfile` before running the native checks.

@@ -270,7 +270,7 @@ jobs:
           cat "$config_path" >> "$GITHUB_ENV"
 
       - name: Align package versions to release version
-        run: node scripts/update-release-package-versions.ts "${{ inputs.version }}"
+        run: node scripts/distribution/release/update-release-package-versions.ts "${{ inputs.version }}"
 
       # The artifact root is `apps/` (upload-artifact keeps the least common
       # ancestor of its paths), so extracting into `apps` restores
@@ -310,7 +310,7 @@ jobs:
           echo "T3CODE_JSIGN=$dir/jsign" >> "$GITHUB_ENV"
 
       # The desktop build applies the same branding to apps/server/dist/client
-      # (resolveDesktopWebAssetBrand in scripts/build-desktop-artifact.ts); the
+      # (resolveDesktopWebAssetBrand in scripts/distribution/build-desktop-artifact.ts); the
       # CLI archive below ships that client and is now built first.
       - name: Apply web client branding
         if: inputs.cli_archive
@@ -318,7 +318,7 @@ jobs:
         run: |
           brand=production
           if [[ "${{ inputs.version }}" =~ -nightly\.[0-9]{8}\.[0-9]+$ ]]; then brand=nightly; fi
-          node scripts/apply-web-brand-assets.ts "$brand" apps/server/dist/client
+          node scripts/distribution/apply-web-brand-assets.ts "$brand" apps/server/dist/client
 
       - name: Resolve target Node.js for the CLI executable
         id: target_node
@@ -471,13 +471,13 @@ jobs:
               export APPLE_API_KEY="$key_path"
             fi
             # Older release refs lack deferred notarization and still wait here.
-            cli_help="$(node scripts/build-cli-archive.ts --help)"
+            cli_help="$(node scripts/distribution/build-cli-archive.ts --help)"
             if [[ "$cli_help" == *--notary-submission-file* ]]; then
               extra_args=(--notary-submission-file "$RUNNER_TEMP/t3-cli-notary-submission")
               echo "deferred_notarization=true" >> "$GITHUB_OUTPUT"
             fi
           fi
-          node scripts/build-cli-archive.ts \
+          node scripts/distribution/build-cli-archive.ts \
             --platform "${{ inputs.platform }}" \
             --arch "${{ inputs.arch }}" \
             --version "${{ inputs.version }}" \
@@ -488,7 +488,7 @@ jobs:
       - name: Smoke-test CLI archive
         if: inputs.cli_archive && inputs.verify_runner == ''
         shell: bash
-        run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
+        run: node scripts/distribution/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive
@@ -690,7 +690,7 @@ jobs:
             (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key_path")
             export APPLE_API_KEY="$key_path"
           fi
-          node scripts/build-cli-archive.ts await-notarization \
+          node scripts/distribution/build-cli-archive.ts await-notarization \
             --submission-file "$RUNNER_TEMP/t3-cli-notary-submission"
 
       - name: Upload notarized CLI archive
@@ -728,7 +728,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          check=(node scripts/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/desktop-launch-check")
+          check=(node scripts/distribution/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/desktop-launch-check")
           if [[ "${{ inputs.platform }}" == "mac" ]]; then
             mount="$RUNNER_TEMP/desktop-launch-dmg"
             hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$(ls "$GITHUB_WORKSPACE"/release/*.dmg)"
@@ -766,10 +766,10 @@ jobs:
           banner="import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);"
           # build-desktop-artifact.ts's own import.meta.main guard must not run
           # its CLI inside the verify bundle.
-          "$esbuild" scripts/verify-windows-desktop-artifact.ts --bundle --platform=node --format=esm \
+          "$esbuild" scripts/distribution/verify-windows-desktop-artifact.ts --bundle --platform=node --format=esm \
             --target=node24 --define:import.meta.main=false --banner:js="$banner" \
             --outfile=verify/verify-windows-desktop-artifact.mjs
-          "$esbuild" scripts/smoke-cli-archive.ts --bundle --platform=node --format=esm \
+          "$esbuild" scripts/distribution/smoke-cli-archive.ts --bundle --platform=node --format=esm \
             --target=node24 --banner:js="$banner" --outfile=verify/smoke-cli-archive.mjs
 
       - name: Upload verification inputs

@@ -157,7 +157,7 @@ const browserTestProject = {
   },
 } satisfies TestProjectInlineConfiguration;
 
-// Render scenarios count React commits; they run only through scripts/render-metrics.ts,
+// Render scenarios count React commits; they run only through scripts/dev/render-metrics.ts,
 // which reads the per-scenario reports this command writes.
 const renderScenariosProject = {
   ...browserTestProject,

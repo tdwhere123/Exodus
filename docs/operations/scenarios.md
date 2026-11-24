@@ -124,7 +124,7 @@ vp run scenarios:prove scripts/scenarios/add-project-tab-reaches-submit.e2e.ts \
   --base e509db3a2f^ --head e509db3a2f --upload-command "ghdrop upload"
 ```
 
-[`prove-scenario.ts`](../../scripts/prove-scenario.ts) runs `e2e run` for that scenario on both
+[`prove-scenario.ts`](../../scripts/dev/prove-scenario.ts) runs `e2e run` for that scenario on both
 commits and compares the two reports. It prints, and writes to `scripts/.e2e/prove/proof.json`,
 `failsOnBase`, `passesOnHead`, `baseSha`, `headSha`, `verdict`, each side's `steps`, `captures`,
 `videos`, and `markdown`: a table with base and head captures side by side, each labelled with

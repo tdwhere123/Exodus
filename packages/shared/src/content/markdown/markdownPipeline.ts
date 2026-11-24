@@ -24,7 +24,7 @@ import {
   remarkEnableLeadingWhitespace,
   remarkKeepLeadingWhitespace,
 } from "./syntax/markdownLeadingWhitespace.ts";
-import { remarkCodexDirectives } from "../codex/codexMarkdownDirectives.ts";
+import { remarkCodexDirectives } from "../directives/codexMarkdownDirectives.ts";
 import { absoluteFilePathMatches } from "./markdownLinks.ts";
 import { isWindowsAbsolutePath } from "../../host/path.ts";
 import {

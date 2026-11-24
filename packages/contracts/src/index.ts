@@ -39,7 +39,7 @@ export * from "./orchestration/orchestrationProject.ts";
 export * from "./orchestration/v2/orchestrationV2.ts";
 export * from "./environment/guestShare.ts";
 export * from "./environment/guestStream.ts";
-export * from "./identity/applicationEvent.ts";
+export * from "./transport/applicationEvent.ts";
 export * from "./orchestration/orchestratorMcp.ts";
 export * from "./environment/peerLink.ts";
 export * from "./orchestration/threadMetadataMcp.ts";

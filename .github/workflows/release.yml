@@ -147,7 +147,7 @@ jobs:
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" || ( "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${DISPATCH_CHANNEL:-preview}" == "nightly" ) ]]; then
             nightly_date="$(date -u -d "$NIGHTLY_DATE" +%Y%m%d)"
 
-            node scripts/resolve-nightly-release.ts \
+            node scripts/distribution/release/resolve-nightly-release.ts \
               --date "$nightly_date" \
               --run-number "$NIGHTLY_RUN_NUMBER" \
               --sha "$NIGHTLY_SHA" \
@@ -166,7 +166,7 @@ jobs:
             # attached, and npm gets nothing, so no install can be offered one.
             nightly_date="$(date -u -d "$NIGHTLY_DATE" +%Y%m%d)"
 
-            node scripts/resolve-nightly-release.ts \
+            node scripts/distribution/release/resolve-nightly-release.ts \
               --channel preview \
               --date "$nightly_date" \
               --run-number "$NIGHTLY_RUN_NUMBER" \
@@ -210,7 +210,7 @@ jobs:
       - id: previous_tag
         name: Resolve previous release tag
         run: |
-          node scripts/resolve-previous-release-tag.ts \
+          node scripts/distribution/release/resolve-previous-release-tag.ts \
             --channel "${{ steps.release_meta.outputs.release_channel }}" \
             --current-tag "${{ steps.release_meta.outputs.tag }}" \
             --github-output
@@ -564,7 +564,7 @@ jobs:
           cat "$config_path" >> "$GITHUB_ENV"
 
       - name: Align package versions to release version
-        run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
+        run: node scripts/distribution/release/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
 
       # Older release refs lack build:desktop:bundle and use the full build,
       # which compiles the Linux browser secret helper and needs libsecret.
@@ -608,7 +608,7 @@ jobs:
       # publish_cli publishes this exact tarball, so the trusted publisher
       # needs no workspace checkout or install. It is version-matched here.
       - name: Build the npm launcher
-        run: node scripts/build-npm-launcher.ts --version "${{ needs.preflight.outputs.version }}" --output-dir npm-packages
+        run: node scripts/distribution/build-npm-launcher.ts --version "${{ needs.preflight.outputs.version }}" --output-dir npm-packages
 
       # GitHub allows a failed-jobs rerun for 30 days. publish_cli downloads
       # this upload by its ID, which a publish_cli-only rerun keeps.
@@ -878,7 +878,7 @@ jobs:
       # merging it, so a successful release can never strand one architecture.
       - name: Merge desktop updater manifests
         if: needs.preflight.outputs.release_channel != 'preview'
-        run: node scripts/merge-release-update-manifests.ts release-assets
+        run: node scripts/distribution/release/merge-release-update-manifests.ts release-assets
 
       # Updater manifests and blockmaps are what electron-updater consumes.
       # They are only listed for channels an updater is meant to follow.
@@ -912,7 +912,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
-          node scripts/generate-release-notes.ts \
+          node scripts/distribution/release/generate-release-notes.ts \
             --repository "${{ github.repository }}" \
             --tag "${{ needs.preflight.outputs.tag }}" \
             --ref "${{ needs.preflight.outputs.ref }}" \
@@ -1179,7 +1179,7 @@ jobs:
           cat "$config_path" >> "$GITHUB_ENV"
 
       - name: Align package versions to release version
-        run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
+        run: node scripts/distribution/release/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
 
       - name: Refresh release lockfile
         run: vp install --lockfile-only --ignore-scripts
@@ -1350,7 +1350,7 @@ jobs:
         name: Update version strings
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
-        run: node scripts/update-release-package-versions.ts "$RELEASE_VERSION" --github-output
+        run: node scripts/distribution/release/update-release-package-versions.ts "$RELEASE_VERSION" --github-output
 
       - name: Format package.json files
         if: steps.update_versions.outputs.changed == 'true'
