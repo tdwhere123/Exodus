@@ -1,0 +1,833 @@
+{
+  "scan": {
+    "sourceRoots": ["apps", "packages", "scripts"]
+  },
+  "cycles": [
+    {
+      "id": "orchestration-v2",
+      "root": "apps/server/src/orchestration-v2",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "server-mcp",
+      "root": "apps/server/src/mcp",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "server-exodus",
+      "root": "apps/server/src/exodus",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "server-pullRequest",
+      "root": "apps/server/src/pullRequest",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": [
+        "apps/server/src/pullRequest/PullRequestService.ts <-> apps/server/src/pullRequest/pullRequestViewedFiles.ts"
+      ]
+    },
+    {
+      "id": "server",
+      "root": "apps/server/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [
+        "apps/server/src/auth/EnvironmentAuth.ts <-> apps/server/src/auth/dpop.ts",
+        "apps/server/src/auth/serverInternalPaths.ts <-> apps/server/src/vcs/GitVcsDriver.ts <-> apps/server/src/vcs/GitVcsDriverCore.ts <-> apps/server/src/workspace/KnownWorkspaces.ts"
+      ],
+      "allowedTypeCycles": [
+        "apps/server/src/auth/EnvironmentAuth.ts <-> apps/server/src/auth/SessionStore.ts <-> apps/server/src/auth/dpop.ts",
+        "apps/server/src/auth/serverInternalPaths.ts <-> apps/server/src/vcs/GitVcsDriver.ts <-> apps/server/src/vcs/GitVcsDriverCore.ts <-> apps/server/src/vcs/worktreeCheckoutCache.ts <-> apps/server/src/vcs/worktreeRemoval.ts <-> apps/server/src/workspace/KnownWorkspaces.ts",
+        "apps/server/src/pullRequest/PullRequestService.ts <-> apps/server/src/pullRequest/pullRequestViewedFiles.ts",
+        "apps/server/src/workflows/stepServices.ts <-> apps/server/src/workflows/workflow.ts",
+        "apps/server/src/workflows/WorkflowAgents.ts <-> apps/server/src/workflows/WorkflowForge.ts"
+      ]
+    },
+    {
+      "id": "provider-pi",
+      "root": "packages/provider-pi/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "provider-core",
+      "root": "packages/provider-core/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": [
+        "packages/provider-core/src/server/textGeneration.ts <-> packages/provider-core/src/server/textGenerationPrompts.ts"
+      ]
+    },
+    {
+      "id": "contracts",
+      "root": "packages/contracts/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "shared",
+      "root": "packages/shared/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
+      "id": "client-runtime",
+      "root": "packages/client-runtime/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [
+        "packages/client-runtime/src/state/projectEntities.ts <-> packages/client-runtime/src/state/projects.ts"
+      ],
+      "allowedTypeCycles": [
+        "packages/client-runtime/src/device/duoControl.ts <-> packages/client-runtime/src/device/stream.ts",
+        "packages/client-runtime/src/state/shell.ts <-> packages/client-runtime/src/state/snapshots.ts <-> packages/client-runtime/src/state/steadyShells.ts"
+      ]
+    },
+    {
+      "id": "desktop",
+      "root": "apps/desktop/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [
+        "apps/desktop/src/app/DesktopClerk.ts <-> apps/desktop/src/app/DesktopWebLinks.ts <-> apps/desktop/src/window/DesktopWindow.ts",
+        "apps/desktop/src/app/DesktopEnvironment.ts <-> apps/desktop/src/settings/DesktopAppSettings.ts"
+      ],
+      "allowedTypeCycles": [
+        "apps/desktop/src/snapShot/HyprlandSnapShot.ts <-> apps/desktop/src/snapShot/KdeSnapShot.ts <-> apps/desktop/src/snapShot/LinuxSnapShot.ts <-> apps/desktop/src/snapShot/NativeCaptureFeedback.ts <-> apps/desktop/src/snapShot/NiriSnapShot.ts"
+      ]
+    },
+    {
+      "id": "web",
+      "root": "apps/web/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [
+        "apps/web/src/closedViewStore.ts <-> apps/web/src/rightPanelStore.ts",
+        "apps/web/src/components/chat/ComposerControl.tsx <-> apps/web/src/components/chat/TraitsPicker.tsx <-> apps/web/src/components/chat/composerProviderState.tsx <-> apps/web/src/components/ui/badge.tsx <-> apps/web/src/components/ui/button.tsx <-> apps/web/src/components/ui/input.tsx <-> apps/web/src/components/ui/menu.tsx <-> apps/web/src/components/ui/spinner.tsx <-> apps/web/src/components/ui/tooltip.tsx <-> apps/web/src/composerDraftStore.ts <-> apps/web/src/lib/utils.ts <-> apps/web/src/lib/windowControlsOverlay.ts <-> apps/web/src/modelSelection.ts",
+        "apps/web/src/components/ChatView.tsx <-> apps/web/src/components/ThreadRouteView.tsx <-> apps/web/src/components/chat/RightPanelSurfaceContent.tsx <-> apps/web/src/components/chat/SideThreadPane.tsx",
+        "apps/web/src/components/usage/UsageLimits.tsx <-> apps/web/src/components/usage/UsageLimitsPooled.tsx",
+        "apps/web/src/themeBackground.ts <-> apps/web/src/themePalette.ts"
+      ],
+      "allowedTypeCycles": [
+        "apps/web/src/commandPaletteBus.ts <-> apps/web/src/commandPaletteStore.ts <-> apps/web/src/components/CommandPalette.logic.ts",
+        "apps/web/src/components/chat/ComposerControl.tsx <-> apps/web/src/components/chat/TraitsPicker.tsx <-> apps/web/src/components/chat/composerAttachmentFiles.ts <-> apps/web/src/components/chat/composerProviderState.tsx <-> apps/web/src/components/ui/badge.tsx <-> apps/web/src/components/ui/button.tsx <-> apps/web/src/components/ui/input.tsx <-> apps/web/src/components/ui/menu.tsx <-> apps/web/src/components/ui/spinner.tsx <-> apps/web/src/components/ui/tooltip.tsx <-> apps/web/src/composerDraftStore.ts <-> apps/web/src/lib/chatThreadActions.ts <-> apps/web/src/lib/composerContextRecords.ts <-> apps/web/src/lib/utils.ts <-> apps/web/src/lib/windowControlsOverlay.ts <-> apps/web/src/modelSelection.ts",
+        "apps/web/src/components/chat/composerShortcuts.ts <-> apps/web/src/components/chat/useChatShortcuts.ts",
+        "apps/web/src/components/chat/V2LifecycleRow.tsx <-> apps/web/src/components/chat/timelineRowContext.ts <-> apps/web/src/state/linkedThreadView.ts",
+        "apps/web/src/components/ChatMarkdown.tsx <-> apps/web/src/components/ComposerPromptEditorTiptap.tsx <-> apps/web/src/components/chat/AssistantCitationChip.tsx <-> apps/web/src/components/chat/ChatComposer.tsx <-> apps/web/src/components/chat/CollapsedComposerPromptPreview.tsx <-> apps/web/src/components/chat/CompactComposerControlsMenu.tsx <-> apps/web/src/components/chat/ComposerAttachmentStrip.tsx <-> apps/web/src/components/chat/ComposerControlsBar.tsx <-> apps/web/src/components/chat/ComposerFooterControls.tsx <-> apps/web/src/components/chat/ComposerModelEffort.tsx <-> apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx <-> apps/web/src/components/chat/ExpandedImageDialog.tsx <-> apps/web/src/components/chat/ProviderModelPicker.tsx <-> apps/web/src/components/chat/composerCommandKey.ts <-> apps/web/src/components/chat/composerEventScope.ts <-> apps/web/src/components/chat/useComposerAttachmentIntake.ts <-> apps/web/src/components/chat/useComposerContextImport.ts <-> apps/web/src/components/chat/useComposerStash.ts <-> apps/web/src/components/chat/usePendingThreadRequests.ts <-> apps/web/src/components/composerContextPresentation.tsx <-> apps/web/src/components/files/AttachmentFilePreview.tsx <-> apps/web/src/components/files/BinaryFilePreview.tsx <-> apps/web/src/components/files/BinaryViewer.tsx <-> apps/web/src/components/files/BrowserDocumentFrame.tsx <-> apps/web/src/components/files/MermaidFilePreview.tsx <-> apps/web/src/components/files/MermaidViewer.tsx <-> apps/web/src/components/files/NotebookPreview.tsx <-> apps/web/src/components/files/OfficeFilePreview.tsx <-> apps/web/src/components/files/OfficeViewer.tsx <-> apps/web/src/components/files/PreviewImage.tsx <-> apps/web/src/components/files/PreviewImageContent.tsx <-> apps/web/src/composerHandleContext.ts",
+        "apps/web/src/components/files/previewFailure.ts <-> apps/web/src/components/files/previewFailureMessages.ts",
+        "apps/web/src/components/issue/IssuesPage.tsx <-> apps/web/src/components/issue/issuesSearch.logic.ts",
+        "apps/web/src/components/pullRequest/PullRequestListFilters.tsx <-> apps/web/src/components/pullRequest/pullRequestListOptions.ts",
+        "apps/web/src/components/settings/ProjectDefaultsSettings.tsx <-> apps/web/src/components/settings/ProjectSettingsPanel.tsx",
+        "apps/web/src/components/settings/scopedSettings.ts <-> apps/web/src/components/settings/settingsScope.ts <-> apps/web/src/state/environments.ts <-> apps/web/src/state/presentation.ts <-> apps/web/src/state/server.ts",
+        "apps/web/src/components/ui/toast.tsx <-> apps/web/src/components/ui/toastHelpers.ts",
+        "apps/web/src/components/usage/UsageProviderChart.tsx <-> apps/web/src/components/usage/usageProviders.ts <-> apps/web/src/components/usage/usageShortcuts.ts",
+        "apps/web/src/speech/browserMicrophones.ts <-> apps/web/src/speech/microphoneOrder.ts"
+      ]
+    },
+    {
+      "id": "mobile",
+      "root": "apps/mobile/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [
+        "apps/mobile/src/connection/catalog.ts <-> apps/mobile/src/connection/environment-owned-data-cleanup.ts <-> apps/mobile/src/connection/platform.ts <-> apps/mobile/src/connection/runtime.ts <-> apps/mobile/src/lib/attachmentUpload.ts <-> apps/mobile/src/state/assets.ts <-> apps/mobile/src/state/attachments.ts <-> apps/mobile/src/state/presentation.ts <-> apps/mobile/src/state/projectClones.ts <-> apps/mobile/src/state/server.ts <-> apps/mobile/src/state/session.ts <-> apps/mobile/src/state/sourceControl.ts <-> apps/mobile/src/state/thread-outbox-removal.ts <-> apps/mobile/src/state/use-composer-drafts.ts"
+      ],
+      "allowedTypeCycles": []
+    }
+  ],
+  "directoryRanks": [
+    {
+      "id": "orchestration-v2-dag",
+      "root": "apps/server/src/orchestration-v2",
+      "includeTests": false,
+      "checkTypeEdges": true,
+      "forbidSameRankCrossBucket": true,
+      "requireAllFilesAssigned": false,
+      "ranks": [
+        {
+          "rank": 0,
+          "buckets": ["policy/", "history/", "workflow-files/"]
+        },
+        {
+          "rank": 1,
+          "buckets": ["journal/", "projects/", "live/"]
+        },
+        {
+          "rank": 2,
+          "buckets": ["projection/", "streams/"]
+        },
+        {
+          "rank": 3,
+          "buckets": ["commit/"]
+        },
+        {
+          "rank": 4,
+          "buckets": ["sessions/", "checkpoints/"]
+        },
+        {
+          "rank": 5,
+          "buckets": ["execution/", "continuity/"]
+        },
+        {
+          "rank": 6,
+          "buckets": ["commands/"]
+        },
+        {
+          "rank": 7,
+          "buckets": ["threads/"]
+        },
+        {
+          "rank": 8,
+          "buckets": ["reactions/", "effects/"]
+        },
+        {
+          "rank": 9,
+          "buckets": ["transport/", "runtimeLayer.ts", "testkit/"]
+        }
+      ],
+      "forbiddenEdges": [
+        {
+          "from": "continuity/",
+          "to": "execution/",
+          "reason": "continuity sits below execution"
+        }
+      ],
+      "allowedUpwardEdges": [],
+      "allowedSameRankEdges": []
+    }
+  ],
+  "testkitIsolation": {
+    "productionRoots": ["apps/*/src", "packages/*/src"],
+    "testkitMatchers": [
+      "**/testkit/**",
+      "**/*.testkit.*",
+      "packages/provider-testing/**",
+      "packages/source-control-testing/**"
+    ],
+    "allowedImports": []
+  },
+  "packageManifestRules": [
+    {
+      "id": "shared-no-root-barrel",
+      "packages": ["packages/shared"],
+      "forbidRootExport": true
+    },
+    {
+      "id": "pluggable-providers-no-agent-provider-deps",
+      "description": "Source control and secret providers must not depend on agent provider packages",
+      "packages": ["packages/source-control-*", "packages/secret-provider-*"],
+      "forbiddenDependencies": ["@t3tools/provider-core", "@t3tools/provider-pi"],
+      "includeDevDependencies": false,
+      "allowedPackages": [
+        "packages/secret-provider-onepassword",
+        "packages/source-control-bitbucket",
+        "packages/source-control-forgejo",
+        "packages/source-control-github"
+      ]
+    }
+  ],
+  "disallowedImports": [
+    {
+      "id": "no-do-it-or-generated-imports",
+      "description": "Product code must not import .do-it docs or generated/workspace-internal directories",
+      "from": ["apps/*/src/**", "packages/*/src/**"],
+      "includeTests": true,
+      "forbidSpecifiers": ["(?:^|/)\\.do-it(?:/|$)"],
+      "forbidTargetPaths": [
+        ".do-it/**",
+        "dist/**",
+        "*/dist/**",
+        "**/.worktrees/**",
+        "**/.codegraph/**",
+        "**/.exodus/**",
+        "**/.local/**",
+        "**/.repos/**"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "contracts-pure-boundary",
+      "description": "Contracts package must not depend on apps, runtime packages, or host Node/Electron APIs",
+      "from": ["packages/contracts/src/**"],
+      "includeTests": false,
+      "forbidBuiltins": true,
+      "forbidTargetPackages": ["t3", "@t3tools/*"],
+      "forbidSpecifiers": ["^electron(?:/|$)"],
+      "forbidTargetPaths": ["apps/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "pluggable-no-provider-imports",
+      "description": "Source control and secret providers must not import provider-core or provider-pi",
+      "from": ["packages/source-control-*/src/**", "packages/secret-provider-*/src/**"],
+      "includeTests": false,
+      "forbidTargetPackages": ["@t3tools/provider-core", "@t3tools/provider-pi"],
+      "allowedEdges": [
+        "packages/secret-provider-onepassword/src/server/driver.ts -> @t3tools/provider-core/server/snapshotProbe",
+        "packages/source-control-bitbucket/src/server/BitbucketApi.ts -> @t3tools/provider-core/server/collectStreamText",
+        "packages/source-control-forgejo/src/server/ForgejoCli.ts -> @t3tools/provider-core/server/collectStreamText",
+        "packages/source-control-github/src/server/GitHubRest.ts -> @t3tools/provider-core/server/collectStreamText",
+        "packages/source-control-github/src/server/gitHubGraphQlClient.ts -> @t3tools/provider-core/server/collectStreamText"
+      ]
+    },
+    {
+      "id": "shared-forge-definitions-pure",
+      "description": "Shared forge definitions load on server and all clients and must stay free of UI/server modules",
+      "from": ["packages/source-control-*/src/shared/**"],
+      "includeTests": false,
+      "forbidSpecifiers": ["^react(?:$|/|-)", "^expo(?:$|/|-)", "^lucide-react$"],
+      "forbidTargetPackages": ["@t3tools/client-runtime"],
+      "forbidTargetPaths": [
+        "packages/source-control-*/src/client/**",
+        "packages/source-control-*/src/server/**"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "web-client-boundary",
+      "description": "Web source code must not import Node builtins, Electron, or server modules",
+      "from": ["apps/web/src/**"],
+      "includeTests": false,
+      "forbidBuiltins": true,
+      "forbidSpecifiers": ["^electron(?:/|$)"],
+      "forbidTargetPackages": ["t3"],
+      "forbidTargetPaths": ["apps/server/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "mobile-client-boundary",
+      "description": "Mobile source code must not import Node builtins, Electron, or server modules",
+      "from": ["apps/mobile/src/**"],
+      "includeTests": false,
+      "forbidBuiltins": true,
+      "forbidSpecifiers": ["^electron(?:/|$)"],
+      "forbidTargetPackages": ["t3"],
+      "forbidTargetPaths": ["apps/server/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "ui-primitives-no-domain-stores",
+      "description": "Base UI primitives must not import domain stores or application state",
+      "from": ["apps/web/src/components/ui/**"],
+      "includeTests": false,
+      "forbidTargetPaths": ["apps/web/src/state/**", "apps/web/src/*Store.ts"],
+      "allowedEdges": ["apps/web/src/components/ui/toast.tsx -> ~/composerDraftStore"]
+    },
+    {
+      "id": "exodus-no-legacy-or-client-ui",
+      "description": "Server exodus domains must not import client apps or retired legacy paths",
+      "from": ["apps/server/src/exodus/**"],
+      "includeTests": false,
+      "forbidTargetPackages": [
+        "@t3tools/client-runtime",
+        "@t3tools/web",
+        "@t3tools/desktop",
+        "@t3tools/mobile"
+      ],
+      "forbidTargetPaths": [
+        "apps/web/**",
+        "apps/desktop/**",
+        "apps/mobile/**",
+        "**/legacy/**",
+        "**/codex/**",
+        "**/claude/**"
+      ],
+      "allowedEdges": []
+    },
+    {
+      "id": "persistence-no-maintenance-cleanup",
+      "description": "Low-level persistence modules must not depend on high-level storageCleanup maintenance",
+      "from": ["apps/server/src/persistence/**"],
+      "excludeFrom": ["apps/server/src/persistence/maintenance/**"],
+      "includeTests": false,
+      "forbidTargetPaths": [
+        "apps/server/src/storageCleanup.ts",
+        "apps/server/src/persistence/maintenance/**"
+      ],
+      "allowedEdges": []
+    }
+  ],
+  "bannedDirectories": {
+    "roots": ["apps", "packages", "scripts"],
+    "bannedExactNames": ["utils", "helpers", "misc", "common"],
+    "bannedNamePatterns": [
+      "^B\\d+(?:R\\d+)?(?:-[a-z0-9-]+)?$",
+      "^F\\d+R?$",
+      "^S\\d+$",
+      "^D\\d+$",
+      "^wave\\d+$",
+      "^rollout-.*$"
+    ],
+    "allowedDirectories": ["apps/server/src/utils"]
+  },
+  "retiredPaths": [
+    "apps/marketing",
+    "packages/source-control-cursor-origin",
+    "apps/server/src/orchestration-v2/legacy",
+    "skills",
+    "apps/server/src/codex",
+    "apps/server/src/claude",
+    "apps/server/src/provider/Layers/CodexAdapter.ts",
+    "apps/server/src/provider/Layers/ClaudeAdapter.ts"
+  ],
+  "sizeBudgets": {
+    "roots": ["apps/*/src", "packages/*/src", "scripts"],
+    "excludePaths": ["**/*.graphql.ts", "**/*.gen.ts", "**/*.gen.tsx"],
+    "softWarningLines": 500,
+    "hardMaxLines": 800,
+    "staleDropThreshold": 50,
+    "maxLines": {
+      "apps/desktop/src/backend/DesktopBackendConfiguration.ts": 915,
+      "apps/desktop/src/backend/DesktopBackendManager.ts": 1215,
+      "apps/desktop/src/preview/Manager.ts": 4201,
+      "apps/desktop/src/preview/PickPreload.ts": 1890,
+      "apps/desktop/src/shell/DesktopShellEnvironment.ts": 835,
+      "apps/desktop/src/snapShot/DesktopSnapShot.ts": 1806,
+      "apps/desktop/src/updates/DesktopUpdates.ts": 1469,
+      "apps/desktop/src/window/DesktopWindow.ts": 1277,
+      "apps/desktop/src/wsl/DesktopWslEnvironment.ts": 1339,
+      "apps/mobile/src/features/agent-awareness/remoteRegistration.ts": 1182,
+      "apps/mobile/src/features/files/ThreadFilesRouteScreen.tsx": 1124,
+      "apps/mobile/src/features/files/ZipArchiveView.tsx": 877,
+      "apps/mobile/src/features/home/HomeScreen.tsx": 841,
+      "apps/mobile/src/features/home/thread-swipe-actions.tsx": 875,
+      "apps/mobile/src/features/home/useThreadListActions.ts": 843,
+      "apps/mobile/src/features/issues/IssueRouteScreen.tsx": 814,
+      "apps/mobile/src/features/layout/AdaptiveWorkspaceLayout.tsx": 1202,
+      "apps/mobile/src/features/projects/AddProjectScreen.tsx": 1689,
+      "apps/mobile/src/features/pull-requests/PullRequestRouteScreen.tsx": 1513,
+      "apps/mobile/src/features/review/reviewModel.ts": 801,
+      "apps/mobile/src/features/review/ReviewSheet.tsx": 876,
+      "apps/mobile/src/features/settings/SettingsScheduledTasksRouteScreen.tsx": 1771,
+      "apps/mobile/src/features/terminal/ThreadTerminalRouteScreen.tsx": 1164,
+      "apps/mobile/src/features/threads/new-task-flow-provider.tsx": 977,
+      "apps/mobile/src/features/threads/NewTaskDraftScreen.tsx": 1138,
+      "apps/mobile/src/features/threads/thread-list-v2-items.tsx": 1790,
+      "apps/mobile/src/features/threads/thread-work-log.tsx": 1684,
+      "apps/mobile/src/features/threads/ThreadComposer.tsx": 1157,
+      "apps/mobile/src/features/threads/ThreadDetailScreen.tsx": 2001,
+      "apps/mobile/src/features/threads/ThreadFeed.tsx": 4525,
+      "apps/mobile/src/features/threads/threadListV2.ts": 979,
+      "apps/mobile/src/features/threads/ThreadRouteScreen.tsx": 1188,
+      "apps/mobile/src/features/threads/ThreadSettingsSheet.tsx": 1590,
+      "apps/mobile/src/features/usage/UsageRouteScreen.tsx": 942,
+      "apps/mobile/src/lib/threadActivity.ts": 2837,
+      "apps/mobile/src/Stack.tsx": 963,
+      "apps/mobile/src/state/threadOutboxDelivery.ts": 1614,
+      "apps/mobile/src/state/use-composer-drafts.ts": 2248,
+      "apps/mobile/src/state/use-thread-composer-state.ts": 1099,
+      "apps/server/src/assets/AssetAccess.ts": 1149,
+      "apps/server/src/auth/EnvironmentAuth.ts": 1744,
+      "apps/server/src/auth/PairingGrantStore.ts": 880,
+      "apps/server/src/auth/SessionStore.ts": 1364,
+      "apps/server/src/cli/connect.ts": 813,
+      "apps/server/src/cli/thread.ts": 1110,
+      "apps/server/src/cloud/bootService.ts": 1650,
+      "apps/server/src/cloud/CloudLink.ts": 1695,
+      "apps/server/src/cloud/ManagedEndpointRuntime.ts": 982,
+      "apps/server/src/cloud/pinnedRuntime.ts": 960,
+      "apps/server/src/device/DeviceService.ts": 1707,
+      "apps/server/src/device/EasDeviceHost.ts": 942,
+      "apps/server/src/device/LocalDeviceHost.ts": 965,
+      "apps/server/src/git/GitManager.ts": 4286,
+      "apps/server/src/http.ts": 810,
+      "apps/server/src/issue/IssueService.ts": 900,
+      "apps/server/src/mcp/McpHttpServer.ts": 1442,
+      "apps/server/src/mcp/OrchestratorMcpService.ts": 3816,
+      "apps/server/src/mcp/toolkits/pullRequests/handlers.ts": 1293,
+      "apps/server/src/mcp/toolkits/pullRequests/tools.ts": 899,
+      "apps/server/src/orchestration-v2/CheckpointService.ts": 1190,
+      "apps/server/src/orchestration-v2/EffectOutbox.ts": 811,
+      "apps/server/src/orchestration-v2/EffectWorker.ts": 1141,
+      "apps/server/src/orchestration-v2/EventSink.ts": 1372,
+      "apps/server/src/orchestration-v2/Orchestrator.ts": 17252,
+      "apps/server/src/orchestration-v2/ProjectionStore.ts": 9810,
+      "apps/server/src/orchestration-v2/ProviderEventIngestor.ts": 860,
+      "apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts": 1249,
+      "apps/server/src/orchestration-v2/ProviderSessionManager.ts": 3750,
+      "apps/server/src/orchestration-v2/ProviderTurnStartService.ts": 2481,
+      "apps/server/src/orchestration-v2/PullRequestSyncReactor.ts": 907,
+      "apps/server/src/orchestration-v2/PullRequestWatchReactor.ts": 1009,
+      "apps/server/src/orchestration-v2/RunExecutionService.ts": 2381,
+      "apps/server/src/orchestration-v2/ShellStream.ts": 821,
+      "apps/server/src/orchestration-v2/ThreadLaunchService.ts": 1711,
+      "apps/server/src/orchestration-v2/ThreadManagementService.ts": 1759,
+      "apps/server/src/orchestration-v2/ThreadSettlementService.ts": 939,
+      "apps/server/src/peer/PeerLinks.ts": 830,
+      "apps/server/src/peer/RemoteDelegation.ts": 1096,
+      "apps/server/src/persistence/OrchestrationEventStore.ts": 823,
+      "apps/server/src/preview/PortScanner.ts": 1271,
+      "apps/server/src/preview/ServerBrowser.ts": 3569,
+      "apps/server/src/preview/ServerBrowserPage.ts": 1383,
+      "apps/server/src/process/externalLauncher.ts": 1022,
+      "apps/server/src/project/AgentSessionScanner.ts": 1552,
+      "apps/server/src/project/ProjectService.ts": 867,
+      "apps/server/src/provider/documentTextWorker.ts": 867,
+      "apps/server/src/provider/ProviderRegistry.ts": 1276,
+      "apps/server/src/pullRequest/PullRequestService.ts": 4186,
+      "apps/server/src/relay/AgentAwarenessRelay.ts": 1007,
+      "apps/server/src/resourceTelemetry/DesktopTelemetryReceiver.ts": 814,
+      "apps/server/src/resourceTelemetry/NativeTelemetryClient.ts": 1127,
+      "apps/server/src/scheduledTasks/ScheduledTaskService.ts": 2836,
+      "apps/server/src/server.ts": 1314,
+      "apps/server/src/serverSettings.ts": 1371,
+      "apps/server/src/serviceLauncher.ts": 1656,
+      "apps/server/src/speech/SpeechService.ts": 989,
+      "apps/server/src/storageCleanup.ts": 2164,
+      "apps/server/src/terminal/Manager.ts": 3949,
+      "apps/server/src/usage/UsageService.ts": 1275,
+      "apps/server/src/vcs/GitVcsDriver.ts": 2539,
+      "apps/server/src/vcs/GitVcsDriverCore.ts": 7128,
+      "apps/server/src/vcs/VcsStatusBroadcaster.ts": 1296,
+      "apps/server/src/vcs/worktreeCheckoutCache.ts": 848,
+      "apps/server/src/workflows/workflow.ts": 897,
+      "apps/server/src/workflows/WorkflowEngine.ts": 1056,
+      "apps/server/src/workflows/WorkflowRuntime.ts": 978,
+      "apps/server/src/workflows/WorkflowStore.ts": 1142,
+      "apps/server/src/workspace/TaskFolders.ts": 1454,
+      "apps/server/src/workspace/WorkspaceSearchIndex.ts": 1440,
+      "apps/server/src/ws.ts": 3464,
+      "apps/web/src/browser/browserRecording.ts": 843,
+      "apps/web/src/browser/ServerBrowserSurface.tsx": 1002,
+      "apps/web/src/components/BranchToolbar.tsx": 899,
+      "apps/web/src/components/BranchToolbarBranchSelector.tsx": 938,
+      "apps/web/src/components/chat/ChatComposer.tsx": 4136,
+      "apps/web/src/components/chat/MessagesTimeline.logic.ts": 2955,
+      "apps/web/src/components/chat/MessagesTimeline.tsx": 1942,
+      "apps/web/src/components/chat/ModelPickerContent.tsx": 1241,
+      "apps/web/src/components/chat/ThreadRelationshipsControl.tsx": 1148,
+      "apps/web/src/components/chat/TimelineUserMessageRow.tsx": 1310,
+      "apps/web/src/components/chat/TimelineWorkEntryRow.tsx": 803,
+      "apps/web/src/components/chat/useComposerSend.ts": 1785,
+      "apps/web/src/components/chat/useComposerStash.ts": 818,
+      "apps/web/src/components/ChatMarkdown.tsx": 2120,
+      "apps/web/src/components/ChatView.logic.ts": 1722,
+      "apps/web/src/components/ChatView.tsx": 4237,
+      "apps/web/src/components/CommandPalette.logic.ts": 957,
+      "apps/web/src/components/CommandPalette.tsx": 3179,
+      "apps/web/src/components/ComposerPromptEditorTiptap.tsx": 2094,
+      "apps/web/src/components/DiffPanel.tsx": 1829,
+      "apps/web/src/components/files/FilePreviewPanel.tsx": 2112,
+      "apps/web/src/components/files/officeArchive.ts": 1420,
+      "apps/web/src/components/files/VirtualTablePreview.tsx": 813,
+      "apps/web/src/components/GitActionsControl.tsx": 2195,
+      "apps/web/src/components/issue/IssueDetailPanel.tsx": 953,
+      "apps/web/src/components/issue/IssuesPage.tsx": 936,
+      "apps/web/src/components/mcp/UseInAnotherAppDialog.tsx": 921,
+      "apps/web/src/components/onboarding/WelcomePage.tsx": 1546,
+      "apps/web/src/components/preview/PreviewView.tsx": 1204,
+      "apps/web/src/components/pullRequest/PullRequestCodeTab.tsx": 2092,
+      "apps/web/src/components/pullRequest/pullRequestDetail.logic.ts": 1732,
+      "apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx": 2237,
+      "apps/web/src/components/pullRequest/pullRequestList.logic.ts": 1026,
+      "apps/web/src/components/pullRequest/PullRequestsPage.tsx": 1725,
+      "apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx": 1221,
+      "apps/web/src/components/pullRequest/PullRequestTimelineTab.tsx": 1018,
+      "apps/web/src/components/RightPanelTabs.tsx": 1737,
+      "apps/web/src/components/settings/AuthorizedClientsSettings.tsx": 1039,
+      "apps/web/src/components/settings/ConnectionsSettings.tsx": 1924,
+      "apps/web/src/components/settings/DeviceSourcesSettings.tsx": 884,
+      "apps/web/src/components/settings/DiagnosticsSettings.tsx": 1448,
+      "apps/web/src/components/settings/environmentsMap.logic.ts": 1979,
+      "apps/web/src/components/settings/EnvironmentsMap.tsx": 2282,
+      "apps/web/src/components/settings/EnvironmentsMapDetails.tsx": 874,
+      "apps/web/src/components/settings/IntegrationsSettings.tsx": 1711,
+      "apps/web/src/components/settings/KeybindingsSettings.tsx": 1757,
+      "apps/web/src/components/settings/ProviderInstanceCard.tsx": 1388,
+      "apps/web/src/components/settings/ProviderSettingsPanel.tsx": 1337,
+      "apps/web/src/components/settings/ResourceTelemetryDiagnostics.tsx": 1445,
+      "apps/web/src/components/settings/SavedEnvironmentRows.tsx": 926,
+      "apps/web/src/components/settings/ScheduledTasksSettings.tsx": 2345,
+      "apps/web/src/components/settings/SettingsPanels.tsx": 2544,
+      "apps/web/src/components/settings/settingsSearch.ts": 1738,
+      "apps/web/src/components/settings/StorageSettings.tsx": 961,
+      "apps/web/src/components/settings/TextGeneratorsSettings.tsx": 803,
+      "apps/web/src/components/settings/ThemeEditorPanel.tsx": 1355,
+      "apps/web/src/components/settings/ThemeSettings.tsx": 1065,
+      "apps/web/src/components/settings/VoiceSettingsPanel.tsx": 1920,
+      "apps/web/src/components/Sidebar.logic.ts": 1477,
+      "apps/web/src/components/Sidebar.tsx": 3796,
+      "apps/web/src/components/sidebar/SidebarThreadRow.tsx": 1947,
+      "apps/web/src/components/sidebar/updateEverything.logic.ts": 879,
+      "apps/web/src/components/ThreadStatusIndicators.tsx": 1080,
+      "apps/web/src/components/ThreadTerminalDrawer.tsx": 2004,
+      "apps/web/src/components/ui/sidebar.tsx": 909,
+      "apps/web/src/components/ui/toast.tsx": 839,
+      "apps/web/src/components/usage/UsagePage.tsx": 1442,
+      "apps/web/src/components/workflows/WorkflowRunFeed.tsx": 1924,
+      "apps/web/src/composer-rich-text-doc.ts": 1961,
+      "apps/web/src/composerDraftStore.ts": 4940,
+      "apps/web/src/connection/platform.ts": 887,
+      "apps/web/src/connection/storage.ts": 1149,
+      "apps/web/src/hooks/useSettings.ts": 833,
+      "apps/web/src/hooks/useThreadActions.ts": 1070,
+      "apps/web/src/markdown-clipboard.ts": 874,
+      "apps/web/src/markdown/wordsHast.ts": 1296,
+      "apps/web/src/openVsxThemes.ts": 806,
+      "apps/web/src/rightPanelStore.ts": 1487,
+      "apps/web/src/session-logic.ts": 1205,
+      "apps/web/src/state/pullRequests.ts": 830,
+      "apps/web/src/terminal/ghostty/core.ts": 1422,
+      "apps/web/src/terminal/ghostty/surface.ts": 2313,
+      "apps/web/src/terminalUiStateStore.ts": 846,
+      "apps/web/src/themePalette.ts": 1858,
+      "packages/client-runtime/src/authorization/service.ts": 817,
+      "packages/client-runtime/src/connection/registry.ts": 1219,
+      "packages/client-runtime/src/connection/supervisor.ts": 1458,
+      "packages/client-runtime/src/device/stream.ts": 1505,
+      "packages/client-runtime/src/githubEmojiAliases.ts": 1917,
+      "packages/client-runtime/src/operations/commands.ts": 1277,
+      "packages/client-runtime/src/relay/managedRelay.ts": 1119,
+      "packages/client-runtime/src/state/pullRequests.ts": 1581,
+      "packages/client-runtime/src/state/runtime.ts": 1193,
+      "packages/client-runtime/src/state/server.ts": 1911,
+      "packages/client-runtime/src/state/shell.ts": 922,
+      "packages/client-runtime/src/state/threadExecution.ts": 867,
+      "packages/client-runtime/src/state/threads.ts": 1324,
+      "packages/client-runtime/src/state/threadShell.ts": 803,
+      "packages/client-runtime/src/t3ToolSummary.ts": 1809,
+      "packages/client-runtime/src/voice-input/controller.ts": 803,
+      "packages/client-runtime/src/work-log/commandLabel.ts": 1455,
+      "packages/client-runtime/src/work-log/presentation.ts": 852,
+      "packages/client-runtime/src/work-log/t3ToolSentences.ts": 876,
+      "packages/contracts/src/environmentHttp.ts": 1113,
+      "packages/contracts/src/ipc.ts": 1448,
+      "packages/contracts/src/orchestrationV2.ts": 4842,
+      "packages/contracts/src/orchestratorMcp.ts": 1010,
+      "packages/contracts/src/previewAutomation.ts": 1032,
+      "packages/contracts/src/pullRequest.ts": 1071,
+      "packages/contracts/src/relay.ts": 1343,
+      "packages/contracts/src/rpc.ts": 2552,
+      "packages/contracts/src/server.ts": 1045,
+      "packages/contracts/src/settings.ts": 1919,
+      "packages/provider-core/src/server/maintenanceResolver.ts": 1557,
+      "packages/provider-core/src/server/ProviderAdapter.ts": 926,
+      "packages/provider-pi/src/server/adapter.ts": 4452,
+      "packages/shared/src/nodeSqliteClient.ts": 1153,
+      "packages/shared/src/observability.ts": 889,
+      "packages/shared/src/paletteSearch.ts": 1297,
+      "packages/shared/src/shell.ts": 1299,
+      "packages/shared/src/terminalOutput.ts": 967,
+      "packages/shared/src/themePalettes.ts": 927,
+      "packages/source-control-azure-devops/src/server/AzureDevOpsIssueTracker.ts": 1042,
+      "packages/source-control-azure-devops/src/server/AzureDevOpsPullRequestCli.ts": 879,
+      "packages/source-control-bitbucket/src/server/BitbucketApi.ts": 1261,
+      "packages/source-control-bitbucket/src/server/BitbucketPullRequestApi.ts": 879,
+      "packages/source-control-core/src/shared/definition.ts": 971,
+      "packages/source-control-github/src/server/GitHubPullRequestApi.ts": 3308,
+      "packages/source-control-github/src/server/gitHubPullRequestJson.ts": 2006,
+      "packages/source-control-github/src/server/GitHubPullRequestProvider.ts": 820,
+      "packages/source-control-github/src/server/GitHubSourceControlProvider.ts": 1236,
+      "packages/source-control-gitlab/src/server/GitLabCli.ts": 867,
+      "packages/source-control-gitlab/src/server/GitLabIssueTracker.ts": 810,
+      "packages/source-control-gitlab/src/server/gitLabMergeRequestJson.ts": 2316,
+      "packages/source-control-gitlab/src/server/GitLabPullRequestCli.ts": 3072,
+      "packages/ssh/src/tunnel.ts": 2285,
+      "scripts/build-desktop-artifact.ts": 4268,
+      "scripts/dev-runner.ts": 1053,
+      "scripts/lib/third-party-licenses.ts": 1072,
+      "scripts/mobile-native-client.ts": 1430,
+      "scripts/mobile-showcase.ts": 1683
+    }
+  },
+  "siblingBudgets": {
+    "roots": ["apps/*/src", "packages/*/src", "scripts"],
+    "excludePaths": ["**/*.graphql.ts", "**/*.gen.ts", "**/*.gen.tsx"],
+    "excludeDirectories": [
+      "apps/server/src/persistence/Migrations",
+      "apps/server/src/persistence/Migrations/OrchestrationV2"
+    ],
+    "softWarningSiblings": 10,
+    "hardMaxSiblings": 12,
+    "staleDropThreshold": 3,
+    "maxSiblings": {
+      "apps/desktop/src/app": 29,
+      "apps/desktop/src/electron": 15,
+      "apps/desktop/src/ipc/methods": 17,
+      "apps/desktop/src/preview": 23,
+      "apps/desktop/src/snapShot": 27,
+      "apps/mobile/src/components": 32,
+      "apps/mobile/src/components/ui": 140,
+      "apps/mobile/src/connection": 14,
+      "apps/mobile/src/features/browser": 13,
+      "apps/mobile/src/features/cloud": 14,
+      "apps/mobile/src/features/connection": 24,
+      "apps/mobile/src/features/files": 25,
+      "apps/mobile/src/features/home": 24,
+      "apps/mobile/src/features/issues": 14,
+      "apps/mobile/src/features/layout": 25,
+      "apps/mobile/src/features/layout/workspace": 45,
+      "apps/mobile/src/features/pull-requests": 78,
+      "apps/mobile/src/features/review": 25,
+      "apps/mobile/src/features/settings": 47,
+      "apps/mobile/src/features/settings/components": 17,
+      "apps/mobile/src/features/terminal": 15,
+      "apps/mobile/src/features/threads": 166,
+      "apps/mobile/src/features/voice-input": 13,
+      "apps/mobile/src/lib": 126,
+      "apps/mobile/src/native": 54,
+      "apps/mobile/src/state": 100,
+      "apps/mobile/src/widgets": 14,
+      "apps/server/src": 43,
+      "apps/server/src/auth": 16,
+      "apps/server/src/cli": 29,
+      "apps/server/src/cloud": 26,
+      "apps/server/src/device": 18,
+      "apps/server/src/mcp": 15,
+      "apps/server/src/orchestration-v2": 88,
+      "apps/server/src/persistence": 17,
+      "apps/server/src/preview": 13,
+      "apps/server/src/project": 18,
+      "apps/server/src/provider": 26,
+      "apps/server/src/pullRequest": 15,
+      "apps/server/src/speech": 14,
+      "apps/server/src/vcs": 15,
+      "apps/server/src/workflows": 16,
+      "apps/server/src/workspace": 13,
+      "apps/web/src": 107,
+      "apps/web/src/browser": 31,
+      "apps/web/src/cloud": 15,
+      "apps/web/src/components": 128,
+      "apps/web/src/components/chat": 284,
+      "apps/web/src/components/clerk": 15,
+      "apps/web/src/components/device": 24,
+      "apps/web/src/components/diffs": 13,
+      "apps/web/src/components/files": 65,
+      "apps/web/src/components/files/office": 27,
+      "apps/web/src/components/preview": 37,
+      "apps/web/src/components/pullRequest": 81,
+      "apps/web/src/components/settings": 164,
+      "apps/web/src/components/sidebar": 19,
+      "apps/web/src/components/ui": 53,
+      "apps/web/src/components/usage": 14,
+      "apps/web/src/hooks": 60,
+      "apps/web/src/lib": 75,
+      "apps/web/src/routes": 47,
+      "apps/web/src/speech": 16,
+      "apps/web/src/state": 60,
+      "packages/client-runtime/src": 67,
+      "packages/client-runtime/src/connection": 21,
+      "packages/client-runtime/src/device": 19,
+      "packages/client-runtime/src/state": 113,
+      "packages/contracts/src": 79,
+      "packages/contracts/src/exodus": 15,
+      "packages/provider-core/src/server": 43,
+      "packages/provider-pi/src/server": 16,
+      "packages/shared/src": 160,
+      "packages/source-control-azure-devops/src/server": 13,
+      "packages/source-control-github/src/server": 26,
+      "scripts": 45,
+      "scripts/lib": 20
+    }
+  },
+  "rootFileAllowlists": [
+    {
+      "id": "server-src-root",
+      "directory": "apps/server/src",
+      "includeTests": false,
+      "allowedFiles": ["bin.ts", "binCli.ts", "binMain.ts", "config.ts", "server.ts"],
+      "legacyAllowedFiles": [
+        "attachmentPaths.ts",
+        "attachmentStore.ts",
+        "bootstrap.ts",
+        "cliAuthFormat.ts",
+        "cliCompileCache.ts",
+        "compileCache.ts",
+        "entrypoint.ts",
+        "environmentTheme.ts",
+        "eventStreamResponse.ts",
+        "http.ts",
+        "httpCors.ts",
+        "httpResponseErrorGuard.ts",
+        "imageMime.ts",
+        "keybindings.ts",
+        "launcherWatch.ts",
+        "legacyServerOwner.ts",
+        "noCopyOnWrite.ts",
+        "os-jank.ts",
+        "outboundHttp.ts",
+        "processRunner.ts",
+        "requestUrl.ts",
+        "rpcInitialItems.ts",
+        "serverActivation.ts",
+        "serverLifecycleEvents.ts",
+        "serverLogger.ts",
+        "serverOwnership.ts",
+        "serverRuntimeStartup.ts",
+        "serverRuntimeState.ts",
+        "serverSettings.ts",
+        "serviceLauncher.ts",
+        "settingsSecrets.ts",
+        "socketHeartbeat.ts",
+        "startupAccess.ts",
+        "storageCleanup.ts",
+        "watchDirectoryReplacements.ts",
+        "worktreesDirectory.ts",
+        "ws.ts",
+        "zipArchive.ts"
+      ]
+    }
+  ],
+  "forbiddenIds": {
+    "roots": ["apps", "packages", "scripts"],
+    "includeExtensions": [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+    "excludePaths": [
+      "scripts/ci/repository-structure-policy.json",
+      "scripts/ci/check-repository-structure.test.ts"
+    ],
+    "rules": [
+      {
+        "id": "card-round-id",
+        "description": "Card or refactor wave identifiers must stay out of code and tests",
+        "pattern": "\\b[BF]\\d+R\\d*(?:-[a-z0-9-]+)?\\b"
+      },
+      {
+        "id": "backend-card-id",
+        "description": "Backend card identifiers must stay out of code and tests",
+        "pattern": "\\bB(?:0|1[0-4]|[3-9])\\b",
+        "ignoreLinePatterns": ["request\\(\"B1[1]\"\\)", "\"B1[1]\""]
+      },
+      {
+        "id": "decision-id",
+        "description": "Product decision identifiers must stay out of code and tests",
+        "pattern": "\\bD(?:0[1-9]|1\\d|2[0-8])\\b"
+      },
+      {
+        "id": "scenario-id",
+        "description": "Scenario identifiers must stay out of code and tests",
+        "pattern": "\\bS(?:0[1-9]|1\\d|2[1-9]|3\\d|4\\d)\\b"
+      }
+    ]
+  }
+}
