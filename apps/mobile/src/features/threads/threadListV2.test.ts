@@ -192,14 +192,17 @@ describe("resolveThreadListV2Status", () => {
     expect(resolveThreadListV2RowStatus({ ...failed, lastVisitedAt: null })).toBe("failed");
   });
 
-  it("shows a waiting guest message as Request, after the agent's own requests", () => {
+  it("keeps the actual status with a historical guest message", () => {
+    const runId = RunId.make("guest-history-run");
     const thread = presentThreadShell(
       environmentId,
-      decodeThreadShell(makeRawThreadShell({ status: "running" })),
+      decodeThreadShell(
+        makeRawThreadShell({ status: "running", activeRunId: runId, latestRunId: runId }),
+      ),
     );
     const guest = { ...thread, pendingGuestMessageCount: 1 };
 
-    expect(resolveThreadListV2Status(guest)).toBe("request");
+    expect(resolveThreadListV2Status(guest)).toBe("working");
     expect(resolveThreadListV2Status({ ...guest, hasPendingUserInput: true })).toBe("input");
     expect(resolveThreadListV2Status({ ...guest, hasPendingApprovals: true })).toBe("approval");
   });

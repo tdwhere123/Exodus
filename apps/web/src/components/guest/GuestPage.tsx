@@ -1,5 +1,4 @@
 import {
-  GUEST_MESSAGE_MAX_LENGTH,
   GUEST_HISTORY_ROUTE,
   GUEST_NAME_MAX_LENGTH,
   GUEST_ROUTE_PREFIX,
@@ -7,7 +6,6 @@ import {
   GuestMessageId,
   type GuestRedeemRequest,
   type GuestShareView,
-  type GuestThreadModel,
   OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
   type ThreadGuestMessage,
@@ -15,17 +13,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
-import {
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type FormEvent,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useReducer, useState, type FormEvent } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
 
 import { m } from "~/i18n/messages";
@@ -33,18 +21,13 @@ import { m } from "~/i18n/messages";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
-import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { GuestMessageAttachments } from "../chat/GuestMessageAttachments";
 import { HostImageUrlContext } from "../chat/hostImageUrl";
-import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { GuestMessageName, guestBubbleClassName } from "../chat/guestMessageStyle";
 import type { MessagesTimelineHistoryControls } from "../chat/MessagesTimeline";
 import { ReadOnlyThreadTimeline } from "../chat/ReadOnlyThreadTimeline";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { getDisplayModelName, getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import type { TimelineRow } from "../chat/timelineRowContext";
 import { GuestHtmlRender } from "./GuestHtmlRender";
 import { Button } from "../ui/button";
@@ -55,7 +38,6 @@ import {
   guestAttachmentUrl,
   guestMediaUrl,
   createGuestAttachmentUrls,
-  guestFilesProblem,
   initialGuestStreamState,
   inviteShareId,
   type GuestStreamState,
@@ -153,21 +135,13 @@ async function fetchGuestHistoryPage(
 }
 
 /** Resolves to null on success, or to a message the guest can read. */
-async function postGuest(
-  path: "redeem" | `messages?${string}`,
-  body: typeof GuestRedeemRequest.Encoded | FormData,
-): Promise<string | null> {
+async function redeemGuest(body: typeof GuestRedeemRequest.Encoded): Promise<string | null> {
   try {
-    const response = await fetch(
-      `${GUEST_ROUTE_PREFIX}/${path}`,
-      body instanceof FormData
-        ? { method: "POST", body }
-        : {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(body),
-          },
-    );
+    const response = await fetch(`${GUEST_ROUTE_PREFIX}/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
     if (response.ok) return null;
     const json: unknown = await response.json().catch(() => null);
     return Option.match(decodeErrorBody(json), {
@@ -184,9 +158,6 @@ const STATUS_LABEL: Record<ThreadGuestMessageStatus, string> = {
   sent: msg("Sent", { $context: "message status" }),
   dismissed: msg("Not sent"),
 };
-
-/** Same column as the owner's timeline, so both views wrap text at the same width. */
-const LANE = "chat-content-lane px-4";
 
 type GuestAccess = "checking" | "session" | "name" | "none";
 
@@ -364,7 +335,7 @@ function NameForm({
     const trimmed = name.trim();
     if (trimmed === "" || submitting) return;
     setSubmitting(true);
-    const failure = await postGuest("redeem", { credential, name: trimmed });
+    const failure = await redeemGuest({ credential, name: trimmed });
     setSubmitting(false);
     if (failure === null) onJoined();
     else setError(failure);
@@ -394,15 +365,14 @@ function NameForm({
         <T context="verb, join a shared thread">Join</T>
       </Button>
       <p className="text-xs text-muted-foreground">
-        <T>The owner sees your name and approves each message before the agent gets it.</T>
+        <T>The owner sees your name when you join the read-only view.</T>
       </p>
     </form>
   );
 }
 
-/** The owner's timeline, read-only, with the guest's own messages and composer below it. */
 function GuestThread({
-  view: { shareId, title, expiresAt, messages, model },
+  view: { shareId, title, expiresAt, messages },
   projection,
   awaitingRowIds,
   historyControls,
@@ -429,6 +399,9 @@ function GuestThread({
     <>
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h1>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          <T>Read-only</T>
+        </span>
         <ExpiryLabel expiresAt={expiresAt} />
       </header>
       <HostImageUrlContext value={hostImageUrl}>
@@ -454,13 +427,7 @@ function GuestThread({
               </ol>
             );
           }}
-        >
-          {({ scrollToEnd }) => (
-            <div className={cn(LANE, "shrink-0 pb-4")}>
-              <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
-            </div>
-          )}
-        </ReadOnlyThreadTimeline>
+        />
       </HostImageUrlContext>
     </>
   );
@@ -520,227 +487,5 @@ function UnplacedGuestMessage({
       </div>
       <p className="me-1 text-2xs text-muted-foreground">{m(STATUS_LABEL[message.status])}</p>
     </div>
-  );
-}
-
-/** The thread's model, labeled as the owner's composer labels it, with no way to change it. */
-function GuestModelLabel({ model }: { readonly model: GuestThreadModel }) {
-  const label = getTriggerDisplayModelName({ slug: model.name, ...model }, model.driver);
-  const fullLabel = getDisplayModelName({ slug: model.name, ...model });
-  const gt = useGT();
-  return (
-    <ComposerControl
-      render={<span />}
-      aria-label={gt("Model: {model}", { model: fullLabel })}
-      className="pointer-events-none min-w-0 shrink"
-    >
-      {model.driver === null ? null : (
-        <ProviderInstanceIcon
-          driverKind={model.driver}
-          displayName={label}
-          className="size-4"
-          iconClassName="size-4"
-        />
-      )}
-      <span className="min-w-0 truncate" data-chat-provider-model-picker-label="true">
-        {label}
-      </span>
-    </ComposerControl>
-  );
-}
-
-interface StagedFile {
-  readonly key: string;
-  readonly file: File;
-}
-
-/** A staged image's thumbnail; its object URL lives as long as the element. */
-function StagedImage({ file }: { readonly file: File }) {
-  return (
-    <img
-      alt={file.name}
-      className="size-full object-cover"
-      ref={(image) => {
-        if (!image) return;
-        const url = URL.createObjectURL(file);
-        image.src = url;
-        return () => URL.revokeObjectURL(url);
-      }}
-    />
-  );
-}
-
-function GuestComposer({
-  shareId,
-  model,
-  onSent,
-}: {
-  readonly shareId: GuestShareView["shareId"];
-  readonly model: GuestThreadModel;
-  /** The guest's own message comes into view even if they had scrolled up, as the owner's does. */
-  readonly onSent: () => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const [text, setText] = useState("");
-  const [files, setFiles] = useState<ReadonlyArray<StagedFile>>([]);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const nextFileKey = useRef(0);
-  const { resolvedTheme } = useTheme();
-  const addFiles = (added: ReadonlyArray<File>) => {
-    if (added.length === 0) return;
-    const next = [
-      ...files,
-      ...added.map((file) => ({ key: `staged-${nextFileKey.current++}`, file })),
-    ];
-    const problem = guestFilesProblem(
-      next.map((staged) => staged.file),
-      m,
-    );
-    setError(problem);
-    if (problem === null) setFiles(next);
-  };
-  const send = async () => {
-    const trimmed = text.trim();
-    if ((trimmed === "" && files.length === 0) || sending) return;
-    setSending(true);
-    const sentFiles = files;
-    const form = new FormData();
-    form.append("shareId", shareId);
-    form.append("text", trimmed);
-    for (const staged of sentFiles) form.append("file", staged.file, staged.file.name);
-    const failure = await postGuest(
-      `messages?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
-      form,
-    );
-    setSending(false);
-    setError(failure);
-    // Keep anything typed or attached while the request was in flight.
-    if (failure === null) {
-      onSent();
-      setText((current) => (current.trim() === trimmed ? "" : current));
-      setFiles((current) => current.filter((staged) => !sentFiles.includes(staged)));
-    }
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Same as the app composer: Enter sends, Shift+Enter adds a line, IME composition is left alone.
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      void send();
-    }
-  };
-  // As in the app composer: pasted images attach, and other files attach when no text came along.
-  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const pasted = Array.from(event.clipboardData.files);
-    const hasImage = pasted.some((file) => file.type.startsWith("image/"));
-    if (pasted.length === 0 || (!hasImage && event.clipboardData.getData("text/plain") !== "")) {
-      return;
-    }
-    event.preventDefault();
-    addFiles(pasted);
-  };
-  return (
-    <form
-      className="flex flex-col gap-2 rounded-3xl border border-border bg-card px-4 pt-3 pb-2.5 shadow-composer dark:shadow-composer-dark"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
-      }}
-      onDrop={(event) => {
-        if (event.dataTransfer.files.length === 0) return;
-        event.preventDefault();
-        addFiles(Array.from(event.dataTransfer.files));
-      }}
-    >
-      {files.length > 0 ? (
-        <ul className="flex flex-wrap gap-2" aria-label={gt("Attached files")}>
-          {files.map((staged) => (
-            <li
-              key={staged.key}
-              className="flex h-14 min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-border/80 bg-background/70 pe-1"
-            >
-              {staged.file.type.startsWith("image/") ? (
-                <span className="size-14 shrink-0">
-                  <StagedImage file={staged.file} />
-                </span>
-              ) : (
-                <span className="flex min-w-0 items-center gap-2 ps-2 text-sm">
-                  <PierreEntryIcon pathValue={staged.file.name} kind="file" theme={resolvedTheme} />
-                  <span className="max-w-40 truncate">{staged.file.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatAttachmentSize(staged.file.size, m)}
-                  </span>
-                </span>
-              )}
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={gt("Remove {name}", { name: staged.file.name })}
-                onClick={() => {
-                  setError(null);
-                  setFiles((current) => current.filter((candidate) => candidate !== staged));
-                }}
-              >
-                <XIcon />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <textarea
-        aria-label={gt("Message", { $context: "message input" })}
-        placeholder={gt("Message", { $context: "message input" })}
-        rows={2}
-        maxLength={GUEST_MESSAGE_MAX_LENGTH}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        className="max-h-60 min-h-12 w-full resize-none bg-transparent text-sm outline-none field-sizing-content placeholder:text-placeholder"
-      />
-      <div className="flex items-center gap-3">
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          hidden
-          aria-label={gt("Files to attach")}
-          onChange={(event) => {
-            addFiles(Array.from(event.target.files ?? []));
-            // The same file can be picked again after it is removed.
-            event.target.value = "";
-          }}
-        />
-        <ComposerControl
-          aria-label={gt("Attach files")}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <ComposerControlIcon icon={PaperclipIcon} />
-        </ComposerControl>
-        <GuestModelLabel model={model} />
-        {error !== null ? (
-          <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">
-            {error}
-          </p>
-        ) : (
-          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            <T>The owner approves each message</T>
-          </p>
-        )}
-        <button
-          type="submit"
-          aria-label={gt("Send", { $context: "verb, sends the message" })}
-          disabled={sending || (text.trim() === "" && files.length === 0)}
-          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs hover:bg-message-action-hover focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64"
-        >
-          <ArrowUpIcon aria-hidden className="size-4" />
-        </button>
-      </div>
-    </form>
   );
 }

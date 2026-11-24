@@ -7,20 +7,15 @@ import {
   IsoDateTime,
   ThreadId,
   TrimmedNonEmptyString,
-  TrimmedString,
 } from "./baseSchemas.ts";
 
 /**
- * A guest share lets one unauthenticated browser watch a thread over T3 Connect and propose
- * messages the owner must send or dismiss. The thread projection holds this public state; the
- * credentials are derived from the share id with a server key and never stored.
+ * A guest share gives one unauthenticated browser a read-only view over T3 Connect. The thread
+ * projection holds the share state. The server derives credentials from the share id and a key.
  */
 export const GUEST_SHARE_TTL_MS = 24 * 60 * 60 * 1000;
 export const GUEST_MESSAGE_MAX_LENGTH = 4_000;
 export const GUEST_NAME_MAX_LENGTH = 40;
-/** Files a guest can attach to one message, and their total size. */
-export const GUEST_MESSAGE_MAX_ATTACHMENTS = 4;
-export const GUEST_MESSAGE_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 export const ThreadGuestMessageStatus = Schema.Literals(["pending", "sent", "dismissed"]);
 export type ThreadGuestMessageStatus = typeof ThreadGuestMessageStatus.Type;
@@ -98,18 +93,6 @@ export const GuestRedeemRequest = Schema.Struct({
   ),
 });
 export type GuestRedeemRequest = typeof GuestRedeemRequest.Type;
-
-/**
- * The fields of a guest message. The page posts them as multipart form data, with each file as a
- * `file` part; text can be empty when files are attached.
- */
-export const GuestSubmitRequest = Schema.Struct({
-  /** The share the page shows, so a message from a page for a replaced link is refused instead
-      of reaching the new one. */
-  shareId: GuestShareId,
-  text: TrimmedString.check(Schema.isMaxLength(GUEST_MESSAGE_MAX_LENGTH)),
-});
-export type GuestSubmitRequest = typeof GuestSubmitRequest.Type;
 
 export const GUEST_ROUTE_PREFIX = "/api/guest";
 /** The guest page and guest routes name the share they mean with this query parameter. */

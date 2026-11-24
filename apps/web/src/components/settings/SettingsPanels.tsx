@@ -2514,9 +2514,7 @@ export function AboutSettingsPanel() {
       <SettingsSection id="legal" title={gt("Legal")}>
         <SettingsRow
           {...setting("privacy-policy")}
-          description={gt(
-            "How we handle your data, including the anonymous usage data T3 Code collects.",
-          )}
+          description={gt("How your data is handled when using local and connected features.")}
           control={
             <Button
               render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}

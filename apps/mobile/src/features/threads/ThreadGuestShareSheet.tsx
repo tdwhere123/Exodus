@@ -29,9 +29,6 @@ import { useThreadGuestShare } from "./ThreadGuestShareBar";
 
 const TITLE = msg("Share with guest");
 const COPY_FEEDBACK_DURATION_MS = 1200;
-const PENDING_MESSAGES_NOTICE = msg(
-  "Send or dismiss pending guest messages in the thread before creating a new link.",
-);
 
 type CreateState =
   | { readonly status: "idle" }
@@ -56,8 +53,6 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     guestShare === null ? null : Date.parse(guestShare.expiresAt),
   );
   const activeShare = shareExpired ? null : guestShare;
-  const hasPendingMessages =
-    guestShare?.messages.some((message) => message.status === "pending") ?? false;
   // From the thread list the detail loads only now; until it does, an active link is unknown and a
   // new link would end it without the warning.
   const thread = useAtomValue(environmentThreadDetails.threadAtom(threadRef));
@@ -83,10 +78,6 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
   usePreventRemove(creating, () => {});
 
   const create = async () => {
-    if (hasPendingMessages) {
-      Dialog.alert(gt("Guest messages are waiting"), m(PENDING_MESSAGES_NOTICE));
-      return;
-    }
     setState({ status: "creating" });
     const result = await createGuestShare({ environmentId, input: { threadId } });
     if (result._tag === "Success") {
@@ -186,8 +177,8 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             </View>
             <Text className="min-w-0 flex-1 text-sm leading-normal text-foreground-secondary">
               <T>
-                The guest sees the thread as you do, including command output and the agent's
-                reasoning. Each message they send waits for you.
+                The guest can watch a read-only live view of this thread, including command output
+                and the agent's reasoning.
               </T>
             </Text>
           </View>
@@ -211,9 +202,6 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
                 <T>The link works once and expires in 24 hours.</T>
               </Text>
             )}
-            {hasPendingMessages ? (
-              <Text className="text-sm text-foreground-muted">{m(PENDING_MESSAGES_NOTICE)}</Text>
-            ) : null}
             {state.status === "failed" ? (
               <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
                 {state.message}
@@ -233,7 +221,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             tone="primary"
             fullWidth
             loading={creating}
-            disabled={!canCreate || !threadLoaded || hasPendingMessages}
+            disabled={!canCreate || !threadLoaded}
             onPress={() => void create()}
           />
         </>
