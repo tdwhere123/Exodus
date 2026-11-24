@@ -1,9 +1,9 @@
 # Welcome page
 
 T3 Code shows a Welcome page when you open a new installation. Existing
-workspaces skip it. It shows what T3 Code found on the computer you are using,
-on one page: your agents, projects from your Claude Code, Codex, and Pi history,
-and the phone app. Only an agent is needed to start chatting.
+workspaces skip it. It shows your agents, lets you scan for projects from your
+Claude Code, Codex, and Pi history, and offers setup for the phone app. Only an
+agent is needed to start chatting.
 
 To see the page again, go to **Settings → About → Welcome page** and select
 **Open**. Direct links, such as Settings, open normally before setup is done.
@@ -63,16 +63,15 @@ app with a code from **Settings → Sharing & access**.
 
 ## Projects
 
-T3 Code finds directories that Claude Code, Codex or Pi has used. Git repositories
-are listed first, newest activity on top. When the remote is on GitHub, the
-group shows the repository as `owner/name`. Clones with the same remote share
-one group. Directories that are not git repositories sit under "Other folders".
+Select **Scan for projects** to find directories that Claude Code, Codex or Pi
+has used. Git repositories are listed first, newest activity on top. When the
+remote is on GitHub, the group shows the repository as `owner/name`. Clones with
+the same remote share one group. Other folders appear in a separate group.
 
-The page offers git repositories active within the last 30 days with at least
-three conversations, already checked. Projects already in T3 Code are not checked
-again. Uncheck the box to start without them, or
-select **Review all** to pick from everything found, with "Select all" and
-"Select none". Linked worktrees of bare repositories
+The page highlights git repositories active within the last 30 days with at least
+three conversations. The first scan starts with zero projects selected. Check the
+projects you want to import, or select **Review all** to pick from everything found
+using **Select all** and **Select none**. Linked worktrees of bare repositories
 can be offered as separate projects. Conversations in other linked git worktrees
 count toward their main checkout, so a repository is offered even if you only
 worked in its worktrees. Codex scratch directories under `Documents/Codex`, and

@@ -100,7 +100,6 @@ export const UsageLimitsReport = Schema.Struct({
       label: TrimmedNonEmptyString,
       plan: Schema.optional(TrimmedNonEmptyString),
       email: Schema.optional(TrimmedNonEmptyString),
-      sourceLabel: Schema.optional(TrimmedNonEmptyString),
       instanceId: Schema.optional(ProviderInstanceId),
       resetCreditInput: Schema.optional(ProviderConsumeResetCreditInput),
       displayName: Schema.optional(Schema.String),

@@ -25,6 +25,30 @@ export const GUEST_FAILURE = {
 const isExpired = (share: ThreadGuestShare, now: DateTime.Utc) =>
   DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt);
 
+/** Sent attachments belong to the thread message and survive the share. */
+export function releasedGuestAttachmentIds(
+  before: ThreadGuestShare | null,
+  after: ThreadGuestShare | null,
+): string[] {
+  if (before === null) return [];
+  const kept = new Set(
+    after !== null && after.id === before.id
+      ? after.messages.flatMap((message) =>
+          message.status === "dismissed"
+            ? []
+            : (message.attachments ?? []).map((attachment) => attachment.id),
+        )
+      : [],
+  );
+  return before.messages
+    .flatMap((message) =>
+      message.status === "pending"
+        ? (message.attachments ?? []).map((attachment) => attachment.id)
+        : [],
+    )
+    .filter((id) => !kept.has(id));
+}
+
 /**
  * Applies a guest share command to the thread. The orchestrator runs commands one at a time, so
  * checking state here makes each link redeemable only once.

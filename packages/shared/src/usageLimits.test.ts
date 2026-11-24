@@ -261,7 +261,6 @@ describe("pools", () => {
     expect(accounts).toHaveLength(1);
     expect(accounts[0]).toMatchObject({
       key: "env-a:claude",
-      sourceLabel: null,
       redeem: { environmentId: "env-b", input: { instanceId: "claude" } },
       environments: [
         { environmentId: "env-a", label: "Laptop" },
@@ -675,8 +674,7 @@ describe("pools", () => {
           email: undefined,
           plan: undefined,
           accentColor: undefined,
-          environments: [],
-          sourceLabel: null,
+          environments: [{ environmentId: EnvironmentId.make("env-a"), label: "Local" }],
           redeem: null,
           limits: {
             checkedAt,
@@ -720,8 +718,7 @@ describe("pooled account columns", () => {
     email: undefined,
     plan: undefined,
     accentColor: undefined,
-    environments: [],
-    sourceLabel: "Hub",
+    environments: [{ environmentId: EnvironmentId.make("env-a"), label: "Local" }],
     redeem: null,
     limits: { checkedAt: "2026-09-03T11:00:00.000Z", windows },
   });

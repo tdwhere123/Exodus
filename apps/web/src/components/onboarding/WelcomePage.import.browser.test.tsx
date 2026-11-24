@@ -662,7 +662,7 @@ it("keeps the project controls when a later scan fails", async () => {
 
 it("keeps saved picks when Start comes before the project list loads", async () => {
   using _now = setup();
-  const saved = JSON.stringify({ knownKeys: ["a"], keys: ["a"], optedOut: false });
+  const saved = JSON.stringify({ keys: ["a"] });
   localStorage.setItem(welcomeImportSelectionKey(primaryId), saved);
   state.scanPending = true;
   await using _screen = await mountWelcome();

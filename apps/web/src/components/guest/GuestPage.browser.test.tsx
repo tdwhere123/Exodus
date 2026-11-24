@@ -122,8 +122,9 @@ const view: GuestShareView = {
 const opening = (
   runs: ReadonlyArray<OrchestrationV2Run>,
   turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  share = view,
 ): ReadonlyArray<GuestStreamEvent> => [
-  { type: "view", view },
+  { type: "view", view: share },
   {
     type: "thread",
     item: {
@@ -279,6 +280,43 @@ describe("GuestPage", () => {
         },
       ],
     ]);
+  });
+
+  it("shows an unsent historical submission and its file in the read-only timeline", async () => {
+    using _page = visit(`/guest?share=${SHARE_ID}`);
+    using _session = vi
+      .spyOn(window, "fetch")
+      .mockImplementation(async () => new Response(null, { status: 204 }));
+    using _stream = vi.spyOn(window, "EventSource").mockImplementation(
+      fakeEventSource(
+        opening([], [], {
+          ...view,
+          messages: [
+            {
+              id: GuestMessageId.make("previous-submission"),
+              text: "Review these draft notes.",
+              status: "pending",
+              submittedAt: "2026-10-23T10:01:00.000Z",
+              attachments: [
+                {
+                  type: "file",
+                  id: "draft",
+                  name: "draft.txt",
+                  mimeType: "text/plain",
+                  sizeBytes: 5,
+                },
+              ],
+            },
+          ],
+        }),
+      ) as never,
+    );
+    await using screen = await render(<GuestPage />);
+    await expect.element(screen.getByText("Not sent", { exact: true })).toBeInTheDocument();
+    await expect.element(screen.getByText("Review these draft notes.")).toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("link", { name: /draft\.txt/ }))
+      .toHaveAttribute("href", `${GUEST_ATTACHMENT_ROUTE}?share=${SHARE_ID}&id=draft`);
   });
 
   it("follows live replies and preserves historical guest attribution", async () => {

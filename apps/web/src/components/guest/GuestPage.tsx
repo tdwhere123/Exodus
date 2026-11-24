@@ -154,7 +154,7 @@ async function redeemGuest(body: typeof GuestRedeemRequest.Encoded): Promise<str
 }
 
 const STATUS_LABEL: Record<ThreadGuestMessageStatus, string> = {
-  pending: msg("Waiting for approval"),
+  pending: msg("Not sent"),
   sent: msg("Sent", { $context: "message status" }),
   dismissed: msg("Not sent"),
 };
@@ -454,7 +454,7 @@ const openExpandedImage = (preview: ExpandedImagePreview) => {
   if (src) openInNewTab(src);
 };
 
-/** A guest message the owner has not sent yet, or chose not to send. */
+/** A historical guest submission without a matching timeline row. */
 function UnplacedGuestMessage({
   shareId,
   message,

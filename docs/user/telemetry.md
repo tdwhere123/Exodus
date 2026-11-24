@@ -1,7 +1,7 @@
 # Telemetry
 
-T3 Code does not send product analytics. Prompts, responses, file contents, authentication tokens,
-and conversation IDs stay on your machine and with your coding-agent provider.
+T3 Code no longer sends PostHog product analytics. The optional **Publish agent activity**
+setting sends thread identifiers and activity to the T3 Connect relay for mobile notifications.
 
 Local launches write pretty logs to stdout and completed spans to an NDJSON trace file under the
 environment's T3 home. You can also export traces, metrics, and logs over OpenTelemetry (OTLP) to a

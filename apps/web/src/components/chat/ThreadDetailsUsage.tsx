@@ -34,7 +34,6 @@ const PACE_LABEL: Record<LimitPace, string> = {
 
 export interface ThreadDetailsUsageInput {
   readonly providerInstanceId: ProviderInstanceId | null;
-  readonly model: string | null;
   readonly providers: readonly ServerProvider[];
   readonly contextWindow: ContextWindowSnapshot | null;
 }

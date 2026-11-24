@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   GuestMessageId,
   GuestShareId,
   MessageId,
@@ -9,11 +10,13 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  type ThreadGuestMessage,
 } from "@t3tools/contracts";
 import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -167,4 +170,83 @@ it.effect("ends a read-only link when the owner archives the thread", () =>
     assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
     assert.equal(error.cause, "This guest link is no longer active.");
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["thread.guest-share.close", "thread.guest-share.open", "thread.archive"] as const)(
+  "%s commits cleanup of only historical pending guest attachments",
+  (type) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* setup;
+      const projection = yield* ProjectionStore.ProjectionStoreV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const thread = yield* projection.getThread(threadId);
+      const share = thread.guestShare!;
+      const messages = (["pending", "sent", "dismissed"] as const).map(
+        (status): ThreadGuestMessage => ({
+          id: GuestMessageId.make(`historical-${status}`),
+          status,
+          text: `Historical ${status} submission`,
+          submittedAt: DateTime.formatIso(now),
+          attachments: [
+            {
+              type: "file",
+              id: `${status}-file`,
+              name: "notes.txt",
+              mimeType: "text/plain",
+              sizeBytes: 5,
+            },
+          ],
+        }),
+      );
+      const historicalShare = { ...share, messages };
+      yield* projection.apply({
+        id: EventId.make("historical-guest-share"),
+        type: "thread.guest-share-updated",
+        threadId,
+        providerInstanceId: instanceId,
+        occurredAt: now,
+        payload: { ...thread, guestShare: historicalShare },
+      });
+      const commandId = CommandId.make("release-guest-attachments");
+      const replacementId = GuestShareId.make("share:two");
+      const command =
+        type === "thread.guest-share.open"
+          ? {
+              type,
+              commandId,
+              threadId,
+              shareId: replacementId,
+              host: share.host,
+              expiresAt: share.expiresAt,
+            }
+          : { type, commandId, threadId };
+
+      yield* sql`
+      CREATE TEMP TRIGGER reject_attachment_cleanup
+      BEFORE INSERT ON orchestration_v2_effect_outbox
+      WHEN NEW.effect_type = 'attachment.cleanup'
+      BEGIN
+        SELECT RAISE(ABORT, 'Attachment cleanup outbox unavailable');
+      END
+    `;
+      yield* Effect.flip(orchestrator.dispatch(command));
+      assert.deepEqual((yield* projection.getThread(threadId)).guestShare, historicalShare);
+      assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+
+      yield* sql`DROP TRIGGER reject_attachment_cleanup`;
+      yield* orchestrator.dispatch(command);
+      const updated = yield* projection.getThread(threadId);
+      assert.equal(
+        updated.guestShare?.id ?? null,
+        type === "thread.guest-share.open" ? replacementId : null,
+      );
+      assert.deepEqual(
+        (yield* outbox.listByCommandId(commandId))
+          .map((effect) => effect.request)
+          .filter((request) => request.type === "attachment.cleanup"),
+        [{ type: "attachment.cleanup", attachmentIds: ["pending-file"] }],
+      );
+    }).pipe(Effect.provide(layerTest)),
 );
