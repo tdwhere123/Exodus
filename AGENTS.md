@@ -27,9 +27,10 @@ into task, plan, or review workflows.
   identities and a disabled `ExperiencePort` only.
 - **Archive:** the last DSH implementation is tag `dsh-v1-final` (branch
   `archive/dsh-v1`). It is not a requirement source.
-- **Frontend skills:** `design-taste-frontend`, `redesign-skill`, and
-  `soft-skill` under `.agents/skills/` apply only after F0 design approval.
-  Stale DSH Client and deleted DSH UI-spec references were removed in B0.
+- **Skills:** `.agents/skills/` holds `design-taste-frontend`,
+  `redesign-skill`, and `soft-skill` (frontend; apply only after F0 design
+  approval), plus `test-t3-app` and `test-t3-mobile`. Stale DSH Client and
+  deleted DSH UI-spec references were removed in B0.
 
 Required references before making changes:
 
@@ -49,7 +50,7 @@ Required references before making changes:
 
 ## Working scope
 
-- Preserve the user's goal, settled decisions (`D01`–`D24` in `product.md`),
+- Preserve the user's goal, settled decisions (`D01`–`D28` in `product.md`),
   and authorization boundary. Review, diagnosis, and planning requests authorize
   inspection and reporting, not implementation.
 - Work from the assigned card. Stay inside its "in scope" list and write scope;
@@ -94,7 +95,7 @@ Required references before making changes:
   Effect-heavy: read `docs/internals/effect-services.md` before adding server
   code.
 - `apps/web` — React/Vite UI. `apps/desktop` wraps it, `apps/mobile` is React
-  Native, `apps/marketing` is the upstream site (not an Exodus product surface).
+  Native.
 - `packages/contracts` — Effect/Schema contracts plus small derived helpers. No
   heavy runtime logic.
 - `packages/shared` — shared runtime utils, subpath exports, no barrel.
