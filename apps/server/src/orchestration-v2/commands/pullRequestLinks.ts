@@ -205,7 +205,7 @@ export function isStalePullRequestWatchWake(
   );
 }
 
-export function withoutSection({ section: _, ...stamp }: MonitorPullRequestStamp) {
+function withoutSection({ section: _, ...stamp }: MonitorPullRequestStamp) {
   return stamp;
 }
 
