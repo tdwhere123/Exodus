@@ -18,7 +18,6 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 | `apps/web`                      | React/Vite UI                                                                                    |
 | `apps/desktop`                  | Electron shell around web                                                                        |
 | `apps/mobile`                   | React Native client                                                                              |
-| `apps/marketing`                | Upstream marketing site (not an Exodus product surface)                                          |
 | `packages/contracts`            | Effect/Schema contracts                                                                          |
 | `packages/shared`               | Shared runtime helpers, subpath exports                                                          |
 | `packages/client-runtime`       | Client state shared by web and mobile                                                            |
@@ -138,6 +137,21 @@ Pi startup checks Run liveness through `POST /mcp/execution-permit/bootstrap`. O
 Mobile release checks use `EXPO_PUBLIC_T3CODE_RELEASES_PAGE_URL` and an optional
 `EXPO_PUBLIC_T3CODE_RELEASE_REPOSITORY` for GitHub index pagination. Both are
 unset by default.
+
+### B4R1 — dead-module and legacy purge
+
+#### B4R1-1 — retire marketing site and upstream-only automation
+
+Deleted `apps/marketing`, `.agents/skills/{contribution-triage,launch-video}`,
+`.macroscope/`, `.coderabbit.config.ts`, and the Macroscope-only
+`evals/test-signal/` harness. Dropped `dev:marketing` / `start:marketing` /
+`build:marketing` and `@coderabbitai/config` from the root manifest, removed
+marketing Vercel jobs from `.github/workflows/release.yml`, dropped the
+Macroscope ignore path from `.github/scripts/ci-changes.cjs`, removed the
+marketing-only `buildT3ProjectFileJsonSchema` helper, unexported the now-internal
+`T3_PROJECT_FILE_SCHEMA_URL`, and regenerated `pnpm-lock.yaml`. Hosted web
+deploy, desktop/mobile/server/relay jobs, and generic source-control packages
+are unchanged.
 
 ## Known limitations (B0)
 
