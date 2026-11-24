@@ -325,6 +325,7 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
       await acknowledge();
       const baseUrl = ${JSON.stringify(model.url + "/v1beta")};
       const queryBase = ${JSON.stringify(model.url + "/v1?tenant=a")};
+      const altQueryBase = ${JSON.stringify(model.url + "/v1?alt=json")};
       const hashBase = ${JSON.stringify(model.url + "/v1#frag")};
       const tag = (id) => [guard.withPromptContext(undefined, id, () => guard.tagPromptMessage({ role: "user" }))];
       const post = (id, url, messages, base = baseUrl) =>
@@ -350,6 +351,7 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
       };
       assert.equal((await post("model-a", queryBase, queryMessages, queryBase)).status, 204);
       assert.equal((await post("model-a", withSse(queryBase + "/models/model-b:streamGenerateContent?alt=sse"), queryMessages, queryBase)).status, 204);
+      assert.equal((await post("model-a", withSse(altQueryBase + "/models/model-a:streamGenerateContent?alt=sse"), queryMessages, altQueryBase)).status, 204);
       assert.equal((await post("model-a", hashBase + "/models/model-a:streamGenerateContent?alt=sse", queryMessages, hashBase)).status, 204);
       assert.equal((await post("model-a", withSse(queryBase + "/models/model-a:streamGenerateContent?alt=sse"), queryMessages, queryBase)).status, 204);
       process.env.GOOGLE_GENAI_USE_VERTEXAI = "true";
@@ -360,8 +362,8 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
     );
     const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
     expect(yield* probe.exitCode, diagnostic).toBe(0);
-    expect(model.traffic().requests).toBe(12);
-    expect(pi.http.permits).toEqual(Array.from({ length: 12 }, () => 204));
+    expect(model.traffic().requests).toBe(13);
+    expect(pi.http.permits).toEqual(Array.from({ length: 13 }, () => 204));
     expect(permitIds).toEqual([
       undefined,
       undefined,
@@ -369,6 +371,7 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
       [],
       undefined,
       [tunedSteerId],
+      undefined,
       undefined,
       undefined,
       undefined,

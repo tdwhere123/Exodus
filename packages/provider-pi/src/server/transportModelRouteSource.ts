@@ -65,7 +65,10 @@ function googleRoute(model) {
     base + version + "/" + resource + modelApiPaths["google-generative-ai"] + (hasQuery ? "?alt=sse" : ""),
   );
   if (url === null) return undefined;
-  if (hasQuery && url.searchParams.get("alt") !== "sse") url.searchParams.set("alt", "sse");
+  if (hasQuery && url.searchParams.get("alt") !== "sse") {
+    if ([...url.searchParams.keys()].at(-1) === "alt") return undefined;
+    url.searchParams.set("alt", "sse");
+  }
   return { origin: url.origin, pathname: url.pathname, ...(hasQuery ? { search: url.search } : {}) };
 }
 
