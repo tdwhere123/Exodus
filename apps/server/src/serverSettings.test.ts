@@ -473,7 +473,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         filePath: config.settingsPath,
         contents: `{ "responseStreamingMode": "paragraph" }`,
       });
-      const instanceId = ProviderInstanceId.make("acpRegistry_kilo");
+      const instanceId = ProviderInstanceId.make("pi_kilo");
       yield* serverSettings.updateProviderInstance({
         operation: "upsert",
         instanceId,
@@ -517,7 +517,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   it.effect("creates provider instances atomically without overwriting a concurrent add", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const instanceId = ProviderInstanceId.make("acpRegistry_shared");
+      const instanceId = ProviderInstanceId.make("pi_shared");
       const results = yield* Effect.forEach(
         ["First", "Second"],
         (displayName) =>
@@ -562,7 +562,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const snapshotEntered = yield* Deferred.make<void>();
       const releaseSnapshot = yield* Deferred.make<void>();
       const mutationCompleted = yield* Deferred.make<void>();
-      const instanceId = ProviderInstanceId.make("acpRegistry_kilo");
+      const instanceId = ProviderInstanceId.make("pi_kilo");
 
       const snapshotFiber = yield* serverSettings
         .withSettingsSnapshot(() =>

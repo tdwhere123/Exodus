@@ -400,7 +400,7 @@ describe("serverSettings helpers", () => {
       ...DEFAULT_SERVER_SETTINGS,
       providerInstances: {
         [instanceId]: {
-          driver: ProviderDriverKind.make("acpRegistry"),
+          driver: ProviderDriverKind.make("writer"),
           enabled: true,
           config: {},
         },
@@ -409,7 +409,7 @@ describe("serverSettings helpers", () => {
     };
     const incapableProvider = {
       instanceId,
-      driver: ProviderDriverKind.make("acpRegistry"),
+      driver: ProviderDriverKind.make("writer"),
       supportsTextGeneration: false,
       enabled: true,
       installed: true,

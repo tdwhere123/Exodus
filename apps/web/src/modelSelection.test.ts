@@ -408,11 +408,6 @@ describe("instance-scoped model selection", () => {
       missingModel: "anthropic/claude-sonnet-4",
     },
     {
-      driverName: "acpRegistry",
-      availableModel: "default",
-      missingModel: "gateway/chosen-model",
-    },
-    {
       driverName: "opencode",
       availableModel: "opencode/big-pickle",
       missingModel: "opencode/kimi-k3",
@@ -934,8 +929,8 @@ describe("instance-scoped model selection", () => {
   it("self-heals a persisted selection pointing at a text-generation-incapable instance", () => {
     const providers = [
       provider({
-        provider: ProviderDriverKind.make("acpRegistry"),
-        instanceId: "acp_gemini",
+        provider: ProviderDriverKind.make("writer"),
+        instanceId: "writer_gemini",
         models: ["default"],
         supportsTextGeneration: false,
       }),
@@ -948,7 +943,7 @@ describe("instance-scoped model selection", () => {
     const settings: UnifiedSettings = {
       ...settingsWithProviderInstances(),
       textGenerationModelSelection: {
-        instanceId: ProviderInstanceId.make("acp_gemini"),
+        instanceId: ProviderInstanceId.make("writer_gemini"),
         model: "default",
       },
     };

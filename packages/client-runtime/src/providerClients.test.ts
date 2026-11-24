@@ -11,6 +11,5 @@ describe("providerClients", () => {
     expect(getProviderClient("pi")?.driverKind).toBe(PI_DRIVER_KIND);
     expect(getProviderClient("codex")).toBeUndefined();
     expect(getProviderClient("claudeAgent")).toBeUndefined();
-    expect(getProviderClient("acpRegistry")).toBeUndefined();
   });
 });
