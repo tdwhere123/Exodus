@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import { fencingLinkOrigin } from "./access/linkOriginPolicy.ts";
 import { assertFullAccess, type Caller } from "./threadAccess.ts";
 
-export { callerLinkOrigin, fencingLinkOrigin } from "./access/linkOriginPolicy.ts";
+export { callerLinkOrigin } from "./access/linkOriginPolicy.ts";
 
 /**
  * Below full access, work a link starts here (all of it carries that session in `linkOrigin`)
