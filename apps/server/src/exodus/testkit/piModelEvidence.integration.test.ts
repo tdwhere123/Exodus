@@ -137,6 +137,12 @@ it.live.each([
     googleEndpoint: { baseUrlPath: "//v1beta" },
     expectedPath: "//v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
   },
+  {
+    label: "a query-bearing base URL",
+    googleEndpoint: { baseUrlPath: "/v1?tenant=a" },
+    expectedPath:
+      "/v1?tenant=a%2Fmodels%2Fgemini-2.5-flash%3AstreamGenerateContent%3Falt%3Dsse&alt=sse",
+  },
 ] as const)(
   "settles Google Generative AI evidence through the pinned stream with $label",
   ({ googleEndpoint, expectedPath }) =>

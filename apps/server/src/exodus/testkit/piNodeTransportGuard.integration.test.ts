@@ -303,13 +303,14 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
     });
     const session = yield* launch(pi);
     const execution = session.config.execution!;
-    const [turnId, steerId, tunedSteerId, vertexSteerId] = Array.from({ length: 4 }, () =>
-      uuidV4Unsafe(),
+    const [turnId, steerId, tunedSteerId, vertexSteerId, querySteerId] = Array.from(
+      { length: 5 },
+      () => uuidV4Unsafe(),
     );
     yield* prepareEvidence(session, turnId!);
     const delivery = (yield* execution.armContext!("Google route fixture", turnId!))!;
     yield* Effect.forEach(
-      [steerId!, tunedSteerId!, vertexSteerId!],
+      [steerId!, tunedSteerId!, vertexSteerId!, querySteerId!],
       (id) =>
         prepareEvidence(session, id).pipe(
           Effect.andThen(execution.registerSteerContext!(delivery, id)),
@@ -323,10 +324,12 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
       ${probeContext(session.config.endpoint)}
       await acknowledge();
       const baseUrl = ${JSON.stringify(model.url + "/v1beta")};
+      const queryBase = ${JSON.stringify(model.url + "/v1?tenant=a")};
+      const hashBase = ${JSON.stringify(model.url + "/v1#frag")};
       const tag = (id) => [guard.withPromptContext(undefined, id, () => guard.tagPromptMessage({ role: "user" }))];
-      const post = (id, url, messages) =>
+      const post = (id, url, messages, base = baseUrl) =>
         guard.withModelAssemblies(
-          { model: { api: "google-generative-ai", id, baseUrl } },
+          { model: { api: "google-generative-ai", id, baseUrl: base } },
           { messages },
           () => fetch(url, { method: "POST" }),
         );
@@ -339,6 +342,16 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
       const tunedMessages = tag(${JSON.stringify(tunedSteerId)});
       assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-b:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
       assert.equal((await post("tunedModels/custom-a", baseUrl + "/tunedModels/custom-a:streamGenerateContent?alt=sse", tunedMessages)).status, 204);
+      const queryMessages = tag(${JSON.stringify(querySteerId)});
+      const withSse = (raw) => {
+        const parsed = new URL(raw);
+        if (parsed.searchParams.get("alt") !== "sse") parsed.searchParams.set("alt", "sse");
+        return parsed.toString();
+      };
+      assert.equal((await post("model-a", queryBase, queryMessages, queryBase)).status, 204);
+      assert.equal((await post("model-a", withSse(queryBase + "/models/model-b:streamGenerateContent?alt=sse"), queryMessages, queryBase)).status, 204);
+      assert.equal((await post("model-a", hashBase + "/models/model-a:streamGenerateContent?alt=sse", queryMessages, hashBase)).status, 204);
+      assert.equal((await post("model-a", withSse(queryBase + "/models/model-a:streamGenerateContent?alt=sse"), queryMessages, queryBase)).status, 204);
       process.env.GOOGLE_GENAI_USE_VERTEXAI = "true";
       const vertexMessages = tag(${JSON.stringify(vertexSteerId)});
       assert.equal((await post("model-a", baseUrl + "/models/model-a:streamGenerateContent?alt=sse", vertexMessages)).status, 204);
@@ -347,8 +360,8 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
     );
     const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
     expect(yield* probe.exitCode, diagnostic).toBe(0);
-    expect(model.traffic().requests).toBe(8);
-    expect(pi.http.permits).toEqual([204, 204, 204, 204, 204, 204, 204, 204]);
+    expect(model.traffic().requests).toBe(12);
+    expect(pi.http.permits).toEqual(Array.from({ length: 12 }, () => 204));
     expect(permitIds).toEqual([
       undefined,
       undefined,
@@ -357,14 +370,18 @@ it.live("matches Google Generative AI inference routes strictly by the prepared 
       undefined,
       [tunedSteerId],
       undefined,
+      undefined,
+      undefined,
+      [querySteerId],
+      undefined,
       [vertexSteerId],
     ]);
-    expect(yield* readContextEvidence(session.runId)).toMatchObject([
-      { assemblyId: turnId, status: "submitted" },
-      { assemblyId: steerId, status: "submitted" },
-      { assemblyId: tunedSteerId, status: "submitted" },
-      { assemblyId: vertexSteerId, status: "submitted" },
-    ]);
+    expect(yield* readContextEvidence(session.runId)).toMatchObject(
+      [turnId, steerId, tunedSteerId, vertexSteerId, querySteerId].map((assemblyId) => ({
+        assemblyId,
+        status: "submitted",
+      })),
+    );
   }).pipe(Effect.provide(layer)),
 );
 

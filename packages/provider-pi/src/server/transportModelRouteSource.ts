@@ -30,7 +30,7 @@ function azureBaseUrl(model, options) {
 
 function googleModelResource(modelId, vertexai) {
   if (typeof modelId !== "string" || modelId.length === 0 ||
-      modelId.includes("..") || modelId.includes("?") || modelId.includes("&")) {
+      modelId.includes("..") || modelId.includes("?") || modelId.includes("&") || modelId.includes("#")) {
     return undefined;
   }
   if (vertexai) {
@@ -57,10 +57,16 @@ function googleRoute(model) {
   if (resource === undefined) return undefined;
   const rawBase = model.baseUrl || env(vertexai ? "GOOGLE_VERTEX_BASE_URL" : "GOOGLE_GEMINI_BASE_URL") ||
     (vertexai ? "https://aiplatform.googleapis.com/" : "https://generativelanguage.googleapis.com/");
+  if (rawBase.includes("#")) return undefined;
   const base = rawBase.endsWith("/") ? rawBase.slice(0, -1) : rawBase;
   const version = model.baseUrl ? "" : vertexai ? "/v1beta1" : "/v1beta";
-  const url = URL.parse(base + version + "/" + resource + modelApiPaths["google-generative-ai"]);
-  return url === null ? undefined : { origin: url.origin, pathname: url.pathname };
+  const hasQuery = rawBase.includes("?");
+  const url = URL.parse(
+    base + version + "/" + resource + modelApiPaths["google-generative-ai"] + (hasQuery ? "?alt=sse" : ""),
+  );
+  if (url === null) return undefined;
+  if (hasQuery && url.searchParams.get("alt") !== "sse") url.searchParams.set("alt", "sse");
+  return { origin: url.origin, pathname: url.pathname, ...(hasQuery ? { search: url.search } : {}) };
 }
 
 function modelRoute({ model, options }) {
@@ -88,8 +94,10 @@ function assembliesForRequest(method, target) {
   const scope = modelAssemblies.getStore();
   if (method !== "POST" || scope?.route === undefined) return undefined;
   const url = URL.parse(target);
-  if (url?.origin !== scope.route.origin) return undefined;
-  return url.pathname === scope.route.pathname ? scope.assemblies : undefined;
+  if (url?.origin !== scope.route.origin || url.pathname !== scope.route.pathname) return undefined;
+  return scope.route.search === undefined || url.search === scope.route.search
+    ? scope.assemblies
+    : undefined;
 }
 
 function assembliesForNodeRequest(call, port) {
