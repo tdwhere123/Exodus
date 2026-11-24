@@ -1660,9 +1660,6 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
-      ffi-rs:
-        specifier: 1.3.2
-        version: 1.3.2
       get-east-asian-width:
         specifier: ^1.6.0
         version: 1.6.0
