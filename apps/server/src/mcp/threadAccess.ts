@@ -22,11 +22,12 @@ import {
 import { hasPendingBackgroundSubagent } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
-import { fencingLinkOrigin } from "./linkOrigin.ts";
+import { fencingLinkOrigin } from "./access/linkOriginPolicy.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { authorizeTarget, targetVisible } from "../exodus/authorization/McpAccess.ts";
 
@@ -109,6 +110,47 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
     message: `${message}${mcpHint}${linksHint}`,
   });
 });
+
+export const isThreadManagementError = Schema.is(ThreadManagement.ThreadManagementError);
+
+export function failure(
+  code: OrchestratorMcpFailure["code"],
+  message: string,
+): OrchestratorMcpFailure {
+  return new OrchestratorMcpFailure({ code, message });
+}
+
+export function threadManagementFailure(error: unknown): OrchestratorMcpFailure {
+  if (!isThreadManagementError(error)) return failure("orchestration_error", errorMessage(error));
+  switch (error._tag) {
+    case "ThreadManagementThreadNotFoundError":
+      return failure("thread_not_found", error.message);
+    case "ThreadManagementRunNotFoundError":
+      return failure("run_not_found", error.message);
+    case "ThreadManagementThreadArchivedError":
+    case "ThreadManagementWorktreeRestoreError":
+      return failure("thread_not_sendable", error.message);
+    case "ThreadManagementNoSteerableRunError":
+      return failure(
+        "thread_not_sendable",
+        `${error.message} Send with mode: "auto" or "queue" to start a new turn there.`,
+      );
+    case "ThreadManagementRunOutputRejectedError":
+      return failure("invalid_request", error.message);
+    case "ThreadManagementThreadNotInterruptibleError":
+      return failure("thread_not_interruptible", error.message);
+    case "ThreadManagementProjectionLoadError":
+    case "ThreadManagementProjectThreadsListError":
+    case "ThreadManagementDurableRunProjectionError":
+      return failure("orchestration_error", error.message);
+    case "ThreadManagementProviderInstanceDisabledError":
+      return failure("invalid_request", error.message);
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export const unavailable = () =>
   new OrchestratorMcpFailure({
