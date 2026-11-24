@@ -1,5 +1,7 @@
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -7,6 +9,24 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 export class ScenarioError extends Schema.TaggedError<ScenarioError>()("ScenarioError", {
   message: Schema.String,
 }) {}
+
+/**
+ * Resolves a script relative to the target checkout, falling back to legacy root paths
+ * so `prove-scenario` can launch base commits predating the grouped `scripts/` layout.
+ */
+export const resolveCheckoutScript = Effect.fn("scenario.resolveCheckoutScript")(function* (
+  checkoutDir: string,
+  candidates: readonly [string, ...Array<string>],
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const candidate of candidates) {
+    if (yield* fs.exists(path.join(checkoutDir, ...candidate.split("/")))) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+});
 
 interface RunOptions {
   readonly cwd?: string;

@@ -9,6 +9,7 @@ import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ConversationMessageJson,
   OrchestrationV2RunJson,
+  OrchestrationV2RuntimeRequestJson,
   OrchestrationV2TurnItemJson,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
@@ -27,6 +28,9 @@ const decodeThread = Schema.decodeUnknownSync(Schema.fromJsonString(Orchestratio
 const decodeRun = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2RunJson));
 const decodeMessage = Schema.decodeUnknownSync(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
+const decodeRuntimeRequest = Schema.decodeUnknownSync(
+  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
 );
 const decodeTurnItem = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2TurnItemJson));
 
@@ -86,6 +90,17 @@ function createSeedableSchema(dbPath: string): void {
         payload_json TEXT NOT NULL,
         search_text TEXT
       );
+      CREATE TABLE orchestration_v2_projection_runtime_requests (
+        runtime_request_id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        provider_turn_id TEXT,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        resolved_at TEXT,
+        payload_json TEXT NOT NULL
+      );
       CREATE TABLE orchestration_v2_projection_turn_items (
         turn_item_id TEXT PRIMARY KEY,
         thread_id TEXT NOT NULL,
@@ -124,7 +139,7 @@ describe("fixtureEnvironment", () => {
     ]);
   });
 
-  it("requires all projection tables and snooze columns before seeding", async () => {
+  it("requires all V2 projection tables and required columns before seeding", async () => {
     const tempDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mobile-e2e-schema-"));
     try {
       const missingDb = NodePath.join(tempDir, "missing.sqlite");
@@ -212,9 +227,33 @@ describe("fixtureEnvironment", () => {
         const items = db
           .prepare("SELECT payload_json FROM orchestration_v2_projection_turn_items")
           .all() as Array<{ payload_json: string }>;
-        expect(items.map((row) => decodeTurnItem(row.payload_json)).length).toBeGreaterThanOrEqual(
-          6,
-        );
+        const decodedItems = items.map((row) => decodeTurnItem(row.payload_json));
+        expect(decodedItems.length).toBeGreaterThanOrEqual(6);
+
+        const pendingApprovalRow = db
+          .prepare(
+            `SELECT payload_json
+             FROM orchestration_v2_projection_runtime_requests
+             WHERE thread_id = ? AND status = 'pending'
+             ORDER BY (kind = 'user_input') ASC, created_at DESC, runtime_request_id DESC
+             LIMIT 1`,
+          )
+          .get("pocket-command-center") as { payload_json: string } | undefined;
+        expect(pendingApprovalRow).toBeDefined();
+        const pendingApproval = decodeRuntimeRequest(pendingApprovalRow!.payload_json);
+        expect(pendingApproval).toMatchObject({
+          id: "pocket-command-center-approval",
+          kind: "command",
+          status: "pending",
+          responseCapability: { type: "live" },
+          resolvedAt: null,
+        });
+        const approvalItem = decodedItems.find((item) => item.type === "approval_request");
+        expect(approvalItem).toMatchObject({
+          type: "approval_request",
+          requestId: pendingApproval.id,
+          status: "waiting",
+        });
       } finally {
         db.close();
       }

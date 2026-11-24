@@ -11,7 +11,7 @@ import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schedule from "effect/Schedule";
 
-import { run, ScenarioError } from "./shell.ts";
+import { resolveCheckoutScript, run, ScenarioError } from "./shell.ts";
 
 // e2e loads this module for its values, so the paths and the host are resolved once, here.
 const resolved = await Effect.gen(function* () {
@@ -88,13 +88,13 @@ const simlock = (device: string): DeviceProvider => {
     const platform = request.platform === "android" ? "android" : "ios";
     // A cache miss builds the dev client, which outlasts a test and can outlast a lease.
     request.log(`preparing the ${platform} dev client`);
-    yield* run(
-      resolved.node,
-      ["scripts/mobile/mobile-native-client.ts", "ensure", platform, "--prepare"],
-      {
-        cwd: APP_DIR,
-      },
-    );
+    const mobileNativeClientScript = yield* resolveCheckoutScript(APP_DIR, [
+      "scripts/mobile/mobile-native-client.ts",
+      "scripts/mobile-native-client.ts",
+    ]);
+    yield* run(resolved.node, [mobileNativeClientScript, "ensure", platform, "--prepare"], {
+      cwd: APP_DIR,
+    });
     const scope = { tenant: "t3-scenarios", runId: `${request.runId}-${request.slot}` };
     // Simlock takes the lease id from the caller: 32 hex characters.
     const leaseId = (yield* (yield* SecureRandom.SecureRandom).uuidV4()).replaceAll("-", "");

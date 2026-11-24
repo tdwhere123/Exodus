@@ -2,8 +2,13 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
+import { resolveCheckoutScript } from "../scenarios/shell.ts";
 import {
   buildProof,
   E2E_CONFIG_FROM_SCRIPTS,
@@ -163,7 +168,52 @@ describe("prove-scenario", () => {
     const outputFlag = args[args.indexOf("--output") + 1];
     expect(args[args.indexOf("--config") + 1]).toBe(E2E_CONFIG_FROM_SCRIPTS);
     expect(outputFlag).toBe(outputDir);
-    expect(outputFlag).toBe(`${discovered.projectRoot}/.e2e/prove/base`);
-    expect(proveE2eReportPath(scriptsRoot, "base")).toBe(`${outputFlag}/report.json`);
+    expect(outputFlag).toBe(NodePath.join(discovered.projectRoot, ".e2e", "prove", "base"));
+    expect(proveE2eReportPath(scriptsRoot, "base")).toBe(NodePath.join(outputFlag!, "report.json"));
   });
+
+  it.effect("resolves launcher scripts across both grouped and legacy base-commit layouts", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "prove-checkout-layout-" });
+      const grouped = path.join(tempDir, "grouped");
+      const legacy = path.join(tempDir, "legacy");
+      yield* fs.makeDirectory(path.join(grouped, "scripts", "dev"), { recursive: true });
+      yield* fs.makeDirectory(path.join(grouped, "scripts", "mobile"), { recursive: true });
+      yield* fs.writeFileString(path.join(grouped, "scripts", "dev", "dev-runner.ts"), "");
+      yield* fs.writeFileString(
+        path.join(grouped, "scripts", "mobile", "mobile-native-client.ts"),
+        "",
+      );
+      yield* fs.makeDirectory(path.join(legacy, "scripts"), { recursive: true });
+      yield* fs.writeFileString(path.join(legacy, "scripts", "dev-runner.ts"), "");
+      yield* fs.writeFileString(path.join(legacy, "scripts", "mobile-native-client.ts"), "");
+
+      expect(
+        yield* resolveCheckoutScript(grouped, [
+          "scripts/dev/dev-runner.ts",
+          "scripts/dev-runner.ts",
+        ]),
+      ).toBe("scripts/dev/dev-runner.ts");
+      expect(
+        yield* resolveCheckoutScript(legacy, [
+          "scripts/dev/dev-runner.ts",
+          "scripts/dev-runner.ts",
+        ]),
+      ).toBe("scripts/dev-runner.ts");
+      expect(
+        yield* resolveCheckoutScript(grouped, [
+          "scripts/mobile/mobile-native-client.ts",
+          "scripts/mobile-native-client.ts",
+        ]),
+      ).toBe("scripts/mobile/mobile-native-client.ts");
+      expect(
+        yield* resolveCheckoutScript(legacy, [
+          "scripts/mobile/mobile-native-client.ts",
+          "scripts/mobile-native-client.ts",
+        ]),
+      ).toBe("scripts/mobile-native-client.ts");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

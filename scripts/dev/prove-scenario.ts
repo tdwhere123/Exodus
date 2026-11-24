@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Runs one scenario with `e2e run` on a base and a head commit and says whether it fails on
 // base and passes on head. See docs/operations/scenarios.md.
+// @effect-diagnostics nodeBuiltinImport:off - Pure path joining keeps proof output and report paths aligned on POSIX and Windows.
+import * as NodePath from "node:path";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -20,12 +22,12 @@ export const E2E_CONFIG_FROM_SCRIPTS = "scenarios/e2e.config.ts";
 
 /** Directory e2e writes for one proof side; must sit inside the scenario project root. */
 export function proveE2eOutputDir(scriptsRoot: string, side: "base" | "head"): string {
-  return `${scriptsRoot}/scenarios/.e2e/prove/${side}`;
+  return NodePath.join(scriptsRoot, "scenarios", ".e2e", "prove", side);
 }
 
 /** `report.json` the proof reader opens after that side's `e2e run`. */
 export function proveE2eReportPath(scriptsRoot: string, side: "base" | "head"): string {
-  return `${proveE2eOutputDir(scriptsRoot, side)}/report.json`;
+  return NodePath.join(proveE2eOutputDir(scriptsRoot, side), "report.json");
 }
 
 /** `e2e run` argv: `--output` is the directory that holds `report.json`. */

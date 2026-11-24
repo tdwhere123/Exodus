@@ -2343,10 +2343,30 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     const sharedRule = livePolicy.disallowedImports.find(
       (r) => r.id === "shared-browser-safe-no-node",
     );
+    const sharedCrossWorkspaceRule = livePolicy.disallowedImports.find(
+      (r) => r.id === "shared-no-cross-workspace-imports",
+    );
+    const contractsPureRule = livePolicy.disallowedImports.find(
+      (r) => r.id === "contracts-browser-safe-no-node",
+    );
     expect(sharedRule).toBeDefined();
+    expect(sharedCrossWorkspaceRule).toBeDefined();
+    expect(contractsPureRule).toBeDefined();
+    const browserBoundaryRules = [sharedRule!, sharedCrossWorkspaceRule!, contractsPureRule!];
 
     const makeBaseFixture = () => ({
       "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
+      "packages/contracts/package.json": JSON.stringify({
+        name: "@t3tools/contracts",
+        exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
+      }),
+      "packages/contracts/src/index.ts": "export const version = 1;\n",
+      "packages/tailscale/package.json": JSON.stringify({
+        name: "@t3tools/tailscale",
+        exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
+      }),
+      "packages/tailscale/src/index.ts":
+        'import * as NodeOS from "node:os"; export const ts = NodeOS.hostname();\n',
       "packages/shared/package.json": JSON.stringify({
         name: "@t3tools/shared",
         exports: {
@@ -2375,18 +2395,19 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       "packages/shared/src/host/process/spawnAndCollect.ts":
         'import * as ChildProcess from "effect/process/ChildProcess"; import * as HostProcess from "./HostProcess.ts"; export const s = { ChildProcess, HostProcess };\n',
       "packages/shared/src/streams/collectStreamText.ts": "export const collect = () => 'ok';\n",
-      "packages/shared/src/content/preview.ts": "export const preview = () => 'ok';\n",
+      "packages/shared/src/content/preview.ts":
+        'import { version } from "@t3tools/contracts"; export const preview = () => version;\n',
       "packages/shared/src/network/helper.ts": "export const helper = () => 'ok';\n",
       "packages/shared/src/projects/fileLinks.ts":
         'import { helper } from "../network/helper.ts"; export const link = helper;\n',
     });
 
-    // Clean baseline passes because Node-only files are excluded via excludeFrom.
+    // Clean baseline passes because Node-only files are excluded via excludeFrom and @t3tools/contracts is pure.
     {
       using fixture = createFixture(makeBaseFixture());
       const policy = fixture.writePolicy({
         ratchetOwners: {},
-        disallowedImports: [sharedRule!],
+        disallowedImports: browserBoundaryRules,
       });
       const clean = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
       expect(clean.ok, JSON.stringify(clean.findings)).toBe(true);
@@ -2467,6 +2488,40 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
           "shared-browser-safe-no-node",
           "packages/shared/src/network/helper.ts",
           "packages/shared/src/network/helper.ts -> @effect/platform-node/NodeCrypto",
+        ],
+      ]);
+    }
+
+    // 4. Cross-workspace escape via relative path or workspace package specifier (e.g. tailscale) and Node imports in contracts must fail.
+    {
+      using fixture = createFixture({
+        ...makeBaseFixture(),
+        "packages/shared/src/content/preview.ts":
+          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; export const p = { ts, Tailscale };\n',
+        "packages/contracts/src/index.ts":
+          'import * as NodeFS from "node:fs"; export const fs = NodeFS;\n',
+      });
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        disallowedImports: browserBoundaryRules,
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings.map((f) => [f.ruleId, f.file, f.details?.edgeKey])).toEqual([
+        [
+          "shared-no-cross-workspace-imports",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> ../../../tailscale/src/index.ts",
+        ],
+        [
+          "shared-no-cross-workspace-imports",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> @t3tools/tailscale",
+        ],
+        [
+          "contracts-browser-safe-no-node",
+          "packages/contracts/src/index.ts",
+          "packages/contracts/src/index.ts -> node:fs",
         ],
       ]);
     }

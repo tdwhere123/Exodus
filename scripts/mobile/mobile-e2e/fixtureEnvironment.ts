@@ -12,10 +12,12 @@ import {
   OrchestrationV2AppThreadJson,
   OrchestrationV2ConversationMessageJson,
   OrchestrationV2RunJson,
+  OrchestrationV2RuntimeRequestJson,
   OrchestrationV2TurnItemJson,
   PlanId,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -23,6 +25,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -41,6 +44,9 @@ const encodeThreadPayload = Schema.encodeSync(Schema.fromJsonString(Orchestratio
 const encodeRunPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2RunJson));
 const encodeMessagePayload = Schema.encodeSync(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
+const encodeRuntimeRequestPayload = Schema.encodeSync(
+  Schema.fromJsonString(OrchestrationV2RuntimeRequestJson),
 );
 const encodeTurnItemPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2TurnItemJson));
 const PROJECT_SCRIPTS = JSON.stringify([
@@ -484,6 +490,37 @@ function insertThread(
     });
   }
   if (thread.state === "approval") {
+    const requestId = RuntimeRequestId.make(`${thread.id}-approval`);
+    const runtimeRequest: OrchestrationV2RuntimeRequest = {
+      id: requestId,
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command",
+      status: "pending",
+      responseCapability: {
+        type: "live",
+        providerSessionId: ProviderSessionId.make(`${thread.id}-session`),
+      },
+      createdAt: updatedAt,
+      resolvedAt: null,
+    };
+    database
+      .prepare(
+        `INSERT INTO orchestration_v2_projection_runtime_requests (
+          runtime_request_id, thread_id, node_id, provider_turn_id,
+          kind, status, created_at, resolved_at, payload_json
+        ) VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, ?)`,
+      )
+      .run(
+        runtimeRequest.id,
+        thread.id,
+        nodeId,
+        runtimeRequest.kind,
+        runtimeRequest.status,
+        updatedAtIso,
+        encodeRuntimeRequestPayload(runtimeRequest),
+      );
     insertItem({
       ...turnItemBase(
         threadId,
@@ -495,7 +532,7 @@ function insertThread(
         "waiting",
       ),
       type: "approval_request",
-      requestId: RuntimeRequestId.make(`${thread.id}-approval`),
+      requestId,
       requestKind: "command",
     });
   }
@@ -511,6 +548,7 @@ function insertThread(
 }
 
 const SEEDED_V2_TABLES = [
+  "orchestration_v2_projection_runtime_requests",
   "orchestration_v2_projection_turn_items",
   "orchestration_v2_projection_messages",
   "orchestration_v2_projection_runs",

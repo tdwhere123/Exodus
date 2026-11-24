@@ -486,6 +486,31 @@
         "packages/shared/src/testing/**"
       ],
       "allowedEdges": []
+    },
+    {
+      "id": "shared-no-cross-workspace-imports",
+      "description": "Shared source modules must not import files or packages outside packages/shared/src and packages/contracts/src",
+      "from": ["packages/shared/src/**"],
+      "includeTests": false,
+      "forbidSpecifiers": ["^@t3tools/(?!shared(?:/|$)|contracts(?:/|$))"],
+      "forbidTargetPaths": ["**"],
+      "excludeTargetPaths": ["packages/shared/src/**", "packages/contracts/src/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "contracts-browser-safe-no-node",
+      "description": "Contracts source modules must stay pure and browser-safe with no Node builtins or cross-workspace imports",
+      "from": ["packages/contracts/src/**"],
+      "includeTests": false,
+      "forbidBuiltins": true,
+      "forbidSpecifiers": [
+        "^@effect/platform-node(?:/|$)",
+        "^effect/process(?:/|$)",
+        "^@t3tools/(?!contracts(?:/|$))"
+      ],
+      "forbidTargetPaths": ["**"],
+      "excludeTargetPaths": ["packages/contracts/src/**"],
+      "allowedEdges": []
     }
   ],
   "bannedDirectories": {

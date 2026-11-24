@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - Native path helpers validate cross-platform root resolution.
+import * as NodePath from "node:path";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -20,8 +22,13 @@ const withMockUpdateServer = <A, E, R>(rootRealPath: string, effect: Effect.Effe
   );
 
 it("resolves a relative override from scripts/, matching the pre-move layout", () => {
-  assert.equal(resolveMockUpdateServerRoot("../release-mock", "/repo"), "/repo/release-mock");
-  assert.equal(resolveMockUpdateServerRoot("/abs/updates", "/repo"), "/abs/updates");
+  const repoRoot = NodePath.resolve("repo-root");
+  const absoluteRoot = NodePath.resolve("abs", "updates");
+  assert.equal(
+    resolveMockUpdateServerRoot("../release-mock", repoRoot),
+    NodePath.join(repoRoot, "release-mock"),
+  );
+  assert.equal(resolveMockUpdateServerRoot(absoluteRoot, repoRoot), absoluteRoot);
 });
 
 it.layer(NodeServices.layer)("mock-update-server", (it) => {
