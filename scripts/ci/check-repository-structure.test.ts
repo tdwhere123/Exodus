@@ -2552,6 +2552,38 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
         ],
       ]);
     }
+
+    // 5. Leading `#` package-internal subpath imports (e.g. `#internal/testkit` and `#internal/testkit?raw`)
+    // must preserve the leading `#` during normalization and stay caught by testkit isolation.
+    {
+      using fixture = createFixture({
+        ...makeBaseFixture(),
+        "packages/shared/src/content/preview.ts":
+          'import { a } from "#internal/testkit"; import { b } from "#internal/testkit?raw"; export const x = { a, b };\n',
+      });
+      const policy = fixture.writePolicy({
+        ratchetOwners: {},
+        testkitIsolation: {
+          productionRoots: ["packages/shared/src"],
+          testkitMatchers: ["**/*.testkit.ts"],
+          allowedImports: [],
+        },
+      });
+      const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+      expect(report.ok).toBe(false);
+      expect(report.findings.map((f) => [f.rule, f.file, f.details?.edgeKey])).toEqual([
+        [
+          "testkit-isolation",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> #internal/testkit",
+        ],
+        [
+          "testkit-isolation",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> #internal/testkit?raw",
+        ],
+      ]);
+    }
   });
 
   it("enforces excludeTargetPaths on contracts-identity-bottom-layer, domain->transport isolation, and exact root file allowlists", async () => {

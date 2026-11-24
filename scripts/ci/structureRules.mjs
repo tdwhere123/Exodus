@@ -2,6 +2,7 @@ import {
   INDEX_BASENAME_RE,
   collectManifestEntrypoints,
   findStronglyConnectedComponents,
+  stripSpecifierSuffix,
 } from "./structureGraph.mjs";
 import {
   compileGlob,
@@ -233,7 +234,11 @@ export const evaluateDirectoryRanks = (graph, policy) => {
 };
 
 const normalizedEdgeSpecifier = (edge) =>
-  edge.normalizedSpecifier ?? edge.rawSpecifier.split(/[?#]/, 1)[0] ?? edge.rawSpecifier;
+  edge.normalizedSpecifier ?? stripSpecifierSuffix(edge.rawSpecifier);
+
+const isTestkitSpecifier = (specifier) =>
+  /(?:^|\/)testkit(?:\.[cm]?[jt]sx?)?(?:\/|$)/.test(specifier) ||
+  /\.testkit(?:\.[cm]?[jt]sx?)?$/.test(specifier);
 
 export const evaluateTestkitIsolation = (graph, policy) => {
   const config = policy.testkitIsolation;
@@ -256,8 +261,8 @@ export const evaluateTestkitIsolation = (graph, policy) => {
         target?.isTestkit ||
         target?.isTest ||
         (targetPath !== "" && testkitMatchers.some((match) => match(targetPath))) ||
-        /(?:^|\/)testkit(?:\.[cm]?[jt]sx?)?(?:\/|$)/.test(normalizedSpec) ||
-        /\.testkit(?:\.[cm]?[jt]sx?)?$/.test(normalizedSpec);
+        isTestkitSpecifier(normalizedSpec) ||
+        isTestkitSpecifier(edge.rawSpecifier);
       if (!isKit) continue;
       const edgeKey = `${file.path} -> ${edge.resolvedFile ?? edge.rawSpecifier}`;
       seen.add(edgeKey);
