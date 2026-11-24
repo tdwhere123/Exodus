@@ -9,13 +9,17 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type AgentSessionProjectCandidate,
+  type AgentSessionScanResult,
   type AuthEnvironmentScope,
   type AuthSessionState,
   type EnvironmentCloudLinkStateResult,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
@@ -38,7 +42,6 @@ const state = vi.hoisted(() => ({
   completeOnboarding: vi.fn(),
   onDone: vi.fn(),
   scan: vi.fn(),
-  refreshScan: vi.fn(),
   waitForProject: vi.fn(),
   cloud: false,
   auth: { isLoaded: true, isSignedIn: false, userId: null as string | null },
@@ -129,29 +132,9 @@ vi.mock(import("../../state/projects"), async (original) => ({
 }));
 vi.mock(import("../../state/agentSessions"), async (original) => ({
   ...(await original()),
+  agentSessionScan: state.scan as never,
   agentSessionImport: "importThreads" as never,
 }));
-vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
-  const { useAtomValue } = await import("@effect/atom-react");
-  return {
-    ...(await original()),
-    useProjectScans: (ids: readonly EnvironmentId[]) => {
-      const candidates = useAtomValue(
-        state.candidates as Atom.Atom<AgentSessionProjectCandidate[]>,
-      );
-      return ids.map((environmentId) => {
-        state.scan({ environmentId });
-        return {
-          environmentId,
-          data: (state.scanPending ? null : { candidates, truncated: false }) as never,
-          isPending: state.scanPending,
-          error: state.scanError,
-          refresh: state.refreshScan,
-        };
-      });
-    },
-  };
-});
 vi.mock(import("../../state/terminal"), async (original) => {
   const actual = await original();
   return {
@@ -242,7 +225,7 @@ function setGrant(environmentId: EnvironmentId, allowed: boolean) {
   );
 }
 
-// Default selection only picks recently active projects, so pin "now".
+// The bulk checkbox prefers recent projects, so pin "now".
 const NOW = Date.parse("2026-01-01T00:00:00.000Z");
 
 function candidate(
@@ -315,6 +298,12 @@ async function click(label: string) {
   await act(async () => target.click());
 }
 
+async function selectDiscoveredProjects() {
+  await click("Scan for projects");
+  const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]')!;
+  await act(async () => importProjects.click());
+}
+
 async function mountWelcome() {
   return render(
     <RegistryContext.Provider value={appAtomRegistry}>
@@ -352,8 +341,17 @@ function setup() {
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.completeOnboarding.mockReset().mockResolvedValue(undefined);
   state.onDone.mockReset();
-  state.scan.mockReset();
-  state.refreshScan.mockReset();
+  const scanResult = Atom.make((get): AsyncResult.AsyncResult<AgentSessionScanResult, Error> => {
+    const candidates = get(candidatesAtom());
+    if (state.scanPending) return AsyncResult.initial(true);
+    const result = AsyncResult.success({ candidates, scannedAt: new Date(NOW).toISOString() });
+    return state.scanError === null
+      ? result
+      : AsyncResult.failure(Cause.fail(new Error(state.scanError)), {
+          previousSuccess: Option.some(result),
+        });
+  });
+  state.scan.mockReset().mockReturnValue(scanResult);
   state.waitForProject.mockReset().mockImplementation(waitForRecordedProject);
   state.cloud = false;
   state.auth = { isLoaded: true, isSignedIn: false, userId: null };
@@ -370,6 +368,54 @@ function setup() {
   return now;
 }
 
+it("finishes without scanning or importing when the user starts immediately", async () => {
+  using _now = setup();
+  await using _screen = await mountWelcome();
+  expect(document.querySelector('[role="checkbox"]')).toBeNull();
+  expect(state.scan).not.toHaveBeenCalled();
+
+  await click("Start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.completeOnboarding).toHaveBeenCalledOnce();
+  expect(state.scan).not.toHaveBeenCalled();
+  expect(state.createProject).not.toHaveBeenCalled();
+  expect(state.importThreads).not.toHaveBeenCalled();
+});
+
+it("discovers projects on request and imports only the project the user checks", async () => {
+  using _now = setup();
+  await using screen = await mountWelcome();
+  await click("Scan for projects");
+  expect(state.scan).toHaveBeenCalledExactlyOnceWith({ environmentId: primaryId, input: {} });
+  await click("Review all 2");
+  await expect.element(screen.getByText("0 of 2 selected")).toBeVisible();
+  const first = screen.getByRole("checkbox", { name: /^first\b/ });
+  const second = screen.getByRole("checkbox", { name: /^second\b/ });
+  await expect.element(first).not.toBeChecked();
+  await expect.element(second).not.toBeChecked();
+  await userEvent.click(second);
+
+  await click("Import 1 project and start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.createProject).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      input: expect.objectContaining({ workspaceRoot: "/projects/second" }),
+    }),
+  );
+  expect(state.importThreads).toHaveBeenCalledOnce();
+});
+
+it("finishes without importing or rescanning after discovery with no picks", async () => {
+  using _now = setup();
+  await using _screen = await mountWelcome();
+  await click("Scan for projects");
+  await click("Start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.scan).toHaveBeenCalledOnce();
+  expect(state.createProject).not.toHaveBeenCalled();
+  expect(state.importThreads).not.toHaveBeenCalled();
+});
+
 it("rechecks after project creation and can retry its history without recreating the project", async () => {
   using _now = setup();
   const creation = deferred<void>();
@@ -378,6 +424,7 @@ it("rechecks after project creation and can retry its history without recreating
     return recordProject(input);
   });
   await using _screen = await mountWelcome();
+  await selectDiscoveredProjects();
   await click("Import 2 projects and start");
   expect(state.createProject).toHaveBeenCalledOnce();
   await act(async () => {
@@ -406,6 +453,7 @@ it("completes accepted imports when permission is revoked after the final server
     AsyncResult.success(await imported.promise),
   );
   await using _screen = await mountWelcome();
+  await selectDiscoveredProjects();
   await click("Import 1 project and start");
   await act(async () => {
     setGrant(primaryId, false);
@@ -428,6 +476,7 @@ it("finishes setup without landing when the imported project never reaches the c
   await using _screen = await mountWelcome();
   using toastAdd = vi.spyOn(toastManager, "add");
 
+  await selectDiscoveredProjects();
   await click("Import 1 project and start");
   await vi.waitFor(() => expect(state.completeOnboarding).toHaveBeenCalledOnce());
   // A failed completion hands the step back instead of leaving it importing.
@@ -449,11 +498,12 @@ it("waits for a ready agent to start, and Start without an agent still finishes 
   using _now = setup();
   appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
   await using _screen = await mountWelcome();
-  expect(button("Import 2 projects and start").disabled).toBe(true);
+  expect(button("Start").disabled).toBe(true);
 
   await click("Start without an agent");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
-  expect(state.createProject).toHaveBeenCalledTimes(2);
+  expect(state.scan).not.toHaveBeenCalled();
+  expect(state.createProject).not.toHaveBeenCalled();
 });
 
 it("blocks leaving the page until the imported projects have landed", async () => {
@@ -471,6 +521,7 @@ it("blocks leaving the page until the imported projects have landed", async () =
     },
   );
   await using screen = await mountWelcome();
+  await selectDiscoveredProjects();
   await click("Import 2 projects and start");
 
   // A blocked navigation never settles, so it is not awaited.
@@ -506,46 +557,17 @@ it("blocks leaving the page until the imported projects have landed", async () =
   expect(state.createProject).toHaveBeenCalledTimes(2);
 });
 
-it("gives projects a later scan finds the default, unless the main box was unchecked", async () => {
+it("leaves newly discovered projects unchecked when earlier projects have been selected", async () => {
   using _now = setup();
   await using _screen = await mountWelcome();
-  // Turning on another agent rescans and finds a recent project the user has not seen.
-  const findProject = (path: string) =>
-    act(async () =>
-      appAtomRegistry.set(candidatesAtom(), [
-        ...appAtomRegistry.get(candidatesAtom()),
-        candidate(path),
-      ]),
-    );
-
-  await click("Review all 2");
-  await click("Select none");
-  await findProject("/projects/third");
-  await vi.waitFor(() => expect(button("Import 1 project and start").disabled).toBe(false));
-
-  const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-  await act(async () => importProjects?.click());
-  await findProject("/projects/fourth");
-  await vi.waitFor(() => expect(button("Start").disabled).toBe(false));
-});
-
-it("keeps the project choice across a visit to Settings until setup finishes", async () => {
-  using _now = setup();
-  {
-    await using _first = await mountWelcome();
-    const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-    await act(async () => importProjects?.click());
-    await vi.waitFor(() => expect(button("Start").disabled).toBe(false));
-  }
-  // Coming back from Settings mounts the page again.
-  {
-    await using _second = await mountWelcome();
-    expect(button("Start").disabled).toBe(false);
-    await click("Start");
-    await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
-    expect(state.createProject).not.toHaveBeenCalled();
-  }
-  await using _third = await mountWelcome();
+  await selectDiscoveredProjects();
+  await act(async () =>
+    appAtomRegistry.set(candidatesAtom(), [
+      ...appAtomRegistry.get(candidatesAtom()),
+      candidate("/projects/third"),
+    ]),
+  );
+  expect(button("Review all 3").disabled).toBe(false);
   expect(button("Import 2 projects and start").disabled).toBe(false);
 });
 
@@ -557,6 +579,7 @@ it("stays busy while setup saves after an import with nothing to open", async ()
   state.completeOnboarding.mockImplementationOnce(() => saved.promise);
   await using _screen = await mountWelcome();
 
+  await selectDiscoveredProjects();
   await click("Import 1 project and start");
   await vi.waitFor(() => expect(state.completeOnboarding).toHaveBeenCalledOnce());
   expect(button("Importing…").disabled).toBe(true);
@@ -568,7 +591,7 @@ it("stays busy while setup saves after an import with nothing to open", async ()
   expect(state.createProject).toHaveBeenCalledOnce();
 });
 
-it("leaves projects already in T3 Code out of the default import, unless the box is checked", async () => {
+it("prefers new projects for the bulk checkbox and can also pick existing projects", async () => {
   using _now = setup();
   const existing = ProjectId.make("existing");
   const justAdded = ProjectId.make("just-added");
@@ -584,14 +607,14 @@ it("leaves projects already in T3 Code out of the default import, unless the box
   ]);
   {
     await using _screen = await mountWelcome();
+    await selectDiscoveredProjects();
     await vi.waitFor(() => expect(pageText()).toContain("Import 1 project and their threads"));
   }
 
   // With every project already in T3 Code, checking the box still picks them.
   appAtomRegistry.set(candidatesAtom(), appAtomRegistry.get(candidatesAtom()).slice(0, 2));
   await using _screen = await mountWelcome();
-  const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-  await act(async () => importProjects?.click());
+  await selectDiscoveredProjects();
   await vi.waitFor(() => expect(pageText()).toContain("Import 2 projects and their threads"));
   expect(button("Import threads and start").disabled).toBe(false);
 });
@@ -604,6 +627,7 @@ it("keeps the started projects checked when the page opens again after a quit", 
   );
   {
     await using _first = await mountWelcome();
+    await selectDiscoveredProjects();
     await click("Import 2 projects and start");
     await vi.waitFor(() => expect(state.importThreads).toHaveBeenCalledOnce());
   }
@@ -612,14 +636,21 @@ it("keeps the started projects checked when the page opens again after a quit", 
   appAtomRegistry.set(candidatesAtom(), [
     candidate("/projects/first", { alreadyImported: true, projectId: first!.id }),
     candidate("/projects/second"),
+    candidate("/projects/third"),
   ]);
+  state.scan.mockClear();
   await using _second = await mountWelcome();
+  expect(state.scan).not.toHaveBeenCalled();
+  expect(button("Start").disabled).toBe(false);
+  await click("Scan for projects");
+  expect(button("Review all 3").disabled).toBe(false);
   await vi.waitFor(() => expect(pageText()).toContain("Import 2 projects and their threads"));
 });
 
 it("keeps the project controls when a later scan fails", async () => {
   using _now = setup();
   await using _screen = await mountWelcome();
+  await selectDiscoveredProjects();
   state.scanError = "The scan timed out.";
   await act(async () =>
     appAtomRegistry.set(candidatesAtom(), [...appAtomRegistry.get(candidatesAtom())]),
@@ -636,6 +667,7 @@ it("keeps saved picks when Start comes before the project list loads", async () 
   state.scanPending = true;
   await using _screen = await mountWelcome();
 
+  await click("Scan for projects");
   await click("Start");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   // An import a quit cut short is still checked on the next visit.
@@ -661,21 +693,20 @@ it("offers Update for a signed-in agent whose version is broken, and keeps Start
     (element) => element.textContent?.trim() === "Update",
   );
   expect(update?.getAttribute("href")).toContain("/settings/providers");
-  expect(button("Import 2 projects and start").disabled).toBe(true);
+  expect(button("Start").disabled).toBe(true);
 });
 
-it("keeps an import opt-out on the page when storage cannot save it", async () => {
+it("keeps the user's explicit pick on the page when storage cannot save it", async () => {
   using _now = setup();
   await using _screen = await mountWelcome();
   using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
   });
-  const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-  await act(async () => importProjects?.click());
+  await selectDiscoveredProjects();
 
-  await click("Start");
+  await click("Import 2 projects and start");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
-  expect(state.createProject).not.toHaveBeenCalled();
+  expect(state.createProject).toHaveBeenCalledTimes(2);
 });
 
 it("opens the list of agents to add once the checks find none, even after a wrong first status", async () => {
@@ -714,6 +745,7 @@ it("starts without importing when this connection cannot import projects", async
   using _now = setup();
   setGrant(primaryId, false);
   await using _screen = await mountWelcome();
+  await click("Scan for projects");
   expect(pageText()).not.toContain("Review all");
 
   await click("Start");

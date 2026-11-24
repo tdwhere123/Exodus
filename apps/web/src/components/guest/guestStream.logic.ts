@@ -1,11 +1,8 @@
 import {
   GUEST_ATTACHMENT_ROUTE,
   GUEST_MEDIA_ROUTE,
-  GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
-  GUEST_MESSAGE_MAX_ATTACHMENTS,
   GUEST_SHARE_PARAM,
   GuestStreamEvent,
-  isProviderSendTurnSupportedImageMimeType,
   type GuestMessageId,
   type GuestShareView,
   type OrchestrationV2ProjectedTurnItem,
@@ -184,33 +181,6 @@ export const guestAttachmentUrl = (shareId: string, attachmentId: string) =>
 /** Where the guest page loads an image file on the host that an agent message embeds. */
 export const guestMediaUrl = (shareId: string, path: string) =>
   `${GUEST_MEDIA_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&path=${encodeURIComponent(path)}`;
-
-/**
- * Why these files cannot go with one message, or null. The server checks the same limits; this
- * only says so before the upload.
- */
-export function guestFilesProblem(
-  files: ReadonlyArray<Pick<File, "type" | "size">>,
-  resolve: MessageResolver = m,
-): string | null {
-  if (files.length > GUEST_MESSAGE_MAX_ATTACHMENTS) {
-    return resolve(
-      msg("Attach up to {count} files to a message.", { count: GUEST_MESSAGE_MAX_ATTACHMENTS }),
-    );
-  }
-  if (files.reduce((total, file) => total + file.size, 0) > GUEST_MESSAGE_MAX_ATTACHMENT_BYTES) {
-    return resolve(msg("Attached files can total up to 10 MB per message."));
-  }
-  const unsupported = files.some(
-    (file) =>
-      file.size === 0 ||
-      (file.type.toLowerCase().startsWith("image/") &&
-        !isProviderSendTurnSupportedImageMimeType(file.type)),
-  );
-  return unsupported
-    ? resolve(msg("This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP."))
-    : null;
-}
 
 /**
  * Image URLs for the thread's messages, which the timeline shows as previews. The map keeps its

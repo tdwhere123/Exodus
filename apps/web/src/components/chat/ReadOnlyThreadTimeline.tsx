@@ -53,7 +53,7 @@ export function ReadOnlyThreadTimeline(props: {
   readonly renderHtmlRender: (row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode;
   readonly renderFooter?: (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => ReactNode;
   /** What stands below the timeline, where the composer would. */
-  readonly children: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
+  readonly children?: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
 }) {
   const { threadKey, projection } = props;
   const listRef = useRef<LegendListRef | null>(null);
@@ -140,7 +140,7 @@ export function ReadOnlyThreadTimeline(props: {
           />
         ) : null}
       </div>
-      {props.children({ scrollToEnd: () => follow.scrollToEnd(true) })}
+      {props.children?.({ scrollToEnd: () => follow.scrollToEnd(true) })}
     </>
   );
 }
