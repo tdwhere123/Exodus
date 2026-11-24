@@ -1,5 +1,5 @@
 import {
-  type CommandId,
+  CommandId,
   isOrchestrationV2WorkActive,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
@@ -24,6 +24,7 @@ import {
 } from "../GuestShareDecider.ts";
 import type { ProjectStoreV2 } from "../ProjectStore.ts";
 import type { ProjectionStoreV2 } from "../ProjectionStore.ts";
+import { planThreadDeletion } from "../ThreadDeletion.ts";
 import {
   emitCommandEvent,
   getProjectionWithPendingCommandEvents,
@@ -33,6 +34,7 @@ import {
   mapDispatchError,
   mapProjectionError,
   OrchestratorDispatchError,
+  OrchestratorProjectionError,
   OrchestratorThreadAlreadyExistsError,
   type OrchestratorV2Error,
 } from "./errors.ts";
@@ -590,8 +592,180 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     }
   });
 
+  /** Includes tombstones, which still reserve their id. */
+  const findThread = (threadId: ThreadId) =>
+    projectionStore
+      .findThread(threadId)
+      .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+
+  /** Side chats live inside their parent, so deleting or archiving the parent takes them too. */
+  const liveSideChatIds = Effect.fn("Orchestrator.liveSideChatIds")(
+    function* (threadId: ThreadId) {
+      const { contextTransfers } = yield* projectionStore
+        .getThreadRecords(threadId, ["contextTransfers"])
+        .pipe(
+          Effect.catchTags({
+            ProjectionStoreThreadNotFoundError: () => Effect.succeed({ contextTransfers: [] }),
+          }),
+        );
+      const sideChatIds: Array<ThreadId> = [];
+      for (const transfer of contextTransfers) {
+        if (transfer.type !== "fork" || transfer.sourceThreadId !== threadId) continue;
+        const child = yield* projectionStore.findThread(transfer.targetThreadId);
+        if (child?.lineage.sideChat === true && child.deletedAt === null) {
+          sideChatIds.push(child.id);
+        }
+      }
+      return sideChatIds;
+    },
+    (effect, threadId) =>
+      effect.pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
+  );
+
+  // These handlers share the enclosing command dispatch span.
+  const dispatchThreadAutoSettle = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.auto-settle" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    // Recheck live state; changes and explicit overrides take precedence over the sweep snapshot.
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    if (
+      thread.settledOverride !== null ||
+      DateTime.toEpochMillis(thread.updatedAt) > DateTime.toEpochMillis(command.snapshotAt)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} changed before automatic settlement.`,
+      });
+    }
+    yield* dispatchThreadMutation(
+      {
+        type: "thread.settle",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        ...(command.settledAt === undefined ? {} : { settledAt: command.settledAt }),
+      },
+      events,
+      effects,
+    );
+  });
+
+  const dispatchThreadDelete = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.delete" }>,
+    sideChatIds: ReadonlyArray<ThreadId>,
+  ) {
+    const now = yield* DateTime.now;
+    const planDeletion = Effect.fn("Orchestrator.planDeletion")(function* (
+      deletion: typeof command,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(deletion.threadId, [
+          "runs",
+          "attempts",
+          "nodes",
+          "runtimeRequests",
+          "subagents",
+          "providerSessions",
+        ])
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
+          ),
+        );
+      return yield* mapDispatchError(command)(
+        planThreadDeletion({
+          command: deletion,
+          projection,
+          attachmentIds: yield* projectionStore
+            .getThreadAttachmentIds(deletion.threadId)
+            .pipe(mapDispatchError(command)),
+          now,
+          idAllocator,
+        }),
+      );
+    });
+    // Checked under the thread lock: a message sent since the client looked keeps the thread.
+    if (command.onlyIfUnused === true) {
+      const usage = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs", "messages"])
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      if (usage.runs.length > 0 || usage.messages.length > 0) {
+        return { events: [], effects: [] };
+      }
+    }
+    // The dispatch wrapper holds each side chat's lock, so none can commit after this plan.
+    const plans = [
+      yield* planDeletion(command),
+      ...(yield* Effect.forEach(sideChatIds, (threadId) =>
+        planDeletion({
+          ...command,
+          commandId: CommandId.make(`${command.commandId}:side-chat:${threadId}`),
+          threadId,
+        }),
+      )),
+    ];
+    return {
+      events: plans.flatMap((plan) => plan.events),
+      effects: plans.flatMap((plan) => plan.effects),
+    };
+  });
+
+  const dispatchThreadArchiveCascade = Effect.fnUntraced(function* (
+    command: ThreadLifecycleMutationCommand,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    sideChatIds: ReadonlyArray<ThreadId>,
+  ) {
+    const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
+    yield* dispatchThreadMutation(command, events, effects);
+    // Unarchive restores the side chats this parent's archive took, not ones archived before it.
+    for (const threadId of sideChatIds) {
+      const sideChatArchivedAt = (yield* findThread(threadId))?.archivedAt ?? null;
+      const follows =
+        command.type === "thread.archive"
+          ? sideChatArchivedAt === null
+          : sideChatArchivedAt !== null &&
+            parentArchivedAt !== null &&
+            DateTime.toEpochMillis(sideChatArchivedAt) >= DateTime.toEpochMillis(parentArchivedAt);
+      if (!follows) continue;
+      // Archive refuses a side chat still waiting on delegated tasks, so it stays active.
+      if (command.type === "thread.archive") {
+        const { subagents } = yield* projectionStore
+          .getThreadRecords(threadId, ["subagents"])
+          .pipe(mapDispatchError(command));
+        if (hasRunningDelegatedTasks(subagents)) continue;
+      }
+      yield* dispatchThreadMutation(
+        {
+          ...command,
+          commandId: CommandId.make(`${command.commandId}:side-chat:${threadId}`),
+          threadId,
+        },
+        events,
+        effects,
+      );
+    }
+  });
+
   return {
     dispatchThreadCreate,
+    findThread,
+    liveSideChatIds,
+    dispatchThreadAutoSettle,
+    dispatchThreadDelete,
+    dispatchThreadArchiveCascade,
     dispatchGuestShare,
     dispatchThreadProjectAdoptFolder,
     dispatchThreadMutation,

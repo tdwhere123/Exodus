@@ -39,6 +39,7 @@ import { outputRequestProblem } from "../runOutput.ts";
 import { type CommandDispatchContext, emitCommandEvent, loadCommandProjection } from "./context.ts";
 import type { CancelUnsettledEffectsSpec } from "./dispatchPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error } from "./errors.ts";
+import { usageLimitHoldsQueue } from "./threadOrganization.ts";
 
 type PromoteToSteer = Extract<
   OrchestrationV2Command,
@@ -639,7 +640,102 @@ export function makeQueueMutationCommands({
     }
   });
 
+  // The enclosing command dispatch owns this handler's span.
+  const dispatchQueueResumeOrStart = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "queued-run.start" | "queue.resume" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* loadCommandProjection(
+      projectionStore,
+      command,
+      ["runs", "turnItems", "providerSessions", "messages"],
+      { turnItemTypes: ["error"], messageRoles: ["user"] },
+    );
+    if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is not active.`,
+      });
+    }
+    const selectedRunId = command.type === "queued-run.start" ? command.runId : undefined;
+    const selectedRun =
+      selectedRunId === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === selectedRunId && run.status === "queued");
+    if (selectedRunId !== undefined) {
+      const selectedMessage = projection.messages.find(
+        (message) => message.id === selectedRun?.userMessageId,
+      );
+      if (
+        selectedRun === undefined ||
+        selectedMessage === undefined ||
+        selectedMessage.delegatedCompletion !== undefined ||
+        selectedMessage.notification !== undefined ||
+        projection.runs.some(isActiveRun)
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "A queued user message can only be sent now while the thread is stopped.",
+        });
+      }
+    }
+    const nextRun = selectedRun ?? queuedRunsInDeliveryOrder(projection)[0];
+    if (
+      usageLimitHoldsQueue(
+        projection,
+        nextRun === undefined
+          ? projection.thread.providerInstanceId
+          : queuedRunModelSelection(projection, nextRun).instanceId,
+      )
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Continue the limited thread before resuming its queue.",
+      });
+    }
+    if (worktreeSetupPending(projection)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Retry worktree setup or choose a workspace before resuming the queue.",
+      });
+    }
+    const now = yield* DateTime.now;
+    const queued = projection.runs.filter((run) => run.status === "queued");
+    for (const run of queued) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "run.updated",
+        threadId: command.threadId,
+        runId: run.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...run, queueHeld: false },
+      });
+    }
+    if (queued.length === 0) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: now,
+        payload: projection.thread,
+      });
+    }
+  });
+
   return {
+    dispatchQueueResumeOrStart,
     dispatchQueuedMessagePromoteToSteer,
     dispatchQueuedRunReorder,
     dispatchQueuedRunCancel,
