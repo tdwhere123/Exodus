@@ -185,6 +185,7 @@ const enqueue = Effect.fn("PersonaFreeze.admitTurn")(function* (
 const storeUnverifiedHandoff = Effect.fn("PersonaFreeze.storeUnverifiedHandoff")(function* (
   orchestrator: Orchestrator.OrchestratorV2["Service"],
   runId: RunId,
+  summaryText = historyMarker,
 ) {
   const projection = yield* orchestrator.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
   const run = projection.runs[0];
@@ -208,7 +209,7 @@ const storeUnverifiedHandoff = Effect.fn("PersonaFreeze.storeUnverifiedHandoff")
           strategy: "manual_context",
           status: "ready",
           summaryMessageId: null,
-          summaryText: historyMarker,
+          summaryText,
           createdByProviderInstanceId: null,
           createdAt: now,
           updatedAt: now,
@@ -295,6 +296,55 @@ it.live("uses the persona revisions accepted by the production queue for each Pi
           personaVersionRefs: { aboutMeVersion: 1 },
           excludedMaterials: [{ reason: "unverified_handoff_source" }],
         },
+      ]);
+    }).pipe(Effect.provide(productionPiLayer(pi)));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("retains the native session when protected recovery excludes an oversized handoff", () =>
+  Effect.gen(function* () {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const pi = yield* makePiTestHarness({
+      replies: [
+        {
+          promptTokens: 64_000,
+          chunks: [{ text: "Prior native answer" }],
+          beforeReply: () => {
+            started.resolve();
+            return release.promise;
+          },
+        },
+        { chunks: [{ text: "Resumed native answer" }] },
+      ],
+    });
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.writeFileString(
+      path.join(pi.agentDir, "settings.json"),
+      '{"compaction":{"enabled":false}}',
+    );
+    yield* Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => Effect.sync(release.resolve));
+      const fx = yield* createBoundThread(pi);
+      yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const first = yield* yield* enqueue(fx, "Prior native message");
+      yield* Effect.promise(() => started.promise).pipe(Effect.timeout("15 seconds"));
+      const second = yield* yield* enqueue(fx, "Continue the native conversation", true);
+      yield* storeUnverifiedHandoff(fx.orchestrator, second, historyMarker.repeat(2_000));
+      release.resolve();
+      yield* awaitRun(fx.orchestrator, second, "completed");
+      const { attempts } = yield* fx.orchestrator.getThreadRecords(threadId, ["attempts"], {
+        runIds: [first, second],
+      });
+      const firstNative = attempts.find(({ runId }) => runId === first)?.nativeThreadId;
+      expect(firstNative).toBeTruthy();
+      expect(attempts.find(({ runId }) => runId === second)?.nativeThreadId).toBe(firstNative);
+      const body = payloadText(pi.endpoint.requests[1]?.body);
+      expect(body).toContain("Prior native message");
+      expect(body).not.toContain(historyMarker);
+      expect(yield* readContextEvidence(second)).toMatchObject([
+        { status: "submitted", excludedMaterials: [{ reason: "unverified_handoff_source" }] },
       ]);
     }).pipe(Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),

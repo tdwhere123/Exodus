@@ -93,13 +93,13 @@ export const persistContextEvidence = Effect.fn("ContextAssemblyEvidence.persist
 export const settlePreparedContextEvidence = Effect.fn("ContextAssemblyEvidence.settle")(function* (
   runId: RunId,
   status: "submitted" | "unknown",
-  assemblyId?: string,
+  assemblyIds: readonly string[],
 ) {
+  if (assemblyIds.length === 0) return;
   const sql = yield* SqlClient.SqlClient;
-  const assembly = assemblyId === undefined ? sql`` : sql`AND assembly_id = ${assemblyId}`;
   yield* sql`
     UPDATE exodus_context_evidence SET status = ${status}
-    WHERE run_id = ${runId} AND status = 'prepared' ${assembly}
+    WHERE run_id = ${runId} AND status = 'prepared' AND assembly_id IN ${sql.in(assemblyIds)}
   `;
 });
 

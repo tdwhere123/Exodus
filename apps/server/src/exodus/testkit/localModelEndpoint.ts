@@ -18,6 +18,7 @@ export type ModelReply = (
   | {
       readonly chunks: ReadonlyArray<ModelStreamChunk>;
       readonly finishDelayMs?: number;
+      readonly promptTokens?: number;
       readonly disconnect?: true;
     }
   | { readonly status: number; readonly message: string }
@@ -90,7 +91,11 @@ async function streamCompletion(
     `data: ${JSON.stringify({
       ...envelope,
       choices: [],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      usage: {
+        prompt_tokens: reply.promptTokens ?? 10,
+        completion_tokens: 5,
+        total_tokens: (reply.promptTokens ?? 10) + 5,
+      },
     })}\n\n`,
   );
   response.end("data: [DONE]\n\n");
@@ -168,6 +173,7 @@ export async function startLocalCodexEndpoint() {
   let responseCreates = 0;
   const upgrade = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
+  const connected = Promise.withResolvers<void>();
   const server = NodeHttp.createServer((_request, response) => {
     httpRequests++;
     sendError(response, 400, "Unexpected Codex SSE request");
@@ -179,12 +185,13 @@ export async function startLocalCodexEndpoint() {
       void release.promise.then(() => done(true));
     },
   });
-  ws.on("connection", (socket) =>
+  ws.on("connection", (socket) => {
+    connected.resolve();
     socket.on("message", (message) => {
       if (String(message).includes('"type":"response.create"')) responseCreates++;
       socket.close(1011, "Unexpected Codex request frame");
-    }),
-  );
+    });
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
@@ -194,6 +201,7 @@ export async function startLocalCodexEndpoint() {
   return {
     baseUrl: `http://127.0.0.1:${address.port}/v1`,
     upgrade: upgrade.promise,
+    connected: connected.promise,
     releaseHandshake: release.resolve,
     get httpRequests() {
       return httpRequests;

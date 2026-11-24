@@ -42,6 +42,7 @@ import {
   seedMainBot,
   threadId,
 } from "../authorization/Authorization.testkit.ts";
+import { readContextEvidence } from "../context/contextEvidence.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { listExecutionAdoptions } from "../runtime/executionAdoption.ts";
 import {
@@ -253,7 +254,7 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
     const steer = {
       type: "message.dispatch",
       threadId,
-      text: "Steer the active turn",
+      text: "$deployment Steer the active turn",
       attachments: [],
       createdBy: "agent",
       creationSource: "mcp",
@@ -297,6 +298,10 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
       fx.pi.endpoint.requests.some(({ body }) => JSON.stringify(body).includes(steer.text)),
     ).toBe(true);
     expect(JSON.stringify(fx.pi.endpoint.requests.at(-1)?.body)).toContain(steer.senderThreadId);
+    expect((yield* readContextEvidence(runId)).map(({ status }) => status)).toEqual([
+      "submitted",
+      "submitted",
+    ]);
     for (const request of fx.pi.endpoint.requests) {
       expect(request.body).toMatchObject({ model: "deliberate", reasoning_effort: "high" });
     }

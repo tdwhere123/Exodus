@@ -1,8 +1,10 @@
 import {
+  EXECUTION_ASSEMBLIES_HEADER,
   EXECUTION_BARRIER_PATH,
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
+  EXECUTION_PERMIT_PHASE_HEADER,
 } from "@t3tools/provider-core/server/mcpSession";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 
@@ -73,11 +75,11 @@ const loopbackOptions = new Map([mcp.href,
 ].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
 
-async function permit(url, signal) {
+async function permit(url, signal, headers = permitHeaders) {
   const timeout = signalTimeout(5_000);
   const status = await new Promise((resolve, reject) => {
     const request = localRequest(url, {
-      method: "POST", headers: permitHeaders, agent: false,
+      method: "POST", headers, agent: false,
       signal: signal ? combineSignals([timeout, signal]) : timeout,
     }, (response) => {
       response.resume();
@@ -167,7 +169,7 @@ function fetchMcpLoopback(request, options) {
 // Node invokes the writable implementation for both individual and corked
 // writes. Wait for the connection first, then hold the first request bytes
 // in the stream until the live permit settles.
-function gateSocketWrites(socket, secure, signal) {
+function gateSocketWrites(socket, secure, signal, assemblyIds) {
   const write = socket._write;
   const writev = socket._writev;
   function gate(send) {
@@ -186,7 +188,7 @@ function gateSocketWrites(socket, secure, signal) {
             socket.removeListener("close", onClose);
           }
         }
-        await guard.permit(signal);
+        await guard.permit(signal, undefined, assemblyIds);
         signal?.throwIfAborted();
         if (socket.destroyed) throw new Error("The Pi request socket closed.");
         socket._write = write;
@@ -229,8 +231,9 @@ function guardNodeTransport(transport) {
     if (config.socketPath != null) throw new Error("Pi execution does not permit HTTP socket paths.");
     const agent = new transport.Agent({ keepAlive: false });
     const call = request({ ...config, agent }, onResponse);
+    const assemblyIds = modelAssemblies.getStore();
     call.prependOnceListener("socket", (socket) => {
-      gateSocketWrites(socket, transport === https, config.signal);
+      gateSocketWrites(socket, transport === https, config.signal, assemblyIds);
     });
     return call;
   };
@@ -247,14 +250,26 @@ const guardedApis = new Set([
 ]);
 const skillPaths = new Set(context.skillPaths);
 const promptContext = new AsyncLocalStorage();
+const compactionAssembly = new AsyncLocalStorage();
+const modelAssemblies = new AsyncLocalStorage();
+// Queued steers get evidence only when their native message enters a model request.
+const messageAssemblies = new WeakMap();
+const assembliesIn = (messages) => messages.flatMap((message) => messageAssemblies.get(message) ?? []);
+
+function inheritMessageAssemblies(message, sources) {
+  const assemblyIds = assembliesIn(sources);
+  if (assemblyIds.length > 0) messageAssemblies.set(message, assemblyIds);
+  return message;
+}
+
 function framePrompt(text) {
-  const current = promptContext.getStore();
+  const current = promptContext.getStore()?.framing;
   if (current === undefined) return text;
   return text === current.original ? current.frame : current.frame + "Pi command expansion:\n" + text;
 }
 
 function frameCustomMessage(content) {
-  if (promptContext.getStore() === undefined) return content;
+  if (promptContext.getStore()?.framing === undefined) return content;
   return typeof content === "string"
     ? framePrompt(content)
     : [{ type: "text", text: framePrompt("") }, ...content];
@@ -272,12 +287,15 @@ const guard = Object.freeze({
       installingTransport = false;
     }
   },
-  async permit(signal) {
+  async permit(signal, phase, assemblyIds = modelAssemblies.getStore()) {
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
-    await permit(endpoint, signal);
+    const headers = { ...permitHeaders };
+    if (phase !== undefined) headers[${JSON.stringify(EXECUTION_PERMIT_PHASE_HEADER)}] = phase;
+    if (assemblyIds?.length) headers[${JSON.stringify(EXECUTION_ASSEMBLIES_HEADER)}] = assemblyIds.join(",");
+    await permit(endpoint, signal, headers);
   },
   async openWebSocket(url, options, signal) {
-    await guard.permit(signal);
+    await guard.permit(signal, "connect");
     signal?.throwIfAborted();
     const socket = new TransportWebSocket(url, options);
     const send = socket.send.bind(socket);
@@ -295,7 +313,36 @@ const guard = Object.freeze({
     bridgeReady = true;
   },
   bridgeToken: () => context.mcpToken,
-  withPromptContext: (frame, send) => promptContext.run(frame, send),
+  withPromptContext: (framing, assemblyId, send) => promptContext.run({ framing, assemblyId }, send),
+  deferPrompt(send) {
+    const current = promptContext.getStore();
+    return () => promptContext.run(current, send);
+  },
+  tagPromptMessage(message) {
+    const assemblyId = promptContext.getStore()?.assemblyId;
+    if (assemblyId !== undefined) messageAssemblies.set(message, [assemblyId]);
+    return message;
+  },
+  inheritMessageAssemblies,
+  cloneContextMessages(messages) {
+    const cloned = structuredClone(messages);
+    for (const [index, message] of messages.entries()) {
+      const assemblyIds = messageAssemblies.get(message);
+      if (assemblyIds !== undefined) messageAssemblies.set(cloned[index], assemblyIds);
+    }
+    return cloned;
+  },
+  inheritSummaryAssemblies(summary, sources) {
+    inheritMessageAssemblies(summary.messages.at(-1), sources);
+    return summary;
+  },
+  withCompactionAssembly: (assemblyId, compact) => compactionAssembly.run(assemblyId, compact),
+  withModelAssemblies(transcript, send) {
+    const assemblyIds = new Set(assembliesIn(transcript.messages));
+    const manualAssemblyId = compactionAssembly.getStore();
+    if (manualAssemblyId !== undefined) assemblyIds.add(manualAssemblyId);
+    return modelAssemblies.run([...assemblyIds], send);
+  },
   framePrompt,
   frameCustomMessage,
   withManualCompactionContext,
@@ -344,19 +391,27 @@ function replaceOnce(source, before, after) {
   return source.slice(0, index) + after + source.slice(index + before.length);
 }
 
-const modelRuntime = (source) => replaceOnce(
-  replaceOnce(source,
+const modelRuntime = (source) => {
+  let patched = replaceOnce(source,
     "async prepareRequest(model,options){let provider=",
-    "async prepareRequest(model,options){options=globalThis.__exodusTransportGuard.modelOptions(model,options);let provider="),
-  "registerNativeProvider(provider){if(!provider.id.trim())",
-  'registerNativeProvider(provider){if(globalThis.__exodusTransportGuard)throw new Error("Native extension providers are disabled for protected Pi executions.");if(!provider.id.trim())',
-);
+    "async prepareRequest(model,options){options=globalThis.__exodusTransportGuard.modelOptions(model,options);let provider=");
+  patched = replaceOnce(patched,
+    "registerNativeProvider(provider){if(!provider.id.trim())",
+    'registerNativeProvider(provider){if(globalThis.__exodusTransportGuard)throw new Error("Native extension providers are disabled for protected Pi executions.");if(!provider.id.trim())');
+  for (const method of ["stream", "streamSimple"]) {
+    const call = "prepared.provider." + method + "(prepared.model,transcript,prepared.options)";
+    patched = replaceOnce(patched, "return " + call,
+      "return globalThis.__exodusTransportGuard.withModelAssemblies(transcript,()=>" + call + ")");
+  }
+  return patched;
+};
 const codingAgent = (source) => {
   let patched = replaceOnce(source, "undici.install?.()", "globalThis.__exodusTransportGuard.installTransport(undici)");
   patched = replaceOnce(patched,
     "updateSkillsFromPaths(skillPaths,metadataByPath){let skillsResult;",
     "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;");
   patched = patchPromptFraming(patched);
+  patched = patchAssemblyTracking(patched);
   // A standalone native /compact starts without before_agent_start. Assemble its
   // instructions before acknowledging this Run; automatic compaction uses the agent turn's ack.
   return replaceOnce(patched,
@@ -366,13 +421,36 @@ const codingAgent = (source) => {
 function patchPromptFraming(source) {
   let patched = replaceOnce(source,
     'activeCommands++,session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}}).catch',
-    'activeCommands++,globalThis.__exodusTransportGuard.withPromptContext(command.exodusContext,()=>session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}})).catch');
+    'activeCommands++,globalThis.__exodusTransportGuard.withPromptContext(command.exodusContext,command.assemblyId,()=>session.prompt(command.message,{images:command.images,streamingBehavior:command.streamingBehavior,source:"rpc",preflightResult:disposition=>{preflightSucceeded=!0,output(success(id,"prompt",{disposition}))}})).catch');
   patched = replaceOnce(patched,
     "expandPromptTemplate(expandedText,[...this.promptTemplates])),this.isStreaming)",
     "expandPromptTemplate(expandedText,[...this.promptTemplates])),expandedText=globalThis.__exodusTransportGuard.framePrompt(expandedText),this.isStreaming)");
   return replaceOnce(patched,
-    "content:message.content??[],display:message.display",
-    "content:globalThis.__exodusTransportGuard.frameCustomMessage(message.content??[]),display:message.display");
+    'this._deferredSettledActions.push(async()=>await this.prompt(text,options))',
+    'this._deferredSettledActions.push(globalThis.__exodusTransportGuard.deferPrompt(()=>this.prompt(text,options)))');
+}
+function patchAssemblyTracking(source) {
+  let patched = replaceOnce(source,
+    'async emitContext(messages){let ctx=this.createContext(),currentMessages=structuredClone(messages)',
+    'async emitContext(messages){let ctx=this.createContext(),currentMessages=globalThis.__exodusTransportGuard.cloneContextMessages(messages)');
+  patched = replaceOnce(patched,
+    'messages.push({role:"user",content:[{type:"text",text},...normalized.images],timestamp:Date.now()})',
+    'messages.push(globalThis.__exodusTransportGuard.tagPromptMessage({role:"user",content:[{type:"text",text},...normalized.images],timestamp:Date.now()}))');
+  patched = replaceOnce(patched,
+    'let message={role:"user",content,timestamp:Date.now()};images?.length&&this._queuedMessagesWithImages.add(message),this.agent.steer(message)',
+    'let message=globalThis.__exodusTransportGuard.tagPromptMessage({role:"user",content,timestamp:Date.now()});images?.length&&this._queuedMessagesWithImages.add(message),this.agent.steer(message)');
+  patched = replaceOnce(patched,
+    'let appMessage={role:"custom",customType:message.customType,content:message.content??[],display:message.display,details:message.details,timestamp:Date.now()}',
+    'let appMessage=globalThis.__exodusTransportGuard.tagPromptMessage({role:"custom",customType:message.customType,content:globalThis.__exodusTransportGuard.frameCustomMessage(message.content??[]),display:message.display,details:message.details,timestamp:Date.now()})');
+  patched = replaceOnce(patched,
+    'case"custom":return{role:"user",content:typeof m.content=="string"?[{type:"text",text:m.content}]:m.content,timestamp:m.timestamp}',
+    'case"custom":return globalThis.__exodusTransportGuard.inheritMessageAssemblies({role:"user",content:typeof m.content=="string"?[{type:"text",text:m.content}]:m.content,timestamp:m.timestamp},[m])');
+  patched = replaceOnce(patched,
+    'buildSummarizationContext(promptText),completionOptions,streamFn,retry,callbacks)',
+    'globalThis.__exodusTransportGuard.inheritSummaryAssemblies(buildSummarizationContext(promptText),llmMessages),completionOptions,streamFn,retry,callbacks)');
+  return replaceOnce(patched,
+    'await session.compact(command.customInstructions)',
+    'await globalThis.__exodusTransportGuard.withCompactionAssembly(command.assemblyId,()=>session.compact(command.customInstructions))');
 }
 const codex = (source) => replaceOnce(
   replaceOnce(source,

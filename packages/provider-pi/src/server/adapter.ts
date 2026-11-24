@@ -448,6 +448,7 @@ interface PiPromptSend {
   readonly kind: "turn_start" | "steer";
   readonly record: PiRpcRecord;
   readonly messageId?: MessageId;
+  readonly assemblyId?: string;
 }
 
 interface PiThreadState {
@@ -756,6 +757,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const pendingCompactResponses: Array<{
         readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
         readonly kind: "turn_start" | "steer";
+        readonly assemblyId?: string;
       }> = [];
       // Pi rejects every prompt while it compacts, including compaction an
       // extension starts after the turn settled. Hold prompts until it ends.
@@ -771,7 +773,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           return;
         }
         const id = `t3-prompt-${nextPromptId++}`;
-        yield* connection.send({ ...prompt.record, id });
+        yield* connection.send({
+          ...prompt.record,
+          id,
+          ...(prompt.assemblyId === undefined ? {} : { assemblyId: prompt.assemblyId }),
+        });
         pendingPromptResponsesDrained ??= yield* Deferred.make<
           void,
           ProviderAdapter.ProviderAdapterProtocolError
@@ -2122,20 +2128,32 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       });
 
       let contextDeliveryId: string | undefined;
-      const finishExodusContext = Effect.suspend(() => {
+      const steerAssemblyIds = new Set<string>();
+      const finishExodusSteer = Effect.fn("PiAdapter.finishExodusSteer")(function* (
+        assemblyId: string | undefined,
+        deliveryId = contextDeliveryId,
+      ) {
+        if (assemblyId === undefined || !steerAssemblyIds.delete(assemblyId)) return;
+        if (deliveryId !== undefined) {
+          yield* credential?.finishSteerContext?.(deliveryId, assemblyId) ?? Effect.void;
+        }
+      }, Effect.uninterruptible);
+      const finishExodusContext = Effect.fn("PiAdapter.finishExodusContext")(function* () {
         const deliveryId = contextDeliveryId;
         contextDeliveryId = undefined;
-        return deliveryId === undefined
-          ? Effect.void
-          : (credential?.finishContext?.(deliveryId) ?? Effect.void);
-      });
-      yield* Effect.addFinalizer(() => finishExodusContext);
+        if (deliveryId === undefined) return;
+        yield* credential?.finishContext?.(deliveryId) ?? Effect.void;
+        yield* Effect.forEach(steerAssemblyIds, (id) => finishExodusSteer(id, deliveryId), {
+          discard: true,
+        });
+      }, Effect.uninterruptible);
+      yield* Effect.addFinalizer(finishExodusContext);
 
       const finalizeTurn = Effect.fnUntraced(function* (state: PiThreadState, readUsage = true) {
         const turn = state.activeTurn;
         if (turn === null) return;
         state.activeTurn = null;
-        yield* finishExodusContext;
+        yield* finishExodusContext();
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
@@ -2657,6 +2675,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             const command = recordString(event, "command");
             if (command === "compact") {
               const pendingCompact = pendingCompactResponses.shift();
+              yield* finishExodusSteer(pendingCompact?.assemblyId);
               const compactTurn =
                 pendingCompact?.providerTurnId === turn?.providerTurn.id ? turn : null;
               if (compactTurn !== null) compactTurn.manualCompactInFlight = false;
@@ -2768,6 +2787,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             }
             if (event["success"] !== false) return;
             if (command === "steer" || pendingPrompt?.kind === "steer") {
+              yield* finishExodusSteer(pendingPrompt?.assemblyId);
               // A rejected steer refuses only that message; its target turn keeps running.
               yield* Effect.logWarning("Pi rejected a steer message.", {
                 errorLength: recordString(event, "error")?.length,
@@ -2908,8 +2928,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                     turn?.providerTurn.id !== held.providerTurnId ||
                     turn.interrupted ||
                     stopRequested
-                  )
+                  ) {
+                    yield* finishExodusSteer(held.assemblyId);
                     continue;
+                  }
                   yield* sendPrompt(held);
                   releasedPromptTurnId = held.providerTurnId;
                 }
@@ -3393,11 +3415,28 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           return;
         }
         contextDeliveryId = yield* (
-          credential?.armContext?.(assembled.stablePrefix) ?? Effect.undefined
+          credential?.armContext?.(assembled.stablePrefix, assembled.assemblyId) ?? Effect.undefined
         );
         if (contextDeliveryId === undefined) {
           return yield* protocolError("Pi cannot register context for this Run");
         }
+      });
+
+      const registerExodusSteer = Effect.fn("PiAdapter.registerExodusSteer")(function* (
+        assembled: ProviderAdapter.ProviderAdapterV2AssembledContext | undefined,
+      ) {
+        if (execution === undefined) return;
+        if (
+          assembled === undefined ||
+          contextDeliveryId === undefined ||
+          !(yield* (
+            credential?.registerSteerContext?.(contextDeliveryId, assembled.assemblyId) ??
+              Effect.succeed(false)
+          ))
+        ) {
+          return yield* protocolError("Pi cannot register steer context for this Run");
+        }
+        steerAssemblyIds.add(assembled.assemblyId);
       });
 
       const resolvePromptPayload = Effect.fnUntraced(function* (
@@ -3424,6 +3463,20 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           }
         }
         return { message, images };
+      });
+
+      const steerPromptRecord = Effect.fn("PiAdapter.steerPromptRecord")(function* (
+        input: ProviderAdapter.ProviderAdapterV2SteerInput,
+      ) {
+        const prompt = piPromptContext(input.message.text, input.assembledContext);
+        const payload = yield* resolvePromptPayload(prompt.text, input.message.attachments);
+        return {
+          type: "prompt",
+          message: payload.message,
+          streamingBehavior: "steer",
+          ...(prompt.exodusContext === undefined ? {} : { exodusContext: prompt.exodusContext }),
+          ...(payload.images.length === 0 ? {} : { images: payload.images }),
+        };
       });
 
       const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
@@ -3704,7 +3757,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   Effect.gen(function* () {
                     if (state.activeTurn !== activeTurn) return;
                     state.activeTurn = null;
-                    yield* finishExodusContext;
+                    yield* finishExodusContext();
                   }),
                 ),
               );
@@ -3737,11 +3790,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               return yield* protocolError(`Pi turn ${steerInput.providerTurnId} is not active`);
             }
             const compactCommand = parsePiCompactCommand(steerInput.message.text);
-            const prompt = piPromptContext(steerInput.message.text, steerInput.assembledContext);
-            const payload =
-              compactCommand === null
-                ? yield* resolvePromptPayload(prompt.text, steerInput.message.attachments)
-                : null;
+            const assemblyId = steerInput.assembledContext?.assemblyId;
+            const assembly = assemblyId === undefined ? {} : { assemblyId };
+            const record = compactCommand === null ? yield* steerPromptRecord(steerInput) : null;
             if (execution !== undefined && steerInput.runId !== execution.identity.runId) {
               return yield* protocolError("Pi steering must target the active protected Run");
             }
@@ -3752,33 +3803,29 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 if (threadState?.activeTurn !== turn) {
                   return yield* protocolError(`Pi turn ${steerInput.providerTurnId} is not active`);
                 }
+                yield* registerExodusSteer(steerInput.assembledContext);
                 if (compactCommand !== null) {
+                  yield* connection.send({
+                    ...compactRpcRecord(compactCommand, steerInput.assembledContext),
+                    ...assembly,
+                  });
                   turn.manualCompactInFlight = true;
-                  yield* connection.send(
-                    compactRpcRecord(compactCommand, steerInput.assembledContext),
-                  );
                   pendingCompactResponses.push({
                     providerTurnId: turn.providerTurn.id,
                     kind: "steer",
+                    ...assembly,
                   });
-                } else if (payload !== null) {
+                } else if (record !== null) {
                   yield* sendPrompt({
                     providerTurnId: turn.providerTurn.id,
                     kind: "steer",
                     messageId: steerInput.message.messageId,
-                    record: {
-                      type: "prompt",
-                      message: payload.message,
-                      ...(prompt.exodusContext === undefined
-                        ? {}
-                        : { exodusContext: prompt.exodusContext }),
-                      streamingBehavior: "steer",
-                      ...(payload.images.length === 0 ? {} : { images: payload.images }),
-                    },
+                    ...assembly,
+                    record,
                   });
                 }
                 turn.settleProbeGeneration += 1;
-              }),
+              }).pipe(Effect.onError(() => finishExodusSteer(assemblyId))),
             );
           },
           (effect, steerInput) =>

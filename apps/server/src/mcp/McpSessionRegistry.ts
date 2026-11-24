@@ -40,7 +40,8 @@ export interface McpSessionRegistryShape {
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
   readonly authorizeExecutionSend?: (
     caller: McpInvocationContext.McpThreadCaller,
-    recordSubmission: Effect.Effect<boolean>,
+    requestedSteerAssemblyIds: readonly string[],
+    authorize: (assemblyIds: readonly string[]) => Effect.Effect<boolean>,
   ) => Effect.Effect<boolean>;
   readonly getExecutionContext?: (
     caller: McpInvocationContext.McpThreadCaller,
@@ -67,6 +68,8 @@ interface AliveMark {
 
 interface RunContext {
   readonly deliveryId: string;
+  readonly assemblyId: string;
+  readonly steerAssemblyIds: ReadonlySet<string>;
   readonly active: boolean;
   readonly stablePrefix: string | null;
   readonly acked: boolean;
@@ -161,13 +164,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   ) {
     return yield* SynchronizedRef.modify(state, ({ records }) => {
       const next = new Map(records);
-      let changed = false;
+      let changed: RunContext | undefined;
       for (const [key, record] of records) {
         if (!matching(record, caller)) continue;
         const context = update(record.context);
         if (context === undefined) continue;
         next.set(key, { ...record, context });
-        changed = true;
+        changed = context;
       }
       return [changed, { records: next }] as const;
     });
@@ -182,6 +185,17 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     )?.context;
   });
 
+  const settleUnknown = Effect.fn("McpSessionRegistry.settleUnknown")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    assemblyId: string,
+  ) {
+    if (sql === undefined || caller.execution === undefined) return;
+    yield* settlePreparedContextEvidence(caller.execution.runId, "unknown", [assemblyId]).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catch((cause) => Effect.logError("Failed to settle Exodus context evidence", cause)),
+    );
+  });
+
   const finishContext = Effect.fn("McpSessionRegistry.finishExecutionContext")(function* (
     caller: McpInvocationContext.McpThreadCaller,
     deliveryId: string,
@@ -191,12 +205,21 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         ? { ...context, active: false, stablePrefix: null, acked: false }
         : undefined,
     );
-    if (finished && sql !== undefined && caller.execution !== undefined) {
-      yield* settlePreparedContextEvidence(caller.execution.runId, "unknown").pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.catch((cause) => Effect.logError("Failed to settle Exodus context evidence", cause)),
-      );
-    }
+    if (finished !== undefined) yield* settleUnknown(caller, finished.assemblyId);
+  });
+
+  const finishSteerContext = Effect.fn("McpSessionRegistry.finishSteerContext")(function* (
+    caller: McpInvocationContext.McpThreadCaller,
+    deliveryId: string,
+    assemblyId: string,
+  ) {
+    const finished = yield* setContext(caller, (context) => {
+      if (context?.deliveryId !== deliveryId || !context.steerAssemblyIds.has(assemblyId)) return;
+      const steerAssemblyIds = new Set(context.steerAssemblyIds);
+      steerAssemblyIds.delete(assemblyId);
+      return { ...context, steerAssemblyIds };
+    });
+    if (finished !== undefined) yield* settleUnknown(caller, assemblyId);
   });
 
   const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
@@ -261,18 +284,33 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
                   barrierEndpoint: barrierEndpoint.href,
                   barrierToken: barrier.token,
                   armContext: Effect.fn("McpSessionRegistry.armExecutionContext")(
-                    function* (stablePrefix) {
+                    function* (stablePrefix, assemblyId) {
                       const deliveryId = yield* random.uuidV4();
                       const armed = yield* setContext(scope.thread, () => ({
                         deliveryId,
+                        assemblyId,
+                        steerAssemblyIds: new Set(),
                         stablePrefix,
                         active: true,
                         acked: false,
                       }));
-                      return armed ? deliveryId : undefined;
+                      return armed === undefined ? undefined : deliveryId;
                     },
                   ),
                   finishContext: (deliveryId) => finishContext(scope.thread, deliveryId),
+                  registerSteerContext: Effect.fn("McpSessionRegistry.registerSteerContext")(
+                    (deliveryId, assemblyId) =>
+                      setContext(scope.thread, (context) =>
+                        context?.active === true && context.deliveryId === deliveryId
+                          ? {
+                              ...context,
+                              steerAssemblyIds: new Set([...context.steerAssemblyIds, assemblyId]),
+                            }
+                          : undefined,
+                      ).pipe(Effect.map((registered) => registered !== undefined)),
+                  ),
+                  finishSteerContext: (deliveryId, assemblyId) =>
+                    finishSteerContext(scope.thread, deliveryId, assemblyId),
                 },
               }),
           browserToolsAvailable: scope.capabilities.has("preview"),
@@ -332,15 +370,18 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       resolve(rawToken, "barrier"),
     ),
     authorizeExecutionSend: Effect.fn("McpSessionRegistry.authorizeExecutionSend")(
-      (caller, recordSubmission) =>
+      (caller, requestedSteerAssemblyIds, authorize) =>
         SynchronizedRef.modifyEffect(state, (current) => {
           const record = Array.from(current.records.values()).find(
             (record) => record.purpose === "barrier" && !record.expired && matching(record, caller),
           );
-          const ready = record?.context?.active === true && record.context.acked === true;
-          return (ready ? recordSubmission : Effect.succeed(false)).pipe(
-            Effect.map((allowed) => [allowed, current] as const),
-          );
+          const context = record?.context;
+          if (context?.active !== true || !context.acked) return Effect.succeed([false, current]);
+          const assemblyIds = [
+            context.assemblyId,
+            ...requestedSteerAssemblyIds.filter((id) => context.steerAssemblyIds.has(id)),
+          ];
+          return authorize(assemblyIds).pipe(Effect.map((allowed) => [allowed, current] as const));
         }),
     ),
     getExecutionContext,
@@ -350,7 +391,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           context?.active === true && context.deliveryId === deliveryId
             ? { ...context, acked: true }
             : undefined,
-        ),
+        ).pipe(Effect.map((acknowledged) => acknowledged !== undefined)),
     ),
     touch,
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(

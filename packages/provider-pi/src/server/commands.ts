@@ -1,4 +1,8 @@
-import { type ServerProviderSkill, type ServerProviderSlashCommand } from "@t3tools/contracts";
+import {
+  hasLeadingProviderCommand,
+  type ServerProviderSkill,
+  type ServerProviderSlashCommand,
+} from "@t3tools/contracts";
 import type { ProviderAdapterV2AssembledContext } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Predicate from "effect/Predicate";
 
@@ -31,7 +35,7 @@ export function piPromptContext(
   if (context === undefined) return { text };
   const frame = context.dynamicContext + context.currentRequest;
   const original = text.trimStart();
-  return original.startsWith("/")
+  return hasLeadingProviderCommand(original)
     ? { text: original, exodusContext: { original, frame } }
     : { text: frame };
 }

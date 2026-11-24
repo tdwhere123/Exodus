@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import type { ExecutionCallerContext, ExplicitPiModelSelection } from "@t3tools/contracts/exodus";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { ProviderAdapterV2SteerInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,7 +19,11 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { McpServer } from "effect/ai";
 import type { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "../context/contextMaterial.ts";
-import { bindExodusTurnSession, getExodusTurnServices } from "../context/turnSession.ts";
+import {
+  bindExodusTurnSession,
+  deliverExodusTurn,
+  getExodusTurnServices,
+} from "../context/turnSession.ts";
 import {
   grantProject,
   mainCaller,
@@ -231,7 +236,19 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
     Stream.runCollect,
     Effect.map((events) => events.at(-1)),
   );
-  return { config, runId, runtime, thread, start, settle };
+  const steer = Effect.fn("GuardedPiFixture.steer")(function* (
+    providerTurnId: ProviderAdapterV2SteerInput["providerTurnId"],
+    message: ProviderAdapterV2SteerInput["message"],
+  ) {
+    const services = yield* getExodusTurnServices();
+    yield* deliverExodusTurn(
+      services,
+      snapshot,
+      { threadId, runId, providerThread: thread, providerTurnId, message },
+      runtime.steerTurn,
+    );
+  });
+  return { config, runId, runtime, thread, start, steer, settle };
 });
 
 export function guardedCommand(harness: Effect.Success<ReturnType<typeof makePiTestHarness>>) {

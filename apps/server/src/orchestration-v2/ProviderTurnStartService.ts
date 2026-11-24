@@ -1809,6 +1809,7 @@ export const layer: Layer.Layer<
             providerThread: { ...resumed.success, id: providerThread.id },
             budget: context.budget,
             deferInline: slashCommand,
+            requireSourceAuthorization: snapshot !== undefined,
             alreadyDeliveredItemIds: context.deliveredItemIds,
             persist: () => Effect.void,
           }).pipe(
@@ -1823,6 +1824,7 @@ export const layer: Layer.Layer<
             handoffs: withRecoveryHandoff(handoff),
             providerThread: freshThread,
             budget: freshContext.budget,
+            requireSourceAuthorization: snapshot !== undefined,
             alreadyDeliveredItemIds: freshContext.deliveredItemIds,
             persist: () => Effect.void,
           }).pipe(
@@ -2434,15 +2436,17 @@ export const layer: Layer.Layer<
           messageId: message.id,
           text: userText,
           attachments: providerMessage.attachments,
-          createdBy: message.createdBy,
-          creationSource: message.creationSource,
-          ...(message.scheduledTaskId === undefined
+          createdBy: providerMessage.createdBy,
+          creationSource: providerMessage.creationSource,
+          ...(providerMessage.scheduledTaskId === undefined
             ? {}
-            : { scheduledTaskId: message.scheduledTaskId }),
-          ...(message.senderThreadId === undefined
+            : { scheduledTaskId: providerMessage.scheduledTaskId }),
+          ...(providerMessage.senderThreadId === undefined
             ? {}
-            : { senderThreadId: message.senderThreadId }),
-          ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+            : { senderThreadId: providerMessage.senderThreadId }),
+          ...(providerMessage.linkedSender === undefined
+            ? {}
+            : { linkedSender: providerMessage.linkedSender }),
         },
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,

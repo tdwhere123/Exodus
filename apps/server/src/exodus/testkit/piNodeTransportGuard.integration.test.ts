@@ -99,7 +99,7 @@ it.live.each([
       const deniedEndpoint = yield* startEndpoint(secure);
       const pi = yield* fixture([]);
       const { config } = yield* launch(pi);
-      yield* config.execution!.armContext!("Transport fixture");
+      yield* config.execution!.armContext!("Transport fixture", "transport-assembly");
       const release = yield* Deferred.make<Uint8Array>();
       const probe = yield* spawnProbe(
         guardedCommand(pi.harness),

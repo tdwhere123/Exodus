@@ -1,4 +1,8 @@
-import { withMessageSenderNote, type ThreadId } from "@t3tools/contracts";
+import {
+  hasLeadingProviderCommand,
+  withMessageSenderNote,
+  type ThreadId,
+} from "@t3tools/contracts";
 import type { ExecutionSnapshot } from "@t3tools/contracts/exodus";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
@@ -34,7 +38,7 @@ export const getExodusTurnServices = Effect.fn("ExodusTurnContext.getServices")(
 type TurnServices = Effect.Success<ReturnType<typeof getExodusTurnServices>>;
 
 function currentRequest(message: TurnInput["message"]) {
-  const sender = /^\s*\//.test(message.text) ? withMessageSenderNote(message, "") : "";
+  const sender = hasLeadingProviderCommand(message.text) ? withMessageSenderNote(message, "") : "";
   return {
     author: {
       kind:
@@ -123,7 +127,7 @@ export const deliverExodusTurn = Effect.fn("ExodusTurnContext.deliver")(function
   yield* persist(result.evidence);
   return yield* Effect.suspend(() => send(assembledTurnInput(turn, result))).pipe(
     Effect.onError(() =>
-      settlePreparedContextEvidence(turn.runId, "unknown", result.evidence.assemblyId).pipe(
+      settlePreparedContextEvidence(turn.runId, "unknown", [result.evidence.assemblyId]).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.catch((cause) => Effect.logError("Failed to settle Exodus context evidence", cause)),
       ),

@@ -78,6 +78,7 @@ export const assembledTurnInput = <
 ): T => ({
   ...turn,
   assembledContext: {
+    assemblyId: prepared.evidence.assemblyId,
     stablePrefix: prepared.stablePrefix,
     dynamicContext: prepared.dynamicContext,
     currentRequest: prepared.currentRequest,

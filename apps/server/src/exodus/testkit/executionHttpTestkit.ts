@@ -143,12 +143,13 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
     readonly failContext?: boolean;
     readonly failAck?: boolean;
     readonly beforeContextFetch?: Effect.Effect<void>;
+    readonly beforePermitDecision?: Effect.Effect<void>;
   } = {},
 ) {
   const authorization = yield* SourceAuthorization.SourceAuthorization;
   const documents = yield* Effect.serviceOption(PersonaDocuments);
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-  const registryLayer = McpSessionRegistry.layer.pipe(
+  const baseRegistry = McpSessionRegistry.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeCrypto.layer,
@@ -159,6 +160,24 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
       ),
     ),
   );
+  const beforePermitDecision = options.beforePermitDecision;
+  const registryLayer =
+    beforePermitDecision === undefined
+      ? baseRegistry
+      : Layer.effect(
+          McpSessionRegistry.McpSessionRegistry,
+          Effect.map(
+            McpSessionRegistry.McpSessionRegistry,
+            (registry) =>
+              ({
+                ...registry,
+                authorizeExecutionSend: (caller, ids, authorize) =>
+                  beforePermitDecision.pipe(
+                    Effect.andThen(registry.authorizeExecutionSend!(caller, ids, authorize)),
+                  ),
+              }) satisfies McpSessionRegistry.McpSessionRegistryShape,
+          ),
+        ).pipe(Layer.provide(baseRegistry));
   const permits: number[] = [];
   const bootstraps: number[] = [];
   const denied = yield* Deferred.make<void>();

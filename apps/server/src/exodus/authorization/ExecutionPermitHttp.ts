@@ -1,8 +1,10 @@
 import {
+  EXECUTION_ASSEMBLIES_HEADER,
   EXECUTION_BARRIER_PATH,
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
+  EXECUTION_PERMIT_PHASE_HEADER,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -53,33 +55,60 @@ const resolveRun = Effect.fn("ExodusExecutionPermit.resolveLoopbackRun")(functio
     : (registry.resolveBarrier?.(token) ?? Effect.undefined);
   if (scope?.thread.execution === undefined) return undefined;
   const authorization = yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization);
-  return (yield* allowProviderCredential(authorization, scope.thread))
-    ? { registry, caller: scope.thread, execution: scope.thread.execution, request }
+  return {
+    registry,
+    caller: scope.thread,
+    execution: scope.thread.execution,
+    request,
+    authorization,
+  };
+});
+
+const resolveAuthorizedRun = Effect.fn("ExodusExecutionPermit.resolveAuthorizedRun")(function* (
+  purpose: "mcp" | "barrier",
+) {
+  const run = yield* resolveRun(purpose);
+  return run !== undefined && (yield* allowProviderCredential(run.authorization, run.caller))
+    ? run
     : undefined;
 });
 
 const bootstrap = Effect.fn("ExodusExecutionPermit.bootstrap")(function* () {
-  return (yield* resolveRun("barrier")) === undefined ? forbidden : permitted;
+  return (yield* resolveAuthorizedRun("barrier")) === undefined ? forbidden : permitted;
 });
 
 const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
   const run = yield* resolveRun("barrier");
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   if (run?.registry.authorizeExecutionSend === undefined || sql === undefined) return forbidden;
-  const submitted = settlePreparedContextEvidence(run.execution.runId, "submitted").pipe(
-    Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.as(true),
-    Effect.catch((cause) =>
-      Effect.logError("Failed to record authorized Exodus send", cause).pipe(Effect.as(false)),
-    ),
-  );
-  return (yield* run.registry.authorizeExecutionSend(run.caller, submitted))
+  const phase = run.request.headers[EXECUTION_PERMIT_PHASE_HEADER];
+  if (phase !== undefined && phase !== "connect") return forbidden;
+  const steerAssemblyIds = run.request.headers[EXECUTION_ASSEMBLIES_HEADER]?.split(",") ?? [];
+  // The live authorization read joins the writer transaction that records submission.
+  const checkLive = (assemblyIds: readonly string[]) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          if (!(yield* allowProviderCredential(run.authorization, run.caller))) return false;
+          if (phase !== "connect") {
+            yield* settlePreparedContextEvidence(run.execution.runId, "submitted", assemblyIds);
+          }
+          return true;
+        }),
+      )
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catch((cause) =>
+          Effect.logError("Failed to authorize Exodus send", cause).pipe(Effect.as(false)),
+        ),
+      );
+  return (yield* run.registry.authorizeExecutionSend(run.caller, steerAssemblyIds, checkLive))
     ? permitted
     : forbidden;
 });
 
 const getContext = Effect.fn("ExodusExecutionPermit.getContext")(function* () {
-  const run = yield* resolveRun("mcp");
+  const run = yield* resolveAuthorizedRun("mcp");
   if (run === undefined) return forbidden;
   const context = yield* run.registry.getExecutionContext?.(run.caller) ?? Effect.undefined;
   if (context?.active !== true || context.stablePrefix === null) return forbidden;
@@ -93,7 +122,7 @@ const getContext = Effect.fn("ExodusExecutionPermit.getContext")(function* () {
 });
 
 const acknowledge = Effect.fn("ExodusExecutionPermit.acknowledgeContext")(function* () {
-  const run = yield* resolveRun("mcp");
+  const run = yield* resolveAuthorizedRun("mcp");
   if (run === undefined) return forbidden;
   const body = yield* run.request.json.pipe(Effect.orElseSucceed(() => undefined));
   if (

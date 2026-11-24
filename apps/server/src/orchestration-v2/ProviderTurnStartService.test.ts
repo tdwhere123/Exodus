@@ -2,9 +2,7 @@ import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
 } from "@t3tools/shared/assistantCitations";
-import {
-  CodexProviderCapabilitiesV2,
-} from "./testkit/testProviderCapabilities.ts";
+import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
@@ -2263,6 +2261,46 @@ effectIt.effect("sends new steering text when restarting a manual continuation",
     yield* harness.start;
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("New steering instruction");
     expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
+  }),
+);
+
+effectIt.effect("keeps the original slash command's sender on a manual resume", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "",
+      manualContinuation: true,
+      sideChat: { contextRun: "delivered", unsentResume: true },
+    });
+    const projection = harness.projection();
+    const original = projection.messages[0]!;
+    const resume = projection.messages[1]!;
+    const linkedSender = {
+      threadId: ThreadId.make("originating-agent"),
+      environmentId: EnvironmentId.make("origin-environment"),
+      title: "Original agent thread",
+    };
+    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+    harness.setProjection({
+      ...projection,
+      messages: [
+        {
+          ...original,
+          text: "/skill:deploy",
+          createdBy: "agent",
+          creationSource: "mcp",
+          linkedSender,
+        },
+        resume,
+      ],
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message).toMatchObject({
+      messageId: resume.id,
+      text: "/skill:deploy",
+      createdBy: "agent",
+      creationSource: "mcp",
+      linkedSender,
+    });
   }),
 );
 
