@@ -1,23 +1,18 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { PI_DRIVER_KIND, ProviderDriverKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveProviderInstanceAcpRegistryIconUrl } from "./ProviderInstanceIcon";
+import { providerLogoColor, providerTextColor } from "./ProviderInstanceIcon";
 
-describe("resolveProviderInstanceAcpRegistryIconUrl", () => {
-  it("uses allowlisted catalog metadata and rejects untrusted overrides", () => {
-    expect(
-      resolveProviderInstanceAcpRegistryIconUrl({
-        driverKind: ProviderDriverKind.make("acpRegistry"),
-        agentId: "kilo",
-        iconUrl: "https://cdn.agentclientprotocol.com/registry/icons/kilo.svg",
-      }),
-    ).toBe("https://cdn.agentclientprotocol.com/registry/icons/kilo.svg");
-    expect(
-      resolveProviderInstanceAcpRegistryIconUrl({
-        driverKind: ProviderDriverKind.make("acpRegistry"),
-        agentId: "generic-agent",
-        iconUrl: "https://example.com/not-official.svg",
-      }),
-    ).toBe("https://cdn.agentclientprotocol.com/registry/v1/latest/generic-agent.svg");
+describe("providerTextColor", () => {
+  it("uses packaged Pi icon fills", () => {
+    expect(providerTextColor(PI_DRIVER_KIND)).toEqual({
+      className: "text-(--icon-light) dark:text-(--icon-dark)",
+      style: { "--icon-light": "#0F0F0F", "--icon-dark": "#F5F5F5" },
+    });
+  });
+
+  it("has no packaged color for an unknown driver", () => {
+    expect(providerTextColor(ProviderDriverKind.make("unknown"))).toEqual({});
+    expect(providerLogoColor(ProviderDriverKind.make("unknown"))).toBeNull();
   });
 });

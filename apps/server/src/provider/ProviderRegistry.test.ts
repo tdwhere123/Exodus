@@ -2781,7 +2781,7 @@ it.layer(
 
     it.effect("keeps an enriched snapshot that streams in before a manual refresh returns", () =>
       Effect.gen(function* () {
-        const driver = ProviderDriverKind.make("acpRegistry");
+        const driver = ProviderDriverKind.make("custom");
         const instanceId = ProviderInstanceId.make("gemini");
         const initialProvider = {
           instanceId,
@@ -2818,7 +2818,7 @@ it.layer(
         const instance = {
           instanceId,
           driverKind: driver,
-          continuationIdentity: { driverKind: driver, continuationKey: "acpRegistry:gemini" },
+          continuationIdentity: { driverKind: driver, continuationKey: "custom:gemini" },
           displayName: undefined,
           enabled: true,
           snapshot: {
