@@ -1,0 +1,568 @@
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  DeviceHostId,
+  type DeviceServiceState,
+  ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  type ScheduledTaskListResult,
+  TaskFolderError,
+  ThreadId,
+  TurnItemId,
+  WS_METHODS,
+  WsRpcGroup,
+} from "@t3tools/contracts";
+import { EXODUS_PERSONA_QUERY_METHODS } from "@t3tools/contracts/exodus";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as RelayClient from "@t3tools/shared/relayClient";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as Stream from "effect/Stream";
+
+import * as AssetSigner from "../../assets/AssetSigner.ts";
+import * as WorkspacePreviewRevisions from "../../assets/WorkspacePreviewRevisions.ts";
+import * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
+import * as PairingGrantStore from "../../auth/PairingGrantStore.ts";
+import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
+import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as SessionStore from "../../auth/SessionStore.ts";
+import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
+import * as CheckpointDiffQuery from "../../checkpointing/CheckpointDiffQuery.ts";
+import * as NpmRelease from "../../cloud/npmRelease.ts";
+import * as ServerSelfUpdate from "../../cloud/selfUpdate.ts";
+import * as ServerConfigModule from "../../config.ts";
+import * as DeviceService from "../../device/DeviceService.ts";
+import * as ProcessDiagnostics from "../../diagnostics/ProcessDiagnostics.ts";
+import * as ProcessResourceMonitor from "../../diagnostics/ProcessResourceMonitor.ts";
+import * as TraceDiagnostics from "../../diagnostics/TraceDiagnostics.ts";
+import * as DirectEndpoints from "../../environment/DirectEndpoints.ts";
+import * as RemoteOpenTargets from "../../environment/RemoteOpenTargets.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as EnvironmentTheme from "../../environmentTheme.ts";
+import { CommandAdmission } from "../../exodus/admission/CommandAdmission.ts";
+import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import * as GuestShareService from "../../guest/GuestShareService.ts";
+import * as IssueService from "../../issue/IssueService.ts";
+import * as IssueTrackerConnections from "../../issue/IssueTrackerConnections.ts";
+import * as Keybindings from "../../keybindings.ts";
+import * as McpSignIn from "../../mcpApps/McpSignIn.ts";
+import * as EventLoopMonitor from "../../observability/EventLoopMonitor.ts";
+import * as OtlpEndpointCheck from "../../observability/OtlpEndpointCheck.ts";
+import { rpcInstrumentationLayer } from "../../observability/RpcInstrumentation.ts";
+import * as CommandOutputHub from "../../orchestration-v2/CommandOutputHub.ts";
+import * as NativeChildWorkQuery from "../../orchestration-v2/NativeChildWorkQuery.ts";
+import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
+import * as ThreadIssueService from "../../orchestration-v2/ThreadIssueService.ts";
+import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
+import * as PeerClientPairing from "../../peer/PeerClientPairing.ts";
+import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
+import * as PeerLinks from "../../peer/PeerLinks.ts";
+import * as PeerThreadRelay from "../../peer/PeerThreadRelay.ts";
+import * as DatabaseStorage from "../../persistence/DatabaseStorage.ts";
+import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as PreviewManager from "../../preview/Manager.ts";
+import * as PortScanner from "../../preview/PortScanner.ts";
+import * as ServerBrowser from "../../preview/ServerBrowser.ts";
+import * as ExternalLauncher from "../../process/externalLauncher.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
+import * as ProjectEnrichmentService from "../../project/ProjectEnrichmentService.ts";
+import * as ProjectFaviconResolver from "../../project/ProjectFaviconResolver.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
+import * as ScratchThreadPromotion from "../../project/ScratchThreadPromotion.ts";
+import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import * as ProviderAuthService from "../../provider/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import * as ProviderInstallation from "../../provider/providerInstallation.ts";
+import * as ProviderMaintenanceRunner from "../../provider/providerMaintenanceRunner.ts";
+import * as PullRequestMutationCoordinator from "../../pullRequest/PullRequestMutationCoordinator.ts";
+import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
+import * as HostResources from "../../resourceTelemetry/HostResources.ts";
+import * as ResourceTelemetry from "../../resourceTelemetry/ResourceTelemetry.ts";
+import * as ReviewService from "../../review/ReviewService.ts";
+import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as SecretCheck from "../../secrets/SecretCheck.ts";
+import * as SecretRequests from "../../secrets/SecretRequests.ts";
+import * as ServerLifecycleEvents from "../../serverLifecycleEvents.ts";
+import * as ServerRuntimeStartup from "../../serverRuntimeStartup.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import * as SourceControlDiscovery from "../../sourceControl/SourceControlDiscovery.ts";
+import * as SourceControlRepositoryService from "../../sourceControl/SourceControlRepositoryService.ts";
+import * as SourceControlSignIn from "../../sourceControl/SourceControlSignIn.ts";
+import * as StorageCleanup from "../../storageCleanup.ts";
+import * as TerminalManager from "../../terminal/Manager.ts";
+import * as TextGenerators from "../../textGeneration/TextGenerators.ts";
+import * as UsageService from "../../usage/UsageService.ts";
+import * as VcsProvisioningService from "../../vcs/VcsProvisioningService.ts";
+import * as VcsStatusBroadcaster from "../../vcs/VcsStatusBroadcaster.ts";
+import * as TaskFolders from "../../workspace/TaskFolders.ts";
+import * as WorkspaceEntries from "../../workspace/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
+import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
+import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
+import * as Workflows from "../../workflows/Workflows.ts";
+import * as WorkflowRuntime from "../../workflows/WorkflowRuntime.ts";
+import {
+  CoreWsRpcGroup,
+  OtherWsRpcGroup,
+  SplitWsRpcGroup,
+  type OtherWsRpc,
+  type SplitWsRpc,
+} from "../rpcSessionSetup.ts";
+import { makeCollaborationHandlers } from "./collaborationHandlers.ts";
+import { makeGitTerminalHandlers } from "./gitTerminalHandlers.ts";
+import { makeOrchestrationHandlers } from "./orchestrationHandlers.ts";
+import { makeProjectWorkspaceHandlers } from "./projectWorkspaceHandlers.ts";
+import { makeSystemDevicePreviewHandlers } from "./systemDevicePreviewHandlers.ts";
+
+const layerBaseMocks = Layer.mergeAll(
+  Layer.mock(CommandAdmission)({}),
+  Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
+  Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+  Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+  Layer.mock(DocumentText.DocumentText)({}),
+  Layer.mock(ProjectStore.ProjectStoreV2)({}),
+  Layer.mock(ThreadSearch.ThreadSearch)({}),
+  Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+  Layer.mock(CommandOutputHub.CommandOutputHub)({}),
+  ThreadViewers.layer,
+  Layer.mock(SecretRequests.SecretRequests)({}),
+  Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
+  Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
+  Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
+  Layer.mock(ProjectService.ProjectService)({}),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+  Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+  Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
+  Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+  Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({}),
+  Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
+  Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+  Layer.mock(WorkspaceEntries.WorkspaceEntries)({}),
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
+  Layer.mock(TaskFolders.TaskFolders)({}),
+  Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
+  Layer.mock(WorkspacePaths.WorkspacePaths)({}),
+  Layer.mock(PullRequestService.PullRequestService)({}),
+  Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
+  Layer.mock(Orchestrator.OrchestratorV2)({}),
+  Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
+  Layer.mock(GitWorkflowService.GitWorkflowService)({}),
+  Layer.mock(ReviewService.ReviewService)({}),
+  Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
+  Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
+  Layer.mock(TerminalManager.TerminalManager)({}),
+  Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+  Workflows.layerDisabled,
+  Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
+  Layer.mock(GuestShareService.GuestShareService)({}),
+  Layer.mock(IssueService.IssueService)({}),
+  Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+  Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
+  Layer.mock(PeerLinks.PeerLinks)({}),
+  Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+  Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
+  Layer.mock(PeerClientPairing.PeerClientPairing)({}),
+  Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
+  Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),
+  Layer.mock(EventLoopMonitor.EventLoopMonitor)({}),
+  Layer.mock(McpSignIn.McpSignIn)({}),
+  Layer.mock(DeviceService.DeviceService)({}),
+  Layer.mock(UsageService.UsageService)({}),
+  Layer.mock(Keybindings.Keybindings)({}),
+  FeatureFlags.layerTest(),
+  Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
+  Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+  Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+  Layer.mock(PreviewManager.PreviewManager)({}),
+  Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
+  Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+  Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
+  Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
+  Layer.mock(ProviderAuthService.ProviderAuthService)({}),
+  Layer.mock(ProviderInstallation.ProviderInstallation)({}),
+  Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
+  Layer.mock(NpmRelease.NpmRelease)({}),
+  Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
+  Layer.mock(StorageCleanup.StorageCleanup)({}),
+  Layer.mock(DatabaseStorage.DatabaseStorage)({}),
+  Layer.mock(SecretResolver.SecretResolver)({}),
+  Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+  Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
+  Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+  Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
+  Layer.mock(SecretCheck.SecretCheck)({}),
+  Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
+  Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
+  Layer.mock(TextGenerators.TextGenerators)({}),
+  Layer.mock(PairingGrantStore.PairingGrantStore)({}),
+  Layer.mock(SessionStore.SessionStore)({
+    cookieName: "handlers-test",
+    legacyCookieName: undefined,
+  }),
+  Layer.mock(ProcessDiagnostics.ProcessDiagnostics)({}),
+  Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(ProcessResourceMonitor.ProcessResourceMonitor)({}),
+  Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
+  Layer.mock(RelayClient.RelayClient)({}),
+);
+
+const layerRuntimeInfra = Layer.mergeAll(
+  AssetSigner.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+  WorkspacePreviewRevisions.layer,
+  ServerSettings.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+  Layer.succeed(HostProcess.Hostname, "test-host"),
+).pipe(
+  Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+  Layer.provideMerge(
+    Layer.fresh(ServerConfigModule.layerTest(process.cwd(), { prefix: "t3-ws-handlers-test-" })),
+  ),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const testSession: EnvironmentAuth.AuthenticatedSession = {
+  sessionId: AuthSessionId.make("ws-handlers-test"),
+  subject: "ws-handlers-test",
+  method: "browser-session-cookie",
+  scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+};
+
+const omitAllExcept = <
+  const Tags extends ReadonlyArray<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES>,
+>(
+  keep: Tags,
+) =>
+  WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, Tags[number]> =>
+        !(keep as ReadonlyArray<string>).includes(tag),
+    ),
+  );
+
+const buildHandlerGroups = Effect.fn("test.buildHandlerGroups")(function* (
+  session: EnvironmentAuth.AuthenticatedSession,
+) {
+  const refreshGitStatus = (_cwd: string) => Effect.void;
+  return [
+    yield* makeOrchestrationHandlers({ currentSession: session }),
+    yield* makeProjectWorkspaceHandlers({ refreshGitStatus }),
+    yield* makeGitTerminalHandlers({ refreshGitStatus }),
+    yield* makeCollaborationHandlers({ currentSession: session, refreshGitStatus }),
+    yield* makeSystemDevicePreviewHandlers({
+      currentSession: session,
+      serverBrowser: {} as ServerBrowser.ServerBrowser["Service"],
+      reportProfiles: () => Effect.void,
+      settingsClient: { secretReferences: true },
+    }),
+  ] as const;
+});
+
+const makeComposedHandlersLayer = (session: EnvironmentAuth.AuthenticatedSession) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const [orchestration, projectWorkspace, gitTerminal, collaboration, systemDevicePreview] =
+        yield* buildHandlerGroups(session);
+      const handlers = CoreWsRpcGroup.of({
+        ...orchestration,
+        ...projectWorkspace,
+        ...gitTerminal,
+        ...collaboration,
+        ...systemDevicePreview,
+      });
+      const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
+      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
+      return Context.merge(
+        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+        yield* OtherWsRpcGroup.toHandlers(otherHandlers),
+      );
+    }),
+  );
+
+it.effect("handler modules partition CoreWsRpcGroup without overlap or gaps", () =>
+  Effect.gen(function* () {
+    const groups = yield* buildHandlerGroups(testSession);
+
+    const allKeys = groups.flatMap((group) => Object.keys(group));
+    const uniqueKeys = new Set(allKeys);
+    const expectedKeys = new Set(CoreWsRpcGroup.requests.keys());
+    const splitAndOtherKeys = new Set([
+      ...SplitWsRpcGroup.requests.keys(),
+      ...OtherWsRpcGroup.requests.keys(),
+    ]);
+
+    assert.equal(allKeys.length, uniqueKeys.size, "handler groups must not define duplicate keys");
+    assert.deepEqual(uniqueKeys, expectedKeys);
+    assert.deepEqual(splitAndOtherKeys, expectedKeys);
+  }).pipe(Effect.provide(Layer.mergeAll(layerBaseMocks, layerRuntimeInfra)), Effect.scoped),
+);
+
+it.effect("projectWorkspaceHandlers maps workspace entry, file, and browse errors", () =>
+  Effect.gen(function* () {
+    const handlers = Layer.mergeAll(
+      layerBaseMocks,
+      Layer.mock(WorkspaceEntries.WorkspaceEntries)({
+        list: () =>
+          Effect.fail(
+            new WorkspacePaths.WorkspaceRootNotExistsError({
+              workspaceRoot: "/missing",
+              normalizedWorkspaceRoot: "/missing",
+            }),
+          ),
+        browse: () =>
+          Effect.fail(
+            new WorkspaceEntries.WorkspaceEntriesReadDirectoryError({
+              partialPath: "missing/",
+              parentPath: "/missing",
+              cause: Object.assign(new Error("missing"), { code: "ENOENT" }),
+            }),
+          ),
+      }),
+      Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({
+        readFile: () =>
+          Effect.fail(
+            new WorkspacePaths.WorkspacePathOutsideRootError({
+              workspaceRoot: "/repo",
+              relativePath: "../secret",
+            }),
+          ),
+      }),
+    );
+
+    const client = yield* RpcTest.makeClient(
+      omitAllExcept([
+        WS_METHODS.projectsListEntries,
+        WS_METHODS.projectsReadFile,
+        WS_METHODS.filesystemBrowse,
+      ]),
+    ).pipe(
+      Effect.provide(
+        makeComposedHandlersLayer(testSession).pipe(
+          Layer.provide(handlers),
+          Layer.merge(RpcAuthorization.layer([AuthFilesystemReadScope])),
+          Layer.merge(rpcInstrumentationLayer),
+        ),
+      ),
+    );
+
+    const entriesError = yield* client[WS_METHODS.projectsListEntries]({ cwd: "/missing" }).pipe(
+      Effect.flip,
+    );
+    if (entriesError._tag !== "ProjectListEntriesError") {
+      return yield* Effect.die(`Unexpected error tag: ${entriesError._tag}`);
+    }
+    assert.equal(entriesError.failure, "workspace_root_not_found");
+
+    const fileError = yield* client[WS_METHODS.projectsReadFile]({
+      cwd: "/repo",
+      relativePath: "../secret",
+    }).pipe(Effect.flip);
+    if (fileError._tag !== "ProjectReadFileError") {
+      return yield* Effect.die(`Unexpected error tag: ${fileError._tag}`);
+    }
+    assert.equal(fileError.failure, "workspace_path_outside_root");
+
+    const browseError = yield* client[WS_METHODS.filesystemBrowse]({
+      partialPath: "missing/",
+    }).pipe(Effect.flip);
+    if (browseError._tag !== "FilesystemBrowseError") {
+      return yield* Effect.die(`Unexpected error tag: ${browseError._tag}`);
+    }
+    assert.equal(browseError.failure, "read_directory_failed");
+    assert.equal(browseError.pathMissing, true);
+  }).pipe(Effect.provide(layerRuntimeInfra), Effect.scoped),
+);
+
+it.effect(
+  "orchestrationHandlers, gitTerminalHandlers, collaborationHandlers, and systemDevicePreviewHandlers preserve domain error, auth, and scoping contracts",
+  () =>
+    Effect.gen(function* () {
+      const answeredSecrets: Array<string> = [];
+      const deviceCalls: Array<string> = [];
+      const deviceState: DeviceServiceState = {
+        hostStatus: "ready",
+        hostStatuses: {},
+        hosts: [],
+        devices: [],
+        sessions: [],
+        onboardingCompleted: true,
+        agentAccessEnabled: false,
+        hubBasePath: "/tmp/hub",
+        revision: 1,
+      };
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const taskResult: ScheduledTaskListResult = {
+        tasks: [
+          {
+            id: ScheduledTaskId.make("task-1"),
+            title: "Nightly",
+            prompt: "Check status",
+            enabled: true,
+            schedule: { type: "interval", everyMs: 60_000 },
+            projectId: ProjectId.make("proj-1"),
+            threadId: null,
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "default" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "user",
+            creationSource: "web",
+            createdAt: now,
+            updatedAt: now,
+            nextRunAt: null,
+            lastRunAt: null,
+            lastRunStatus: "never",
+            lastRunError: null,
+            runCount: 0,
+            webhook: {
+              url: "https://relay.example.test/hook",
+              token: "secret-token",
+            } as unknown as ScheduledTaskListResult["tasks"][number]["webhook"],
+          },
+        ],
+      };
+
+      const services = Layer.mergeAll(
+        layerBaseMocks,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          readShellSnapshot: () => Effect.fail(new Error("db unavailable") as never),
+        }),
+        Layer.mock(ProjectStore.ProjectStoreV2)({
+          listShells: () => Effect.succeed([]),
+        }),
+        Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({
+          latestApplicationSequence: Effect.succeed(1),
+        }),
+        Layer.mock(SecretRequests.SecretRequests)({
+          answer: (input) => Effect.sync(() => void answeredSecrets.push(input.turnItemId)),
+        }),
+        Layer.mock(TaskFolders.TaskFolders)({
+          createForProjectFolder: () =>
+            Effect.fail(new TaskFolderError({ operation: "create", detail: "create failed" })),
+          removeIfTaskFolder: () =>
+            Effect.fail(new TaskFolderError({ operation: "remove", detail: "remove failed" })),
+        }),
+        Layer.mock(ScheduledTasks.ScheduledTaskService)({
+          subscribeList: () => Stream.make(taskResult),
+        }),
+        Layer.mock(DeviceService.DeviceService)({
+          inspect: Effect.sync(() => {
+            deviceCalls.push("inspect");
+            return deviceState;
+          }),
+          list: Effect.sync(() => {
+            deviceCalls.push("list");
+            return deviceState;
+          }),
+          updateTool: () => Effect.die("must require operate scope"),
+          retryHost: () => Effect.die("must require operate scope"),
+        }),
+      );
+
+      const subsetGroup = omitAllExcept([
+        EXODUS_PERSONA_QUERY_METHODS.current,
+        ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+        WS_METHODS.secretsAnswerRequest,
+        WS_METHODS.scheduledTasksSubscribe,
+        WS_METHODS.deviceList,
+      ]);
+
+      const connect = (
+        scopes: ReadonlyArray<
+          typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope
+        >,
+      ) =>
+        RpcTest.makeClient(subsetGroup).pipe(
+          Effect.provide(
+            makeComposedHandlersLayer({ ...testSession, scopes: [...scopes] }).pipe(
+              Layer.provide(services),
+              Layer.merge(RpcAuthorization.layer(scopes)),
+              Layer.merge(rpcInstrumentationLayer),
+            ),
+          ),
+        );
+
+      const reader = yield* connect([AuthOrchestrationReadScope]);
+      const personaMissing = yield* reader[EXODUS_PERSONA_QUERY_METHODS.current]({
+        selector: { kind: "about_me" },
+      }).pipe(Effect.flip);
+      assert.deepEqual(personaMissing, { _tag: "internal_fault" });
+
+      const archivedSnapshotError = yield* reader[
+        ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot
+      ]({}).pipe(Effect.flip);
+      assert.equal(archivedSnapshotError._tag, "OrchestrationV2GetShellSnapshotError");
+
+      const redactedTasks = yield* Stream.runCollect(
+        reader[WS_METHODS.scheduledTasksSubscribe]({}),
+      );
+      assert.equal("webhook" in (Array.from(redactedTasks)[0]?.tasks[0] ?? {}), false);
+
+      yield* reader[WS_METHODS.deviceList]({ inspectOnly: true });
+      yield* reader[WS_METHODS.deviceList]({});
+      const deniedToolUpdate = yield* reader[WS_METHODS.deviceList]({
+        inspectOnly: true,
+        updateTool: "hub",
+      }).pipe(Effect.flip);
+      assert.equal(deniedToolUpdate._tag, "EnvironmentAuthorizationError");
+      const deniedRetryHost = yield* reader[WS_METHODS.deviceList]({
+        retryHostId: DeviceHostId.make("host-1"),
+      }).pipe(Effect.flip);
+      assert.equal(deniedRetryHost._tag, "EnvironmentAuthorizationError");
+      assert.deepEqual(deviceCalls, ["inspect", "list"]);
+
+      const operator = yield* connect([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+      yield* operator[WS_METHODS.secretsAnswerRequest]({
+        threadId: ThreadId.make("thread-1"),
+        turnItemId: TurnItemId.make("item-1"),
+        answer: { type: "decline" },
+      });
+      assert.deepEqual(answeredSecrets, ["item-1"]);
+
+      const visibleTasks = yield* Stream.runCollect(
+        operator[WS_METHODS.scheduledTasksSubscribe]({}),
+      );
+      assert.equal(
+        Array.from(visibleTasks)[0]?.tasks[0]?.webhook?.url,
+        "https://relay.example.test/hook",
+      );
+
+      const handlers = yield* makeGitTerminalHandlers({
+        refreshGitStatus: () => Effect.void,
+      }).pipe(Effect.provide(services));
+      const createErr = yield* handlers[WS_METHODS.vcsCreateWorktree]({
+        cwd: "/repo",
+        refName: "feat/test",
+        path: null,
+      }).pipe(Effect.flip);
+      assert.equal(createErr._tag, "GitCommandError");
+      assert.equal(createErr.operation, "TaskFolders.create");
+
+      const removeErr = yield* handlers[WS_METHODS.vcsRemoveWorktree]({
+        cwd: "/repo",
+        path: "/repo/.worktree",
+      }).pipe(Effect.flip);
+      assert.equal(removeErr._tag, "GitCommandError");
+      assert.equal(removeErr.operation, "TaskFolders.remove");
+    }).pipe(Effect.provide(layerRuntimeInfra), Effect.scoped),
+);
