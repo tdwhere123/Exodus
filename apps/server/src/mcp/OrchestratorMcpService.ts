@@ -102,11 +102,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
-import {
-  inheritedRunFork,
-  type ProjectionRecordField,
-  type ProjectionRecordFilter,
-} from "../orchestration-v2/ProjectionStore.ts";
+import { inheritedRunFork } from "../orchestration-v2/ProjectionStore.ts";
 import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
@@ -124,7 +120,6 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
-  clientModeCeiling,
   type McpInvocationScope,
   type McpThreadInvocationScope,
   requireThreadScope,
@@ -138,9 +133,14 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
+import { makeCallerContext } from "./access/callerContext.ts";
 import {
   assertTargetWithinLimits,
+  errorMessage,
+  failure,
+  isThreadManagementError,
   isLiveCallerShell,
+  threadManagementFailure,
   threadNotFound,
   unavailable,
 } from "./threadAccess.ts";
@@ -148,6 +148,8 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as ExodusMcpAccess from "../exodus/authorization/McpAccess.ts";
+
+export { isThreadManagementError, threadManagementFailure } from "./threadAccess.ts";
 
 // Return recoverable handles before common MCP client timeouts expire.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -251,47 +253,9 @@ export class OrchestratorMcpService extends Context.Service<
   OrchestratorMcpServiceShape
 >()("t3/mcp/OrchestratorMcpService") {}
 
-export const isThreadManagementError = Schema.is(ThreadManagementService.ThreadManagementError);
-
-function failure(code: OrchestratorMcpFailure["code"], message: string): OrchestratorMcpFailure {
-  return new OrchestratorMcpFailure({ code, message });
-}
-
-export function threadManagementFailure(error: unknown): OrchestratorMcpFailure {
-  if (!isThreadManagementError(error)) return failure("orchestration_error", errorMessage(error));
-  switch (error._tag) {
-    case "ThreadManagementThreadNotFoundError":
-      return failure("thread_not_found", error.message);
-    case "ThreadManagementRunNotFoundError":
-      return failure("run_not_found", error.message);
-    case "ThreadManagementThreadArchivedError":
-    case "ThreadManagementWorktreeRestoreError":
-      return failure("thread_not_sendable", error.message);
-    case "ThreadManagementNoSteerableRunError":
-      return failure(
-        "thread_not_sendable",
-        `${error.message} Send with mode: "auto" or "queue" to start a new turn there.`,
-      );
-    case "ThreadManagementRunOutputRejectedError":
-      return failure("invalid_request", error.message);
-    case "ThreadManagementThreadNotInterruptibleError":
-      return failure("thread_not_interruptible", error.message);
-    case "ThreadManagementProjectionLoadError":
-    case "ThreadManagementProjectThreadsListError":
-    case "ThreadManagementDurableRunProjectionError":
-      return failure("orchestration_error", error.message);
-    case "ThreadManagementProviderInstanceDisabledError":
-      return failure("invalid_request", error.message);
-  }
-}
-
 // Without a reason, a Stop reads as the user's (see RunExecutionService.USER_STOP_REASON).
 function agentStopReason(reason: string | undefined): string {
   return reason === undefined ? "Stopped by an agent" : `Stopped by an agent: ${reason}`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
@@ -1342,37 +1306,18 @@ const make = Effect.gen(function* () {
   });
   const secretRequests = yield* SecretRequests.SecretRequests;
 
-  const requireCapability = (scope: McpInvocationScope) =>
-    scope.capabilities.has("orchestration")
-      ? Effect.void
-      : Effect.fail(
-          failure(
-            "capability_denied",
-            "This MCP credential does not grant orchestration capabilities.",
-          ),
-        );
-
-  const loadThreadRecords = <K extends ProjectionRecordField>(
-    threadId: ThreadId,
-    fields: ReadonlyArray<K>,
-    filter?: ProjectionRecordFilter,
-  ) =>
-    threadManagement
-      .getThreadRecords(threadId, fields, filter)
-      .pipe(
-        Effect.mapError((error) =>
-          failure(
-            "orchestration_error",
-            `Unable to read thread ${threadId}: ${errorMessage(error)}`,
-          ),
-        ),
-      );
-
-  // Runs on every MCP call, and long threads hold thousands of records; callers need only active runs.
-  const loadCallerRecords = <K extends "runs">(threadId: ThreadId, fields: ReadonlyArray<K>) =>
-    loadThreadRecords(threadId, fields, {
-      runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
-    });
+  const {
+    requireCapability,
+    loadThreadRecords,
+    loadCallerRecords,
+    loadCaller,
+    loadThreadCaller,
+    resolveProjectTarget,
+    loadScopedThread,
+    assertLiveCallerForOtherThread,
+    assertLiveCallerForOtherProject,
+    assertLiveCaller,
+  } = makeCallerContext(threadManagement);
 
   // A dispatcher thread holds thousands of tasks, each with its full prompt; read only the ones named.
   const loadTasks = (threadId: ThreadId, taskIds: ReadonlyArray<NodeId>) =>
@@ -1382,131 +1327,6 @@ const make = Effect.gen(function* () {
         failure("orchestration_error", `Unable to read thread ${threadId}: ${errorMessage(error)}`),
       ),
     );
-
-  const loadCaller = Effect.fn("OrchestratorMcpService.loadCaller")(function* <K extends "runs">(
-    scope: McpInvocationScope,
-    fields: ReadonlyArray<K>,
-  ) {
-    yield* requireCapability(scope);
-    if (scope.thread === undefined) {
-      return {
-        parent: undefined,
-        limits: clientModeCeiling(scope.client),
-      } as const;
-    }
-    const parent = yield* loadCallerRecords(scope.thread.threadId, fields);
-    return {
-      parent,
-      limits: {
-        runtimeMode: parent.thread.runtimeMode,
-        interactionMode: parent.thread.interactionMode,
-      },
-    } as const;
-  });
-
-  const loadThreadCaller = Effect.fn("OrchestratorMcpService.loadThreadCaller")(function* (
-    scope: McpInvocationScope,
-    operation: string,
-  ) {
-    yield* requireCapability(scope);
-    const threadScope = yield* requireThreadScope(scope, operation);
-    const parent = yield* loadCallerRecords(threadScope.thread.threadId, ["runs"]);
-    return { scope: threadScope, parent } as const;
-  });
-
-  const resolveProjectTarget = (
-    parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
-    projectId: ProjectId | undefined,
-    missingMessage = "Pass projectId: this MCP client is not running inside a T3 thread.",
-  ) =>
-    projectId !== undefined
-      ? Effect.succeed(projectId)
-      : parent !== undefined
-        ? Effect.succeed(parent.thread.projectId)
-        : Effect.fail(failure("target_required", missingMessage));
-
-  const loadTargetThread = Effect.fn("OrchestratorMcpService.loadTargetThread")(function* (
-    scope: McpInvocationScope,
-    threadId: ThreadId,
-  ) {
-    const shell = yield* threadManagement
-      .getThreadShell(threadId)
-      .pipe(Effect.mapError(threadManagementFailure));
-    if (shell === null || shell.deletedAt !== null) {
-      return yield* threadNotFound(
-        threadManagement,
-        scope,
-        threadId,
-        `Thread ${threadId} was not found.`,
-      );
-    }
-    // Keeps legacy import and project validation; callers read only the thread row.
-    return yield* threadManagement
-      .getProjectThreadRecords({ projectId: shell.projectId, threadId }, [])
-      .pipe(Effect.mapError(threadManagementFailure));
-  });
-
-  const loadScopedThread = Effect.fn("OrchestratorMcpService.loadScopedThread")(function* <
-    K extends "runs",
-  >(scope: McpInvocationScope, threadId: ThreadId, callerFields: ReadonlyArray<K>) {
-    const caller = yield* loadCaller(scope, callerFields);
-    // Only the thread row: the caller's own record holds just its active runs.
-    const target: Pick<OrchestrationV2ThreadProjection, "thread"> =
-      caller.parent !== undefined && threadId === caller.parent.thread.id
-        ? caller.parent
-        : yield* loadTargetThread(scope, threadId);
-    yield* ExodusMcpAccess.authorizeTarget(scope, {
-      threadId,
-      projectId: target.thread.projectId,
-    });
-    return { ...caller, target } as const;
-  });
-
-  /** Cross-thread writes require a live caller run; stale session credentials cannot authorize them. */
-  const assertLiveCallerForOtherThread = (
-    scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined,
-    target: Pick<OrchestrationV2ThreadProjection, "thread">,
-  ) =>
-    parent === undefined || target.thread.id === parent.thread.id
-      ? Effect.void
-      : assertLiveCaller(scope, parent);
-
-  const assertLiveCallerForOtherProject = (
-    scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined,
-    projectId: ProjectId,
-  ) =>
-    parent === undefined || projectId === parent.thread.projectId
-      ? Effect.void
-      : assertLiveCaller(scope, parent);
-
-  const assertLiveCaller = (
-    scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
-  ) => {
-    const notActive = failure(
-      "parent_not_active",
-      "The calling provider no longer owns an active thread run.",
-    );
-    const activeRun = ThreadManagementService.latestActiveRun(parent);
-    if (parent.thread.archivedAt === null && activeRun === undefined) {
-      // Decide from this one fresh snapshot: a run may have started since `parent` was read.
-      return threadManagement.getThreadShell(parent.thread.id).pipe(
-        Effect.mapError(threadManagementFailure),
-        Effect.flatMap((shell) =>
-          isLiveCallerShell(shell, scope.thread?.providerInstanceId)
-            ? Effect.void
-            : Effect.fail(notActive),
-        ),
-      );
-    }
-    return parent.thread.archivedAt !== null ||
-      activeRun === undefined ||
-      activeRun.providerInstanceId !== scope.thread?.providerInstanceId
-      ? Effect.fail(notActive)
-      : Effect.void;
-  };
 
   // A background subagent keeps calling tools after the run that started it settles. Its
   // delegations join that latest run, whose completion cohort wakes the thread once they finish.

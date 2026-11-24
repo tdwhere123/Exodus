@@ -1,12 +1,14 @@
 import {
-  linkOriginIsFenced,
   OrchestratorMcpFailure,
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { fencingLinkOrigin } from "./access/linkOriginPolicy.ts";
 import { assertFullAccess, type Caller } from "./threadAccess.ts";
+
+export { callerLinkOrigin, fencingLinkOrigin } from "./access/linkOriginPolicy.ts";
 
 /**
  * Below full access, work a link starts here (all of it carries that session in `linkOrigin`)
@@ -14,25 +16,6 @@ import { assertFullAccess, type Caller } from "./threadAccess.ts";
  * this environment's links. Reads are not fenced. It is a routing rule for T3's tools; agents
  * still run as this environment's user, so a full-access link is not fenced at all.
  */
-
-/** The link a caller acts for: its own session, or the link that started its thread. */
-export const callerLinkOrigin = (
-  caller: Pick<Caller, "scope" | "caller">,
-): OrchestrationV2LinkOrigin | undefined =>
-  caller.caller?.linkOrigin ??
-  (caller.scope.client?.linked === true
-    ? {
-        sessionId: caller.scope.client.sessionId,
-        label: caller.scope.client.label,
-        access: caller.scope.client.access,
-      }
-    : undefined);
-
-/** The link that fences a caller, if any: one paired below full access. */
-export const fencingLinkOrigin = (caller: Pick<Caller, "scope" | "caller">) => {
-  const origin = callerLinkOrigin(caller);
-  return origin !== undefined && linkOriginIsFenced(origin) ? origin : undefined;
-};
 
 const outsideLinkMessage = (origin: OrchestrationV2LinkOrigin, message: string) =>
   `This work was started from ${origin.label} through a linked environment, so ${message} A link paired with full access is not limited this way.`;

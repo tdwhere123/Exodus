@@ -5176,6 +5176,51 @@ describe("OrchestratorMcpService thread lookup", () => {
     }),
   );
 
+  it.effect("rechecks the caller shell on each cross-thread send when no run was projected", () =>
+    Effect.gen(function* () {
+      const target = liveThreadShell(ThreadId.make("thread:target"));
+      const caller = yield* Ref.make(launched);
+      const sent = yield* Ref.make(0);
+      const scope: McpInvocationScope = {
+        ...client,
+        client: undefined,
+        thread: {
+          threadId: launched.id,
+          providerSessionId: "provider-session:send-to-other-thread",
+          providerInstanceId: launched.providerInstanceId,
+        },
+      };
+      const input = { threadId: target.id, message: "hello" };
+
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const result = yield* mcp.sendToThread(scope, input);
+        assert.equal(result.delivery, "started");
+
+        yield* Ref.update(caller, (shell) => ({ ...shell, activeRunId: null }));
+        const error = yield* mcp.sendToThread(scope, input).pipe(Effect.flip);
+        assert.equal(error.code, "parent_not_active");
+        assert.equal(yield* Ref.get(sent), 1);
+      }).pipe(
+        Effect.provide(
+          service([target], sent, {
+            getThreadRecords: () => Effect.succeed(idleThreadProjection(launched)),
+            getThreadShell: (threadId) =>
+              threadId === launched.id ? Ref.get(caller) : Effect.succeed(target),
+            getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(target)),
+            sendToThread: () =>
+              Ref.update(sent, (count) => count + 1).pipe(
+                Effect.as({
+                  run: { id: RunId.make("run:sent"), status: "running" },
+                  delivery: "started",
+                } as never),
+              ),
+          }),
+        ),
+      );
+    }),
+  );
+
   it.effect("refuses waiting without orchestration capability before reading the target", () =>
     Effect.gen(function* () {
       const sent = yield* Ref.make(0);
