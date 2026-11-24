@@ -22,6 +22,7 @@ import {
   gitLines,
   ignoredCheckInputs,
   runSteps,
+  shouldRunStructureCheck,
   splitTests,
   type Step,
 } from "./check-changed.ts";
@@ -204,6 +205,7 @@ describe("check:changed", () => {
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
     for (const file of [
       "apps/server/src/orchestration-v2/reactions/ThreadSettlementService.ts",
+      "apps/server/src/orchestration-v2/projection/shell/shellQueries.ts",
       "apps/server/src/persistence/Migrations/054_ProjectionThreadsAutoSettleDisabledAt.ts",
       "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
       "apps/desktop/src/backend/DesktopBackendManager.ts",
@@ -215,6 +217,7 @@ describe("check:changed", () => {
     }
     for (const file of [
       "apps/server/src/orchestration-v2/reactions/ThreadSettlementService.test.ts",
+      "apps/server/src/orchestration-v2/projection/shell/shellQueries.test.ts",
       "apps/web/src/components/chat/ChatView.tsx",
       "apps/desktop/src/updates/DesktopRemoteUpdates.ts",
       "packages/contracts/src/orchestration.ts",
@@ -491,6 +494,12 @@ it("checks changed source paths through the Windows launcher", () => {
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);
   expect(result.stdout).toContain("fixture stdout: lint");
   expect(result.stdout).toContain("fixture stderr: lint");
+});
+
+it("runs the repository structure check for workspace and tsconfig changes", () => {
+  assert.isTrue(shouldRunStructureCheck(["pnpm-workspace.yaml"]));
+  assert.isTrue(shouldRunStructureCheck(["apps/server/tsconfig.json"]));
+  assert.isFalse(shouldRunStructureCheck(["docs/handbook/README.md"]));
 });
 
 it("runs the repository structure check when only the structure policy changes", () => {

@@ -225,6 +225,21 @@ const CODE = /\.(?:[cm]?[jt]sx?|astro)$/;
 const TEST = /\.test\.[cm]?[jt]sx?$/;
 // CI runs the .github/scripts tests with `node --test`; vitest passes a failing node:test file.
 const NODE_TEST = /^\.github[/\\]scripts[/\\]/;
+const fileName = (file: string) =>
+  file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1);
+
+export const shouldRunStructureCheck = (files: ReadonlyArray<string>) =>
+  files.some(
+    (file) =>
+      CODE.test(file) ||
+      fileName(file) === "package.json" ||
+      fileName(file) === "tsconfig.json" ||
+      file === "pnpm-workspace.yaml" ||
+      file === "scripts/ci/repository-structure-policy.json" ||
+      file === "scripts/ci/check-repository-structure.mjs" ||
+      file.startsWith("scripts/ci/structure"),
+  );
+
 export const splitTests = (tests: Iterable<string>) => {
   const all = [...tests];
   return {
@@ -408,16 +423,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const runKnip = files.some(
     (file) => CODE.test(file) || path.basename(file) === "package.json" || file === "knip.jsonc",
   );
-  // Structure policy is repo-wide. Any code, manifest, or structure-scanner
-  // change can introduce a cycle, rank inversion, or stale ratchet.
-  const runStructure = files.some(
-    (file) =>
-      CODE.test(file) ||
-      path.basename(file) === "package.json" ||
-      file === "scripts/ci/repository-structure-policy.json" ||
-      file === "scripts/ci/check-repository-structure.mjs" ||
-      file.startsWith("scripts/ci/structure"),
-  );
+  // Structure policy is repo-wide. Any code, manifest, workspace, tsconfig, or
+  // structure-scanner change can introduce a cycle, rank inversion, or stale ratchet.
+  const runStructure = shouldRunStructureCheck(files);
   // CI runs knip:check as a task that depends on one script per pass. The passes
   // do not depend on each other, so they run side by side here.
   const rootPackage = yield* fs

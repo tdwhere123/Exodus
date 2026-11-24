@@ -2,7 +2,7 @@
 
 Orchestration records intent and state without knowing which provider runs a thread. Provider
 protocols, account ownership, permissions, and capabilities belong at the
-[adapter boundary](../../packages/provider-core/src/server/ProviderAdapter.ts). Normalize there
+[adapter boundary](../../packages/provider-core/src/server/adapter/ProviderAdapter.ts). Normalize there
 instead of spreading provider checks through orchestration and clients.
 
 A driver kind identifies an integration; an instance identifies one configuration and account
@@ -16,13 +16,11 @@ registrations are directory-scoped, while T3's MCP connection is thread-scoped, 
 directory must not share one T3 MCP entry.
 
 - **1.x** uses one T3-managed chat server per thread, so threads cannot replace each other's
-  connection. Catalog and text-generation work can share the
-  [instance-owned helper](../../packages/provider-opencode/src/server/OpenCodeServerOwner.ts), which closes
-  after an idle period. See the [1.x adapter](../../packages/provider-opencode/src/server/adapter.ts).
-- **2.x** serves every directory from one
-  [server per instance](../../packages/provider-opencode/src/server/v2/OpenCode2Server.ts). Each thread
+  connection. Catalog and text-generation work can share the instance-owned helper
+  (`OpenCodeServerOwner`), which closes after an idle period. See the 1.x adapter.
+- **2.x** serves every directory from one server per instance (`OpenCode2Server`). Each thread
   registers its own `t3-code-<thread>` MCP entry, and session permission rules deny every other
-  thread's entry. See the [2.x adapter](../../packages/provider-opencode/src/server/v2/adapter.ts).
+  thread's entry. See the 2.x adapter.
 
 External OpenCode servers remain externally owned and can require an external restart to pick up
 configuration changes. OpenCode stores "always" approval grants for the whole project. Automatic
@@ -44,9 +42,9 @@ has no such sign-in and still shares the keyring entry. The launch environment r
 so an instance cannot silently use another account or billing project. The agent also resolves
 its user-global skill directories under that profile, so the profile links those two directories
 back to the user's real `~/.gemini`; MCP servers, hooks, and rules there stay out of the profile.
-See [profile isolation](../../apps/server/src/provider/antigravityAuthSupport.ts).
+See profile isolation (`antigravityAuthSupport`).
 
-The [Antigravity installer](../../apps/server/src/provider/AntigravityInstallation.ts) outlives
+The Antigravity installer (`AntigravityInstallation`) outlives
 client connections and provider-instance rebuilds. Releases are immutable, with an atomic pointer
 selecting the version for new processes. Running processes hold leases on their version. Updates
 and removal must respect those leases instead of replacing executables under a running agent.
@@ -54,18 +52,18 @@ and removal must respect those leases instead of replacing executables under a r
 ## Setup must not happen as a health-check side effect
 
 Opening a provider session can start MCP servers, run hooks, or launch a login browser.
-[Grok probes](../../packages/provider-grok/src/server/status.ts) avoid authentication and
+Grok probes (`provider-grok` status) avoid authentication and
 session creation for this reason. Antigravity likewise reserves authenticated catalog sessions for
 explicit setup or model refresh; background checks use initialization only.
 
-[Antigravity sign-in](../../apps/server/src/provider/AntigravityAuth.ts) belongs to the initiating
+Antigravity sign-in (`AntigravityAuth`) belongs to the initiating
 T3 auth session. The client carries the return URL back to the environment because the provider's
 loopback listener may be on another machine. Forward only the callback for the owned pending flow;
 a successful callback HTTP request is not proof that provider authentication finished. The native
 process owns token exchange and storage.
 
 Managed ChatGPT sign-in for a remote environment can finish on a local primary. The
-[primary handoff](../../apps/server/src/provider/CodexChatGptHandoff.ts) uses an ephemeral
+primary handoff (`CodexChatGptHandoff`) uses an ephemeral
 credential store and the destination's environment ID. It exchanges and verifies the code before
 transferring the issued client registration and tokens. Only the destination persists and refreshes
 that session; retaining a primary refresh session would race refresh-token rotation. Without a local
@@ -78,7 +76,7 @@ do not establish current access, and an authoritative empty catalog must clear t
 Antigravity text-generation helpers deny tool requests, but native hooks and MCP configuration can
 run before the prompt. They reject profiles with such configuration before launch. Prompt
 instructions and tool denial do not create a native sandbox.
-See [helper constraints](../../apps/server/src/textGeneration/AntigravityTextGeneration.ts).
+See helper constraints (`AntigravityTextGeneration`).
 
 ## Provider updates run only through the owning installer
 
@@ -109,10 +107,10 @@ train, so the registry stays authoritative for them. A Chocolatey install of Cla
 manual-only: its package directory is writable only by administrators, and `claude update` through
 the shim installs a native copy elsewhere. The latest version comes from `choco search`, and the
 card shows `choco upgrade claude-code` without running it.
-See the [resolver](../../apps/server/src/provider/providerMaintenanceRunner.ts).
+See the [resolver](../../apps/server/src/provider/installation/providerMaintenanceRunner.ts).
 
 Ownership is cached per instance and re-read immediately before an update runs. The
-[runner](../../apps/server/src/provider/providerMaintenanceRunner.ts) refuses when the lock key
+[runner](../../apps/server/src/provider/installation/providerMaintenanceRunner.ts) refuses when the lock key
 changed since the advisory, and reports success only when the refreshed provider is still installed
 with a readable, current version.
 
@@ -120,7 +118,7 @@ with a readable, current version.
 
 Codex async questions arrive as notifications and are answered with a new user message. There is
 no pending RPC response to send. The
-[adapter](../../apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts) persists them as
+adapter (`CodexAdapterV2`) persists them as
 `user_input_request` turn items and runtime requests with `responseCapability: { type: "message" }`.
 Their execution nodes do not block the run. Web, desktop, and mobile use their normal question
 panels, and requests remain pending after a turn finishes, a provider exits, or the server restarts.
@@ -134,7 +132,7 @@ it is outside the recent history window.
 
 Native `/goal` state belongs to the provider and is mirrored on the provider thread. Codex starts
 the next goal turn on its own milliseconds after the last one completes, so the
-[adapter](../../apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts) keeps the run open
+adapter (`CodexAdapterV2`) keeps the run open
 and adds that turn to it. One run can therefore own several native turns. `/goal` commands that
 start no Codex turn settle on a provider turn without a native ref, which native rollback must
 not count. Claude's SDK mode emits no goal events; its adapter reads goal state from the
@@ -148,7 +146,7 @@ also survive normalization; a display label is not necessarily a valid reply.
 ## Attachments and stored history
 
 Attachments live outside the project workspace. The
-[attachment boundary](../../apps/server/src/orchestration-v2/AttachmentClaims.ts) validates and claims
+[attachment boundary](../../apps/server/src/orchestration-v2/journal/AttachmentClaims.ts) validates and claims
 uploads for a thread; adapters choose native input formats for those environment-local files.
 A path in the prompt does not grant filesystem access. Keep provider sandbox and approval rules
 in force; copying uploads into the project to bypass them changes that boundary.

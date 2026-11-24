@@ -19,7 +19,7 @@ pnpm check:changed
 Iterate on a few files with `vp test run <files>`. Documentation-only changes
 need a `git diff` inspection and valid links. After integration, run the serial
 full gates in the handbook (`pnpm build`, `pnpm typecheck`, `pnpm lint`,
-`pnpm test`).
+`pnpm check:structure`, `pnpm test`).
 
 Stay inside the assigned card's write scope. Remote push, pull requests, and
 releases need explicit authorization.

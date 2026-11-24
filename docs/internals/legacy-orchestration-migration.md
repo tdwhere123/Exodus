@@ -39,7 +39,7 @@ work runs. The client checks the environment descriptor the same way: a missing 
 host predates protocol 2, and a different version means both sides need updating. Either direction
 blocks the connection as `unsupported` with a message naming the machine to update rather than
 running half-upgraded. See `packages/client-runtime/src/connection/compatibility.ts` and
-`apps/server/src/ws.ts`.
+`apps/server/src/ws/ws.ts`.
 
 ## Divergent migration ids
 

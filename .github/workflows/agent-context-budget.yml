@@ -16,13 +16,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      BUDGET: apps/server/src/provider/agentContextBudget.json
+      BUDGET: apps/server/src/provider/host/agentContextBudget.json
+      LEGACY_BUDGET: apps/server/src/provider/agentContextBudget.json
       ALLOW_INCREASE: ${{ contains(github.event.pull_request.labels.*.name, 'agent-context-increase') }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          sparse-checkout: apps/server/src/provider/agentContextBudget.json
+          sparse-checkout: |
+            apps/server/src/provider/host/agentContextBudget.json
+            apps/server/src/provider/agentContextBudget.json
           sparse-checkout-cone-mode: false
           fetch-depth: 2
 
@@ -31,12 +34,19 @@ jobs:
       - name: Compare with main
         # HEAD is the PR merge commit; its first parent is the main it was built on. A freshly
         # fetched main can hold lower values the PR never saw, which would read as growth.
+        # During the host/ move, main still has the pre-B4R2 path; compare that file rather
+        # than exiting as if main had no budget.
         run: |
-          if ! git cat-file -e "HEAD^1:$BUDGET" 2>/dev/null; then
+          BASE_SHA="${BASE_SHA:-HEAD^1}"
+          if git cat-file -e "$BASE_SHA:$BUDGET" 2>/dev/null; then
+            BASE_BUDGET="$BUDGET"
+          elif git cat-file -e "$BASE_SHA:$LEGACY_BUDGET" 2>/dev/null; then
+            BASE_BUDGET="$LEGACY_BUDGET"
+          else
             echo "main has no agent context budget yet."
             exit 0
           fi
-          git show "HEAD^1:$BUDGET" > "$RUNNER_TEMP/main.json"
+          git show "$BASE_SHA:$BASE_BUDGET" > "$RUNNER_TEMP/main.json"
           grown=$(jq -r --slurpfile main "$RUNNER_TEMP/main.json" '
             to_entries[]
             | select($main[0][.key] != null and .value > $main[0][.key])

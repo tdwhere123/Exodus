@@ -184,6 +184,6 @@ not when it is served: a URL issued before the grant was revoked keeps working
 until it expires, and it is not bound to the session that minted it.
 
 Host videos can change in place. Their [HTTP
-responses](../../apps/server/src/http.ts) omit cache validators because file
+responses](../../apps/server/src/http/http.ts) omit cache validators because file
 metadata cannot prove byte-for-byte identity for `If-Range`. Adding weak
 validators would turn native-player seeks into full downloads.

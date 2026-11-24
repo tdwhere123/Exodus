@@ -582,9 +582,9 @@ orchestration_error
   `apps/server/src/mcp/McpHttpServer.ts`
 - Credential lifecycle: `apps/server/src/mcp/McpSessionRegistry.ts`
 - Provider injection:
-  `apps/server/src/orchestration-v2/ProviderSessionManager.ts` and V2 adapters
+  `apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts` and V2 adapters
 - Durable delegated-task command and finalization:
-  `apps/server/src/orchestration-v2/Orchestrator.ts`
+  `apps/server/src/orchestration-v2/commands/Orchestrator.ts`
 
 ## Verification
 
