@@ -44,6 +44,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   options: NonNullable<Parameters<typeof makeExecutionHttp>[1]> & {
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
+    readonly anthropicFederation?: boolean;
     readonly contextFiles?: boolean;
     readonly mcpTools?: Layer.Layer<
       never,
@@ -55,6 +56,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   const harness = yield* makePiTestHarness({
     replies,
     ...(options.codexBaseUrl === undefined ? {} : { codexBaseUrl: options.codexBaseUrl }),
+    ...(options.anthropicFederation ? { anthropicFederation: true } : {}),
     ...(options.contextFiles === true ? { contextFiles: true } : {}),
     ...(options.cacheWarmer
       ? {

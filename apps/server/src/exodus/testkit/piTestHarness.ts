@@ -76,6 +76,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     readonly extensionSource?: string;
     readonly modelOptions?: Readonly<Record<string, unknown>>;
     readonly codexBaseUrl?: string;
+    readonly anthropicFederation?: boolean;
     readonly contextFiles?: boolean;
   } = {},
 ) {
@@ -90,6 +91,10 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   for (const directory of [home, cwd, agentDir, sessionDir]) {
     yield* fs.makeDirectory(directory);
   }
+  const identityTokenPath = path.join(root, "identity-token");
+  if (options.anthropicFederation) {
+    yield* fs.writeFileString(identityTokenPath, "fixture.identity.token");
+  }
   // Start Pi with an allowlisted environment so no provider credentials or host Pi config carry over.
   const environment = {
     HOME: home,
@@ -100,6 +105,13 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     PI_CODING_AGENT_DIR: agentDir,
     PI_CODING_AGENT_SESSION_DIR: sessionDir,
     PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+    ...(options.anthropicFederation
+      ? {
+          ANTHROPIC_FEDERATION_RULE_ID: "fixture-rule",
+          ANTHROPIC_ORGANIZATION_ID: "fixture-org",
+          ANTHROPIC_IDENTITY_TOKEN_FILE: identityTokenPath,
+        }
+      : {}),
   };
   if (piTestArtifact === undefined) {
     return yield* Effect.die(
@@ -122,7 +134,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   const endpoint = yield* Effect.acquireDisposable(
     Effect.promise(() => startLocalModelEndpoint(...(options.replies ?? []))),
   );
-  const modelProvider = "local-contract";
+  const modelProvider = options.anthropicFederation ? "anthropic" : "local-contract";
   const apiKey =
     options.codexBaseUrl === undefined
       ? "fixture-only"
@@ -136,17 +148,20 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     path.join(agentDir, "models.json"),
     encodeJson({
       providers: {
-        [modelProvider]: {
-          baseUrl: options.codexBaseUrl ?? endpoint.baseUrl,
-          apiKey,
-          api: options.codexBaseUrl === undefined ? "openai-completions" : "openai-codex-responses",
-          ...(options.codexBaseUrl === undefined
-            ? {
-                compat: { supportsReasoningEffort: true, thinkingFormat: "openai" },
-              }
-            : {}),
-          models,
-        },
+        [modelProvider]: options.anthropicFederation
+          ? { baseUrl: new URL(endpoint.baseUrl).origin, api: "anthropic-messages", models }
+          : {
+              baseUrl: options.codexBaseUrl ?? endpoint.baseUrl,
+              apiKey,
+              api:
+                options.codexBaseUrl === undefined
+                  ? "openai-completions"
+                  : "openai-codex-responses",
+              ...(options.codexBaseUrl === undefined
+                ? { compat: { supportsReasoningEffort: true, thinkingFormat: "openai" } }
+                : {}),
+              models,
+            },
       },
     }),
   );

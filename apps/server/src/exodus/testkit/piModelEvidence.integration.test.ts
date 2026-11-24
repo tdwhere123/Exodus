@@ -1,18 +1,106 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs artifact availability synchronously.
 import { expect, it } from "@effect/vitest";
 import { ChatAttachmentId, MessageId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as NodeFS from "node:fs";
 
+import { revokeProject } from "../authorization/Authorization.testkit.ts";
 import { readContextEvidence } from "../context/contextEvidence.ts";
 import { startLocalCodexEndpoint } from "./localModelEndpoint.ts";
 import { fixture, launch, layer } from "./piGuardedSession.testkit.ts";
 import { requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
+
+it.live.each(["token rejected", "grant revoked"] as const)(
+  "keeps Anthropic evidence unknown when federation fails with %s",
+  (failure) =>
+    Effect.gen(function* () {
+      const decision = yield* Deferred.make<readonly string[] | undefined>();
+      const allowDecision = yield* Deferred.make<void>();
+      const arrived = Promise.withResolvers<void>();
+      const reply = Promise.withResolvers<void>();
+      yield* Effect.addFinalizer(() => Effect.sync(reply.resolve));
+      const pi = yield* fixture(
+        [
+          {
+            path: "/v1/oauth/token",
+            status: 401,
+            message: "Rejected fixture identity",
+            beforeReply: () => {
+              arrived.resolve();
+              return reply.promise;
+            },
+          },
+        ],
+        {
+          anthropicFederation: true,
+          beforePermitDecision: (ids) =>
+            Deferred.succeed(decision, ids).pipe(Effect.andThen(Deferred.await(allowDecision))),
+        },
+      );
+      const session = yield* launch(pi);
+      yield* session.start("Protected Anthropic question");
+      const requestedIds = yield* Deferred.await(decision).pipe(Effect.timeout("10 seconds"));
+      const read = readContextEvidence(session.runId);
+      const [assembly] = yield* read;
+      expect(assembly).toMatchObject({ assemblyId: expect.any(String), status: "prepared" });
+
+      if (failure === "grant revoked") yield* revokeProject("revoke-before-token-exchange");
+      yield* Deferred.succeed(allowDecision, undefined);
+      if (failure === "token rejected") {
+        yield* Effect.promise(() => arrived.promise).pipe(Effect.timeout("10 seconds"));
+        expect(pi.http.permits).toEqual([204]);
+        expect(yield* read).toEqual([assembly]);
+        reply.resolve();
+      }
+      expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+      expect(requestedIds).toBeUndefined();
+      expect(pi.http.permits).toEqual([failure === "grant revoked" ? 403 : 204]);
+      expect(pi.harness.endpoint.requests.map(({ method, url }) => [method, url])).toEqual(
+        failure === "grant revoked" ? [] : [["POST", "/v1/oauth/token"]],
+      );
+      expect(yield* read).toEqual([{ ...assembly, status: "unknown" }]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.live("settles Anthropic evidence when federation is followed by inference", () =>
+  Effect.gen(function* () {
+    const localCredential = "loopback-fixture";
+    const permitIds: Array<readonly string[] | undefined> = [];
+    const pi = yield* fixture(
+      [
+        {
+          path: "/v1/oauth/token",
+          json: { access_token: localCredential, expires_in: 3600 },
+        },
+        { path: "/v1/messages?beta=true", status: 400, message: "Captured Anthropic inference" },
+      ],
+      {
+        anthropicFederation: true,
+        beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
+      },
+    );
+    const session = yield* launch(pi);
+    yield* session.start("Protected Anthropic question");
+    expect(yield* session.settle).toMatchObject({ type: "turn.terminal", status: "failed" });
+    expect(pi.http.permits).toEqual([204, 204]);
+    expect(permitIds).toEqual([undefined, []]);
+    expect(pi.harness.endpoint.requests).toMatchObject([
+      { method: "POST", url: "/v1/oauth/token" },
+      {
+        method: "POST",
+        url: "/v1/messages?beta=true",
+        headers: { authorization: `Bearer ${localCredential}` },
+      },
+    ]);
+    expect(yield* readContextEvidence(session.runId)).toMatchObject([{ status: "submitted" }]);
+  }).pipe(Effect.provide(layer)),
+);
 
 const prepareBlockedImage = Effect.fn("PiModelEvidenceFixture.prepareBlockedImage")(function* ({
   harness,

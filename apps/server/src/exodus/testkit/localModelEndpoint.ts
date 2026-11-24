@@ -22,7 +22,8 @@ export type ModelReply = (
       readonly disconnect?: true;
     }
   | { readonly status: number; readonly message: string }
-) & { readonly beforeReply?: () => Promise<void> };
+  | { readonly json: Readonly<Record<string, unknown>> }
+) & { readonly path?: string; readonly beforeReply?: () => Promise<void> };
 
 interface CapturedModelRequest {
   readonly method: string | undefined;
@@ -123,8 +124,9 @@ export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<M
         disconnected,
       };
       requests.push(request);
-      if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
-        sendError(response, 404, "Expected POST /v1/chat/completions");
+      const expectedPath = replies[0]?.path ?? "/v1/chat/completions";
+      if (request.method !== "POST" || request.url !== expectedPath) {
+        sendError(response, 404, `Expected POST ${expectedPath}`);
         return;
       }
       const reply = replies.shift();
@@ -133,6 +135,9 @@ export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<M
         sendError(response, 400, "No scripted response for this request");
       } else if ("status" in reply) {
         sendError(response, reply.status, reply.message);
+      } else if ("json" in reply) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(reply.json));
       } else {
         await streamCompletion(response, reply, request, requests.length, controller.signal);
       }

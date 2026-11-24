@@ -154,8 +154,9 @@ it.live.each([
         return once(response, "end");
       }
       await discard((await once(get(url, options), "response"))[0]);
-      await guard.withModelAssemblies({ messages: [] }, async () => {
-        const post = request(url, { ...options, method: "POST" });
+      const prepared = { model: { api: "pi-messages", baseUrl: url } };
+      await guard.withModelAssemblies(prepared, { messages: [] }, async () => {
+        const post = request(url + "/messages", { ...options, method: "POST" });
         post.flushHeaders();
         post.write("body");
         post.end();
@@ -236,9 +237,10 @@ it.live("finishes with unknown evidence when credential fetch fails before the m
   }).pipe(Effect.provide(layer)),
 );
 
-it.live("submits a large pending batch over HTTP and retires it from later permits", () =>
+it.live("keeps pending IDs through credential fetches and retires them on the model send", () =>
   Effect.gen(function* () {
     const model = yield* startEndpoint(false);
+    const credentials = yield* startEndpoint(false, 401);
     const permitIds: Array<readonly string[] | undefined> = [];
     const pi = yield* fixture([], {
       beforePermitDecision: (ids) => Effect.sync(() => void permitIds.push(ids)),
@@ -265,18 +267,27 @@ it.live("submits a large pending batch over HTTP and retires it from later permi
       const messages = ${JSON.stringify(steerIds)}.map((id) =>
         guard.withPromptContext(undefined, id, () => guard.tagPromptMessage({ role: "user" })));
       const continuation = guard.cloneContextMessages(messages);
-      const send = (messages) => guard.withModelAssemblies({ messages }, () => fetch(${JSON.stringify(model.url)}));
-      await assert.rejects(send(messages), /Exodus denied this Pi execution send/);
+      const modelUrl = ${JSON.stringify(model.url)};
+      const prepared = { model: { api: "pi-messages", baseUrl: modelUrl } };
+      const post = (url, transcript = messages) =>
+        guard.withModelAssemblies(prepared, { messages: transcript }, () => fetch(url, { method: "POST" }));
+      const inference = modelUrl + "/messages";
+      const exchange = modelUrl + "/v1/oauth/token";
+      await assert.rejects(post(exchange), /Exodus denied this Pi execution send/);
+      await assert.rejects(post(inference), /Exodus denied this Pi execution send/);
       await acknowledge();
-      assert.equal((await send(messages)).status, 204);
-      assert.equal((await send(continuation)).status, 204);
+      assert.equal((await post(exchange)).status, 204);
+      assert.equal((await post(${JSON.stringify(credentials.url + "/messages")})).status, 401);
+      assert.equal((await post(inference)).status, 204);
+      assert.equal((await post(inference, continuation)).status, 204);
     `,
     );
     const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
     expect(yield* probe.exitCode, diagnostic).toBe(0);
-    expect(model.traffic().requests).toBe(2);
-    expect(pi.http.permits).toEqual([403, 204, 204]);
-    expect(permitIds).toEqual([steerIds, steerIds, []]);
+    expect(model.traffic().requests).toBe(3);
+    expect(credentials.traffic().requests).toBe(1);
+    expect(pi.http.permits).toEqual([403, 403, 204, 204, 204, 204]);
+    expect(permitIds).toEqual([undefined, steerIds, undefined, undefined, steerIds, []]);
     expect((yield* readContextEvidence(session.runId)).map(({ status }) => status)).toEqual(
       Array.from({ length: 501 }, () => "submitted"),
     );

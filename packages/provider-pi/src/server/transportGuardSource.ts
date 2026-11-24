@@ -5,6 +5,7 @@ import {
   EXECUTION_CONTEXT_ACK_PATH,
 } from "@t3tools/provider-core/server/mcpSession";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { PI_TRANSPORT_MODEL_ROUTE_SOURCE } from "./transportModelRouteSource.ts";
 
 export const PI_EXECUTION_GUARD_ENV = "T3_PI_EXECUTION_GUARD";
 
@@ -105,7 +106,7 @@ async function guardedFetch(input, init) {
     }
     return fetchMcpLoopback(request, options);
   }
-  await guard.permit(request.signal, modelAssemblies.getStore());
+  await guard.permit(request.signal, assembliesForRequest(request.method, request.url));
   return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
 }
 
@@ -232,7 +233,7 @@ function guardNodeTransport(transport) {
     if (config.socketPath != null) throw new Error("Pi execution does not permit HTTP socket paths.");
     const agent = new transport.Agent({ keepAlive: false });
     const call = request({ ...config, agent }, onResponse);
-    const assemblies = modelAssemblies.getStore();
+    const assemblies = assembliesForNodeRequest(call, config.port || config.defaultPort || agent.defaultPort);
     call.prependOnceListener("socket", (socket) => {
       gateSocketWrites(socket, transport === https, config.signal, assemblies);
     });
@@ -245,14 +246,11 @@ function guardNodeTransport(transport) {
   };
 }
 
-const guardedApis = new Set([
-  "anthropic-messages", "azure-openai-responses", "google-generative-ai",
-  "mistral-conversations", "openai-codex-responses", "openai-completions", "openai-responses", "pi-messages",
-]);
 const skillPaths = new Set(context.skillPaths);
 const promptContext = new AsyncLocalStorage();
 const compactionAssembly = new AsyncLocalStorage();
 const modelAssemblies = new AsyncLocalStorage();
+${PI_TRANSPORT_MODEL_ROUTE_SOURCE}
 // Native message copies share a record so a permit can retire the ID from every copy.
 const messageAssemblies = new WeakMap();
 const assembliesIn = (messages) => messages.flatMap((message) => messageAssemblies.get(message) ?? []);
@@ -304,7 +302,7 @@ const guard = Object.freeze({
     const send = socket.send.bind(socket);
     Object.defineProperty(socket, "send", {
       async value(data, sendSignal) {
-        await guard.permit(sendSignal, modelAssemblies.getStore());
+        await guard.permit(sendSignal, modelAssemblies.getStore()?.assemblies);
         sendSignal?.throwIfAborted();
         send(data);
       },
@@ -344,17 +342,17 @@ const guard = Object.freeze({
   },
   withCompactionAssembly: (assemblyId, compact) =>
     compactionAssembly.run(assemblyId === undefined ? undefined : { id: assemblyId }, compact),
-  withModelAssemblies(transcript, send) {
+  withModelAssemblies(prepared, transcript, send) {
     const assemblies = new Set(assembliesIn(transcript.messages));
     const manualAssembly = compactionAssembly.getStore();
     if (manualAssembly !== undefined) assemblies.add(manualAssembly);
-    return modelAssemblies.run([...assemblies], send);
+    return modelAssemblies.run({ route: modelRoute(prepared), assemblies: [...assemblies] }, send);
   },
   framePrompt,
   frameCustomMessage,
   withManualCompactionContext,
   modelOptions(model, options) {
-    if (!bridgeReady || !guardedApis.has(model.api) || model.provider + "/" + model.id !== context.model) {
+    if (!bridgeReady || !Object.hasOwn(modelApiPaths, model.api) || model.provider + "/" + model.id !== context.model) {
       throw new Error("Pi execution does not permit this model or transport.");
     }
     return { ...options, reasoning: context.effort === "off" ? undefined : context.effort, fetch: guardedFetch };
@@ -408,7 +406,7 @@ const modelRuntime = (source) => {
   for (const method of ["stream", "streamSimple"]) {
     const call = "prepared.provider." + method + "(prepared.model,transcript,prepared.options)";
     patched = replaceOnce(patched, "return " + call,
-      "return globalThis.__exodusTransportGuard.withModelAssemblies(transcript,()=>" + call + ")");
+      "return globalThis.__exodusTransportGuard.withModelAssemblies(prepared,transcript,()=>" + call + ")");
   }
   return patched;
 };
