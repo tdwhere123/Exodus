@@ -5,7 +5,14 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
+import {
+  OrchestrationV2AppThreadJson,
+  OrchestrationV2ConversationMessageJson,
+  OrchestrationV2RunJson,
+  OrchestrationV2TurnItemJson,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Schema from "effect/Schema";
 
 import {
   FIXTURE_ENVIRONMENT,
@@ -15,6 +22,13 @@ import {
   hasSeedableSchema,
   seedFixtureEnvironment,
 } from "./fixtureEnvironment.ts";
+
+const decodeThread = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2AppThreadJson));
+const decodeRun = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2RunJson));
+const decodeMessage = Schema.decodeUnknownSync(
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
+const decodeTurnItem = Schema.decodeUnknownSync(Schema.fromJsonString(OrchestrationV2TurnItemJson));
 
 const FIXTURE_NOW_MS = 1_700_000_000_000;
 
@@ -33,51 +47,59 @@ function createSeedableSchema(dbPath: string): void {
         updated_at TEXT NOT NULL,
         deleted_at TEXT
       );
-      CREATE TABLE projection_threads (
+      CREATE TABLE orchestration_v2_projection_threads (
         thread_id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL,
         title TEXT NOT NULL,
-        model_selection_json TEXT NOT NULL,
+        default_provider TEXT NOT NULL,
+        provider_instance_id TEXT NOT NULL,
         runtime_mode TEXT NOT NULL,
         interaction_mode TEXT NOT NULL,
-        branch TEXT,
-        worktree_path TEXT,
-        latest_turn_id TEXT,
-        latest_user_message_at TEXT,
-        pending_approval_count INTEGER NOT NULL,
-        pending_user_input_count INTEGER NOT NULL,
-        has_actionable_proposed_plan INTEGER NOT NULL,
+        active_provider_thread_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         archived_at TEXT,
         deleted_at TEXT,
-        settled_override TEXT,
-        settled_at TEXT,
-        snoozed_until TEXT,
-        snoozed_at TEXT
+        payload_json TEXT NOT NULL
       );
-      CREATE TABLE projection_thread_sessions (
-        thread_id TEXT PRIMARY KEY,
-        status TEXT NOT NULL,
-        provider_name TEXT NOT NULL,
+      CREATE TABLE orchestration_v2_projection_runs (
+        run_id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        provider TEXT NOT NULL,
         provider_instance_id TEXT NOT NULL,
-        provider_session_id TEXT,
         provider_thread_id TEXT,
-        runtime_mode TEXT NOT NULL,
-        active_turn_id TEXT,
-        last_error TEXT,
-        updated_at TEXT NOT NULL
+        status TEXT NOT NULL,
+        requested_at TEXT NOT NULL,
+        completed_at TEXT,
+        payload_json TEXT NOT NULL
       );
-      CREATE TABLE projection_thread_messages (
+      CREATE TABLE orchestration_v2_projection_messages (
         message_id TEXT PRIMARY KEY,
         thread_id TEXT NOT NULL,
-        turn_id TEXT NOT NULL,
+        run_id TEXT,
+        node_id TEXT,
         role TEXT NOT NULL,
-        text TEXT NOT NULL,
-        is_streaming INTEGER NOT NULL,
-        attachments_json TEXT,
+        streaming INTEGER NOT NULL,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        search_text TEXT
+      );
+      CREATE TABLE orchestration_v2_projection_turn_items (
+        turn_item_id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        run_id TEXT,
+        node_id TEXT,
+        provider_thread_id TEXT,
+        provider_turn_id TEXT,
+        parent_item_id TEXT,
+        ordinal INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        inline_work_output INTEGER NOT NULL DEFAULT 0
       );
     `);
   } finally {
@@ -110,7 +132,7 @@ describe("fixtureEnvironment", () => {
 
       const partialDb = NodePath.join(tempDir, "partial.sqlite");
       const db = new NodeSqlite.DatabaseSync(partialDb);
-      db.exec("CREATE TABLE projection_threads (thread_id TEXT PRIMARY KEY)");
+      db.exec("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY)");
       db.close();
       expect(hasSeedableSchema(partialDb)).toBe(false);
 
@@ -153,36 +175,46 @@ describe("fixtureEnvironment", () => {
           { project_id: FIXTURE_PROJECT.id, title: FIXTURE_PROJECT.title },
         ]);
 
-        const threads = db
+        const activeRows = db
           .prepare(
-            "SELECT thread_id, title, pending_approval_count, settled_override FROM projection_threads ORDER BY rowid",
+            `SELECT thread_id, title, payload_json
+             FROM orchestration_v2_projection_threads
+             WHERE deleted_at IS NULL AND archived_at IS NULL
+             ORDER BY rowid`,
           )
-          .all();
-        expect(threads).toEqual([
-          {
-            thread_id: "remote-command-center",
-            title: "Make remote coding feel local ✦",
-            pending_approval_count: 0,
-            settled_override: null,
-          },
-          {
-            thread_id: "pocket-command-center",
-            title: "Put the command center in your pocket",
-            pending_approval_count: 1,
-            settled_override: null,
-          },
-          {
-            thread_id: "handoff-haptics",
-            title: "Tune the handoff haptics",
-            pending_approval_count: 0,
-            settled_override: "settled",
-          },
+          .all() as Array<{ thread_id: string; title: string; payload_json: string }>;
+        const decoded = activeRows.map((row) => decodeThread(row.payload_json));
+        expect(decoded.map((thread) => thread.title)).toEqual([
+          "Make remote coding feel local ✦",
+          "Put the command center in your pocket",
+          "Tune the handoff haptics",
         ]);
+        expect(decoded.map((thread) => thread.id)).toEqual(
+          FIXTURE_THREADS.map((thread) => thread.id),
+        );
+        expect(decoded.every((thread) => thread.providerInstanceId === "pi")).toBe(true);
+        expect(decoded.every((thread) => thread.modelSelection.instanceId === "pi")).toBe(true);
+        expect(
+          decoded.every((thread) => thread.deletedAt === null && thread.archivedAt === null),
+        ).toBe(true);
+        expect(decoded[2]?.settledOverride).toBe("settled");
+
+        const runs = db
+          .prepare("SELECT payload_json FROM orchestration_v2_projection_runs")
+          .all() as Array<{ payload_json: string }>;
+        expect(runs.map((row) => decodeRun(row.payload_json))).toHaveLength(3);
 
         const messages = db
-          .prepare("SELECT COUNT(*) AS count FROM projection_thread_messages")
-          .get() as { count: number };
-        expect(messages.count).toBe(6);
+          .prepare("SELECT payload_json FROM orchestration_v2_projection_messages")
+          .all() as Array<{ payload_json: string }>;
+        expect(messages.map((row) => decodeMessage(row.payload_json))).toHaveLength(6);
+
+        const items = db
+          .prepare("SELECT payload_json FROM orchestration_v2_projection_turn_items")
+          .all() as Array<{ payload_json: string }>;
+        expect(items.map((row) => decodeTurnItem(row.payload_json)).length).toBeGreaterThanOrEqual(
+          6,
+        );
       } finally {
         db.close();
       }

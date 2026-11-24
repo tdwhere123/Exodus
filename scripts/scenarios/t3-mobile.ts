@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { APP_DIR, MOBILE, MOBILE_T3_HOME } from "../dev/e2e.config.ts";
+import { APP_DIR, MOBILE, MOBILE_T3_HOME } from "./e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
 import { makeState, runPromise, type T3State } from "./t3.ts";
 

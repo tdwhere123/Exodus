@@ -15,15 +15,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # A title or body edit gets its own group, so it cannot cancel the PR's real
-  # run and leave a cancelled check on the head commit.
-  group: mobile-fingerprint-check-${{ github.event.action == 'edited' && !github.event.changes.base && format('edit-{0}', github.run_id) || github.event.pull_request.number }}
+  group: mobile-fingerprint-check-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   fingerprint:
     name: Native fingerprint diff
-    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read

@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { HttpClient, HttpRouter } from "effect/http";
 
-import { makeMockUpdateRouteLayer } from "./mock-update-server.ts";
+import { makeMockUpdateRouteLayer, resolveMockUpdateServerRoot } from "./mock-update-server.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const withMockUpdateServer = <A, E, R>(rootRealPath: string, effect: Effect.Effect<A, E, R>) =>
@@ -18,6 +18,11 @@ const withMockUpdateServer = <A, E, R>(rootRealPath: string, effect: Effect.Effe
       }).pipe(Layer.provideMerge(NodeHttpServer.layerTest)),
     ),
   );
+
+it("resolves a relative override from scripts/, matching the pre-move layout", () => {
+  assert.equal(resolveMockUpdateServerRoot("../release-mock", "/repo"), "/repo/release-mock");
+  assert.equal(resolveMockUpdateServerRoot("/abs/updates", "/repo"), "/abs/updates");
+});
 
 it.layer(NodeServices.layer)("mock-update-server", (it) => {
   it.effect("rejects encoded path traversal outside the configured root", () =>

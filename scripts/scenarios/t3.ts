@@ -26,7 +26,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
-import { APP_DIR, T3_HOME } from "../dev/e2e.config.ts";
+import { APP_DIR, T3_HOME } from "./e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
 
 export interface T3State {

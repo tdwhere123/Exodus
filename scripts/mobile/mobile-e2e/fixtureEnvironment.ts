@@ -6,6 +6,27 @@ import * as NodeProcess from "node:process";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 
+import {
+  MessageId,
+  NodeId,
+  OrchestrationV2AppThreadJson,
+  OrchestrationV2ConversationMessageJson,
+  OrchestrationV2RunJson,
+  OrchestrationV2TurnItemJson,
+  PlanId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+
 import { delay } from "./device.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -13,7 +34,15 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const FIXTURE_PROJECT_ID = "t3code";
 export const FIXTURE_PRIMARY_THREAD_ID = "remote-command-center";
 
-const MODEL_SELECTION = JSON.stringify({ instanceId: "codex", model: "gpt-5.4" });
+const PI_INSTANCE = ProviderInstanceId.make("pi");
+const PI_MODEL = { instanceId: PI_INSTANCE, model: "default" };
+const MODEL_SELECTION = JSON.stringify({ instanceId: "pi", model: "default" });
+const encodeThreadPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2AppThreadJson));
+const encodeRunPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2RunJson));
+const encodeMessagePayload = Schema.encodeSync(
+  Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+);
+const encodeTurnItemPayload = Schema.encodeSync(Schema.fromJsonString(OrchestrationV2TurnItemJson));
 const PROJECT_SCRIPTS = JSON.stringify([
   {
     id: "dev",
@@ -194,71 +223,307 @@ async function seedFixtureWorkspace(workspaceRoot: string): Promise<void> {
   );
 }
 
+function utc(iso: string): DateTime.Utc {
+  return DateTime.makeUnsafe(iso);
+}
+
+type FixtureTurnItem = OrchestrationV2TurnItemJson;
+
+function turnItemBase(
+  threadId: ThreadId,
+  runId: RunId,
+  nodeId: NodeId,
+  id: string,
+  ordinal: number,
+  at: DateTime.Utc,
+  status: FixtureTurnItem["status"],
+) {
+  return {
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal,
+    status,
+    title: null,
+    startedAt: at,
+    completedAt: status === "completed" ? at : null,
+    updatedAt: at,
+  };
+}
+
 function insertThread(
   database: NodeSqlite.DatabaseSync,
   now: number,
   thread: FixtureThreadSpec,
   workspaceRoot: string,
 ): void {
-  const turnId = `${thread.id}-turn`;
-  const updatedAt = minutesBefore(now, thread.minutesAgo);
-  const isWorking = thread.state === "working";
-  const snoozedUntil =
+  const threadId = ThreadId.make(thread.id);
+  const projectId = ProjectId.make(thread.projectId);
+  const runId = RunId.make(`${thread.id}-run`);
+  const nodeId = NodeId.make(`${thread.id}-node`);
+  const userMessageId = MessageId.make(`${thread.id}-request`);
+  const assistantMessageId = MessageId.make(`${thread.id}-answer`);
+  const createdAtIso = minutesBefore(now, thread.minutesAgo + 120);
+  const updatedAtIso = minutesBefore(now, thread.minutesAgo);
+  const requestAtIso = minutesBefore(now, thread.minutesAgo + 5);
+  const createdAt = utc(createdAtIso);
+  const updatedAt = utc(updatedAtIso);
+  const requestAt = utc(requestAtIso);
+  const snoozedUntilIso =
     thread.snoozeMinutes === undefined
       ? null
       : new Date(now + thread.snoozeMinutes * 60_000).toISOString();
-  const snoozedAt =
+  const snoozedAtIso =
     thread.snoozeMinutes === undefined
       ? null
       : minutesBefore(now, Math.max(1, Math.floor(thread.minutesAgo / 2)));
+  const runStatus: OrchestrationV2Run["status"] =
+    thread.state === "working" ? "running" : thread.state === "approval" ? "waiting" : "completed";
+  const runCompletedAt = runStatus === "completed" ? updatedAt : null;
+  const payload: OrchestrationV2AppThread = {
+    createdBy: "user",
+    creationSource: "mobile",
+    id: threadId,
+    projectId,
+    title: thread.title,
+    providerInstanceId: PI_INSTANCE,
+    modelSelection: PI_MODEL,
+    runtimeMode: "full-access",
+    interactionMode: thread.state === "plan" ? "plan" : "default",
+    branch: thread.branch,
+    worktreePath: workspaceRoot,
+    activeProviderThreadId: null,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: threadId,
+    },
+    forkedFrom: null,
+    createdAt,
+    updatedAt,
+    archivedAt: null,
+    settledOverride: thread.settled ? "settled" : null,
+    settledAt: thread.settled ? updatedAt : null,
+    lastVisitedAt: null,
+    deletedAt: null,
+    ...(snoozedUntilIso === null ? {} : { snoozedUntil: utc(snoozedUntilIso) }),
+    ...(snoozedAtIso === null ? {} : { snoozedAt: utc(snoozedAtIso) }),
+  };
   database
     .prepare(
-      `INSERT INTO projection_threads (
-        thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode,
-        branch, worktree_path, latest_turn_id, latest_user_message_at, pending_approval_count,
-        pending_user_input_count, has_actionable_proposed_plan, created_at, updated_at,
-        archived_at, deleted_at, settled_override, settled_at, snoozed_until, snoozed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+      `INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, provider_instance_id,
+        runtime_mode, interaction_mode, active_provider_thread_id,
+        created_at, updated_at, archived_at, deleted_at, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
     )
     .run(
       thread.id,
       thread.projectId,
       thread.title,
-      MODEL_SELECTION,
-      "full-access",
-      thread.state === "plan" ? "plan" : "default",
-      thread.branch,
-      workspaceRoot,
-      turnId,
-      minutesBefore(now, thread.minutesAgo + 1),
-      thread.state === "approval" ? 1 : 0,
-      thread.state === "plan" ? 1 : 0,
-      minutesBefore(now, thread.minutesAgo + 120),
-      updatedAt,
-      thread.settled ? "settled" : null,
-      thread.settled ? updatedAt : null,
-      snoozedUntil,
-      snoozedAt,
+      PI_INSTANCE,
+      PI_INSTANCE,
+      payload.runtimeMode,
+      payload.interactionMode,
+      null,
+      createdAtIso,
+      updatedAtIso,
+      encodeThreadPayload(payload),
     );
+
+  const run: OrchestrationV2Run = {
+    id: runId,
+    threadId,
+    ordinal: 1,
+    providerInstanceId: PI_INSTANCE,
+    modelSelection: PI_MODEL,
+    providerThreadId: null,
+    userMessageId,
+    rootNodeId: nodeId,
+    activeAttemptId: null,
+    status: runStatus,
+    requestedAt: requestAt,
+    startedAt: requestAt,
+    completedAt: runCompletedAt,
+    checkpointId: null,
+    contextHandoffId: null,
+  };
   database
     .prepare(
-      `INSERT INTO projection_thread_sessions (
-        thread_id, status, provider_name, provider_instance_id, provider_session_id,
-        provider_thread_id, runtime_mode, active_turn_id, last_error, updated_at
-      ) VALUES (?, ?, 'Codex', 'codex', NULL, NULL, 'full-access', ?, NULL, ?)`,
+      `INSERT INTO orchestration_v2_projection_runs (
+        run_id, thread_id, ordinal, provider, provider_instance_id, provider_thread_id,
+        status, requested_at, completed_at, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(thread.id, isWorking ? "running" : "ready", isWorking ? turnId : null, updatedAt);
+    .run(
+      run.id,
+      thread.id,
+      run.ordinal,
+      PI_INSTANCE,
+      PI_INSTANCE,
+      null,
+      runStatus,
+      requestAtIso,
+      runCompletedAt === null ? null : updatedAtIso,
+      encodeRunPayload(run),
+    );
+
+  const insertMessage = (
+    message: OrchestrationV2ConversationMessage,
+    createdIso: string,
+    updatedIso: string,
+  ) => {
+    database
+      .prepare(
+        `INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, run_id, node_id, role, streaming,
+          created_at, updated_at, payload_json, search_text
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      )
+      .run(
+        message.id,
+        thread.id,
+        runId,
+        nodeId,
+        message.role,
+        0,
+        createdIso,
+        updatedIso,
+        encodeMessagePayload(message),
+      );
+  };
+  insertMessage(
+    {
+      createdBy: "user",
+      creationSource: "mobile",
+      id: userMessageId,
+      threadId,
+      runId,
+      nodeId,
+      role: "user",
+      text: thread.request,
+      attachments: [],
+      streaming: false,
+      createdAt: requestAt,
+      updatedAt: requestAt,
+    },
+    requestAtIso,
+    requestAtIso,
+  );
+  if (thread.response !== null) {
+    insertMessage(
+      {
+        createdBy: "agent",
+        creationSource: "provider",
+        id: assistantMessageId,
+        threadId,
+        runId,
+        nodeId,
+        role: "assistant",
+        text: thread.response,
+        attachments: [],
+        streaming: false,
+        createdAt: updatedAt,
+        updatedAt: updatedAt,
+      },
+      updatedAtIso,
+      updatedAtIso,
+    );
+  }
+
+  const insertItem = (item: FixtureTurnItem) => {
+    database
+      .prepare(
+        `INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+          parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
+        ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, 0)`,
+      )
+      .run(
+        item.id,
+        thread.id,
+        runId,
+        nodeId,
+        item.ordinal,
+        item.type,
+        item.status,
+        DateTime.formatIso(item.updatedAt),
+        encodeTurnItemPayload(item),
+      );
+  };
+  insertItem({
+    ...turnItemBase(threadId, runId, nodeId, `${thread.id}-user-item`, 0, requestAt, "completed"),
+    type: "user_message",
+    createdBy: "user",
+    creationSource: "mobile",
+    messageId: userMessageId,
+    inputIntent: "turn_start",
+    text: thread.request,
+    attachments: [],
+  });
+  if (thread.response !== null) {
+    insertItem({
+      ...turnItemBase(
+        threadId,
+        runId,
+        nodeId,
+        `${thread.id}-assistant-item`,
+        1,
+        updatedAt,
+        "completed",
+      ),
+      type: "assistant_message",
+      messageId: assistantMessageId,
+      text: thread.response,
+      streaming: false,
+    });
+  }
+  if (thread.state === "approval") {
+    insertItem({
+      ...turnItemBase(
+        threadId,
+        runId,
+        nodeId,
+        `${thread.id}-approval-item`,
+        2,
+        updatedAt,
+        "waiting",
+      ),
+      type: "approval_request",
+      requestId: RuntimeRequestId.make(`${thread.id}-approval`),
+      requestKind: "command",
+    });
+  }
+  if (thread.state === "plan") {
+    insertItem({
+      ...turnItemBase(threadId, runId, nodeId, `${thread.id}-plan-item`, 2, updatedAt, "completed"),
+      type: "proposed_plan",
+      planId: PlanId.make(`${thread.id}-plan`),
+      markdown: thread.response ?? thread.request,
+      streaming: false,
+    });
+  }
 }
 
-// V2 still owns projection_projects; upsert project rows without deleting them with V1 thread data.
-const SEEDED_V1_TABLES = [
-  "projection_thread_messages",
-  "projection_thread_sessions",
-  "projection_threads",
+const SEEDED_V2_TABLES = [
+  "orchestration_v2_projection_turn_items",
+  "orchestration_v2_projection_messages",
+  "orchestration_v2_projection_runs",
+  "orchestration_v2_projection_threads",
 ] as const;
 
-const SEEDED_PROJECTION_TABLES = [...SEEDED_V1_TABLES, "projection_projects"] as const;
-const SEEDED_THREAD_COLUMNS = ["snoozed_until", "snoozed_at"] as const;
+const SEEDED_PROJECTION_TABLES = [...SEEDED_V2_TABLES, "projection_projects"] as const;
+const SEEDED_TABLE_COLUMNS = {
+  orchestration_v2_projection_threads: ["provider_instance_id"],
+  orchestration_v2_projection_runs: ["provider_instance_id"],
+  orchestration_v2_projection_messages: ["search_text"],
+  orchestration_v2_projection_turn_items: ["inline_work_output"],
+} as const;
 
 export function hasSeedableSchema(dbPath: string): boolean {
   let database: NodeSqlite.DatabaseSync;
@@ -275,11 +540,12 @@ export function hasSeedableSchema(dbPath: string): boolean {
       .get(...SEEDED_PROJECTION_TABLES) as { count: number };
     if (tableCount.count !== SEEDED_PROJECTION_TABLES.length) return false;
 
-    const threadColumns = database.prepare("PRAGMA table_info(projection_threads)").all() as Array<{
-      name: string;
-    }>;
-    const threadColumnNames = new Set(threadColumns.map((column) => column.name));
-    return SEEDED_THREAD_COLUMNS.every((column) => threadColumnNames.has(column));
+    for (const [table, columns] of Object.entries(SEEDED_TABLE_COLUMNS)) {
+      const info = database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      const names = new Set(info.map((column) => column.name));
+      if (!columns.every((column) => names.has(column))) return false;
+    }
+    return true;
   } catch {
     return false;
   } finally {
@@ -301,7 +567,7 @@ function seedDatabase(dbPath: string, workspaceRoot: string, now: number): void 
   const database = new NodeSqlite.DatabaseSync(dbPath, { timeout: 30_000 });
   try {
     database.exec("BEGIN IMMEDIATE");
-    for (const table of SEEDED_V1_TABLES) {
+    for (const table of SEEDED_V2_TABLES) {
       database.exec(`DELETE FROM ${table}`);
     }
     const latestThreadMinutes = Math.min(...FIXTURE_THREADS.map((thread) => thread.minutesAgo));
@@ -324,38 +590,6 @@ function seedDatabase(dbPath: string, workspaceRoot: string, now: number): void 
 
     for (const thread of FIXTURE_THREADS) {
       insertThread(database, now, thread, workspaceRoot);
-    }
-
-    const insertMessage = database.prepare(
-      `INSERT INTO projection_thread_messages (
-        message_id, thread_id, turn_id, role, text, is_streaming, attachments_json,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
-    );
-    for (const thread of FIXTURE_THREADS) {
-      const turnId = `${thread.id}-turn`;
-      const requestTime = minutesBefore(now, thread.minutesAgo + 5);
-      insertMessage.run(
-        `${thread.id}-request`,
-        thread.id,
-        turnId,
-        "user",
-        thread.request,
-        requestTime,
-        requestTime,
-      );
-      if (thread.response !== null) {
-        const responseTime = minutesBefore(now, thread.minutesAgo);
-        insertMessage.run(
-          `${thread.id}-answer`,
-          thread.id,
-          turnId,
-          "assistant",
-          thread.response,
-          responseTime,
-          responseTime,
-        );
-      }
     }
 
     database.exec("COMMIT");
