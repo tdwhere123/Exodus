@@ -10,9 +10,9 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
-import * as ModelManifest from "../provider/ModelManifest.ts";
-import { brokenRuntimeError } from "../provider/providerCompatibility.ts";
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ModelManifest from "../provider/catalog/ModelManifest.ts";
+import { brokenRuntimeError } from "../provider/installation/providerCompatibility.ts";
+import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderAdapterDriverCreateError } from "@t3tools/provider-core/server/adapterDriver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 

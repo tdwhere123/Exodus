@@ -47,7 +47,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GuestShareService from "./GuestShareService.ts";
 import * as GuestHttp from "./http.ts";

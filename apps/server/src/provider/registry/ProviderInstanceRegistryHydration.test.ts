@@ -17,17 +17,17 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
 
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
-import * as ServerConfig from "../config.ts";
-import * as PortScanner from "../preview/PortScanner.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
+import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
+import * as ServerConfig from "../../config.ts";
+import * as PortScanner from "../../preview/PortScanner.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import {
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
   providerHostLayer,
 } from "./ProviderInstanceRegistryHydration.ts";
-import * as ProviderHostLive from "./ProviderHostLive.ts";
+import * as ProviderHostLive from "../host/ProviderHostLive.ts";
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
 
 const projectId = ProjectId.make("project-a");

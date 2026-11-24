@@ -50,7 +50,7 @@ import {
   projectTurnItemForWire,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {

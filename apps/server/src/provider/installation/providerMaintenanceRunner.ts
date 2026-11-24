@@ -23,9 +23,9 @@ import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeUtil from "node:util";
 
-import * as ModelManifest from "./ModelManifest.ts";
+import * as ModelManifest from "../catalog/ModelManifest.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
-import * as ProviderRegistry from "./ProviderRegistry.ts";
+import * as ProviderRegistry from "../registry/ProviderRegistry.ts";
 import { makeProviderMaintenanceCommandCoordinator } from "./providerMaintenanceCommandCoordinator.ts";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
@@ -76,7 +76,7 @@ export interface ProviderMaintenanceRunnerShape {
 export class ProviderMaintenanceRunner extends Context.Service<
   ProviderMaintenanceRunner,
   ProviderMaintenanceRunnerShape
->()("t3/provider/providerMaintenanceRunner") {}
+>()("t3/provider/installation/providerMaintenanceRunner") {}
 
 class ProviderMaintenanceCommandError extends Schema.TaggedError<ProviderMaintenanceCommandError>()(
   "ProviderMaintenanceCommandError",

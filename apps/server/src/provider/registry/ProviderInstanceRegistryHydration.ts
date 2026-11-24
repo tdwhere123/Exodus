@@ -14,13 +14,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import * as Settings from "../serverSettings.ts";
-import * as SecretResolver from "../secrets/SecretResolver.ts";
+import * as Settings from "../../serverSettings.ts";
+import * as SecretResolver from "../../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS } from "./builtInDrivers.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
-import * as ProviderHostLive from "./ProviderHostLive.ts";
+import * as ProviderHostLive from "../host/ProviderHostLive.ts";
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,

@@ -14,14 +14,19 @@ it.layer(ProviderInstallation.layer)("ProviderInstallation", (it) => {
       const error = yield* installation.start({ instanceId }).pipe(Effect.flip);
       assert.instanceOf(error, ProviderSetupError);
       assert.equal(error.operation, "install");
-      assert.equal(error.detail, "Managed installation is not available for this provider instance.");
+      assert.equal(
+        error.detail,
+        "Managed installation is not available for this provider instance.",
+      );
     }),
   );
 
   it.effect("rejects managed install cancel, subscribe, and remove", () =>
     Effect.gen(function* () {
       const installation = yield* ProviderInstallation.ProviderInstallation;
-      const cancel = yield* installation.cancel({ instanceId, operationId: "install-1" }).pipe(Effect.flip);
+      const cancel = yield* installation
+        .cancel({ instanceId, operationId: "install-1" })
+        .pipe(Effect.flip);
       const subscribe = yield* Stream.runCollect(installation.subscribe({ instanceId })).pipe(
         Effect.flip,
       );

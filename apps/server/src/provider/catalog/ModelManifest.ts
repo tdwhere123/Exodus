@@ -16,13 +16,13 @@ import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { ServerConfig } from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import { ServerConfig } from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import bundledManifestJson from "./model-manifest.json" with { type: "json" };
 import {
   ProviderCompatibilityPolicy,
   resolveProviderCompatibility,
-} from "./providerCompatibility.ts";
+} from "../installation/providerCompatibility.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 
 const modelManifestUrlConfig = Config.String("T3CODE_MODEL_MANIFEST_URL").pipe(
@@ -193,7 +193,7 @@ export class ModelManifest extends Context.Service<
     /** Process-shared fetches must survive the triggering instance's teardown. */
     readonly refreshInBackground: Effect.Effect<void>;
   }
->()("t3/provider/ModelManifest") {}
+>()("t3/provider/catalog/ModelManifest") {}
 
 const BundledOnlyModelManifest: ModelManifest["Service"] = {
   current: Effect.succeed(BUNDLED_MODEL_MANIFEST),

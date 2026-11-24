@@ -1,5 +1,5 @@
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
-import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
+import { appendUserInputAttachmentPaths } from "../provider/host/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
   type ChatAttachment,
