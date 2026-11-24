@@ -1,5 +1,4 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
@@ -19,9 +18,6 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserInputQuestion,
-  type ProviderApprovalDecision,
   type ProviderInstanceId,
   type MessageId,
   type OrchestrationV2ProviderTurnTokenUsage,
@@ -80,9 +76,24 @@ import {
   materializePiT3McpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import { PI_FILE_CHANGE_TOOLS, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import { PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
 import { preparePiTransportGuard } from "./transportGuard.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
+import {
+  applyPiExtensionStatusUpdate,
+  buildPiExtensionUiPrompt,
+  encodePiExtensionUiResponse,
+  formatPiExtensionError,
+  isPiExtensionUiPromptMethod,
+  isPiInteractiveExtensionUiEvent,
+  matchPiCustomAnswerFollowUpPrefix,
+  parsePiExtensionNotify,
+  parsePiExtensionStatusUpdate,
+  piApprovalScopeKey,
+  piExtensionUiResponseRecord,
+  reconcileCancelledPiExtensionStatuses,
+  type PiBuiltUiPrompt,
+} from "./protocol/extensionUi.ts";
 import {
   capturePiTurnTreeRefs,
   findHistoricalPiForkSession,
@@ -107,9 +118,6 @@ const PI_REQUEST_TIMEOUT_MS = 15_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
 const decodePiJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const PI_SESSION_TIMEOUT_MS = 60_000;
-const MAX_EXTENSION_STATUSES = 32;
-const MAX_EXTENSION_STATUS_KEY_LENGTH = 256;
-const MAX_EXTENSION_STATUS_TEXT_LENGTH = 4096;
 const PI_UNSOLICITED_ACTIVITY_ERROR =
   "Pi started agent work outside an active T3 turn. The session was stopped to prevent invisible tool execution.";
 const SETTLE_PROBE_MAX_ATTEMPTS = 3;
@@ -413,35 +421,9 @@ interface ActivePiTurn {
   reportedModel?: string;
 }
 
-interface PendingPiPrompt {
-  readonly nativeRequestId: string;
-  readonly method: "select" | "confirm" | "input" | "editor";
-  readonly questionId: string;
-  readonly approvalKey: string;
-  readonly expiresAt: number | null;
+interface PendingPiPrompt extends Omit<PiBuiltUiPrompt, "runtimeRequest"> {
   expirationFiber: Fiber.Fiber<void> | null;
   runtimeRequest: OrchestrationV2RuntimeRequest;
-  readonly node: OrchestrationV2ExecutionNode;
-  readonly turnItem: OrchestrationV2TurnItem;
-  readonly customAnswerRoute: PiCustomAnswerRoute | undefined;
-}
-
-/**
- * The ask_user_question extension misreads typed text sent as a select value, so a custom answer
- * picks the select's last "Type something." line and answers the input dialog that follows.
- */
-interface PiCustomAnswerRoute {
-  readonly lines: ReadonlyArray<unknown>;
-  readonly sentinel: string;
-  readonly followUpTitlePrefix: string;
-}
-
-function piApprovalRequestKind(title: string): "command" | "file-change" {
-  const toolName = /^Allow (\S+)\?$/.exec(title)?.[1];
-  return toolName !== undefined &&
-    (PI_FILE_CHANGE_TOOLS as ReadonlyArray<string>).includes(toolName)
-    ? "file-change"
-    : "command";
 }
 
 /** Pi 1.4.0 rejects prompts with this when they race a compaction it already started. */
@@ -840,44 +822,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           sessionEntity.status === "stopped"
         )
           return;
-        const key = recordString(event, "statusKey");
-        const rawText = recordField(event, "statusText");
-        if (
-          key === undefined ||
-          key.trim().length === 0 ||
-          key.length > MAX_EXTENSION_STATUS_KEY_LENGTH ||
-          (rawText !== undefined && typeof rawText !== "string")
-        )
-          return;
-        const text =
-          typeof rawText === "string"
-            ? NodeUtil.stripVTControlCharacters(
-                rawText.slice(0, MAX_EXTENSION_STATUS_TEXT_LENGTH * 4),
-              )
-                .replaceAll(/\p{Cc}/gu, " ")
-                .trim()
-                .slice(0, MAX_EXTENSION_STATUS_TEXT_LENGTH)
-            : "";
+        const update = parsePiExtensionStatusUpdate(event);
+        if (update === null) return;
         const statuses = sessionEntity.extensionStatuses ?? [];
-        if (extensionStatusReset?.previous.some((status) => status.key === key)) {
-          extensionStatusReset.touched.add(key);
+        if (extensionStatusReset?.previous.some((status) => status.key === update.key)) {
+          extensionStatusReset.touched.add(update.key);
         }
-        const index = statuses.findIndex((status) => status.key === key);
-        if (
-          index < 0
-            ? text.length === 0 || statuses.length >= MAX_EXTENSION_STATUSES
-            : statuses[index]?.text === text
-        )
-          return;
-        sessionEntity = {
-          ...sessionEntity,
-          extensionStatuses:
-            text.length === 0
-              ? statuses.filter((status) => status.key !== key)
-              : index < 0
-                ? [...statuses, { key, text }]
-                : statuses.map((status) => (status.key === key ? { key, text } : status)),
-        };
+        const nextStatuses = applyPiExtensionStatusUpdate(statuses, update);
+        if (nextStatuses === null) return;
+        sessionEntity = { ...sessionEntity, extensionStatuses: nextStatuses };
         yield* updateProviderSession(sessionEntity.status);
       });
 
@@ -1011,27 +964,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               yield* sessionEventPermit.withPermits(1)(
                 Effect.gen(function* () {
                   if (closed || stopRequested) return;
-                  const current = sessionEntity.extensionStatuses ?? [];
-                  // A veto keeps the old session. Preserve updates and clears from its lifecycle hooks.
-                  const restored = reset.previous.flatMap((status) => {
-                    if (!reset.touched.has(status.key)) return [status];
-                    const updated = current.find((candidate) => candidate.key === status.key);
-                    return updated === undefined ? [] : [updated];
-                  });
-                  restored.push(
-                    ...current.filter(
-                      (status) => !reset.previous.some((previous) => previous.key === status.key),
-                    ),
+                  const statuses = reconcileCancelledPiExtensionStatuses(
+                    reset.previous,
+                    reset.touched,
+                    sessionEntity.extensionStatuses ?? [],
                   );
-                  const statuses = restored.slice(0, MAX_EXTENSION_STATUSES);
-                  if (
-                    statuses.length === current.length &&
-                    statuses.every(
-                      (status, index) =>
-                        status.key === current[index]?.key && status.text === current[index]?.text,
-                    )
-                  )
-                    return;
+                  if (statuses === null) return;
                   sessionEntity = { ...sessionEntity, extensionStatuses: statuses };
                   yield* updateProviderSession(sessionEntity.status);
                 }),
@@ -1744,21 +1682,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
-      const cancelPrompt = Effect.fn("PiAdapter.cancelPrompt")(function* (
+      const settlePrompt = Effect.fnUntraced(function* (
         pending: PendingPiPrompt,
+        status: "resolved" | "cancelled",
         resolvedAt: DateTime.Utc,
       ) {
-        if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
-        yield* connection
-          .send({
-            type: "extension_ui_response",
-            id: pending.nativeRequestId,
-            cancelled: true,
-          })
-          .pipe(Effect.ignore);
+        const itemStatus = status === "resolved" ? "completed" : "cancelled";
         pending.runtimeRequest = {
           ...pending.runtimeRequest,
-          status: "cancelled",
+          status,
           resolvedAt,
         };
         yield* emit({
@@ -1770,18 +1702,29 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         yield* emit({
           type: "node.updated",
           driver: PI_PROVIDER,
-          node: { ...pending.node, status: "cancelled", completedAt: resolvedAt },
+          node: { ...pending.node, status: itemStatus, completedAt: resolvedAt },
         });
         yield* emit({
           type: "turn_item.updated",
           driver: PI_PROVIDER,
           turnItem: {
             ...pending.turnItem,
-            status: "cancelled",
+            status: itemStatus,
             completedAt: resolvedAt,
             updatedAt: resolvedAt,
           },
         });
+      });
+
+      const cancelPrompt = Effect.fn("PiAdapter.cancelPrompt")(function* (
+        pending: PendingPiPrompt,
+        resolvedAt: DateTime.Utc,
+      ) {
+        if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
+        yield* connection
+          .send(piExtensionUiResponseRecord(pending.nativeRequestId, { cancelled: true }))
+          .pipe(Effect.ignore);
+        yield* settlePrompt(pending, "cancelled", resolvedAt);
       });
 
       const cancelPendingPrompts = Effect.fn("PiAdapter.cancelPendingPrompts")(function* (
@@ -1857,14 +1800,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         if (method === "notify") {
           const state = threadState;
           const turn = state?.activeTurn ?? null;
-          const message = recordString(event, "message") ?? "";
-          if (turn === null || message.length === 0) return;
-          const notifyType = recordString(event, "notifyType");
+          const notify = parsePiExtensionNotify(event);
+          if (turn === null || notify === null) return;
           yield* emitSystemNotice(
             turn,
             `notify:${turn.providerTurn.id}:${turn.nextItemOrdinal}`,
-            message,
-            notifyType === "warning" || notifyType === "error" ? notifyType : "info",
+            notify.message,
+            notify.level,
           );
           return;
         }
@@ -1872,152 +1814,68 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           yield* updateAsyncSubagents(event);
           return;
         }
-        if (
-          method !== "select" &&
-          method !== "confirm" &&
-          method !== "input" &&
-          method !== "editor"
-        ) {
+        if (!isPiExtensionUiPromptMethod(method)) {
           yield* Effect.logDebug("Ignoring pi extension UI update.", { method });
           return;
         }
         if (nativeRequestId === undefined) return;
-        // The extension's follow-up input has an empty placeholder; its multi-select input does not.
-        const inputTitle =
-          method === "input" && event["placeholder"] === ""
-            ? (recordString(event, "title") ?? "")
-            : "";
-        const followUpPrefix = Array.from(customAnswerFollowUps.keys())
-          .filter((prefix) => inputTitle.startsWith(prefix))
-          .reduce<string | undefined>(
-            (longest, prefix) => (prefix.length > (longest?.length ?? -1) ? prefix : longest),
-            undefined,
-          );
+        const followUpPrefix = matchPiCustomAnswerFollowUpPrefix(
+          method,
+          event,
+          customAnswerFollowUps.keys(),
+        );
         if (followUpPrefix !== undefined) {
           const queued = customAnswerFollowUps.get(followUpPrefix) ?? [];
           const value = queued.shift() ?? "";
           if (queued.length === 0) customAnswerFollowUps.delete(followUpPrefix);
-          yield* connection.send({ type: "extension_ui_response", id: nativeRequestId, value });
+          yield* connection.send(piExtensionUiResponseRecord(nativeRequestId, { value }));
           return;
         }
-        const approvalTitle = recordString(event, "title") ?? "";
-        const approvalKey = `${approvalTitle.length}:${approvalTitle}${recordString(event, "message") ?? ""}`;
+        const approvalKey = piApprovalScopeKey(event);
         if (method === "confirm" && sessionApprovals.has(approvalKey)) {
-          yield* connection.send({
-            type: "extension_ui_response",
-            id: nativeRequestId,
-            confirmed: true,
-          });
+          yield* connection.send(piExtensionUiResponseRecord(nativeRequestId, { confirmed: true }));
           return;
         }
         const state = threadState;
         const turn = state?.activeTurn ?? null;
         const createdAt = yield* DateTime.now;
-        const timeout = recordNumber(event, "timeout");
-        // Pi treats zero as no timeout and negative durations as immediate expiry.
-        const expiresAt =
-          timeout === undefined || timeout === 0
-            ? null
-            : DateTime.toEpochMillis(createdAt) + Math.max(0, timeout);
         const requestId = yield* idAllocator.allocate.runtimeRequest({
           driver: PI_PROVIDER,
           ...(turn === null ? {} : { providerTurnId: turn.providerTurn.id }),
           nativeRequestId,
         });
-        const nodeId = idAllocator.derive.approvalNode({ requestId });
-        const title = recordString(event, "title") ?? method;
-        const threadId =
-          turn?.turnInput.threadId ?? state?.providerThread.appThreadId ?? input.threadId;
-        const providerThreadId = state?.providerThread.id ?? null;
-        const providerTurnId = turn?.providerTurn.id ?? null;
-        const runtimeRequest: OrchestrationV2RuntimeRequest = {
-          id: requestId,
-          nodeId,
-          providerTurnId,
-          nativeRequestRef: providerRef(nativeRequestId),
-          kind: method === "confirm" ? "command" : "user_input",
-          status: "pending",
-          responseCapability: { type: "live", providerSessionId: input.providerSessionId },
-          createdAt,
-          resolvedAt: null,
-        };
-        const node: OrchestrationV2ExecutionNode = {
-          id: nodeId,
-          threadId,
-          runId: turn?.turnInput.runId ?? null,
-          parentNodeId: turn?.turnInput.rootNodeId ?? null,
-          rootNodeId: turn?.turnInput.rootNodeId ?? nodeId,
-          kind: method === "confirm" ? "approval_request" : "user_input_request",
-          status: "waiting",
-          countsForRun: false,
-          providerThreadId,
-          providerTurnId,
-          nativeItemRef: providerRef(nativeRequestId),
-          runtimeRequestId: requestId,
-          checkpointScopeId: null,
-          startedAt: createdAt,
-          completedAt: null,
-        };
-        const itemBase = {
-          id: idAllocator.derive.approvalTurnItem({ requestId }),
-          threadId,
-          runId: turn?.turnInput.runId ?? null,
-          nodeId,
-          providerThreadId,
-          providerTurnId,
-          nativeItemRef: providerRef(nativeRequestId),
-          parentItemId: null,
-          ordinal: turn === null ? 0 : itemOrdinal(turn, nativeRequestId),
-          status: "waiting" as const,
-          title,
-          startedAt: createdAt,
-          completedAt: null,
-          updatedAt: createdAt,
-        };
-        const askUser =
-          method === "select" && turn !== null
-            ? piAskUserSingleSelectQuestion(nativeRequestId, title, event, turn.toolArgs)
-            : undefined;
-        const turnItem: OrchestrationV2TurnItem =
-          method === "confirm"
-            ? {
-                ...itemBase,
-                type: "approval_request",
-                requestId,
-                requestKind: piApprovalRequestKind(title),
-                prompt: recordString(event, "message") ?? title,
-              }
-            : {
-                ...itemBase,
-                type: "user_input_request",
-                requestId,
-                questions: [askUser?.question ?? piQuestion(nativeRequestId, method, title, event)],
-              };
-        const pending: PendingPiPrompt = {
-          nativeRequestId,
+        const prompt = buildPiExtensionUiPrompt({
           method,
-          questionId: nativeRequestId,
+          nativeRequestId,
+          event,
           approvalKey,
-          expiresAt,
-          expirationFiber: null,
-          runtimeRequest,
-          node,
-          turnItem,
-          customAnswerRoute: askUser?.customAnswerRoute,
-        };
+          requestId,
+          nodeId: idAllocator.derive.approvalNode({ requestId }),
+          turnItemId: idAllocator.derive.approvalTurnItem({ requestId }),
+          threadId: turn?.turnInput.threadId ?? state?.providerThread.appThreadId ?? input.threadId,
+          runId: turn?.turnInput.runId ?? null,
+          rootNodeId: turn?.turnInput.rootNodeId ?? null,
+          providerSessionId: input.providerSessionId,
+          providerThreadId: state?.providerThread.id ?? null,
+          providerTurnId: turn?.providerTurn.id ?? null,
+          ordinal: turn === null ? 0 : itemOrdinal(turn, nativeRequestId),
+          createdAt,
+          toolArgs: turn?.toolArgs,
+        });
+        const pending: PendingPiPrompt = { ...prompt, expirationFiber: null };
         pendingPrompts.set(String(requestId), pending);
         yield* emit({
           type: "runtime_request.updated",
           driver: PI_PROVIDER,
-          threadId,
-          runtimeRequest,
+          threadId: prompt.node.threadId,
+          runtimeRequest: prompt.runtimeRequest,
         });
-        yield* emit({ type: "node.updated", driver: PI_PROVIDER, node });
-        yield* emit({ type: "turn_item.updated", driver: PI_PROVIDER, turnItem });
-        if (expiresAt !== null) {
+        yield* emit({ type: "node.updated", driver: PI_PROVIDER, node: prompt.node });
+        yield* emit({ type: "turn_item.updated", driver: PI_PROVIDER, turnItem: prompt.turnItem });
+        if (prompt.expiresAt !== null) {
           const now = yield* DateTime.now;
           pending.expirationFiber = yield* Effect.sleep(
-            Duration.millis(Math.max(0, expiresAt - DateTime.toEpochMillis(now))),
+            Duration.millis(Math.max(0, prompt.expiresAt - DateTime.toEpochMillis(now))),
           ).pipe(
             Effect.andThen(
               Queue.offer(connection.events, {
@@ -2041,15 +1899,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         const emittedAt = yield* DateTime.now;
         const nativeItemId = `extension-error:${turn.providerTurn.id}:${turn.nextItemOrdinal}`;
-        const extensionName = piExtensionDisplayName(recordString(event, "extensionPath"));
-        const extensionEvent = recordString(event, "event");
-        const detail = recordString(event, "error")?.trim();
-        const message = [
-          `${extensionName} failed${extensionEvent === undefined ? "" : ` during ${extensionEvent}`}.`,
-          detail === undefined || detail.length === 0 ? undefined : detail.slice(0, 2_000),
-        ]
-          .filter((part): part is string => part !== undefined)
-          .join("\n\n");
+        const { extensionName, message } = formatPiExtensionError(event);
         const failure = makeProviderFailure({
           message,
           class: "provider_error",
@@ -2295,9 +2145,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           return;
         }
         // Model hooks can show dialogs before turn ownership; keep requests session-scoped and buffer output.
-        const interactiveUiRequest =
-          event["type"] === "extension_ui_request" &&
-          ["select", "confirm", "input", "editor"].includes(String(event["method"]));
+        const interactiveUiRequest = isPiInteractiveExtensionUiEvent(event);
         if (
           threadState?.activeTurn === null &&
           pendingWake !== null &&
@@ -3819,57 +3667,25 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 `Pi extension request ${requestInput.requestId} has expired`,
               );
             }
-            let response = piUiResponse(pending, requestInput.decision, requestInput.answers);
-            const route = pending.customAnswerRoute;
-            if (
-              route !== undefined &&
-              typeof response["value"] === "string" &&
-              response["value"].trim().length > 0 &&
-              !route.lines.includes(response["value"])
-            ) {
-              customAnswerFollowUps.set(route.followUpTitlePrefix, [
-                ...(customAnswerFollowUps.get(route.followUpTitlePrefix) ?? []),
-                response["value"],
+            const encoded = encodePiExtensionUiResponse(
+              pending,
+              requestInput.decision,
+              requestInput.answers,
+            );
+            if (encoded.customAnswerFollowUp !== undefined) {
+              const { titlePrefix, value } = encoded.customAnswerFollowUp;
+              customAnswerFollowUps.set(titlePrefix, [
+                ...(customAnswerFollowUps.get(titlePrefix) ?? []),
+                value,
               ]);
-              response = { value: route.sentinel };
             }
-            yield* connection.send({
-              type: "extension_ui_response",
-              id: pending.nativeRequestId,
-              ...response,
-            });
+            yield* connection.send(encoded.record);
             pendingPrompts.delete(String(requestInput.requestId));
             if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
             if (pending.method === "confirm" && requestInput.decision === "acceptForSession") {
               sessionApprovals.add(pending.approvalKey);
             }
-            const resolvedAt = yield* DateTime.now;
-            pending.runtimeRequest = {
-              ...pending.runtimeRequest,
-              status: "resolved",
-              resolvedAt,
-            };
-            yield* emit({
-              type: "runtime_request.updated",
-              driver: PI_PROVIDER,
-              threadId: pending.node.threadId,
-              runtimeRequest: pending.runtimeRequest,
-            });
-            yield* emit({
-              type: "node.updated",
-              driver: PI_PROVIDER,
-              node: { ...pending.node, status: "completed", completedAt: resolvedAt },
-            });
-            yield* emit({
-              type: "turn_item.updated",
-              driver: PI_PROVIDER,
-              turnItem: {
-                ...pending.turnItem,
-                status: "completed",
-                completedAt: resolvedAt,
-                updatedAt: resolvedAt,
-              },
-            });
+            yield* settlePrompt(pending, "resolved", yield* DateTime.now);
           },
           (effect, requestInput) =>
             effect.pipe(
@@ -4245,166 +4061,10 @@ function piSubagentOutput(result: unknown): string {
   return "";
 }
 
-function piExtensionDisplayName(extensionPath: string | undefined): string {
-  if (extensionPath === undefined) return "Pi extension";
-  const segments = extensionPath.replace(/\\/g, "/").split("/").filter(Boolean);
-  const fileName = segments.at(-1)?.replace(/\.[^.]+$/, "") ?? "";
-  // Pi loads a directory extension from its index file; the folder names it.
-  const name = fileName === "index" ? (segments.at(-2) ?? fileName) : fileName;
-  return name.length === 0 ? "Pi extension" : name;
-}
-
 function piThreadSnapshot(
   providerThread: OrchestrationV2ProviderThread,
 ): ProviderAdapter.ProviderAdapterV2ThreadSnapshot {
   return { providerThread, providerTurns: [], messages: [], runtimeRequests: [] };
-}
-
-function piQuestion(
-  questionId: string,
-  method: "select" | "input" | "editor",
-  title: string,
-  event: PiRpcRecord,
-): OrchestrationV2UserInputQuestion {
-  const options =
-    method === "select" && Array.isArray(event["options"])
-      ? event["options"]
-          .filter((option): option is string => typeof option === "string")
-          .map((option) => ({
-            label: option || "Empty value",
-            description: option || "Empty value",
-            value: option,
-          }))
-      : method === "editor"
-        ? []
-        : [
-            {
-              label: "Submit empty value",
-              description: "Send an empty string to the extension.",
-              value: "",
-            },
-          ];
-  // Pi's select and editor dialogs carry only a title, so show it once, as the question.
-  // Extensions may send a blank placeholder, which is not a valid question.
-  const detail = [recordString(event, "message"), recordString(event, "placeholder")].find(
-    (text) => text !== undefined && text.trim().length > 0,
-  );
-  const questionTitle = title.trim() ? title : "Question";
-  return {
-    id: questionId,
-    header: detail === undefined ? "Question" : questionTitle,
-    question: detail ?? questionTitle,
-    ...(method === "editor" ? { initialAnswer: recordString(event, "prefill") ?? "" } : {}),
-    options,
-  };
-}
-
-/** The extension normalizes line terminators in each question field before building the dialog. */
-const rpivField = (input: unknown, key: string) =>
-  recordString(input, key)?.replace(/\r\n/g, "\n").replace(/\r/g, "");
-
-const rpivOptionLine = (option: unknown, index: number) =>
-  // oxlint-disable-next-line t3code/no-em-dash-copy -- Matches the extension's option line format.
-  `${index + 1}. ${rpivField(option, "label")} — ${rpivField(option, "description")}`;
-
-/** The extension folds option previews into the select title, the only place clients show them. */
-const rpivPreviewBlock = (options: ReadonlyArray<unknown>) => {
-  const blocks = options.flatMap((option, index) => {
-    const preview = rpivField(option, "preview");
-    return preview
-      ? [`--- ${index + 1}. ${rpivField(option, "label")} preview ---\n${preview.slice(0, 600)}`]
-      : [];
-  });
-  return blocks.length > 0 ? `\n\n${blocks.join("\n\n")}` : "";
-};
-
-/** Mirrors the extension's `prepareQuestionArguments`: some models JSON-encode nested args. */
-const rpivDecoded = (value: unknown, isShape: (parsed: unknown) => boolean) => {
-  if (typeof value !== "string") return value;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return isShape(parsed) ? parsed : value;
-  } catch {
-    return value;
-  }
-};
-
-/**
- * @juicesharp/rpiv-ask-user-question asks a single-select question over RPC as a select of
- * "N. label — description" lines plus a trailing "Type something." entry. Rebuild the question
- * from the tool call's arguments; each option answers with its original line, which the extension
- * maps back to that option.
- */
-function piAskUserSingleSelectQuestion(
-  questionId: string,
-  title: string,
-  event: PiRpcRecord,
-  toolArgs: ReadonlyMap<string, unknown>,
-):
-  | { question: OrchestrationV2UserInputQuestion; customAnswerRoute: PiCustomAnswerRoute }
-  | undefined {
-  const lines = event["options"];
-  if (!Array.isArray(lines) || lines.length < 2) return undefined;
-  const sentinel = lines.at(-1);
-  if (typeof sentinel !== "string") return undefined;
-  for (const args of toolArgs.values()) {
-    const questions = rpivDecoded(recordField(args, "questions"), Array.isArray);
-    if (!Array.isArray(questions)) continue;
-    for (const entry of questions) {
-      const question = rpivDecoded(entry, Predicate.isObject);
-      const text = rpivField(question, "question");
-      const header = rpivField(question, "header");
-      if (recordField(question, "multiSelect") === true || !text?.trim()) continue;
-      const prefix = header ? `[${header}] ` : "";
-      if (!title.startsWith(`${prefix}${text}`)) continue;
-      const encodedOptions = rpivDecoded(recordField(question, "options"), Array.isArray);
-      if (!Array.isArray(encodedOptions) || encodedOptions.length !== lines.length - 1) continue;
-      const options = encodedOptions.map((option) => rpivDecoded(option, Predicate.isObject));
-      const body = `${text}${rpivPreviewBlock(options)}`;
-      if (title !== `${prefix}${body}`) continue;
-      if (!options.every((option, index) => lines[index] === rpivOptionLine(option, index))) {
-        continue;
-      }
-      return {
-        question: {
-          id: questionId,
-          header: header?.trim() || "Question",
-          question: body.trim(),
-          options: options.map((option, index) => {
-            const label = rpivField(option, "label")?.trim() || `Option ${index + 1}`;
-            return {
-              label,
-              description: rpivField(option, "description")?.trim() || label,
-              value: rpivOptionLine(option, index),
-            };
-          }),
-        },
-        // The follow-up repeats the option lines; only its trailing instruction is localized.
-        customAnswerRoute: {
-          lines,
-          sentinel,
-          followUpTitlePrefix: `${prefix}${text}\n\n${lines.slice(0, -1).join("\n")}\n\n`,
-        },
-      };
-    }
-  }
-  return undefined;
-}
-
-function piUiResponse(
-  pending: PendingPiPrompt,
-  decision: ProviderApprovalDecision | undefined,
-  answers: Record<string, unknown> | undefined,
-): PiRpcRecord {
-  if (pending.method === "confirm") {
-    if (decision === "accept" || decision === "acceptForSession") return { confirmed: true };
-    if (decision === "decline") return { confirmed: false };
-    return { cancelled: true };
-  }
-  const answer = answers?.[pending.questionId];
-  // RPC distinguishes empty dialog values from cancellation (undefined).
-  if (typeof answer === "string") return { value: answer };
-  return { cancelled: true };
 }
 
 export type PiAdapterV2DriverEnv =
