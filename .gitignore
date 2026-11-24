@@ -54,6 +54,7 @@ node_modules/
 
 # Exodus worktree-local data (isolated from ~/.t3)
 .exodus/
+.local/
 
 # Per-worktree tooling and generated artifacts
 .worktrees/
