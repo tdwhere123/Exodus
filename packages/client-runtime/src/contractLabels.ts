@@ -260,10 +260,6 @@ const INSTALL_HINTS = [
     },
   ),
   msg("Add a Bitbucket token in Settings → Source control & issues."),
-  msg("Install the Origin CLI with {install}, then run {login}.", {
-    install: "`curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`",
-    login: "`origin auth login`",
-  }),
   msg(
     "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {tea} 0.16 or later from {teaUrl} and run {teaLogin} for each Forgejo or Gitea server.",
     {
@@ -273,22 +269,6 @@ const INSTALL_HINTS = [
       tea: "`tea`",
       teaUrl: "https://gitea.com/gitea/tea",
       teaLogin: "`tea login add`",
-    },
-  ),
-  msg(
-    "Install the GitCafe CLI with {install}, then run {login}, save a token in Settings, or set {variable} on the server.",
-    {
-      install: "`bun install -g @gitcafe/cli`",
-      login: "`cafe auth login --host https://git.cafe/api`",
-      variable: "CAFE_TOKEN",
-    },
-  ),
-  msg(
-    "Install the TanStack Source CLI with {install}, then run {login}, save a token in Settings, or set {variable} on the server.",
-    {
-      install: "`curl -fsSL https://source.tanstack.com/install | sh`",
-      login: "`src auth login --web --hostname source.tanstack.com`",
-      variable: "SRC_TOKEN",
     },
   ),
 ];

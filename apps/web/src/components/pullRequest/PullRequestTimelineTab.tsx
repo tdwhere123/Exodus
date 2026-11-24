@@ -870,8 +870,7 @@ export function PullRequestTimelineTab({
   const newestCommitAt = newestPullRequestCommitAt(detail.commits);
   const reactions: ReactionSurface = {
     revealAnchor: anchor,
-    canReact: (event) =>
-      event.comment !== undefined && canReactPullRequestComment(detail, event.comment),
+    canReact: (event) => event.comment !== undefined && canReactPullRequestComment(detail),
     onAddToChat: onAddToChat && ((comment) => onAddToChat({ kind: "comment", comment })),
     environmentId,
     threadRef,
