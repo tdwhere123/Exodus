@@ -1,8 +1,8 @@
 # B4R1 — 无价值外围模块清除、历史兼容退役与边缘隔离
 
-| 状态        | 依赖           | 实现                                                      | 评审                   |
-| ----------- | -------------- | --------------------------------------------------------- | ---------------------- |
-| in_progress | B1, B2, B3, B4 | Grok 4.6 xhigh + GPT-6.2 Sol high（单能力短片端到端自绿） | 双评审（Astra + Neon） |
+| 状态 | 依赖           | 实现                                                      | 评审                   |
+| ---- | -------------- | --------------------------------------------------------- | ---------------------- |
+| done | B1, B2, B3, B4 | Grok 4.6 xhigh + GPT-6.2 Sol high（单能力短片端到端自绿） | 双评审（Astra + Neon） |
 
 **规范**：[product §1–§2](../../specs/product.md#1-产品定位)、[product §4 D24](../../specs/product.md#4-已确认的产品决定)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)、[architecture §13](../../specs/architecture.md#13-本机隔离与发行)。
 
@@ -74,4 +74,11 @@
 
 ## 完成记录
 
-（待填写）
+- **合入与收口提交**：`b0d9f19`（`merge(B4R1)`，较 `1d00d89` 共 759 files, +3,538 / −67,217 行，净减 ~6.37 万行）+ `64aea9f`（独立全量门禁复现并清理 `ProviderSwitch.integration.test.ts` 中 6 条已退役 Codex `rejectedHistory` 用例，并为 `/goal` 切 provider 用例显式声明 `supportsNativeGoals: true`）。同时清理本地工作区 13 个已删包的未跟踪空壳目录。
+- **双评审签收**：Astra（R1→R6，最终 `e1983f2` **`APPROVE`**）+ Neon（R1→R3，最终 `6021283` **`APPROVE`**）。R1–R5 修复补齐了 `UsageLimitSources` 全栈退役、残留 MDM 合同/错误/helper 与 `allowsPreviewTunnel` 清理、`/welcome` 显式点击扫描与零默认预选、只读 `GuestPage` 与同事务 `skipReferenced: true` 历史 pending 附件清理、`McpAppModelContext` 单权威跨层门控、`.github/workflows/pr-limits.yml` 与 6 个 `acpRegistry` E2E 场景退役，以及过时用户/内部文档与 `fork-baseline.md` 台账纠偏。
+- **独立全量验证门禁与复验（Node `v26.13.1`，零付费调用，严格隔离）**：
+  - `pnpm install --frozen-lockfile`（0）、`pnpm build`（6/6 退出 0，零 `.do-it/` 生产导入）、`pnpm typecheck`（29/29 退出 0）+ `t3`/`@t3tools/desktop` `effect-tsgo tsrs --noEmit`（退出 0）、`pnpm lint`（0 error）、串行 `pnpm run knip:check:files` & `knip:check:exports`（均 0 问题）；
+  - B4R1 清理清单全数清空、全部硬性保留边界（`IdleCompaction`/`claudeCompaction`、`ExodusTurnPrepareError`、本地 `observability`/`resourceTelemetry`、5 个通用 forge、非 MDM 调用方 ceiling/`DispatchModeLimit`、历史迁移 `055`/`059`/`108`）完好，源码/测试/脚本零卡号/决定号/场景号残留；
+  - 其余 25 个有测试脚本的工作区包全部通过（含 `provider-pi` 10 文件 / 269 通过、`client-runtime` 191 / 2,417、`desktop` 126 / 1,251、`mobile` 327 / 3,720、`web unit` 391 / 5,773），`apps/web` Chromium 浏览器套件 247/247 文件在分批/隔离下全部通过（含原 7 个 B1 遗留浏览器用例迁移闭环、`WelcomePage.import` 19/19、`GuestPage` 3/3）；
+  - `apps/server` 串行全量跑 479/482 文件（7,072 通过），门禁捕获的唯一稳定失败 `ProviderSwitch.integration.test.ts` 在 `64aea9f` 修复后连同 2 个批跑负载超时文件（`RelayClientLedger.test.ts`、`piProductionDriver.integration.test.ts`）一起复验 **3 文件 / 113/113 全绿**，`exodus/` 全部 29 测试文件 143/143 通过，`t3` `effect-tsgo`/fmt/lint 全绿。
+- **`NOT_VERIFIED`**：Chromium 全文件单批跑仍受既有 `vi.mock` 跨文件污染中断（247/247 均在分批/单文件隔离通过）；`64aea9f` 仅改 1 个测试文件，未重跑 27 分钟整包 `apps/server` 全量批跑。

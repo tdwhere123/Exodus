@@ -1,8 +1,8 @@
 # B4R2 — 服务端五大宿主拆解、10 级无环目录拓扑与 AST 结构守卫
 
-| 状态    | 依赖 | 实现                                                                                    | 评审                   |
-| ------- | ---- | --------------------------------------------------------------------------------------- | ---------------------- |
-| planned | B4R1 | Sol high + AGY2 Gemini 4 Hydrogen xhigh + Grok xhigh（多车道短片 → WS → 纯移动 → 守卫） | 双评审（Astra + Neon） |
+| 状态        | 依赖 | 实现                                                                                    | 评审                   |
+| ----------- | ---- | --------------------------------------------------------------------------------------- | ---------------------- |
+| in_progress | B4R1 | Sol high + AGY2 Gemini 4 Hydrogen xhigh + Grok xhigh（多车道短片 → WS → 纯移动 → 守卫） | 双评审（Astra + Neon） |
 
 **规范**：[product §1–§2](../../specs/product.md#1-产品定位)、[architecture §1–§2](../../specs/architecture.md#1-运行结构与目录)、[architecture §7–§9](../../specs/architecture.md#7-pi-only-与执行适配)、`AGENTS.md`（结构、导出与体量预算）。
 
