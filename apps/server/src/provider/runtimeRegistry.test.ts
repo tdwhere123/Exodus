@@ -42,7 +42,6 @@ const RETIRED_RUNTIME_DRIVERS = [
   "antigravity",
   "kiro",
   "muse",
-  "acpRegistry",
 ] as const;
 
 const decodePiSettings = Schema.decodeUnknownSync(PiSettings);

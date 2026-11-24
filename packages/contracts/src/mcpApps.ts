@@ -62,6 +62,7 @@ export const McpAppRequestErrorReason = Schema.Literals([
   "provider-unsupported",
   "session-stopped",
   "tool-not-callable",
+  "model-context-unsupported",
   "unsupported-content",
   "request-failed",
 ]);
@@ -85,6 +86,8 @@ export class McpAppRequestError extends Schema.TaggedError<McpAppRequestError>()
         return "The app's thread is not running. Send a message in the thread that created it to use the app again.";
       case "tool-not-callable":
         return "This app cannot call that tool.";
+      case "model-context-unsupported":
+        return "MCP app model context updates are not enabled.";
       case "unsupported-content":
         return "Only text and structured content are supported.";
       case "request-failed":

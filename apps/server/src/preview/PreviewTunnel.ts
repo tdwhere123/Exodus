@@ -2,7 +2,7 @@
 // connection per WebSocket. Raw bytes, so pages keep their own origin, HMR sockets and TLS.
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
-import { allowsPreviewTunnel, AuthTerminalOperateScope } from "@t3tools/contracts";
+import { AuthTerminalOperateScope } from "@t3tools/contracts";
 import type * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -25,7 +25,7 @@ const PREVIEW_TUNNEL_ROUTE = "/api/preview/tunnel";
  * in front of the environment answering 502 because the environment is down.
  */
 export const PREVIEW_TUNNEL_PORT_REFUSED_HEADER = "x-t3-tunnel-port-refused";
-/** Marks a refusal because the tunnel is switched off here, by the setting or by policy. */
+/** Marks a refusal because the tunnel is switched off by the server setting. */
 export const PREVIEW_TUNNEL_DISABLED_HEADER = "x-t3-tunnel-disabled";
 
 const CONNECT_TIMEOUT = "5 seconds";
@@ -79,18 +79,15 @@ export class PreviewTunnel extends Context.Service<
 
 const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettingsService;
-  const managedPolicy = serverSettings.managedPolicy;
-  const allowedBy = (settings: { readonly enablePreviewTunnel: boolean }) =>
-    allowsPreviewTunnel({ settings, managedPolicy });
   // Unreadable settings fail closed: the tunnel is raw TCP into the host.
   const enabled = serverSettings.getSettings.pipe(
-    Effect.map(allowedBy),
+    Effect.map((settings) => settings.enablePreviewTunnel),
     Effect.orElseSucceed(() => false),
   );
   const watchTurnedOff = serverSettings.subscribeChanges.pipe(
     Effect.map((changes) =>
       changes.pipe(
-        Stream.filter((settings) => !allowedBy(settings)),
+        Stream.filter((settings) => !settings.enablePreviewTunnel),
         Stream.runHead,
         // A change stream that ends without switching the tunnel off never does.
         Effect.flatMap((change) => (Option.isSome(change) ? Effect.void : Effect.never)),

@@ -39,7 +39,7 @@ import { uuidv4 } from "../../lib/uuid";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { useAssetUrlState } from "../../state/assets";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { useThreadShell } from "../../state/entities";
+import { useEnvironmentServerConfig, useThreadShell } from "../../state/entities";
 import { mcpAppEnvironment } from "../../state/mcpApps";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -209,6 +209,8 @@ export function ThreadMcpApp(props: {
   const callTool = useAtomCommand(mcpAppEnvironment.callTool, { reportFailure: false });
   const toolInfoCommand = useAtomCommand(mcpAppEnvironment.toolInfo, { reportFailure: false });
   const readResource = useAtomCommand(mcpAppEnvironment.readResource, { reportFailure: false });
+  const config = useEnvironmentServerConfig(props.environmentId);
+  const supportsModelContext = config?.environment.capabilities?.mcpAppModelContext === true;
   const updateModelContext = useAtomCommand(mcpAppEnvironment.updateModelContext, {
     reportFailure: false,
   });
@@ -396,18 +398,22 @@ export function ThreadMcpApp(props: {
           createdAt: new Date().toISOString(),
         });
       },
-      updateModelContext: async (context) => {
-        const { environmentId, input } = scope();
-        const result = await latest.current.updateModelContext({
-          environmentId,
-          input: {
-            ...input,
-            ...context,
-            conversationThreadId: latest.current.props.conversationThreadId,
-          },
-        });
-        if (result._tag !== "Success") throw commandFailure(result);
-      },
+      ...(supportsModelContext
+        ? {
+            updateModelContext: async (context) => {
+              const { environmentId, input } = scope();
+              const result = await latest.current.updateModelContext({
+                environmentId,
+                input: {
+                  ...input,
+                  ...context,
+                  conversationThreadId: latest.current.props.conversationThreadId,
+                },
+              });
+              if (result._tag !== "Success") throw commandFailure(result);
+            },
+          }
+        : {}),
       requestDisplayMode: async (mode) => {
         const current = latest.current.props;
         // receive dispatches synchronously; read activation before awaiting teardown.
@@ -569,7 +575,7 @@ export function ThreadMcpApp(props: {
         </View>
       ) : uri !== null && !crashed ? (
         <WebView<object>
-          key={`${documentKey}:${generation}:${uri}`}
+          key={`${documentKey}:${generation}:${supportsModelContext}:${uri}`}
           ref={attachWebView}
           onContentProcessDidTerminate={restart}
           onRenderProcessGone={restart}

@@ -31,7 +31,7 @@ it.effect("cleanup pinned to a provider that cannot generate text uses the text 
           getProviders: Effect.succeed([
             {
               instanceId: acpSelection.instanceId,
-              driver: "acpRegistry",
+              driver: "writer",
               enabled: true,
               installed: true,
               supportsTextGeneration: false,
@@ -43,7 +43,7 @@ it.effect("cleanup pinned to a provider that cannot generate text uses the text 
         ServerSettings.layerTest({
           providerInstances: {
             [acpSelection.instanceId]: {
-              driver: "acpRegistry",
+              driver: "writer",
               enabled: true,
               config: { source: "local", commandPath: "acp-agent" },
             },

@@ -4,13 +4,8 @@
  */
 import {
   type BrowserImportFailureReason,
-  isRuntimeModeAbove,
-  managedCapabilityDenial as contractsManagedCapabilityDenial,
-  managedUpdatesDenial as contractsManagedUpdatesDenial,
-  type ManagedPolicySummary,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
-  type RuntimeMode,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
 } from "@t3tools/contracts";
@@ -63,119 +58,6 @@ export function projectCloneProgressSummary(
   if (snapshot.stalled) parts.push(resolve(msg("Stalled", { $context: "git clone progress" })));
   else if (snapshot.detail) parts.push(snapshot.detail);
   return parts.join(" · ");
-}
-
-/** @public */
-export function managedUpdatesMessage(
-  organization: string,
-  resolve: MFunctionType = mFallback,
-): string {
-  return resolve(msg("{organization} manages T3 Code updates.", { organization }));
-}
-
-/** @public */
-export function managedNightlyDeniedMessage(
-  organization: string,
-  resolve: MFunctionType = mFallback,
-): string {
-  return resolve(
-    msg("{organization} manages T3 Code updates. Only stable releases can be installed.", {
-      organization,
-    }),
-  );
-}
-
-/** @public */
-export function managedUpdatesDenial(
-  summary: ManagedPolicySummary | undefined,
-  resolve: MFunctionType = mFallback,
-): string | undefined {
-  return summary !== undefined && contractsManagedUpdatesDenial(summary) !== undefined
-    ? managedUpdatesMessage(summary.organization, resolve)
-    : undefined;
-}
-
-/** @public */
-export function managedRuntimeModeCeilingMessage(
-  organization: string,
-  ceiling: RuntimeMode,
-  resolve: MFunctionType = mFallback,
-): string {
-  switch (ceiling) {
-    case "approval-required":
-      return resolve(msg("{organization} limits threads to Supervised.", { organization }));
-    case "auto-accept-edits":
-      return resolve(msg("{organization} limits threads to Auto-accept edits.", { organization }));
-    case "auto":
-      return resolve(msg("{organization} limits threads to Auto.", { organization }));
-    case "full-access":
-      return resolve(msg("{organization} limits threads to Full access.", { organization }));
-  }
-}
-
-/** @public */
-export function managedRuntimeModeDenial(
-  summary: ManagedPolicySummary | undefined,
-  mode: RuntimeMode,
-  resolve: MFunctionType = mFallback,
-): string | undefined {
-  const ceiling = summary?.limits?.maxRuntimeMode;
-  return summary !== undefined && ceiling !== undefined && isRuntimeModeAbove(mode, ceiling)
-    ? managedRuntimeModeCeilingMessage(summary.organization, ceiling, resolve)
-    : undefined;
-}
-
-export type ManagedCapability =
-  | "remoteClients"
-  | "connect"
-  | "webhookTasks"
-  | "browserCookieImport"
-  | "previewTunnel";
-
-function managedCapabilityDeniedMessage(
-  organization: string,
-  capability: ManagedCapability,
-  resolve: MFunctionType,
-): string {
-  switch (capability) {
-    case "remoteClients":
-      return resolve(
-        msg("{organization}'s policy does not allow connecting from other devices.", {
-          organization,
-        }),
-      );
-    case "connect":
-      return resolve(msg("{organization}'s policy does not allow T3 Connect.", { organization }));
-    case "webhookTasks":
-      return resolve(
-        msg("{organization}'s policy does not allow webhook tasks.", { organization }),
-      );
-    case "browserCookieImport":
-      return resolve(
-        msg("{organization}'s policy does not allow importing browser cookies.", {
-          organization,
-        }),
-      );
-    case "previewTunnel":
-      return resolve(
-        msg(
-          "{organization}'s policy does not allow opening this machine's local servers on other devices.",
-          { organization },
-        ),
-      );
-  }
-}
-
-/** @public */
-export function managedCapabilityDenial(
-  summary: ManagedPolicySummary | undefined,
-  capability: ManagedCapability,
-  resolve: MFunctionType = mFallback,
-): string | undefined {
-  return summary !== undefined &&
-    contractsManagedCapabilityDenial(summary, capability) !== undefined
-    ? managedCapabilityDeniedMessage(summary.organization, capability, resolve)
-    : undefined;
 }
 
 const IDLE_COMPACTION_MODE_LABELS: Record<IdleCompactionMode | "default", string> = {
@@ -260,10 +142,6 @@ const INSTALL_HINTS = [
     },
   ),
   msg("Add a Bitbucket token in Settings → Source control & issues."),
-  msg("Install the Origin CLI with {install}, then run {login}.", {
-    install: "`curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`",
-    login: "`origin auth login`",
-  }),
   msg(
     "Install {fj} 0.6 or later from {fjUrl} and run {fjLogin}, or install {tea} 0.16 or later from {teaUrl} and run {teaLogin} for each Forgejo or Gitea server.",
     {
@@ -273,22 +151,6 @@ const INSTALL_HINTS = [
       tea: "`tea`",
       teaUrl: "https://gitea.com/gitea/tea",
       teaLogin: "`tea login add`",
-    },
-  ),
-  msg(
-    "Install the GitCafe CLI with {install}, then run {login}, save a token in Settings, or set {variable} on the server.",
-    {
-      install: "`bun install -g @gitcafe/cli`",
-      login: "`cafe auth login --host https://git.cafe/api`",
-      variable: "CAFE_TOKEN",
-    },
-  ),
-  msg(
-    "Install the TanStack Source CLI with {install}, then run {login}, save a token in Settings, or set {variable} on the server.",
-    {
-      install: "`curl -fsSL https://source.tanstack.com/install | sh`",
-      login: "`src auth login --web --hostname source.tanstack.com`",
-      variable: "SRC_TOKEN",
     },
   ),
 ];

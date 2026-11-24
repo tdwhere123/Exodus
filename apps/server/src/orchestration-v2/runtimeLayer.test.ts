@@ -79,7 +79,6 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -103,7 +102,6 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "../project/ScratchThreadPromotion.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ScheduledTasksTestkit from "../scheduledTasks/ScheduledTaskService.testkit.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as DeviceHost from "../device/DeviceHost.ts";
@@ -187,59 +185,17 @@ const alternateProviderInstance = {
     instanceId: alternateInstanceId,
   },
 } satisfies ProviderInstance;
-const claudeInstanceId = ProviderInstanceId.make("claude_test");
-const claudeDriver = ProviderDriverKind.make("claudeAgent");
-const claudeProviderInstance = {
-  ...providerInstance,
-  instanceId: claudeInstanceId,
-  driverKind: claudeDriver,
-  continuationIdentity: { driverKind: claudeDriver, continuationKey: "claude:test" },
-  displayName: "Claude test",
-  orchestrationAdapter: {
-    ...orchestrationAdapter,
-    instanceId: claudeInstanceId,
-    driver: claudeDriver,
-  },
-} satisfies ProviderInstance;
-
-const antigravityInstanceId = ProviderInstanceId.make("antigravity_test");
-const antigravityDriver = ProviderDriverKind.make("antigravity");
-const antigravityProviderInstance = {
-  ...providerInstance,
-  instanceId: antigravityInstanceId,
-  driverKind: antigravityDriver,
-  continuationIdentity: { driverKind: antigravityDriver, continuationKey: "antigravity:test" },
-  displayName: "Antigravity test",
-  orchestrationAdapter: {
-    ...orchestrationAdapter,
-    instanceId: antigravityInstanceId,
-    driver: antigravityDriver,
-    getCapabilities: () =>
-      Effect.succeed({
-        ...PiProviderCapabilitiesV2,
-        turns: { ...PiProviderCapabilitiesV2.turns, supportsNativeGoals: true },
-      }),
-  },
-} satisfies ProviderInstance;
 
 const layerTestProviderInstanceRegistry = Layer.merge(
   ModelManifest.layerTest,
   Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
     getInstance: (instanceId) =>
       Effect.succeed(
-        [
-          providerInstance,
-          alternateProviderInstance,
-          claudeProviderInstance,
-          antigravityProviderInstance,
-        ].find((instance) => instanceId === instance.instanceId),
+        [providerInstance, alternateProviderInstance].find(
+          (instance) => instanceId === instance.instanceId,
+        ),
       ),
-    listInstances: Effect.succeed([
-      providerInstance,
-      alternateProviderInstance,
-      claudeProviderInstance,
-      antigravityProviderInstance,
-    ]),
+    listInstances: Effect.succeed([providerInstance, alternateProviderInstance]),
     listUnavailable: Effect.succeed([]),
     streamChanges: Stream.empty,
     subscribeChanges: Effect.never,
@@ -379,23 +335,9 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerPlatformTest),
 );
 
-const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionReplayTest).pipe(
-  Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-  Layer.provide(layerCheckpointStoreTest),
-  Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
-  Layer.provide(layerTestProviderInstanceRegistry),
-  Layer.provide(layerGitWorkflowTest),
-  Layer.provide(layerProjectServiceTest),
-  Layer.provide(layerPlatformTest),
-);
-
 const layerScheduledTasksTest = ScheduledTasksTestkit.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      ManagedPolicy.layerTest(),
       Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
       // The orchestrator depends on this layer, so read the shell from its projection.
       Layer.unwrap(
@@ -3426,206 +3368,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   );
 });
 
-it.layer(layerLegacyImportTest)("OrchestrationV2 legacy import", (it) => {
-  it.effect("hydrates imported transcripts before commands and propagates hydration failures", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
-      const maintenance = yield* ProjectionReplay.ProjectionReplay;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-      const metadataThreadId = ThreadId.make("runtime-layer-legacy-metadata-thread");
-      const failureThreadId = ThreadId.make("runtime-layer-legacy-failure-thread");
-      const projectId = ProjectId.make("runtime-layer-legacy-project");
-
-      yield* sql`
-        INSERT INTO projection_projects (
-          project_id,
-          title,
-          workspace_root,
-          default_model_selection_json,
-          scripts_json,
-          created_at,
-          updated_at,
-          deleted_at
-        ) VALUES (
-          ${projectId},
-          'Legacy project',
-          '/tmp/runtime-layer-legacy-project',
-          '{"instanceId":"pi","model":"gpt-5.4"}',
-          '[]',
-          '2026-01-01T00:00:00.000Z',
-          '2026-01-04T00:00:00.000Z',
-          NULL
-        )
-      `;
-      yield* sql`
-        INSERT INTO projection_threads (
-          thread_id,
-          project_id,
-          title,
-          model_selection_json,
-          runtime_mode,
-          interaction_mode,
-          branch,
-          worktree_path,
-          latest_turn_id,
-          created_at,
-          updated_at,
-          archived_at,
-          settled_override,
-          settled_at,
-          deleted_at
-        ) VALUES
-          (
-            ${metadataThreadId},
-            ${projectId},
-            'Legacy metadata title',
-            '{"instanceId":"pi","model":"gpt-5.4"}',
-            'full-access',
-            'default',
-            'main',
-            '/tmp/runtime-layer-legacy-project',
-            NULL,
-            '2026-01-01T00:00:00.000Z',
-            '2026-01-04T00:00:00.000Z',
-            NULL,
-            NULL,
-            NULL,
-            NULL
-          ),
-          (
-            ${failureThreadId},
-            ${projectId},
-            'Legacy failure title',
-            '{"instanceId":"pi","model":"gpt-5.4"}',
-            'full-access',
-            'default',
-            'main',
-            '/tmp/runtime-layer-legacy-project',
-            NULL,
-            '2026-01-01T00:00:00.000Z',
-            '2026-01-04T00:00:00.000Z',
-            NULL,
-            NULL,
-            NULL,
-            NULL
-          )
-      `;
-      yield* sql`
-        INSERT INTO projection_thread_messages (
-          message_id,
-          thread_id,
-          turn_id,
-          role,
-          text,
-          attachments_json,
-          is_streaming,
-          created_at,
-          updated_at
-        ) VALUES
-          (
-            'message:runtime-layer-legacy:1',
-            ${metadataThreadId},
-            NULL,
-            'user',
-            'First imported question',
-            '[]',
-            0,
-            '2026-01-01T01:00:00.000Z',
-            '2026-01-01T01:00:00.000Z'
-          ),
-          (
-            'message:runtime-layer-legacy:2',
-            ${metadataThreadId},
-            NULL,
-            'assistant',
-            'First imported answer',
-            '[]',
-            0,
-            '2026-01-02T01:00:00.000Z',
-            '2026-01-02T01:00:00.000Z'
-          ),
-          (
-            'message:runtime-layer-legacy:3',
-            ${metadataThreadId},
-            NULL,
-            'user',
-            'Latest imported question',
-            '[]',
-            0,
-            '2026-01-03T01:00:00.000Z',
-            '2026-01-03T01:00:00.000Z'
-          ),
-          (
-            'message:runtime-layer-legacy:failure',
-            ${failureThreadId},
-            NULL,
-            'user',
-            'Imported context must load before archive',
-            '[]',
-            0,
-            '2026-01-03T01:00:00.000Z',
-            '2026-01-03T01:00:00.000Z'
-          )
-      `;
-
-      yield* importer.reconcileShells;
-      assert.isTrue((yield* maintenance.verify).valid);
-
-      yield* threadManagement.dispatch({
-        type: "thread.metadata.update",
-        commandId: CommandId.make("runtime-layer-legacy-metadata-update"),
-        threadId: metadataThreadId,
-        title: "Updated after import",
-      });
-      const updatedProjection = yield* threadManagement.getThreadProjection(metadataThreadId);
-      assert.equal(updatedProjection.thread.title, "Updated after import");
-      assert.deepEqual(
-        updatedProjection.messages.map((message) => message.text),
-        ["First imported question", "First imported answer", "Latest imported question"],
-      );
-
-      yield* sql`
-        ALTER TABLE projection_thread_messages
-        RENAME TO projection_thread_messages_unavailable
-      `;
-      const { projectionFailure, hydrationFailure } = yield* Effect.all({
-        projectionFailure: threadManagement.getThreadProjection(failureThreadId).pipe(Effect.flip),
-        hydrationFailure: threadManagement
-          .dispatch({
-            type: "thread.archive",
-            commandId: CommandId.make("runtime-layer-legacy-failed-archive"),
-            threadId: failureThreadId,
-          })
-          .pipe(Effect.flip),
-      }).pipe(
-        Effect.ensuring(
-          sql`
-            ALTER TABLE projection_thread_messages_unavailable
-            RENAME TO projection_thread_messages
-          `.pipe(Effect.orDie),
-        ),
-      );
-      assert.instanceOf(projectionFailure, Orchestrator.OrchestratorProjectionError);
-      assert.instanceOf(projectionFailure.cause, LegacyV1ThreadImporter.LegacyV1ThreadImportError);
-      assert.instanceOf(hydrationFailure, Orchestrator.OrchestratorDispatchError);
-      assert.instanceOf(hydrationFailure.cause, LegacyV1ThreadImporter.LegacyV1ThreadImportError);
-
-      const projectionAfterFailure = yield* orchestrator.getThreadProjection(failureThreadId);
-      assert.isNull(projectionAfterFailure.thread.archivedAt);
-
-      yield* threadManagement.dispatch({
-        type: "thread.archive",
-        commandId: CommandId.make("runtime-layer-legacy-retried-archive"),
-        threadId: failureThreadId,
-      });
-      const projectionAfterRetry = yield* threadManagement.getThreadProjection(failureThreadId);
-      assert.isNotNull(projectionAfterRetry.thread.archivedAt);
-    }),
-  );
-});
-
 const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input: {
   readonly threadId: ThreadId;
   readonly key: string;
@@ -4168,25 +3910,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.deepEqual(
         (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.map((link) => link.number),
         [2, 3, 4],
-      );
-      for (const [index, route] of ["pull", "pulls"].entries()) {
-        yield* orchestrator.dispatch({
-          type: "thread.pull-request.link",
-          commandId: CommandId.make(`gitcafe-pr-link-${index}`),
-          threadId,
-          host: "git.cafe",
-          repository: "pingdotgg/t3code",
-          number: 21353 + index,
-          url: `https://git.cafe/pingdotgg/t3code/${route}/${21353 + index}`,
-          source: "manual",
-        });
-      }
-      assert.isTrue((yield* maintenance.rebuild).valid);
-      assert.deepEqual(
-        (yield* orchestrator.getThreadShell(threadId))?.pullRequests
-          ?.filter((link) => link.host === "git.cafe")
-          .map((link) => link.url),
-        [21353, 21354].map((number) => `https://git.cafe/pingdotgg/t3code/pulls/${number}`),
       );
     }),
   );
@@ -10432,118 +10155,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       );
       assert.deepEqual(wake?.modelSelection, modelSelection);
       assert.equal(wake?.providerThreadId, active?.providerThreadId);
-    }),
-  );
-
-  it.effect.each(["", "pause", "resume", "clear", "edit"])(
-    "refuses unsupported Antigravity goal controls: %s",
-    (control) =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const threadId = ThreadId.make(`antigravity-goal-control-${control}`);
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make(`${threadId}:create`),
-          threadId,
-          projectId: ProjectId.make(`${threadId}:project`),
-          createdBy: "user",
-          creationSource: "web",
-          title: "Native goal",
-          modelSelection: { ...modelSelection, instanceId: antigravityInstanceId },
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: process.cwd(),
-        });
-        const sequence = yield* orchestrator.getThreadEventSequence(threadId);
-        const refused = yield* Effect.flip(
-          orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`${threadId}:goal`),
-            threadId,
-            messageId: MessageId.make(`${threadId}:goal`),
-            text: `/goal ${control}`,
-            attachments: [],
-            dispatchMode: { type: "start_immediately" },
-            createdBy: "user",
-            creationSource: "web",
-          }),
-        );
-        assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
-        assert.equal(
-          refused.cause,
-          "Antigravity accepts /goal followed by an objective. Interrupt the running turn, then ask Antigravity to stop the current goal.",
-        );
-        assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
-      }),
-  );
-
-  it.effect("checks a queued goal pause against the model picked ahead of it", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const threadId = ThreadId.make("runtime-layer-goal-pause-behind-queued-pick");
-      const claudeSelection = { ...modelSelection, instanceId: claudeInstanceId };
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make(`${threadId}:create`),
-        threadId,
-        projectId: ProjectId.make(`${threadId}:project`),
-        createdBy: "user",
-        creationSource: "web",
-        title: "Goal pause behind a pick",
-        modelSelection: claudeSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: process.cwd(),
-      });
-      for (const [key, selection] of [
-        ["active", claudeSelection],
-        ["picked", modelSelection],
-      ] as const) {
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:${key}`),
-          threadId,
-          messageId: MessageId.make(`${threadId}:${key}`),
-          text: key,
-          attachments: [],
-          modelSelection: selection,
-          dispatchMode: { type: key === "active" ? "start_immediately" : "queue_after_active" },
-          createdBy: "user",
-          creationSource: "web",
-        });
-      }
-      const sendGoal = (key: string, text: string, deliveryIntent?: "auto") =>
-        orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`${threadId}:${key}`),
-          threadId,
-          messageId: MessageId.make(`${threadId}:${key}`),
-          text,
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          ...(deliveryIntent === undefined ? {} : { deliveryIntent }),
-          createdBy: "agent",
-          creationSource: "mcp",
-        });
-      // It runs after the pick, on a provider that can pause goals.
-      yield* sendGoal("pause", "/goal pause");
-      // A resume stops the active run and starts before the pick, so the thread's
-      // Claude instance still refuses it.
-      const sequence = yield* orchestrator.getThreadEventSequence(threadId);
-      const refused = yield* Effect.flip(sendGoal("resume", "/goal resume", "auto"));
-      assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
-      assert.equal(
-        refused.cause,
-        "Claude goals cannot be paused or resumed. Send /goal clear to remove the goal.",
-      );
-      assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
-
-      const pause = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-        (run) => run.userMessageId === MessageId.make(`${threadId}:pause`),
-      );
-      assert.deepEqual(pause?.modelSelection, modelSelection);
     }),
   );
 

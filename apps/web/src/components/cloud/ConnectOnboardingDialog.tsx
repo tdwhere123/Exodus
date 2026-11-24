@@ -1,6 +1,5 @@
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
-import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   AuthAccessWriteScope,
   AuthRelayReadScope,
@@ -28,7 +27,6 @@ import {
   usePrimaryEnvironment,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
-import { usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import {
   environmentSession,
   readEnvironmentCanConfigureRelay,
@@ -90,12 +88,9 @@ function ConfiguredConnectOnboardingDialog() {
       : environmentSession.sessionStateAtom(primaryEnvironmentId),
   );
   const canConfigureRelay = useEnvironmentCanConfigureRelay(primaryEnvironmentId);
-  // A policy that turns Connect off leaves nothing to publish; reaching other devices still works.
-  const connectAllowed =
-    managedCapabilityDenial(usePrimaryManagedPolicy(), "connect") === undefined;
   const canReadRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(primaryEnvironmentId, AuthRelayWriteScope);
-  const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay && connectAllowed;
+  const canManageRelay = canReadRelay && canWriteRelay && canConfigureRelay;
   const canRequireDeviceApproval = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
   const deviceApprovalRequired =
     usePrimaryEnvironment()?.serverConfig?.settings.requireConnectDeviceApproval === true;

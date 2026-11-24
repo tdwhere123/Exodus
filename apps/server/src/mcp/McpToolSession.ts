@@ -80,7 +80,7 @@ export interface McpToolSession {
 
 /**
  * One initialized MCP session over T3 Code's HTTP endpoint, terminated when
- * the scope closes. Used by `t3 thread`, `t3 workflow`, and `t3 feedback`.
+ * the scope closes. Used by `t3 thread` and `t3 workflow`.
  */
 export const mcpToolSession = (
   options: McpToolSessionOptions,

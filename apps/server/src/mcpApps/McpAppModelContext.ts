@@ -111,15 +111,3 @@ export const layer = Layer.effect(
     return McpAppModelContext.of({ set, forThread });
   }),
 );
-
-export const layerEmpty = Layer.succeed(
-  McpAppModelContext,
-  McpAppModelContext.of({
-    set: Effect.fn("McpAppModelContext.set")(function () {
-      return Effect.void;
-    }),
-    forThread: Effect.fn("McpAppModelContext.forThread")(function () {
-      return Effect.succeed([]);
-    }),
-  }),
-);

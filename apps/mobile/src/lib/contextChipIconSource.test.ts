@@ -26,7 +26,7 @@ describe("modelChipIcon", () => {
       "https://cdn.agentclientprotocol.com/registry/v1/latest/devin.svg",
       "https://x.test/icon.SVG?v=2",
     ]) {
-      expect(modelChipIcon({ driver: "acpRegistry", iconUrl })).toEqual({
+      expect(modelChipIcon({ driver: "unknown", iconUrl })).toEqual({
         source: "bot.png",
         tintsIcon: true,
       });

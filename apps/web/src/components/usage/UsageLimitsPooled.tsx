@@ -153,10 +153,7 @@ function SegmentPopover({
   const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
-  const where =
-    account.environments.length > 0
-      ? account.environments.map((environment) => environment.label).join(", ")
-      : account.sourceLabel;
+  const where = account.environments.map((environment) => environment.label).join(", ");
   const choices =
     redeem && account.redeem && account.limits.resetCredits?.availableCount
       ? resetCreditChoices(account.limits.resetCredits, account.redeem.input, now, true, m)
@@ -184,17 +181,7 @@ function SegmentPopover({
         {account.plan ? (
           <Row label={gt("Plan", { $context: "subscription plan" })}>{account.plan}</Row>
         ) : null}
-        {where ? (
-          <Row
-            label={
-              account.environments.length > 0
-                ? gt("Signed in")
-                : gt("Via", { $context: "signed in through a source" })
-            }
-          >
-            {where}
-          </Row>
-        ) : null}
+        <Row label={gt("Signed in")}>{where}</Row>
       </div>
       <div className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
         <Row label={gt("Left", { $context: "remaining usage" })}>{remaining}%</Row>

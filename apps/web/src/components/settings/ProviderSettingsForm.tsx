@@ -234,12 +234,6 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
       "Reaches every repository your Atlassian account can. Give it read and write access to repositories and pull requests, plus read:user:bitbucket and read:workspace:bitbucket.",
     ),
   ],
-  [
-    "A git.cafe token, used before CAFE_TOKEN and the cafe login, so GitCafe works without the CLI signed in.",
-    msg(
-      "A git.cafe token, used before CAFE_TOKEN and the cafe login, so GitCafe works without the CLI signed in.",
-    ),
-  ],
   ["e.g. --chrome", msg("e.g. --chrome")],
   ["e.g. 300000", msg("e.g. 300000")],
   ["Optional", msg("Optional", { $context: "placeholder of an optional settings field" })],
@@ -399,8 +393,6 @@ interface ProviderSettingsFormProps {
   readonly idPrefix: string;
   readonly variant: "card" | "dialog" | "settings";
   readonly onChange: (nextConfig: Record<string, unknown> | undefined) => void;
-  /** Config keys an administrator's policy pins, shown inert with the reason. */
-  readonly managed?: { readonly keys: ReadonlySet<string>; readonly reason: string } | undefined;
   /** Where the secret providers offered for `SettingsSecretValue` fields are configured. */
   readonly environmentId?: EnvironmentId | undefined;
 }
@@ -563,7 +555,6 @@ interface ProviderSettingsFieldRowProps {
   readonly idPrefix: string;
   readonly variant: ProviderSettingsFormProps["variant"];
   readonly onChange: ProviderSettingsFormProps["onChange"];
-  readonly managedReason?: string | undefined;
   readonly environmentId: EnvironmentId | undefined;
 }
 
@@ -573,7 +564,6 @@ function ProviderSettingsFieldRow({
   idPrefix,
   variant,
   onChange,
-  managedReason,
   environmentId,
 }: ProviderSettingsFieldRowProps) {
   const gt = useGT();
@@ -673,7 +663,6 @@ function ProviderSettingsFieldRow({
           field.description ? <span id={descriptionId}>{field.description}</span> : undefined
         }
         control={control}
-        managed={managedReason}
       />
     );
   }
@@ -782,7 +771,6 @@ export function ProviderSettingsForm({
   idPrefix,
   variant,
   onChange,
-  managed,
   environmentId,
 }: ProviderSettingsFormProps) {
   const resolve = useMessages();
@@ -802,7 +790,6 @@ export function ProviderSettingsForm({
           idPrefix={idPrefix}
           variant={variant}
           onChange={onChange}
-          managedReason={managed?.keys.has(field.key) ? managed.reason : undefined}
           environmentId={environmentId}
         />
       ))}

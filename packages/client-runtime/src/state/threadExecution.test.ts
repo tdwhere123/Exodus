@@ -806,7 +806,7 @@ describe("formatModelSelectionEffort", () => {
       [{ id: "thought_level", value: "high" }],
     );
     const customSelection = createModelSelection(
-      ProviderInstanceId.make("acpRegistry"),
+      ProviderInstanceId.make("custom-agent"),
       "acp-custom-agent",
       [{ id: "custom_thinking_mode", value: "deep" }],
     );

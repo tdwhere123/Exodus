@@ -4,11 +4,15 @@ import {
   EnvironmentId,
   IssueTrackerKind,
   ORCHESTRATION_V2_WS_METHODS,
+  ProviderDriverKind,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   WS_METHODS,
   type IssueDetail,
   type IssueRef,
+  type ModelSelection,
+  type ServerProvider,
   type ThreadIssueLink,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -46,13 +50,54 @@ import {
   dispatchedCommands,
   emitThreadEvent,
   hasPendingAssetUrl,
-  installFakeEnvironment,
+  installFakeEnvironment as installEnvironment,
   rejectPendingCommand,
   threadWithHistory,
   threadWithQuestion,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, fakeTimers, render } from "../../test/render";
+
+const PI = ProviderInstanceId.make("pi");
+const PI_MODEL: ModelSelection = { instanceId: PI, model: "claude-opus-4-8" };
+const PI_PROVIDER: ServerProvider = {
+  instanceId: PI,
+  driver: ProviderDriverKind.make("pi"),
+  enabled: true,
+  installed: true,
+  version: "1.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-03-17T19:12:28.000Z",
+  models: [
+    { slug: "claude-opus-4-8", name: "Claude Opus 4.8", isCustom: false, capabilities: null },
+  ],
+  slashCommands: [],
+  skills: [],
+};
+
+function withPiThread(thread: FakeThread): FakeThread {
+  return {
+    ...thread,
+    modelSelection: PI_MODEL,
+    runs: thread.runs.map((run) => ({
+      ...run,
+      providerInstanceId: PI,
+      modelSelection: PI_MODEL,
+    })),
+  };
+}
+
+function installFakeEnvironment(
+  fixtures: ReadonlyArray<FakeThread>,
+  options?: Parameters<typeof installEnvironment>[1],
+) {
+  return installEnvironment(fixtures.map(withPiThread), {
+    ...options,
+    providers: options?.providers ?? [PI_PROVIDER],
+  });
+}
 
 const PNG = Uint8Array.from(
   atob(

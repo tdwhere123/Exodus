@@ -17,9 +17,6 @@ and modes you choose in a draft keep their permissions.
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about others. |
 | **Full access**       | Allows commands and edits without approval prompts.                                   |
 
-An administrator can cap the modes available on a machine with a
-[managed policy](./managed-policy.md#permission-modes); modes above the cap show who manages them.
-
 Approve or reject requests in the conversation to let the agent continue. Permission modes do
 not prevent the agent from asking questions about the task. Subagent approval requests appear in
 the parent conversation with the subagent's name, so you can respond without switching threads.
@@ -44,9 +41,6 @@ thread set to a mode its fx lacks runs in **Supervised**.
 Grok offers no **Auto-accept edits**. A Grok thread already set to it runs in **Supervised**. Grok
 file-change approvals offer **Allow all edits this session**. Its command approvals have no
 session-wide choice, because Grok would remember that command for the whole project.
-
-ACP Registry agents run their own tools in their own mode; T3 Code answers their approval requests
-by the permission mode. See [ACP Registry permissions](./providers-acp.md#permissions-and-terminals).
 
 In **Full access**, commands that Codex's dangerous-command check would ask about run without
 asking. Codex still asks before network access its managed network settings don't allow, unless

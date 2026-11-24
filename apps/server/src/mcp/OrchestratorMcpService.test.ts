@@ -49,7 +49,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
-import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -3316,12 +3315,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         });
         const layerThreads = ThreadManagementService.layer.pipe(
           Layer.provideMerge(layerOrchestrator),
-          Layer.provide(
-            LegacyV1ThreadImporter.layer.pipe(
-              Layer.provide(layerOrchestrator),
-              Layer.provide(layerDatabase),
-            ),
-          ),
           Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
           Layer.provideMerge(layerSettings),
         );
@@ -3499,12 +3492,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         });
         const layerThreads = ThreadManagementService.layer.pipe(
           Layer.provideMerge(layerOrchestrator),
-          Layer.provide(
-            LegacyV1ThreadImporter.layer.pipe(
-              Layer.provide(layerOrchestrator),
-              Layer.provide(layerDatabase),
-            ),
-          ),
           Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
           Layer.provideMerge(layerSettings),
         );
@@ -4627,8 +4614,12 @@ describe("OrchestratorMcpService provider resolution", () => {
             expected: { instanceId: peerId, model: inherited.model, options: override },
           },
           {
-            name: "Antigravity model with a thinking suffix",
-            target: { providerInstanceId: antigravityId, model: "gemini-4-neon-high" },
+            name: "Antigravity model with explicit thinking",
+            target: {
+              providerInstanceId: antigravityId,
+              model: "gemini-4-neon",
+              options: { thought_level: "high" },
+            },
             expected: {
               instanceId: antigravityId,
               model: "gemini-4-neon",
@@ -4636,21 +4627,8 @@ describe("OrchestratorMcpService provider resolution", () => {
             },
           },
           {
-            name: "explicit Antigravity thinking overrides the suffix",
-            target: {
-              providerInstanceId: antigravityId,
-              model: "gemini-4-neon-high",
-              options: { thought_level: "medium" },
-            },
-            expected: {
-              instanceId: antigravityId,
-              model: "gemini-4-neon",
-              options: [{ id: "thought_level", value: "medium" }],
-            },
-          },
-          {
-            name: "clear Antigravity suffix options",
-            target: { providerInstanceId: antigravityId, model: "gemini-4-neon-high", options: {} },
+            name: "clear Antigravity options",
+            target: { providerInstanceId: antigravityId, model: "gemini-4-neon", options: {} },
             expected: { instanceId: antigravityId, model: "gemini-4-neon", options: [] },
           },
           {

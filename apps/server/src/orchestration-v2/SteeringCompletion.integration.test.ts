@@ -1336,27 +1336,6 @@ it.effect("restarts the turn for an image when native steering takes text only",
       const before = yield* orchestrator.getThreadProjection(threadId);
       const originalStart = before.runs[0]!.startedAt;
       assert.isNotNull(originalStart);
-      // A feedback card the run showed before the restart, still waiting for the user.
-      const card = {
-        type: "feedback_request.record" as const,
-        threadId,
-        runId: before.runs[0]!.id,
-        nodeId: before.runs[0]!.rootNodeId!,
-        turnItemId: TurnItemId.make("turn-item:feedback-request:steer"),
-        preview: {
-          kind: "bug" as const,
-          subject: "general",
-          expected: "a",
-          actual: "b",
-          workaround: "",
-          trace: null,
-        },
-      };
-      yield* orchestrator.dispatch({
-        ...card,
-        commandId: CommandId.make("feedback-pending"),
-        feedbackStatus: "pending",
-      });
       yield* TestClock.adjust("10 seconds");
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -1397,21 +1376,6 @@ it.effect("restarts the turn for an image when native steering takes text only",
           ["look at this", 1],
         ],
       );
-      // The restart replaced the root, and the user's answer can still close the card.
-      assert.notEqual(after.runs[0]?.rootNodeId, card.nodeId);
-      yield* orchestrator.dispatch({
-        ...card,
-        commandId: CommandId.make("feedback-sent"),
-        feedbackStatus: "sent",
-      });
-      const closed = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
-        (item) => item.id === card.turnItemId,
-      );
-      assert.deepInclude(closed, {
-        status: "completed",
-        feedbackStatus: "sent",
-        nodeId: card.nodeId,
-      });
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -2718,143 +2682,6 @@ it.effect("steers a deferred agent message on a pick made while it waited", () =
         assert.deepEqual(
           (yield* orchestrator.getThreadProjection(threadId)).thread.modelSelection,
           composerSelection,
-        );
-      }).pipe(Effect.provide(layer));
-    }),
-  ),
-);
-
-const claudeSelection = {
-  instanceId: ProviderInstanceId.make("claudeAgent"),
-  model: "claude-test",
-};
-const claudeAdapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
-  instanceId: claudeSelection.instanceId,
-  driver: ProviderDriverKind.make("claudeAgent"),
-  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
-  openSession: () => Effect.die("the Claude instance never starts a turn here"),
-};
-
-// Queues a scheduled delivery behind the Pi turn, stops that turn (Stop holds the queue), then
-// switches the thread to Claude: a thread changes instance only while no run is active.
-const scheduledDeliveryAfterClaudeSwitch = (name: string, text: string) =>
-  Effect.gen(function* () {
-    const harness = yield* nextTurnSelectionHarness(
-      name,
-      false,
-      true,
-      Effect.void,
-      true,
-      undefined,
-      undefined,
-      [claudeAdapter],
-    );
-    const queueAndSwitch = Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const threadId = yield* harness.startFirstTurn;
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("scheduled"),
-        threadId,
-        messageId: MessageId.make("message:scheduled"),
-        scheduledTaskId: ScheduledTaskId.make("task:scheduled"),
-        text,
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "user",
-        creationSource: "web",
-      });
-      const queuedRun = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-        (run) => run.status === "queued",
-      )!;
-      assert.equal(queuedRun.providerInstanceId, instanceId);
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const first = harness.started[0]!;
-      yield* orchestrator.dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make("stop"),
-        threadId,
-        runId: first.runId,
-        holdQueue: true,
-      });
-      yield* worker.drain();
-      const stopped = (yield* orchestrator.getThreadProjection(threadId)).runs;
-      assert.equal(stopped.find((run) => run.id === first.runId)?.status, "interrupted");
-      const held = stopped.find((run) => run.id === queuedRun.id);
-      assert.equal(held?.status, "queued");
-      assert.isTrue(held?.queueHeld);
-      yield* orchestrator.dispatch({
-        type: "thread.model-selection.set",
-        commandId: CommandId.make("select-claude"),
-        threadId,
-        modelSelection: claudeSelection,
-      });
-      return { threadId, queuedRun };
-    });
-    return { ...harness, queueAndSwitch };
-  });
-
-it.effect("checks an edited scheduled /goal against the thread's current provider", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { layer, queueAndSwitch } = yield* scheduledDeliveryAfterClaudeSwitch(
-        "edit-scheduled-goal",
-        "scheduled",
-      );
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const { threadId, queuedRun } = yield* queueAndSwitch;
-        const editError = yield* orchestrator
-          .dispatch({
-            type: "queued-run.edit",
-            commandId: CommandId.make("edit"),
-            threadId,
-            runId: queuedRun.id,
-            text: "/goal pause",
-          })
-          .pipe(Effect.flip);
-
-        assert.match(String(editError.cause), /Claude goals cannot be paused or resumed/);
-        assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).messages.find(
-            (message) => message.id === queuedRun.userMessageId,
-          )?.text,
-          "scheduled",
-        );
-      }).pipe(Effect.provide(layer));
-    }),
-  ),
-);
-
-it.effect("checks a queued scheduled /goal against the thread's current provider at start", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { started, layer, queueAndSwitch } = yield* scheduledDeliveryAfterClaudeSwitch(
-        "start-scheduled-goal",
-        "/goal pause",
-      );
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const { threadId, queuedRun } = yield* queueAndSwitch;
-        yield* orchestrator.dispatch({
-          type: "queue.resume",
-          commandId: CommandId.make("resume"),
-          threadId,
-        });
-        yield* orchestrator.resumeQueuedRuns;
-        yield* worker.drain();
-
-        const projection = yield* orchestrator.getThreadProjection(threadId);
-        const failure = projection.turnItems.find(
-          (item) => item.type === "error" && item.runId === queuedRun.id,
-        );
-        assert.equal(started.length, 1);
-        assert.equal(projection.runs.find((run) => run.id === queuedRun.id)?.status, "failed");
-        assert.equal(
-          failure?.type === "error" ? failure.failure.code : null,
-          "queued_start_failed",
         );
       }).pipe(Effect.provide(layer));
     }),

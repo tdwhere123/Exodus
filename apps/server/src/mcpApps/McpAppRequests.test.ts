@@ -66,24 +66,28 @@ const app = {
 const storedContext = new Map<string, string>();
 
 function makeLayer(input: {
-  readonly item: OrchestrationV2TurnItem | null;
+  readonly item?: OrchestrationV2TurnItem | null;
   readonly mcpApps?: ProviderAdapter.ProviderAdapterV2McpApps;
   readonly live?: boolean;
+  readonly modelContext?: boolean;
 }) {
+  const { item } = input;
   return McpAppRequests.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(McpAppModelContext.McpAppModelContext)({
-          set: (entry) =>
-            Effect.sync(() => {
-              const key = `${entry.threadId}/${entry.itemId}`;
-              if (entry.text.trim() === "") storedContext.delete(key);
-              else storedContext.set(key, entry.text);
-            }),
-        }),
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getTurnItem: () => Effect.succeed(input.item),
-        }),
+        input.modelContext === true
+          ? Layer.mock(McpAppModelContext.McpAppModelContext)({
+              set: (entry) =>
+                Effect.sync(() => {
+                  const key = `${entry.threadId}/${entry.itemId}`;
+                  if (entry.text.trim() === "") storedContext.delete(key);
+                  else storedContext.set(key, entry.text);
+                }),
+            })
+          : Layer.empty,
+        Layer.mock(Orchestrator.OrchestratorV2)(
+          item === undefined ? {} : { getTurnItem: () => Effect.succeed(item) },
+        ),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: (id: ThreadId) =>
             Effect.succeed({
@@ -215,6 +219,23 @@ describe("McpAppRequests", () => {
     ),
   );
 
+  it.effect("rejects model context updates before looking up the app when disabled", () =>
+    Effect.gen(function* () {
+      const requests = yield* McpAppRequests.McpAppRequests;
+      const error = yield* requests
+        .updateModelContext({
+          threadId,
+          itemId,
+          conversationThreadId: threadId,
+          content: [{ type: "text", text: "Unsupported update" }],
+        })
+        .pipe(Effect.flip);
+      assert.equal(error._tag, "McpAppRequestError");
+      assert.equal(error.reason, "model-context-unsupported");
+      assert.equal(error.message, "MCP app model context updates are not enabled.");
+    }).pipe(Effect.provide(makeLayer({}))),
+  );
+
   it.effect("keeps each app's latest model context, without a live session", () =>
     Effect.gen(function* () {
       const requests = yield* McpAppRequests.McpAppRequests;
@@ -250,7 +271,11 @@ describe("McpAppRequests", () => {
       );
       yield* requests.updateModelContext(own);
       assert.isFalse(storedContext.has(`${threadId}/${itemId}`));
-    }).pipe(Effect.provide(makeLayer({ item: appItem({ t3McpApp: app }), live: false }))),
+    }).pipe(
+      Effect.provide(
+        makeLayer({ item: appItem({ t3McpApp: app }), live: false, modelContext: true }),
+      ),
+    ),
   );
 
   it.effect("stores a fork's model context under the fork, and refuses unrelated threads", () =>
@@ -283,6 +308,10 @@ describe("McpAppRequests", () => {
         content,
       });
       assert.isTrue(storedContext.has(`${deepForkId(70)}/${itemId}`));
-    }).pipe(Effect.provide(makeLayer({ item: appItem({ t3McpApp: app }), live: false }))),
+    }).pipe(
+      Effect.provide(
+        makeLayer({ item: appItem({ t3McpApp: app }), live: false, modelContext: true }),
+      ),
+    ),
   );
 });

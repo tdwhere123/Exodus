@@ -155,10 +155,6 @@ vi.mock(import("./settingsLayout"), async (original) => ({
     </div>
   )) as never,
 }));
-vi.mock(import("./UsageProviderSettings"), async (original) => ({
-  ...(await original()),
-  UsageProviderSettings: (() => null) as never,
-}));
 vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
   ...(await original()),
   ProviderUpdatesAction: (() => null) as never,
@@ -379,9 +375,26 @@ describe("EnvironmentProviderSettings routing", () => {
 describe("EnvironmentProviderSettings provider list", () => {
   it("selects a provider when its row is clicked near the edge", async () => {
     await setup();
-    await setProviders([provider()]);
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [customId]: {
+          driver: ProviderDriverKind.make("pi"),
+          enabled: true,
+          displayName: "Work",
+        },
+      },
+    };
+    await setProviders([
+      provider(),
+      {
+        ...provider(),
+        instanceId: customId,
+        displayName: "Work",
+      },
+    ]);
     await using _screen = await render(panel());
-    const select = page.getByRole("button", { name: "Select Pi" });
+    const select = page.getByRole("button", { name: "Select Work" });
     await expect.element(select).toHaveAttribute("aria-pressed", "false");
     const row = page.elementLocator(select.element().closest('[data-slot="settings-row"]')!);
 

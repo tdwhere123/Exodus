@@ -20,7 +20,6 @@ import {
   AuthRelayWriteScope,
   CommandId,
   AuthOrchestrationOperateScope,
-  isManagedDriverAllowed,
   ProviderDriverKind,
 } from "@t3tools/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
@@ -74,7 +73,6 @@ import { newProjectId } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { managedTelemetryOffMessage, useManagedPolicy } from "../../state/managedPolicy";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
@@ -130,9 +128,9 @@ export function WelcomePage({
     isPrimary,
     cloud: hasCloudPublicConfig(),
     canShare: canReadRelay && canWriteRelay,
-    policy: useManagedPolicy(environmentId),
   });
-  const scans = useProjectScans([environmentId]);
+  const [discoveryRequested, setDiscoveryRequested] = useState(false);
+  const scans = useProjectScans(discoveryRequested ? [environmentId] : []);
   const [storedSelection, storeSelection] = useLocalStorage(
     welcomeImportSelectionKey(environmentId),
     null,
@@ -240,7 +238,7 @@ export function WelcomePage({
   const selected = projectImport.canWrite ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
-    keepChoicesRef.current = scans.some((scan) => scan.data === null);
+    keepChoicesRef.current = scans[0]?.data == null;
     if (selected.length === 0) {
       projectImport.finishAfterImport();
       return;
@@ -284,6 +282,7 @@ export function WelcomePage({
                 scan={scans[0]}
                 projectImport={projectImport}
                 isImporting={isImporting}
+                onDiscover={() => setDiscoveryRequested(true)}
               />
               {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
             </div>
@@ -317,7 +316,7 @@ export function WelcomePage({
                 </Button>
               </div>
             </div>
-            <TelemetryNotice environmentId={environmentId} />
+            <PrivacyNotice />
           </div>
         </div>
       </div>
@@ -325,41 +324,21 @@ export function WelcomePage({
   );
 }
 
-function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const messages = useMessages();
-  const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
+function PrivacyNotice() {
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
-      {telemetryOff === undefined ? (
-        <T>
-          T3 Code collects anonymous usage data to improve the app. To opt out, see the{" "}
-          <a
-            className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-            href={PRIVACY_POLICY_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            privacy policy
-          </a>
-          .
-        </T>
-      ) : (
-        <>
-          {telemetryOff}{" "}
-          <T>
-            See the{" "}
-            <a
-              className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-              href={PRIVACY_POLICY_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              privacy policy
-            </a>
-            .
-          </T>
-        </>
-      )}
+      <T>
+        T3 Code does not collect anonymous product usage data. See the{" "}
+        <a
+          className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+          href={PRIVACY_POLICY_URL}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          privacy policy
+        </a>
+        .
+      </T>
     </p>
   );
 }
@@ -393,7 +372,6 @@ function RowIcon({ children }: { readonly children: ReactNode }) {
 function useWelcomeAgents(environmentId: EnvironmentId) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const managedPolicy = serverConfig?.managedPolicy;
   return {
     providers,
     serverConfig,
@@ -401,7 +379,6 @@ function useWelcomeAgents(environmentId: EnvironmentId) {
       providers == null ? null : filterPiRuntimeProviders(providers),
       serverConfig?.settings,
       agentName,
-      (provider) => isManagedDriverAllowed(managedPolicy, provider.driver),
     ),
   };
 }
@@ -417,7 +394,6 @@ function AgentsSection({
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly isPrimary: boolean;
-  // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
   const { serverConfig, checking, found, available } = useWelcomeAgents(environmentId);
@@ -615,10 +591,12 @@ function ProjectsSection({
   scan,
   projectImport,
   isImporting,
+  onDiscover,
 }: {
   readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
   readonly projectImport: ReturnType<typeof useProjectImport>;
   readonly isImporting: boolean;
+  readonly onDiscover: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -634,7 +612,22 @@ function ProjectsSection({
     setSelectedKeys,
     visibleImportError,
   } = projectImport;
-  if (scan === undefined) return null;
+  if (scan === undefined) {
+    return (
+      <WelcomeSection title={gt("Projects")}>
+        <div className="flex min-h-10 items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            <T>
+              Find projects in your <Var>{importSourcesLabel}</Var> history.
+            </T>
+          </p>
+          <Button variant="outline" size="sm" disabled={isImporting} onClick={onDiscover}>
+            <T>Scan for projects</T>
+          </Button>
+        </div>
+      </WelcomeSection>
+    );
+  }
   if (scan.isPending && candidates.length === 0) {
     return (
       <WelcomeSection title={gt("Projects")}>
@@ -665,13 +658,13 @@ function ProjectsSection({
     );
   }
   if (candidates.length === 0) {
-    return scan.data?.truncated ? (
+    return (
       <WelcomeSection title={gt("Projects")}>
         <p className="text-xs leading-10 text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
+          {scan.data?.truncated ? m(SCAN_LIMIT_MESSAGE) : gt("No projects found.")}
         </p>
       </WelcomeSection>
-    ) : null;
+    );
   }
 
   const allKeys = candidates.map((candidate) => candidate.key);
@@ -693,9 +686,7 @@ function ProjectsSection({
               checked={canWrite && selected.length > 0}
               indeterminate={canWrite && partial}
               disabled={isImporting || !canWrite}
-              onCheckedChange={(checked) =>
-                setSelectedKeys(new Set(checked ? defaultKeys : []), { optedOut: !checked })
-              }
+              onCheckedChange={(checked) => setSelectedKeys(new Set(checked ? defaultKeys : []))}
             />
           </RowIcon>
           <span className="min-w-0 flex-1">
@@ -1066,29 +1057,16 @@ function useProjectImport({
       })),
     ),
   );
-  // Projects already in T3 Code stay in the list, but reopening the page does not import their
-  // history again unless the user picks them. The scan can be 30 s old, so the live list decides.
+  // The scan can be 30 s old, so the live project list decides which candidates are new.
   const projects = useProjects();
   const isNewProject = isNewOnboardingProject(projects);
   const isNew = (candidate: ImportCandidate) => isNewProject(candidate.environmentId, candidate);
   const recent = recentActive.filter(isNew);
-  const recentKeys = new Set(recent.map((candidate) => candidate.key));
-  const knownKeys = new Set(importSelection?.knownKeys);
   const pickedKeys = new Set(importSelection?.keys);
-  const selected = importSelection?.optedOut
-    ? []
-    : candidates.filter((candidate) =>
-        knownKeys.has(candidate.key)
-          ? pickedKeys.has(candidate.key)
-          : recentKeys.has(candidate.key),
-      );
+  const selected = candidates.filter((candidate) => pickedKeys.has(candidate.key));
   const selectedKeys = new Set(selected.map((candidate) => candidate.key));
-  const setSelectedKeys = (keys: ReadonlySet<string>, { optedOut = false } = {}) =>
-    onImportSelectionChange({
-      knownKeys: candidates.map((candidate) => candidate.key),
-      keys: [...keys],
-      optedOut,
-    });
+  const setSelectedKeys = (keys: ReadonlySet<string>) =>
+    onImportSelectionChange({ keys: [...keys] });
 
   const canWrite = scans.every((scan) => writableEnvironments.has(scan.environmentId));
   const canImport = selected.every((candidate) =>

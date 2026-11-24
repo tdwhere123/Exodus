@@ -1,5 +1,7 @@
 import { EnvironmentId, GuestShareId, ThreadId, type ThreadGuestShare } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import { AsyncResult } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -81,9 +83,10 @@ vi.mock("../../lib/copyTextWithHaptic", () => ({ tryCopyTextWithHaptic: () => tr
 
 import { ThreadGuestShareSheet } from "./ThreadGuestShareSheet";
 
-it("stops treating a retained guest link as active when it expires", async () => {
-  sharing.messages = [];
+it("can create a read-only link with a historical pending message after expiry", async () => {
+  sharing.messages = [{ status: "pending" }];
   created.share = undefined;
+  created.command.mockReset().mockResolvedValue(AsyncResult.failure(Cause.interrupt()));
   vi.useFakeTimers();
   vi.setSystemTime(0);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -103,20 +106,21 @@ it("stops treating a retained guest link as active when it expires", async () =>
   try {
     await act(renderSheet);
     expect(container.textContent).toContain("A guest link is active.");
+    expect(container.textContent).toContain("read-only live view");
     expect(container.querySelector("button")?.textContent).toBe("Create new link");
+    expect(container.querySelector("button")?.disabled).toBe(false);
 
     await act(() => vi.advanceTimersByTimeAsync(1000));
 
     expect(container.textContent).not.toContain("A guest link is active.");
-    expect(container.querySelector("button")?.textContent).toBe("Create link");
-    sharing.messages = [{ status: "pending" }];
-    await act(renderSheet);
-    expect(container.querySelector("button")?.disabled).toBe(true);
-    expect(container.textContent).toContain("Send or dismiss pending guest messages");
-
-    sharing.messages = [{ status: "dismissed" }];
-    await act(renderSheet);
-    expect(container.querySelector("button")?.disabled).toBe(false);
+    const createLink = container.querySelector("button")!;
+    expect(createLink.textContent).toBe("Create link");
+    expect(createLink.disabled).toBe(false);
+    await act(() => createLink.click());
+    expect(created.command).toHaveBeenCalledWith({
+      environmentId: "test",
+      input: { threadId: "thread" },
+    });
   } finally {
     act(() => root.unmount());
     vi.useRealTimers();

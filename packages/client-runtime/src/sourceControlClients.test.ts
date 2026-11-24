@@ -21,57 +21,6 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
     });
   });
 
-  it("reads a GitCafe pull request at its canonical /pull/ path and the older /pulls/ path", () => {
-    for (const path of ["pull", "pulls"]) {
-      const url = `https://git.cafe/PingDotGG/T3Code/${path}/23897`;
-      expect(parse(url), path).toEqual({
-        host: "git.cafe",
-        repository: "pingdotgg/t3code",
-        number: 23897,
-      });
-      expect(kindOf(url), path).toBe("gitcafe");
-    }
-    expect(parse("https://staging.git.cafe/team/repo/pull/7/files")).toEqual({
-      host: "staging.git.cafe",
-      repository: "team/repo",
-      number: 7,
-    });
-  });
-
-  it("reads a TanStack Source pull request under its @owner path, not as GitHub's /pull/", () => {
-    const url = "https://source.tanstack.com/@TanStack/router/pull/8882/files";
-    expect(parse(url)).toEqual({
-      host: "source.tanstack.com",
-      repository: "tanstack/router",
-      number: 8882,
-    });
-    expect(kindOf(url)).toBe("tanstack-source");
-    expect(sourceControlClients.parseChangeRequestUrl(url)?.link.repositoryUrl).toBe(
-      "https://source.tanstack.com/@TanStack/router",
-    );
-  });
-
-  it("reads a Cursor Origin pull request under Origin's git host, not as GitHub's /pull/", () => {
-    for (const url of [
-      "https://cursor.com/codebase/Acme.Team/Web-App/pull/42",
-      "http://www.cursor.com/codebase/Acme.Team/Web-App/pull/42/files?w=1#diff",
-    ]) {
-      expect(parse(url), url).toEqual({
-        host: "origin.cursor.com",
-        repository: "acme.team/web-app",
-        number: 42,
-      });
-      expect(kindOf(url), url).toBe("cursor-origin");
-    }
-    expect(
-      sourceControlClients.parseChangeRequestUrl("https://cursor.com/codebase/acme/web/pull/42")
-        ?.link.repositoryUrl,
-    ).toBe("https://cursor.com/codebase/acme/web");
-    expect(parse("https://cursor.com/codebase/acme/web")).toBeNull();
-    expect(kindOf("https://www.cursor.com/updates/pull/42")).toBeUndefined();
-    expect(kindOf("https://github.com/acme/web/pull/42")).toBe("github");
-  });
-
   it("reads Forgejo URLs even when the hostname contains github", () => {
     expect(parse("https://github.internal/team/repo/pulls/7")).toEqual({
       host: "github.internal",
@@ -180,9 +129,6 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("claims nothing it cannot be sure of", () => {
     for (const link of [
       "https://github.com/t3tools/t3code/issues/123",
-      "https://git.cafe/pingdotgg/t3code/issues/23897",
-      "https://git.cafe/pingdotgg/t3code/pull/abc",
-      "https://git.cafe/pingdotgg/t3code",
       "https://github.com/t3tools/t3code/commit/0a1b2c3",
       "https://github.com/t3tools/t3code",
       "https://github.com/t3tools/t3code/pull/abc",
@@ -287,11 +233,6 @@ describe("sourceControlClients.recognizeRemote", () => {
     expect(kindOfRemote("https://gitlab.github.example/o/r")).toBe("github");
     expect(kindOfRemote("https://bitbucket.gitlab.example/o/r")).toBe("gitlab");
     expect(kindOfRemote("https://bitbucket.visualstudio.com/p/_git/r")).toBe("azure-devops");
-    expect(kindOfRemote("git@git.cafe:pingdotgg/t3code.git")).toBe("gitcafe");
-    expect(kindOfRemote("https://origin.cursor.com/acme/web.git")).toBe("cursor-origin");
-    expect(kindOfRemote("https://source.tanstack.com/@TanStack/router.git")).toBe(
-      "tanstack-source",
-    );
   });
 
   it("reads a remote no host claims as an unknown host, and a local path as no host", () => {
@@ -333,8 +274,6 @@ describe("sourceControlClients repository keys", () => {
     ["git@ssh.dev.azure.com:v3/o/p", "ssh.dev.azure.com/v3/o/p"],
     ["ssh.dev.azure.com/v3/o/p/r", "ssh.dev.azure.com/v3/o/p/r"],
     ["C:/repos/project", "c:/repos/project"],
-    // The owner's `@` is the web's spelling; the API and every key name it without.
-    ["https://source.tanstack.com/@TanStack/router.git", "source.tanstack.com/tanstack/router"],
   ])("keys %s as %s", (remote, key) => {
     expect(sourceControlClients.repositoryKeyFromRemote(remote)).toBe(key);
   });
@@ -425,7 +364,6 @@ describe("sourceControlClients.findByPublicDomain", () => {
     expect(kindOf("gist.github.com")).toBe("github");
     expect(kindOf("GitLab.com")).toBe("gitlab");
     expect(kindOf("codeberg.org")).toBe("forgejo");
-    expect(kindOf("git.cafe")).toBe("gitcafe");
     expect(kindOf("notgithub.com")).toBeUndefined();
     expect(kindOf("github.com.example")).toBeUndefined();
   });

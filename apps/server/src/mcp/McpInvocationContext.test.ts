@@ -64,34 +64,27 @@ it.effect("refuses thread-owned capabilities to a caller signed in from outside 
   });
 });
 
-it("acts at an administrator's ceiling for a client approved above it", () => {
-  const scope = (
+it("caps a client caller's writes at the approved access, narrowed by this request", () => {
+  const client = (
     access: McpInvocationContext.McpClientCaller["access"],
     narrowedTo?: McpInvocationContext.ClientModes,
-  ): McpInvocationContext.McpInvocationScope => ({
-    environmentId: EnvironmentId.make("environment-1"),
-    requestNamespace: "client:session-1",
-    thread: undefined,
-    client: { sessionId: "session-1", label: "Claude Code", access, narrowedTo },
-    capabilities: new Set(["orchestration"]),
-    issuedAt: 1,
+  ): McpInvocationContext.McpClientCaller => ({
+    sessionId: "session-1",
+    label: "Claude Code",
+    access,
+    narrowedTo,
   });
-  const modes = (invocation: McpInvocationContext.McpInvocationScope, ceiling?: "auto") =>
-    McpInvocationContext.clientModeCeiling(
-      McpInvocationContext.withRuntimeModeCeiling(invocation, ceiling).client,
-    );
 
-  expect(modes(scope("full-access"), "auto")).toEqual({
-    runtimeMode: "auto",
+  expect(McpInvocationContext.clientModeCeiling(client("full-access"))).toEqual({
+    runtimeMode: "full-access",
     interactionMode: "default",
   });
-  // A narrower request and the approved mode still win below the ceiling.
   expect(
-    modes(
-      scope("full-access", { runtimeMode: "approval-required", interactionMode: "plan" }),
-      "auto",
+    McpInvocationContext.clientModeCeiling(
+      client("full-access", { runtimeMode: "approval-required", interactionMode: "plan" }),
     ),
   ).toEqual({ runtimeMode: "approval-required", interactionMode: "plan" });
-  expect(modes(scope("auto-accept-edits"), "auto").runtimeMode).toBe("auto-accept-edits");
-  expect(modes(scope("full-access")).runtimeMode).toBe("full-access");
+  expect(McpInvocationContext.clientModeCeiling(client("auto-accept-edits")).runtimeMode).toBe(
+    "auto-accept-edits",
+  );
 });

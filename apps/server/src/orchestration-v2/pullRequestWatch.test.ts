@@ -1204,7 +1204,7 @@ describe("evaluatePullRequestWatch", () => {
 });
 
 describe("pullRequestWatchEndMessage", () => {
-  const url = "https://git.cafe/pingdotgg/t3code/pull/7";
+  const url = "https://github.com/pingdotgg/t3code/pull/7";
   const end = (overrides: Partial<Parameters<typeof pullRequestWatchEndMessage>[0]["detail"]>) =>
     pullRequestWatchEndMessage({
       number: 7,
@@ -1227,7 +1227,6 @@ describe("pullRequestWatchEndMessage", () => {
       outcome: "completed",
       summary: "#7: merged, stopped watching",
     });
-    // GitCafe reports a merge made on GitHub without who made it.
     assert.equal(
       end({ mergeCommitSha }).text,
       `Pull request #7 (${url}) was merged into main as 3b2f958, so T3 Code stopped watching it.`,

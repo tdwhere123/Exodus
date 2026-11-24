@@ -12,8 +12,8 @@
 
 ## 范围内（功能与局部架构重整）
 
-- **正式来源媒体/资源元数据唯一所有者（D26、D28）**：
-  - 由本卡统一在 `@t3tools/contracts/exodus`（`sources.ts`）与 `exodus_source_refs` / `SourceReader` 上扩展**可选有界的资源与媒体元数据**（如媒体/资源类别、MIME、字节规模与受管/项目定位，支撑产物预览并为二期多模态记忆预留唯一干净契约，绝不在视图表另造第二套孤立来源字段）。验证一次写入、按 `sourceRef + revision` 读回及撤权拒读。
+- **正式来源受众、环境事件定位与媒体/资源元数据唯一所有者（D26–D28）**：
+  - 由本卡统一在 `@t3tools/contracts/exodus`（`sources.ts`）、`exodus_source_refs` 迁移、`SourceReader` 与 `SourceAuthorization` 上一次性完成最窄扩展：① 新增无项目个人来源受众 `user_private`（默认仅用户本人可读，绝不落入宽松 native fallback）与正式环境事件定位 `environment_event`（供 `B12` 与二期 Alaya 直接复用同一 `SourceRef` 权威，避免两卡争抢来源表与 SQL `CHECK` 约束）；② 扩展可选有界的资源与媒体元数据（类别、MIME、字节规模与受管/项目定位，绝不在视图表另造第二套孤立来源字段）。验证一次写入、按 `sourceRef + revision` 读回、跨受众/撤权拒读与删除墓碑。
 - **`exodus_ui` 工具、视图持久化与幂等动作信封（Resource / Operation / Presentation）**：
   - 6 类固定 Schema 组件（`table`、`metric_compare`、`excerpt`、`choice_checklist`、`form`、`artifact_preview`），严格字节/行数/字段上限，拒绝任意 JSX/HTML/CSS/表达式，单组件失败独立降级。
   - 持久化 `viewId → (authorBotId, originBindingId, conversationId, roomId?, workItemId?, sourceVersion)`，刷新与重启零重跑回放（涉及工作区数据时回放重验权限）。
@@ -30,15 +30,15 @@
 
 ## 写入范围
 
-`packages/contracts/src/exodus/{sources,richContent}.ts`、`apps/server/src/exodus/{sources,rich-content}/`、`apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、HTTP 附件响应头模块、声明式 MCP toolkit 清单、富内容与 `source_refs` 元数据迁移（跨卡共享 `Migrations.ts` 单写者领取）、`packages/client-runtime/src/exodus/rich-content/`。**可与 `B12` Wave 1 并行推进；具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
+`packages/contracts/src/exodus/{sources,authorization,richContent}.ts`、`apps/server/src/exodus/{sources,authorization,rich-content}/`、`apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、HTTP 附件响应头模块、声明式 MCP toolkit 清单、富内容与 `source_refs` 元数据迁移（跨卡共享 `Migrations.ts` 单写者领取）、`packages/client-runtime/src/exodus/rich-content/`。**可与 `B12` Wave 1 并行推进，`B10a1` 合入后解锁 `B12` Wave 2；具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
-| 波次                 | 切片              | 模型             | 独占写入范围                                                                                                                                                                                      | 负责内容与独立自绿检查                                                                                                                                             |
-| -------------------- | ----------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Wave 1（并行顺序组） | `B10a`（`a1→a2`） | Grok 4.6 xhigh   | `packages/contracts/src/exodus/sources.ts`（扩展可选有界媒体/资源元数据）与富内容合同、迁移、`apps/server/src/exodus/{sources,rich-content}/`、`packages/client-runtime/src/exodus/rich-content/` | `a1` 先交付 `SourceRef`/`SourceReader` 媒体资源元数据写入、按版本读回与撤权拒读；`a2` 再交付 `exodus_ui` 6 类 Schema/上限、视图回放、动作幂等重验与 `B11` 清理接口 |
-| Wave 1（并行）       | `B10b`            | GPT-6.2 Sol high | `apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、HTTP 附件响应头模块                                                                               | 零外联 CSP 与响应头、统一收口 `html_render`/`html_preview` `path` 与 `inlineLocalImages` 准入/防穿越/无项目禁读盘、`AssetAccess` Room 实时撤权                     |
-| Wave 2（合流）       | `B10c`            | Grok 4.6 xhigh   | 基于 `B10a`+`B10b` 合流分支：声明式 MCP toolkit 清单与通道选择描述                                                                                                                                | 挂载 `exodus_ui`、对齐双工具通道选择描述，完成 S28 与本地交互零模型请求实测（合入后通知 `B12e` 做真实双消费者核对）                                                |
+| 波次                 | 切片              | 模型             | 独占写入范围                                                                                                                                                                                      | 负责内容与独立自绿检查                                                                                                                                                                                                                                    |
+| -------------------- | ----------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行顺序组） | `B10a`（`a1→a2`） | Grok 4.6 xhigh   | `packages/contracts/src/exodus/{sources,authorization}.ts` 与富内容合同、迁移、`apps/server/src/exodus/{sources,authorization,rich-content}/`、`packages/client-runtime/src/exodus/rich-content/` | `a1` 先交付 `SourceRef`/`SourceReader`/`SourceAuthorization` 的 `user_private` 受众、`environment_event` 定位及媒体资源元数据读写与撤权拒读（合入后即可解锁 `B12a/b`）；`a2` 再交付 `exodus_ui` 6 类 Schema/上限、视图回放、动作幂等重验与 `B11` 清理接口 |
+| Wave 1（并行）       | `B10b`            | GPT-6.2 Sol high | `apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、HTTP 附件响应头模块                                                                               | 零外联 CSP 与响应头、统一收口 `html_render`/`html_preview` `path` 与 `inlineLocalImages` 准入/防穿越/无项目禁读盘、`AssetAccess` Room 实时撤权                                                                                                            |
+| Wave 2（合流）       | `B10c`            | Grok 4.6 xhigh   | 基于 `B10a`+`B10b` 合流分支：声明式 MCP toolkit 清单与通道选择描述                                                                                                                                | 挂载 `exodus_ui`、对齐双工具通道选择描述，完成 S28 与本地交互零模型请求实测（合入后通知 `B12e` 做真实双消费者核对）                                                                                                                                       |
 
 ## 关键事实与落点
 

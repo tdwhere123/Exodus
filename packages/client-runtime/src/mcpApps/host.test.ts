@@ -50,7 +50,6 @@ function setup(overrides: Partial<Parameters<typeof makeMcpAppHost>[0]> = {}) {
     readResource: async () => ({ contents: [] }),
     openLink: async () => undefined,
     sendMessage: async () => undefined,
-    updateModelContext: async () => undefined,
     requestDisplayMode: async (next) => {
       mode = next === "fullscreen" ? "fullscreen" : "inline";
       return mode;
@@ -366,6 +365,25 @@ describe("makeMcpAppHost", () => {
     });
     await flush();
     expect(declined.sent.find((m) => m.id === 3)?.result).toEqual({ mode: "inline" });
+  });
+
+  it("omits model context capability and rejects updates when no handler is available", () => {
+    const { host, sent } = setup();
+    initialize(host);
+    expect(sent[0]?.result).toHaveProperty("hostCapabilities");
+    expect(sent[0]?.result).not.toHaveProperty("hostCapabilities.updateModelContext");
+
+    host.receive({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "ui/update-model-context",
+      params: { content: [{ type: "text", text: "Unsupported update" }] },
+    });
+    expect(sent.find((message) => message.id === 1)).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32601, message: "Model context updates are not supported." },
+    });
   });
 
   it("forwards model context and download requests, and declares both", async () => {

@@ -1,5 +1,6 @@
 import {
   EventId,
+  GUEST_ATTACHMENT_ROUTE,
   GUEST_COMMAND_OUTPUT_ROUTE,
   GUEST_RENDER_ROUTE,
   GuestMessageId,
@@ -86,7 +87,9 @@ const items: ReadonlyArray<OrchestrationV2TurnItem> = [
     messageId: MessageId.make("user"),
     inputIntent: "turn_start",
     text: "Run the checks",
-    attachments: [],
+    attachments: [
+      { type: "file", id: "notes", name: "notes.txt", mimeType: "text/plain", sizeBytes: 5 },
+    ],
   },
   // As the owner's stream sends it: the output loads when the row expands.
   {
@@ -119,8 +122,9 @@ const view: GuestShareView = {
 const opening = (
   runs: ReadonlyArray<OrchestrationV2Run>,
   turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  share = view,
 ): ReadonlyArray<GuestStreamEvent> => [
-  { type: "view", view },
+  { type: "view", view: share },
   {
     type: "thread",
     item: {
@@ -216,20 +220,36 @@ function visit(path: string): Disposable {
 }
 
 describe("GuestPage", () => {
-  it("shows the shared thread in the real timeline without opening an environment connection", async () => {
-    using _page = visit(`/guest?share=${SHARE_ID}`);
-    using _session = vi
-      .spyOn(window, "fetch")
-      .mockImplementation(async () => new Response(null, { status: 204 }));
+  it("redeems an invite and shows the read-only timeline, renders, and attachments", async () => {
+    const credential = `${SHARE_ID}.signature`;
+    using _page = visit(`/guest#${credential}`);
+    using fetchSpy = vi.spyOn(window, "fetch").mockImplementation(
+      async (url) =>
+        new Response(null, {
+          status: String(url).startsWith("/api/guest/session?") ? 401 : 204,
+        }),
+    );
     using _stream = vi
       .spyOn(window, "EventSource")
       .mockImplementation(fakeEventSource(opening([run("run-1", 1, "completed")], items)) as never);
     using socket = vi.spyOn(window, "WebSocket");
+    using open = vi.spyOn(window, "open").mockReturnValue(null);
     const container = document.createElement("div");
     container.style.cssText = "height: 900px; width: 900px; display: flex; flex-direction: column;";
     await using screen = await render(<GuestPage />, { container });
 
+    await userEvent.type(screen.getByRole("textbox", { name: "Your name" }), "Sam");
+    expect(_stream).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Join" }));
     await expect.element(screen.getByText("All checks pass.")).toBeVisible();
+    await expect.element(screen.getByText("Read-only", { exact: true })).toBeVisible();
+    expect(window.location.hash).toBe("");
+    await userEvent.click(screen.getByText("notes.txt", { exact: true }));
+    expect(open).toHaveBeenCalledWith(
+      `${GUEST_ATTACHMENT_ROUTE}?share=${SHARE_ID}&id=notes`,
+      "_blank",
+      "noopener,noreferrer",
+    );
     // A finished turn folds its work, as it does for the owner; the command is inside.
     await userEvent.click(screen.getByRole("button", { name: /Worked for/ }));
     await expect.element(screen.getByText("vp run check:changed")).toBeVisible();
@@ -242,47 +262,64 @@ describe("GuestPage", () => {
         "src",
         expect.stringContaining(`${GUEST_RENDER_ROUTE}?share=${SHARE_ID}&item=visual`),
       );
-    // Guests cannot act on the thread, so no control offers to.
     expect(screen.container.querySelector('[aria-label="Fork from this response"]')).toBeNull();
+    expect(
+      screen.container.querySelector("textarea, input[type=file], [contenteditable=true]"),
+    ).toBeNull();
+    await expect
+      .element(screen.getByRole("button", { name: "Send", exact: true }))
+      .not.toBeInTheDocument();
     expect(socket).not.toHaveBeenCalled();
-    // The composer names the thread's model, as the owner's does, with nothing to pick.
-    await expect.element(screen.getByLabelText("Model: GPT-5.4")).toBeVisible();
+    expect(fetchSpy.mock.calls.filter(([, options]) => options?.method === "POST")).toEqual([
+      [
+        "/api/guest/redeem",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ credential, name: "Sam" }),
+        },
+      ],
+    ]);
   });
 
-  it("sends attached files with the message, as form data", async () => {
+  it("shows an unsent historical submission and its file in the read-only timeline", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
-    using fetchSpy = vi
+    using _session = vi
       .spyOn(window, "fetch")
       .mockImplementation(async () => new Response(null, { status: 204 }));
-    using _stream = vi
-      .spyOn(window, "EventSource")
-      .mockImplementation(fakeEventSource(opening([run("run-1", 1, "completed")], items)) as never);
-    await using screen = await render(<GuestPage />);
-
-    await expect.element(screen.getByLabelText("Attach files")).toBeVisible();
-    const notes = new File(["hello"], "notes.txt", { type: "text/plain" });
-    await userEvent.upload(screen.getByLabelText("Files to attach"), notes);
-    await expect.element(screen.getByText("notes.txt")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    await vi.waitFor(() =>
-      expect(fetchSpy).toHaveBeenCalledWith(
-        `/api/guest/messages?share=${SHARE_ID}`,
-        expect.objectContaining({ method: "POST" }),
-      ),
+    using _stream = vi.spyOn(window, "EventSource").mockImplementation(
+      fakeEventSource(
+        opening([], [], {
+          ...view,
+          messages: [
+            {
+              id: GuestMessageId.make("previous-submission"),
+              text: "Review these draft notes.",
+              status: "pending",
+              submittedAt: "2026-10-23T10:01:00.000Z",
+              attachments: [
+                {
+                  type: "file",
+                  id: "draft",
+                  name: "draft.txt",
+                  mimeType: "text/plain",
+                  sizeBytes: 5,
+                },
+              ],
+            },
+          ],
+        }),
+      ) as never,
     );
-    const body = fetchSpy.mock.calls.find(
-      ([url]) => url === `/api/guest/messages?share=${SHARE_ID}`,
-    )?.[1]?.body;
-    expect(body).toBeInstanceOf(FormData);
-    const form = body as FormData;
-    expect(form.get("shareId")).toBe(SHARE_ID);
-    expect(form.get("text")).toBe("");
-    expect((form.get("file") as File).name).toBe("notes.txt");
-    // Sent files leave the composer.
-    await expect.element(screen.getByText("notes.txt")).not.toBeInTheDocument();
+    await using screen = await render(<GuestPage />);
+    await expect.element(screen.getByText("Not sent", { exact: true })).toBeInTheDocument();
+    await expect.element(screen.getByText("Review these draft notes.")).toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("link", { name: /draft\.txt/ }))
+      .toHaveAttribute("href", `${GUEST_ATTACHMENT_ROUTE}?share=${SHARE_ID}&id=draft`);
   });
 
-  it("follows the end as replies stream, and shows the guest's own message even after they scrolled up", async () => {
+  it("follows live replies and preserves historical guest attribution", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     using _session = vi
       .spyOn(window, "fetch")
@@ -333,29 +370,22 @@ describe("GuestPage", () => {
     await expect.element(screen.getByText("Newest reply")).toBeInTheDocument();
     await expectAtEnd();
 
-    // The guest reads back a little, then sends: their message comes into view anyway, as the
-    // owner's own send does.
+    // Reading back pauses following until the viewer returns to the end.
     const node = scroller();
     node.dispatchEvent(new WheelEvent("wheel", { deltaY: -400, bubbles: true }));
     node.scrollTop = node.scrollTop - 400;
     node.dispatchEvent(new Event("scroll"));
-    await expect.element(screen.getByRole("button", { name: /scroll to/i })).toBeVisible();
-
-    // The guest sends; their message waits at the end for the owner.
-    const waiting = {
-      id: GuestMessageId.make("guest-1"),
-      text: "Can you also check the logout flow?",
-      status: "pending" as const,
-      submittedAt: "2026-10-23T10:01:00.000Z",
-    };
-    await userEvent.type(screen.getByRole("textbox", { name: "Message" }), waiting.text);
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    send({ type: "view", view: { ...view, messages: [waiting] } });
-    await expect.element(screen.getByText(waiting.text)).toBeInTheDocument();
+    const scrollToEnd = screen.getByRole("button", { name: /scroll to/i });
+    await expect.element(scrollToEnd).toBeVisible();
+    await userEvent.click(scrollToEnd);
     await expectAtEnd();
 
-    // The owner sends it: the run ends, the message becomes a row, and a new run's reply grows.
-    const sent = { ...waiting, status: "sent" as const };
+    const sent = {
+      id: GuestMessageId.make("guest-1"),
+      text: "Can you also check the logout flow?",
+      status: "sent" as const,
+      submittedAt: "2026-10-23T10:01:00.000Z",
+    };
     send(threadEvent(3, { type: "run.updated", payload: run("run-1", 1, "completed") }));
     send({ type: "view", view: { ...view, messages: [sent] } });
     send(threadEvent(4, { type: "run.updated", payload: run("run-2", 2, "running") }));
@@ -379,6 +409,7 @@ describe("GuestPage", () => {
         },
       }),
     );
+    await expect.element(screen.getByText(sent.text, { exact: true })).toBeInTheDocument();
     await expectAtEnd();
     for (const [index, words] of [10, 40, 120].entries()) {
       send(

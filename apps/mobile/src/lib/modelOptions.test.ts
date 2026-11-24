@@ -579,43 +579,4 @@ describe("synchronized mobile model visibility", () => {
       buildModelOptions(cleared, null, provider, null).map((option) => option.selection.model),
     ).toEqual(["hidden", "first", "second", "custom"]);
   });
-
-  describe("managed provider policy", () => {
-    const config = {
-      providers: [
-        piProvider("pi", {
-          models: [{ slug: "gpt-5.6-sol", name: "GPT", isCustom: false, capabilities: null }],
-        }),
-        piProvider("claudeAgent", {
-          driver: "claudeAgent",
-          models: [
-            { slug: "claude-sonnet-5", name: "Sonnet", isCustom: false, capabilities: null },
-          ],
-        }),
-      ],
-      managedPolicy: {
-        organization: "Example Corp",
-        lockedSettings: [],
-        limits: { providers: { allowedDrivers: [ProviderDriverKind.make("pi")] } },
-      },
-    } as unknown as ServerConfig;
-    const disallowed = {
-      instanceId: ProviderInstanceId.make("claudeAgent"),
-      model: "claude-sonnet-5",
-    };
-
-    it("leaves drivers the policy does not allow out of the picker", () => {
-      expect(
-        buildModelOptions(config, null, undefined, null).map((option) => option.providerKey),
-      ).toEqual(["pi"]);
-    });
-
-    it("marks a thread's selection on a disallowed driver unavailable with the policy reason", () => {
-      expect(isModelSelectionUnavailable(config, disallowed, null)).toBe(true);
-      expect(describeUnavailableModelSelection(config, disallowed, null)).toEqual({
-        title: "Provider not allowed",
-        detail: "Example Corp's policy does not allow the Claude provider. Choose another model.",
-      });
-    });
-  });
 });

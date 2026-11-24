@@ -1,8 +1,7 @@
 # Guest links
 
-A guest link lets a teammate follow one thread in their browser and ask the agent questions, with no
-account. They see your messages and the agent's replies as they stream. Each message they send waits
-until you send or dismiss it.
+A guest link gives a teammate a read-only view of one thread in their browser without an account.
+They can follow your messages and the agent's replies live.
 
 ## Share a thread
 
@@ -16,34 +15,20 @@ expired work again when you turn it back on.
    menu and the command palette. In the mobile app, long-press the thread in the list.
 2. Copy the link and send it to one person. It works in one browser and expires after 24 hours.
    Opening it again in that browser takes them back to the thread.
-3. When they send a message, it appears at the end of the thread and the sidebar shows **Request**.
-   Choose **Send** to run it as a normal turn, or **Dismiss**. Files they attached show with the
-   message, and **Send** includes them.
 
 Choose **Stop sharing** to end the link at once. Archiving the thread, creating a new link, or
-unlinking the machine from T3 Connect also ends it. The mobile app can send, dismiss, and stop
-sharing too.
+unlinking the machine from T3 Connect also ends it. You can stop sharing from the mobile app too.
 
 ## What the guest sees
 
 The guest sees the thread's recent history and everything after, in the same timeline you see, as
 it streams: messages and their files, the agent's replies with the images they show from your
 machine, its reasoning, plans, questions, and its work, with command output when they expand a
-command. Their composer shows the thread's model, but they cannot change it. They do not see diffs, and they cannot act on the thread: no forking,
-reverting, opening files on your machine, or answering the agent for you.
+command. They can view historical guest submissions; unsent submissions appear as
+**Not sent**. Historical pending submissions remain readable with their files, while
+dismissed submissions retain attachment names only because their files were deleted.
+The view excludes diffs and provides no controls for changing the thread
+or browsing files on your machine.
 
 Anything the agent read or printed can show, such as a value from a file. Share only threads you
 are comfortable showing.
-
-## Guest attachments
-
-Guests can attach images and other files to a message: use the paperclip, paste, or drop them on
-the message box. A message holds up to 4 files and 10 MB in total. Images must be PNG, JPEG, GIF, or
-WebP. While messages wait for you, their files can total 20 MB; the guest can attach more once you
-send or dismiss some.
-
-Dismissing a message, ending the link, or archiving the thread deletes the files of messages that
-still wait. A sent message keeps its files, like any message in the thread.
-
-The guest's text and files run with the thread's current permission mode once you send them. Check
-them before you choose **Send**, as you would anything pasted from a chat.

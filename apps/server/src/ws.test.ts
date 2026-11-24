@@ -23,6 +23,7 @@ import {
   VcsProcessSpawnError,
   MessageId,
   ProjectId,
+  ProviderThreadId,
   ThreadId,
   TurnItemId,
   ProviderDriverKind,
@@ -41,6 +42,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@t3tools/shared/socketFrameParts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -70,9 +72,6 @@ import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
-import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
-import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
-import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
@@ -88,7 +87,7 @@ import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "./project/ScratchThreadPromotion.ts";
-import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
+import * as McpAppModelContext from "./mcpApps/McpAppModelContext.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -126,7 +125,6 @@ import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
-import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -142,7 +140,6 @@ import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
-import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -153,7 +150,6 @@ import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
-import * as TriageService from "./triage/TriageService.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
@@ -163,13 +159,12 @@ import * as Keybindings from "./keybindings.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSettings from "./serverSettings.ts";
-import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "./orchestration-v2/EventSink.ts";
-import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
+import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "./orchestration-v2/ShellStream.ts";
@@ -179,6 +174,7 @@ import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import { rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
 import {
   layerWsRpc,
   resolveOpenDiscoveryForConfig,
@@ -370,7 +366,6 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
     });
     const items = yield* subscription.pipe(
       Effect.provideService(ThreadManagement.ThreadManagementService, {
-        ensureLegacyTranscript: () => Effect.void,
         getShellSnapshot: () => Effect.die("shell resume must not load a full snapshot"),
         listActiveSubagentThreadIds: () => Effect.succeed([]),
         streamStoredEventsFrom: (
@@ -456,7 +451,6 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
     }).pipe(
       Effect.flatMap(Stream.runCollect),
       Effect.provideService(ThreadManagement.ThreadManagementService, {
-        ensureLegacyTranscript: () => Effect.void,
         streamStoredEventsFrom: () =>
           Stream.unwrap(
             insert(4, "Next", false).pipe(
@@ -681,7 +675,6 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
         Effect.flatMap(Stream.runCollect),
         Effect.map((items) => Array.from(items)),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
           streamStoredEventsFrom: () => Stream.fromIterable(live),
         } as unknown as ThreadManagement.ThreadManagementService["Service"]),
       );
@@ -821,13 +814,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(SecretCheck.SecretCheck)({}),
   Layer.mock(WorkspacePaths.WorkspacePaths)({}),
   Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
-  Layer.mock(TriageService.TriageService)({}),
   Layer.mock(TextGenerators.TextGenerators)({}),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({}),
-  Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
-  Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
-  Layer.mock(AnalyticsService.AnalyticsService)({}),
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
@@ -837,7 +826,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(HostResources.HostResources)({}),
-  Layer.mock(McpAppRequests.McpAppRequests)({}),
   Layer.mock(McpSignIn.McpSignIn)({}),
   Layer.mock(ModelManifest.ModelManifest)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
@@ -877,7 +865,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
-  Layer.mock(FeedbackStore.FeedbackStore)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),
   Layer.mock(GuestShareService.GuestShareService)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
@@ -909,9 +896,7 @@ const layerConfigSources = Layer.mergeAll(
   Keybindings.layer,
   AssetSigner.layer.pipe(Layer.provide(ServerSecretStore.layer)),
   WorkspacePreviewRevisions.layer,
-  ServerSettings.layer.pipe(
-    Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
-  ),
+  ServerSettings.layer.pipe(Layer.provide(ServerSecretStore.layer)),
 ).pipe(
   Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
   Layer.provideMerge(
@@ -920,6 +905,263 @@ const layerConfigSources = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const layerAgentSessionDependencies = Layer.mergeAll(
+  Layer.mock(EventSink.EventSinkV2)({}),
+  IdAllocator.layer,
+  Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+  ThreadCommandExecutor.layer,
+);
+
+const wsRpcsWithoutAgentSessions = WsRpcGroup.omit(
+  WS_METHODS.agentSessionsScan,
+  WS_METHODS.agentSessionsImport,
+);
+
+const agentSessionLifecycle = vi.hoisted(() => ({
+  scannerLoaded: vi.fn(),
+  scannerBuilt: vi.fn(),
+  importerLoaded: vi.fn(),
+  importerBuilt: vi.fn(),
+}));
+vi.mock(import("./project/AgentSessionScanner.ts"), async (importOriginal) => {
+  agentSessionLifecycle.scannerLoaded();
+  const scanner = await importOriginal();
+  return {
+    ...scanner,
+    layer: scanner.layer.pipe(Layer.tap(() => Effect.sync(agentSessionLifecycle.scannerBuilt))),
+  };
+});
+vi.mock(import("./project/AgentSessionImporter.ts"), async (importOriginal) => {
+  agentSessionLifecycle.importerLoaded();
+  const importer = await importOriginal();
+  return {
+    ...importer,
+    layer: importer.layer.pipe(Layer.tap(() => Effect.sync(agentSessionLifecycle.importerBuilt))),
+  };
+});
+
+it.live("loads session services only for authorized scan and import RPCs", () =>
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* files.makeTempDirectoryScoped({ prefix: "t3-session-rpc-test-" });
+    const sessions = path.join(root, "sessions");
+    const candidateRoot = path.join(root, "candidate");
+    const workspaceRoot = path.join(root, "project");
+    yield* files.makeDirectory(sessions);
+    yield* files.makeDirectory(candidateRoot);
+    yield* files.makeDirectory(workspaceRoot);
+    yield* files.writeFileString(
+      path.join(sessions, "candidate.jsonl"),
+      JSON.stringify({ type: "session", version: 3, id: "candidate", cwd: candidateRoot }) + "\n",
+    );
+
+    const projectId = ProjectId.make("project");
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const handlers = yield* Layer.build(
+      Ws.layerAgentSessionRpcs.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerAgentSessionDependencies,
+            Layer.mock(Orchestrator.OrchestratorV2)({}),
+            Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: (id) =>
+                id === projectId
+                  ? Effect.succeedSome({
+                      id,
+                      title: "Project",
+                      workspaceRoot,
+                      defaultModelSelection: null,
+                      scripts: [],
+                      createdAt: now,
+                      updatedAt: now,
+                      deletedAt: null,
+                    })
+                  : Effect.succeedNone,
+            }),
+            Layer.succeed(HostProcess.HomeDirectory, root),
+            Layer.succeed(HostProcess.Environment, { PI_CODING_AGENT_SESSION_DIR: sessions }),
+          ),
+        ),
+      ),
+    );
+    const connect = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      RpcTest.makeClient(Ws.AgentSessionWsRpcGroup).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeedContext(handlers),
+            RpcAuthorization.layer(scopes),
+            rpcInstrumentationLayer,
+          ),
+        ),
+      );
+    const denied = yield* connect([]);
+    assert.equal(
+      (yield* denied[WS_METHODS.agentSessionsScan]({}).pipe(Effect.flip))._tag,
+      "EnvironmentAuthorizationError",
+    );
+    assert.equal(
+      (yield* denied[WS_METHODS.agentSessionsImport]({ projectId }).pipe(Effect.flip))._tag,
+      "EnvironmentAuthorizationError",
+    );
+    assert.deepEqual(
+      Object.values(agentSessionLifecycle).map((spy) => spy.mock.calls.length),
+      [0, 0, 0, 0],
+    );
+
+    const reader = yield* connect([AuthOrchestrationReadScope]);
+    const scan = yield* reader[WS_METHODS.agentSessionsScan]({});
+    assert.deepEqual(
+      scan.candidates.map((candidate) => candidate.path),
+      [candidateRoot],
+    );
+    assert.equal(agentSessionLifecycle.scannerLoaded.mock.calls.length, 1);
+    assert.equal(agentSessionLifecycle.scannerBuilt.mock.calls.length, 1);
+    assert.equal(agentSessionLifecycle.importerLoaded.mock.calls.length, 0);
+    assert.equal(agentSessionLifecycle.importerBuilt.mock.calls.length, 0);
+
+    const operator = yield* connect([AuthOrchestrationOperateScope]);
+    assert.equal(
+      (yield* operator[WS_METHODS.agentSessionsImport]({
+        projectId: ProjectId.make("missing"),
+      }).pipe(Effect.flip))._tag,
+      "AgentSessionImportProjectNotFoundError",
+    );
+    assert.deepEqual(yield* operator[WS_METHODS.agentSessionsImport]({ projectId }), {
+      importedCount: 0,
+      skippedCount: 0,
+    });
+    assert.equal(agentSessionLifecycle.scannerBuilt.mock.calls.length, 1);
+    assert.equal(agentSessionLifecycle.importerLoaded.mock.calls.length, 1);
+    assert.equal(agentSessionLifecycle.importerBuilt.mock.calls.length, 1);
+  }).pipe(Effect.provide(layerConfigSources), Effect.scoped),
+);
+
+const mcpAppRequestsBuilt = vi.hoisted(() => vi.fn());
+vi.mock(import("./mcpApps/McpAppRequests.ts"), async (importOriginal) => {
+  const requests = await importOriginal();
+  return {
+    ...requests,
+    layer: requests.layer.pipe(Layer.tap(() => Effect.sync(mcpAppRequestsBuilt))),
+  };
+});
+
+it.effect.each([false, true])("gates MCP app WebSocket updates when enabled=%s", (enabled) =>
+  Effect.gen(function* () {
+    mcpAppRequestsBuilt.mockClear();
+    const threadId = ThreadId.make("thread:mcp-app");
+    const itemId = TurnItemId.make("item:mcp-app");
+    const now = yield* DateTime.now;
+    const sql = yield* SqlClient.SqlClient;
+    const lookup = vi.fn<Orchestrator.OrchestratorV2["Service"]["getTurnItem"]>(() =>
+      Effect.succeed({
+        id: itemId,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: ProviderThreadId.make("provider-thread:mcp-app"),
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed" as const,
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: now,
+        type: "dynamic_tool" as const,
+        toolName: "weather.forecast",
+        input: {},
+        output: {
+          t3McpApp: {
+            attachmentId: "forecast.html",
+            server: "weather",
+            tool: "forecast",
+            resourceUri: "ui://weather/forecast",
+          },
+        },
+      }),
+    );
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(Orchestrator.OrchestratorV2)({ getTurnItem: lookup }),
+    );
+    const method = WS_METHODS.mcpAppsUpdateModelContext;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES, typeof method> =>
+          tag !== method,
+      ),
+    );
+    const browser = yield* ServerBrowser.ServerBrowser;
+    const connect = (scopes: AuthEnvironmentScope[]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("mcp-app-test"),
+              subject: "mcp-app-test",
+              method: "browser-session-cookie",
+              scopes,
+            },
+            browser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+        ),
+      );
+    const input = {
+      threadId,
+      itemId,
+      conversationThreadId: threadId,
+      content: [{ type: "text", text: "Forecast updated" }],
+    };
+    const reader = yield* connect([AuthOrchestrationReadScope]);
+    assert.equal(
+      (yield* reader[method](input).pipe(Effect.flip))._tag,
+      "EnvironmentAuthorizationError",
+    );
+    assert.equal(lookup.mock.calls.length, 0);
+
+    const operator = yield* connect([AuthOrchestrationOperateScope]);
+    assert.equal(mcpAppRequestsBuilt.mock.calls.length, 0);
+    if (enabled) {
+      yield* operator[method](input);
+    } else {
+      assert.include(yield* operator[method](input).pipe(Effect.flip), {
+        _tag: "McpAppRequestError",
+        reason: "model-context-unsupported",
+      });
+    }
+    assert.equal(mcpAppRequestsBuilt.mock.calls.length, 1);
+    assert.deepEqual(lookup.mock.calls, enabled ? [[{ threadId, itemId }]] : []);
+    assert.deepEqual(
+      yield* sql`SELECT thread_id, item_id, text FROM mcp_app_model_context`.withoutTransform,
+      enabled ? [{ thread_id: threadId, item_id: itemId, text: "Forecast updated" }] : [],
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        (enabled ? McpAppModelContext.layer : Layer.empty).pipe(
+          Layer.provideMerge(Layer.fresh(layerConfigSources)),
+        ),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+    Effect.scoped,
+  ),
 );
 
 it.live.each([
@@ -952,13 +1194,11 @@ it.live.each([
           markDisconnected: () => Effect.void,
           awaitInvalidation: () => Effect.never,
         }),
-        Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           namedProjectsRoot: process.cwd(),
         }),
         Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
         Layer.mock(ExternalLauncher.ExternalLauncher)({}),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
         Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -975,6 +1215,7 @@ it.live.each([
             ),
         }),
         ProviderInstallationGate.layer,
+        layerAgentSessionDependencies,
         FetchHttpClient.layer,
       );
       const context = yield* Layer.build(
@@ -1066,7 +1307,6 @@ it.effect.each([
           getProviders: Effect.succeed([]),
           streamChanges: Stream.never,
         }),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
           resolveTargets: () =>
             Deferred.succeed(remoteDiscoveryStarted, undefined).pipe(
@@ -1151,7 +1391,6 @@ it.effect.each([
               method: "browser-session-cookie",
               scopes: [],
             },
-            {},
             yield* ServerBrowser.ServerBrowser,
             () => Effect.void,
             { secretReferences: true },
@@ -1285,7 +1524,7 @@ it.effect("access changes made while the snapshot loads reach the client after i
       );
     const revokedElsewhere = AuthSessionId.make("revoked-elsewhere");
     const responses = yield* Queue.unbounded<AuthAccessStreamEvent>();
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+    const server = yield* RpcServer.makeNoSerialization(wsRpcsWithoutAgentSessions, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Chunk"
@@ -1306,7 +1545,6 @@ it.effect("access changes made while the snapshot loads reach the client after i
             method: "browser-session-cookie",
             scopes: [],
           },
-          {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
@@ -1317,7 +1555,6 @@ it.effect("access changes made while the snapshot loads reach the client after i
               layerUnusedConfigRpcServices,
               Layer.mock(ExternalLauncher.ExternalLauncher)({}),
               Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-              Layer.mock(UsageLimitSources.UsageLimitSources)({}),
               Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
               Layer.mock(DirectEndpoints.DirectEndpoints)({}),
               Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
@@ -1464,11 +1701,6 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
                 : { instanceId }) as never,
           ),
       }),
-      Layer.mock(UsageLimitSources.UsageLimitSources)({
-        current: Effect.succeed([]),
-        streamChanges: Stream.make([]),
-        refresh: Effect.void,
-      }),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
         resolveTargets: () => Effect.succeed([]),
       }),
@@ -1522,7 +1754,6 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
             method: "browser-session-cookie",
             scopes: [],
           },
-          {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
@@ -1846,12 +2077,10 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
             Layer.mock(WorkspacePaths.WorkspacePaths)({}),
             Layer.mock(EventSink.EventSinkV2)({}),
             IdAllocator.layer,
-            Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({}),
             Layer.mock(ThreadCommandExecutor.ThreadCommandExecutor)({}),
           ),
         ),
       ),
-      Layer.mock(UsageLimitSources.UsageLimitSources)({ current: Effect.succeed([]) }),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -1883,7 +2112,6 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
             method: "browser-session-cookie",
             scopes: [],
           },
-          {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
@@ -1941,7 +2169,6 @@ it.effect("a git action that fails partway still refreshes the repository status
       }),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
@@ -1949,7 +2176,7 @@ it.effect("a git action that fails partway still refreshes the repository status
       Layer.mock(ServerEnvironment.ServerEnvironment)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     );
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+    const server = yield* RpcServer.makeNoSerialization(wsRpcsWithoutAgentSessions, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Exit" ? Queue.offer(exits, response.exit) : Effect.void,
@@ -1962,7 +2189,6 @@ it.effect("a git action that fails partway still refreshes the repository status
             method: "browser-session-cookie",
             scopes: [AuthSourceControlWriteScope],
           },
-          {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
@@ -2021,7 +2247,6 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
       }),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
@@ -2029,7 +2254,7 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
       Layer.mock(ServerEnvironment.ServerEnvironment)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     );
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+    const server = yield* RpcServer.makeNoSerialization(wsRpcsWithoutAgentSessions, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Exit" ? Queue.offer(exits, response.exit._tag) : Effect.void,
@@ -2042,7 +2267,6 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
             method: "browser-session-cookie",
             scopes: [AuthSourceControlWriteScope],
           },
-          {},
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           { secretReferences: true },
@@ -2127,7 +2351,6 @@ it.effect.each([
       });
       const exit = yield* subscription.pipe(
         Effect.provideService(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),
           listActiveShellIndex: () => Effect.die("snapshot"),
           readShellSnapshot: () => Effect.die("snapshot"),
@@ -2198,7 +2421,6 @@ it.effect.each(["thread", "shell"] as const)(
       }).pipe(
         Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
         Effect.provideService(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),
           listActiveShellIndex: () => Effect.die("snapshot"),
           readShellSnapshot: () => Effect.die("snapshot"),
@@ -2318,7 +2540,6 @@ it.effect.each([
       });
       const exit = yield* subscription.pipe(
         Effect.provideService(ThreadManagement.ThreadManagementService, {
-          ensureLegacyTranscript: () => Effect.void,
           getThreadSnapshot: () => Effect.die("snapshot"),
           listActiveShellIndex: () => Effect.die("snapshot"),
           readShellSnapshot: () => Effect.die("snapshot"),
@@ -2407,7 +2628,6 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
     layerUnusedConfigRpcServices,
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
     Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
     Layer.mock(DirectEndpoints.DirectEndpoints)({}),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
@@ -2434,7 +2654,6 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
           method: "browser-session-cookie",
           scopes: [...scopes],
         },
-        {},
         yield* ServerBrowser.ServerBrowser,
         () => Effect.void,
         { secretReferences: true },

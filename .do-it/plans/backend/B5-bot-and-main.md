@@ -21,7 +21,7 @@
   - 按版本停止指定 `runId` 后对应队列进入持久暂停，Pi `clear_queue` 清出的未消费插话退回暂停队列；暂停期间的新发送必须显式携带处置选择（继续后再发 / 清空后发送），断线重连保持暂停状态与暂停条数投影（供 `B7` 直接复用）。
 - **无项目会话彻底去 ADE 化与 `ExodusRuntimeAdapter`（局部重整，D25）**：
   - 每个 Bot 一个 Main，首个 `bot_main` 段业务 `projectId = null`；`managed scratch` 严格封装在内部目录解析边界内。
-  - 无项目会话运行期跳过 Git/VCS 状态广播、自动 fetch 与 PR 同步探针（同时保留真实项目模式的正对照测试）。
+  - 无项目会话运行期跳过 Git/VCS 状态广播、自动 fetch、PR 同步探针与 `WorkspaceSearchIndex` 文件索引实例化（同时保留真实项目检索与探针的正对照测试，并核验 `ResourceTelemetry` 在零订阅者时保持 `retainCount === 0` 休眠）。
   - `ExodusRuntimeAdapter`（与 `apps/server/src/exodus/runtime/` 衔接）解析目标 Bot 与当前段 → 校验生命周期屏障与模型就绪 → 冻结 `ExecutionSnapshot` → 以稳定 `requestId` 提交。Main 中改模型/Effort 更新 Bot 默认配置，仅影响后续新接纳请求。
 
 ## 范围外
@@ -33,16 +33,16 @@
 
 ## 写入范围
 
-`apps/server/src/exodus/{bots,main,runtime}/`、`packages/contracts/src/orchestrationV2.ts`（`run.interrupt` / 队列暂停与新发送处置契约及稳定队列项回执身份）、`B4R2` 拆出的回合/队列决策模块与无项目 VCS/PR 探针旁路点、`packages/provider-pi/src/server/`（未消费插话退回模块）、Bot 相关迁移、声明式 MCP toolkit 清单、Exodus Bot/Main 合同与 `packages/client-runtime/src/exodus/{bots,main}/`。**具体文件路径在 `B4R2` 合入后核刷新，派发前执行 Pre-flight 模块重审。**
+`apps/server/src/exodus/{bots,main,runtime}/`、`packages/contracts/src/orchestrationV2.ts`（`run.interrupt` / 队列暂停与新发送处置契约及稳定队列项回执身份）、`B4R2` 拆出的回合/队列决策模块与无项目 VCS/PR 旁路点、`apps/server/src/workspace/`（`WorkspaceSearchIndex` 按需驻留守卫与测试）、`apps/server/src/resourceTelemetry/`（无订阅者 `retainCount === 0` 休眠验证范围）、`packages/provider-pi/src/server/`（未消费插话退回模块）、Bot 相关迁移、声明式 MCP toolkit 清单、Exodus Bot/Main 合同与 `packages/client-runtime/src/exodus/{bots,main}/`。**具体文件路径在 `B4R2` 合入后核刷新，派发前执行 Pre-flight 模块重审。**
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
-| 波次                 | 切片             | 模型             | 独占写入范围                                                                                                                 | 负责内容与独立自绿检查                                                                                                                                    |
-| -------------------- | ---------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（并行）       | `B5a`            | Grok 4.6 xhigh   | `apps/server/src/exodus/bots/`、Bot 迁移、Exodus Bot/Skills/批量代建卡片合同、`packages/client-runtime/src/exodus/bots/`     | Bot CRUD 与默认主 Bot、未就绪模型投影、主 Bot 批量代建服务方法（只重试失败项）、用户 Skills 配置与可用列表投影（S12 存储/服务层）                         |
-| Wave 1（并行顺序组） | `B5b`（`b1→b2`） | GPT-6.2 Sol high | `packages/contracts/src/orchestrationV2.ts`、`B4R2` 回合/队列决策模块、`packages/provider-pi/src/server/` 未消费插话退回模块 | `b1` 先落地版本化暂停、稳定队列项回执身份、新发送显式处置选择与编辑/claim 竞态；`b2` 再接通 Pi `clear_queue` 未消费插话退回暂停队列（替代旧文本归并提示） |
-| Wave 2（基于 `a+b`） | `B5c`（`c1→c2`） | GPT-6.2 Sol high | `apps/server/src/exodus/{main,runtime}/`、无项目 VCS/PR 探针旁路点、`packages/client-runtime/src/exodus/main/`               | `c1` `ExodusRuntimeAdapter`、懒建 Main 段与冻结快照/队列对接；`c2` 无项目会话零 Git/VCS/PR 探针旁路及有项目模式正对照验证                                 |
-| Wave 3（基于 `B5c`） | `B5d`            | GPT-6.2 Sol high | 声明式 MCP toolkit 清单与根装配                                                                                              | 挂载主 Bot 批量代建 MCP 工具（严格校验主 Bot 非 Worker binding 与真实用户 `sourceRef`），串联闭合 S06、S12、S13、S14（Main）、S34（Main）                 |
+| 波次                 | 切片             | 模型             | 独占写入范围                                                                                                                                                 | 负责内容与独立自绿检查                                                                                                                                                                                                             |
+| -------------------- | ---------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行）       | `B5a`            | Grok 4.6 xhigh   | `apps/server/src/exodus/bots/`、Bot 迁移、Exodus Bot/Skills/批量代建卡片合同、`packages/client-runtime/src/exodus/bots/`                                     | Bot CRUD 与默认主 Bot、未就绪模型投影、主 Bot 批量代建服务方法（只重试失败项）、用户 Skills 配置与可用列表投影（S12 存储/服务层）                                                                                                  |
+| Wave 1（并行顺序组） | `B5b`（`b1→b2`） | GPT-6.2 Sol high | `packages/contracts/src/orchestrationV2.ts`、`B4R2` 回合/队列决策模块、`packages/provider-pi/src/server/` 未消费插话退回模块                                 | `b1` 先落地版本化暂停、稳定队列项回执身份、新发送显式处置选择与编辑/claim 竞态；`b2` 再接通 Pi `clear_queue` 未消费插话退回暂停队列（替代旧文本归并提示）                                                                          |
+| Wave 2（基于 `a+b`） | `B5c`（`c1→c2`） | GPT-6.2 Sol high | `apps/server/src/exodus/{main,runtime}/`、无项目 VCS/PR 旁路点、`apps/server/src/{workspace,resourceTelemetry}/`、`packages/client-runtime/src/exodus/main/` | `c1` `ExodusRuntimeAdapter`、懒建 Main 段与冻结快照/队列对接；`c2` 无项目会话零 Git/VCS/PR 探针、零 `WorkspaceSearchIndex` 实例化（仅项目检索打开时按需加载）与无订阅者 `ResourceTelemetry`（`retainCount === 0`）休眠（含正对照） |
+| Wave 3（基于 `B5c`） | `B5d`            | GPT-6.2 Sol high | 声明式 MCP toolkit 清单与根装配                                                                                                                              | 挂载主 Bot 批量代建 MCP 工具（严格校验主 Bot 非 Worker binding 与真实用户 `sourceRef`），串联闭合 S06、S12、S13、S14（Main）、S34（Main）                                                                                          |
 
 ## 关键事实与落点
 
@@ -53,7 +53,7 @@
 
 - **S06（本卡关闭）**：在真实 Main 队列验证排队期间修改默认模型与人格后，各排队项严格按接纳时冻结快照执行。
 - **S12**：用户直接创建；主 Bot 批量代建失败项可单独重试且不复制成功项；无可用模型保存为未就绪；非主 Bot、Worker、缺 `sourceRef` 或非真实用户消息代建均被拒；无 Bot 私下互开会话命令。
-- **S13**：真实 Pi + 测试端点验证无项目 Main 全程零 Git/VCS 状态与 PR 探针开销（有项目模式正对照正常）；停止只作用于指定 Run，未消费插话退回暂停队列，无显式选择的新发送被拒，“继续后再发”与“清空后发送”准确，编辑与 claim 竞态一致。
+- **S13**：真实 Pi + 测试端点验证无项目 Main 全程零 Git/VCS 状态、零 PR 探针、零 `WorkspaceSearchIndex` 实例化，且无订阅者时 `ResourceTelemetry` 保持休眠（有项目/有检索订阅模式正对照正常）；停止只作用于指定 Run，未消费插话退回暂停队列，无显式选择的新发送被拒，“继续后再发”与“清空后发送”准确，编辑与 claim 竞态一致。
 - **S14（Main 部分）** 与 **S34（配置存储与 Main 路径；完整 S34 待 B7/B8/B9 齐备后关闭）** 通过。
 
 ## 完成记录

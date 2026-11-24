@@ -122,7 +122,6 @@ describe("createInboxReturnTracker", () => {
     { hasPendingUserInput: true },
     { pendingSubagentRequest: "approval" as const },
     { pendingSubagentRequest: "user_input" as const },
-    { pendingGuestMessageCount: 1 },
     { interactionMode: "plan" as const, hasActionableProposedPlan: true },
     { runtime: { ...thread("a", true).runtime!, status: "failed" as const, lastError: "failed" } },
     { pinnedAt: "2026-06-01T00:00:01Z" },
@@ -137,6 +136,15 @@ describe("createInboxReturnTracker", () => {
     expect(tracker.isWorking(thread("a", false))).toBe(false);
     expect(tracker.returnedAt(thread("a", false))).toBe(10_000);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps the working grace when a historical guest message is present", () => {
+    const tracker = createInboxReturnTracker();
+    const idle = { ...thread("a", false), pendingGuestMessageCount: 1 };
+    tracker.observe([thread("a", true)]);
+    tracker.observe([idle]);
+    expect(tracker.isWorking(idle)).toBe(true);
+    expect(tracker.returnedAt(idle)).toBeUndefined();
   });
 
   it.each(["interrupted", "cancelled", "rolled_back"] as const)(

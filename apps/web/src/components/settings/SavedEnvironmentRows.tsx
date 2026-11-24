@@ -1,4 +1,3 @@
-import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import {
   ChevronRightIcon,
@@ -60,7 +59,6 @@ import { environmentCatalog } from "~/connection/catalog";
 import { readEnvironmentScope } from "~/state/session";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { APP_VERSION } from "~/branding";
-import { useManagedPolicy } from "~/state/managedPolicy";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { serverEnvironment } from "~/state/server";
@@ -588,13 +586,6 @@ function ConfiguredCloudLinkRow({
     reconcileCloudState,
   } = useCloudLinkController(environmentId);
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
-  // The server unlinks and refuses relay changes under such a policy; unlinking stays possible.
-  const messages = useMessages();
-  const connectDenial = managedCapabilityDenial(
-    useManagedPolicy(environmentId),
-    "connect",
-    messages,
-  );
   const turnOn = useT3ConnectTurnOn(environmentId);
   // Turning on needs relay configuration permission; turning off works from anywhere.
   const showSwitch = turnOn.kind !== "on-host" || managedTunnelActive;
@@ -726,32 +717,29 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("t3-connect").title}
           description={
-            connectDenial !== undefined && !managedTunnelActive
-              ? connectDenial
-              : signedOut
-                ? gt(
-                    "Sign in to make this environment available to your other devices through T3 Connect.",
-                  )
-                : linkRevoked
-                  ? gt("This environment was removed from T3 Connect. Turn it on to link it again.")
-                  : managedTunnelActive
-                    ? reachability?.status === "unreachable"
-                      ? gt("T3 Connect is on, but other devices cannot reach this environment.")
-                      : reachability?.status === "reachable"
-                        ? gt(
-                            "This environment is available to your other devices through T3 Connect.",
-                          )
-                        : gt("T3 Connect is on. Reachability has not been checked yet.")
-                    : managedTunnelOutOfSync
+            signedOut
+              ? gt(
+                  "Sign in to make this environment available to your other devices through T3 Connect.",
+                )
+              : linkRevoked
+                ? gt("This environment was removed from T3 Connect. Turn it on to link it again.")
+                : managedTunnelActive
+                  ? reachability?.status === "unreachable"
+                    ? gt("T3 Connect is on, but other devices cannot reach this environment.")
+                    : reachability?.status === "reachable"
                       ? gt(
-                          "T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.",
+                          "This environment is available to your other devices through T3 Connect.",
                         )
-                      : gt(
-                          "Make this environment available to your other devices through T3 Connect.",
-                        )
+                      : gt("T3 Connect is on. Reachability has not been checked yet.")
+                  : managedTunnelOutOfSync
+                    ? gt(
+                        "T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.",
+                      )
+                    : gt(
+                        "Make this environment available to your other devices through T3 Connect.",
+                      )
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
-          managed={managedTunnelActive ? undefined : connectDenial}
           control={
             signedOut ? (
               signInButton
@@ -765,9 +753,7 @@ function ConfiguredCloudLinkRow({
             )
           }
         >
-          {signedOut || connectDenial !== undefined ? null : (
-            <T3ConnectTunnelUsage tunnelLimit={tunnelLimit} />
-          )}
+          {signedOut ? null : <T3ConnectTunnelUsage tunnelLimit={tunnelLimit} />}
         </SettingsRow>
       ) : linkRevoked ? (
         <SettingsRow
@@ -790,7 +776,6 @@ function ConfiguredCloudLinkRow({
               ? gt("Sign in to send activity to mobile notifications and Live Activities.")
               : gt("Send activity to mobile notifications and Live Activities without T3 Connect.")
           }
-          managed={connectDenial}
           control={
             signedOut ? (
               signInButton
@@ -812,7 +797,6 @@ function ConfiguredCloudLinkRow({
           description={gt(
             "Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: T3 Connect only forwards requests and stores nothing.",
           )}
-          managed={connectDenial}
           control={
             <CloudLinkSwitch
               ariaLabel={gt("Hold webhook requests while this environment is offline")}
@@ -830,7 +814,6 @@ function ConfiguredCloudLinkRow({
           description={gt(
             "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
           )}
-          managed={connectDenial}
           control={
             <CloudLinkSwitch
               ariaLabel={gt("Require approval for new T3 Connect devices")}
