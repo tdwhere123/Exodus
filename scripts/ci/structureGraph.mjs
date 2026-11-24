@@ -556,6 +556,7 @@ export const resolveImportEdge = (rootDir, fromFile, edge, workspaces, aliases) 
   const base = {
     fromFile,
     rawSpecifier: edge.rawSpecifier,
+    normalizedSpecifier: cleanSpec,
     kind: edge.kind,
     line: edge.line,
     resolvedFile: null,

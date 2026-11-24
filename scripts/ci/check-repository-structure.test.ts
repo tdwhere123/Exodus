@@ -2493,14 +2493,15 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     }
 
     // 4. Cross-workspace escape via relative path or workspace package specifier (e.g. tailscale/t3)
-    // and Node / Node-loading subpath imports (node:fs, effect/testing) in shared or contracts must fail.
+    // and Node / Node-loading subpath imports (including query/fragment suffixes like effect/testing?worker)
+    // in shared or contracts must fail while preserving rawSpecifier in diagnostics.
     {
       using fixture = createFixture({
         ...makeBaseFixture(),
         "packages/shared/src/content/preview.ts":
-          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as Server from "t3"; export const p = { ts, Tailscale, TestSchema, Server };\n',
+          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as WorkerTesting from "effect/testing?worker"; import * as Server from "t3"; export const p = { ts, Tailscale, TestSchema, WorkerTesting, Server };\n',
         "packages/contracts/src/index.ts":
-          'import * as NodeFS from "node:fs"; export { TestSchema } from "effect/testing"; export const fs = NodeFS;\n',
+          'import * as NodeFS from "node:fs"; export { TestSchema } from "effect/testing"; import * as WorkerTesting from "effect/testing?worker"; export const fs = { NodeFS, WorkerTesting };\n',
       });
       const policy = fixture.writePolicy({
         ratchetOwners: {},
@@ -2513,6 +2514,11 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
           "shared-browser-safe-no-node",
           "packages/shared/src/content/preview.ts",
           "packages/shared/src/content/preview.ts -> effect/testing/TestSchema",
+        ],
+        [
+          "shared-browser-safe-no-node",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> effect/testing?worker",
         ],
         [
           "shared-no-cross-workspace-imports",
@@ -2538,6 +2544,11 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
           "contracts-browser-safe-no-node",
           "packages/contracts/src/index.ts",
           "packages/contracts/src/index.ts -> effect/testing",
+        ],
+        [
+          "contracts-browser-safe-no-node",
+          "packages/contracts/src/index.ts",
+          "packages/contracts/src/index.ts -> effect/testing?worker",
         ],
       ]);
     }
