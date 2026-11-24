@@ -4,8 +4,8 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { collectUint8StreamText } from "@t3tools/shared/collectStreamText";
+import { collectUint8StreamText } from "../../streams/collectStreamText.ts";
+import * as HostProcess from "./HostProcess.ts";
 
 const WINDOWS_COMMAND_NOT_FOUND_PATTERNS = [
   /is not recognized as an internal or external command/i,

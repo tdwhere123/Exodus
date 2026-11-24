@@ -27,7 +27,7 @@ import { RuntimeMode } from "../providers/providerPolicy.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "../identity/providerInstance.ts";
 import { ServerProviderUsageLimits } from "../providers/providerUsageLimits.ts";
 import { ServerSettings } from "../settings/settings.ts";
-import { DesktopUpdateChannelSchema } from "../transport/ipc.ts";
+import { DesktopUpdateChannelSchema } from "./desktopUpdates.ts";
 
 const KeybindingsMalformedConfigIssue = Schema.Struct({
   kind: Schema.Literal("keybindings.malformed-config"),

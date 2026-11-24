@@ -349,11 +349,15 @@ export const evaluateDisallowedImports = (graph, policy) => {
           (targetPath !== "" && matchesAnyGlob(targetPath, rule.forbidTargetPaths)) ||
           (edge.targetPackage !== null &&
             matchesAnyGlob(edge.targetPackage, rule.forbidTargetPackages));
+        const excludedTargetPaths = [
+          ...(rule.allowTargetPaths ?? []),
+          ...(rule.excludeTargetPaths ?? []),
+        ];
         if (
           !hit ||
-          (rule.allowTargetPaths &&
+          (excludedTargetPaths.length > 0 &&
             targetPath !== "" &&
-            matchesAnyGlob(targetPath, rule.allowTargetPaths))
+            matchesAnyGlob(targetPath, excludedTargetPaths))
         )
           continue;
         const specKey = `${file.path} -> ${edge.rawSpecifier}`;

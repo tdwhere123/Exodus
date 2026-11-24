@@ -31,11 +31,6 @@ export const resolveProviderProbeTimeoutMs = (
     : defaultTimeoutMs;
 };
 
-export const COMPACT_SLASH_COMMAND = {
-  name: "compact",
-  description: "Summarize the conversation and reduce context usage",
-} satisfies ServerProviderSlashCommand;
-
 export interface ProviderProbeResult {
   readonly installed: boolean;
   readonly version: string | null;

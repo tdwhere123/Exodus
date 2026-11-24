@@ -10,6 +10,7 @@ export * from "./transport/relayClient.ts";
 export * from "./environment/desktopBootstrap.ts";
 export * from "./environment/desktopBrowser.ts";
 export * from "./environment/desktopAppActivation.ts";
+export * from "./environment/desktopUpdates.ts";
 export * from "./environment/remoteAccess.ts";
 export * from "./transport/ipc.ts";
 export * from "./projects/terminal.ts";

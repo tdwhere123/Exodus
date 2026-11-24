@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { HostPowerSnapshot } from "../orchestration/background.ts";
-import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "../transport/ipc.ts";
+import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "./desktopUpdates.ts";
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
 

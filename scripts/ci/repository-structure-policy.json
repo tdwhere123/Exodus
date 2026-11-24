@@ -421,27 +421,16 @@
     },
     {
       "id": "contracts-identity-bottom-layer",
-      "description": "Identity contracts must not import other contracts domain folders",
+      "description": "Identity contracts must not import other contracts modules",
       "from": ["packages/contracts/src/identity/**"],
       "includeTests": false,
-      "forbidTargetPaths": [
-        "packages/contracts/src/orchestration/**",
-        "packages/contracts/src/providers/**",
-        "packages/contracts/src/projects/**",
-        "packages/contracts/src/source-control/**",
-        "packages/contracts/src/content/**",
-        "packages/contracts/src/environment/**",
-        "packages/contracts/src/device/**",
-        "packages/contracts/src/settings/**",
-        "packages/contracts/src/exodus/**",
-        "packages/contracts/src/transport/**",
-        "packages/contracts/src/index.ts"
-      ],
+      "forbidTargetPaths": ["packages/contracts/src/**"],
+      "excludeTargetPaths": ["packages/contracts/src/identity/**"],
       "allowedEdges": []
     },
     {
       "id": "contracts-domains-no-rpc-or-root-index",
-      "description": "Contracts domain folders must not import the root barrel or transport RPC modules",
+      "description": "Contracts domain folders must not import the root barrel or transport modules",
       "from": [
         "packages/contracts/src/identity/**",
         "packages/contracts/src/orchestration/**",
@@ -457,24 +446,44 @@
       "includeTests": false,
       "forbidTargetPaths": [
         "packages/contracts/src/index.ts",
-        "packages/contracts/src/transport/rpc.ts",
-        "packages/contracts/src/transport/rpc/**"
+        "packages/contracts/src/transport/**"
       ],
       "allowedEdges": []
     },
     {
       "id": "shared-browser-safe-no-node",
-      "description": "Browser-safe shared modules must not import Node host or persistence",
-      "from": [
-        "packages/shared/src/content/**",
-        "packages/shared/src/appearance/**",
-        "packages/shared/src/usage/**"
+      "description": "Browser-safe shared modules must not import Node builtins, platform-node, effect/process, or Node-only shared modules",
+      "from": ["packages/shared/src/**"],
+      "excludeFrom": [
+        "packages/shared/src/host/node/**",
+        "packages/shared/src/host/process/HostProcess.ts",
+        "packages/shared/src/host/process/FeatureFlags.ts",
+        "packages/shared/src/host/process/spawnAndCollect.ts",
+        "packages/shared/src/host/process/AgentScope.ts",
+        "packages/shared/src/host/process/PtyAdapter.ts",
+        "packages/shared/src/host/observability/logging.ts",
+        "packages/shared/src/host/observability/observability.ts",
+        "packages/shared/src/host/observability/otelEnvironment.ts",
+        "packages/shared/src/persistence/**",
+        "packages/shared/src/relay/relayClient.ts",
+        "packages/shared/src/testing/**"
       ],
       "includeTests": false,
       "forbidBuiltins": true,
+      "forbidSpecifiers": ["^@effect/platform-node(?:/|$)", "^effect/process(?:/|$)"],
       "forbidTargetPaths": [
         "packages/shared/src/host/node/**",
-        "packages/shared/src/persistence/**"
+        "packages/shared/src/host/process/HostProcess.ts",
+        "packages/shared/src/host/process/FeatureFlags.ts",
+        "packages/shared/src/host/process/spawnAndCollect.ts",
+        "packages/shared/src/host/process/AgentScope.ts",
+        "packages/shared/src/host/process/PtyAdapter.ts",
+        "packages/shared/src/host/observability/logging.ts",
+        "packages/shared/src/host/observability/observability.ts",
+        "packages/shared/src/host/observability/otelEnvironment.ts",
+        "packages/shared/src/persistence/**",
+        "packages/shared/src/relay/relayClient.ts",
+        "packages/shared/src/testing/**"
       ],
       "allowedEdges": []
     }
@@ -500,7 +509,9 @@
     "apps/server/src/codex",
     "apps/server/src/claude",
     "apps/server/src/provider/Layers/CodexAdapter.ts",
-    "apps/server/src/provider/Layers/ClaudeAdapter.ts"
+    "apps/server/src/provider/Layers/ClaudeAdapter.ts",
+    "packaging/aur",
+    ".github/triage"
   ],
   "sizeBudgets": {
     "roots": ["apps/*/src", "packages/*/src", "scripts"],
@@ -736,7 +747,7 @@
       "packages/ssh/src/tunnel.ts": 2285,
       "scripts/lib/third-party-licenses.ts": 1072,
       "packages/contracts/src/transport/environmentHttp.ts": 1113,
-      "packages/contracts/src/transport/ipc.ts": 1448,
+      "packages/contracts/src/transport/ipc.ts": 1362,
       "packages/contracts/src/orchestration/orchestratorMcp.ts": 1010,
       "packages/contracts/src/device/previewAutomation.ts": 1032,
       "packages/contracts/src/source-control/pullRequest.ts": 1071,
@@ -1062,6 +1073,27 @@
       "directory": "apps/server/src",
       "includeTests": false,
       "allowedFiles": ["bin.ts", "binCli.ts", "binMain.ts", "config.ts", "server.ts"],
+      "legacyAllowedFiles": []
+    },
+    {
+      "id": "contracts-src-root",
+      "directory": "packages/contracts/src",
+      "includeTests": true,
+      "allowedFiles": ["index.ts"],
+      "legacyAllowedFiles": []
+    },
+    {
+      "id": "shared-src-root",
+      "directory": "packages/shared/src",
+      "includeTests": true,
+      "allowedFiles": [],
+      "legacyAllowedFiles": []
+    },
+    {
+      "id": "scripts-root",
+      "directory": "scripts",
+      "includeTests": true,
+      "allowedFiles": [],
       "legacyAllowedFiles": []
     }
   ],

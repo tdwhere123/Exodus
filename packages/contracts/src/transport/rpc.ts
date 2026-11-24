@@ -4,9 +4,10 @@ import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { EnvironmentAuthorizationError } from "../identity/auth.ts";
 import { ExodusRpcGroup } from "../exodus/rpc.ts";
 import { collaborationRpcs } from "./rpc/rpcCollaboration.ts";
+import { delegationRpcs } from "./rpc/rpcDelegation.ts";
 import { environmentSurfaceRpcs } from "./rpc/rpcEnvironmentSurfaces.ts";
+import { executionRpcs } from "./rpc/rpcExecution.ts";
 import { WS_METHODS } from "./rpc/rpcMethods.ts";
-import { orchestrationRpcs } from "./rpc/rpcOrchestration.ts";
 import { projectAndVcsRpcs } from "./rpc/rpcProjectAndVcs.ts";
 import {
   WsServerRefreshProvidersRpc,
@@ -26,7 +27,8 @@ export const WsRpcGroup = RpcGroup.make(
   ...serverRpcs,
   ...projectAndVcsRpcs,
   ...environmentSurfaceRpcs,
-  ...orchestrationRpcs,
+  ...executionRpcs,
+  ...delegationRpcs,
 )
   .merge(ExodusRpcGroup)
   .middleware(RpcScopeAuthorization);
