@@ -34,8 +34,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpRouter } from "effect/http";
 
-import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
-import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
+import { createAttachmentId, resolveAttachmentPath } from "../attachments/attachmentStore.ts";
+import { resolveAttachmentRelativePath } from "../attachments/attachmentPaths.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";

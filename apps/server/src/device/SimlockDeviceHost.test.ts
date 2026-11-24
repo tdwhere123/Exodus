@@ -17,7 +17,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
-import * as ProcessRunner from "../processRunner.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
 import * as SimlockDeviceHost from "./SimlockDeviceHost.ts";
 
 const GATEWAY = "https://simlock.test:4700";

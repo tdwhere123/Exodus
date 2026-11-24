@@ -58,8 +58,8 @@ import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ProjectService from "../src/project/ProjectService.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
 import * as OrchestrationHttp from "../src/orchestration-v2/http.ts";
-import * as ServerHttp from "../src/http.ts";
-import { subscribeOrchestrationV2Thread, subscribeOrchestrationV2Shell } from "../src/ws.ts";
+import * as ServerHttp from "../src/http/http.ts";
+import { subscribeOrchestrationV2Thread, subscribeOrchestrationV2Shell } from "../src/ws/ws.ts";
 import {
   measureHttpGet,
   openMeasuredWsClient,

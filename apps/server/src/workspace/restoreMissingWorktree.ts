@@ -11,7 +11,7 @@ import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
+import { makeIsManagedWorktreePath } from "./worktreesDirectory.ts";
 import { isWithinRoot } from "./WorkspacePaths.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";
 import * as TaskFolders from "./TaskFolders.ts";

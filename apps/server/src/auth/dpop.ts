@@ -17,7 +17,7 @@ import {
   type ServerAuthInternalError,
 } from "./EnvironmentAuthErrors.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
-import { requestUrl } from "../requestUrl.ts";
+import { requestUrl } from "../http/requestUrl.ts";
 
 export const DPOP_REPLAY_MARKER_PREFIX = "dpop-proof-";
 

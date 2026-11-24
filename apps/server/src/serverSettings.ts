@@ -56,7 +56,7 @@ import {
 } from "@t3tools/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
-import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
+import { watchDirectoryReplacements } from "./host/filesystem/watchDirectoryReplacements.ts";
 import {
   readSecretFieldValues,
   sourceControlHostSecretName,
@@ -69,7 +69,7 @@ import {
   withoutRedirectedSimlockTokens,
   SECRET_REDACTED,
   type SettingsSecret,
-} from "./settingsSecrets.ts";
+} from "./settings/settingsSecrets.ts";
 
 export {
   resolveReviewGuideModelSelection,

@@ -27,9 +27,12 @@ import {
   MAX_THEME_FILE_BYTES,
   readPublishedThemes,
   readThemeFileGuarded,
-} from "../environmentTheme.ts";
-import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
-import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
+} from "../settings/environmentTheme.ts";
+import { expandHomePath, resolveBaseDir } from "../process/os-jank.ts";
+import {
+  isProcessAlive,
+  readPersistedServerRuntimeState,
+} from "../host/startup/serverRuntimeState.ts";
 import { baseDirFlag } from "./config.ts";
 
 const SparseSettings = Schema.Record(Schema.String, Schema.Unknown);

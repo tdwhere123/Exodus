@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import {
   EnvironmentThemeRefusedError,
   EnvironmentThemeService,
-} from "../../../environmentTheme.ts";
+} from "../../../settings/environmentTheme.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

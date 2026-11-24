@@ -21,14 +21,14 @@ import type * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import type * as SessionStore from "../auth/SessionStore.ts";
 import type * as DirectEndpoints from "../environment/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "../environment/RemoteOpenTargets.ts";
-import type * as EnvironmentTheme from "../environmentTheme.ts";
-import type * as Keybindings from "../keybindings.ts";
+import type * as EnvironmentTheme from "../settings/environmentTheme.ts";
+import type * as Keybindings from "../settings/keybindings.ts";
 import type * as ExternalLauncher from "../process/externalLauncher.ts";
 import type * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import type * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
-import { rpcInitialItems } from "../rpcInitialItems.ts";
-import type * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
+import { rpcInitialItems } from "./rpcInitialItems.ts";
+import type * as ServerLifecycleEvents from "../host/startup/serverLifecycleEvents.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;

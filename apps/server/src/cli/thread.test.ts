@@ -22,7 +22,7 @@ import * as McpBridge from "../mcp/McpToolSession.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
-} from "../serverRuntimeState.ts";
+} from "../host/startup/serverRuntimeState.ts";
 import {
   latestRunError,
   launchModelSelection,

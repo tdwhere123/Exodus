@@ -22,7 +22,7 @@ import * as Preview from "../../preview/Manager.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
 import * as ProjectEnrichment from "../../project/ProjectEnrichmentService.ts";
 import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
-import * as DocumentText from "../../provider/DocumentText.ts";
+import * as DocumentText from "../../attachments/DocumentText.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";

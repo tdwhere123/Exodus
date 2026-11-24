@@ -30,7 +30,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { forkParked } from "../serverActivation.ts";
+import { forkParked } from "../host/startup/serverActivation.ts";
 import { ExodusDispatchEffect } from "../exodus/effects/DispatchEffect.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([

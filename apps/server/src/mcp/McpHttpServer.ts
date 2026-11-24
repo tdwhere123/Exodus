@@ -11,7 +11,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
 import { ExodusToolkit, layerExodusHandlers } from "../exodus/mcp/index.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
-import { MCP_HTTP_PATH } from "../httpCors.ts";
+import { MCP_HTTP_PATH } from "../http/httpCors.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";

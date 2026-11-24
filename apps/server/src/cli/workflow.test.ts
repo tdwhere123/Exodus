@@ -17,7 +17,7 @@ import * as McpBridge from "../mcp/McpToolSession.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
-} from "../serverRuntimeState.ts";
+} from "../host/startup/serverRuntimeState.ts";
 import { workflowCommand } from "./workflow.ts";
 
 vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {

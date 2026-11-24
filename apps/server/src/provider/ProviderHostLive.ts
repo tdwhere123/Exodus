@@ -6,14 +6,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { resolveAttachmentPath } from "../attachmentStore.ts";
+import { resolveAttachmentPath } from "../attachments/attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
-import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
+import * as ServerLifecycleEvents from "../host/startup/serverLifecycleEvents.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as DocumentText from "./DocumentText.ts";
+import * as DocumentText from "../attachments/DocumentText.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
 
