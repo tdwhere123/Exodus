@@ -1,8 +1,8 @@
 # B4 — 人格与上下文装配
 
-| 状态        | 依赖   | 实现                                          | 评审  |
-| ----------- | ------ | --------------------------------------------- | ----- |
-| in_progress | B2, B3 | Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Astra |
+| 状态 | 依赖   | 实现                                          | 评审  |
+| ---- | ------ | --------------------------------------------- | ----- |
+| done | B2, B3 | Grok 4.6 xhigh + GPT-6.2 Sol high → Grok 收口 | Astra |
 
 **规范**：[conversations §2](../../specs/conversations.md#2-人格)；产品决定 D03–D07（[product §4](../../specs/product.md#4-已确认的产品决定)）。
 
@@ -51,4 +51,16 @@
 
 ## 完成记录
 
-（待填写）
+- **集成提交**：`main` 合并提交 `cf7061e`（区间 `01dc005..cf7061e`，103 文件，+9456/-483；含 Wave 1 `B4a` `571ac10`、`B4b` `dff8b3d`，Wave 2 `B4c` `ca0c297`，及评审修复 `f08cb73`..`aae4a7c`）。
+- **评审结论**：单评审 **Astra R10 `APPROVE`**（`aae4a7c`）。前 9 轮修复覆盖了 Run 绑定回环上下文交付与正向确认、Linux `O_NOFOLLOW` 目录句柄不可变文件落盘与 SQLite 串行回收、接纳时 `personaVersionRefs` 冻结、`update_self_agreement` 真实用户消息 `sourceRef` 事务重验、Pi 权限钩子受控白名单与桥接来源校验、发送屏障与 `assemblyId` 证据原子结算、以及 8 类 Pi API（含 Anthropic OIDC 令牌交换、Azure `openai-completions` 空 `baseUrl`、Google MLDev/Vertex/双斜杠/query/fragment）的精确推理路由分类。
+- **独立全量门禁（Grok 4.6 xhigh，Node `v26.13.1` / pnpm `12.14.0` / 固定 Pi `1.6.0`，基于 `cf7061e`）**：
+  - `pnpm install --frozen-lockfile`（0）、`pnpm build`（8/8 通过，零 `.do-it/` 导入）、`pnpm typecheck`（33/33 通过，0 TS 错误）+ `t3` / `@t3tools/desktop` `effect-tsgo tsrs --noEmit`（0 错误）、`pnpm lint`（0 错误，7094 文件）、`pnpm run knip:check`（3/3 通过）、`vp fmt --check`（102 个 B4 非文档文件全过）。
+  - 结构与命名审计：49 个新增文件均 `<500` 行（最大 `PersonaDocuments.test.ts` 435 行）；102 个非文档改动文件零卡号/决定号/场景号残留；零 `utils`/`helpers`/`misc`/`common` 目录；零 `.do-it/` 产物导入。
+  - **B4 场景与 B1–B3 回归定向运行**：**25 文件 / 134 用例全绿（0 失败、0 跳过）**——S06 人格冻结 `personaFreeze.integration.test.ts`（4/4）；S10 `PersonaDocuments.test.ts`（12）、`PersonaCommands.test.ts`（2）、`PersonaFilesystem.test.ts`（2）、`personaMcp.integration.test.ts`（4）、`personaRpc.integration.test.ts`（3）、`113_PersonaDocuments.test.ts`（2）、`packages/contracts/src/exodus/persona.test.ts`（6）、`packages/client-runtime/src/exodus/persona/persona.test.ts`（3），共 34/34；公共装配 `ContextAssembler.test.ts`（8）、`ContextAssembler.sources.test.ts`（7）、`personaAssembly.integration.test.ts`（2），共 17/17；S11（Main/项目段与 Pi 交付/证据）`personaInjection.integration.test.ts`（6）、`mcpExtensionSource.context.test.ts`（4）、`executionPermit.integration.test.ts`（4）、`piModelEvidence.integration.test.ts`（9）、`piNodeTransportGuard.integration.test.ts`（7），共 30/30；B1–B3 回归 8 文件共 49/49。
+  - **全工作区串行测试**：29/30 个包全绿（含 `apps/web` 全部 395 个 unit 文件 / 5810 用例）；共 2194 文件 / 27802 用例，2187 文件 / 27765 用例通过，23 跳过。
+- **已知基线项（非 B4 引入）**：`apps/web` 中 7 个既有浏览器测试文件（14 用例：`ChatView.browser.test.tsx`、`ChatView.handoffCompaction.browser.test.tsx`、`ChatView.modelPick.browser.test.tsx`、`ProviderUpdatesAction.browser.test.tsx`、`useDraftEnvironmentRouting.browser.test.tsx`、`ProviderSettingsPanel.environment.browser.test.tsx`、`SidebarProviderUpdatePill.browser.test.tsx`）因仍引用 B1 已退役的 `codex`/`claudeAgent` provider/模型标签而失败；B4 区间 `01dc005..cf7061e` 未改动 `apps/web/` 任何文件。
+- **`NOT_VERIFIED`**：
+  - S11 的 Room 部分归 B7（本卡已提供 `room_member` 夹具验证，Room 正式授权与注入待 B7 关闭）。
+  - 真实商业模型外网端点未调用（隔离约束；Anthropic/Azure/Google/Codex 均通过固定 Pi 1.6.0 本地回环端点实测）。
+  - 非 `linux-x64` 平台（darwin/win32/aarch64）Pi digest 未验证。
+  - `pnpm graphqlgen --check` 根脚本不存在。
