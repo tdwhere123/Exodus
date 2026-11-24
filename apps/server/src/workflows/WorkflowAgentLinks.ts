@@ -17,10 +17,10 @@ import type * as Schema from "effect/Schema";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import { isProjectPath } from "./options.ts";
 import {
   type AgentResult,
   type AgentTurn,
-  isProjectPath,
   launchOnContinue,
   WorkflowAgentError,
   type WorkflowAgents,

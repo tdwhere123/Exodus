@@ -29,8 +29,13 @@ import {
   normalizeThreadPullRequestKey,
   threadPullRequestsOf,
 } from "../sourceControl/threadPullRequests.ts";
-import { issueReference, noteReference, pullRequestReference } from "./runReferences.ts";
-import { isProjectPath } from "./WorkflowAgents.ts";
+import { isProjectPath } from "./options.ts";
+import {
+  type IssueAddress,
+  issueReference,
+  noteReference,
+  pullRequestReference,
+} from "./runReferences.ts";
 
 export class WorkflowForgeError extends Schema.TaggedError<WorkflowForgeError>()(
   "WorkflowForgeError",
@@ -48,11 +53,7 @@ export type Issue = typeof Issue.Type;
 export const PullRequest = PullRequestListEntry;
 export type PullRequest = typeof PullRequest.Type;
 export { IssueDetail };
-
-/** An issue by its web address, or as a trigger or a listing gave it. */
-export type IssueAddress =
-  | { readonly project: string; readonly url: string }
-  | Pick<Issue, "projectId" | "tracker" | "host" | "scope" | "key">;
+export type { IssueAddress };
 /** A pull request by its web address, or as a trigger or a listing gave it. */
 export type PullRequestAddress =
   | { readonly project: string; readonly url: string }

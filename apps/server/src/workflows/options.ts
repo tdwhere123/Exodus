@@ -1,6 +1,9 @@
 import * as Duration from "effect/Duration";
 import * as Option from "effect/Option";
 
+/** A project named by its folder instead of its id. */
+export const isProjectPath = (project: string) => project.startsWith("/");
+
 /** The duration `input` is, or an error that names `what` and shows one that reads. */
 export const durationOf = (what: string, input: Duration.Input): Duration.Duration =>
   Option.getOrThrowWith(

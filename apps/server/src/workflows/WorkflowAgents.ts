@@ -9,7 +9,7 @@ import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { IssueAddress } from "./WorkflowForge.ts";
+import type { IssueAddress } from "./runReferences.ts";
 
 export class WorkflowAgentError extends Schema.TaggedError<WorkflowAgentError>()(
   "WorkflowAgentError",
@@ -65,9 +65,6 @@ export const launchOnContinue = new WorkflowAgentError({
   reason:
     "`workspace`, `runtimeMode` and `interactionMode` shape a new thread. A continued `thread` keeps how it started.",
 });
-
-/** A project named by its folder instead of its id. */
-export const isProjectPath = (project: string) => project.startsWith("/");
 
 /** Where agent steps run. The server implements it with threads; tests stand in for it. */
 export class WorkflowAgents extends Context.Service<
