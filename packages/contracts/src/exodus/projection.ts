@@ -98,3 +98,7 @@ export const DomainProjectionStreamItem = Schema.Union([
   }),
 ]);
 export type DomainProjectionStreamItem = typeof DomainProjectionStreamItem.Type;
+
+export type { PersonaBotDocuments as PersonaDocumentsProjection } from "./persona.ts";
+export type { PersonaDocumentView as PersonaDocumentProjection } from "./persona.ts";
+export type { PersonaHistoryEntry as PersonaHistoryProjection } from "./persona.ts";
