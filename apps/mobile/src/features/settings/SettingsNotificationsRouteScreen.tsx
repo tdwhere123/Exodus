@@ -1,7 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
-import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
@@ -9,7 +8,6 @@ import {
 } from "@t3tools/contracts";
 import { readEnvironmentScope } from "../../state/session";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { serverEnvironment } from "../../state/server";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "@clerk/expo";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -117,23 +115,6 @@ const linkEnvironmentWithPreference = Effect.fn("linkEnvironmentWithPreference")
     resolveMessage(msg("Could not configure environment relay access.")),
   );
 });
-
-/**
- * A policy that turns Connect off refuses relay links and preferences, which would fail the
- * whole batch, so those environments are skipped like ones this session cannot configure.
- */
-function canManageConnect(
-  environmentId: EnvironmentId,
-  scope: typeof AuthRelayConfigureScope | typeof AuthRelayWriteScope,
-) {
-  const policy = appAtomRegistry.get(
-    serverEnvironment.configValueAtom(environmentId),
-  )?.managedPolicy;
-  return (
-    readEnvironmentScope(environmentId, scope) &&
-    managedCapabilityDenial(policy, "connect") === undefined
-  );
-}
 
 type NotificationStatus = "checking" | "enabled" | "disabled" | "unsupported";
 type LiveActivityStatus = "checking" | "enabled" | "disabled" | "signed-out" | "linking";
@@ -389,9 +370,9 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           linkEnvironment: linkEnvironmentWithPreference,
           saveLocalPreference,
           canConfigureEnvironment: (id) =>
-            canManageConnect(id, AuthRelayConfigureScope) &&
-            canManageConnect(id, AuthRelayWriteScope),
-          canUpdateEnvironment: (id) => canManageConnect(id, AuthRelayWriteScope),
+            readEnvironmentScope(id, AuthRelayConfigureScope) &&
+            readEnvironmentScope(id, AuthRelayWriteScope),
+          canUpdateEnvironment: (id) => readEnvironmentScope(id, AuthRelayWriteScope),
           enabled: true,
           previousEnabled: liveActivitiesPreferenceEnabled,
           clerkToken: tokenResult.value,
@@ -487,9 +468,9 @@ function ConfiguredSettingsNotificationsRouteScreen() {
           linkEnvironment: linkEnvironmentWithPreference,
           saveLocalPreference,
           canConfigureEnvironment: (id) =>
-            canManageConnect(id, AuthRelayConfigureScope) &&
-            canManageConnect(id, AuthRelayWriteScope),
-          canUpdateEnvironment: (id) => canManageConnect(id, AuthRelayWriteScope),
+            readEnvironmentScope(id, AuthRelayConfigureScope) &&
+            readEnvironmentScope(id, AuthRelayWriteScope),
+          canUpdateEnvironment: (id) => readEnvironmentScope(id, AuthRelayWriteScope),
           enabled: false,
           previousEnabled: liveActivitiesPreferenceEnabled,
           clerkToken: token,

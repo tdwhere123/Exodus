@@ -8,7 +8,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
-  isManagedDriverAllowed,
   type ProviderAuthResponse,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -75,7 +74,7 @@ export function SettingsProviderAccountsRouteScreen() {
               ) : (
                 <EnvironmentProviders
                   environment={environment}
-                  providers={managedProviders(environment, providersByEnvironment)}
+                  providers={providersByEnvironment.get(environment.environmentId) ?? []}
                 />
               )}
             </SettingsSection>
@@ -110,16 +109,6 @@ function EnvironmentProviders({
         </Text>
       ) : null}
     </>
-  );
-}
-
-/** Providers the environment's managed policy allows; the rest cannot run or sign in. */
-function managedProviders(
-  environment: SettingsTarget,
-  providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>,
-) {
-  return (providersByEnvironment.get(environment.environmentId) ?? []).filter((provider) =>
-    isManagedDriverAllowed(environment.serverConfig.managedPolicy, provider.driver),
   );
 }
 
@@ -162,8 +151,7 @@ function ProviderAccount({
   const signedIn =
     provider.auth.status === "authenticated" ||
     (provider.auth.status === "unknown" && state?.phase === "succeeded");
-  const needsExternalSetup =
-    !active && !signedIn && provider.setup?.canAuthenticate === false;
+  const needsExternalSetup = !active && !signedIn && provider.setup?.canAuthenticate === false;
   const url =
     interaction?.type === "browser" || interaction?.type === "deviceCode"
       ? interaction.url
