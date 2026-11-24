@@ -37,10 +37,6 @@ is found, it reads **Set up an agent** and opens by itself:
 On the desktop app, when the folder of the `t3` command is not on your `PATH`,
 **Add to PATH** adds one line to your shell's startup file.
 
-The setup terminal uses the home directory and environment configured for the
-provider instance. Sensitive values remain redacted in Settings and
-terminal metadata while the terminal process can use them.
-
 **Start** waits for one ready agent. Select **Start without an agent** to finish
 without one. Checked projects are still imported.
 
