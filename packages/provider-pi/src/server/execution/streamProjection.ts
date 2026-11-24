@@ -260,7 +260,7 @@ export function streamItemId(
   return `${turn.providerTurn.id}:m${turn.messageOrdinal}:c${contentIndex}`;
 }
 
-export const emitStreamItem =
+const emitStreamItem =
   /* Provider events include streaming deltas; avoid a span for each update. */
   Effect.fnUntraced(function* (
     ctx: PiTurnProjectionContext,
@@ -337,7 +337,7 @@ export const emitStreamItem =
     });
   });
 
-export const scheduleStreamFlush =
+const scheduleStreamFlush =
   /* Provider events include streaming deltas; avoid a span for each update. */
   Effect.fnUntraced(function* (
     ctx: PiStreamProjectionContext,
@@ -357,7 +357,7 @@ export const scheduleStreamFlush =
     );
   });
 
-export const streamItemFor =
+const streamItemFor =
   /* Provider events include streaming deltas; avoid a span for each lookup/allocation. */
   Effect.fnUntraced(function* (
     turn: PiStreamTurnState,
@@ -382,7 +382,7 @@ export const streamItemFor =
     return item;
   });
 
-export function completeStreamItem(
+function completeStreamItem(
   ctx: PiTurnProjectionContext,
   turn: PiStreamTurnState,
   item: PiStreamItemState,

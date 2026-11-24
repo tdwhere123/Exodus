@@ -148,7 +148,7 @@ export function parsePiAsyncSubagentSnapshots(
   return snapshots;
 }
 
-export const emitSubagent =
+const emitSubagent =
   /* Provider events include streaming subagent updates; avoid a span for each update. */
   Effect.fnUntraced(function* (
     ctx: PiSubagentProjectionContext,
@@ -219,7 +219,7 @@ export const emitSubagent =
     });
   });
 
-export const updateAsyncRun =
+const updateAsyncRun =
   /* Widget snapshots arrive frequently from Pi; avoid a span for each snapshot. */
   Effect.fnUntraced(function* (
     ctx: PiSubagentProjectionContext,

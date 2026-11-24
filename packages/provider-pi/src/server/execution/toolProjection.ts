@@ -156,7 +156,7 @@ export function piViewedImagePath(toolName: string, args: unknown): string | und
     : undefined;
 }
 
-export function buildPiToolTurnItem(input: {
+function buildPiToolTurnItem(input: {
   readonly base: ReturnType<typeof baseItemFields>;
   readonly status: "running" | "completed" | "failed" | "interrupted";
   readonly completedAt: DateTime.Utc | null;
