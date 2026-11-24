@@ -9,6 +9,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
@@ -135,6 +136,117 @@ const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
   assert.ok(sibling);
   assert.ok(selected);
   return { ...fixture, sibling, selected };
+});
+
+const queueStaleQuestionWake = Effect.fn("ReceiptRaceTest.queueStaleQuestionWake")(function* (
+  {
+    threadId,
+    orchestrator,
+    projections,
+    send,
+    readRun,
+  }: Effect.Success<ReturnType<typeof makeQueueThread>>,
+  parent: OrchestrationV2Run,
+) {
+  assert.ok(parent.rootNodeId);
+  yield* orchestrator.dispatch({
+    type: "delegated_task.request",
+    commandId: CommandId.make("delegate:receipt-queue"),
+    parentThreadId: threadId,
+    parentRunId: parent.id,
+    parentNodeId: parent.rootNodeId,
+    task: "Check the queue",
+    completionWake: "settled_only",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  yield* send("later wake", "queue_after_active");
+  const laterWake = yield* readRun("later wake");
+  const { messages, subagents } = yield* projections.getThreadRecords(threadId, [
+    "messages",
+    "subagents",
+  ]);
+  const message = messages.find((entry) => entry.id === laterWake.userMessageId);
+  const task = subagents[0];
+  assert.ok(message);
+  assert.ok(task?.childThreadId);
+  const now = yield* DateTime.now;
+  // Restore a buffered question whose task already settled before the reactor saw it.
+  yield* projections.apply({
+    id: EventId.make("buffered-question"),
+    type: "message.updated",
+    threadId,
+    runId: laterWake.id,
+    occurredAt: now,
+    payload: {
+      ...message,
+      notification: {
+        source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
+        outcome: "updated",
+        summary: "Delegated task has a question",
+      },
+    },
+  });
+  yield* projections.apply({
+    id: EventId.make("question-task-completed"),
+    type: "subagent.updated",
+    threadId,
+    occurredAt: now,
+    payload: { ...task, status: "completed", completedAt: now },
+  });
+});
+
+const recordUsageLimit = Effect.fn("ReceiptRaceTest.recordUsageLimit")(function* (
+  run: OrchestrationV2Run,
+) {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  yield* eventSink.write({
+    events: [
+      {
+        id: EventId.make("limited-run"),
+        type: "run.updated",
+        threadId: run.threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...run, status: "failed", completedAt: now },
+      },
+      {
+        id: EventId.make("limited-run-error"),
+        type: "turn-item.updated",
+        threadId: run.threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: {
+          id: TurnItemId.make("item:limited-run-error"),
+          type: "error",
+          threadId: run.threadId,
+          runId: run.id,
+          nodeId: run.rootNodeId,
+          providerThreadId: run.providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: run.ordinal * 100 + 2,
+          status: "failed",
+          title: "Usage limit reached",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          failure: {
+            class: "usage_limit",
+            code: "rate_limit",
+            message: "Usage limit reached",
+            retryable: true,
+            resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 15 })),
+          },
+        },
+      },
+    ],
+  });
 });
 
 it.effect("a command id reused concurrently for two threads succeeds for only one", () =>
@@ -332,8 +444,8 @@ it.effect("a selected-run receipt only replays for the run selected at acceptanc
 
 it.effect("replaying a completed selected run leaves a later stale question wake queued", () =>
   Effect.gen(function* () {
-    const { threadId, orchestrator, projections, send, readRun, completeRun } =
-      yield* makeQueueThread();
+    const fixture = yield* makeQueueThread();
+    const { threadId, orchestrator, projections, send, readRun, completeRun } = fixture;
     const eventSink = yield* EventSink.EventSinkV2;
     yield* send("blocker", "start_immediately");
     yield* send("selected", "queue_after_active");
@@ -347,55 +459,7 @@ it.effect("replaying a completed selected run leaves a later stale question wake
     const accepted = yield* orchestrator.dispatch(command);
     const selected = yield* readRun("selected");
     assert.equal(selected.status, "starting");
-    assert.ok(selected.rootNodeId);
-    yield* orchestrator.dispatch({
-      type: "delegated_task.request",
-      commandId: CommandId.make("delegate:receipt-queue"),
-      parentThreadId: threadId,
-      parentRunId: selected.id,
-      parentNodeId: selected.rootNodeId,
-      task: "Check the queue",
-      completionWake: "settled_only",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      createdBy: "agent",
-      creationSource: "mcp",
-    });
-    yield* send("later wake", "queue_after_active");
-    const laterWake = yield* readRun("later wake");
-    const { messages, subagents } = yield* projections.getThreadRecords(threadId, [
-      "messages",
-      "subagents",
-    ]);
-    const message = messages.find((entry) => entry.id === laterWake.userMessageId);
-    const task = subagents[0];
-    assert.ok(message);
-    assert.ok(task?.childThreadId);
-    const now = yield* DateTime.now;
-    // Restore a buffered question whose task already settled before the reactor saw it.
-    yield* projections.apply({
-      id: EventId.make("buffered-question"),
-      type: "message.updated",
-      threadId,
-      runId: laterWake.id,
-      occurredAt: now,
-      payload: {
-        ...message,
-        notification: {
-          source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
-          outcome: "updated",
-          summary: "Delegated task has a question",
-        },
-      },
-    });
-    yield* projections.apply({
-      id: EventId.make("question-task-completed"),
-      type: "subagent.updated",
-      threadId,
-      occurredAt: now,
-      payload: { ...task, status: "completed", completedAt: now },
-    });
+    yield* queueStaleQuestionWake(fixture, selected);
     yield* completeRun(selected);
     assert.isTrue(yield* projections.canStartQueuedRun(threadId));
     const sequence = yield* eventSink.latestSequence({ threadId });
@@ -404,6 +468,75 @@ it.effect("replaying a completed selected run leaves a later stale question wake
     assert.equal((yield* readRun("later wake")).status, "queued");
     assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  { type: "queue.resume", limited: true },
+  { type: "queued-run.start", limited: true },
+  { type: "queue.resume", limited: false },
+  { type: "queued-run.start", limited: false },
+] as const)(
+  "replaying $type leaves a later stale question wake alone (usage limited: $limited)",
+  ({ type, limited }) =>
+    Effect.gen(function* () {
+      const fixture = yield* makeQueueThread();
+      const { threadId, orchestrator, projections, send, readRun, readRuns, completeRun } = fixture;
+      const eventSink = yield* EventSink.EventSinkV2;
+      yield* send("blocker", "start_immediately");
+      yield* send("selected", "queue_after_active");
+      const blocker = yield* readRun("blocker");
+      const target = yield* readRun("selected");
+      yield* completeRun(blocker);
+      const commandId = CommandId.make("start:restored-target");
+      const command =
+        type === "queue.resume"
+          ? { type, commandId, threadId }
+          : { type, commandId, threadId, runId: target.id };
+      const accepted = yield* orchestrator.dispatch(command);
+      const started = yield* readRun("selected");
+      assert.equal(started.status, "starting");
+      yield* queueStaleQuestionWake(fixture, started);
+
+      // Restore the accepted target after a starting run was returned to the queue.
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("restore-receipt-target"),
+            type: "run.updated",
+            threadId,
+            runId: target.id,
+            occurredAt: yield* DateTime.now,
+            payload: { ...target, queueHeld: false },
+          },
+        ],
+      });
+      if (limited) yield* recordUsageLimit(blocker);
+      assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+      const before = yield* readRuns;
+      const sequence = yield* eventSink.latestSequence();
+      if (limited) {
+        const error = yield* orchestrator
+          .dispatch({ ...command, commandId: CommandId.make("start:limited-target") })
+          .pipe(Effect.flip);
+        assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
+        assert.match(String(error.cause), /Continue the limited thread/);
+      }
+
+      assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+      assert.equal((yield* readRun("selected")).status, limited ? "queued" : "starting");
+      assert.equal((yield* readRun("later wake")).status, "queued");
+      if (limited) {
+        assert.deepEqual(yield* readRuns, before);
+        assert.equal(yield* eventSink.latestSequence(), sequence);
+        assert.equal(yield* orchestrator.resumeQueuedRuns, 1);
+        assert.deepEqual(yield* readRuns, before);
+        assert.equal(yield* eventSink.latestSequence(), sequence);
+      } else {
+        yield* completeRun(yield* readRun("selected"));
+        assert.equal(yield* orchestrator.resumeQueuedRuns, 1);
+        assert.equal((yield* readRun("later wake")).status, "cancelled");
+      }
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect.each([false, true])(

@@ -223,6 +223,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: OrchestrationV2ServerCommand,
     receipt: CommandReceiptV2,
     storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
+    replayingReceipt = false,
   ) {
     if (command.type === "queued-run.start") {
       const target = storedEvents.find(
@@ -246,6 +247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         startNextQueuedRun(receipt.threadId, {
           userStarted: true,
           queuedRunId: target.event.runId,
+          replayingReceipt,
         }),
       );
     } else if (command.type === "queue.resume") {
@@ -263,7 +265,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       if (allowedRunIds.size === 0) return;
       yield* mapDispatchError(command)(
-        startNextQueuedRun(receipt.threadId, { userStarted: true, allowedRunIds }),
+        startNextQueuedRun(receipt.threadId, {
+          userStarted: true,
+          allowedRunIds,
+          replayingReceipt,
+        }),
       );
     }
   });
@@ -281,7 +287,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
         mapDispatchError(command),
       ));
-    yield* startAcceptedQueue(command, receipt, storedEvents);
+    yield* startAcceptedQueue(command, receipt, storedEvents, true);
     return {
       sequence: receipt.resultSequence,
       storedEvents,
