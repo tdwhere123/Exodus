@@ -143,7 +143,9 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
     readonly failContext?: boolean;
     readonly failAck?: boolean;
     readonly beforeContextFetch?: Effect.Effect<void>;
-    readonly beforePermitDecision?: Effect.Effect<void>;
+    readonly beforePermitDecision?: (
+      assemblyIds: readonly string[] | undefined,
+    ) => Effect.Effect<void>;
   } = {},
 ) {
   const authorization = yield* SourceAuthorization.SourceAuthorization;
@@ -172,7 +174,7 @@ export const makeExecutionHttp = Effect.fn("ExecutionHttpFixture.start")(functio
               ({
                 ...registry,
                 authorizeExecutionSend: (caller, ids, authorize) =>
-                  beforePermitDecision.pipe(
+                  beforePermitDecision(ids).pipe(
                     Effect.andThen(registry.authorizeExecutionSend!(caller, ids, authorize)),
                   ),
               }) satisfies McpSessionRegistry.McpSessionRegistryShape,

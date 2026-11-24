@@ -18,8 +18,6 @@ export const EXECUTION_BARRIER_PATH = "/mcp/execution-permit";
 export const EXECUTION_BOOTSTRAP_PATH = "/mcp/execution-permit/bootstrap";
 export const EXECUTION_CONTEXT_PATH = "/mcp/execution-context";
 export const EXECUTION_CONTEXT_ACK_PATH = "/mcp/execution-context/ack";
-export const EXECUTION_PERMIT_PHASE_HEADER = "t3-execution-phase";
-export const EXECUTION_ASSEMBLIES_HEADER = "t3-execution-assemblies";
 
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;

@@ -38,9 +38,10 @@ export interface McpSessionRegistryShape {
   readonly resolveBarrier?: (
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
+  /** Undefined steer IDs mean authorization only. An empty list still submits the active turn. */
   readonly authorizeExecutionSend?: (
     caller: McpInvocationContext.McpThreadCaller,
-    requestedSteerAssemblyIds: readonly string[],
+    requestedSteerAssemblyIds: readonly string[] | undefined,
     authorize: (assemblyIds: readonly string[]) => Effect.Effect<boolean>,
   ) => Effect.Effect<boolean>;
   readonly getExecutionContext?: (
@@ -377,10 +378,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           );
           const context = record?.context;
           if (context?.active !== true || !context.acked) return Effect.succeed([false, current]);
-          const assemblyIds = [
-            context.assemblyId,
-            ...requestedSteerAssemblyIds.filter((id) => context.steerAssemblyIds.has(id)),
-          ];
+          const assemblyIds =
+            requestedSteerAssemblyIds === undefined
+              ? []
+              : [
+                  context.assemblyId,
+                  ...requestedSteerAssemblyIds.filter((id) => context.steerAssemblyIds.has(id)),
+                ];
           return authorize(assemblyIds).pipe(Effect.map((allowed) => [allowed, current] as const));
         }),
     ),

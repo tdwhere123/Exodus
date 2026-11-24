@@ -3,13 +3,13 @@ import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId, RunId } from "@t3tools/contracts";
 import { RevokeBotProjectCommand } from "@t3tools/contracts/exodus";
 import {
-  EXECUTION_ASSEMBLIES_HEADER,
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
   EXECUTION_CONTEXT_PATH,
   type McpProviderSessionConfig,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as Deferred from "effect/Deferred";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -53,18 +53,22 @@ const setup = Effect.fn("ExecutionPermitFixture.setup")(function* (
   });
   const http = yield* makeExecutionHttp(
     Layer.empty,
-    beforePermitDecision === undefined ? {} : { beforePermitDecision },
+    beforePermitDecision === undefined ? {} : { beforePermitDecision: () => beforePermitDecision },
   );
   const { config } = yield* http.issue(runId, instanceId);
   const execution = config.execution!;
-  const permit = (url: string | URL = execution.barrierEndpoint, assemblyId?: string) =>
+  const permit = (
+    url: string | URL = execution.barrierEndpoint,
+    body = JSON.stringify({ phase: "send", assemblyIds: [] }),
+  ) =>
     Effect.promise(() =>
       fetch(url, {
         method: "POST",
         headers: {
           authorization: `Bearer ${execution.barrierToken}`,
-          ...(assemblyId === undefined ? {} : { [EXECUTION_ASSEMBLIES_HEADER]: assemblyId }),
+          "content-type": "application/json",
         },
+        body,
       }),
     );
   const prepare = (assemblyId: string) =>
@@ -145,11 +149,20 @@ it.live("settles only named assemblies from the active Run delivery", () =>
     const { config, execution, permit, prepare, read } = yield* setup();
     yield* prepare("turn-assembly");
     yield* prepare("held-steer");
-    yield* prepare("other-assembly");
+    const otherAssemblyId = uuidV4Unsafe();
+    yield* prepare(otherAssemblyId);
     const deliveryId = (yield* execution.armContext!("frozen prefix", "turn-assembly"))!;
     expect(yield* execution.registerSteerContext!(deliveryId, "held-steer")).toBe(true);
     expect((yield* acknowledge(config, deliveryId)).status).toBe(204);
-    expect((yield* permit(execution.barrierEndpoint, "other-assembly")).status).toBe(204);
+    expect(
+      (yield* permit(
+        execution.barrierEndpoint,
+        JSON.stringify({
+          phase: "send",
+          assemblyIds: [otherAssemblyId],
+        }),
+      )).status,
+    ).toBe(204);
     yield* execution.finishContext!(deliveryId);
     expect((yield* read).map(({ status }) => status)).toEqual([
       "submitted",
@@ -158,5 +171,25 @@ it.live("settles only named assemblies from the active Run delivery", () =>
     ]);
     yield* execution.finishSteerContext!(deliveryId, "held-steer");
     expect((yield* read).map(({ status }) => status)).toEqual(["submitted", "unknown", "prepared"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.live("rejects invalid permit bodies before settling an acknowledged delivery", () =>
+  Effect.gen(function* () {
+    const { config, execution, permit, prepare, read } = yield* setup();
+    yield* prepare("turn-assembly");
+    const deliveryId = yield* execution.armContext!("frozen prefix", "turn-assembly");
+    expect((yield* acknowledge(config, deliveryId)).status).toBe(204);
+    const id = uuidV4Unsafe();
+    for (const body of [
+      "{",
+      JSON.stringify({ phase: "authorize", assemblyIds: [id] }),
+      JSON.stringify({ phase: "send", assemblyIds: ["invalid"] }),
+      JSON.stringify({ phase: "send", assemblyIds: Array.from({ length: 1025 }, () => id) }),
+      `{"phase":"authorize"}${" ".repeat(65_536)}`,
+    ]) {
+      expect((yield* permit(execution.barrierEndpoint, body)).status).toBe(403);
+    }
+    expect(yield* read).toMatchObject([{ status: "prepared" }]);
   }).pipe(Effect.provide(layer)),
 );

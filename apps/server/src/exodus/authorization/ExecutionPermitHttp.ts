@@ -1,15 +1,15 @@
 import {
-  EXECUTION_ASSEMBLIES_HEADER,
   EXECUTION_BARRIER_PATH,
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
-  EXECUTION_PERMIT_PHASE_HEADER,
 } from "@t3tools/provider-core/server/mcpSession";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
@@ -33,6 +33,16 @@ export const allowProviderCredential = Effect.fn("ExodusExecutionPermit.authoriz
 
 const forbidden = HttpServerResponse.empty({ status: 403 });
 const permitted = HttpServerResponse.empty({ status: 204 });
+const permitBody = Schema.Union([
+  Schema.Struct({ phase: Schema.Literal("authorize") }),
+  Schema.Struct({
+    phase: Schema.Literal("send"),
+    assemblyIds: Schema.Array(Schema.String.check(Schema.isUUID(4))).check(
+      Schema.isMaxLength(1024),
+    ),
+  }),
+]);
+const decodePermit = Schema.decodeUnknownEffect(permitBody, { onExcessProperty: "error" });
 
 const resolveRun = Effect.fn("ExodusExecutionPermit.resolveLoopbackRun")(function* (
   purpose: "mcp" | "barrier",
@@ -81,18 +91,19 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
   const run = yield* resolveRun("barrier");
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   if (run?.registry.authorizeExecutionSend === undefined || sql === undefined) return forbidden;
-  const phase = run.request.headers[EXECUTION_PERMIT_PHASE_HEADER];
-  if (phase !== undefined && phase !== "connect") return forbidden;
-  const steerAssemblyIds = run.request.headers[EXECUTION_ASSEMBLIES_HEADER]?.split(",") ?? [];
+  const body = yield* run.request.json.pipe(
+    Effect.provideService(HttpServerRequest.MaxBodySize, ByteSize.kibibytes(64)),
+    Effect.flatMap(decodePermit),
+    Effect.orElseSucceed(() => undefined),
+  );
+  if (body === undefined) return forbidden;
   // The live authorization read joins the writer transaction that records submission.
   const checkLive = (assemblyIds: readonly string[]) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
           if (!(yield* allowProviderCredential(run.authorization, run.caller))) return false;
-          if (phase !== "connect") {
-            yield* settlePreparedContextEvidence(run.execution.runId, "submitted", assemblyIds);
-          }
+          yield* settlePreparedContextEvidence(run.execution.runId, "submitted", assemblyIds);
           return true;
         }),
       )
@@ -102,6 +113,7 @@ const permit = Effect.fn("ExodusExecutionPermit.send")(function* () {
           Effect.logError("Failed to authorize Exodus send", cause).pipe(Effect.as(false)),
         ),
       );
+  const steerAssemblyIds = body.phase === "send" ? body.assemblyIds : undefined;
   return (yield* run.registry.authorizeExecutionSend(run.caller, steerAssemblyIds, checkLive))
     ? permitted
     : forbidden;

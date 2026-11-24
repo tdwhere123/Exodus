@@ -218,6 +218,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     instanceId,
     model: `${modelProvider}/${model}`,
     apiKey,
+    resolveAttachmentPath: Context.get(host, ProviderHost.ProviderHost).resolveAttachmentPath,
     providerStatusCacheDir: Context.get(host, ProviderHost.ProviderHost).paths
       .providerStatusCacheDir,
     launches,

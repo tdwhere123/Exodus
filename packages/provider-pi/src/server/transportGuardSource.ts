@@ -1,10 +1,8 @@
 import {
-  EXECUTION_ASSEMBLIES_HEADER,
   EXECUTION_BARRIER_PATH,
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
-  EXECUTION_PERMIT_PHASE_HEADER,
 } from "@t3tools/provider-core/server/mcpSession";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 
@@ -75,8 +73,11 @@ const loopbackOptions = new Map([mcp.href,
 ].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
 
-async function permit(url, signal, headers = permitHeaders) {
+async function permit(url, signal, body) {
   const timeout = signalTimeout(5_000);
+  const headers = body === undefined ? permitHeaders : {
+    ...permitHeaders, "content-type": "application/json", "content-length": Buffer.byteLength(body),
+  };
   const status = await new Promise((resolve, reject) => {
     const request = localRequest(url, {
       method: "POST", headers, agent: false,
@@ -86,7 +87,7 @@ async function permit(url, signal, headers = permitHeaders) {
       resolve(response.statusCode);
     });
     request.once("error", reject);
-    request.end();
+    request.end(body);
   });
   if (status !== 204) throw new Error("Exodus denied this Pi execution send.");
 }
@@ -104,7 +105,7 @@ async function guardedFetch(input, init) {
     }
     return fetchMcpLoopback(request, options);
   }
-  await guard.permit(request.signal);
+  await guard.permit(request.signal, modelAssemblies.getStore());
   return transportFetch(request, init?.dispatcher === undefined ? undefined : { dispatcher: init.dispatcher });
 }
 
@@ -169,7 +170,7 @@ function fetchMcpLoopback(request, options) {
 // Node invokes the writable implementation for both individual and corked
 // writes. Wait for the connection first, then hold the first request bytes
 // in the stream until the live permit settles.
-function gateSocketWrites(socket, secure, signal, assemblyIds) {
+function gateSocketWrites(socket, secure, signal, assemblies) {
   const write = socket._write;
   const writev = socket._writev;
   function gate(send) {
@@ -188,7 +189,7 @@ function gateSocketWrites(socket, secure, signal, assemblyIds) {
             socket.removeListener("close", onClose);
           }
         }
-        await guard.permit(signal, undefined, assemblyIds);
+        await guard.permit(signal, assemblies);
         signal?.throwIfAborted();
         if (socket.destroyed) throw new Error("The Pi request socket closed.");
         socket._write = write;
@@ -231,9 +232,9 @@ function guardNodeTransport(transport) {
     if (config.socketPath != null) throw new Error("Pi execution does not permit HTTP socket paths.");
     const agent = new transport.Agent({ keepAlive: false });
     const call = request({ ...config, agent }, onResponse);
-    const assemblyIds = modelAssemblies.getStore();
+    const assemblies = modelAssemblies.getStore();
     call.prependOnceListener("socket", (socket) => {
-      gateSocketWrites(socket, transport === https, config.signal, assemblyIds);
+      gateSocketWrites(socket, transport === https, config.signal, assemblies);
     });
     return call;
   };
@@ -252,13 +253,13 @@ const skillPaths = new Set(context.skillPaths);
 const promptContext = new AsyncLocalStorage();
 const compactionAssembly = new AsyncLocalStorage();
 const modelAssemblies = new AsyncLocalStorage();
-// Queued steers get evidence only when their native message enters a model request.
+// Native message copies share a record so a permit can retire the ID from every copy.
 const messageAssemblies = new WeakMap();
 const assembliesIn = (messages) => messages.flatMap((message) => messageAssemblies.get(message) ?? []);
 
 function inheritMessageAssemblies(message, sources) {
-  const assemblyIds = assembliesIn(sources);
-  if (assemblyIds.length > 0) messageAssemblies.set(message, assemblyIds);
+  const assemblies = assembliesIn(sources);
+  if (assemblies.length > 0) messageAssemblies.set(message, assemblies);
   return message;
 }
 
@@ -287,21 +288,23 @@ const guard = Object.freeze({
       installingTransport = false;
     }
   },
-  async permit(signal, phase, assemblyIds = modelAssemblies.getStore()) {
+  async permit(signal, assemblies) {
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
-    const headers = { ...permitHeaders };
-    if (phase !== undefined) headers[${JSON.stringify(EXECUTION_PERMIT_PHASE_HEADER)}] = phase;
-    if (assemblyIds?.length) headers[${JSON.stringify(EXECUTION_ASSEMBLIES_HEADER)}] = assemblyIds.join(",");
-    await permit(endpoint, signal, headers);
+    const pending = assemblies?.filter(({ id }) => id !== undefined);
+    const body = pending === undefined
+      ? { phase: "authorize" }
+      : { phase: "send", assemblyIds: pending.map(({ id }) => id) };
+    await permit(endpoint, signal, JSON.stringify(body));
+    for (const assembly of pending ?? []) assembly.id = undefined;
   },
   async openWebSocket(url, options, signal) {
-    await guard.permit(signal, "connect");
+    await guard.permit(signal);
     signal?.throwIfAborted();
     const socket = new TransportWebSocket(url, options);
     const send = socket.send.bind(socket);
     Object.defineProperty(socket, "send", {
       async value(data, sendSignal) {
-        await guard.permit(sendSignal);
+        await guard.permit(sendSignal, modelAssemblies.getStore());
         sendSignal?.throwIfAborted();
         send(data);
       },
@@ -313,22 +316,25 @@ const guard = Object.freeze({
     bridgeReady = true;
   },
   bridgeToken: () => context.mcpToken,
-  withPromptContext: (framing, assemblyId, send) => promptContext.run({ framing, assemblyId }, send),
+  withPromptContext(framing, assemblyId, send) {
+    const assembly = assemblyId === undefined ? undefined : { id: assemblyId };
+    return promptContext.run({ framing, assembly }, send);
+  },
   deferPrompt(send) {
     const current = promptContext.getStore();
     return () => promptContext.run(current, send);
   },
   tagPromptMessage(message) {
-    const assemblyId = promptContext.getStore()?.assemblyId;
-    if (assemblyId !== undefined) messageAssemblies.set(message, [assemblyId]);
+    const assembly = promptContext.getStore()?.assembly;
+    if (assembly !== undefined) messageAssemblies.set(message, [assembly]);
     return message;
   },
   inheritMessageAssemblies,
   cloneContextMessages(messages) {
     const cloned = structuredClone(messages);
     for (const [index, message] of messages.entries()) {
-      const assemblyIds = messageAssemblies.get(message);
-      if (assemblyIds !== undefined) messageAssemblies.set(cloned[index], assemblyIds);
+      const assemblies = messageAssemblies.get(message);
+      if (assemblies !== undefined) messageAssemblies.set(cloned[index], assemblies);
     }
     return cloned;
   },
@@ -336,12 +342,13 @@ const guard = Object.freeze({
     inheritMessageAssemblies(summary.messages.at(-1), sources);
     return summary;
   },
-  withCompactionAssembly: (assemblyId, compact) => compactionAssembly.run(assemblyId, compact),
+  withCompactionAssembly: (assemblyId, compact) =>
+    compactionAssembly.run(assemblyId === undefined ? undefined : { id: assemblyId }, compact),
   withModelAssemblies(transcript, send) {
-    const assemblyIds = new Set(assembliesIn(transcript.messages));
-    const manualAssemblyId = compactionAssembly.getStore();
-    if (manualAssemblyId !== undefined) assemblyIds.add(manualAssemblyId);
-    return modelAssemblies.run([...assemblyIds], send);
+    const assemblies = new Set(assembliesIn(transcript.messages));
+    const manualAssembly = compactionAssembly.getStore();
+    if (manualAssembly !== undefined) assemblies.add(manualAssembly);
+    return modelAssemblies.run([...assemblies], send);
   },
   framePrompt,
   frameCustomMessage,
@@ -445,6 +452,9 @@ function patchAssemblyTracking(source) {
   patched = replaceOnce(patched,
     'case"custom":return{role:"user",content:typeof m.content=="string"?[{type:"text",text:m.content}]:m.content,timestamp:m.timestamp}',
     'case"custom":return globalThis.__exodusTransportGuard.inheritMessageAssemblies({role:"user",content:typeof m.content=="string"?[{type:"text",text:m.content}]:m.content,timestamp:m.timestamp},[m])');
+  patched = replaceOnce(patched,
+    'return{...msg,content:filteredContent}}}return msg}):converted}',
+    'return globalThis.__exodusTransportGuard.inheritMessageAssemblies({...msg,content:filteredContent},[msg])}}return msg}):converted}');
   patched = replaceOnce(patched,
     'buildSummarizationContext(promptText),completionOptions,streamFn,retry,callbacks)',
     'globalThis.__exodusTransportGuard.inheritSummaryAssemblies(buildSummarizationContext(promptText),llmMessages),completionOptions,streamFn,retry,callbacks)');

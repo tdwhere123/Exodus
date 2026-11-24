@@ -41,11 +41,7 @@ export const layer = Layer.merge(piTestServices, personaRuntimeLayer);
 
 export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   replies: readonly ModelReply[],
-  options: {
-    readonly failPermit?: boolean;
-    readonly failContext?: boolean;
-    readonly failAck?: boolean;
-    readonly beforeContextFetch?: Effect.Effect<void>;
+  options: NonNullable<Parameters<typeof makeExecutionHttp>[1]> & {
     readonly cacheWarmer?: boolean;
     readonly codexBaseUrl?: string;
     readonly contextFiles?: boolean;
@@ -248,7 +244,7 @@ export const launch = Effect.fn("GuardedPiFixture.launch")(function* (
       runtime.steerTurn,
     );
   });
-  return { config, runId, runtime, thread, start, steer, settle };
+  return { config, runId, snapshot, runtime, thread, start, steer, settle };
 });
 
 export function guardedCommand(harness: Effect.Success<ReturnType<typeof makePiTestHarness>>) {
