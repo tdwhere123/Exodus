@@ -1,5 +1,3 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -13,9 +11,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
 import type { ProviderAuthController } from "../provider/ProviderAuthService.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -177,25 +175,71 @@ it.effect(
     }),
 );
 
+const makeSharedAuthController = (
+  instanceId: ProviderInstanceId,
+  credentialBinding: NonNullable<ProviderAuthController["credentialBinding"]>,
+): ProviderAuthController => {
+  const sessions = new Set<Scope.Closeable>();
+  const unused = () => Effect.die("unused auth operation");
+  const stopOwnedSessions = Effect.suspend(() =>
+    Effect.forEach(Array.from(sessions), (session) => Scope.close(session, Exit.void), {
+      discard: true,
+      concurrency: "unbounded",
+    }),
+  );
+  return {
+    credentialBinding,
+    start: unused,
+    complete: unused,
+    cancel: unused,
+    subscribe: () => Stream.empty,
+    withAccess: (task) =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const parent = yield* Scope.Scope;
+          const child = yield* Scope.make();
+          sessions.add(child);
+          yield* Scope.addFinalizer(
+            child,
+            Effect.sync(() => {
+              sessions.delete(child);
+            }),
+          );
+          yield* Scope.addFinalizer(parent, Scope.close(child, Exit.void));
+          const fiber = yield* restore(task).pipe(
+            Effect.provideService(Scope.Scope, child),
+            Effect.forkIn(child),
+          );
+          return yield* restore(Fiber.await(fiber)).pipe(
+            Effect.flatten,
+            Effect.onExit((result) =>
+              Exit.isFailure(result) ? Scope.close(child, Exit.void) : Effect.void,
+            ),
+          );
+        }),
+      ),
+    logout: (stopSessions) =>
+      stopSessions.pipe(
+        Effect.ensuring(stopOwnedSessions),
+        Effect.as({
+          instanceId,
+          phase: "idle" as const,
+          flowId: null,
+          authorizationUrl: null,
+          expiresAt: null,
+          message: "Signed out.",
+        }),
+      ),
+  };
+};
+
 it.effect("interrupts admitted session startup when a shared peer signs out", () =>
   Effect.gen(function* () {
     const entered = yield* Deferred.make<void>();
     const stopped = yield* Deferred.make<void>();
     const binding = { owner: "provider" as const, key: "shared-cli" };
-    const auth = yield* ProviderAuthFlow.make({
-      instanceId: personalId,
-      credentialBinding: binding,
-      methods: Effect.succeed([]),
-      authenticate: () => Effect.void,
-      logout: Effect.void,
-    });
-    const peerAuth = yield* ProviderAuthFlow.make({
-      instanceId: workId,
-      credentialBinding: binding,
-      methods: Effect.succeed([]),
-      authenticate: () => Effect.void,
-      logout: Effect.void,
-    });
+    const auth = makeSharedAuthController(personalId, binding);
+    const peerAuth = makeSharedAuthController(workId, binding);
     const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
       ...workAdapter,
       openSession: () =>
@@ -238,5 +282,5 @@ it.effect("interrupts admitted session startup when a shared peer signs out", ()
     yield* auth.logout(Effect.void);
     yield* Deferred.await(stopped);
     assert.isTrue(Exit.isFailure(yield* Fiber.await(startup)));
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  }),
 );
