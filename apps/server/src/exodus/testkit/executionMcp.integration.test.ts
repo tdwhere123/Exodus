@@ -32,7 +32,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
-import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProjectEnrichment from "../../project/ProjectEnrichmentService.ts";
 import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";

@@ -10,9 +10,7 @@ import {
   type OrchestrationV2ThreadShell,
   type ProviderAuthState,
 } from "@t3tools/contracts";
-import {
-  AcpProviderCapabilitiesV2,
-} from "../orchestration-v2/testkit/testProviderCapabilities.ts";
+import { AcpProviderCapabilitiesV2 } from "../../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -23,12 +21,12 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAuthService from "./ProviderAuthService.ts";
-import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistry from "../registry/ProviderInstanceRegistry.ts";
 
 const instanceId = ProviderInstanceId.make("antigravity-personal");
 const otherInstanceId = ProviderInstanceId.make("antigravity-work");

@@ -20,7 +20,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import pins from "../../../../../pins.json" with { type: "json" };
-import { BUILT_IN_DRIVERS } from "../../provider/builtInDrivers.ts";
+import { BUILT_IN_DRIVERS } from "../../provider/registry/builtInDrivers.ts";
 import { startLocalModelEndpoint, type ModelReply } from "./localModelEndpoint.ts";
 
 const expandHome = (value: string): string =>

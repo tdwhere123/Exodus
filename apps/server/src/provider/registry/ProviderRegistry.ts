@@ -30,10 +30,10 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import * as ModelManifest from "./ModelManifest.ts";
-import { applyProviderCompatibility } from "./providerCompatibility.ts";
-import * as ServerConfig from "../config.ts";
-import { refreshPathFromLoginShell, refreshWindowsPath } from "../process/os-jank.ts";
+import * as ModelManifest from "../catalog/ModelManifest.ts";
+import { applyProviderCompatibility } from "../installation/providerCompatibility.ts";
+import * as ServerConfig from "../../config.ts";
+import { refreshPathFromLoginShell, refreshWindowsPath } from "../../process/os-jank.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import {
@@ -43,7 +43,7 @@ import {
   readProviderStatusCache,
   resolveProviderStatusCachePath,
   writeProviderStatusCache,
-} from "./providerStatusCache.ts";
+} from "../catalog/providerStatusCache.ts";
 import type {
   ProviderInstance,
   ProviderWorkspaceSnapshot,
@@ -53,7 +53,7 @@ import {
   type ProviderMaintenanceCapabilities,
   latestProviderVersionCacheKeys,
 } from "@t3tools/provider-core/server/maintenanceResolver";
-import type { ProviderSnapshotSource } from "./builtInProviderCatalog.ts";
+import type { ProviderSnapshotSource } from "../catalog/builtInProviderCatalog.ts";
 
 export type ProviderMaintenanceActionKind = "update";
 
@@ -128,7 +128,7 @@ export class ProviderRegistry extends Context.Service<
 
     readonly streamChanges: Stream.Stream<ReadonlyArray<ServerProvider>>;
   }
->()("t3/provider/ProviderRegistry") {}
+>()("t3/provider/registry/ProviderRegistry") {}
 
 const loadProviders = (
   providerSources: ReadonlyArray<ProviderSnapshotSource>,

@@ -16,8 +16,8 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
-import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderAuthService from "../provider/credentials/ProviderAuthService.ts";
+import * as ProviderInstallationGate from "../provider/installation/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";

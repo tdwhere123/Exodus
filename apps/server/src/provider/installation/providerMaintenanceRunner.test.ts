@@ -25,14 +25,14 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 
-import * as ServerSettings from "../serverSettings.ts";
-import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
-import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import * as TextGenerators from "../textGeneration/TextGenerators.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import * as SourceControlProviderRegistry from "../../sourceControl/SourceControlProviderRegistry.ts";
+import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
+import * as TextGenerators from "../../textGeneration/TextGenerators.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
-import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
-import * as ProviderRegistry from "./ProviderRegistry.ts";
-import * as ModelManifest from "./ModelManifest.ts";
+import * as ProviderInstanceRegistry from "../registry/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../registry/ProviderRegistry.ts";
+import * as ModelManifest from "../catalog/ModelManifest.ts";
 import * as ProviderMaintenanceRunner from "./providerMaintenanceRunner.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import {

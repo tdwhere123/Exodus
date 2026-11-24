@@ -26,10 +26,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
-import * as ModelManifest from "../provider/ModelManifest.ts";
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ModelManifest from "../provider/catalog/ModelManifest.ts";
+import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "../provider/registry/ProviderInstanceRegistryMutator.ts";
+import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
 import * as SecretCheck from "./SecretCheck.ts";
 
 const FAKE_KIND = SecretProviderKind.make("fake");

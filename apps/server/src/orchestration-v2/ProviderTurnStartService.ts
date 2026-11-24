@@ -44,7 +44,7 @@ import {
   ExecutionSkillCatalog,
   resolveExecutionSkills,
 } from "../exodus/runtime/skillResolution.ts";
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
 import { StartValidationFailure } from "@t3tools/contracts/exodus";
 
 import * as ServerConfig from "../config.ts";
@@ -52,7 +52,7 @@ import { withTurnStartReservation, withWorkspaceLease } from "../workspace/works
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderAuthService from "../provider/credentials/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeRestoreMissingWorktree } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";

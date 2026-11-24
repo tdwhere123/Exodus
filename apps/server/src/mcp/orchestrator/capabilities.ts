@@ -20,7 +20,7 @@ import * as Option from "effect/Option";
 import type { ProviderAdapterRegistryV2 } from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import type * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import type { ProjectService } from "../../project/ProjectService.ts";
-import type { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
+import type { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import type { ServerSettingsService } from "../../serverSettings.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import type { McpInvocationScope } from "../McpInvocationContext.ts";

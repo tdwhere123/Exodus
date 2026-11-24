@@ -1,4 +1,4 @@
-import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ProviderRegistry from "../../../provider/registry/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,

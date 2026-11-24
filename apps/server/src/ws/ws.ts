@@ -34,7 +34,7 @@ import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerThreadRelay from "../peer/PeerThreadRelay.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
-import * as ProviderMaintenanceRunner from "../provider/providerMaintenanceRunner.ts";
+import * as ProviderMaintenanceRunner from "../provider/installation/providerMaintenanceRunner.ts";
 import * as PullRequestMutationCoordinator from "../pullRequest/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { requestUrl } from "../http/requestUrl.ts";

@@ -35,7 +35,7 @@ export class ProviderInstallation extends Context.Service<
       input: ProviderSetupInput,
     ) => Effect.Effect<ProviderInstallState, ProviderSetupError>;
   }
->()("t3/provider/providerInstallation") {}
+>()("t3/provider/installation/providerInstallation") {}
 
 const make = Effect.succeed(
   ProviderInstallation.of({

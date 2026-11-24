@@ -91,11 +91,11 @@ import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityRes
 import * as ScratchThreadPromotion from "../../project/ScratchThreadPromotion.ts";
 import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
 import * as DocumentText from "../../attachments/DocumentText.ts";
-import * as ProviderAuthService from "../../provider/ProviderAuthService.ts";
-import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
-import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
-import * as ProviderInstallation from "../../provider/providerInstallation.ts";
-import * as ProviderMaintenanceRunner from "../../provider/providerMaintenanceRunner.ts";
+import * as ProviderAuthService from "../../provider/credentials/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
+import * as ProviderInstallation from "../../provider/installation/providerInstallation.ts";
+import * as ProviderMaintenanceRunner from "../../provider/installation/providerMaintenanceRunner.ts";
 import * as PullRequestMutationCoordinator from "../../pullRequest/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
 import * as HostResources from "../../resourceTelemetry/HostResources.ts";

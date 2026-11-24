@@ -13,7 +13,7 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Projects from "../project/ProjectService.ts";
-import * as Providers from "../provider/ProviderRegistry.ts";
+import * as Providers from "../provider/registry/ProviderRegistry.ts";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ScheduledTasksTestkit from "../scheduledTasks/ScheduledTaskService.testkit.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";

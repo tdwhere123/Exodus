@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts/exodus";
 import * as RuntimePolicy from "../../orchestration-v2/RuntimePolicy.ts";
 import type { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
-import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 
 export function executionDispatchSelection(selection: ExplicitPiModelSelection): ModelSelection {
   return {
