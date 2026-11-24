@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, RunId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { ProjectId, RunId, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
 import { BindingId, BotId, ConversationId, MessageId, WorkAttemptId, WorkItemId } from "./ids.ts";
 import { SourceOwner, SourceRevisionRef } from "./sources.ts";
 

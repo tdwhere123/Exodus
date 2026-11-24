@@ -7,7 +7,7 @@ import {
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "../baseSchemas.ts";
+} from "../identity/baseSchemas.ts";
 import { PiModelSelection } from "./domain.ts";
 import { BindingId, ConversationId, Revision } from "./ids.ts";
 
