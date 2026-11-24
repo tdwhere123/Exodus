@@ -1,6 +1,6 @@
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { WebSocket } from "@effect/platform-node/NodeWS";
+import * as NodeWS from "@effect/platform-node/NodeWS";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Bind an isolated WebSocket negotiation fixture.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -62,10 +62,12 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as Ws from "./ws.ts";
-import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
+import { RpcClient, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
+import * as Socket from "effect/socket/Socket";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "./assets/AssetSigner.ts";
@@ -110,6 +112,7 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
+import * as PullRequestMutationCoordinator from "./pullRequest/PullRequestMutationCoordinator.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -851,6 +854,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+  Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(IssueService.IssueService)({}),
@@ -1236,7 +1240,7 @@ it.live.each([
       const socket = yield* Effect.acquireRelease(
         Effect.sync(
           () =>
-            new WebSocket(
+            new NodeWS.WebSocket(
               `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
               {
                 origin: "exodus://app",
@@ -2726,4 +2730,154 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.live("Ws.layer composes PullRequestMutationCoordinator and routes PR RPCs through it", () =>
+  Effect.gen(function* () {
+    const events: Array<unknown> = [];
+    const projectId = ProjectId.make("pr-ws-project");
+    const threadId = ThreadId.make("pr-ws-linked-thread");
+    const now = "2026-11-01T00:00:00.000Z";
+    const key = { host: "github.com", number: 42, repository: "acme/web" };
+    const ref = { projectId, ...key };
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ServerBrowser.ServerBrowser)({
+        profileReporter: Effect.succeed(() => Effect.void),
+      }),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+        authenticateWebSocketUpgrade: () =>
+          Effect.succeed({
+            sessionId: AuthSessionId.make("pr-ws-session"),
+            subject: "pr-ws-session",
+            method: "browser-session-cookie",
+            scopes: [AuthOrchestrationReadScope, AuthSourceControlWriteScope],
+          }),
+      }),
+      Layer.mock(SessionStore.SessionStore)({
+        cookieName: "pr-ws-test",
+        legacyCookieName: undefined,
+        markConnected: () => Effect.void,
+        markDisconnected: () => Effect.void,
+        awaitInvalidation: () => Effect.never,
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: process.cwd(),
+      }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(VcsProcess.VcsProcess)({
+        run: (input) =>
+          Effect.fail(
+            new VcsProcessSpawnError({
+              operation: input.operation,
+              command: input.command,
+              cwd: input.cwd,
+              cause: "No VCS commands in PR WS fixture",
+            }),
+          ),
+      }),
+      Layer.mock(ProjectService.ProjectService)({
+        getShell: () => Effect.succeedNone,
+      }),
+      Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({
+        requestSync: (syncKey) => Effect.sync(() => void events.push(["sync", syncKey])),
+      }),
+      Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({
+        get: (input) =>
+          Effect.sync(() => {
+            events.push(["reviewGuide", input.number]);
+            return { guide: null, run: null, currentHeadSha: null };
+          }),
+      }),
+      Layer.mock(PullRequestService.PullRequestService)({
+        withRoutingCredential: (input, effect) =>
+          Effect.flatMap(SourceControlRateLimit.Interactive, (interactive) => {
+            events.push(["viewer", input.number, interactive]);
+            return effect;
+          }),
+        activity: (input) =>
+          Effect.flatMap(SourceControlRateLimit.Interactive, (interactive) => {
+            events.push(["activity", input.number, interactive]);
+            return Effect.succeed({
+              comments: [],
+              commentCount: 0,
+              commentsTruncated: false,
+              reviewThreads: [],
+              commits: [],
+            });
+          }),
+        invalidate: (input, options) =>
+          Effect.sync(
+            () =>
+              void events.push([
+                "invalidate",
+                input.reference?.number ?? null,
+                options?.notifyReaders ?? false,
+              ]),
+          ),
+      }),
+      ProviderInstallationGate.layer,
+      layerAgentSessionDependencies,
+      FetchHttpClient.layer,
+    );
+    const context = yield* Layer.build(
+      HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+        Layer.provideMerge(
+          NodeHttpServer.layer(NodeHttp.createServer, {
+            host: "127.0.0.1",
+            port: 0,
+          }),
+        ),
+        Layer.provide(services),
+        Layer.provideMerge(layerConfigSources),
+      ),
+    );
+    const sql = Context.get(context, SqlClient.SqlClient);
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_threads (
+        thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+        created_at, updated_at, payload_json
+      ) VALUES (
+        ${threadId}, ${projectId}, 'PR WS Linked', 'codex', 'full-access', 'default',
+        ${now}, ${now}, ${JSON.stringify({ pullRequests: [{ ...key, source: "manual", url: "https://github.com/acme/web/pull/42" }] })}
+      )
+    `;
+    const server = Context.get(context, HttpServer.HttpServer);
+    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    const clientProtocol = yield* Layer.build(
+      RpcClient.layerProtocolSocket().pipe(
+        Layer.provide(
+          Socket.layerWebSocket(
+            `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+            { openTimeout: "5 seconds" },
+          ).pipe(Layer.provide(NodeWS.layerWebSocketConstructor)),
+        ),
+        Layer.provide(RpcSerialization.layerJson),
+      ),
+    );
+    const client = yield* RpcClient.make(WsRpcGroup).pipe(Effect.provide(clientProtocol));
+
+    const activity = yield* client[WS_METHODS.pullRequestsActivity](ref);
+    assert.equal(activity.commentCount, 0);
+    const guide = yield* client[WS_METHODS.pullRequestsReviewGuide](ref);
+    assert.equal(guide.guide, null);
+    const linked = yield* client[WS_METHODS.pullRequestsLinkedThreads](ref);
+    assert.equal(linked.threads.length, 1);
+    assert.equal(linked.threads[0]?.id, threadId);
+    yield* client[WS_METHODS.pullRequestsInvalidate]({ reference: ref });
+
+    assert.deepEqual(events, [
+      ["viewer", 42, false],
+      ["activity", 42, true],
+      ["viewer", 42, false],
+      ["reviewGuide", 42],
+      ["invalidate", 42, true],
+      ["sync", key],
+    ]);
+  }).pipe(Effect.scoped),
 );
