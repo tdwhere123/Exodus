@@ -18,7 +18,6 @@ import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../../orchestration-v2/runtimeLayer.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
-import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as Preview from "../../preview/Manager.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
 import * as ProjectEnrichment from "../../project/ProjectEnrichmentService.ts";
@@ -42,7 +41,6 @@ import * as Effect from "effect/Effect";
 
 const dependencies = Layer.mergeAll(
   ModelManifest.layerTest,
-  ManagedPolicy.layerTest(),
   ProjectStore.layer,
   Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.succeed(false) }),
   Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),

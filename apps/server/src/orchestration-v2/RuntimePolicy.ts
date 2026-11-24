@@ -150,7 +150,7 @@ const refuseAboveCeiling = (
     : Effect.void;
 };
 
-/** Lays the policy's ceiling over another runtime policy, as `layerFromProjectStore` does. */
+/** Replays the managed ceiling for tests that still exercise the orchestrator policy. */
 export const layerEnforcingCeiling: Layer.Layer<
   RuntimePolicyV2,
   never,
@@ -198,7 +198,6 @@ export const layerFromProjectStore: Layer.Layer<
   never,
   | ProjectStore.ProjectStoreV2
   | ProviderInstanceRegistry.ProviderInstanceRegistry
-  | ServerSettings.ServerSettingsService
   | WorkspaceFolders.WorkspaceFolders
 > = Layer.effect(
   RuntimePolicyV2,
@@ -206,12 +205,8 @@ export const layerFromProjectStore: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-    // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
-    const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
-        yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined
@@ -236,7 +231,6 @@ export const layerFromProjectStore: Layer.Layer<
             runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
             interactionMode: input.thread.interactionMode,
             cwd,
-            ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
             ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           }),
           workspaceResolution: {

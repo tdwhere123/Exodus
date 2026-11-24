@@ -32,7 +32,6 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
-import * as ManagedPolicy from "../../policy/ManagedPolicy.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProjectEnrichment from "../../project/ProjectEnrichmentService.ts";
@@ -310,9 +309,7 @@ it.live(
       });
       const services = yield* Layer.build(
         Layer.merge(
-          ScheduledTasks.layer.pipe(
-            Layer.provide(Layer.mergeAll(ManagedPolicy.layerTest(), Scheduler.layer, threadLayer)),
-          ),
+          ScheduledTasks.layer.pipe(Layer.provide(Layer.merge(Scheduler.layer, threadLayer))),
           layerProjectServices,
         ).pipe(Layer.provide(layerTargets)),
       );
