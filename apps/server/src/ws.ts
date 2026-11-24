@@ -292,8 +292,6 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
-import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
-import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 
@@ -743,11 +741,65 @@ type SplitWsRpc = Extract<
 >;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+type AgentSessionWsRpc = Extract<
+  ServerWsRpc,
+  { readonly _tag: typeof WS_METHODS.agentSessionsScan | typeof WS_METHODS.agentSessionsImport }
+>;
+const isAgentSessionWsRpc = (rpc: ServerWsRpc): rpc is AgentSessionWsRpc =>
+  rpc._tag === WS_METHODS.agentSessionsScan || rpc._tag === WS_METHODS.agentSessionsImport;
+type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc | AgentSessionWsRpc>;
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc =>
+  !isSplitWsRpc(rpc) && !isAgentSessionWsRpc(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
+const CoreWsRpcGroup = ServerWsRpcGroup.omit(
+  WS_METHODS.agentSessionsScan,
+  WS_METHODS.agentSessionsImport,
+);
+export const AgentSessionWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isAgentSessionWsRpc));
+
+export const layerAgentSessionRpcs = AgentSessionWsRpcGroup.toLayer(
+  Effect.gen(function* () {
+    const scope = yield* Effect.scope;
+    // The scanner's candidates and import read lock are shared across sockets.
+    const scanner = yield* Effect.cached(
+      Effect.gen(function* () {
+        const [Scanner, ProviderSessionRuntime] = yield* Effect.promise(() =>
+          Promise.all([
+            import("./project/AgentSessionScanner.ts"),
+            import("./persistence/ProviderSessionRuntime.ts"),
+          ]),
+        );
+        const services = yield* Layer.buildWithScope(
+          Scanner.layer.pipe(Layer.provideMerge(ProviderSessionRuntime.layer)),
+          scope,
+        );
+        return {
+          services,
+          service: Context.get(services, Scanner.AgentSessionScanner),
+        };
+      }),
+    );
+    const importer = yield* Effect.cached(
+      Effect.gen(function* () {
+        const Importer = yield* Effect.promise(() => import("./project/AgentSessionImporter.ts"));
+        const scannerContext = (yield* scanner).services;
+        const importerContext = yield* Layer.buildWithScope(
+          Importer.layer.pipe(Layer.provide(Layer.succeedContext(scannerContext))),
+          scope,
+        );
+        return Context.get(importerContext, Importer.AgentSessionImporter);
+      }),
+    );
+    return AgentSessionWsRpcGroup.of({
+      [WS_METHODS.agentSessionsScan]: () => Effect.flatMap(scanner, ({ service }) => service.scan),
+      [WS_METHODS.agentSessionsImport]: (input) =>
+        Effect.flatMap(importer, (service) => service.importRecentAgentThreads(input)),
+    });
+  }),
+);
+
 function toAuthAccessStreamEvent(
   change: Exclude<
     PairingGrantStore.BootstrapCredentialChange | SessionStore.SessionCredentialChange,
@@ -1537,8 +1589,6 @@ export const layerWsRpc = (
       const repositoryIdentityResolver =
         yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
-      const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
-      const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
       const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
       const nativeChildWork = yield* NativeChildWorkQuery.NativeChildWorkQuery;
       const keybindings = yield* Keybindings.Keybindings;
@@ -1807,7 +1857,7 @@ export const layerWsRpc = (
         return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
       });
 
-      const handlers = ServerWsRpcGroup.of({
+      const handlers = CoreWsRpcGroup.of({
         [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
         [EXODUS_WS_METHODS.dispatchCommand]: dispatchExodusCommand,
         [EXODUS_WS_METHODS.queryEvidence]: evidenceQuery,
@@ -2843,9 +2893,6 @@ export const layerWsRpc = (
         [WS_METHODS.workspaceAddTaskFolderRepository]: (input) => taskFolders.addRepository(input),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-        [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
-        [WS_METHODS.agentSessionsImport]: (input) =>
-          agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
@@ -3412,8 +3459,7 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
+      const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
       return Context.merge(
         yield* SplitWsRpcGroup.toHandlers(splitHandlers),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
@@ -3442,6 +3488,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const agentSessionHandlers = yield* Layer.build(layerAgentSessionRpcs);
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3517,6 +3564,7 @@ export const layer = Layer.unwrap(
               reportProfiles,
               readSettingsClient(url.value),
             ).pipe(
+              Layer.merge(Layer.succeedContext(agentSessionHandlers)),
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
