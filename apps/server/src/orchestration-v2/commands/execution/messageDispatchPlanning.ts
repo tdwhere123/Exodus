@@ -16,7 +16,7 @@ import { isBufferedProviderNotification } from "../../NotificationMailbox.ts";
 import { worktreeSetupPending } from "../queueMutations.ts";
 import { followsCurrentConversation, queueTailModelSelection } from "./queuedRunStart.ts";
 
-type MessageDispatchCommand = Extract<
+export type MessageDispatchCommand = Extract<
   OrchestrationV2Command,
   { readonly type: "message.dispatch" }
 >;
