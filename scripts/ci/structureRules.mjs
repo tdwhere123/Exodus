@@ -177,26 +177,22 @@ const checkInternalRankEdge = (ctx, file, fromRank, edge) => {
   const toRank = matchRankBucket(edge.resolvedFile.slice(prefix.length), rule.ranks);
   if (!toRank) return;
   const edgeKey = `${file.path} -> ${edge.resolvedFile}`;
+  const failEdge = (msg) =>
+    add("error", file.path, msg, { ruleId: rule.id, line: edge.line, details: { edgeKey } });
   const explicit = (rule.forbiddenEdges ?? []).find(
     (x) => x.from === fromRank.bucket && x.to === toRank.bucket,
   );
   if (explicit) {
-    add(
-      "error",
-      file.path,
+    failEdge(
       `Forbidden rank direction ${fromRank.bucket} -> ${toRank.bucket} (${explicit.reason ?? "disallowed"}): ${edgeKey}`,
-      { ruleId: rule.id, line: edge.line, details: { edgeKey } },
     );
     return;
   }
   if (fromRank.rank < toRank.rank) {
     seenUpward.add(edgeKey);
     if (!allowedUpward.has(edgeKey))
-      add(
-        "error",
-        file.path,
+      failEdge(
         `Lower rank ${fromRank.rank} (${fromRank.bucket}) imports higher rank ${toRank.rank} (${toRank.bucket}): ${edgeKey}`,
-        { ruleId: rule.id, line: edge.line, details: { edgeKey } },
       );
   } else if (
     rule.forbidSameRankCrossBucket &&
@@ -205,11 +201,8 @@ const checkInternalRankEdge = (ctx, file, fromRank, edge) => {
   ) {
     seenSame.add(edgeKey);
     if (!allowedSame.has(edgeKey))
-      add(
-        "error",
-        file.path,
+      failEdge(
         `Same-rank cross-bucket import in rank ${fromRank.rank} (${fromRank.bucket} -> ${toRank.bucket}): ${edgeKey}`,
-        { ruleId: rule.id, line: edge.line, details: { edgeKey } },
       );
   }
 };
@@ -285,11 +278,7 @@ const evaluateDirectoryRankRule = (graph, rule, add) => {
     }
   }
 
-  for (const [label, allowed, seen] of [
-    ["upward-edge", allowedUpward, seenUpward],
-    ["same-rank", allowedSame, seenSame],
-    ["external-import", allowedExternal, seenExternal],
-  ])
+  const stale = (label, allowed, seen) =>
     reportStale(
       add,
       allowed,
@@ -298,6 +287,9 @@ const evaluateDirectoryRankRule = (graph, rule, add) => {
       () => rule.root,
       { ruleId: rule.id },
     );
+  stale("upward-edge", allowedUpward, seenUpward);
+  stale("same-rank", allowedSame, seenSame);
+  stale("external-import", allowedExternal, seenExternal);
 };
 
 export const evaluateDirectoryRanks = (graph, policy) => {
@@ -460,15 +452,11 @@ export const evaluatePrivateBarrels = (graph, policy) => {
   if (!config) return [];
   const findings = [];
   const add = createCollector(findings, "private-barrels");
-  const entrypoints =
-    graph.packageEntryFiles instanceof Set
-      ? graph.packageEntryFiles
-      : (() => {
-          const out = new Set();
-          for (const ws of graph.workspaces ?? [])
-            collectManifestEntrypoints(ws.manifest, ws.dir, out);
-          return out;
-        })();
+  const entrypoints = graph.packageEntryFiles instanceof Set ? graph.packageEntryFiles : new Set();
+  if (!(graph.packageEntryFiles instanceof Set)) {
+    for (const ws of graph.workspaces ?? [])
+      collectManifestEntrypoints(ws.manifest, ws.dir, entrypoints);
+  }
   const allowed = new Set(config.allowedBarrels ?? []);
   const seen = new Set();
   for (const file of graph.files.values()) {
@@ -516,7 +504,47 @@ const normalizeRenameMap = (renamedFiles) => {
 
 const extractEdgeSource = (k) => (k.includes(" -> ") ? k.slice(0, k.indexOf(" -> ")) : k);
 const stripFnSuffix = (k) => (k.includes("#") ? k.slice(0, k.lastIndexOf("#")) : k);
-const isValidOwnerScope = (s) => typeof s === "string" && s.length > 0 && !/\s|[()]/.test(s);
+const isValidOwnerScope = (s) => {
+  if (typeof s !== "string" || !s.replace(/\/+$/, "") || s.startsWith("/") || s.includes("//"))
+    return false;
+  if (/(?:^|[/{,])\.\.(?:$|[/},])/.test(s) || /[\x00-\x1f\x7f]/.test(s)) return false;
+  if (/(?:^|[^\\])(?:\\\\)*[\s()]/.test(s) || /(?:^|[^\\])(?:\\\\)*\\$/.test(s)) return false;
+  const braces = [];
+  let inClass = false;
+  let classCount = 0;
+  let classStart = -1;
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === "\\") {
+      i += 1;
+      if (inClass) classCount += 1;
+      else if (braces.length > 0) braces[braces.length - 1] += 1;
+    } else if (inClass) {
+      if (ch === "]" && classCount > 0) {
+        inClass = false;
+        if (braces.length > 0) braces[braces.length - 1] += 1;
+      } else if (ch === "]" || ch === "[") return false;
+      else if (!(classCount === 0 && i === classStart + 1 && (ch === "!" || ch === "^")))
+        classCount += 1;
+    } else if (ch === "[") {
+      inClass = true;
+      classCount = 0;
+      classStart = i;
+    } else if (ch === "]") return false;
+    else if (ch === "{") braces.push(0);
+    else if (ch === ",") {
+      if (braces.length > 0) {
+        if (braces[braces.length - 1] === 0) return false;
+        braces[braces.length - 1] = 0;
+      }
+    } else if (ch === "}") {
+      const len = braces.pop();
+      if (!len) return false;
+      if (braces.length > 0) braces[braces.length - 1] += 1;
+    } else if (braces.length > 0) braces[braces.length - 1] += 1;
+  }
+  return !inClass && braces.length === 0;
+};
 const matchesOwnerScope = (target, scope) => {
   const clean = scope.replace(/\/+$/, "");
   return (
@@ -530,36 +558,22 @@ const groupCoversTarget = (group, target) =>
 
 const selfT = (k) => [k];
 const edgeT = (k) => [extractEdgeSource(k)];
+const cycleT = (k) => k.split(" <-> ");
+const rootOf = (r) => r.root ?? ".";
+const dirOf = (r) => r.directory ?? ".";
+const cycleRoot = (r) => r.root ?? r.roots?.[0] ?? ".";
+const dirTarget = (k, r) => [r?.directory ? `${r.directory.replace(/\/+$/, "")}/${k}` : k];
+const CYCLE_FLDS = ["allowedRuntimeCycles", "allowedTypeCycles"];
+const RANK_FLDS = ["allowedUpwardEdges", "allowedSameRankEdges", "allowedExternalImports"];
 const RATCHET_SPECS = [
   ["map", "sizeBudgets", "maxLines", selfT, "path"],
   ["map", "siblingBudgets", "maxSiblings", selfT, "none"],
   ["map", "functionBudgets", "maxFunctionLines", (k) => [stripFnSuffix(k)], "fn"],
-  [
-    "rule",
-    "cycles",
-    ["allowedRuntimeCycles", "allowedTypeCycles"],
-    (k) => k.split(" <-> "),
-    "cycle",
-    (r) => r.root ?? r.roots?.[0] ?? ".",
-  ],
-  [
-    "rule",
-    "directoryRanks",
-    ["allowedUpwardEdges", "allowedSameRankEdges", "allowedExternalImports"],
-    edgeT,
-    "edge",
-    (r) => r.root ?? ".",
-  ],
-  ["rule", "packageManifestRules", ["allowedPackages"], edgeT, "none", () => "."],
-  ["rule", "disallowedImports", ["allowedEdges"], edgeT, "edge", () => "."],
-  [
-    "rule",
-    "rootFileAllowlists",
-    ["legacyAllowedFiles"],
-    (k, r) => [r?.directory ? `${r.directory.replace(/\/+$/, "")}/${k}` : k],
-    "none",
-    (r) => r.directory ?? ".",
-  ],
+  ["rule", "cycles", CYCLE_FLDS, cycleT, "cycle", cycleRoot],
+  ["rule", "directoryRanks", RANK_FLDS, edgeT, "edge", rootOf],
+  ["rule", "packageManifestRules", ["allowedPackages"], edgeT, "none"],
+  ["rule", "disallowedImports", ["allowedEdges"], edgeT, "edge"],
+  ["rule", "rootFileAllowlists", ["legacyAllowedFiles"], dirTarget, "none", dirOf],
   ["list", "testkitIsolation", "allowedImports", edgeT, "edge"],
   ["list", "bannedDirectories", "allowedDirectories", selfT, "none"],
   ["list", "privateBarrels", "allowedBarrels", selfT, "path", true],
@@ -587,10 +601,10 @@ const isPlainObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArr
 export const evaluateRatchetOwners = (policy) => {
   const findings = [];
   const add = createCollector(findings, "ratchet-owners");
+  const addErr = (file, msg, ruleId) => add("error", file, msg, ruleId ? { ruleId } : undefined);
   const owners = policy?.ratchetOwners;
   if (!isPlainObject(owners)) {
-    add(
-      "error",
+    addErr(
       ".",
       "Policy must define ratchetOwners mapping owner groups to { scopes, ownerCard, retirementGate }",
     );
@@ -599,40 +613,30 @@ export const evaluateRatchetOwners = (policy) => {
   const allScopes = [];
   for (const [name, g] of Object.entries(owners)) {
     if (!isPlainObject(g)) {
-      add("error", ".", `ratchetOwners.${name} must be an object`, { ruleId: name });
+      addErr(".", `ratchetOwners.${name} must be an object`, name);
       continue;
     }
     const metaValid = ["ownerCard", "retirementGate"].every((f) => {
       const ok = typeof g[f] === "string" && g[f].trim().length > 0;
-      if (!ok)
-        add("error", ".", `ratchetOwners.${name}.${f} must be a non-empty string`, {
-          ruleId: name,
-        });
+      if (!ok) addErr(".", `ratchetOwners.${name}.${f} must be a non-empty string`, name);
       return ok;
     });
     if (!Array.isArray(g.scopes) || g.scopes.length === 0) {
-      add("error", ".", `ratchetOwners.${name}.scopes must be a non-empty array`, { ruleId: name });
+      addErr(".", `ratchetOwners.${name}.scopes must be a non-empty array`, name);
       continue;
     }
     for (const s of g.scopes) {
-      if (!isValidOwnerScope(s))
-        add(
-          "error",
-          ".",
-          `ratchetOwners.${name}.scopes contains invalid scope pattern "${String(s)}"`,
-          { ruleId: name },
-        );
-      else if (metaValid) allScopes.push(s);
+      if (!isValidOwnerScope(s)) {
+        const msg = `ratchetOwners.${name}.scopes contains invalid scope pattern "${String(s)}"`;
+        addErr(".", msg, name);
+      } else if (metaValid) allScopes.push(s);
     }
   }
   for (const e of collectPolicyRatchetEntries(policy)) {
-    if (!e.targets.every((t) => allScopes.some((s) => matchesOwnerScope(t, s))))
-      add(
-        "error",
-        e.key,
-        `Ratchet entry in ${e.section} has no matching ratchetOwners scope: ${e.key}`,
-        { ruleId: e.section },
-      );
+    if (!e.targets.every((t) => allScopes.some((s) => matchesOwnerScope(t, s)))) {
+      const msg = `Ratchet entry in ${e.section} has no matching ratchetOwners scope: ${e.key}`;
+      addErr(e.key, msg, e.section);
+    }
   }
   return findings;
 };
@@ -683,36 +687,32 @@ const checkRatchetOwnersExpansion = (add, basePolicy, candidatePolicy, newToOld)
       reported.add(id);
       add("error", entry.key, msg, { details: { label } });
     };
+    const baseTargetSet = entry.remap === "cycle" ? new Set(baseEntry.targets) : null;
     entry.targets.forEach((candTarget, i) => {
-      const baseTarget = baseEntry.targets[i] ?? candTarget;
+      const mapped = baseTargetSet ? newToOld.get(candTarget) : undefined;
+      const baseTarget = baseTargetSet
+        ? mapped !== undefined && baseTargetSet.has(mapped)
+          ? mapped
+          : candTarget
+        : (baseEntry.targets[i] ?? candTarget);
       for (const [name, baseGroup] of Object.entries(baseOwners)) {
         if (!groupCoversTarget(baseGroup, baseTarget)) continue;
         const candGroup = candOwners[name];
+        const msgPrefix = `Ratchet expansion in ratchetOwners`;
         if (!isPlainObject(candGroup)) {
-          fail(
-            `rm:${name}`,
-            `Ratchet expansion in ratchetOwners: removed "${name}" for "${entry.key}"`,
-            "ratchetOwners",
-          );
+          fail(`rm:${name}`, `${msgPrefix}: removed "${name}" for "${entry.key}"`, "ratchetOwners");
           continue;
         }
+        const scopeErr = `${msgPrefix}.${name}: removed scope for "${entry.key}"`;
         if (!groupCoversTarget(candGroup, candTarget))
-          fail(
-            `sc:${name}:${candTarget}`,
-            `Ratchet expansion in ratchetOwners.${name}: removed scope for "${entry.key}"`,
-            `ratchetOwners.${name}.scopes`,
-          );
+          fail(`sc:${name}:${candTarget}`, scopeErr, `ratchetOwners.${name}.scopes`);
         for (const f of ["ownerCard", "retirementGate"]) {
-          if (
-            typeof candGroup[f] !== "string" ||
-            !candGroup[f].trim() ||
-            candGroup[f].trim() !== String(baseGroup[f] ?? "").trim()
-          )
-            fail(
-              `${f}:${name}`,
-              `Ratchet expansion in ratchetOwners.${name}: weakened ${f} for "${entry.key}"`,
-              `ratchetOwners.${name}.${f}`,
-            );
+          const baseVal = String(baseGroup[f] ?? "").trim();
+          const candVal = typeof candGroup[f] === "string" ? candGroup[f].trim() : "";
+          if (!candVal || candVal !== baseVal) {
+            const msg = `${msgPrefix}.${name}: weakened ${f} for "${entry.key}"`;
+            fail(`${f}:${name}`, msg, `ratchetOwners.${name}.${f}`);
+          }
         }
       }
     });
@@ -723,6 +723,8 @@ export const evaluateRatchetExpansion = ({ basePolicy, candidatePolicy, renamedF
   if (!basePolicy || !candidatePolicy) return [];
   const findings = [];
   const add = createCollector(findings, "ratchet-expansion");
+  const addExp = (file, msg, details, ruleId) =>
+    add("error", file, msg, { ...(ruleId ? { ruleId } : {}), details });
   const { oldToNew, newToOld } = normalizeRenameMap(renamedFiles);
 
   const checkList = (label, baseList, candList, remap, file = ".", ruleId, oneToOne = false) => {
@@ -736,10 +738,7 @@ export const evaluateRatchetExpansion = ({ basePolicy, candidatePolicy, renamedF
       if (allowed.has(entry) || remapped.has(entry)) continue;
       const oldEntry = oneToOne && remap !== "none" ? remapByKind(remap, entry, newToOld) : null;
       if (oldEntry !== null && allowed.has(oldEntry) && !candSet.has(oldEntry)) continue;
-      add("error", file, `Ratchet expansion in ${label}: new entry "${entry}"`, {
-        ...(ruleId ? { ruleId } : {}),
-        details: { label, entry },
-      });
+      addExp(file, `Ratchet expansion in ${label}: new entry "${entry}"`, { label, entry }, ruleId);
     }
   };
 
@@ -755,34 +754,25 @@ export const evaluateRatchetExpansion = ({ basePolicy, candidatePolicy, renamedF
           : oldKey !== null && Object.hasOwn(baseMap, oldKey) && !Object.hasOwn(candMap, oldKey)
             ? baseMap[oldKey]
             : undefined;
-        if (baseCeiling === undefined)
-          add("error", key, `Ratchet expansion in ${label}: new entry "${key}" (${ceiling})`, {
-            details: { label, key, ceiling },
-          });
-        else if (ceiling > baseCeiling)
-          add(
-            "error",
-            key,
-            `Ratchet expansion in ${label}: raised ceiling for "${key}" (${baseCeiling} -> ${ceiling})`,
-            { details: { label, key, baseCeiling, ceiling } },
-          );
+        if (baseCeiling === undefined) {
+          const msg = `Ratchet expansion in ${label}: new entry "${key}" (${ceiling})`;
+          addExp(key, msg, { label, key, ceiling });
+        } else if (ceiling > baseCeiling) {
+          const msg = `Ratchet expansion in ${label}: raised ceiling for "${key}" (${baseCeiling} -> ${ceiling})`;
+          addExp(key, msg, { label, key, baseCeiling, ceiling });
+        }
       }
     } else if (kind === "list") {
-      checkList(
-        `${sec}.${fld}`,
-        basePolicy[sec]?.[fld],
-        candidatePolicy[sec]?.[fld],
-        remap,
-        ".",
-        undefined,
-        extra,
-      );
+      const bList = basePolicy[sec]?.[fld];
+      const cList = candidatePolicy[sec]?.[fld];
+      checkList(`${sec}.${fld}`, bList, cList, remap, ".", undefined, extra);
     } else {
       const byId = new Map((basePolicy[sec] ?? []).filter((x) => x?.id).map((x) => [x.id, x]));
       for (const rule of candidatePolicy[sec] ?? []) {
         const baseRule = byId.get(rule.id);
+        const file = extra ? extra(rule) : ".";
         for (const f of fld)
-          checkList(`${sec}.${rule.id}.${f}`, baseRule?.[f], rule[f], remap, extra(rule), rule.id);
+          checkList(`${sec}.${rule.id}.${f}`, baseRule?.[f], rule[f], remap, file, rule.id);
       }
     }
   }

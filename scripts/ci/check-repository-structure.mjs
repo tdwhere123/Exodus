@@ -590,10 +590,15 @@ const resolveMergeBaseComparison = ({
   const headSha = resolveCommitSha(rootDir, "HEAD");
   if (!headSha)
     return ratchetError(relPolicy, "Unable to resolve HEAD commit for merge-base check");
-  if (isPullRequest && resolved.sha === headSha) {
+  if ((Boolean(baseRef) || isCi || isPullRequest) && resolved.sha === headSha) {
+    const scope = isPullRequest
+      ? "on pull_request"
+      : baseRef
+        ? `for --base-ref "${baseRef}"`
+        : "in CI";
     return ratchetError(
       relPolicy,
-      `Resolved base commit (${resolved.ref ?? resolved.sha}) equals HEAD on pull_request`,
+      `Resolved base commit (${resolved.ref ?? resolved.sha}) equals HEAD ${scope}`,
     );
   }
 
