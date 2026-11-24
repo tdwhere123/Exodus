@@ -7,12 +7,9 @@ import {
   GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
-  GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
-  GUEST_MESSAGE_MAX_ATTACHMENTS,
   GUEST_SHARE_TTL_MS,
   GuestRedeemRequest,
   GuestStreamEvent,
-  GuestSubmitRequest,
   guestSessionCookieName,
   isProviderSendTurnSupportedImageMimeType,
   OrchestrationV2CommandOutputFrame,
@@ -24,14 +21,13 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest, HttpServerResponse, Multipart } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
-import type { GuestUpload } from "./guestAttachments.ts";
 import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -43,7 +39,6 @@ const FILE_HEADERS = {
 };
 
 const decodeRedeem = Schema.decodeUnknownEffect(GuestRedeemRequest);
-const decodeSubmit = Schema.decodeUnknownEffect(GuestSubmitRequest);
 // The owner's thread types hold DateTime values; the JSON codec writes them as strings.
 const encodeStreamEvent = Schema.encodeEffect(
   Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)),
@@ -61,12 +56,7 @@ const errorResponse = (error: GuestShareAccessError) =>
       status:
         error.reason === "invalid" || error.reason === "inactive" || error.reason === "unavailable"
           ? 403
-          : error.reason === "empty" ||
-              error.reason === "too_many_files" ||
-              error.reason === "too_large" ||
-              error.reason === "unsupported_file"
-            ? 400
-            : 409,
+          : 409,
       headers: NO_STORE,
     },
   );
@@ -92,13 +82,13 @@ const itemParam = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
   new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("item"),
 );
 
-// Guest JSON bodies are a name or one message; anyone who can reach the tunnel can post them.
+// The redeem request is public, so limit its body before decoding.
 const JSON_MAX_BODY_BYTES = 64 * 1024;
 const readJson = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   // A declared length over the cap is refused before reading; chunked bodies hit the reader cap.
   if (Number(request.headers["content-length"] ?? "0") > JSON_MAX_BODY_BYTES) {
-    return yield* new GuestShareAccessError({ reason: "too_large" });
+    return null;
   }
   return yield* request.json.pipe(
     Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(JSON_MAX_BODY_BYTES)),
@@ -127,77 +117,6 @@ const redeemRoute = HttpRouter.add(
       Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
   }),
-);
-
-// The parser stops a request with too many parts or bytes before it reaches the disk; the
-// service checks the exact limits and types.
-const UPLOAD_LIMITS = Multipart.limitsServices({
-  maxParts: GUEST_MESSAGE_MAX_ATTACHMENTS + 4,
-  maxFileSize: GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
-  maxTotalSize: GUEST_MESSAGE_MAX_ATTACHMENT_BYTES + 64 * 1024,
-  // By default a JSON part is read as a field, which would drop a guest's `.json` file.
-  fieldMimeTypes: [],
-});
-
-/** A message as JSON (text only), or as multipart form data with `file` parts. */
-export const readSubmission = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  if (!request.headers["content-type"]?.startsWith("multipart/form-data")) {
-    const body = yield* readJson.pipe(Effect.flatMap(decodeSubmit), Effect.option);
-    return body._tag === "None" ? null : { fields: body.value, uploads: [] };
-  }
-  const parts = yield* request.multipart.pipe(
-    Effect.provideContext(UPLOAD_LIMITS),
-    Effect.mapError(
-      (error) =>
-        new GuestShareAccessError({
-          reason:
-            error.reason._tag === "TooManyParts"
-              ? "too_many_files"
-              : error.reason._tag === "Parse"
-                ? "rejected"
-                : "too_large",
-        }),
-    ),
-  );
-  const text = parts.text ?? "";
-  const fields = yield* decodeSubmit({
-    shareId: parts.shareId,
-    // Form data sends every line break as CRLF; the textarea gave the guest LF.
-    text: typeof text === "string" ? text.replaceAll("\r\n", "\n") : text,
-  }).pipe(Effect.option);
-  if (fields._tag === "None") return null;
-  const files = parts.file;
-  const uploads: ReadonlyArray<GuestUpload> = Array.isArray(files)
-    ? files.filter(Multipart.isPersistedFile).map(({ name, contentType, path }) => ({
-        name,
-        contentType,
-        path,
-      }))
-    : [];
-  return { fields: fields.value, uploads };
-});
-
-const submitRoute = HttpRouter.add(
-  "POST",
-  `${GUEST_ROUTE_PREFIX}/messages`,
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const guestShares = yield* GuestShareService;
-    // The session is checked before the body is read, so only a guest can make the server parse
-    // and store up to 10 MB.
-    const shareId = requestedShareId(request);
-    const session = sessionFor(request, shareId);
-    yield* guestShares.check(session);
-    const submission = yield* readSubmission;
-    if (submission === null || submission.fields.shareId !== shareId) return yield* badRequest;
-    yield* guestShares.submit(session, submission.fields, submission.uploads);
-    return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
-  }).pipe(
-    Effect.catchTags({ GuestShareAccessError: errorResponse }),
-    // The parser's temporary files are removed once the response is ready.
-    Effect.scoped,
-  ),
 );
 
 const streamRoute = HttpRouter.add(
@@ -302,8 +221,7 @@ const commandOutputRoute = HttpRouter.add(
   }),
 );
 
-// Images of the four checked types load inline; anything else downloads as bytes, so a guest's
-// HTML or SVG never renders as a page on this origin.
+// Other than the four supported image types, files download as bytes to prevent page execution.
 const attachmentRoute = HttpRouter.add(
   "GET",
   GUEST_ATTACHMENT_ROUTE,
@@ -355,7 +273,6 @@ const mediaRoute = HttpRouter.add(
 export const layer = Layer.mergeAll(
   redeemRoute,
   sessionRoute,
-  submitRoute,
   streamRoute,
   renderRoute,
   itemRoute,

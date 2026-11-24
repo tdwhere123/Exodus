@@ -31,6 +31,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   OrchestratorCommandPreviouslyRejectedError,
+  OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
 } from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -377,57 +378,32 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
-it.effect("sends a guest message with the guest's files, never ones the client names", () =>
+it.effect("rejects a guest send before looking up its thread or claiming attachments", () =>
   Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
-    const guestFile = {
-      type: "image" as const,
-      id: ChatAttachmentId.make(createAttachmentId("thread-guest")!),
-      name: "screen.png",
-      mimeType: "image/png",
-      sizeBytes: 3,
-    };
-    NodeFS.writeFileSync(
-      NodePath.join(config.attachmentsDir, `${guestFile.id}.png`),
-      new Uint8Array([1, 2, 3]),
-    );
-    const guestMessageId = GuestMessageId.make("guest-message:files");
-    const captured: OrchestrationV2ServerCommand[] = [];
-    const layerGuestShare = Layer.mock(ThreadManagementService.ThreadManagementService)({
-      dispatch: layerFailingDispatchHandler(captured),
-      // Only the share is read.
-      getThreadSnapshotWindow: () =>
-        Effect.succeed({
-          projection: {
-            thread: {
-              guestShare: {
-                messages: [{ id: guestMessageId, status: "pending", attachments: [guestFile] }],
-              },
-            },
-          },
-        } as unknown as Effect.Success<
-          ReturnType<
-            ThreadManagementService.ThreadManagementServiceShape["getThreadSnapshotWindow"]
-          >
-        >),
-    });
-    yield* dispatchCommand({
+    const error = yield* dispatchCommand({
       type: "message.dispatch",
       commandId: CommandId.make("send-guest-message"),
       threadId: ThreadId.make("thread-guest"),
       messageId: MessageId.make("message-guest"),
-      guestMessageId,
-      text: "",
-      attachments: [{ ...guestFile, id: ChatAttachmentId.make("thread-guest-owner-file") }],
+      guestMessageId: GuestMessageId.make("guest-message:one"),
+      text: "Hello",
+      attachments: [
+        {
+          type: "image",
+          id: ChatAttachmentId.make(createPendingAttachmentId()!),
+          name: "screen.png",
+          mimeType: "image/png",
+          sizeBytes: 3,
+        },
+      ],
       dispatchMode: { type: "queue_after_active" },
       createdBy: "user",
       creationSource: "web",
-    }).pipe(Effect.provide(layerGuestShare), Effect.result);
-    const command = captured[0];
-    if (command?.type !== "message.dispatch") throw new Error("Expected a message dispatch.");
-    expect(command.attachments).toHaveLength(1);
-    // The guest's file, which is already the thread's.
-    expect(command.attachments).toEqual([guestFile]);
+    }).pipe(
+      Effect.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
+      Effect.flip,
+    );
+    expect(error).toBeInstanceOf(OrchestratorCommandRejectedError);
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 

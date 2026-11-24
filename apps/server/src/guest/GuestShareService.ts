@@ -1,16 +1,13 @@
 import {
   type ChatAttachment,
-  ChatAttachmentId,
   CommandId,
   GUEST_SHARE_TTL_MS,
-  GuestMessageId,
   GuestShareCreateError,
   type GuestShareCreateInput,
   type GuestShareCreateResult,
   GuestShareId,
   type GuestRedeemRequest,
   type GuestStreamEvent,
-  type GuestSubmitRequest,
   type OrchestrationV2AppThread,
   type OrchestrationV2CommandOutputFrame,
   type OrchestrationV2DomainEvent,
@@ -37,8 +34,6 @@ import * as Stream from "effect/Stream";
 import { base64UrlDecodeUtf8, base64UrlEncode, timingSafeEqualBase64Url } from "../auth/utils.ts";
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import {
-  attachmentFileExtension,
-  createAttachmentId,
   resolveAttachmentPath,
   resolveAttachmentPathById,
   threadHtmlRenderAttachmentIds,
@@ -55,16 +50,13 @@ import {
   projectTurnItemForWire,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {
-  classifyGuestUploads,
-  GUEST_UPLOAD_HEADER_BYTES,
+  GUEST_IMAGE_HEADER_BYTES,
   guestHostImageType,
-  type GuestUpload,
   matchesImageSignature,
   repliesShowImage,
 } from "./guestAttachments.ts";
@@ -83,34 +75,15 @@ const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 const GUEST_ACCESS_MESSAGES = {
   ...GUEST_FAILURE,
   invalid: "This guest link is not valid.",
-  stale_page: "This page is for an older guest link. Reload it to continue.",
   unavailable: "This item is not available.",
   rejected: "The owner's server rejected this request.",
-  empty: "Write a message or attach a file.",
-  too_many_files: "Attach up to 4 files to a message.",
-  too_large: "Attached files can total up to 10 MB per message.",
-  unsupported_file: "This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP.",
-  files_busy: GUEST_FAILURE.filesBusy,
 } as const;
 
 /** What a guest is told. The message comes from `reason`, never from a cause. */
 export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessError>()(
   "GuestShareAccessError",
   {
-    reason: Schema.Literals([
-      "invalid",
-      "inactive",
-      "used",
-      "busy",
-      "stale_page",
-      "unavailable",
-      "rejected",
-      "empty",
-      "too_many_files",
-      "too_large",
-      "unsupported_file",
-      "files_busy",
-    ]),
+    reason: Schema.Literals(["invalid", "inactive", "used", "unavailable", "rejected"]),
   },
 ) {
   override get message(): string {
@@ -123,11 +96,7 @@ const guestFailureReason = (cause: unknown): GuestShareAccessError["reason"] =>
     ? "inactive"
     : cause === GUEST_FAILURE.used
       ? "used"
-      : cause === GUEST_FAILURE.busy
-        ? "busy"
-        : cause === GUEST_FAILURE.filesBusy
-          ? "files_busy"
-          : "rejected";
+      : "rejected";
 
 const SessionClaims = Schema.Struct({
   kind: Schema.Literal("session"),
@@ -154,12 +123,6 @@ export class GuestShareService extends Context.Service<
     >;
     /** Succeeds while the session can still open its share. */
     readonly check: (session: string) => Effect.Effect<void, GuestShareAccessError>;
-    /** Stores the guest's files as the thread's attachments and records the message with them. */
-    readonly submit: (
-      session: string,
-      request: GuestSubmitRequest,
-      uploads: ReadonlyArray<GuestUpload>,
-    ) => Effect.Effect<void, GuestShareAccessError>;
     readonly stream: (
       session: string,
     ) => Effect.Effect<Stream.Stream<GuestStreamEvent>, GuestShareAccessError>;
@@ -228,7 +191,6 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const analytics = yield* AnalyticsService.AnalyticsService;
-  const documents = yield* DocumentText.DocumentText;
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
   const inviteSignature = (shareId: string) =>
@@ -289,18 +251,6 @@ const make = Effect.gen(function* () {
     Effect.map((settings) => settings.guestSharingEnabled),
     Effect.orElseSucceed(() => false),
   );
-
-  const dispatchGuestCommand = (
-    command: Parameters<Orchestrator.OrchestratorV2["Service"]["dispatch"]>[0],
-  ) =>
-    orchestrator.dispatch(command).pipe(
-      Effect.mapError(
-        (error) =>
-          new GuestShareAccessError({
-            reason: guestFailureReason("cause" in error ? error.cause : undefined),
-          }),
-      ),
-    );
 
   const commandId = (label: string) =>
     random.uuidV4().pipe(
@@ -370,13 +320,22 @@ const make = Effect.gen(function* () {
 
   const redeem = Effect.fn("GuestShareService.redeem")(function* (request: GuestRedeemRequest) {
     const { thread, share } = yield* authorize(request.credential, "invite");
-    yield* dispatchGuestCommand({
-      type: "thread.guest-share.redeem",
-      commandId: yield* commandId("redeem"),
-      threadId: thread.id,
-      shareId: share.id,
-      guestName: request.name,
-    });
+    yield* orchestrator
+      .dispatch({
+        type: "thread.guest-share.redeem",
+        commandId: yield* commandId("redeem"),
+        threadId: thread.id,
+        shareId: share.id,
+        guestName: request.name,
+      })
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new GuestShareAccessError({
+              reason: guestFailureReason("cause" in error ? error.cause : undefined),
+            }),
+        ),
+      );
     // Guests have no client connection, so their events carry no surface.
     yield* analytics.record("feature.used", { feature: "guest_share.join" });
     const token = yield* signSession({ kind: "session", threadId: thread.id, shareId: share.id });
@@ -385,100 +344,6 @@ const make = Effect.gen(function* () {
 
   const check = Effect.fn("GuestShareService.check")(function* (session: string) {
     yield* authorize(session, "session");
-  });
-
-  const uploadFailed = new GuestShareAccessError({ reason: "rejected" });
-  const removeStored = (attachments: ReadonlyArray<ChatAttachment>) =>
-    Effect.forEach(
-      attachments,
-      (attachment) => {
-        const path = resolveAttachmentPath({ attachmentsDir, attachment });
-        return path === null
-          ? Effect.void
-          : fileSystem
-              .remove(path, { force: true })
-              .pipe(
-                Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true })),
-                Effect.ignore,
-              );
-      },
-      { discard: true },
-    );
-
-  /**
-   * Checks the files and stores them as the thread's attachments, so a message can wait longer
-   * than the day the pending-upload sweep allows. Send uses them as they are; dismissing the
-   * message or ending the share deletes them.
-   */
-  const storeUploads = Effect.fn("GuestShareService.storeUploads")(function* (
-    threadId: ThreadId,
-    uploads: ReadonlyArray<GuestUpload>,
-  ) {
-    const inspected = yield* Effect.forEach(uploads, (upload) =>
-      Effect.gen(function* () {
-        const info = yield* fileSystem.stat(upload.path);
-        const file = yield* fileSystem.open(upload.path, { flag: "r" });
-        const header = Option.getOrElse(
-          yield* file.readAlloc(GUEST_UPLOAD_HEADER_BYTES),
-          () => new Uint8Array(),
-        );
-        return { ...upload, sizeBytes: Number(info.size), header };
-      }).pipe(
-        Effect.scoped,
-        Effect.mapError(() => uploadFailed),
-      ),
-    );
-    const classified = classifyGuestUploads(inspected);
-    if (!classified.ok) return yield* new GuestShareAccessError({ reason: classified.reason });
-    const stored: Array<ChatAttachment> = [];
-    yield* Effect.forEach(
-      classified.attachments,
-      (draft, index) =>
-        Effect.gen(function* () {
-          const id = createAttachmentId(
-            threadId,
-            draft.type === "file" ? attachmentFileExtension(draft.name) : undefined,
-          );
-          if (id === null) return yield* uploadFailed;
-          const attachment: ChatAttachment = { ...draft, id: ChatAttachmentId.make(id) };
-          const path = resolveAttachmentPath({ attachmentsDir, attachment });
-          if (path === null) return yield* uploadFailed;
-          yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
-          yield* fileSystem.copyFile(uploads[index]!.path, path);
-          stored.push(attachment);
-          yield* documents.ensure(path);
-        }).pipe(Effect.mapError(() => uploadFailed)),
-      { discard: true },
-    ).pipe(Effect.onError(() => removeStored(stored)));
-    return stored;
-  });
-
-  const submit = Effect.fn("GuestShareService.submit")(function* (
-    session: string,
-    request: GuestSubmitRequest,
-    uploads: ReadonlyArray<GuestUpload>,
-  ) {
-    const { thread, share } = yield* authorize(session, "session");
-    if (request.shareId !== share.id) {
-      return yield* new GuestShareAccessError({ reason: "stale_page" });
-    }
-    if (request.text === "" && uploads.length === 0) {
-      return yield* new GuestShareAccessError({ reason: "empty" });
-    }
-    const attachments = yield* storeUploads(thread.id, uploads);
-    yield* dispatchGuestCommand({
-      type: "thread.guest-message.submit",
-      commandId: yield* commandId("submit"),
-      threadId: thread.id,
-      shareId: share.id,
-      guestMessageId: GuestMessageId.make(yield* random.uuidV4()),
-      text: request.text,
-      ...(attachments.length === 0 ? {} : { attachments }),
-    }).pipe(Effect.onError(() => removeStored(attachments)));
-    yield* analytics.record("feature.used", {
-      feature: "guest_message.submit",
-      variant: attachments.length === 0 ? "text_only" : "with_files",
-    });
   });
 
   /** Completes once the session no longer opens its share, so open reads end with it. */
@@ -755,9 +620,9 @@ const make = Effect.gen(function* () {
     ) {
       return yield* unavailable;
     }
-    // The bytes must be the image the name says, as for a guest's own upload.
+    // The bytes must be the image the name says.
     const header = yield* fileSystem.open(path, { flag: "r" }).pipe(
-      Effect.flatMap((file) => file.readAlloc(GUEST_UPLOAD_HEADER_BYTES)),
+      Effect.flatMap((file) => file.readAlloc(GUEST_IMAGE_HEADER_BYTES)),
       Effect.scoped,
       Effect.mapError(() => unavailable),
     );
@@ -771,7 +636,6 @@ const make = Effect.gen(function* () {
     create,
     redeem,
     check,
-    submit,
     stream,
     render,
     item,
