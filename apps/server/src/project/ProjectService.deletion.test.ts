@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
+  MessageId,
   type OrchestrationV2AppThread,
   ProjectId,
   ProviderInstanceId,
@@ -21,8 +22,6 @@ import { OrchestrationEffectRequestV2 } from "../orchestration-v2/EffectOutbox.t
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
-import * as ProjectionReplay from "../orchestration-v2/testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -40,8 +39,7 @@ const layerEventPersistence = EventSink.layer.pipe(
   Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
 );
 const layerServices = Layer.mergeAll(
-  LegacyV1ThreadImporter.layer.pipe(Layer.provideMerge(layerEventPersistence)),
-  ProjectionReplay.layer.pipe(Layer.provide(layerEventPersistence)),
+  layerEventPersistence,
   ProjectStore.layer,
   IdAllocator.layer,
   ThreadCommandExecutor.layer,
@@ -264,117 +262,72 @@ it.effect("retries a partial project deletion without repeating child events or 
   }).pipe(Effect.provide(layerDatabase)),
 );
 
-it.effect(
-  "hydrates a migrated transcript before deleting its project and cleaning attachments",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const projectId = ProjectId.make("project:legacy-deletion");
-      const threadId = ThreadId.make("thread:legacy-deletion");
-      const commandId = CommandId.make("command:legacy-project-delete");
-      yield* seedProject(projectId);
-      yield* sql`
-      INSERT INTO projection_threads (
-        thread_id, project_id, title, model_selection_json,
-        runtime_mode, interaction_mode, branch, worktree_path, latest_turn_id,
-        created_at, updated_at, archived_at, deleted_at
-      ) VALUES (
-        ${threadId}, ${projectId}, 'Legacy thread', '{"instanceId":"codex","model":"gpt-5.4"}',
-        'full-access', 'default', NULL, NULL, NULL,
-        '2026-01-01T00:00:00.000Z', '2026-01-04T00:00:00.000Z', NULL, NULL
-      )
+it.effect("queues attachment cleanup when deleting a project and its threads", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const service = yield* ProjectService.make;
+    const projectId = ProjectId.make("project:attachment-deletion");
+    const threadId = ThreadId.make("thread:attachment-deletion");
+    const commandId = CommandId.make("command:attachment-deletion");
+    const created = nativeThreadCreated(projectId, threadId);
+    yield* seedProject(projectId);
+    yield* eventSink.write({
+      events: [
+        created,
+        {
+          id: EventId.make("event:attachment-deletion:message"),
+          type: "message.updated",
+          threadId,
+          occurredAt: created.occurredAt,
+          payload: {
+            id: MessageId.make("message:attachment-deletion"),
+            threadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            text: "Screenshot",
+            attachments: [
+              {
+                type: "image",
+                id: "screenshot",
+                name: "screenshot.png",
+                mimeType: "image/png",
+                sizeBytes: 128,
+              },
+            ],
+            streaming: false,
+            createdBy: "user",
+            creationSource: "web",
+            createdAt: created.occurredAt,
+            updatedAt: created.occurredAt,
+          },
+        },
+      ],
+    });
+
+    const deletedProject = yield* service.delete({ commandId, projectId, force: true });
+    assert.isNotNull(deletedProject.deletedAt);
+    assert.isTrue(Option.isNone(yield* service.getById(projectId)));
+    assert.isNotNull((yield* projections.getThreadProjection(threadId)).thread.deletedAt);
+    const cleanup = yield* sql<{
+      readonly command_id: string;
+      readonly payload_json: string;
+      readonly status: string;
+    }>`
+      SELECT command_id, payload_json, status
+      FROM orchestration_v2_effect_outbox
+      WHERE thread_id = ${threadId} AND effect_type = 'attachment.cleanup'
     `;
-      yield* sql`
-      INSERT INTO projection_thread_messages (
-        message_id, thread_id, turn_id, role, text, attachments_json,
-        is_streaming, created_at, updated_at
-      ) VALUES
-        (
-          'message:legacy-delete:1', ${threadId}, NULL, 'user', 'First question with screenshot',
-          '[{"type":"image","id":"legacy_screenshot","name":"screenshot.png","mimeType":"image/png","sizeBytes":128}]',
-          0, '2026-01-01T01:00:00.000Z', '2026-01-01T01:00:00.000Z'
-        ),
-        (
-          'message:legacy-delete:2', ${threadId}, NULL, 'assistant', 'First answer', '[]',
-          0, '2026-01-02T01:00:00.000Z', '2026-01-02T01:00:00.000Z'
-        ),
-        (
-          'message:legacy-delete:3', ${threadId}, NULL, 'user', 'Follow-up question', '[]',
-          0, '2026-01-03T01:00:00.000Z', '2026-01-03T01:00:00.000Z'
-        ),
-        (
-          'message:legacy-delete:4', ${threadId}, NULL, 'assistant', 'Follow-up answer', '[]',
-          0, '2026-01-04T01:00:00.000Z', '2026-01-04T01:00:00.000Z'
-        )
-    `;
-      yield* TestClock.setTime(Date.parse("2026-09-04T12:00:00.000Z"));
-
-      yield* Effect.gen(function* () {
-        const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
-        const maintenance = yield* ProjectionReplay.ProjectionReplay;
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const service = yield* ProjectService.make;
-        assert.deepEqual(yield* importer.reconcileShells, {
-          importedThreadCount: 1,
-          importedMessageCount: 2,
-        });
-        assert.equal(yield* importer.pendingThreadCount, 1);
-        assert.isTrue((yield* maintenance.rebuild).valid);
-        const shellProjection = yield* projections.getThreadProjection(threadId);
-        assert.deepEqual(
-          shellProjection.messages.map((message) => message.id),
-          ["message:legacy-delete:3", "message:legacy-delete:4"],
-        );
-        assert.deepEqual(
-          shellProjection.messages.flatMap((message) => message.attachments),
-          [],
-        );
-
-        const deletedProject = yield* service.delete({ commandId, projectId, force: true });
-        assert.isNotNull(deletedProject.deletedAt);
-        assert.isTrue(Option.isNone(yield* service.getById(projectId)));
-        const projection = yield* projections.getThreadProjection(threadId);
-        assert.isNotNull(projection.thread.deletedAt);
-        assert.lengthOf(projection.messages, 4);
-        assert.equal(yield* importer.pendingThreadCount, 0);
-        const rows = yield* sql<{
-          readonly v2_deleted_at: string | null;
-          readonly project_deleted_at: string | null;
-        }>`
-        SELECT v2.deleted_at AS v2_deleted_at,
-          project.deleted_at AS project_deleted_at
-        FROM orchestration_v2_projection_threads AS v2
-        JOIN projection_projects AS project ON project.project_id = v2.project_id
-        WHERE v2.thread_id = ${threadId}
-      `;
-        assert.lengthOf(rows, 1);
-        assert.isNotNull(rows[0]?.v2_deleted_at);
-        assert.isNotNull(rows[0]?.project_deleted_at);
-        const legacyEvents = yield* sql`
-          SELECT sequence FROM orchestration_events
-          WHERE application_event_version = 1 AND stream_id = ${threadId}
-        `;
-        assert.deepEqual(legacyEvents, []);
-
-        const cleanup = yield* sql<{
-          readonly command_id: string;
-          readonly payload_json: string;
-          readonly status: string;
-        }>`
-        SELECT command_id, payload_json, status
-        FROM orchestration_v2_effect_outbox
-        WHERE thread_id = ${threadId} AND effect_type = 'attachment.cleanup'
-      `;
-        assert.lengthOf(cleanup, 1);
-        assert.equal(cleanup[0]?.command_id, `${commandId}:delete-thread:${threadId}`);
-        assert.equal(cleanup[0]?.status, "pending");
-        const request = yield* decodeEffectRequest(cleanup[0]?.payload_json);
-        assert.deepEqual(request, {
-          type: "attachment.cleanup",
-          attachmentIds: ["legacy_screenshot"],
-        });
-      }).pipe(Effect.provide(layerServices));
-    }).pipe(Effect.provide(layerDatabase)),
+    assert.lengthOf(cleanup, 1);
+    assert.equal(cleanup[0]?.command_id, `${commandId}:delete-thread:${threadId}`);
+    assert.equal(cleanup[0]?.status, "pending");
+    assert.deepEqual(yield* decodeEffectRequest(cleanup[0]?.payload_json), {
+      type: "attachment.cleanup",
+      attachmentIds: ["screenshot"],
+    });
+  }).pipe(Effect.provide(layerServices.pipe(Layer.provideMerge(layerDatabase)))),
 );
 
 it.effect("rejects a child deletion command ID already accepted for an unrelated thread", () =>
@@ -427,38 +380,24 @@ it.effect("rejects a child deletion command ID already accepted for an unrelated
   }).pipe(Effect.provide(layerDatabase)),
 );
 
-it.effect("deletes a project without force once its imported threads were deleted in V2", () =>
+it.effect("deletes a project without force once its threads are deleted", () =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const projectId = ProjectId.make("project:imported-emptied");
-    const threadId = ThreadId.make("thread:imported-emptied");
+    const projectId = ProjectId.make("project:emptied");
+    const threadId = ThreadId.make("thread:emptied");
     yield* seedProject(projectId);
-    yield* sql`
-      INSERT INTO projection_threads (
-        thread_id, project_id, title, model_selection_json,
-        runtime_mode, interaction_mode, branch, worktree_path, latest_turn_id,
-        created_at, updated_at, archived_at, deleted_at
-      ) VALUES (
-        ${threadId}, ${projectId}, 'Imported thread', '{"instanceId":"codex","model":"gpt-5.4"}',
-        'full-access', 'default', NULL, NULL, NULL,
-        '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', NULL, NULL
-      )
-    `;
     yield* TestClock.setTime(Date.parse("2026-09-04T12:00:00.000Z"));
 
     yield* Effect.gen(function* () {
-      const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const service = yield* ProjectService.make;
-      yield* importer.reconcileShells;
+      yield* eventSink.write({ events: [nativeThreadCreated(projectId, threadId)] });
       const early = yield* service
         .delete({ commandId: CommandId.make("command:emptied:early"), projectId })
         .pipe(Effect.flip);
       assert.equal(early._tag, "ProjectNotEmptyError");
 
-      yield* importer.ensureTranscript(threadId);
       const command = {
         type: "thread.delete" as const,
         commandId: CommandId.make("command:emptied:thread-delete"),
@@ -487,11 +426,6 @@ it.effect("deletes a project without force once its imported threads were delete
         events: plan.events,
         effects: plan.effects,
       });
-      const legacy = yield* sql<{ readonly deleted_at: string | null }>`
-        SELECT deleted_at FROM projection_threads WHERE thread_id = ${threadId}
-      `;
-      assert.deepEqual(legacy, [{ deleted_at: null }]);
-
       const deleted = yield* service.delete({
         commandId: CommandId.make("command:emptied:project-delete"),
         projectId,

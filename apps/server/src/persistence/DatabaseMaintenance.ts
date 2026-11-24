@@ -119,7 +119,6 @@ export class DatabaseMaintenance extends Context.Service<
         readonly beforeBytes: number;
         readonly afterBytes: number;
         readonly deletedEventCount: number;
-        readonly deletedReceiptCount: number;
       },
       DatabaseMissingError | DatabaseInUseError | DatabaseCompactError
     >;
@@ -266,7 +265,6 @@ const make = Effect.gen(function* () {
         beforeBytes,
         afterBytes,
         deletedEventCount: result.deletedEventCount,
-        deletedReceiptCount: result.deletedReceiptCount,
       };
     },
     (effect, databasePath) =>

@@ -229,14 +229,6 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
             VALUES ('delete-all')
           `;
           yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
-          yield* sql`INSERT INTO orchestration_v2_legacy_imports (
-            thread_id, source_updated_at, shell_imported_at, transcript_imported_at, imported_message_count
-          ) VALUES ('imported', '2026-10-17', '2026-10-17', '2026-10-17', 0)`;
-          yield* sql`WITH RECURSIVE history(n) AS (
-            SELECT 1 UNION ALL SELECT n + 1 FROM history WHERE n < 51
-          ) INSERT INTO orchestration_command_receipts (
-            command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
-          ) SELECT 'legacy-' || n, 'thread', 'imported', '2026-10-17', 0, 'accepted', 'legacy' FROM history`;
         }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
 
         const sizeBefore = (yield* fs.stat(dbPath)).size;
@@ -267,7 +259,6 @@ it.layer(DatabaseMaintenance.layer.pipe(Layer.provideMerge(NodeServices.layer)))
           );
         assert.deepEqual(pauses, [], "offline doctor must not throttle compaction");
         assert.deepEqual(steps, ["prune-events", "vacuum", "rebuild-search", "checkpoint"]);
-        assert.equal(result.deletedReceiptCount, 51);
         assert.isBelow(result.afterBytes, result.beforeBytes - 3 * 1024 * 1024);
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;

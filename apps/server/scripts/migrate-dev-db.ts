@@ -68,7 +68,7 @@ export class MigrateDevDbLegacySourceError extends Schema.TaggedError<MigrateDev
   },
 ) {
   override get message(): string {
-    return `Source database '${this.sourcePath}' holds ${this.legacyThreads} legacy threads the server has not imported into V2 yet, which this command cannot carry over. Start a server once on a T3 home holding a copy of it so it imports them, then pass the userdata/statev2.sqlite that server leaves behind as --source.`;
+    return `Source database '${this.sourcePath}' contains ${this.legacyThreads} threads without V2 records. Use a V2 source database that contains the threads to copy.`;
   }
 }
 
@@ -224,9 +224,7 @@ const rootIsVisible = (sql: SqlClient.SqlClient) => sql`
   AND json_extract(root.payload_json, '$.deletedAt') IS NULL
   AND json_extract(root.payload_json, '$.archivedAt') IS NULL`;
 
-// One read transaction keeps the copy, and its legacy-thread guard, consistent with concurrent
-// server writes. The server imports V1 threads at boot, and the copy keeps only threads with V2
-// rows, so unimported ones would vanish silently (see LegacyV1ThreadImporter.pendingThreadCount).
+// One read transaction keeps the source validation and copy consistent with concurrent writes.
 const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath: string) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`ATTACH DATABASE ${`${NodeURL.pathToFileURL(sourcePath).href}?mode=ro`} AS src`;
@@ -281,18 +279,14 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
       }
 
       if (tables.some((table) => table.name === "projection_threads")) {
-        // The V2 tables, application_event_version, and the partial index arrive in
-        // the same migration. Without the hint SQLite scans each thread's stream.
+        // The copy selects threads from V2 projections, so refuse sources that contain V1-only rows.
         const [pending] = filtered
           ? yield* sql<{ count: number }>`
               SELECT COUNT(*) AS count FROM src.projection_threads AS thread
               WHERE NOT EXISTS (
                 SELECT 1
-                FROM src.orchestration_events AS event INDEXED BY orchestration_events_v2_created_threads_idx
-                WHERE event.application_event_version = 2
-                  AND event.aggregate_kind = 'thread'
-                  AND event.stream_id = thread.thread_id
-                  AND event.event_type = 'thread.created'
+                FROM src.orchestration_v2_projection_threads AS projection
+                WHERE projection.thread_id = thread.thread_id
               )`
           : yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM src.projection_threads`;
         const legacyThreads = Number(pending?.count ?? 0);
@@ -572,7 +566,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
           ),
       }),
     );
-    // Checkpoints the destination, so it runs after the copy's legacy guard.
+    // This can checkpoint the destination, so validate the source first.
     yield* ensureNotInUse(databasePath);
 
     // Migrate first so prune queries can use columns missing from older sources.

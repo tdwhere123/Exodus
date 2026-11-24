@@ -79,7 +79,6 @@ it.effect(
                         beforeBytes: 2000,
                         afterBytes: 1000,
                         deletedEventCount: 1,
-                        deletedReceiptCount: 0,
                       };
                     }),
                   ),
@@ -192,7 +191,6 @@ it.effect("warns how long reclaiming can take and reports each step with its ela
                   beforeBytes: 12.8 * 1024 ** 3,
                   afterBytes: 12.8 * 1024 ** 3,
                   deletedEventCount: 0,
-                  deletedReceiptCount: 0,
                 };
               }),
             removeLegacyDatabase: () => Effect.void,
