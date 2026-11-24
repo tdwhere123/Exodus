@@ -2492,14 +2492,15 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       ]);
     }
 
-    // 4. Cross-workspace escape via relative path or workspace package specifier (e.g. tailscale) and Node imports in contracts must fail.
+    // 4. Cross-workspace escape via relative path or workspace package specifier (e.g. tailscale/t3)
+    // and Node / Node-loading subpath imports (node:fs, effect/testing) in shared or contracts must fail.
     {
       using fixture = createFixture({
         ...makeBaseFixture(),
         "packages/shared/src/content/preview.ts":
-          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; export const p = { ts, Tailscale };\n',
+          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as Server from "t3"; export const p = { ts, Tailscale, TestSchema, Server };\n',
         "packages/contracts/src/index.ts":
-          'import * as NodeFS from "node:fs"; export const fs = NodeFS;\n',
+          'import * as NodeFS from "node:fs"; export { TestSchema } from "effect/testing"; export const fs = NodeFS;\n',
       });
       const policy = fixture.writePolicy({
         ratchetOwners: {},
@@ -2508,6 +2509,11 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
       expect(report.ok).toBe(false);
       expect(report.findings.map((f) => [f.ruleId, f.file, f.details?.edgeKey])).toEqual([
+        [
+          "shared-browser-safe-no-node",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> effect/testing/TestSchema",
+        ],
         [
           "shared-no-cross-workspace-imports",
           "packages/shared/src/content/preview.ts",
@@ -2519,9 +2525,19 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
           "packages/shared/src/content/preview.ts -> @t3tools/tailscale",
         ],
         [
+          "shared-no-cross-workspace-imports",
+          "packages/shared/src/content/preview.ts",
+          "packages/shared/src/content/preview.ts -> t3",
+        ],
+        [
           "contracts-browser-safe-no-node",
           "packages/contracts/src/index.ts",
           "packages/contracts/src/index.ts -> node:fs",
+        ],
+        [
+          "contracts-browser-safe-no-node",
+          "packages/contracts/src/index.ts",
+          "packages/contracts/src/index.ts -> effect/testing",
         ],
       ]);
     }

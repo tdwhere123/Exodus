@@ -470,7 +470,13 @@
       ],
       "includeTests": false,
       "forbidBuiltins": true,
-      "forbidSpecifiers": ["^@effect/platform-node(?:/|$)", "^effect/process(?:/|$)"],
+      "forbidSpecifiers": [
+        "^@effect/platform-node(?:/|$)",
+        "^effect/process(?:/|$)",
+        "^effect/testing(?:/|$)",
+        "^@effect/vitest(?:/|$)",
+        "^vite-plus(?:/|$)"
+      ],
       "forbidTargetPaths": [
         "packages/shared/src/host/node/**",
         "packages/shared/src/host/process/HostProcess.ts",
@@ -492,22 +498,28 @@
       "description": "Shared source modules must not import files or packages outside packages/shared/src and packages/contracts/src",
       "from": ["packages/shared/src/**"],
       "includeTests": false,
-      "forbidSpecifiers": ["^@t3tools/(?!shared(?:/|$)|contracts(?:/|$))"],
+      "forbidSpecifiers": ["^@t3tools/(?!shared(?:/|$)|contracts(?:/|$))", "^t3(?:/|$)"],
+      "forbidTargetPackages": ["t3"],
       "forbidTargetPaths": ["**"],
       "excludeTargetPaths": ["packages/shared/src/**", "packages/contracts/src/**"],
       "allowedEdges": []
     },
     {
       "id": "contracts-browser-safe-no-node",
-      "description": "Contracts source modules must stay pure and browser-safe with no Node builtins or cross-workspace imports",
+      "description": "Contracts source modules must stay pure and browser-safe with no Node builtins, Node-loading subpaths, or cross-workspace imports",
       "from": ["packages/contracts/src/**"],
       "includeTests": false,
       "forbidBuiltins": true,
       "forbidSpecifiers": [
         "^@effect/platform-node(?:/|$)",
         "^effect/process(?:/|$)",
-        "^@t3tools/(?!contracts(?:/|$))"
+        "^effect/testing(?:/|$)",
+        "^@effect/vitest(?:/|$)",
+        "^vite-plus(?:/|$)",
+        "^@t3tools/(?!contracts(?:/|$))",
+        "^t3(?:/|$)"
       ],
+      "forbidTargetPackages": ["t3"],
       "forbidTargetPaths": ["**"],
       "excludeTargetPaths": ["packages/contracts/src/**"],
       "allowedEdges": []
