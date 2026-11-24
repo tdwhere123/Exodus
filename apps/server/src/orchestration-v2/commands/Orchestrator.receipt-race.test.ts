@@ -2,6 +2,8 @@ import { vi } from "vite-plus/test";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
+  MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -9,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -44,6 +47,63 @@ const layerTest = Layer.mergeAll(
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 );
+
+const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threadId = ThreadId.make("thread:receipt-queue");
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("create:receipt-queue"),
+    threadId,
+    projectId: ProjectId.make("project:receipt-race"),
+    title: "Queue receipt replay",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  for (const text of ["active", "sibling", "selected", "tail"]) {
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`send:${text}`),
+      threadId,
+      messageId: MessageId.make(`message:${text}`),
+      text,
+      attachments: [],
+      dispatchMode: { type: text === "active" ? "start_immediately" : "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+  }
+  const readRuns = projections
+    .getThreadRecords(threadId, ["runs"])
+    .pipe(Effect.map(({ runs }) => runs));
+  const runs = yield* readRuns;
+  const now = yield* DateTime.now;
+  // Set the restart state before any run-end reaction advances the queue.
+  for (const run of runs) {
+    yield* projections.apply({
+      id: EventId.make(`restart:${run.id}`),
+      type: "run.updated",
+      threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload:
+        run.userMessageId === MessageId.make("message:active")
+          ? { ...run, status: "cancelled", completedAt: now }
+          : { ...run, queueHeld: run.userMessageId !== MessageId.make("message:tail") },
+    });
+  }
+  const sibling = runs.find((run) => run.userMessageId === MessageId.make("message:sibling"));
+  const selected = runs.find((run) => run.userMessageId === MessageId.make("message:selected"));
+  assert.ok(sibling);
+  assert.ok(selected);
+  return { threadId, orchestrator, projections, readRuns, sibling, selected };
+});
 
 it.effect("a command id reused concurrently for two threads succeeds for only one", () =>
   Effect.gen(function* () {
@@ -165,5 +225,75 @@ it.effect("a command id reused concurrently for two threads succeeds for only on
         winnerExit.value.storedEvents.map((stored) => stored.sequence),
       );
     }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["queued-run.start", "queue.resume"] as const)(
+  "rejects a same-thread pin receipt submitted as %s without starting a queued run",
+  (type) =>
+    Effect.gen(function* () {
+      const { threadId, orchestrator, projections, readRuns, selected } = yield* makeHeldQueue();
+      const commandId = CommandId.make("pin:receipt-queue");
+      yield* orchestrator.dispatch({ type: "thread.pin", commandId, threadId });
+      const before = yield* readRuns;
+      assert.equal(before.find((run) => run.id === selected.id)?.queueHeld, true);
+      assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+
+      const error = yield* orchestrator
+        .dispatch(
+          type === "queued-run.start"
+            ? { type, commandId, threadId, runId: selected.id }
+            : { type, commandId, threadId },
+        )
+        .pipe(Effect.flip);
+
+      assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
+      assert.deepEqual(yield* readRuns, before);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a selected-run receipt only replays for the run selected at acceptance", () =>
+  Effect.gen(function* () {
+    const { threadId, orchestrator, projections, readRuns, sibling, selected } =
+      yield* makeHeldQueue();
+    const command = {
+      type: "queued-run.start",
+      commandId: CommandId.make("start:receipt-queue"),
+      threadId,
+      runId: selected.id,
+    } as const;
+    const accepted = yield* orchestrator.dispatch(command);
+    const afterStart = yield* readRuns;
+    const started = afterStart.find((run) => run.id === selected.id);
+    const waiting = afterStart.find((run) => run.id === sibling.id);
+    assert.ok(started);
+    assert.ok(waiting);
+    assert.equal(started.status, "starting");
+    assert.equal(waiting.status, "queued");
+    assert.equal(waiting.queueHeld, false);
+    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+
+    // Model a later stop and hold without a run-end reaction advancing the queue.
+    const now = yield* DateTime.now;
+    for (const run of [
+      { ...started, status: "cancelled" as const, completedAt: now },
+      { ...waiting, queueHeld: true },
+    ]) {
+      yield* projections.apply({
+        id: EventId.make(`stop:${run.id}`),
+        type: "run.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: run,
+      });
+    }
+    const beforeReplay = yield* readRuns;
+    assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+    const error = yield* orchestrator.dispatch({ ...command, runId: sibling.id }).pipe(Effect.flip);
+    assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
+    assert.deepEqual(yield* readRuns, beforeReplay);
+    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.deepEqual(yield* readRuns, beforeReplay);
   }).pipe(Effect.provide(layerTest)),
 );

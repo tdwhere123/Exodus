@@ -63,7 +63,9 @@ function nextQueuedRun(
 ): OrchestrationV2Run | undefined {
   return queuedRunId === undefined
     ? queuedRunsInDeliveryOrder(projection).find((run) => run.queueHeld !== true)
-    : projection.runs.find((run) => run.id === queuedRunId && run.status === "queued");
+    : projection.runs.find(
+        (run) => run.id === queuedRunId && run.status === "queued" && run.queueHeld !== true,
+      );
 }
 
 // Delegated completions, monitor notifications and queued messages that name no model never choose a
@@ -385,7 +387,7 @@ export function makeQueuedRunStart({
           queuedRunCancellationEvents(projection, storedQueuedRun, yield* DateTime.now),
         );
         projection = yield* readCommandProjection(threadId);
-        storedQueuedRun = nextQueuedRun(projection);
+        storedQueuedRun = nextQueuedRun(projection, options?.queuedRunId);
       }
       // A wake that outlived some of its pull requests tells only the current ones.
       const currentWake =

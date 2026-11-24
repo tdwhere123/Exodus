@@ -335,6 +335,7 @@ describe("commands/dispatchPlan", () => {
           status: "rejected",
           error: "bad",
           threadId,
+          commandType: baseMessageCommand.type,
         }),
       );
       assert.isTrue(Exit.isFailure(rejected));
@@ -344,6 +345,7 @@ describe("commands/dispatchPlan", () => {
           status: "accepted",
           error: null,
           threadId: parentThreadId,
+          commandType: baseMessageCommand.type,
         }),
       );
       assert.isTrue(Exit.isFailure(conflict));
@@ -352,6 +354,7 @@ describe("commands/dispatchPlan", () => {
         status: "accepted",
         error: null,
         threadId,
+        commandType: baseMessageCommand.type,
       });
 
       const modeRefusal = new OrchestratorThreadAboveModeLimitError({
