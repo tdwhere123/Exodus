@@ -1,6 +1,6 @@
 # Exodus 前端：待设计
 
-**状态：** [F0 前端设计](../plans/frontend/F0-frontend-design.md) 可与后端并行讨论，定稿后拆出实现卡片，F1 在 B13 完成后开工。页面布局、视觉细节与交互动效待 F0 确认。
+**状态：** [F0 前端设计](../plans/frontend/F0-frontend-design.md) 可与后端并行讨论，定稿后拆出实现卡片，F1 在 B14（后端验收 B13 + Exodus 命名统一）完成后开工。页面布局、视觉细节与交互动效待 F0 确认。
 
 旧 DSH 时代的 UI/UX 规范（`ux-ui-design.md`、`visual-spec.md`、`zones/01..06`）已从当前树删除，用户对其结果不满意；需要时可在 git tag `dsh-v1-final` 中查阅作为参考素材，不是现行依据。
 
@@ -20,7 +20,7 @@
 - 右侧共用一个可折叠面板，可复用 T3 `RightPanelTabs` 的文件、预览、Diff、终端页签。查看旧文件或产物时保留 Composer 的执行目标。
 - 无独立“个人中心”，用量与模型连接复用 T3 `/usage` 与 `/settings`。
 - Mint Mist 色板作为默认浅色主题，注册到 T3 `packages/shared/src/themePalettes.ts`，同时作用于 `html_render`。
-- 10 个避开品牌绿的 Bot 身份色，配轻量 CSS/SVG 光球。天象光球、打包中文字体与高阶动效见 [ui-craft 候选](../plans/backlog.md#3-ui-craft-候选f2)。
+- 10 个避开品牌绿的 Bot 身份色，配轻量 CSS/SVG 光球。天象光球、打包中文字体与高阶动效见 [ui-craft 候选](../plans/backlog.md#4-ui-craft-候选f2与其他工程后置)。
 - 长历史导航可评估 T3 `TimelineMinimap`（兼容虚拟列表）与 `TimelineSystemDivider`。
 
 ## 3. T3 前端工程基线

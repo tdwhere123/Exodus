@@ -1,54 +1,60 @@
-# B5 — Bot 与 Main 发送、队列、停止
+# B5 — Bot、无项目去 ADE 化与 Main 发送/队列/停止
 
-| 状态    | 依赖   | 实现                                         | 评审                   |
-| ------- | ------ | -------------------------------------------- | ---------------------- |
-| planned | B3, B4 | Grok 4.6 xhigh + GPT-6.2 Sol high → Sol 收口 | 双评审（Astra + Neon） |
+| 状态    | 依赖         | 实现                                          | 评审                   |
+| ------- | ------------ | --------------------------------------------- | ---------------------- |
+| planned | B3, B4, B4R2 | Grok 4.6 xhigh + GPT-6.2 Sol high（两波四片） | 双评审（Astra + Neon） |
 
-**规范**：[conversations §1](../../specs/conversations.md#1-bot-与创建)、[conversations §6](../../specs/conversations.md#6-发送队列插话与停止)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)；产品决定 D01、D02、D22。
+**规范**：[conversations §1](../../specs/conversations.md#1-bot-与创建)、[conversations §6](../../specs/conversations.md#6-发送队列插话与停止)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)；产品决定 D01、D02、D22、D25、D27。
 
 ## 目标
 
-用户能创建 Bot（直接或让主 Bot 代建），在 Main 中与 Bot 连续聊天，并正确地排队、插话、停止。
+用户能直接或经主 Bot 代建持久 Bot，在彻底摆脱 ADE 仓库假设的无项目或项目 Main 中自然连续聊天，并以单一清晰的状态流完成排队、插话与按版本停止。
 
-## 范围内
+## 范围内（功能与局部架构重整）
 
-- **Bot 命令**：创建（名称、头像/身份色、默认 Pi 实例/模型/Effort、可选人格种子）、改名、换头像、改默认模型、设为主 Bot。第一个 Bot 自动成为主 Bot。模型就绪状态投影（无可用模型时保存为未就绪）。
-- **主 Bot 代建工具**：受限 MCP 工具，仅主 Bot 的非 Worker binding 可用。`sourceRef` 必须指向真实用户消息。支持批量并逐项返回真实成功/失败回执，“只重试失败项”命令不复制已成功项。本卡定义批量创建结果的 L1 卡片数据合同。
-- **Bot Skills 配置合同**（[conversations §1](../../specs/conversations.md#1-bot-与创建)）：按稳定 Skill ID 存储启用/禁用（默认全部启用），只有用户命令可修改；可用 Skills 列表投影（按来源：Pi 全局 / 当前项目）；发送时把 Bot 配置与当前执行项目可用 Skills 的交集写入 `ExecutionSnapshot.allowedSkillIds`，执行过滤由 B3 完成。核实并记录 Pi 原生的同名优先级。
-- **Main conversation**：每个 Bot 一个 Main；首个 `bot_main` 段懒创建在 T3 managed scratch（业务 `projectId = null`）。
-- **`ExodusRuntimeAdapter`**：薄映射层，经 T3 ThreadManagement、ThreadLaunch 与 Orchestrator 命令提交（`apps/server/src/orchestration-v2/ThreadManagementService.ts:131`），只负责 Bot/项目/用途、确定配置、稳定命令 ID 与结果关联。
-- **发送**：解析目标 Bot 与当前段 → 检查生命周期与模型就绪 → 冻结 `ExecutionSnapshot`（含人格版本）→ 以稳定 `requestId` 提交。“发送中 / 排队 / 运行”状态只来自原生回执。
-- **默认配置**：Main 中修改模型/Effort 更新 Bot 默认值，影响之后接受的 Main 与 Room 请求。
-- **队列**：FIFO，无 Bot 全局锁；未开始的纯文本项可编辑或取消，与 claim 的竞态以 Host 回执为准。
-- **插话**：绑定当前活动 Run，沿用其冻结配置；只有能可靠移除原队列项时才允许“队列项转插话”。
-- **停止（D22）**：只停指定 `runId`（带版本，防误停下一轮），对应队列置为暂停，提供“继续”“清空”命令。T3 `queueHeld` 在停止时暂停队列（`apps/server/src/orchestration-v2/Orchestrator.ts:13461`），下一次普通发送会自动解除（`:7965`）。Exodus 暂停期间的新发送必须携带用户选择（继续后再发 / 清空后发送），重连保持暂停。Pi 经 `clear_queue` 清掉的未消费插话（`packages/provider-pi/src/server/adapter.ts:1774`）以普通排队项退回暂停队列。投影包含暂停状态与暂停条数，供 B7 复用队列行为。
+- **Bot 持久身份与命令**：创建（名称、头像/身份色、默认 Pi 实例/模型/Effort、可选人格种子）、改名、换头像、改默认模型、设为主 Bot。第一个 Bot 自动成为主 Bot。模型就绪状态投影（无可用模型时如实保存为未就绪，不伪造可聊状态）。
+- **主 Bot 受限代建工具**：仅主 Bot 的非 Worker binding 可见可调；`sourceRef` 必须指向真实用户消息；支持批量并逐项返回真实成功/失败回执，“只重试失败项”不复制已成功项。定义批量创建结果 L1 卡片合同。
+- **Bot Skills 配置合同**（[conversations §1](../../specs/conversations.md#1-bot-与创建)）：按稳定 Skill ID 存储启用/禁用（默认全部启用），仅用户命令可改；投影可用 Skills 列表（区分 Pi 全局与当前项目）；发送时将配置与当前执行项目可用 Skills 的交集冻结进 `ExecutionSnapshot.allowedSkillIds`，核实并记录 Pi 原生同名优先级。
+- **单线程队列、插话与停止机制重整（局部重整，D22）**：
+  - 在 `B4R2` 拆出的回合/队列决策模块与 `provider-pi` 队列退回模块上直接重整暂停状态流，**删除“下一次普通发送自动隐式解除 `queueHeld`”的旧分支**。
+  - FIFO 无 Bot 全局锁；未开始纯文本项版本化编辑/取消与 claim 竞态以回执为准；插话绑定活动 Run 并沿用冻结配置（仅能原子移除原项时允许队列项转插话）。
+  - 按版本停止指定 `runId` 后对应队列进入持久暂停，Pi `clear_queue` 清出的未消费插话退回暂停队列；暂停期间的新发送必须显式携带处置选择（继续后再发 / 清空后发送），断线重连保持暂停状态与暂停条数投影（供 `B7` 直接复用）。
+- **无项目会话彻底去 ADE 化与 `ExodusRuntimeAdapter`（局部重整，D25）**：
+  - 每个 Bot 一个 Main，首个 `bot_main` 段业务 `projectId = null`；`managed scratch` 严格封装在内部目录解析边界内。
+  - 无项目会话运行期跳过 Git/VCS 状态广播、自动 fetch 与 PR 同步探针（同时保留真实项目模式的正对照测试）。
+  - `ExodusRuntimeAdapter`（与 `apps/server/src/exodus/runtime/` 衔接）解析目标 Bot 与当前段 → 校验生命周期屏障与模型就绪 → 冻结 `ExecutionSnapshot` → 以稳定 `requestId` 提交。Main 中改模型/Effort 更新 Bot 默认配置，仅影响后续新接纳请求。
 
 ## 范围外
 
-- 切项目、换段、章节、压缩与交接（B6）。
-- Room（B7）、Worker（B8）、Fork（B9）。
-- 归档、恢复、永久删除的完整流程（B11）；本卡只检查生命周期屏障。
-- 批量创建结果卡片的界面（F1）。
+- 切项目、换段、章节、空闲压缩与交接（`B6`）。
+- Room（`B7`）、Worker（`B8`）、Fork（`B9`）。
+- 归档、恢复、永久删除完整编排（`B11`；本卡仅检查生命周期屏障）。
+- 产品界面渲染（`F1`）。
 
 ## 写入范围
 
-`apps/server/src/exodus/`（bots、main、runtime adapter）、`apps/server/src/orchestration-v2/Orchestrator.ts`（队列）、Bot 相关迁移、Exodus MCP toolkit 索引、Exodus 合同中 Bot 与 Main 的命令与投影、`packages/client-runtime/src/exodus/` 对应目录。共享文件串行修改。
+`apps/server/src/exodus/{bots,main,runtime}/`、`packages/contracts/src/orchestrationV2.ts`（`run.interrupt` / 队列暂停与新发送处置契约及稳定队列项回执身份）、`B4R2` 拆出的回合/队列决策模块与无项目 VCS/PR 探针旁路点、`packages/provider-pi/src/server/`（未消费插话退回模块）、Bot 相关迁移、声明式 MCP toolkit 清单、Exodus Bot/Main 合同与 `packages/client-runtime/src/exodus/{bots,main}/`。**具体文件路径在 `B4R2` 合入后核刷新，派发前执行 Pre-flight 模块重审。**
 
-## 分片与并行计划
+## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
-| 波次           | 切片  | 模型             | 独占写入范围                                                                                                                                                                                     | 负责内容与交接                                                                                                                                      |
-| -------------- | ----- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（并行） | `B5a` | Grok 4.6 xhigh   | `apps/server/src/exodus/bots/`、Bot 相关迁移、Exodus Bot/Skills/批量代建卡片合同、`packages/client-runtime/src/exodus/bots/`                                                                     | Bot CRUD 与默认主 Bot、模型就绪状态投影、主 Bot 批量代建 handler（只重试失败项）、Bot Skills 配置合同与可用 Skills 列表投影（含 S12、S34 配置部分） |
-| Wave 1（并行） | `B5b` | GPT-6.2 Sol high | `apps/server/src/exodus/{main,runtime-adapter}/`、`apps/server/src/orchestration-v2/Orchestrator.ts`（队列暂停与新发送选择）、`packages/provider-pi/src/server/adapter.ts`（`clear_queue` 退回） | `ExodusRuntimeAdapter`、Main 懒建段、发送冻结与 FIFO 队列、插话、D22 按版本停止与暂停队列/继续/清空、未消费插话退回暂停队列（含 S13、S14）          |
-| Wave 2（合流） | `B5c` | GPT-6.2 Sol high | 基于 `B5a`+`B5b` 合流分支：Exodus MCP toolkit 索引、`packages/client-runtime/src/exodus/main/`                                                                                                   | 注册主 Bot 代建 MCP 工具、接通 `allowedSkillIds` 快照交集与 Bot 默认模型更新联动、联调 S06/S12/S13/S14/S34                                          |
+| 波次                 | 切片             | 模型             | 独占写入范围                                                                                                                 | 负责内容与独立自绿检查                                                                                                                                    |
+| -------------------- | ---------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行）       | `B5a`            | Grok 4.6 xhigh   | `apps/server/src/exodus/bots/`、Bot 迁移、Exodus Bot/Skills/批量代建卡片合同、`packages/client-runtime/src/exodus/bots/`     | Bot CRUD 与默认主 Bot、未就绪模型投影、主 Bot 批量代建服务方法（只重试失败项）、用户 Skills 配置与可用列表投影（S12 存储/服务层）                         |
+| Wave 1（并行顺序组） | `B5b`（`b1→b2`） | GPT-6.2 Sol high | `packages/contracts/src/orchestrationV2.ts`、`B4R2` 回合/队列决策模块、`packages/provider-pi/src/server/` 未消费插话退回模块 | `b1` 先落地版本化暂停、稳定队列项回执身份、新发送显式处置选择与编辑/claim 竞态；`b2` 再接通 Pi `clear_queue` 未消费插话退回暂停队列（替代旧文本归并提示） |
+| Wave 2（基于 `a+b`） | `B5c`（`c1→c2`） | GPT-6.2 Sol high | `apps/server/src/exodus/{main,runtime}/`、无项目 VCS/PR 探针旁路点、`packages/client-runtime/src/exodus/main/`               | `c1` `ExodusRuntimeAdapter`、懒建 Main 段与冻结快照/队列对接；`c2` 无项目会话零 Git/VCS/PR 探针旁路及有项目模式正对照验证                                 |
+| Wave 3（基于 `B5c`） | `B5d`            | GPT-6.2 Sol high | 声明式 MCP toolkit 清单与根装配                                                                                              | 挂载主 Bot 批量代建 MCP 工具（严格校验主 Bot 非 Worker binding 与真实用户 `sourceRef`），串联闭合 S06、S12、S13、S14（Main）、S34（Main）                 |
+
+## 关键事实与落点
+
+- 先在 `B5b` 把持久暂停状态与恢复做稳，再接 Pi `clear_queue` 未消费项退回，避免两处状态同时漂移。
+- `apps/server/src/exodus/runtime/` 明确归 `B5c` 独占修改，不与其他切片交叉。
 
 ## 验收
 
-- S06（本卡关闭）：结合 B3、B4 的前置证据，在真实 Main 队列验证配置修改后模型与人格仍按各自接纳时的版本执行。
-- S12：用户直接创建；主 Bot 批量代建失败项可单独重试；无可用模型时为未就绪。非主 Bot 或 Worker 代建被拒，缺少 `sourceRef` 或引用非真实用户消息被拒，所有命令均不能让 Bot 与另一 Bot 新开私下会话。
-- S13：真实 Pi + 测试端点验证发送状态与原生回执一致，停止只作用于指定 Run，重连后暂停状态与条数仍正确。未消费插话被清掉时退回暂停队列。暂停期间无选择的新发送被拒，验证“继续后再发”按序执行及“清空后发送”丢弃旧项。编辑未开始项与 claim 并发时结果与回执一致。
-- S14（Main 部分）：同一 Bot 的 Main 与另一个绑定同时运行互不阻塞。
-- S34（配置部分，本卡关闭）：用户禁用某 Skill 后，该 Bot 之后接受的 Main 请求不加载它；只有用户命令能改配置；快照中的 `allowedSkillIds` 与配置和项目可用集合的交集一致。
+- **S06（本卡关闭）**：在真实 Main 队列验证排队期间修改默认模型与人格后，各排队项严格按接纳时冻结快照执行。
+- **S12**：用户直接创建；主 Bot 批量代建失败项可单独重试且不复制成功项；无可用模型保存为未就绪；非主 Bot、Worker、缺 `sourceRef` 或非真实用户消息代建均被拒；无 Bot 私下互开会话命令。
+- **S13**：真实 Pi + 测试端点验证无项目 Main 全程零 Git/VCS 状态与 PR 探针开销（有项目模式正对照正常）；停止只作用于指定 Run，未消费插话退回暂停队列，无显式选择的新发送被拒，“继续后再发”与“清空后发送”准确，编辑与 claim 竞态一致。
+- **S14（Main 部分）** 与 **S34（配置存储与 Main 路径；完整 S34 待 B7/B8/B9 齐备后关闭）** 通过。
 
 ## 完成记录
 

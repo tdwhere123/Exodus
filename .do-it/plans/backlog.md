@@ -1,50 +1,57 @@
 # Exodus 一期之后的事项
 
-这里登记已确认要做、但不在一期关键路径上的工作。进入实施前要先拆成卡片并写进 [README.md](README.md) 总表。
+这里登记已确认方向、但不在一期关键路径上的工作。进入实施前先拆成卡片并写进 [README.md](README.md) 总表。无价值或纯上游历史包袱已在 [D24](../specs/product.md#4-已确认的产品决定) 明确列入 [B4R1](backend/B4R1-dead-module-and-legacy-purge.md) 直接删除，不再进入本表。
 
-## 1. T3 继承功能登记表
+## 1. 继承与外围模块分级登记表
 
-T3 自带功能全部保留（D24）。一期后端由 [B12](backend/B12-inherited-features-bot-ownership.md) 先完成 Bot 化所需的归属与约束；下表的“后续改造”是 B12 之后的完整 Bot 化体验。
+按 [product §4 D24–D27](../specs/product.md#4-已确认的产品决定)，保留的能力不再视为“写死在 ADE 里的附属面板”，而是按**资源（Resource）、操作（Operation）、展示（Presentation）**与**事件-交付-感知-唤醒分离**逐步融入以持久 Bot 为核心的个人助理环境。一期后端由 [B4R1](backend/B4R1-dead-module-and-legacy-purge.md) / [B4R2](backend/B4R2-core-decomposition-and-layout.md) 理顺边界、由 [B12](backend/B12-inherited-features-bot-ownership.md) 完成 Bot 归属与工具渐进披露约束。
 
-| 功能 | T3 主要位置 | 一期呈现 | 后续 Bot 化含义 | 优先级 |
-| --- | --- | --- | --- | --- |
-| 定时任务与 Webhook | `apps/server/src/scheduledTasks/`、`apps/web/src/routes/_chat.settings.scheduled-tasks.tsx` | 设置次级入口；B12 区分执行责任 Bot 与发布位置 | 任务由指定 Bot 执行，结果可发至 Main 或 Room，例如“每天 8 点让情报 Bot 在它的 Main 发早报” | P1 |
-| 手机端、远程连接、配对、跨环境 | `apps/mobile/`、`apps/server/src/peer/`、`apps/server/src/cloud/`、`apps/web/src/routes/pair.tsx` | 设置“连接与访问”；模块完整保留，只关闭官方云默认连接与部署工作流 | **Exodus Connect**（前后端改造完成后）：自有 Relay 部署、身份系统、移动端接入；手机端改成 Bot/Room 优先的随身聊天，可收 Worker 通知、点审批；远程环境变成“让 Bot 去另一台机器干活” | P1 |
-| 浏览器预览与自动化 | `apps/server/src/preview/`、`apps/web/src/components/preview/` | 右栏可选页签 | 用户与 Bot 共享的浏览器工作台，标签按 Bot/Worker 归属 | P1 |
-| Pull Requests 与 Review Guide | `apps/server/src/pullRequest/`、`apps/web/src/routes/_chat.pull-requests.tsx` | 次级“工作区与工具”入口 | 把 PR 交给某个 Bot 审查或盯盘，以 WorkItem 回报到 Main 或 Room | P2 |
-| Issues（Linear / Forge） | `apps/server/src/issue/`、`apps/web/src/routes/_chat.issues.tsx` | 次级入口 | 一键交给某个 Bot/Room，映射为 WorkItem 并同步状态 | P2 |
-| 用量统计 | `apps/server/src/usage/`、`apps/web/src/routes/_chat.usage.tsx` | 左栏底部入口；清理非 Pi 统计 | 按 Bot / Room / Worker 维度展示 | P2 |
-| 语音输入 | `apps/server/src/speech/`、`ComposerSpeechButton.tsx` | 保留 | 每个 Bot 可有独立声线 | P2 |
-| 终端、Git、Worktree | `apps/server/src/terminal/`、`apps/server/src/vcs/` | 仅在有项目的对话与设置中可见 | 保持现状，服务 Bot/Worker 的项目工作 | P2 |
-| Workflows | `apps/server/src/workflows/`、`apps/web/src/routes/_chat.workflows.tsx` | 次级入口 | 可复用的多 Bot 协作剧本，节点绑定具体 Bot 或 Worker | P3 |
-| 设备模拟器 | `apps/server/src/device/`、`apps/web/src/components/device/` | 右栏可选页签 | 移动开发向 Bot/Worker 的外设面板 | P3 |
-| MCP Apps | `apps/server/src/mcpApps/`、`McpAppFrame.tsx` | 保留代码；Pi 未实现 `runtime.mcpApps` | 在 provider-pi 补齐后支持第三方内嵌应用 | P3 |
-| Side Chat、Guest Share、Snapshots、Triage、AgentSessionImporter | `apps/web/src/lib/sideChatPane.ts`、`apps/server/src/guest/`、`apps/server/src/triage/`、`apps/server/src/project/AgentSessionImporter.ts` | 保留代码，界面隐藏或放次级设置 | Side Chat 不作为概念回归；AgentSessionImporter 可服务 Alaya 历史导入；Guest Share 可演进为只读分享某段对话 | P3 |
+### 1.1 核心保留并演进的能力域
 
-## 2. Alaya 二期
+| 能力域                                | 主要位置                                                                                                                                                 | 一期边界                                                                            | 后续演进方向                                                                                                                                                     | 优先级 |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 实时通信、跨设备连接、配对与移动端    | `apps/mobile/`、`apps/server/src/peer/`、`apps/server/src/cloud/`（协议与配对层）、`packages/ssh/`、`packages/tailscale/`、`apps/server/src/milestones/` | 模块与协议完整保留，关闭官方云默认地址；B12 核实单人类主体映射与通知深链零唤醒      | **Exodus Connect**（一名前后端收口后）：自有 Relay 部署、端到端身份与配对、移动端重塑为 Bot/Room 优先的随身实时交互与审批入口、跨设备“派指定 Bot 去远端环境执行” | P1     |
+| 定时任务与外部 Webhook 事件           | `apps/server/src/scheduledTasks/`                                                                                                                        | 次级设置入口；B12 绑定必填执行责任 `botId`、目标会话、幂等触发键与撤权/归档静默暂停 | 支持“静默采集更新资源 vs 满足条件才唤醒 Bot 汇报”的低成本持续运行模式（例如每日早报、监控摘要、外部连接器回调）                                                  | P1     |
+| 浏览器工作台与网页自动化              | `apps/server/src/preview/`、`apps/web/src/components/preview/`                                                                                           | 右栏/按需入口，B12 纳入场景权限与按需工具披露                                       | 用户与 Bot 协同操作的通用网页工作台（资料采集、表单辅助、Web 应用巡检，不局限于本地前端调试），标签页按 Bot/Worker 归属                                          | P1     |
+| 用量与 Token 经济性治理               | `apps/server/src/usage/`                                                                                                                                 | 清理非 Pi 死代码；B12 按 Bot / Run / WorkAttempt / Pi 实例精细归因（未知不为 0）    | 按 Bot、Room、后台任务、唤醒来源展示成本分布与缓存命中率，辅助优化持续运行开销                                                                                   | P1     |
+| 语音与音频交互                        | `apps/server/src/speech/`                                                                                                                                | 保留现有语音输入能力                                                                | 结合持久 Bot 声线输出、移动端随时语音对话，并与二期多模态记忆打通                                                                                                | P2     |
+| Pull Requests、Issues 与研发工作流    | `apps/server/src/pullRequest/`、`apps/server/src/issue/`、`apps/server/src/workflows/`                                                                   | 按需/次级入口；B12 统一经 `work.startWorker` 或正式会话接纳，事件监听遵守唤醒分离   | PR/Issue 作为标准外部资源接入：支持委派指定 Bot 审查/跟进并以结构化结果回交 Main 或 Room；Workflows 演进为多 Bot/Worker 可复用协作剧本                           | P2     |
+| 终端、Git/VCS、Worktree 与 Checkpoint | `apps/server/src/terminal/`、`apps/server/src/vcs/`、`apps/server/src/git/`、`apps/server/src/checkpointing/`                                            | 仅在进入具体项目上下文时按需启用；无项目会话零探测开销                              | 作为重要的一等编程能力包稳定服务项目开发任务，不向通用会话层反向渗透概念                                                                                         | P2     |
+| 设备控制与宿主资源观测                | `apps/server/src/device/`、`apps/server/src/resourceTelemetry/`、`native/resource-monitor/`                                                              | 按需外设能力与本地进程资源监控保留                                                  | 从移动开发模拟器扩展为受控外部设备交互通道底座                                                                                                                   | P3     |
 
-前提：一期稳定来源身份、来源授权入口与上下文装配已就位（见 [architecture §12](../specs/architecture.md#12-alaya-二期合同)）。
+### 1.2 隔离冻结的参考模块（脱离核心热路径）
 
-| 包 | 内容 | 依赖 |
-| --- | --- | --- |
-| A1 | 锁定实测的 Alaya 版本与 transport；确认支持多作者归因的捕获入口，不足时补小接口 | 一期完成 |
-| A2 | adapter、同步 ledger、幂等捕获、从现存正式数据回补、未知结果对账 | A1 |
-| A3 | 召回与来源打开、预算、上下文证据与回执 | A2 |
-| A4 | Room、Project、Fork 的受众、撤权、删除与恢复联调 | A2、A3 |
-| A5 | 外部历史导入、记忆治理、记忆面板与图谱（需要先做前端设计） | A4 |
+| 模块               | 当前位置                                                                    | `B4R1` 隔离要求                                                | 保留参考价值                                                                    |
+| ------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 外部会话扫描与导入 | `apps/server/src/project/AgentSessionScanner.ts`、`AgentSessionImporter.ts` | 从默认项目/启动热路径摘除，不随常规会话启动常驻                | 供二期 Alaya 外部聊天与工作历史导入复用解析思路                                 |
+| 只读对话分享       | `apps/server/src/guest/`                                                    | 剥离访客写消息等侵入核心编排的耦合分支，仅保留边缘只读视图代码 | 供后续设计“将某段 Bot/Room 对话导出或只读分享”时参考或重做                      |
+| MCP 内嵌微应用     | `apps/server/src/mcpApps/`、`McpAppFrame.tsx`                               | 从无消费者的核心回合热路径解耦为可选边缘挂点                   | 待后续评估第三方连接器交互视图时决定接入或由 `exodus_ui`/`html_render` 统一替代 |
 
-## 3. ui-craft 候选（F2）
+> 注：`apps/marketing`、`triage`、PostHog `telemetry`、`feedback`、企业 MDM `policy`、`LegacyV1ThreadImporter`、退役 `acpRegistry` 与上游专属内部源控包均无保留价值，直接在 [B4R1](backend/B4R1-dead-module-and-legacy-purge.md) 彻底删除。
 
-在 F1 功能稳定后进行，具体范围由 F0 确定：油画质感的天象光球（WebGL/Canvas，可选渲染器）、打包 OFL 中文字体（思源黑体、霞鹜文楷，约 9 MB，需评估发行体积）、液态毛玻璃 Composer、FLIP 共享元素过渡、悬停与磁吸微动效。旧实现素材可在 git tag `dsh-v1-final` 查阅，许可证需逐项核对后才能入库。
+## 2. Alaya 二期与多模态记忆演进
 
-## 4. 其他后置
+前提：一期稳定来源身份（`SourceRef` 及其在 `B10` 落地的可选有界媒体/资源元数据）、统一来源授权入口与公共上下文装配已就位（见 [architecture §12](../specs/architecture.md#12-alaya-二期合同)）。
 
-- 备份与恢复到空 profile：一致备份覆盖业务 SQLite、仍被引用的人格版本、Pi session、受管附件与配置引用，不含凭据与外部项目。恢复后先应用屏障，未决 effect 先对账，再恢复可安全继续的工作。
-- 远程环境失联后的恢复与对账。
-- T3 进程回收与 Pi 并发上限评估。
-- 跨会话搜索。F0 若需要，先补后端合同。
-- `html_render` 本地离线图表库（Chart.js、Mermaid 等），仅在内联 SVG/Canvas 明显不够用时评估。
-- 外部 A2UI 1.0 agent 的适配渲染层（等待 `@a2ui/web_core` 迁移到 Zod 4 后评估）。
-- 新 OS 沙盒或容器隔离。
-- Bot 之间的私下会话、Worker 自动唤醒父 Bot：当前决定不做，如需开放要重新设计可见性、防循环与费用归属。
-- 桌面安装包、自动更新、Windows 原生与 macOS 支持（需实测后才列为支持环境）。
+| 阶段       | 内容                                                                                                         | 依赖     |
+| ---------- | ------------------------------------------------------------------------------------------------------------ | -------- |
+| A1         | 锁定实测 Alaya 版本与 transport；确认多作者归因与媒体/外部来源元数据契约                                     | 一期完成 |
+| A2         | Adapter、同步 ledger、幂等捕获、从现存正式数据回补、未知结果对账（低成本异步处理，不阻塞或额外唤醒前台会话） | A1       |
+| A3         | 按需召回与来源分页打开、严格 Token 预算、上下文证据与回执                                                    | A2       |
+| A4         | Room、Project、Fork 的受众隔离、撤权、删除墓碑与恢复联调                                                     | A2、A3   |
+| A5         | 外部历史导入、记忆治理、记忆面板与关联图谱（先做前端交互设计）                                               | A4       |
+| A6（远期） | **多模态统一记忆**：将图片、音频、视频、文档摘录与对话事件纳入同一套跨模态关联、索引与按需披露机制           | A5       |
+
+## 3. 程序化外部连接器与物理世界接口（远期探索）
+
+在 B10、B12 验证成熟的 **Resource（资源与状态）/ Operation（受控幂等操作）/ Presentation（分层交互组件）** 及 **事件-感知-唤醒分离** 基础上逐步扩展：
+
+- **外部数字连接器**：日历、邮件、知识库、表格/数据库、即时通讯桥接等统一建模为受授权控制的资源流与操作集，外部变更默认静默同步状态，按用户规则或高价值阈值才唤醒对应责任 Bot。
+- **设备与物理世界接口**：传感器状态、摄像头/音视频流、智能家居/硬件执行器通过统一的资源状态快照、事件订阅与带安全上限/审批的操作契约接入，使持久 Bot 能感知环境状态并协同人类安全执行现实动作。
+
+## 4. ui-craft 候选（F2）与其他工程后置
+
+- **ui-craft（F2，F1 功能稳定后）**：油画质感天象光球（WebGL/Canvas 可选渲染器）、打包 OFL 中文字体（思源黑体、霞鹜文楷，评估体积后入库）、液态毛玻璃 Composer、FLIP 共享元素过渡与微动效（旧素材可在 `dsh-v1-final` 核查许可证后取用）。
+- **无项目底层彻底脱离 `managed scratch`（按需）**：一期在 `B5` 先确保无项目会话零仓库假设与零额外开销；后续若演进纯轻量对话存储/执行路径，可将底层 `thread.projectId` 改为原生可空并移除受管空目录过渡层。
+- **DSH Runtime 接入评估**：沿用窄 `ProviderAdapter` 契约按真实需求接入，届时再验证多运行时切换与会话能力矩阵。
+- **一致备份与跨机恢复**、**跨会话全文/语义检索**、**桌面安装包与多平台发行实测**、**新 OS 沙盒/容器隔离**。

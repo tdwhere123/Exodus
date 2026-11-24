@@ -1,99 +1,111 @@
 # Exodus 架构、数据与运行时合同
 
-产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)。T3 路径指固定版 `b9c3109` 导入后的仓库相对路径。
+产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)，富内容见 [rich-content.md](rich-content.md)。
 
 ## 1. 运行结构与目录
 
-Exodus 与 T3 共用服务端：UI → T3 client-runtime → T3 RPC → {Exodus 领域服务, T3 执行与项目服务} → Pi。沿用现有 Gateway 与 Agent Host。
+Exodus 与底层执行底座共用服务端：UI → `client-runtime` → RPC → {Exodus 领域服务, 执行与资源能力服务} → Pi。
 
-| 落点 | 内容 |
-| --- | --- |
-| `packages/contracts` 的独立子路径 | Exodus 身份、Schema、命令与投影合同，只依赖 `effect/Schema`。 |
-| `apps/server/src/exodus/` | 领域服务、持久化、T3 适配、上下文装配、人格、Alaya 关闭接口、Exodus MCP 工具。 |
-| `packages/client-runtime/src/exodus/` | 领域订阅、投影、命令。复用 T3 连接与重连，不另建状态库。 |
-| `apps/web/src/exodus/` | personal agent 前端（F0 设计后）。 |
-| T3 核心文件 | 按卡片修改，由协调者登记到 `docs/handbook/fork-baseline.md`。 |
+| 落点                                  | 内容                                                                                          |
+| ------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `packages/contracts` 的独立子路径     | Exodus 身份、Schema、命令与投影合同，只依赖 `effect/Schema`。                                 |
+| `apps/server/src/exodus/`             | 领域服务、持久化、执行适配、公共上下文装配、人格、来源授权、Alaya 关闭接口、Exodus MCP 工具。 |
+| `packages/client-runtime/src/exodus/` | 领域订阅、投影、命令。复用统一连接与重连监管，不另建状态库。                                  |
+| `apps/web/src/exodus/`                | personal agent 前端（F0 设计后）。                                                            |
+| 核心执行与外围能力模块                | 按集中重整与各阶段局部重整持续收敛职责，所有核心改动登记于 `docs/handbook/fork-baseline.md`。 |
 
-**依赖规则**
+**工程简洁与演进准则（Pi 风格 · 面向 Agent 维护）**
 
-- 领域代码通过 T3 正式命令与 effect 链提交，不启动 Pi、不绕过 T3 调用 provider、不直接改 T3 Run/消息表。
-- Pi 扩展经受信 session/MCP scope 取得运行上下文，不读 Exodus 数据库。
-- UI 只读已同步投影，通过命令修改状态。
-- 沿用 T3 的 Effect、服务生命周期、取消与错误处理模式。
+- **局部可理解优先**：维护者打开任意模块，应在最少跳转内看清“谁拥有状态权威、谁做权限判定、谁提交事务、谁执行外部副作用”。每次重构必须真实减少概念、耦合与死路径，禁止把复杂度转移到更多空壳文件、透传 Service 或多余接口中。
+- **替代式重整，拒绝补丁堆叠**：产品未上线、无历史兼容负担。功能卡触及存在职责混杂或旧 ADE 假设的模块时，应直接重整其内部状态与协议并删除被取代路径及过时测试，不在旧逻辑外围继续套标志位或兼容分支。数据库表结构与历史迁移同样服务于当前模型清晰度，不必保留废弃表与兼容垫片。
+- **单向清晰依赖**：领域代码通过正式命令与同事务 outbox 提交，不私自启动 Pi、不绕过执行链直调模型、不跨服务直接篡改他人权威表；传输层（HTTP / WS / MCP 入口）只做解码、鉴权绑定、单方法调用与错误映射，不夹带业务编排与后置同步副作用。
+- **无项目会话去 ADE 化**：业务 `projectId = null` 表示纯个人助理会话，运行期零仓库探针、零分支/Worktree/PR 后台任务、默认不暴露编码专属工具。底层暂用 `managed scratch` 满足进程工作目录需求，仅作为过渡期内部实现细节封装在目录解析边界内，不得泄漏为永久领域约束。
 
-## 2. 事实权威
+## 2. 事实权威与正交边界
 
-| 事实 | 唯一权威 | Exodus 保存的内容 |
-| --- | --- | --- |
-| 模型执行、工具、队列、审批、运行状态 | T3/Pi 执行链 | 关联 ID、业务用途、冻结配置 |
-| Main/Fork/Worker 正文与工具过程 | T3 持久消息与运行投影、Pi session 文件 | 稳定消息引用、跨段展示顺序、章节锚点 |
-| Room 共享正式消息 | Exodus Room 记录 | 正文与修订、作者、`seq`、来源 T3 message/turn 引用 |
-| Bot、主 Bot、Room 成员、项目准入 | Exodus 领域记录 | 当前版本与生命周期 |
-| WorkItem 目标与是否达成 | Exodus WorkItem | 当前有效 Attempt、结果、产物引用 |
-| 一次运行的开始与结束 | T3 Run | Attempt 到 Run 的映射，不复制运行状态机 |
-| 人格正文 | Exodus 人格文档版本（见 [conversations §2](conversations.md#2-人格)） | 当前指针、版本链、改动原因 |
-| 来源正文 | 对应正式消息、文件或产物 | `SourceRef` 与定位信息，不复制正文 |
+| 事实                                                | 唯一权威                                                              | Exodus 保存的内容                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------- |
+| 模型执行、工具调用、单线程队列、审批、运行状态      | 执行链（Orchestration + Pi）                                          | 关联 ID、业务用途、冻结快照                              |
+| Main/Fork/Worker 正文与工具过程                     | 持久消息与运行投影、Pi session 文件                                   | 稳定消息引用、跨段展示顺序、章节锚点                     |
+| Room 共享正式消息                                   | Exodus Room 记录                                                      | 正文与修订、作者、`seq`、来源 message/turn 引用          |
+| Bot、主 Bot、Room 成员、项目准入                    | Exodus 领域记录                                                       | 当前版本与生命周期屏障                                   |
+| WorkItem 目标与是否达成                             | Exodus WorkItem                                                       | 当前有效 Attempt、结果、产物引用                         |
+| 一次运行的开始与结束                                | 原生 Run                                                              | Attempt 到 Run 的映射，不复制运行状态机                  |
+| 人格正文（公共基线 / 关于我 / 长期约定 / 行为习惯） | Exodus 人格文档版本（见 [conversations §2](conversations.md#2-人格)） | 当前指针、不可变版本链、改动原因与来源                   |
+| 来源正文与媒体/外部资源定位                         | 对应正式消息、文件、产物或受管资源                                    | `SourceRef`（含类型/媒体元数据）与版本摘要，不复制大正文 |
 
-Room 共享正文是正式记录，成员收到的是带引用的执行输入。不得从成员线程重复导入同一条 Room 消息。
+**两组严格正交边界（禁止合并）**
+
+1. **身份与执行维分离**：`Bot`（跨会话持久身份） ≠ `Conversation`（Main / Room / Fork 用户交互连续体） ≠ `ExecutionBinding`（单段执行线程、Pi session 与工作目录绑定） ≠ `WorkItem / WorkAttempt`（有独立完成条件的后台工作与单次执行尝试）。
+2. **人格四文档、长期记忆与运行时上下文维分离**：四类人格与资料文档（产品维护只读的 `public_baseline`、用户编写的 `about_me`、用户明确指令下本 Bot 更新的 `self_agreement`、本 Bot 自然演化更新的 `self_habits`）各自保有独立写权限与版本链，且与 `Alaya 经验记忆（二期只读召回）`、`运行时上下文（ContextAssembler 单轮拼装出口）` 严格正交，绝不合并为笼统的 `MemoryStore`。
+
+Room 共享正文是唯一正式记录，成员收到的是带引用的执行输入，不得从成员线程重复导入同一条 Room 消息。
 
 ## 3. 领域对象与身份
 
-| 对象 | 关键字段 |
-| --- | --- |
-| `Bot` | `botId`、名称、头像、身份色、生命周期、默认 Pi 实例/模型/Effort、配置版本 |
-| `BotProjectGrant` | `botId`、`projectId`（复用 T3 Project）、active/revoked、revision |
-| `Conversation` | `conversationId`、kind：`main` / `room` / `fork`、所属 Bot 或 Room |
-| `ExecutionBinding` | `bindingId`、`conversationId`、`botId`、kind：`bot_main` / `room_member` / `bot_fork` / `ephemeral_worker`、generation、`projectId`（业务，可空）、cwd、T3 `threadId`、provider thread/session 定位、状态 |
-| `Room` / `RoomMember` | `roomId`、名称、`coordinatorBotId`、当前讨论项目（可空）、revision；成员 active/removed 与版本 |
-| `RoomMessage` | `messageId`、`roomId`、`seq`、作者、revision、发布状态、T3 来源引用 |
-| `RecipientDelivery` | `deliveryId`、消息与 revision、目标 binding、冻结输入、`commandId`、T3 receipt/run 引用、状态 |
-| `WorkItem` / `WorkAttempt` | 目标与完成条件、origin、责任人、当前有效 Attempt、产物；Attempt 关联 binding 与主要 `runId` |
-| `SourceRef` | `sourceId`、owner、原生定位、revision/digest、作者、删除状态 |
-| `ChapterAnchor` | `anchorId`、`conversationId`、锚定消息、标题、来源（用户 / 项目切换 / 日期） |
+| 对象                       | 关键字段                                                                                                                                                                                                              |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Bot`                      | `botId`、名称、头像、身份色、生命周期、默认 Pi 实例/模型/Effort、启用 Skills、配置版本                                                                                                                                |
+| `BotProjectGrant`          | `botId`、`projectId`（复用 Project）、active/revoked、revision                                                                                                                                                        |
+| `Conversation`             | `conversationId`、kind：`main` / `room` / `fork`、所属 Bot 或 Room                                                                                                                                                    |
+| `ExecutionBinding`         | `bindingId`、`conversationId`、`botId`、kind：`bot_main` / `room_member` / `bot_fork` / `ephemeral_worker`、generation、`projectId`（业务，可空）、cwd、底层 `threadId`、provider thread/session 定位、失效原因与状态 |
+| `Room` / `RoomMember`      | `roomId`、名称、`coordinatorBotId`、当前讨论项目（可空）、revision；成员 active/removed 与版本                                                                                                                        |
+| `RoomMessage`              | `messageId`、`roomId`、`seq`、作者、revision、发布状态、底层来源引用                                                                                                                                                  |
+| `RecipientDelivery`        | `deliveryId`、消息与 revision、目标 binding、冻结输入、`commandId`、底层 receipt/run 引用、状态                                                                                                                       |
+| `WorkItem` / `WorkAttempt` | 目标与完成条件、origin、责任人、当前有效 Attempt、产物；Attempt 关联 binding 与主要 `runId`                                                                                                                           |
+| `SourceRef`                | `sourceId`、owner、原生定位、revision/digest、作者、删除状态，以及可选有界的资源/媒体元数据（由 `B10` 统一扩展并经 `SourceReader` 读回）                                                                              |
+| `ChapterAnchor`            | `anchorId`、`conversationId`、锚定消息、标题、来源（用户 / 项目切换 / 日期）                                                                                                                                          |
 
 身份规则：
 
 - `botId` 在数据集内稳定；换模型、项目、头像、主 Bot 或 Pi session 都不换。
-- T3 thread/session ID 只是定位信息，不充当 Bot、Conversation 或来源的业务身份。
-- **当前新发送指针**（带版本）的键按 conversation 类型区分：Main 与 Fork 是 `conversationId`；Room 是 `(roomId, botId, scopeProjectId)`，每个成员各有一个。`scopeProjectId` 是该成员执行时所在的业务项目：Room 挂载了项目且该成员有准入时为该项目，否则为 `null`（scratch）。挂载变化后，新接受的请求使用新范围的 binding，旧 binding 按原快照收尾。指针切换后，旧 binding 不接收新消息，但已接受的队列与运行照常收尾；Stop、审批、结果回交始终指向原 `threadId/runId`。
+- 底层 `threadId` / `sessionId` 只是执行定位信息（`App ID ≠ Provider Ref`），不充当 Bot、Conversation 或来源的业务身份。
+- **当前新发送指针**（带版本）的键按 conversation 类型区分：Main 与 Fork 是 `conversationId`；Room 是 `(roomId, botId, scopeProjectId)`，每个成员各有一个。`scopeProjectId` 是该成员执行时所在的业务项目：Room 挂载了项目且该成员有准入时为该项目，否则为 `null`。挂载变化后，新接受的请求使用新范围的 binding，旧 binding 按原快照收尾。指针切换后，旧 binding 不接收新消息，但已接受的队列与运行照常收尾；Stop、审批、结果回交始终指向原 `threadId/runId`。
 - Fork 新建 conversation 与 binding 并保持 `botId`；Worker 是临时执行身份，没有新 Bot。
-- 业务 `projectId = null` 时映射到 T3 managed scratch project；人格与持久附件不放在 scratch、worktree 或任务目录。
-- 普通聊天使用 T3 `runId`，不为每句话建空 WorkItem/Attempt。
-- Main 执行段的 cwd 不随 UI 切换改变，一个 Run 只绑定一个 Project。
+- 人格与持久受管资产存放在 Exodus 独立数据目录，绝不放在 scratch、worktree 或任务目录。
+- 普通聊天直接使用原生 `runId`，不为每句话建空 WorkItem/Attempt。
+- 执行段的 cwd 在该段内固定，不随 UI 浏览其他文件或项目而漂移；一个 Run 只绑定一个工作范围。
 
-## 4. 状态域
+## 4. 状态域与“事件 / 交付 / 感知 / 唤醒”四分离
 
-各自独立，不合成一个全局状态机：
+各业务状态域保持独立，不合成全局状态机：
 
 - **WorkItem**：`open / running / waiting / completed / cancelled`。全部尝试失败且无活动执行时进入 `waiting` 并写明原因（失败、需用户决定、结果未知），不能永久停在 running。
 - **WorkAttempt**：引用原生 Run 终态，另记 `dispatch_unknown / result_pending / result_committed` 等确有业务必要的阶段。
-- **RecipientDelivery**：`accepted / dispatching / native_accepted / rejected / cancelled / unknown`。界面上的 queued/running 来自真实 T3 回执。
+- **RecipientDelivery**：`accepted / dispatching / native_accepted / rejected / cancelled / unknown`。界面上的 queued/running 来自真实原生回执。
 - 模型就绪、人格写入、Bot 生命周期、数据来源分别建模。`unknown` 不证明未执行；未知用量不记为 0；`null` / `undefined` / `[]` 含义明确定义。
 - Run 结束不等于 WorkItem 完成；只有当前有效 Attempt 的结果满足完成条件或被用户接受才提交完成。旧 Attempt 的迟到结果归档，不覆盖新终态。
 
+**Token 经济性与四分离原则（D27）**：
+
+1. **事件发生（Event）**：外部 Webhook、PR/Issue 状态变化、定时到达或子执行结束，先做幂等记录与权限校验。
+2. **结果交付（Delivery）**：将结果或状态持久化到对应 WorkItem、锚点或通知队列。
+3. **上下文感知（Awareness）**：客户端投影更新、徽标提示、用户打开页面查看或下一次相关会话按预算读取摘要/引用。
+4. **模型唤醒（Wake）**：严格区分**新对话回合（Conversation Run）**与**受许可的后台维护请求**：只有明确配置为需模型处理的有效主动任务、或用户显式发起/确认的新输入，才启动新对话回合；满足窗口与缓存 TTL 条件的空闲压缩（D13）允许发起单次受 `B3` 发送屏障约束的维护摘要请求（不产生新对话回合，且缓存无 TTL 或上下文未达阈值时零请求）。Worker 完成、Worker 提问、切段动作本身、Room 翻页、成员变更、查看历史与本地富内容交互一律**零模型请求**。
+
 ## 5. 持久化与接纳
 
-- `exodus_` 表与 T3 共用数据库、迁移和 `SqlClient`。
-- 领域命令在**同一事务**内写领域记录、业务回执与 outbox effect。
-- **业务回执**保存规范化请求摘要：同 `requestId` 同载荷返回原结果，异载荷返回冲突。T3 原生回执与落点见 B2。
-- **effect** 复用 T3 `EffectOutbox`，各类型声明进程丢失后的恢复分类。派发只等原生命令接纳，不占执行位置等待 provider 结束，不另起轮询服务。
-- **懒创建线程**：事务内先确定稳定目标 ID；提交后由幂等 effect 创建 T3 thread 再派发。事务内不调用 ThreadLaunch、不做文件或进程 I/O。不得把 `roomId` 冒充 `threadId`。
-- **超时与未知**：先查原回执；无法确认是否执行时保持 `unknown`，不换随机键重派。命令去重不代表外部副作用恰好一次。
-- **T3 事件日志会被裁剪**（`apps/server/src/orchestration-v2/ProjectionMaintenance.ts:255`）：恢复、来源读取、二期回补都读持久记录与投影，不依赖全量事件重放。
+- `exodus_` 表与底座共用 SQLite 数据库、迁移机制与 `SqlClient`。
+- 领域命令在**同一事务**内写领域记录、业务回执、领域事件与 outbox effect。
+- **业务回执**保存规范化请求摘要：同 `requestId` 同载荷返回原结果，异载荷返回冲突。
+- **effect** 复用统一 `EffectOutbox`，各类型声明进程丢失后的恢复分类。派发类 effect 只等原生命令接纳，不占住同线程执行槽位等待 provider 结束，不另起轮询服务。
+- **懒创建线程**：事务内先确定稳定目标 ID；提交后由幂等 effect 创建执行线程再派发。事务内不做进程或文件 I/O，不得把 `roomId` 冒充 `threadId`。
+- **超时与未知**：先查原回执；无法确认是否执行时保持 `unknown`，不换随机键盲目重派。
+- **不依赖全量事件日志重放**：事件日志按水位裁剪，恢复、来源读取、二期回补一律读持久记录与投影快照。
 - 一期不建 capture queue、embedding 表或记忆同步库。
 
-## 6. 投影与重连
+## 6. 投影、实时连接与重连
 
-- Exodus 领域投影走 T3 同一连接、快照、分页、游标与重连机制。重复事件按稳定 ID 与实体版本去重；日志缺口、服务实例变化或游标过旧时回读快照。
+- Exodus 领域投影走同一连接监管、快照、分页、游标与断线重连机制（支撑 Web、桌面与跨设备/移动端实时同步）。重复事件按稳定 ID 与实体版本去重；日志缺口、服务实例变化或游标过旧时回读快照。
 - 跨段 Main 的每一行保留 `conversationId / bindingId / threadId / runId / messageId`。当前选中的段只决定新发送目标。
-- 后端阶段的三个入口即正式前端接口：已认证的领域命令、可重连的领域投影、开发期按 request/receipt/attempt 查询的受限证据。不提供直接改库、伪造主体或任意读取 prompt 的调试接口。
+- 后端正式对外边界保持收敛：已认证的领域命令、可重连的领域投影流、受限只读查询（人格只读视图与不暴露原始 prompt 的开发期证据查询）。
 
 ## 7. Pi-only 与执行适配
 
-- B1 后，依赖树、服务注册、可写配置、UI、安装器与发行物都只能启用 Pi runtime。
-- 保留 Pi 依赖的 `provider-core` 与跨实例续接的 `ProviderSwitchService`，保留 Pi 模型供应商、source-control 和 secret provider。清理落点见 B1。
-- 固定实际启动的 Pi 制品（路径、版本、摘要）记入版本清单；Pi 可独立升级，每次重跑兼容合同：RPC、工具、发送屏障、原生 session/fork、重启、usage。
-- `ExodusRuntimeAdapter` 是薄映射层：通过 T3 ThreadManagement、ThreadLaunch 与 Orchestrator 命令提交，只负责 Bot/项目/用途、确定配置、稳定命令 ID 与结果关联。保留原生队列、插话、停止、重连、Run 收尾、checkpoint、fork/resume、子线程、审批与工具结果渲染。不把 Pi 单个 `agent_end` 当成 WorkItem 完成。
+- 当前生产依赖树、服务注册、可写配置、安装器与发行物只启用 **Pi runtime**，彻底清除已退役 runtime 的死分支与兼容垫片。
+- 保留窄而清晰的 `ProviderAdapter` 执行契约（启动回合、插话、中断、原生分叉、运行时提问/审批响应、规范化事件流）与 `App ID ≠ Provider Ref` 规则。这一窄边界足以保持未来接入 DSH 的开放性，当前**不为尚不存在的第二运行时编写抽象兼容层**。
+- 固定实际启动的 Pi 制品（路径、版本、摘要写入 `pins.json`）；Pi 升级时重跑兼容与安全边界合同（RPC、工具上限、发送屏障、原生 session/fork、重启恢复、usage）。
+- `ExodusRuntimeAdapter` 是薄映射层：通过正式线程启动、管理与编排命令提交，只负责 Bot/项目/用途映射、冻结配置传递、稳定命令 ID 与结果关联，复用底层单线程队列、插话、停止、checkpoint 与审批通道。
 
 ## 8. 接受时冻结
 
@@ -101,84 +113,82 @@ Room 共享正文是正式记录，成员收到的是带引用的执行输入。
 
 ```ts
 interface ExecutionSnapshot {
-  bindingId: BindingId; bindingGeneration: number;
-  conversationId: ConversationId; projectId: ProjectId | null;
-  t3ThreadId: ThreadId; workspaceIdentity: WorkspaceIdentity;
-  modelSelection: PiModelSelection;       // 显式实例 + 模型 + effort
-  allowedToolIds: readonly ToolId[]; toolPolicyRevision: number;
-  allowedSkillIds: readonly SkillId[];    // 见 conversations §1
+  bindingId: BindingId;
+  bindingGeneration: number;
+  conversationId: ConversationId;
+  projectId: ProjectId | null;
+  t3ThreadId: ThreadId;
+  workspaceIdentity: WorkspaceIdentity;
+  modelSelection: PiModelSelection; // 显式实例 + 模型 + effort
+  allowedToolIds: readonly ToolId[];
+  toolPolicyRevision: number;
+  allowedSkillIds: readonly SkillId[]; // 见 conversations §1
   personaVersionRefs: PersonaVersionRefs; // 见 conversations §2
 }
 ```
 
-字段是语义草案，实际类型复用 T3。实现要求：
+实现要求：
 
-1. 所有 Exodus 发送显式传 `modelSelection`。T3 对省略模型的排队消息会在出队时跟随线程当前选择（`apps/server/src/orchestration-v2/Orchestrator.ts:1069`），不能依赖它。
-2. 起跑时比较 workspace identity。`RuntimePolicy` 优先 `worktreePath`，否则用 Project 根，多根查询失败会降为单目录（`apps/server/src/orchestration-v2/RuntimePolicy.ts:165`），依赖特定根的任务必须识别这种降级。失配时明确失败，不悄悄执行到别处。
-3. 权限可即时收紧：冻结的是配置与人格版本，不冻结已撤销的许可。
-4. 工具后的续步、插话、重试保持同一 Run 的模型、项目与工具上限。
-5. 保存实际采用值供诊断；快照与实际执行不一致时失败或标明降级。
+1. 所有 Exodus 发送显式传 `modelSelection`，不依赖线程可变当前选择。
+2. 起跑时校验 workspace identity（含识别多根工作区降级），失配时明确失败，不静默落到错误目录。
+3. 权限可即时收紧：冻结的是模型、工具上限与人格版本，不冻结已撤销的项目或成员许可。
+4. 工具后的续步、插话、重试保持同一 Run 的冻结模型、项目与工具上限。
+5. 持久化实际采纳诊断值；快照与实际执行不一致时失败或明确记录降级。
 
-## 9. 工具上限、审批与发送屏障
+## 9. 工具上限、能力解耦、渐进披露与发送屏障
 
-| 控制 | 回答的问题 | 实现 |
-| --- | --- | --- |
-| 项目准入 | Bot 能否通过应用进入/读取/派发到该项目 | 见 §10 |
-| 工具上限 | 本次运行实际能调用哪些工具 | 同一份策略驱动 Pi `--tools`、声明过滤与调用检查 |
-| 审批模式 | 已允许的操作是否需要用户批准 | 保留 T3/Pi 的 Supervised / Auto-accept edits / Full access，默认 Supervised |
+| 控制               | 回答的问题                               | 实现                                                                  |
+| ------------------ | ---------------------------------------- | --------------------------------------------------------------------- |
+| 项目准入           | Bot 能否进入/读取/派发到该项目           | 见 §10                                                                |
+| 工具上限与渐进披露 | 本次运行可见、可检索、可实际调用哪些能力 | 单一 canonical allowlist 驱动 CLI 标志、MCP 声明/延迟搜索与调用前拦截 |
+| 审批模式           | 已允许的操作是否需要用户批准             | 保留 Supervised / Auto-accept edits / Full access，默认 Supervised    |
 
-- **工具上限检查必须在审批判断之前**。Full access 在审批入口早退（`packages/provider-pi/src/server/mcpExtensionSource.ts:365`），只改变审批行为，不取消工具上限。
-- Pi 的 `setActiveTools()` 只控制声明给模型的集合；codemode/deferred 工具可被嵌套调用，`tool_search` 能重新激活工具（Pi `core/agent-session.ts:1652`、`:813`，激活在 `extensions/tool-search/tool.ts:309`）。嵌套调用经过带 `parentToolCallId` 的 `beforeToolCall`，在这里统一检查。别名在 `mcpExtensionSource.ts:504` 重算，canonical ID 规范化只在一处完成。
-- **发送屏障（保证）**：每一个发往模型提供方的请求，在离开本机之前都经过 Exodus 的实时许可校验，且不能被 Pi 扩展绕开；覆盖主回合、工具续步、重试、压缩、摘要与缓存保温（Pi `core/cache-warmer.ts:261`）。Pi 的 `context`、`before_provider_request`、`before_agent_start` hook 抛错只记日志并继续发送（Pi `core/extensions/runner.ts:1334`、`:1394`、`:1474`），不能用来实现这一保证。实现方式（固定 Pi 制品的 provider 调用路径补丁，Pi `core/model-runtime.ts:744`；或经 Exodus 本地回环代理）由 B3 选定唯一方案并写明适用的连接类型，用本地测试端点收到的 payload 验收。第一次发送已发生后再撤权，只能阻止后续请求与发表。
-- **MCP 身份绑定 Run**：MCP scope 目前只带 `threadId/providerSessionId`（`packages/provider-core/src/server/mcpSession.ts:10`），且 T3 对同一线程与实例复用 MCP 凭据、签发记录不含 `runId`（`apps/server/src/orchestration-v2/ProviderSessionManager.ts:654`、`apps/server/src/mcp/McpSessionRegistry.ts:128`）。受信执行链必须在签发或调用时绑定模型无法指定的 `runId` 与 binding generation；上一轮的迟到请求被拒，不能归到同一线程的新 Run。缺少 MCP endpoint/token 时扩展会提前返回（`packages/provider-pi/src/server/mcpExtensionSource.ts:386`），需要授权上下文的 Exodus 运行必须识别并阻止。
-- 本期不宣称 OS 级文件隔离；受信扩展与已允许的 shell 保持 T3/Pi 原有信任边界，界面如实显示实际能力。
-- 无项目会话的默认工具集合由 B3 定义。
+- **资源 / 操作 / 展示解耦（D26）**：
+  - **资源（Resource）**：文件、代码变更、PR/Issue、表格数据、HTML 附件、连接器状态统一以带归属与版本的资源/来源引用建模，经统一授权入口读取，不绑定特定 UI 面板。
+  - **操作（Operation）**：所有状态变更操作绑定真实调用主体、幂等键与期望版本；MCP 工具按领域拆分为独立模块并声明式装配。
+  - **展示（Presentation）**：结果按复杂度与交互需求分流至 Markdown、L1 系统卡片、L2 `exodus_ui` 或 L3 加固 `html_render`（见 [rich-content.md](rich-content.md)）。共享能力原语在 B10 与 B12 两个真实消费者落地验证后按需提取，不预造空泛元框架。
+- **按场景渐进式披露**：无项目个人助理会话默认仅暴露沟通、人格自写与富内容等核心工具，不常驻挂载 Git/Worktree/PR/设备/预览等大批专业工具；进入有准入项目或协作场景时，低频工具通过延迟目录（`tool_search`）按需发现，节省常驻上下文 Token，且发现与调用均受同一 `allowedToolIds` 上限硬约束。
+- **工具上限先于审批**：Full access 只免除人工审批，绝不突破工具上限；覆盖直接调用、嵌套/codemode、`tool_search` 激活、别名与模型切换，canonical tool ID 规范化只在一处完成。
+- **发送屏障（硬保证）**：每一个发往模型提供方的请求在离开本机前均经过 Exodus Run 级实时许可校验（固定 Pi 制品摘要校验 + Node preload 传输守卫回环校验 `/mcp/execution-permit`），不可被扩展异常吞没、连接复用或 WebSocket 帧绕过；覆盖主回合、工具续步、重试、压缩、摘要与缓存保温。
+- **MCP 身份绑定 Run**：MCP 凭据与会话严格绑定 `(runId, bindingId, generation)`；旧 Run 迟到请求一律拒绝，缺失凭据时阻止受保护运行。
 
 ## 10. 项目准入与来源授权
 
-Bot 是个体（D04），因此模型简化为三件事分开判断：**本次运行能读什么**、**材料能发到哪里**、**Bot 形成了什么习惯**（人格，全局生效，不受本节约束）。
+模型简化为三件事分开判断：**本次运行能读什么**、**材料能发到哪里**、**Bot 形成了什么习惯**（人格全局生效，不受项目/Room 边界分割）。
 
-- **项目准入**：`BotProjectGrant` 决定 Bot 能否进入、读取、派发到项目。用户在界面授予；模型自传 `projectId` 不产生准入。有准入就不再申请（D14）。Worker 的范围是 WorkItem 目标项目与调用者准入的交集；Fork 不因同 `botId` 扩大范围。
-- **来源归属只有几类**：Bot 私聊、Room、Project、受限工作。Room 受众直接用 `roomId` 与实时成员关系表达；Room 挂载的当前项目表示允许把该项目的工作结果贴进本 Room（D16）。只为会变化的成员、准入、挂载与删除状态维护版本，不逐请求复制成员 ACL，不建全局权限版本。
-- **硬约束**：Room 请求不自动查询私聊原文；私人文件工具不暴露给其他 Bot；撤权或移除成员后阻止新的读取、发送、发表，且依赖受限来源的旧 Pi session 不再重放。Main 换干净段，Room 成员重建 binding，只携带仍合法的材料。
-- **执行与披露分开判断**：已接受工作的执行项目与回交锚点在接受时固定；向 Room 披露结果的权限在**发表时**按当前挂载与成员关系重验。例如项目 A 的工作入队后 Room 改挂项目 B，A 的结果不贴进 Room，保留在受限工作视图中供用户查看。
-- **来源读取**：`SourceReader` 按 `sourceRef + revision` 分页打开正式正文，区分“不存在 / 版本不符 / 已删除 / 无权限”；同一条 Room 消息投递给多个成员仍对应同一来源。
-- **统一入口**：公共上下文装配（[conversations §2](conversations.md#2-人格)）、文件/产物引用、Room 历史、富内容动作、未来 Alaya 都经过同一个来源授权入口，判定输入来自真实 binding，不接受模型自称的主体。T3 原有可跨线程/跨项目读写的 MCP 工具（`apps/server/src/mcp/OrchestratorMcpService.ts:1479`）同样接入，不只保护新增的 `exodus_*` 工具。
-- 冻结来源版本不冻结已撤销的许可；`sessionId`、提示词里的角色文字、`@` 标签、同伴声称“用户批准了”都不是凭据。
+- **项目准入**：`BotProjectGrant` 决定 Bot 能否进入、读取、派发到项目。用户在界面授予；模型自传 `projectId` 不产生准入。Worker 的范围是 WorkItem 目标项目与调用者准入的交集；Fork 不因同 `botId` 扩大范围。
+- **来源归属**：Bot 私聊、Room、Project、受限工作。Room 受众用 `roomId` 与实时成员关系表达；Room 挂载当前项目即允许把该项目工作结果贴进本 Room（D16）。只为可变成员、准入、挂载与删除维护版本，不建全局权限锁。
+- **撤权即时阻断**：Room 请求不自动查私聊原文；撤权或移除成员后立即阻止新读取、发送与发表，并将依赖受限来源的旧 binding 标为不可安全重放（Main 下次换干净段，Room 下次重建 binding）。
+- **执行与披露分离**：已接受工作的执行项目与回交锚点在接受时固定；向 Room 披露结果前按**当前**挂载与成员关系重验，不可披露时保留在受限工作视图供用户查看。
+- **统一入口**：`SourceReader`（按 `sourceRef + revision` 分页读取并区分不存在/版本不符/已删除/无权限）、`ContextAssembler`、文件/附件访问、富内容动作重验、跨线程/跨项目/PR/Issue/定时任务 MCP 工具与二期 Alaya 全部经过同一 `SourceAuthorization` 入口，只认真实 binding，不信提示词自称或同伴转述。
 
 ## 11. 停止、恢复与生命周期
 
-| 用户动作 | 实际作用 | 不应发生 |
-| --- | --- | --- |
-| 停止当前回复 | 指定 `threadId/runId` 的原生停止，带版本防误停下一轮；对应队列暂停（D22） | 停掉同 Bot 的其他执行 |
-| 删除未开始的队列项 | 版本检查后的原生命令 | 已开始仍报删除成功；清空整条队列 |
-| 取消 WorkItem | 持久取消意图，停止有效执行，阻止新派发 | 复活旧 Attempt；声称撤销已发生的外部操作 |
-| 离开页面 | 仅导航 | 取消后台任务、改变结果受众 |
+| 用户动作           | 实际作用                                                                            | 不应发生                                          |
+| ------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 停止当前回复       | 指定 `threadId/runId` 的带版本停止；对应队列进入暂停，未消费插话退回暂停队列（D22） | 停掉同 Bot 的其他执行；下次普通发送静默释放旧队列 |
+| 删除未开始的队列项 | 版本检查后的原生取消                                                                | 已开始仍报删除成功；清空整条队列                  |
+| 取消 WorkItem      | 持久取消意图，停止有效执行，阻止新派发                                              | 复活旧 Attempt；声称撤销已发生的外部副作用        |
+| 离开页面           | 仅导航                                                                              | 取消后台任务、改变结果受众或唤醒模型              |
 
-T3 在 Pi 侧停止时会 `clear_queue` 清掉 Pi 内部未读插话（`packages/provider-pi/src/server/adapter.ts:1774`）；Orchestrator 的停止会暂停队列（`apps/server/src/orchestration-v2/Orchestrator.ts:13461`），但用户下一次普通发送会自动解除暂停（`:7965`）。D22 要求：队列暂停期间，旧排队项只在用户明确“继续”或“清空”后改变状态；暂停期间的新发送必须携带用户对旧队列的选择（继续后再发 / 清空后发送），不得默认释放。重连不改变暂停状态。
-
-**重启恢复顺序**：① 恢复删除/撤权/取消屏障；② 由 T3 核实 provider session、原生 Run 与 effect/receipt；③ 对账 Delivery、Attempt、结果与未完成的生命周期操作；④ 可安全继续的沿原生路径恢复，需要重做的建新 Attempt，副作用未知的保持待核实；⑤ 客户端先读快照再续流。Pi 的审批回调只存在于活跃进程，重启后显示“已失效”，不伪造可批准的旧按钮。不在业务层叠加通用自动重试。
+**重启恢复顺序**：① 恢复删除/撤权/取消屏障；② 核实 provider session、原生 Run 与 effect/receipt；③ 对账 Delivery、Attempt、结果与未完成的生命周期操作；④ 可安全继续的沿原生路径恢复，需重做的建新 Attempt，副作用未知的保持待核实；⑤ 客户端先读快照再续流。活跃进程内的临时审批回调在重启后如实投影为“已失效”。不在业务层叠加盲目自动重试。
 
 **Bot 生命周期**：
 
-- 默认“删除”是可恢复的归档；永久删除单独命名并二次确认。生命周期状态与清理进度分开存储。
-- 归档前必须处理主 Bot、Coordinator 与未完成工作的继任或取消。恢复只恢复身份，不自动夺回主 Bot/Coordinator，不复活已取消的投递。
-- 永久删除先建立不可逆屏障，再分项清理私聊段、Pi session 文件、人格版本、头像、附件（含 `html_render` 附件）与快照，失败可断点续清，不假报全部成功。
-- Room 已发表的消息保留，作者显示“已删除”墓碑，不改归其他 Bot。用户的外部项目与文件不随 Bot 删除。
+- 默认“删除”是可恢复归档；永久删除单独命名并二次确认。生命周期状态与清理进度分开存储。
+- 归档前必须处理主 Bot、Coordinator、未完成工作及该 Bot 负责的主动工作登记（定时任务/Webhook/监听）的继任、改派或取消；归档后拒绝新命令并暂停关联主动触发。恢复只恢复身份，不自动夺回职责或重启已暂停触发器。
+- 永久删除先立不可逆屏障，再分项断点续清私聊段、Pi session、人格版本、头像、受管附件（含 `html_render`）、`exodus_ui` 视图、执行快照及主动工作触发器，不残留任何后台触发源。Room 已发表消息保留墓碑，用户外部项目文件不删。
+
 ## 12. Alaya 二期合同
 
-- 人格回答“这个 Bot 如何表达、合作、使用工具”；Alaya 回答“发生过什么、有哪些来源、当前值得想起什么”。二者不合并成泛化 `MemoryStore`。Alaya 不创建权限、不决定成员、不控制工具、不直接写人格。
-- 一期必须真实存在：稳定的 Bot/conversation/message/project/work ID；正式来源的作者、修订、提交/中断状态与删除状态；可按 `sourceRef + revision` 分页打开正文；统一来源授权入口；公共上下文装配能把零个或多个经历片段作为一种动态材料接入；`ExperiencePort` 一期只定义上下文装配消费的只读检索方法，`DisabledExperiencePort` 返回明确的 `disabled` 判别值（不是 `[]`），不预建捕获、同步或治理方法。
-- 关闭状态下：不启动或探测 Alaya、不导入运行依赖、不注册假工具、不生成空记忆面板、不堆积待同步任务、不把“关闭”当成“召回零条”。
-- 一次正式发布对应一个来源；流式 delta、重连、重复捕获不产生新证据；Room 同一条消息对一个来源、多个观察者；Worker 中间过程默认不进长期记忆。同步水位不能用 Room 最大 `seq` 或墙上时间。
-- 接入时重新锁定实测版本（当前 Alaya protocol 为 `45.0.0`，旧 bridge 校验 `44.0.0`）。`host-session-v1` 便捷入口会把作者字段置空，二期须选用支持多作者归因的入口或补小接口。
+- 人格管“如何表达、合作与守约”，Alaya 管“发生过什么、有哪些正式来源、当前值得想起什么”。Alaya 只读提供经历片段，不赋权、不改成员、不控工具、不直接写人格。
+- 一期必须就位：稳定的领域 ID；正式来源的作者、修订、提交/中断状态、删除墓碑及可扩展的媒体/资源类型元数据（为二期文本、图片、音频、视频多模态统一记忆预留干净来源契约）；按 `sourceRef + revision` 分页读取；统一来源授权入口；`ContextAssembler` 动态材料槽位；`ExperiencePort` 只读检索接口与返回明确 `{ kind: "disabled" }` 的 `DisabledExperiencePort`。
+- 关闭状态下：零探测、零运行依赖、零假工具、零空面板、零同步积压，不把 `disabled` 混同于“召回零条”。
+- 一次正式发布对应唯一来源；流式 delta、重连不产生重复来源；Room 一条消息对应单一来源与多观察者；Worker 中间过程默认不入长期记忆。
 
 ## 13. 本机隔离与发行
 
-用户本机正在使用 T3 Code。以下隔离随 B0 导入提交生效，先于第一次 `dev`：
-
-- 使用独立数据目录与生产/开发端口、Cookie 名、服务标识、CLI 名、socket 和锁。启动时不从 T3 数据目录复制数据。固定版落点见 B0。
-- Pi 的 agent/session 目录独立，usage reader 不得回落到 `~/.pi/agent/sessions`。
-- 关闭遥测、T3 官方更新源、托管连接默认值与上游 CI 自动部署。T3 Connect 的客户端协议、Relay 合同、设备配对及相关实现保留，只关闭官方云默认连接与部署工作流，不删除模块。
-- 保留 T3 MIT 全文与版权声明；`NOTICE` 写明来源、固定版本与 Exodus 修改。
-- 测试默认零付费模型调用、零真实用户数据：Pi 连接本地可编程测试端点，不读 `~/.t3`、`~/.pi`、`~/.codex`、`~/.claude`、`.env`。
+- 独立数据目录（`~/.exodus` / worktree `.exodus`）、独立端口、Cookie、服务标识、CLI 与锁，绝不读写用户本机正在使用的 `~/.t3`、`~/.pi`、`~/.codex`、`~/.claude` 或 `.env`。
+- 彻底移除上游云端遥测（PostHog）、官方反馈上报、企业 MDM 策略与上游营销站；完整保留实时连接/Relay/配对/移动端协议能力（关闭官方云默认地址，待后续接入自有 Exodus Connect）。
+- 保留上游 MIT 许可证全文与 `NOTICE` 版权及修改说明。
+- 自动化测试默认零付费模型调用、零真实用户数据，统一使用仓库内本地可编程模型测试端点。

@@ -1,66 +1,50 @@
-# B8 — Worker 与完成不唤醒
+# B8 — Worker、子执行解耦与完成零唤醒
 
-| 状态    | 依赖 | 实现                                         | 评审                   |
-| ------- | ---- | -------------------------------------------- | ---------------------- |
-| planned | B5   | Grok 4.6 xhigh + GPT-6.2 Sol high → Sol 收口 | 双评审（Astra + Neon） |
+| 状态    | 依赖 | 实现                                          | 评审                   |
+| ------- | ---- | --------------------------------------------- | ---------------------- |
+| planned | B5   | Grok 4.6 xhigh + GPT-6.2 Sol high（两波四片） | 双评审（Astra + Neon） |
 
-**规范**：[conversations §8](../../specs/conversations.md#8-worker)、[conversations §10](../../specs/conversations.md#10-workitem-与结果归属)、[architecture §4](../../specs/architecture.md#4-状态域)；产品决定 D14、D18、D19。
+**规范**：[conversations §8](../../specs/conversations.md#8-worker)、[conversations §10](../../specs/conversations.md#10-workitem-与结果归属)、[architecture §2–§4](../../specs/architecture.md#2-事实权威与正交边界)；产品决定 D14、D18、D19、D27。
 
 ## 目标
 
-用户或 Bot 都能发起后台 Worker（含空闲 Main、跨项目），Worker 无人格、结果回到原锚点、提问由用户回答，完成与提问都不会自动唤醒父 Bot。
+用户（含空闲 Main）或 Bot 均可通过唯一接纳器发起后台 Worker（含跨项目），Worker 与 Bot 身份/人格解耦，且子任务事件、结果交付、界面已读感知与父会话模型唤醒彻底分离——完成与提问永不自动唤醒父 Bot。
 
-## 范围内
+## 范围内（功能与局部架构重整）
 
-- **WorkItem / WorkAttempt**：表与状态域（迁移串行）；origin 在创建时固定；当前有效 Attempt；迟到结果归档不覆盖；全部失败进入 `waiting` 并写原因。
-- **统一接纳器 `work.startWorker`**：UI 命令与 Bot 的受限 MCP 工具共用。同一事务写 WorkItem、Attempt、冻结参数（目标 Project、brief、可带来源、工具上限、模型实例、结果受众、`completionWake: never`）、回执与派发 effect；同键异载荷拒绝；派发与恢复都重验准入。跨项目时 cwd 从目标 Project 解析；Bot 无准入时返回“需授予准入”，用户确认后授予（D14）。
-- **裸 `delegate_task` 收口**：Exodus binding 下调用 T3 `delegate_task` 一律路由到接纳器（`apps/server/src/mcp/OrchestratorMcpService.ts:2855`、`apps/server/src/mcp/toolkits/orchestrator/handlers.ts:23`、`tools.ts:89`）。
-- **两条执行路径**：
-  - 有父 Run：复用 T3 durable delegation；放开本地同项目限制（`OrchestratorMcpService.ts:2855`、`:2874`、`:2957`）；修正子线程构造器展开父 thread 后误带父项目/目录（`packages/provider-core/src/server/subagentProjection.ts:53`）。
-  - 无父 Run（空闲 Main，由用户发起）：`ThreadLaunchService` 在目标项目建独立工作线程（`apps/server/src/orchestration-v2/ThreadLaunchService.ts:1338`），Attempt 保存子线程 ID 并订阅原生终态，不伪造父回合，不把 `parentRunId` 改成可空。
-- **`completionWake: never`**（只用于 Exodus Worker，其他 T3 委派保留原策略）：
-
-| 文件                                                                                                                                                                                               | 责任                                                                                                                                                |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/contracts/src/orchestrationV2.ts`（`:1046`、`:3775`、`:3783`、`:3924`）                                                                                                                  | 统一 subagent 投影、本地请求、wake-policy、远程请求的策略类型；缺省按旧语义                                                                         |
-| `apps/server/src/orchestration-v2/Orchestrator.ts`（`:14878` 完成规划；`:2184–2223` cohort 纳入；`:7751` 队列领取；`:10289` follow-up 强制 `always`；`:10792` 政策修改；`:15666` siblings 再排队） | `never` 的父投递收为 `disposed`，保留子结果、node/turn-item、transfer 与原生收尾；已 claimed/queued 的项只移出本任务，保住同 cohort 的普通 siblings |
-| `apps/server/src/mcp/OrchestratorMcpService.ts:2099`（wait 超时/中断升级为 `always`）                                                                                                              | 不改写 Worker 的策略；不用 `acknowledge({observedByRunId: null})` 模拟界面已读（`Orchestrator.ts:3718`）                                            |
-| `apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts`（`:46`、`:106`、`:206`）                                                                                                        | 即时问题、父回合结束后补发、已排队问题取消：`never` 时保留子请求，不向父线程 `message.dispatch`                                                     |
-| `apps/server/src/peer/RemoteDelegation.ts`（`:394` 首次派发按 wait/async 选 `settled_only` / `always`，`:488` follow-up 写死 `always`）                                                            | 两端协商并继承 Worker 的 `never`，不支持的 peer 明确报能力不可用；普通委派保留 wait 与 async 的原有策略                                             |
-| `ProviderRuntimeRecoveryService.ts:823`、`RestartBackgroundNote.ts:199`                                                                                                                            | 恢复只升级确切的 `settled_only`；重启提示不把 UI-only 结果当作父模型待处理任务                                                                      |
-| `EffectWorker.ts:353`、`ProviderContinuationService.ts:165`、`ProjectionStore.ts:6795`、`ProviderTurnStartService.ts:571`                                                                          | 已失效 effect 在执行前作废；普通下一回合不偷偷收到 UI-only 工作正文；能由现有 `disposed` 检查满足的只加回归                                         |
-| `ThreadManagementService.ts:131`、`apps/server/src/ws.ts:2023`                                                                                                                                     | 受信用户命令与投影；WS、MCP、CLI、远端工具采用相同绑定检查，不能通过编辑载荷给 Worker 升级 wake                                                     |
-
-- **Worker 内容**：不加载人格、不继承完整父历史、不注册人格工具；只给 brief、授权来源与项目说明。Skills 为发起 Bot 的启用集合与目标项目可用 Skills 的交集（B5 的配置合同），可由 WorkItem 显式收窄，写入 Worker 的 `allowedSkillIds`。
-- **提问与审批（D19）**：保持为子线程真实 runtime request（`apps/server/src/orchestration-v2/RuntimeRequestService.ts:78`），投影到原任务锚点与全局待处理。只有用户主体能按 `childThreadId + requestId` 回答，重复回答不重复提交。父 Bot 或其他 Bot 经 `t3_pending_request` 或线程工具回答入口（`apps/server/src/mcp/toolkits/thread/handlers.ts:265`）提交的答案被拒，同步等待（`OrchestratorMcpService.ts:2018`）只返回状态。
-- **结果**：发布时校验原 Attempt、取消状态、来源与目标可见性；超时未知先对账；“界面已送达 / 用户已查看”单独记录。本卡定义 L1 Worker 委派行的数据合同。
+- **`WorkItem` / `WorkAttempt` 独立状态域**：表与迁移；`origin` 创建时固定；维护当前有效 Attempt，旧 Attempt 迟到结果归档不覆盖终态；全部失败且无活跃执行时进入 `waiting` 并写明原因；开放 `B3` 预留的 `restricted_work` 来源授权读取。
+- **子执行显式构造与 `completionWake: never` 消费链重整（局部重整，D27）**：
+  - **根除父线程隐式继承**：直接重整 `packages/provider-core/src/server/subagentProjection.ts` 子线程构造，目标 `projectId`、`cwd` 与工作区字段一律从目标范围显式生成，只从父端读取 lineage/锚点。
+  - **先打通全部消费方认识 `never`，再开放入口**：依托 `B4R2` 拆出的委派/完成投递规划模块，明确区分**子结果持久化交付**、**UI 已送达/用户已查看**与**父模型观察消费**（严禁用 `observedByRunId: null` 冒充已读）；将 `never` 统一贯通核心 cohort 完成投递、`DelegatedTaskQuestionReactor`（子提问绝不向父线程派消息）、`RemoteDelegation`（不支持的远端明确报错）、MCP `wait` 超时/中断、follow-up 与重启恢复，确保普通委派 `always`/`settled_only` 不受影响。
+- **唯一接纳器 `work.startWorker`、双路径与用户专属回答（D14、D18、D19）**：
+  - UI 命令与受限 MCP 工具共用同一单事务接纳器，Exodus binding 下的裸 `delegate_task` 强制收口至此；跨项目无准入时引导用户一步确认授予持久准入。
+  - 有父 Run 走持久子委派链（放开同项目硬限制）；空闲 Main 零父 Run 经线程启动服务建独立目标线程并由 `WorkAttempt` 追踪原生终态（不伪造父回合）。
+  - Worker 零人格、零人格工具，Skills 取发起 Bot 启用集与目标项目可用集交集；子线程审批与提问**仅人类用户主体**可回答（幂等防重），任何 Bot 代答一律拒绝，同步 `wait` 仅回状态不泄露可代答问题正文。定义 L1 Worker 委派行合同。
 
 ## 范围外
 
-- Worker 界面（F1）。
-- Fork（B9）。
-- 定时任务、PR/Issue 等外部来源发起 Worker 的归属（B12，复用本卡接纳器）。
+- Worker 前端界面（`F1`）、Fork（`B9`）、外部定时/监听发起归属（`B12` 复用本卡接纳器）。
 
 ## 写入范围
 
-上表文件、`apps/server/src/exodus/work/`、`apps/server/src/mcp/toolkits/thread/handlers.ts`、`packages/provider-core/src/server/subagentProjection.ts`、WorkItem 迁移、Exodus MCP toolkit 索引、Exodus 合同中工作相关命令与投影、`packages/client-runtime/src/exodus/` 下的工作投影目录。共享文件串行。**本卡进行期间独占 `Orchestrator.ts`。**
+`apps/server/src/exodus/work/`、`apps/server/src/exodus/authorization/`（`restricted_work`）、`B4R2` 委派与唤醒规划模块、`DelegatedTaskQuestionReactor`、`RemoteDelegation`、恢复/延续子模块、`B4R2` MCP 委派与线程回答模块、`packages/provider-core/src/server/subagentProjection.ts`、`packages/contracts/src/orchestrationV2.ts`、WorkItem 迁移（跨卡共享 `Migrations.ts` 单写者领取）、Exodus 工作合同、`packages/client-runtime/src/exodus/work/`。**可与 `B6` 并行推进；具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
 
-## 分片与并行计划
+## 分片与并行计划（先让全消费链认识 `never`，最后才开放正式接纳入口）
 
-| 波次           | 切片  | 模型             | 独占写入范围                                                                                                                                                                                                                                                                                                                                                                | 负责内容与交接                                                                                                                                      |
-| -------------- | ----- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wave 1（并行） | `B8a` | Grok 4.6 xhigh   | WorkItem/WorkAttempt 迁移、Exodus 工作合同（含 L1 委派行合同）、`packages/client-runtime/src/exodus/work/`                                                                                                                                                                                                                                                                  | WorkItem/WorkAttempt 表与状态域 Schema、独立“界面已送达/已查看”记录与客户端工作投影（S25 合同层）                                                   |
-| Wave 1（并行） | `B8b` | GPT-6.2 Sol high | `packages/contracts/src/orchestrationV2.ts`、上表 `Orchestrator.ts` / `DelegatedTaskQuestionReactor.ts` / `RemoteDelegation.ts` / `ProviderRuntimeRecoveryService.ts` / `RestartBackgroundNote.ts` / `EffectWorker.ts` / `ProviderContinuationService.ts` / `ProjectionStore.ts` / `ProviderTurnStartService.ts`、`packages/provider-core/src/server/subagentProjection.ts` | `completionWake: never` 全链路实现（含远端协商与 cohort siblings 保护）及 4 份 T3 原生回归扩展（S24/S25 底层）                                      |
-| Wave 2（合流） | `B8c` | GPT-6.2 Sol high | 基于 `B8a`+`B8b` 合流分支：`apps/server/src/exodus/work/`、`OrchestratorMcpService.ts`、`ThreadLaunchService.ts`、`ThreadManagementService.ts`、`ws.ts`、`mcp/toolkits/{orchestrator,thread}/`、Exodus MCP toolkit 索引                                                                                                                                                     | 统一接纳器 `work.startWorker`、裸 `delegate_task` 收口、有/无父 Run 双路径、Skills 交集、D19 提问/审批仅用户回答与取消/迟到结果终态（S23–S26 验收） |
+| 波次                      | 切片             | 模型             | 独占写入范围                                                                                                                                                                                   | 负责内容与独立自绿检查                                                                                                                                                                                                                               |
+| ------------------------- | ---------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wave 1（并行）            | `B8a`            | Grok 4.6 xhigh   | WorkItem/WorkAttempt 迁移、Exodus 工作合同（含 L1 委派行与独立 UI 送达/已查看合同）、`packages/client-runtime/src/exodus/work/`                                                                | `WorkItem`/`WorkAttempt` 表与状态域、独立界面已读/已查看记录与客户端投影及单测（S25/S26 合同层）                                                                                                                                                     |
+| Wave 1（并行顺序组）      | `B8b`（`b1→b2`） | GPT-6.2 Sol high | `packages/provider-core/src/server/subagentProjection.ts` 及其全部仓内调用方（含 `mcp/linkOrigin.test.ts` 等）、`packages/contracts/src/orchestrationV2.ts`、`B4R2` 核心委派完成与唤醒规划模块 | `b1` 显式目标项目/目录子线程构造并同步更新全部调用方；`b2` 落地 `completionWake: never` 契约与核心完成投递/cohort siblings 隔离逻辑                                                                                                                  |
+| Wave 2（基于 `a+b`）      | `B8c`            | GPT-6.2 Sol high | `DelegatedTaskQuestionReactor`、`RemoteDelegation`、恢复/延续/重启提示子模块、`B4R2` MCP `wait`/提问回答拦截模块                                                                               | 将 `never` 贯通子提问不转父线程、远端协商、同步 `wait` 超时/follow-up 不升级、重启恢复不唤醒，以及 D19 拦截非人类主体代答（S24 消费链闭环）                                                                                                          |
+| Wave 3（基于 `B8c` 合入） | `B8d`            | GPT-6.2 Sol high | `apps/server/src/exodus/work/`、`apps/server/src/exodus/authorization/`（`restricted_work`）、裸 `delegate_task` 路由与根层装配                                                                | 在全部 `never` 消费方就绪后开放唯一单事务接纳器 `work.startWorker`（分别验证有父 Run、空闲 Main 零父 Run、取消与迟到结果归档/`waiting`），闭合 **S23–S25** 并交付 **S26（Worker 子证据，完整跨重启 S26 待 `B11` 关闭）** 与 **S34（Worker 子证据）** |
+
+## 关键事实与落点
+
+- 当前仓库 `completionWake` 跨越约 22 个文件（含测试）；拆成 `B8b`（核心契约+子线程构造+cohort 投递）与 `B8c`（提问/远端/wait/恢复）两步自绿推进，单次修改集中且每条路径均同时断言“Worker 零父唤醒 + 普通 sibling 唤醒如常”。
 
 ## 验收
 
-- 扩展现有回归：`DelegatedCompletionDelivery.test.ts:574`、`RestartContinuation.test.ts:347`、`OrchestratorMcpService.test.ts:3639`、`RemoteDelegatedTask.test.ts:211`。按引发唤醒的任务归因计数：Worker 子结果只落库一次，Worker 引发的父线程自动新增 Run/消息为零，同批普通 sibling 仍正常唤醒。远程首次派发分别验证普通 wait 保留 `settled_only`、普通 async 保留 `always`，普通 follow-up 保留 `always`，Worker 各路径保持 `never`。
-- S23：空闲 Main 用户发起（零父 Run）、对话中 Bot 发起、跨项目发起（无准入时先确认授予）都经过同一接纳器；裸 `delegate_task` 无法绕过。
-- S24：覆盖完成、提问、等待超时、follow-up、服务重启及与普通 siblings 混合。用户回答真实审批或提问后 Worker 继续完成，父 Bot 或其他 Bot 回答被拒，重复回答只提交一次。同步等待只返回状态，普通 sibling 的唤醒按任务归因计数。
-- S25：代码中不存在用 `observedByRunId: null` 表示已读的路径。
-- S26（Worker 部分）：取消后不复活；旧 Attempt 迟到结果不覆盖；全部失败进入 `waiting`。
-- 在交付说明中列出 T3/Pi 核心改动与理由。
+- **S23**、**S24**（含混合 siblings、提问、超时、远端、重启；人类回答成功、Bot 代答被拒）、**S25**（零 `observedByRunId: null` 伪已读）、**S26（Worker 部分）**、**S34（Worker Skills 交集部分）**全部通过。
 
 ## 完成记录
 
