@@ -27,13 +27,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { isProjectPath } from "./options.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
-import {
-  isProjectPath,
-  launchOnContinue,
-  WorkflowAgentError,
-  WorkflowAgents,
-} from "./WorkflowAgents.ts";
+import { launchOnContinue, WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
 import { noteReference } from "./runReferences.ts";
 import { type IssueAddress, linkedPullRequestReferences, WorkflowForge } from "./WorkflowForge.ts";
 

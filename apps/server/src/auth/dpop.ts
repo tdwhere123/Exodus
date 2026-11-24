@@ -15,7 +15,7 @@ import {
   ServerAuthDpopReplayStateRecordError,
   ServerAuthInvalidCredentialError,
   type ServerAuthInternalError,
-} from "./EnvironmentAuth.ts";
+} from "./EnvironmentAuthErrors.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 
