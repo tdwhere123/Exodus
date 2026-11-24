@@ -26,22 +26,22 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { withCommandMetrics } from "../observability/Metrics.ts";
-import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
 import {
   decodeProjectCommandRejection,
   encodeProjectCommandRejection,
   planProjectCommand,
   type ProjectCommand,
-} from "../orchestration-v2/ProjectCommands.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
-import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
-import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
-import * as ProcessRunner from "../processRunner.ts";
+} from "../orchestration-v2/projects/ProjectCommands.ts";
+import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
+import * as ThreadCommandExecutor from "../orchestration-v2/commit/ThreadCommandExecutor.ts";
+import { planThreadDeletion } from "../orchestration-v2/commands/ThreadDeletion.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
+import { deletedProjectOverridePatch } from "../provider/installation/ProjectSettingsOverrideSweep.ts";
+import { makeIsManagedWorktreePath } from "../workspace/worktreesDirectory.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import { makeIsWorktreeContainer } from "./worktreeContainer.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";

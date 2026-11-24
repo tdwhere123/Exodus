@@ -33,7 +33,7 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as PeerLinks from "./PeerLinks.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,

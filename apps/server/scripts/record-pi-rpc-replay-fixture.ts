@@ -17,8 +17,8 @@ import {
   PI_REPLAY_ANY,
   PI_RPC_REPLAY_PROTOCOL,
   PiOrchestratorReplayHarness,
-} from "../src/orchestration-v2/Adapters/PiAdapterV2.testkit.ts";
-import * as PiAdapterV2Testkit from "../src/orchestration-v2/Adapters/PiAdapterV2.testkit.ts";
+} from "../src/orchestration-v2/testkit/PiAdapterV2.testkit.ts";
+import * as PiAdapterV2Testkit from "../src/orchestration-v2/testkit/PiAdapterV2.testkit.ts";
 import { PI_PROVIDER } from "@t3tools/provider-pi/server";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { provideDeterministicTestRuntime } from "../src/orchestration-v2/testkit/DeterministicRuntime.ts";

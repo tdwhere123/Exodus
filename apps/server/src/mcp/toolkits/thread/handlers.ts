@@ -26,11 +26,11 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
-import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
-import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
+import type * as ThreadManagement from "../../../orchestration-v2/threads/ThreadManagementService.ts";
+import * as ThreadMessageIntake from "../../../orchestration-v2/threads/ThreadMessageIntake.ts";
+import * as ThreadSearch from "../../../orchestration-v2/streams/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
-import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
+import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/policy/QueuedRunOrder.ts";
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(

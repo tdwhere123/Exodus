@@ -34,21 +34,21 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpRouter } from "effect/http";
 
-import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
-import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
+import { createAttachmentId, resolveAttachmentPath } from "../attachments/attachmentStore.ts";
+import { resolveAttachmentRelativePath } from "../attachments/attachmentPaths.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 
-import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
-import * as EventSink from "../orchestration-v2/EventSink.ts";
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as CommandOutputHub from "../orchestration-v2/sessions/CommandOutputHub.ts";
+import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import * as GuestShareService from "./GuestShareService.ts";
 import * as GuestHttp from "./http.ts";
 

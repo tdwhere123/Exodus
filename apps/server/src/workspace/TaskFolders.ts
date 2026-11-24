@@ -31,17 +31,17 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import {
   removeEmptyDirectory,
   type RemoveEmptyDirectoryError,
 } from "../vcs/removeEmptyDirectory.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
-import { isWithinRoot } from "./KnownWorkspaces.ts";
+import { resolveWorktreesDirectory } from "./worktreesDirectory.ts";
+import { isWithinRoot } from "./WorkspacePaths.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import { projectFolders, parseGitmodulesPaths } from "./WorkspaceFolders.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";

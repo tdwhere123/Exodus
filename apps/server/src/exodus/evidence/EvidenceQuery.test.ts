@@ -9,10 +9,10 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { EffectOutboxV2 } from "../../orchestration-v2/EffectOutbox.ts";
-import { OrchestrationEffectWorkerV2 } from "../../orchestration-v2/EffectWorker.ts";
-import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
-import * as ProjectionMaintenance from "../../orchestration-v2/ProjectionMaintenance.ts";
+import { EffectOutboxV2 } from "../../orchestration-v2/journal/EffectOutbox.ts";
+import { OrchestrationEffectWorkerV2 } from "../../orchestration-v2/effects/EffectWorker.ts";
+import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as ProjectionMaintenance from "../../orchestration-v2/projection/ProjectionMaintenance.ts";
 import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
 import { admitFixture, envelope, threadId } from "../admission/Admission.testkit.ts";
 import { recoveryLayer } from "../admission/AdmissionRecovery.testkit.ts";

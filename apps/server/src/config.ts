@@ -9,8 +9,8 @@ import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import type { OtlpEndpointSource } from "@t3tools/contracts";
-import { sweepStalePendingAttachments } from "./attachmentStore.ts";
-import { markNoCopyOnWrite } from "./noCopyOnWrite.ts";
+import { sweepStalePendingAttachments } from "./attachments/attachmentStore.ts";
+import { markNoCopyOnWrite } from "./host/filesystem/noCopyOnWrite.ts";
 import {
   DEFAULT_SIGNAL_EXPORT,
   nodeProcessRuntimeAttributes,
@@ -50,8 +50,6 @@ export interface ServerDerivedPaths {
   readonly browserArtifactsDir: string;
   readonly logsDir: string;
   readonly serverTracePath: string;
-  readonly providerLogsDir: string;
-  readonly providerEventLogPath: string;
   readonly terminalLogsDir: string;
   readonly anonymousIdPath: string;
   readonly environmentIdPath: string;
@@ -153,7 +151,6 @@ export const deriveServerPaths = Effect.fn(function* (
   const dbPath = join(stateDir, "statev2.sqlite");
   const attachmentsDir = join(stateDir, "attachments");
   const logsDir = join(stateDir, "logs");
-  const providerLogsDir = join(logsDir, "provider");
   const providerStatusCacheDir = join(baseDir, "caches");
   return {
     stateDir,
@@ -169,8 +166,6 @@ export const deriveServerPaths = Effect.fn(function* (
     browserArtifactsDir: join(stateDir, "browser-artifacts"),
     logsDir,
     serverTracePath: join(logsDir, "server.trace.ndjson"),
-    providerLogsDir,
-    providerEventLogPath: join(providerLogsDir, "events.log"),
     terminalLogsDir: join(logsDir, "terminals"),
     anonymousIdPath: join(stateDir, "anonymous-id"),
     environmentIdPath: join(stateDir, "environment-id"),
@@ -192,7 +187,6 @@ export const ensureServerDirectories = Effect.fn(function* (derivedPaths: Server
   yield* Effect.all(
     [
       fs.makeDirectory(derivedPaths.logsDir, { recursive: true }),
-      fs.makeDirectory(derivedPaths.providerLogsDir, { recursive: true }),
       fs.makeDirectory(derivedPaths.terminalLogsDir, { recursive: true }),
       fs.makeDirectory(derivedPaths.attachmentsDir, { recursive: true }),
       fs.makeDirectory(derivedPaths.worktreesDir, { recursive: true }),

@@ -16,8 +16,8 @@ import type * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import { requestUrl } from "../requestUrl.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
+import { requestUrl } from "../http/requestUrl.ts";
+import { ServerSettingsService } from "../settings/serverSettings.ts";
 
 const PREVIEW_TUNNEL_ROUTE = "/api/preview/tunnel";
 /**

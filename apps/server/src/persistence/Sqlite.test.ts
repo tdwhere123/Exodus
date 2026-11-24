@@ -17,8 +17,8 @@ import * as SqlError from "effect/sql/SqlError";
 import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as ServerOwnership from "../serverOwnership.ts";
+import * as ProcessRunner from "../process/processRunner.ts";
+import * as ServerOwnership from "../host/service/serverOwnership.ts";
 import { migrationManifest, runMigrations } from "./Migrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 

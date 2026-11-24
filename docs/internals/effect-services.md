@@ -1,7 +1,7 @@
 # Effect services
 
 Server features are Effect services. Transports call them: WebSocket RPC handlers in
-[`ws.ts`](../../apps/server/src/ws.ts), HTTP routes, MCP tools, scheduled tasks, and the CLI. This
+[`ws.ts`](../../apps/server/src/ws/ws.ts), HTTP routes, MCP tools, scheduled tasks, and the CLI. This
 page holds the rules for writing them.
 
 ## Where a feature lives

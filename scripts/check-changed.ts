@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - hashes inputs with node:crypto and sizes the budget with node:os.
 // Runs CI's fast checks for this branch's changes: format and lint of the
-// changed files, knip, generated GraphQL operations, typecheck of the affected
-// packages and their dependents, the test files beside the changed files, and
-// the cross-file checks those miss (agent context budget, React Compiler
-// coverage of the changed client files).
+// changed files, knip, repository structure, generated GraphQL operations,
+// typecheck of the affected packages and their dependents, the test files
+// beside the changed files, and the cross-file checks those miss (agent
+// context budget, React Compiler coverage of the changed client files).
 // A dependency change also gets the unused-patch install check below. CI still
 // runs the full test suites and the jobs listed in the summary.
 //
@@ -225,6 +225,21 @@ const CODE = /\.(?:[cm]?[jt]sx?|astro)$/;
 const TEST = /\.test\.[cm]?[jt]sx?$/;
 // CI runs the .github/scripts tests with `node --test`; vitest passes a failing node:test file.
 const NODE_TEST = /^\.github[/\\]scripts[/\\]/;
+const fileName = (file: string) =>
+  file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1);
+
+export const shouldRunStructureCheck = (files: ReadonlyArray<string>) =>
+  files.some(
+    (file) =>
+      CODE.test(file) ||
+      fileName(file) === "package.json" ||
+      /^tsconfig(?:\.[^/\\]+)?\.json$/i.test(fileName(file)) ||
+      file === "pnpm-workspace.yaml" ||
+      file === "scripts/ci/repository-structure-policy.json" ||
+      file === "scripts/ci/check-repository-structure.mjs" ||
+      file.startsWith("scripts/ci/structure"),
+  );
+
 export const splitTests = (tests: Iterable<string>) => {
   const all = [...tests];
   return {
@@ -365,7 +380,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   }
   for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
-  if (affected.includes("t3")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
+  if (affected.includes("t3"))
+    tests.add("apps/server/src/provider/host/AgentContextBudget.test.ts");
   const { vitestTests, nodeTests } = splitTests(tests);
 
   // React Compiler coverage compiles every client source file, so run only the
@@ -407,6 +423,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const runKnip = files.some(
     (file) => CODE.test(file) || path.basename(file) === "package.json" || file === "knip.jsonc",
   );
+  // Structure policy is repo-wide. Any code, manifest, workspace, tsconfig, or
+  // structure-scanner change can introduce a cycle, rank inversion, or stale ratchet.
+  const runStructure = shouldRunStructureCheck(files);
   // CI runs knip:check as a task that depends on one script per pass. The passes
   // do not depend on each other, so they run side by side here.
   const rootPackage = yield* fs
@@ -518,6 +537,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...(runKnip
       ? knipPasses.map((args, index) => command(`knip ${index + 1}/${knipPasses.length}`, args))
       : []),
+    ...(runStructure
+      ? [command("check:structure", ["exec", "node", "scripts/ci/check-repository-structure.mjs"])]
+      : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
@@ -601,6 +623,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   if (ciOnly.length > 0) summary.push(`  CI also runs: ${ciOnly.join(", ")}`);
   if (!runPatchCheck) summary.push("  unused patch check skipped: no dependency files changed");
   if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
+  if (!runStructure) summary.push("  check:structure skipped: no code or structure policy changed");
   yield* Console.log(`\n${summary.join("\n")}`);
 
   if (results.some((result) => result.outcome !== "pass")) return false;

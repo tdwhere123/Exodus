@@ -16,8 +16,8 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import * as ServerSettings from "../../serverSettings.ts";
-import * as ThreadManagementService from "../ThreadManagementService.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
+import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
@@ -30,46 +30,46 @@ import { layerNoScratchProjects } from "../../exodus/authorization/Authorization
 import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
-import * as CheckpointCaptureService from "../CheckpointCaptureService.ts";
-import * as CheckpointService from "../CheckpointService.ts";
-import * as CheckpointRollbackService from "../CheckpointRollbackService.ts";
-import * as CommandPolicy from "../CommandPolicy.ts";
-import * as CommandReceiptStore from "../CommandReceiptStore.ts";
-import * as ContextHandoffService from "../ContextHandoffService.ts";
-import * as EffectOutbox from "../EffectOutbox.ts";
-import * as EffectWorker from "../EffectWorker.ts";
-import * as EventSink from "../EventSink.ts";
-import * as ThreadViewers from "../ThreadViewers.ts";
-import * as EventStore from "../EventStore.ts";
+import * as CheckpointCaptureService from "../checkpoints/CheckpointCaptureService.ts";
+import * as CheckpointService from "../checkpoints/CheckpointService.ts";
+import * as CheckpointRollbackService from "../checkpoints/CheckpointRollbackService.ts";
+import * as CommandPolicy from "../policy/CommandPolicy.ts";
+import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
+import * as ContextHandoffService from "../continuity/ContextHandoffService.ts";
+import * as EffectOutbox from "../journal/EffectOutbox.ts";
+import * as EffectWorker from "../effects/EffectWorker.ts";
+import * as EventSink from "../commit/EventSink.ts";
+import * as ThreadViewers from "../live/ThreadViewers.ts";
+import * as EventStore from "../journal/EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as Orchestrator from "../Orchestrator.ts";
-import * as ProjectionStore from "../ProjectionStore.ts";
-import * as ProjectStore from "../ProjectStore.ts";
-import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
-import * as ProviderAuthService from "../../provider/ProviderAuthService.ts";
+import * as Orchestrator from "../commands/Orchestrator.ts";
+import * as ProjectionStore from "../projection/ProjectionStore.ts";
+import * as ProjectStore from "../projects/ProjectStore.ts";
+import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
+import * as ProviderAuthService from "../../provider/credentials/ProviderAuthService.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as ProviderContinuationService from "../ProviderContinuationService.ts";
-import * as ProviderEventIngestor from "../ProviderEventIngestor.ts";
-import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
-import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
-import * as ProviderRuntimeRecoveryService from "../ProviderRuntimeRecoveryService.ts";
-import * as ProviderSessionManager from "../ProviderSessionManager.ts";
+import * as ProviderContinuationService from "../reactions/ProviderContinuationService.ts";
+import * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
+import * as ProviderInstallationGate from "../../provider/installation/ProviderInstallationGate.ts";
+import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
+import * as ProviderRuntimeRecoveryService from "../reactions/ProviderRuntimeRecoveryService.ts";
+import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
-import * as ProviderSwitchService from "../ProviderSwitchService.ts";
-import * as ProviderTurnControlService from "../ProviderTurnControlService.ts";
-import * as ProviderTurnStartService from "../ProviderTurnStartService.ts";
-import * as ProviderTurnStartServiceTestkit from "../ProviderTurnStartService.testkit.ts";
+import * as ProviderSwitchService from "../sessions/ProviderSwitchService.ts";
+import * as ProviderTurnControlService from "../execution/ProviderTurnControlService.ts";
+import * as ProviderTurnStartService from "../execution/ProviderTurnStartService.ts";
+import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartService.testkit.ts";
 import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
-import * as RunExecutionService from "../RunExecutionService.ts";
-import * as RunFinalizationService from "../RunFinalizationService.ts";
-import * as ThreadTitleRegenerationService from "../ThreadTitleRegenerationService.ts";
-import * as RuntimePolicy from "../RuntimePolicy.ts";
+import * as RunExecutionService from "../execution/RunExecutionService.ts";
+import * as RunFinalizationService from "../execution/RunFinalizationService.ts";
+import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegenerationService.ts";
+import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
-import * as TurnItemPositionStore from "../TurnItemPositionStore.ts";
-import * as RuntimeRequestService from "../RuntimeRequestService.ts";
-import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
-import * as ThreadForkService from "../ThreadForkService.ts";
+import * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
+import * as RuntimeRequestService from "../execution/RuntimeRequestService.ts";
+import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import * as ThreadForkService from "../continuity/ThreadForkService.ts";
 import {
   runOrchestratorV2Scenario,
   type OrchestratorV2ScenarioStepError,
@@ -97,7 +97,6 @@ export function makeReplayServerConfig(
     });
     const stateDir = path.join(baseDir, "userdata");
     const logsDir = path.join(stateDir, "logs");
-    const providerLogsDir = path.join(logsDir, "provider");
     const terminalLogsDir = path.join(logsDir, "terminals");
     const attachmentsDir = path.join(stateDir, "attachments");
     const environmentThemesDir = path.join(stateDir, "themes");
@@ -107,7 +106,6 @@ export function makeReplayServerConfig(
     for (const directory of [
       stateDir,
       logsDir,
-      providerLogsDir,
       terminalLogsDir,
       attachmentsDir,
       environmentThemesDir,
@@ -160,8 +158,6 @@ export function makeReplayServerConfig(
       logsDir,
       serverLogPath: path.join(logsDir, "server.log"),
       serverTracePath: path.join(logsDir, "server.trace.ndjson"),
-      providerLogsDir,
-      providerEventLogPath: path.join(providerLogsDir, "events.log"),
       terminalLogsDir,
       anonymousIdPath: path.join(stateDir, "anonymous-id"),
       environmentIdPath: path.join(stateDir, "environment-id"),

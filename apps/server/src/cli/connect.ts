@@ -51,7 +51,7 @@ import {
   isProcessAlive,
   readLiveServerRuntimeState,
   readPersistedServerRuntimeState,
-} from "../serverRuntimeState.ts";
+} from "../host/startup/serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as RunningServer from "./runningServer.ts";
 import { resolveHostCliHint } from "./invocation.ts";

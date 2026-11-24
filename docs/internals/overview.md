@@ -45,14 +45,14 @@ select known environment-local checkouts; the group itself does not store inheri
 ## Durable intent and side effects
 
 Orchestration state is decided as events, and projections are the source of truth once they apply
-them. The [v2 orchestrator](../../apps/server/src/orchestration-v2/Orchestrator.ts) serializes commands and
+them. The [v2 orchestrator](../../apps/server/src/orchestration-v2/commands/Orchestrator.ts) serializes commands and
 decides events without performing provider or filesystem work.
-[EventSink](../../apps/server/src/orchestration-v2/EventSink.ts) commits events, persisted projections,
+[EventSink](../../apps/server/src/orchestration-v2/commit/EventSink.ts) commits events, persisted projections,
 the accepted command receipt, and outbox effects in one database transaction. Subscribers receive
 events after that commit. This keeps command retries idempotent and prevents a persisted projection
 from getting ahead of the event log.
 
-The [effect worker](../../apps/server/src/orchestration-v2/EffectWorker.ts) performs side effects
+The [effect worker](../../apps/server/src/orchestration-v2/effects/EffectWorker.ts) performs side effects,
 after intent has been recorded, then feeds results back into orchestration. A command acknowledgement
 therefore means the intent committed, not that the provider, checkpoint, or other follow-up work
 finished. Keep external I/O out of command decisions and the database transaction. Effects tied to
@@ -60,7 +60,7 @@ a lost provider process cannot simply replay; recovery retires them before admit
 
 The event log only keeps what live readers need: about a day of history for reconnect replay and
 command-id retries.
-[ProjectionMaintenance](../../apps/server/src/orchestration-v2/ProjectionMaintenance.ts) deletes
+[ProjectionMaintenance](../../apps/server/src/orchestration-v2/projection/ProjectionMaintenance.ts) deletes
 older events the projections cover, so projections cannot be rebuilt from the log. It keeps each
 stream's newest event (high-water marks, stream versions, snapshot sequences), `thread.created`
 (the legacy importer's marker), every `running` run update (Codex usage history reads the first
@@ -80,7 +80,7 @@ what the newest client sends.
 
 A provider turn ending and its follow-up work settling are separate milestones. Orchestration
 records provider turn and run state independently from
-[run finalization](../../apps/server/src/orchestration-v2/RunFinalizationService.ts). A late
+[run finalization](../../apps/server/src/orchestration-v2/execution/RunFinalizationService.ts). A late
 checkpoint or diff must not extend the recorded provider duration or keep the client showing
 provider work as active. PR discovery after completion also checks that the checkout still matches
 the thread's non-default branch and that a newer run is not active.
@@ -115,10 +115,10 @@ a file rewind there restores the repositories alone. `TaskFolders` owns every ch
 and removal keeps any checkout the single-worktree rules would keep.
 
 Thread settlement is server-owned. The
-[settlement service](../../apps/server/src/orchestration-v2/ThreadSettlementService.ts) evaluates PR
+[settlement service](../../apps/server/src/orchestration-v2/reactions/ThreadSettlementService.ts) evaluates PR
 and inactivity settings without a connected client. Merge notifications invalidate cached PR state
 and trigger a check. A merge outside T3, such as an agent running `gh pr merge`, sends no
-notification, so the [PR sync reactor](../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts)
+notification, so the [PR sync reactor](../../apps/server/src/orchestration-v2/reactions/PullRequestSyncReactor.ts)
 re-reads a thread's open links when a run that ran a merge or close command ends. Each forge's
 definition names its CLI's commands in `changeRequestCloseCommand`. The guarded
 `thread.auto-settle` command rejects newer activity, explicit settlement overrides, and live or

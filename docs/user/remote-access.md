@@ -252,11 +252,10 @@ The remote host must be Linux or an Apple Silicon Mac with `curl` or `wget`,
 `tar`, `sha256sum` or `shasum`, and [provider setup](./install.md#providers).
 The first launch downloads T3 Code's server to `~/.t3/runtime` on the host, so
 it takes longer than later ones.
-Provider CLIs must be on the `PATH` of a non-interactive login shell there;
-check with:
+Pi must be on the `PATH` of a non-interactive login shell there; check with:
 
 ```bash
-ssh user@example.com 'sh -lc "command -v claude codex"'
+ssh user@example.com 'sh -lc "command -v pi"'
 ```
 
 T3 Code cannot answer a second sign-in prompt such as a Duo code. On macOS and
@@ -281,8 +280,7 @@ Sharing & access** on the host, or on a headless host with `t3 auth session list
 `t3 auth session revoke <id>`. A desktop that can still sign in over SSH pairs
 again on its next connect.
 
-For Antigravity's Google callback on a remote host, see
-[remote sign-in](./providers-antigravity.md#sign-in-from-a-remote-device).
+For Pi on a remote or headless host, see [Set up Pi](./providers-pi.md#set-up-pi).
 
 ## Browser on a remote environment
 

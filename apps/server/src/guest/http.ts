@@ -26,8 +26,8 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 
-import { eventStreamResponse } from "../eventStreamResponse.ts";
-import { assetFileResponse, downloadContentDisposition } from "../http.ts";
+import { eventStreamResponse } from "../http/eventStreamResponse.ts";
+import { assetFileResponse, downloadContentDisposition } from "../http/http.ts";
 import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
 
 const NO_STORE = { "cache-control": "no-store" };

@@ -22,6 +22,7 @@ import {
   gitLines,
   ignoredCheckInputs,
   runSteps,
+  shouldRunStructureCheck,
   splitTests,
   type Step,
 } from "./check-changed.ts";
@@ -147,13 +148,13 @@ describe("check:changed", () => {
   it("runs the .github/scripts node:test files with node --test, not vitest", () => {
     assert.deepStrictEqual(
       splitTests([
-        "apps/server/src/ws.test.ts",
+        "apps/server/src/ws/ws.test.ts",
         ".github/scripts/ci-changes.test.cjs",
         ".github\\scripts\\thread-transfer-report.test.cjs",
         "scripts/check-changed.test.ts",
       ]),
       {
-        vitestTests: ["apps/server/src/ws.test.ts", "scripts/check-changed.test.ts"],
+        vitestTests: ["apps/server/src/ws/ws.test.ts", "scripts/check-changed.test.ts"],
         nodeTests: [
           ".github/scripts/ci-changes.test.cjs",
           ".github\\scripts\\thread-transfer-report.test.cjs",
@@ -203,7 +204,8 @@ describe("check:changed", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
     for (const file of [
-      "apps/server/src/orchestration-v2/ThreadSettlementService.ts",
+      "apps/server/src/orchestration-v2/reactions/ThreadSettlementService.ts",
+      "apps/server/src/orchestration-v2/projection/shell/shellQueries.ts",
       "apps/server/src/persistence/Migrations/054_ProjectionThreadsAutoSettleDisabledAt.ts",
       "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
       "apps/desktop/src/backend/DesktopBackendManager.ts",
@@ -214,7 +216,8 @@ describe("check:changed", () => {
       assert.isTrue(launches(file), file);
     }
     for (const file of [
-      "apps/server/src/orchestration-v2/ThreadSettlementService.test.ts",
+      "apps/server/src/orchestration-v2/reactions/ThreadSettlementService.test.ts",
+      "apps/server/src/orchestration-v2/projection/shell/shellQueries.test.ts",
       "apps/web/src/components/chat/ChatView.tsx",
       "apps/desktop/src/updates/DesktopRemoteUpdates.ts",
       "packages/contracts/src/orchestration.ts",
@@ -483,9 +486,34 @@ it("checks changed source paths through the Windows launcher", () => {
   });
   expect(calls.some(({ args }) => args[0] === "fmt" && args.includes(project.source))).toBe(true);
   expect(calls.some(({ args }) => args[0] === "run" && args.includes("typecheck"))).toBe(true);
+  expect(calls.map(({ args }) => args)).toContainEqual([
+    "exec",
+    "node",
+    "scripts/ci/check-repository-structure.mjs",
+  ]);
   expect(calls.some(({ args }) => args[0] === "install")).toBe(false);
   expect(result.stdout).toContain("fixture stdout: lint");
   expect(result.stdout).toContain("fixture stderr: lint");
+});
+
+it("runs the repository structure check for workspace and tsconfig changes", () => {
+  assert.isTrue(shouldRunStructureCheck(["pnpm-workspace.yaml"]));
+  assert.isTrue(shouldRunStructureCheck(["apps/server/tsconfig.json"]));
+  assert.isTrue(shouldRunStructureCheck(["tsconfig.base.json"]));
+  assert.isTrue(shouldRunStructureCheck(["tsconfig.effect.json"]));
+  assert.isTrue(shouldRunStructureCheck(["apps/web/tsconfig.base.json"]));
+  assert.isFalse(shouldRunStructureCheck(["apps/web/my-tsconfig.json"]));
+  assert.isFalse(shouldRunStructureCheck(["docs/handbook/README.md"]));
+});
+
+it("runs the repository structure check when only the structure policy changes", () => {
+  using project = launcherFixture();
+  project.write("scripts/ci/repository-structure-policy.json", "{}\n");
+  const result = project.run();
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  const commands = project.calls().map(({ args }) => args);
+  expect(commands).toContainEqual(["exec", "node", "scripts/ci/check-repository-structure.mjs"]);
+  expect(commands.some((args) => args[0] === "lint")).toBe(false);
 });
 
 it("lints an Astro component and runs knip when only it changed", () => {

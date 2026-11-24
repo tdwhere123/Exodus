@@ -12,7 +12,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { checkOptions } from "./options.ts";
 import { type StepReferences, stepReferences } from "./runReferences.ts";
-import type { WorkflowDefinition } from "./workflow.ts";
 import { WorkflowForge } from "./WorkflowForge.ts";
 import type { WorkflowError, WorkflowInputError } from "./Workflows.ts";
 import type {
@@ -362,7 +361,15 @@ const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 export const store = { entry, entries, transaction };
 
 /** A workflow by its name or its definition, wherever one is named. */
-export type WorkflowName = string | Pick<WorkflowDefinition, "name">;
+export type WorkflowName = string | { readonly name: string };
+
+/** A workflow handle with the identity and payload type `start` needs. */
+export interface WorkflowReference<P = never> {
+  readonly "~types"?: { readonly payload: (payload: P) => void };
+  readonly name: string;
+  readonly version: number;
+}
+
 const nameOf = (workflow: WorkflowName) =>
   typeof workflow === "string" ? workflow : workflow.name;
 
@@ -398,7 +405,7 @@ export const signal = (
  * `step` or `onEnd` only; to wait for the run's result, use `invoke` in the body instead.
  */
 export const start = <P>(
-  workflow: WorkflowDefinition<P>,
+  workflow: WorkflowReference<P>,
   payload: P,
   options: { readonly key: string },
 ) =>

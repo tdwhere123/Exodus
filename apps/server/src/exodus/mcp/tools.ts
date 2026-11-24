@@ -11,7 +11,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";

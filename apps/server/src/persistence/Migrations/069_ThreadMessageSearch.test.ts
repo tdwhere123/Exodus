@@ -4,7 +4,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { rebuildMessageSearch } from "../../orchestration-v2/messageSearchIndex.ts";
+import { rebuildMessageSearch } from "../../orchestration-v2/history/messageSearchIndex.ts";
 import { runMigrations } from "../Migrations.ts";
 
 const layer = it.layer(NodeSqliteClient.layer({ filename: ":memory:" }));

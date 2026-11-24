@@ -1,4 +1,4 @@
-# B4R2 — 服务端五大宿主拆解、10 级无环目录拓扑与 AST 结构守卫
+# B4R2 — 服务端五大宿主拆解、12 级无环目录拓扑与 AST 结构守卫
 
 | 状态        | 依赖 | 实现                                                                                    | 评审                   |
 | ----------- | ---- | --------------------------------------------------------------------------------------- | ---------------------- |
@@ -8,23 +8,25 @@
 
 ## 目标
 
-在 `B4R1` 清空死模块与退役协议后的干净基线上，切断服务端现存 3 条运行时循环依赖，按单切片 ≤800 行语义变更将 `Orchestrator`（17,252 行）、`ProjectionStore`（10,074 行）、`provider-pi/adapter`（4,743 行）、`mcp`（`OrchestratorMcpService` 3,996 行 + `McpHttpServer` 1,442 行）与 `ws`（3,464 行）拆解为清晰的高内聚领域模块；建立 10 级单向无环 `orchestration-v2/` 目录拓扑并归拢 `apps/server/src/` 顶层 43 个散落文件（消除 `utils/`）；并行完成零冲突的早期顶层清理（非 Pi 文档、技能归位、README/品牌残余）；最后落地基于真实 TS/JS AST 与 export-map 解析的 `pnpm check:structure` 守卫与单向棘轮，为 `B4R3` 包边界重整和 `B5–B14` 奠定干净边界。
+在 `B4R1` 清空死模块与退役协议后的干净基线上，切断服务端现存 3 条运行时循环依赖，按单切片 ≤800 行语义变更将 `Orchestrator`（17,252 行）、`ProjectionStore`（10,074 行）、`provider-pi/adapter`（4,743 行）、`mcp`（`OrchestratorMcpService` 3,996 行 + `McpHttpServer` 1,442 行）与 `ws`（3,464 行）拆解为清晰的高内聚领域模块；建立 12 级（Rank 0..11）单向无环 `orchestration-v2/` 目录拓扑并归拢 `apps/server/src/` 顶层 43 个散落文件（消除 `utils/`）；并行完成零冲突的早期顶层清理（非 Pi 文档、技能归位、README/品牌残余）；最后落地基于真实 TS/JS AST 与 export-map 解析的 `pnpm check:structure` 守卫与单向棘轮，为 `B4R3` 包边界重整和 `B5–B14` 奠定干净边界。
 
 ## 拆解、目录拓扑与并发铁律
 
 - **不造新抽象层**：保持“单一事务/状态/鉴权宿主 + 无多余 Service/Interface 包装的领域决策函数/只读查询模块/静态路由组”。新提取的模块**直接落位到目标领域目录**，避免先平铺再搬家。
-- **严格单向无环 DAG（`orchestration-v2/` 10 级上限）**：
+- **严格单向无环 DAG（`orchestration-v2/` 12 级，Rank 0..11；`pnpm check:structure` 已核验零环、零向上边、零同级跨目录例外）**：
   - **Rank 0**：`policy/`、`history/`、`workflow-files/`
-  - **Rank 1**：`journal/`、`projects/`、`live/`（含 `ThreadCommandExecutor` 锁原语）
-  - **Rank 2**：`projection/`（含 `projection/queries/`）、`streams/`
-  - **Rank 3**：`commit/`（`EventSink`、`RunMetrics`）
-  - **Rank 4**：`sessions/`、`checkpoints/`
-  - **Rank 5**：`execution/`、`continuity/`（`continuity` 低于 `execution`）
-  - **Rank 6**：`commands/`（`Orchestrator` 宿主 + 拆出的命令域模块 + `ThreadDeletion`）
-  - **Rank 7**：`threads/`（调用命令或读服务的上层线程服务）
-  - **Rank 8**：`reactions/`、`effects/`（`EffectWorker`、`ResourceCleanupService`；仅 worker 解释 committed outbox）
-  - **Rank 9**：`transport/http.ts`、`runtimeLayer.ts`（装配根）、`testkit/`（生产零导入）
-  - **同级跨目录默认禁止互导**，跨边界外部依赖（Exodus 授权、provider 装配、传输入口）只允许显式白名单边。
+  - **Rank 1**：`journal/`、`projects/`（`RuntimePolicy` 落在项目域，作为执行前的低层输入）、`live/`
+  - **Rank 2**：`projection/`（含 `projection/queries/`、`projection/apply/`、`projection/shell/`）
+  - **Rank 3**：`commit/`（`EventSink`、`ThreadCommandExecutor` 锁原语：命令提交与锁和事件同事务，故在 commit 而非 `live/`）、`streams/`（实时流与 commit 同级、低于 sessions）
+  - **Rank 4**：`sessions/`（`CommandOutputHub`、`ProviderSessionManager`：会话作用域的输出与适配器，高于 streams/commit）
+  - **Rank 5**：`checkpoints/`、`continuity/`（严格低于 Rank 6 `execution/`；`forbiddenEdges` 禁止 `continuity → execution`）
+  - **Rank 6**：`execution/`（回合启动/控制/收尾；可依赖 checkpoint 与 continuity，反向禁止）
+  - **Rank 7**：`commands/`（`Orchestrator` 宿主 + 拆出的命令域模块 + `ThreadDeletion`）
+  - **Rank 8**：`threads/`（调用命令或读服务的上层线程服务）
+  - **Rank 9**：`reactions/`（结算/恢复/PR 同步；严格低于 Rank 10 `effects/`，反应读取提交结果但不驱动 effect worker）
+  - **Rank 10**：`effects/`（`EffectWorker`、`ResourceCleanupService`；仅 worker 解释 committed outbox）
+  - **Rank 11**：`transport/`、`runtimeLayer.ts`（装配根）、`testkit/`（生产零导入）
+  - **同级跨目录默认禁止互导**（`forbidSameRankCrossBucket: true`，`allowedSameRankEdges: []`），**零向上边**（`allowedUpwardEdges: []`）。跨边界外部依赖（Exodus 授权、provider 装配、传输入口）只允许显式白名单边。
 - **服务端根部归拢（`apps/server/src/`）**：根部仅保留 `bin.ts`、`binMain.ts`、`binCli.ts`、`server.ts`、`config.ts`；其余 38 个散落文件在 `B4R2f` 纯移动提交中按族归入 `cli/`、`host/{startup,service,filesystem}/`、`process/`、`http/`、`ws/`、`attachments/`、`settings/`、`observability/`、`workspace/`、`persistence/maintenance/`（`storageCleanup` 标注为高层维护消费方，底层 SQLite 禁引）、`preview/`（`zipArchive`）、`resourceTelemetry/`（吸收 `utils/subscribeBeforeSnapshot` 并删除 `apps/server/src/utils/`）。
 - **单切片预算与内存纪律**：语义切片目标 15–25 分钟、≤800 行（超 1,200 行拆薄），各自在自身 worktree 跑通受影响包定向检查；可同时扇出 5–8 个写集完全互斥的编码 worktree，但 WSL2 11 GB 内存下保持**共享 1 个重型 `effect-tsgo`/测试槽位**。纯目录移动单独提交，零逻辑混改。
 
@@ -77,7 +79,7 @@
 ## 验收
 
 - **S36（服务端半程闭环，完整 S36 随 `B4R3` 最终关闭）**：
-  - 3 条运行时环依赖清零；五大单体完成解耦且零空壳透传层；`orchestration-v2/` 10 级拓扑与 `apps/server/src/` 顶层归拢到位（`apps/server/src/utils/` 清零）；`pnpm check:structure` 全绿并附正反夹具测试。
+  - 3 条运行时环依赖清零；五大单体完成解耦且零空壳透传层；`orchestration-v2/` 12 级（Rank 0..11）拓扑与 `apps/server/src/` 顶层归拢到位（`apps/server/src/utils/` 清零）；`pnpm check:structure` 全绿并附正反夹具测试。
   - **可独立演进证明**：明确列出 `B5` 改队列 claim、`B6` 改时间线窗口与交接、`B8` 改完成唤醒策略、`B12` 观察 PR 变更各自的独立落点文件，证明均无需改他域命令分支、复制鉴权、另开 SQLite 事务或在 WS 追加后置副作用。
   - `S01–S05`、`S07–S10` 及 `S06`/`S31`/`S34` 已落地前置子场景与保留能力核心回归全绿，独立串行全量门禁全绿。
 

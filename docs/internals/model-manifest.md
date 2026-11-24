@@ -1,6 +1,6 @@
 # Model manifest
 
-The [bundled manifest](../../apps/server/src/provider/model-manifest.json) allows
+The [bundled manifest](../../apps/server/src/provider/catalog/model-manifest.json) allows
 offline startup; fetching it from `main` lets model metadata change between
 releases. Failed fetches or invalid data preserve the last usable manifest.
 Remote data must pass both catalog-reference validation and the owning provider's
@@ -13,7 +13,7 @@ file changes. Fetch time cannot establish which copy contains the newer edit.
 Generic catalog data describes presentation and capabilities. Each provider owns
 its adapter schema and dispatch mappings. Providers never read the manifest
 itself: the server exposes each driver's entry through the
-[`ModelCatalog`](../../packages/provider-core/src/server/ModelCatalog.ts) port,
+[`ModelCatalog`](../../packages/provider-core/src/server/catalog/ModelCatalog.ts) port,
 and compatibility policies stay with the server. Claude uses the manifest for its entire
 built-in catalog. Adding a model with an existing capability profile is a JSON
 edit; a new profile is needed only for a new capability combination. Codex still

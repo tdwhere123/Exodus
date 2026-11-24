@@ -44,8 +44,7 @@ Attach up to 100 files per message. Each image can be up to 10 MiB, with at most
 50 MiB each, subject to the environment's upload support and limit. The agent
 receives them on the environment's machine. Provider and model limits still
 apply, including images already in the conversation. A video attachment gives
-the agent a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments)
-sends supported videos to Gemini models as video.
+the agent a file path.
 
 Uploads begin when you add an attachment. All uploads must finish before the
 message can send. Retry or remove a failed upload. On web and desktop, reloading
@@ -71,8 +70,7 @@ the opposite action: it steers when your default is Queue and queues when your
 default is Steer.
 A slash command such as `/compact` or `/context` waits for the current turn to
 finish, because a command steered into a turn would replace the agent's task.
-Sending a queued command now moves it to the front of the queue. [Goal](#goals)
-commands are the exception: some can stop the current turn.
+Sending a queued command now moves it to the front of the queue.
 If your **Send shortcut** requires `Cmd+Enter` or `Ctrl+Enter`, that shortcut uses
 your default follow-up behavior; add **Shift** to use the opposite action. This
 applies only to multiline messages when you choose the multiline send option.
@@ -114,8 +112,7 @@ device until you sign back into the same account.
 ## Custom models
 
 On web and desktop, use Settings → Providers → **Models** to add an unlisted model with a custom
-name and options. Only options supported by the provider integration affect turns. Antigravity
-uses its account catalog and does not support custom models.
+name and options. Only options supported by the provider integration affect turns.
 
 To rename a built-in model on every client, edit the server's `settings.json` in its `userdata`
 directory. Add a custom model entry with the built-in model ID and a new name under that provider
@@ -124,8 +121,8 @@ instance:
 ```json
 {
   "providerInstances": {
-    "codex": {
-      "driver": "codex",
+    "pi": {
+      "driver": "pi",
       "config": { "customModels": [{ "slug": "gpt-5.5", "name": "Team GPT" }] }
     }
   }
@@ -324,27 +321,6 @@ composer to keep the current session instead.
 On web and desktop, turn on **Context window** in **Settings → Appearance →
 Thread details** to see context usage in the thread details card. It appears
 once the provider reports usage.
-
-Claude instances can also compact idle threads for you. See
-[compact long conversations](./providers-claude.md#compact-long-conversations).
-
-## Goals
-
-With Codex, Claude, and OpenCode 2.2.5 or later, send `/goal` followed by what "done" means, for example
-`/goal all tests in packages/api pass`. The agent keeps working across turns
-until it judges the goal met. The thread shows **Goal** while it works, and a
-line at the end of the thread (above the composer on mobile) shows the goal and
-its progress.
-
-- `/goal` alone shows the current goal. `/goal clear` removes it.
-- Codex and OpenCode also support `/goal pause` and `/goal resume`. Stopping
-  their goal pauses it. Codex also pauses when its work ends without meeting the goal.
-- Stopping Claude ends the current turn, but the goal stays set. Claude checks it
-  again at the end of your next message.
-- Sending a new goal, or `/goal resume`, while the agent works stops the current
-  turn and starts the goal, unless you queue it. `/goal clear` and `/goal pause`
-  stop the turn only when it is working on the goal. Other goal commands wait for
-  the turn to end.
 
 ## Context in your message
 

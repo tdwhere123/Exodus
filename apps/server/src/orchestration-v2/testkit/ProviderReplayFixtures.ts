@@ -8,7 +8,7 @@ import * as Path from "effect/Path";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import { readProviderReplayTranscript } from "@t3tools/provider-testing/replayTranscript";
-import type { ProviderInstanceRegistry } from "../../provider/ProviderInstanceRegistry.ts";
+import type { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { provideDeterministicTestRuntime } from "./DeterministicRuntime.ts";
 import { ORCHESTRATOR_REPLAY_FIXTURES } from "./fixtures/index.ts";
 import {

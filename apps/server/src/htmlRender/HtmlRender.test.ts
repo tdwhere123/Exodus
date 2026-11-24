@@ -18,7 +18,7 @@ import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
-import { resolveAttachmentPathById } from "../attachmentStore.ts";
+import { resolveAttachmentPathById } from "../attachments/attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import { HtmlRenderBrowserError } from "./headlessChrome.ts";

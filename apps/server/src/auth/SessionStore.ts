@@ -25,10 +25,6 @@ import * as Option from "effect/Option";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
-import type {
-  ServerAuthInternalError,
-  ServerAuthInvalidCredentialError,
-} from "./EnvironmentAuth.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import {
@@ -418,21 +414,15 @@ export class SessionStore extends Context.Service<
       readonly renewalWindow?: Duration.Duration;
     }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
     /** Trades a renewable token, even an expired one, for a fresh token on the same session. */
-    readonly renew: (
+    readonly renew: <E = never>(
       token: string,
       input: {
         readonly proofKeyThumbprint: string;
         readonly ttl: Duration.Duration;
         readonly renewalWindow: Duration.Duration;
-        readonly consumeProof: Effect.Effect<
-          void,
-          ServerAuthInvalidCredentialError | ServerAuthInternalError
-        >;
+        readonly consumeProof: Effect.Effect<void, E>;
       },
-    ) => Effect.Effect<
-      IssuedSession,
-      SessionCredentialError | ServerAuthInvalidCredentialError | ServerAuthInternalError
-    >;
+    ) => Effect.Effect<IssuedSession, SessionCredentialError | E>;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
     /**
      * Moves a live session's expiry to `expiresAt` unless it is already within `step` of it, and

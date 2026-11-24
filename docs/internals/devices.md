@@ -106,7 +106,7 @@ a shim directory to the provider's PATH. The CLI installs on the environment
 server even when that server cannot run simulators. Hosts start on demand.
 
 That environment is fixed when the provider subprocess spawns, so
-[`prepareMcpSession`](../../apps/server/src/orchestration-v2/ProviderSessionManager.ts)
+[`prepareMcpSession`](../../apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts)
 starts agent-device only when device support and agent access have both been
 enabled, the session has the `device` capability, and the machine can run at
 least one platform. Starting it later from `device_open` would leave the
@@ -125,7 +125,7 @@ its agent-device session, which quits the app that session opened and releases t
 
 Agents choose between these tools and ssh before they open anything, so
 sessions that hold `device` get a short block from
-[`orchestrationInstructions.ts`](../../packages/provider-core/src/server/orchestrationInstructions.ts)
+[`orchestrationInstructions.ts`](../../packages/provider-core/src/server/sessions/orchestrationInstructions.ts)
 through their adapter's instruction channel. It points simulator and emulator UI
 work on local and SSH hosts at the tools; `simctl`, `adb` and ssh stay
 available for what the tools do not cover. Pi and Muse do not send it yet.

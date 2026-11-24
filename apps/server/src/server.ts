@@ -1,14 +1,13 @@
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import * as Random from "effect/Random";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
-import * as StorageCleanup from "./storageCleanup.ts";
-import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
-import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
-import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
+import * as StorageCleanup from "./persistence/maintenance/storageCleanup.ts";
+import * as PullRequestSyncReactor from "./orchestration-v2/reactions/PullRequestSyncReactor.ts";
+import * as PullRequestWatchReactor from "./orchestration-v2/reactions/PullRequestWatchReactor.ts";
+import * as DelegatedTaskQuestionReactor from "./orchestration-v2/reactions/DelegatedTaskQuestionReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 // Effect wraps this raw Node HTTP server after its startup and write-error guards attach.
@@ -36,16 +35,16 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as NonBlockingSpawner from "./process/NonBlockingSpawner.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
-import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
-import * as ServerHttp from "./http.ts";
+import { withRootRequestSpans, withUntracedRequests } from "./http/http.ts";
+import * as ServerHttp from "./http/http.ts";
 import {
   guardHttpResponseWriteErrors,
   keepIdleConnections,
   rejectRequestsUntilServing,
-} from "./httpResponseErrorGuard.ts";
+} from "./http/httpResponseErrorGuard.ts";
 import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
-import { fixPath } from "./os-jank.ts";
-import * as Ws from "./ws.ts";
+import { fixPath } from "./process/os-jank.ts";
+import * as Ws from "./ws/ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
@@ -66,16 +65,14 @@ import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts";
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
-import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
-import * as ModelManifest from "./provider/ModelManifest.ts";
-import * as ResetCreditCoordinator from "./provider/resetCreditCoordinator.ts";
-import * as EventNdjsonLogger from "./provider/EventNdjsonLogger.ts";
+import * as ServerLifecycleEvents from "./host/startup/serverLifecycleEvents.ts";
+import * as ModelManifest from "./provider/catalog/ModelManifest.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
-import * as DocumentText from "./provider/DocumentText.ts";
+import * as ProviderHostLive from "./provider/host/ProviderHostLive.ts";
+import * as DocumentText from "./attachments/DocumentText.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
-import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
+import * as NativeChildWorkQuery from "./orchestration-v2/execution/NativeChildWorkQuery.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -83,8 +80,8 @@ import { BUILT_IN_SOURCE_CONTROL_DRIVER_LIST } from "./sourceControl/sourceContr
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
-import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
-import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
+import * as ProviderInstanceRegistryHydration from "./provider/registry/ProviderInstanceRegistryHydration.ts";
+import * as ProjectSettingsOverrideSweep from "./provider/installation/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
@@ -107,22 +104,22 @@ import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
-import * as ProcessRunner from "./processRunner.ts";
+import * as ProcessRunner from "./process/processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
-import * as EnvironmentTheme from "./environmentTheme.ts";
-import * as Keybindings from "./keybindings.ts";
-import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
-import * as ServerOwnership from "./serverOwnership.ts";
+import * as EnvironmentTheme from "./settings/environmentTheme.ts";
+import * as Keybindings from "./settings/keybindings.ts";
+import * as ServerRuntimeStartup from "./host/startup/serverRuntimeStartup.ts";
+import * as ServerOwnership from "./host/service/serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
-import * as ServerSettings from "./serverSettings.ts";
+import * as ServerSettings from "./settings/serverSettings.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";
-import * as ProviderInstallation from "./provider/providerInstallation.ts";
-import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
-import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
-import * as ProviderUsageLimitsIngestion from "./provider/ProviderUsageLimitsIngestion.ts";
+import * as ProviderInstallation from "./provider/installation/providerInstallation.ts";
+import * as ProviderInstallationGate from "./provider/installation/ProviderInstallationGate.ts";
+import * as ProviderAdapterRegistry from "./orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderRegistry from "./provider/registry/ProviderRegistry.ts";
+import * as ProviderUsageLimitsIngestion from "./provider/catalog/ProviderUsageLimitsIngestion.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
@@ -206,20 +203,23 @@ import * as ProcessGroupMetrics from "./resourceTelemetry/ProcessGroupMetrics.ts
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
-import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
+import * as ThreadViewers from "./orchestration-v2/live/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
-import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
-import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
-import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
-import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
-import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
-import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
-import * as RunFinalizationService from "./orchestration-v2/RunFinalizationService.ts";
-import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance.ts";
-import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
-import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
-import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
-import * as OrchestrationHttp from "./orchestration-v2/http.ts";
+import * as ProjectStore from "./orchestration-v2/projects/ProjectStore.ts";
+import * as ThreadSearch from "./orchestration-v2/streams/ThreadSearch.ts";
+import * as ThreadSettlementService from "./orchestration-v2/reactions/ThreadSettlementService.ts";
+import * as IdleCompactionService from "./orchestration-v2/reactions/IdleCompactionService.ts";
+import * as ThreadPullRequestService from "./orchestration-v2/threads/ThreadPullRequestService.ts";
+import * as ThreadIssueService from "./orchestration-v2/threads/ThreadIssueService.ts";
+import * as RunFinalizationService from "./orchestration-v2/execution/RunFinalizationService.ts";
+import * as ProjectionMaintenance from "./orchestration-v2/projection/ProjectionMaintenance.ts";
+import * as ProjectionStoreV2 from "./orchestration-v2/projection/ProjectionStore.ts";
+import { makePersistedServerRuntimeState } from "./host/startup/serverRuntimeState.ts";
+import {
+  closeNonPrivateNetworkConnections,
+  loopbackUrlHostForAddress,
+} from "./host/startup/startupAccess.ts";
+import * as OrchestrationHttp from "./orchestration-v2/transport/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
@@ -230,7 +230,7 @@ import {
   readTailscaleServeRoutesTo,
   readTailscaleStatus,
 } from "@t3tools/tailscale";
-import * as ServerActivation from "./serverActivation.ts";
+import * as ServerActivation from "./host/startup/serverActivation.ts";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
 const HTTP_ROUTER_CONFIG = {
@@ -243,28 +243,6 @@ const layerResourceAttribution = ResourceAttribution.layer;
 const layerApplicationObservability = EventLoopMonitor.layer.pipe(
   Layer.provideMerge(Observability.layer),
   Layer.provideMerge(layerResourceAttribution),
-);
-
-// Share rotation state so driver loggers cannot race.
-const layerProviderEventLoggers = Layer.effect(
-  ProviderEventLoggers.ProviderEventLoggers,
-  Effect.gen(function* () {
-    const { providerEventLogPath } = yield* ServerConfig.ServerConfig;
-    const attribution = yield* ResourceAttribution.ResourceAttribution;
-    const store = yield* EventNdjsonLogger.makeEventNdjsonLogStore(providerEventLogPath, {
-      attribution,
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning(error.message, { error }).pipe(
-          Effect.annotateLogs({ scope: "provider-observability" }),
-          Effect.as(undefined),
-        ),
-      ),
-    );
-    if (!store) return ProviderEventLoggers.NoOpProviderEventLoggers;
-    yield* Effect.addFinalizer(() => store.close());
-    return { native: store.logger("native"), canonical: store.logger("canonical") };
-  }),
 );
 
 const layerPtyAdapter = NodePtyAdapter.layer;
@@ -713,9 +691,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(
     Layer.mergeAll(
-      layerProviderEventLoggers,
       ModelManifest.layerModelCatalog.pipe(Layer.provideMerge(ModelManifest.layer)),
-      ResetCreditCoordinator.layer,
       ProviderLatestVersions.layer,
       McpProviderSessions.layer,
     ),

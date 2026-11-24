@@ -1,0 +1,267 @@
+import { ProviderDriverKind, type OrchestrationV2ProviderThread } from "@t3tools/contracts";
+import type { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
+import {
+  ProviderAdapterOpenSessionError,
+  type ProviderAdapterProtocolError,
+  type ProviderAdapterV2OpenSessionInput,
+  type ProviderAdapterV2ThreadSnapshot,
+} from "@t3tools/provider-core/server/ProviderAdapter";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import type { AgentScopeShape } from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import type * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import type { PiSettings } from "../../settings.ts";
+import {
+  buildPiRpcLaunch,
+  materializePiT3McpExtension,
+  resolvePiLaunchArgs,
+} from "../protocol/mcpInjection.ts";
+import {
+  makePiRpcConnection,
+  piRecordField as recordField,
+  piRecordString as recordString,
+} from "../protocol/rpc.ts";
+import { preparePiTransportGuard } from "../protocol/transportGuard.ts";
+import { piForkEntry, piSessionHeaderNamesCwd, type PiForkBoundary } from "./sessionTree.ts";
+
+const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
+
+interface PiSessionConnectionOptions {
+  readonly input: Pick<
+    ProviderAdapterV2OpenSessionInput,
+    | "execution"
+    | "initialNativeThreadId"
+    | "modelSelection"
+    | "providerSessionId"
+    | "runtimePolicy"
+    | "threadId"
+  >;
+  readonly settings: Pick<PiSettings, "binaryPath" | "launchArgs">;
+  readonly environment: NodeJS.ProcessEnv;
+  readonly cwd: string;
+  readonly mcpSession: McpProviderSessionConfig | undefined;
+  readonly scope: Scope.Scope;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly agentScope: Pick<AgentScopeShape, "wrap" | "stop">;
+  readonly host: Pick<ProviderHost["Service"], "paths" | "trackAgent">;
+  readonly protocolError: (detail: string) => ProviderAdapterProtocolError;
+}
+
+// Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
+export const preparePiSessionConnection = Effect.fnUntraced(function* ({
+  input,
+  settings,
+  environment,
+  cwd,
+  mcpSession,
+  scope,
+  fileSystem,
+  path,
+  spawner,
+  agentScope,
+  host,
+  protocolError,
+}: PiSessionConnectionOptions) {
+  const { execution } = input;
+  const provideCacheFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
+    effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.mapError(
+        (cause) =>
+          new ProviderAdapterOpenSessionError({
+            driver: PI_DRIVER_KIND,
+            providerSessionId: input.providerSessionId,
+            cause,
+          }),
+      ),
+    );
+  // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
+  const extensionPath = yield* provideCacheFs(
+    materializePiT3McpExtension(host.paths.providerStatusCacheDir),
+  );
+  const resolvedLaunchArgs = resolvePiLaunchArgs(settings.launchArgs);
+  if (!resolvedLaunchArgs.ok) {
+    return yield* protocolError(resolvedLaunchArgs.message);
+  }
+  const binary = settings.binaryPath || "pi";
+  const home = yield* HostProcess.HomeDirectory;
+  const protectedLaunch =
+    execution === undefined || mcpSession === undefined
+      ? undefined
+      : yield* provideCacheFs(
+          preparePiTransportGuard({
+            binary,
+            bridge: extensionPath,
+            home,
+            session: mcpSession,
+            model: input.modelSelection.model,
+            effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",
+            skillPaths: execution.skills.map(({ path }) => path),
+          }).pipe(
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(Scope.Scope, scope),
+          ),
+        );
+  // Spawning on a session from another cwd would skip the handoff fork in registerThread.
+  const initialSessionPath =
+    input.initialNativeThreadId !== undefined &&
+    (yield* piSessionHeaderNamesCwd(input.initialNativeThreadId, cwd).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    ))
+      ? input.initialNativeThreadId
+      : undefined;
+
+  const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
+    const connectionScope = yield* Scope.fork(scope, "sequential");
+    return yield* Effect.gen(function* () {
+      const rpcLaunch = yield* Effect.try({
+        try: () =>
+          buildPiRpcLaunch({
+            launchArgs: resolvedLaunchArgs.args,
+            // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
+            environment: { ...environment, T3CODE_THREAD_ID: input.threadId },
+            mcpSession,
+            extensionPath,
+            sessionPath,
+            runtimeMode: input.runtimePolicy.runtimeMode,
+            ...(execution === undefined
+              ? {}
+              : {
+                  requireAuthorizedContext: true,
+                  requireTransportGuard: true,
+                  toolCeiling: execution,
+                  allowedSkills: execution.skills,
+                }),
+          }),
+        catch: (error) => protocolError(String(error)),
+      });
+      const launch = protectedLaunch?.(rpcLaunch) ?? { ...rpcLaunch, command: binary };
+      const scopedLaunch = yield* agentScope.wrap({
+        command: launch.command,
+        args: launch.args,
+        name: "pi",
+        threadId: input.threadId,
+        env: launch.env,
+      });
+      // Finalizers run in reverse order: reap detached work after terminating Pi.
+      const scopeUnit = scopedLaunch.unit;
+      const stopScope =
+        scopeUnit === undefined ? Effect.void : yield* Effect.cached(agentScope.stop(scopeUnit));
+      yield* Effect.addFinalizer(() => stopScope);
+      const connection = yield* makePiRpcConnection({
+        command: scopedLaunch.command,
+        args: scopedLaunch.args,
+        cwd,
+        env: launch.env,
+      });
+      // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Pi runs.
+      const trackAgent = host.trackAgent;
+      if (trackAgent !== undefined) {
+        yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) => Effect.sync(release));
+      }
+      // Detached children can keep stdout open after Pi exits.
+      if (scopeUnit !== undefined) {
+        yield* connection.exited.pipe(
+          Effect.matchEffect({ onFailure: () => stopScope, onSuccess: () => stopScope }),
+          Effect.forkIn(connectionScope),
+        );
+      }
+      return { connection, scope: connectionScope };
+    }).pipe(
+      Effect.provideService(Scope.Scope, connectionScope),
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit) ? Scope.close(connectionScope, exit) : Effect.void,
+      ),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+  });
+
+  // CLI --fork uses Pi's own session format and sets the destination cwd. RPC
+  // switch_session/clone alone would retain the source cwd.
+  const forkSessionIntoCwd = Effect.fnUntraced(function* (
+    sourceFile: string,
+    boundary: PiForkBoundary,
+    providerThreadCreatedAt: DateTime.Utc,
+  ) {
+    const forkLaunch = buildPiRpcLaunch({
+      launchArgs: resolvedLaunchArgs.args,
+      environment,
+      mcpSession: undefined,
+      extensionPath: undefined,
+      shortLived: true,
+      disableExtensions: true,
+      disableTools: true,
+    });
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const forkConnection = yield* makePiRpcConnection({
+          command: binary,
+          args: [...forkLaunch.args, "--fork", sourceFile],
+          cwd,
+          env: forkLaunch.env,
+        });
+        yield* Stream.fromQueue(forkConnection.events).pipe(
+          Stream.runDrain,
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+        const beforeEntry =
+          boundary.type === "nothing"
+            ? null
+            : yield* piForkEntry(
+                boundary,
+                providerThreadCreatedAt,
+                forkConnection.request({ type: "get_entries" }),
+              );
+        if (beforeEntry !== null) {
+          const result = yield* forkConnection.request({
+            type: "fork",
+            entryId: beforeEntry,
+          });
+          if (recordField(result, "cancelled") === true) {
+            return yield* protocolError("A Pi extension cancelled the session fork");
+          }
+        }
+        const state = yield* forkConnection.request({ type: "get_state" });
+        const file = recordString(state, "sessionFile");
+        if (file === undefined || file === sourceFile) {
+          return yield* protocolError("Pi fork did not create a distinct session file");
+        }
+        return file;
+      }),
+    ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+  });
+
+  const sessionFileInCwd = Effect.fnUntraced(function* (
+    sessionFile: string,
+    providerThreadCreatedAt: DateTime.Utc,
+  ) {
+    if (
+      yield* piSessionHeaderNamesCwd(sessionFile, cwd).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      )
+    ) {
+      return sessionFile;
+    }
+    return yield* forkSessionIntoCwd(sessionFile, { type: "nothing" }, providerThreadCreatedAt);
+  });
+
+  return { initialSessionPath, startConnection, forkSessionIntoCwd, sessionFileInCwd };
+});
+
+export function piThreadSnapshot(
+  providerThread: OrchestrationV2ProviderThread,
+): ProviderAdapterV2ThreadSnapshot {
+  return { providerThread, providerTurns: [], messages: [], runtimeRequests: [] };
+}

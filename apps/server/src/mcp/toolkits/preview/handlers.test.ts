@@ -18,7 +18,7 @@ import * as Stream from "effect/Stream";
 import {
   createPendingAttachmentId,
   parseThreadSegmentFromAttachmentId,
-} from "../../../attachmentStore.ts";
+} from "../../../attachments/attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";

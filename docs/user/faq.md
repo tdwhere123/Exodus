@@ -2,26 +2,26 @@
 
 ## Is T3 Code a harness?
 
-No. A harness is what turns an LLM into an agent: it gives the model tools, a way to call them, runs them, and hands the results back. Claude Code is kind of a harness. It is an interface (the TUI, the Code tab in the desktop app) plus a harness underneath (the Anthropic Agent SDK). Codex is the same split: the app plus the Codex App Server. T3 Code uses those harnesses. It is not a harness, and it does not work without one.
+No. A harness is what turns an LLM into an agent: it gives the model tools, a way to call them, runs them, and hands the results back. Claude Code is kind of a harness. It is an interface (the TUI, the Code tab in the desktop app) plus a harness underneath (the Anthropic Agent SDK). Codex is the same split: the app plus the Codex App Server. T3 Code uses Pi as its harness. It is not a harness, and it does not work without one.
 
 Chef = LLM. Kitchen = harness. T3 Code = the restaurant that lets you bring whatever kitchen you want. Our MCP is a cookbook we hand the kitchen, but the chef won't open it unless you tell them to :) I wrote the long version here: [What is a harness?](https://t3.gg/blog/post/what-is-a-harness)
 
-Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, or fx. [Provider setup](./install.md#providers)
+T3 Code runs [Pi](./providers-pi.md). [Provider setup](./install.md#providers)
 
 ## Why use T3 Code instead of Claude Code or the Codex app?
 
 We were inspired by the Codex desktop app, Conductor, Claude Desktop, and Cursor Glass, but none met our bar. What you get:
 
-- Bring your own sub. Claude, Codex, and whatever else you already have installed.
+- Bring your own sub. Pi uses the model provider you already pay for.
 - Best in class remote. Run `t3 up` on any box and drive it from anywhere.
 - Best in class mobile app.
 - Truly 100% open source. If we go the wrong direction, fork it.
 
 Every harness feels nearly identical in here, so you can stop worrying about harnesses and focus on building :) [Install](./install.md)
 
-## Can I use T3 Code with my Claude Code subscription?
+## Can I use T3 Code with my existing model subscription?
 
-Yes.
+Yes. Pi logs into the model provider you already use. [Set up Pi](./providers-pi.md#set-up-pi)
 
 ## How much does T3 Code cost?
 
@@ -30,10 +30,6 @@ Nothing. There's no way to pay us to use T3 Code. You bring your own sub. It is 
 ## Can I connect more than 3 machines with T3 Connect?
 
 Yes. Link your T3 Chat account and T3 Connect raises your limit: up to 10 machines with T3 Chat Pro, or 100 with Premier. Open your account menu in T3 Code, go to **T3 Chat**, and select **Link T3 Chat**. Sign in to T3 Chat and approve. The free T3 Chat plan keeps the normal limit of 3. [More machines with T3 Chat](./remote-access.md#more-machines-with-t3-chat)
-
-## Why is my Claude 5-hour limit draining so fast?
-
-It shouldn't anymore. T3 Code drives Claude through Anthropic's Agent SDK, and Anthropic's 5h meter used to charge Agent SDK usage about 1.7x more than using Claude Code directly. Weekly limits were never affected. Since v0.1.7, Claude in T3 Code drains your 5h limit at the same rate as Claude Code. Still seeing it? [Update T3 Code](./updating.md) on the machine that runs your agents. [My post on it](https://x.com/theo/status/2114166439813017873) · [Tracking issue](https://github.com/pingdotgg/t3code/issues/24649)
 
 ## How do I use T3 Code remotely?
 
@@ -49,7 +45,7 @@ T3 Connect is our built-in alternative to Tailscale for remote connections. If i
 
 ## Will I get banned for using my subscription?
 
-No. We work with all of the labs and T3 Code is within the TOS of Claude Code, Codex, and Google Antigravity. We worked directly with [SpaceXAI](https://x.com/SpaceXSI/status/2070195830192320600) to collaborate on the Grok Build and Cursor integrations. Everything else uses official ACP bindings.
+No. T3 Code runs [Pi](./providers-pi.md) with your existing model-provider login.
 
 If it works in T3 Code, you can trust it is safe.
 
@@ -57,11 +53,11 @@ If it works in T3 Code, you can trust it is safe.
 
 I don't think T3 Code is the right place to manage a pile of accounts. If we add an auto-switcher, we are risking TOS bans for our users.
 
-A separate work account is fine. Setup for two: [Codex](./providers-codex.md#use-multiple-accounts) · [Claude](./providers-claude.md#separate-accounts-or-configurations). Add another provider instance in Settings for a second account.
+A separate work account is fine. Add another Pi instance in Settings for a second account. [Set up Pi](./providers-pi.md#set-up-pi)
 
-## Can I use an API key or OpenRouter instead of a subscription?
+## Can I use an API key instead of a subscription?
 
-Yes. Add another provider instance in Settings and give it its own keys and endpoint. Claude has a full OpenRouter recipe. Your subscription setup stays untouched. [OpenRouter](./providers-claude.md#openrouter) · [Provider instances](./install.md#providers)
+Yes. Add another Pi instance in Settings and set your model provider's API-key environment variable on that instance. Your other logins stay untouched. [Set up Pi](./providers-pi.md#set-up-pi) · [Provider instances](./install.md#providers)
 
 ## Does T3 Code support local models?
 
@@ -85,4 +81,4 @@ Yes, all three. Desktop app, CLI, the works. One catch: there is no `t3` binary 
 
 ## Why is my provider not showing up?
 
-Almost always, the CLI is not installed or not on the `PATH` of the machine that runs the server. (Not your phone. The computer.) Log in on that machine first, like `codex login` or `claude auth login`. Still missing? Point **Binary path** at it in provider settings. Version managers love to cause this one. [Provider setup](./install.md#providers)
+Almost always, Pi is not installed or not on the `PATH` of the machine that runs the server. (Not your phone. The computer.) Run `pi` on that machine, then `/login`. Still missing? Point **Binary path** at it in provider settings. Version managers love to cause this one. [Provider setup](./install.md#providers)

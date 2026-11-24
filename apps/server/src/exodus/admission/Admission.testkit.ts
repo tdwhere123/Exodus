@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as EffectOutbox from "../../orchestration-v2/EffectOutbox.ts";
+import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import type { ExodusDispatchEffect } from "../effects/DispatchEffect.ts";

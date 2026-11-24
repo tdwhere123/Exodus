@@ -21,10 +21,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
-import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
+import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import * as ThreadSearch from "../../orchestration-v2/streams/ThreadSearch.ts";
 import * as ScheduledTasks from "../../scheduledTasks/ScheduledTaskService.ts";
-import { BUILT_IN_DRIVERS } from "../../provider/builtInDrivers.ts";
+import { BUILT_IN_DRIVERS } from "../../provider/registry/builtInDrivers.ts";
 import {
   grantProject,
   insertBinding,

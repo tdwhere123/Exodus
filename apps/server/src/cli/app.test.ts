@@ -22,7 +22,7 @@ import { Command } from "effect/cli";
 import { describe, expect } from "vite-plus/test";
 
 import { makeCli } from "../binCli.ts";
-import { PersistedServerRuntimeState } from "../serverRuntimeState.ts";
+import { PersistedServerRuntimeState } from "../host/startup/serverRuntimeState.ts";
 
 const liveProcess = Effect.acquireRelease(
   Effect.promise(async () => {

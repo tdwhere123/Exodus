@@ -20,20 +20,16 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
-import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadIssueService from "../orchestration-v2/threads/ThreadIssueService.ts";
+import * as ThreadLaunch from "../orchestration-v2/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { isProjectPath } from "./options.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
-import {
-  isProjectPath,
-  launchOnContinue,
-  WorkflowAgentError,
-  WorkflowAgents,
-} from "./WorkflowAgents.ts";
+import { launchOnContinue, WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
 import { noteReference } from "./runReferences.ts";
 import { type IssueAddress, linkedPullRequestReferences, WorkflowForge } from "./WorkflowForge.ts";
 

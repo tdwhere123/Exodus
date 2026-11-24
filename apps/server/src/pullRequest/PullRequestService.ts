@@ -80,7 +80,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 
 import * as ProjectService from "../project/ProjectService.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -103,6 +103,9 @@ import * as PullRequestReadCache from "./PullRequestReadCache.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
 import * as ViewedFiles from "./pullRequestViewedFiles.ts";
 import { toChangeBreakdown } from "./pullRequestChangeBreakdown.ts";
+import type { PullRequestError, SupportedProject } from "./pullRequestTypes.ts";
+
+export type { PullRequestError } from "./pullRequestTypes.ts";
 
 export interface PullRequestMergeEvent extends PullRequestRef {
   readonly mergedAt: string;
@@ -166,8 +169,6 @@ const diffCacheEvictions = (entries: Iterable<readonly [string, PullRequestDiffR
 };
 const FILES_VIEWED_CACHE_CAPACITY = 128;
 const VIEWER_CACHE_CAPACITY = 32;
-
-export type PullRequestError = PullRequestUnavailableError | PullRequestOperationError;
 
 const routingCredential = Context.Reference<{
   readonly credentialFingerprint: string;
@@ -353,17 +354,6 @@ const ACTION_ACCESS_REFUSALS: Record<PullRequestAction, string> = {
 
 const REVIEWER_REQUEST_REFUSAL = "You need write access on this repository to ask for a review.";
 const LABEL_CHANGE_REFUSAL = "You need triage access on this repository to change its labels.";
-
-export interface SupportedProject {
-  readonly cursorKey: string;
-  readonly project: OrchestrationProjectShell;
-  readonly api: PullRequestProviderApi;
-  readonly repository: string;
-  readonly host: string;
-  /** Unlike Azure repository names, remotes are unique across an organization. */
-  readonly remote: string;
-  readonly repositoryKey: string | null;
-}
 
 interface WorkspaceProjects {
   readonly supported: ReadonlyArray<SupportedProject>;

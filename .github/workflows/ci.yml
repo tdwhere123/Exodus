@@ -70,6 +70,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          fetch-depth: 2
           sparse-checkout: |
             /*
             !/.repos/
@@ -103,6 +104,43 @@ jobs:
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
         run: vp run knip:check
+
+      - name: Check repository structure
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base_ref="HEAD^1"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            head_sha="$(git rev-parse HEAD)"
+            if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || true)" = "true" ] && {
+              ! git rev-parse --verify --quiet "${BEFORE_SHA}^{commit}" >/dev/null ||
+              ! git merge-base HEAD "$BEFORE_SHA" >/dev/null 2>&1
+            }; then
+              git fetch --no-tags --unshallow origin "$head_sha" || git fetch --no-tags --unshallow origin || true
+            fi
+            if ! git rev-parse --verify --quiet "${BEFORE_SHA}^{commit}" >/dev/null ||
+               ! git merge-base HEAD "$BEFORE_SHA" >/dev/null 2>&1; then
+              git fetch --no-tags origin "$BEFORE_SHA" || true
+            fi
+            mb_sha=""
+            if git rev-parse --verify --quiet "${BEFORE_SHA}^{commit}" >/dev/null; then
+              mb_sha="$(git merge-base HEAD "$BEFORE_SHA" 2>/dev/null || true)"
+            fi
+            if [ -n "$mb_sha" ] && [ "$mb_sha" != "$head_sha" ]; then
+              base_ref="$BEFORE_SHA"
+            else
+              echo "::error::Unable to resolve a merge-base distinct from HEAD for push before commit $BEFORE_SHA (event=$EVENT_NAME)." >&2
+              exit 1
+            fi
+          elif git rev-parse --verify --quiet "HEAD^1^{commit}" >/dev/null; then
+            base_ref="HEAD^1"
+          else
+            echo "::error::Unable to resolve a base commit for repository structure check (event=$EVENT_NAME, before=$BEFORE_SHA)." >&2
+            exit 1
+          fi
+          vp run check:structure --base-ref "$base_ref"
 
       - name: Check generated GitHub GraphQL operations
         run: vp run --filter @t3tools/source-control-github generate --check

@@ -28,7 +28,7 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 
 import * as GitManager from "../../../git/GitManager.ts";
-import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as Orchestrator from "../../../orchestration-v2/commands/Orchestrator.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,

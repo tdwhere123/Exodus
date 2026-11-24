@@ -2,11 +2,17 @@
 // step merged. Anything that touches something calls `noteReference`; a new kind of thing is a
 // new caller, and nothing else changes.
 import {
+  type IssueListEntry,
   type IssueRef,
   type IssueState,
   type PullRequestRef,
   WorkflowReferenceKind,
 } from "@t3tools/contracts";
+
+/** An issue by its web address, or as a trigger or a listing gave it. */
+export type IssueAddress =
+  | { readonly project: string; readonly url: string }
+  | Pick<IssueListEntry, "projectId" | "tracker" | "host" | "scope" | "key">;
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -5,6 +5,12 @@ name: Agent Context Budget
 # To accept growth on purpose, a maintainer adds the agent-context-increase label.
 on:
   workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Base ref to compare against"
+        default: "main"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -16,27 +22,54 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      BUDGET: apps/server/src/provider/agentContextBudget.json
+      BUDGET: apps/server/src/provider/host/agentContextBudget.json
+      LEGACY_BUDGET: apps/server/src/provider/agentContextBudget.json
       ALLOW_INCREASE: ${{ contains(github.event.pull_request.labels.*.name, 'agent-context-increase') }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          sparse-checkout: apps/server/src/provider/agentContextBudget.json
+          sparse-checkout: |
+            apps/server/src/provider/host/agentContextBudget.json
+            apps/server/src/provider/agentContextBudget.json
           sparse-checkout-cone-mode: false
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '2' }}
 
-      # The checkout is the PR merged onto main; compare with that merge's main parent. A fresh
-      # fetch of main can be newer and lower, which reports the PR as growing what main just cut.
+      # On workflow_dispatch, fetch origin/$BASE_REF and compare against merge-base.
+      # Otherwise compare against HEAD^1.
+      # During the host/ move, main still has the pre-B4R2 path; compare that file rather
+      # than exiting as if main had no budget.
       - name: Compare with main
-        # HEAD is the PR merge commit; its first parent is the main it was built on. A freshly
-        # fetched main can hold lower values the PR never saw, which would read as growth.
+        env:
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
         run: |
-          if ! git cat-file -e "HEAD^1:$BUDGET" 2>/dev/null; then
+          if [ -z "${BASE_SHA:-}" ]; then
+            if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then
+              BASE_REF="${INPUT_BASE_REF:-main}"
+              REMOTE_REF="${BASE_REF#origin/}"
+              if git fetch --no-tags origin "$REMOTE_REF:refs/remotes/origin/$REMOTE_REF" 2>/dev/null; then
+                BASE_SHA="$(git merge-base HEAD "refs/remotes/origin/$REMOTE_REF")"
+              else
+                git fetch --no-tags origin "$BASE_REF"
+                BASE_SHA="$(git merge-base HEAD FETCH_HEAD)"
+              fi
+            else
+              BASE_SHA="HEAD^1"
+            fi
+          fi
+          if [ -z "${BASE_SHA:-}" ] || ! git rev-parse --verify --quiet "${BASE_SHA}^{commit}" >/dev/null; then
+            echo "::error::Unable to resolve base commit for agent context budget comparison (BASE_SHA=${BASE_SHA:-})." >&2
+            exit 1
+          fi
+          if git cat-file -e "$BASE_SHA:$BUDGET" 2>/dev/null; then
+            BASE_BUDGET="$BUDGET"
+          elif git cat-file -e "$BASE_SHA:$LEGACY_BUDGET" 2>/dev/null; then
+            BASE_BUDGET="$LEGACY_BUDGET"
+          else
             echo "main has no agent context budget yet."
             exit 0
           fi
-          git show "HEAD^1:$BUDGET" > "$RUNNER_TEMP/main.json"
+          git show "$BASE_SHA:$BASE_BUDGET" > "$RUNNER_TEMP/main.json"
           grown=$(jq -r --slurpfile main "$RUNNER_TEMP/main.json" '
             to_entries[]
             | select($main[0][.key] != null and .value > $main[0][.key])

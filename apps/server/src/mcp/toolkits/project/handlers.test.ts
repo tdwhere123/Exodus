@@ -1,4 +1,4 @@
-import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ProviderRegistry from "../../../provider/registry/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -28,11 +28,11 @@ import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as DocumentText from "../../../provider/DocumentText.ts";
-import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as DocumentText from "../../../attachments/DocumentText.ts";
+import * as ThreadLaunch from "../../../orchestration-v2/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ServerConfig from "../../../config.ts";
-import * as ServerSettings from "../../../serverSettings.ts";
+import * as ServerSettings from "../../../settings/serverSettings.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";

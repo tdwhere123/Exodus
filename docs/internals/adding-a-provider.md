@@ -10,7 +10,7 @@ whether a turn runs. This page lists the decisions and evidence a new driver nee
 - **ACP-style agents** get a dedicated driver only when they need behavior the protocol spec does
   not cover. Never add agent-id checks to a generic protocol adapter.
 - **Other protocols** get a native adapter that implements
-  [`ProviderAdapterV2`](../../packages/provider-core/src/server/ProviderAdapter.ts), like Pi.
+  [`ProviderAdapterV2`](../../packages/provider-core/src/server/adapter/ProviderAdapter.ts), like Pi.
 
 Provider-specific behavior stays in the adapter and driver. Orchestration and clients read
 capabilities, never the driver kind.
@@ -23,10 +23,10 @@ capabilities, never the driver kind.
   at runtime is a bug.
 - **Permission modes.** Offer only modes the provider enforces natively, through
   `supportedRuntimeModes` in the provider presentation, as in
-  [Pi's status](../../packages/provider-pi/src/server/status.ts). Do not imitate a missing
+  [Pi's status](../../packages/provider-pi/src/server/session/status.ts). Do not imitate a missing
   mode by answering approvals in T3. T3's check is weaker than the agent's own enforcement. The
   server runs an unoffered stored mode as Supervised
-  ([`RuntimePolicy.ts`](../../apps/server/src/orchestration-v2/RuntimePolicy.ts)).
+  ([`RuntimePolicy.ts`](../../apps/server/src/orchestration-v2/projects/RuntimePolicy.ts)).
 - **Approval and question options.** Pass the provider's own option IDs through unchanged. Every
   request needs a way to decline that the provider honors.
 - **Interaction modes.** Hide the plan toggle (`showInteractionModeToggle: false`) unless the
@@ -42,7 +42,7 @@ capabilities, never the driver kind.
 - **T3 MCP tools.** Inject the thread's MCP server so agents can use T3's tools, and make a turn
   survive when that server is unreachable.
 - **Updates.** Run an update only through the installer that provably owns the binary; otherwise
-  leave it manual. See [`providerMaintenanceRunner.ts`](../../apps/server/src/provider/providerMaintenanceRunner.ts).
+  leave it manual. See [`providerMaintenanceRunner.ts`](../../apps/server/src/provider/installation/providerMaintenanceRunner.ts).
 
 ## Tests
 
@@ -82,7 +82,7 @@ produce catches them.
   sending.
 - **Work the provider starts on its own.** Background commands, subagents, workflows, and goals can
   finish or start a turn after T3's turn settled. Offer a continuation through
-  [`ProviderContinuationRequests`](../../packages/provider-core/src/server/ProviderContinuationRequests.ts)
+  [`ProviderContinuationRequests`](../../packages/provider-core/src/server/sessions/ProviderContinuationRequests.ts)
   so the parent wakes, and report `hasPendingBackgroundWork` so the session is not released as
   idle. Dropping it, or killing the session, loses the result.
 - **Subagents outlive the run that launched them.** A child can report after its parent's turn
@@ -112,9 +112,9 @@ A provider lives in its own `packages/provider-<name>` package, with
   and shared. It reaches the server through `ProviderHost` (paths, settings, background demand, version policy,
   attachments, stored credentials), never through `apps/server`. Tests use `@t3tools/provider-testing`.
 - **Server registration:** the driver's entry in
-  [`builtInDrivers.ts`](../../apps/server/src/provider/builtInDrivers.ts). The driver carries its
-  adapter driver. Also its position in the [status order](../../apps/server/src/provider/providerStatusCache.ts), a
-  compatibility policy in [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json)
+  [`builtInDrivers.ts`](../../apps/server/src/provider/registry/builtInDrivers.ts). The driver carries its
+  adapter driver. Also its position in the [status order](../../apps/server/src/provider/catalog/providerStatusCache.ts), a
+  compatibility policy in [`model-manifest.json`](../../apps/server/src/provider/catalog/model-manifest.json)
   (bump `updatedAt`; see [model manifest](./model-manifest.md)), and its default model in contracts.
   A `broken` range refuses new sessions for that driver, so declare a minimum there, not as a
   constant in the driver. A version that is not plain `X.Y.Z` needs the policy's `versionPattern`.

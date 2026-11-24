@@ -13,7 +13,7 @@ import { Argument, Command } from "effect/cli";
 import packageJson from "../../package.json" with { type: "json" };
 import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
-import { serviceLauncherIsServing, stateDirOwned } from "../serviceLauncher.ts";
+import { serviceLauncherIsServing, stateDirOwned } from "../host/service/serviceLauncher.ts";
 
 const canBind = (port: number) =>
   new Promise<boolean>((resolve) => {

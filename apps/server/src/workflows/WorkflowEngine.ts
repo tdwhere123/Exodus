@@ -27,7 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { DurableDeferred, WorkflowEngine } from "effect/workflow";
 
-import { checkOutput, rejectionText } from "../orchestration-v2/runOutput.ts";
+import { checkOutput, rejectionText } from "../orchestration-v2/policy/messages/runOutput.ts";
 import { isMissedFixedTimeRun, nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { constantTimeEquals } from "../scheduledTasks/webhookVerification.ts";
 import {

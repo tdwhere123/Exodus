@@ -28,7 +28,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
-import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
+import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/live/LiveStreamBudget.ts";
 import * as ExodusEvents from "../exodus/persistence/DomainEvents.ts";
 
 import {
@@ -214,6 +214,9 @@ function metadataForV2Event(event: OrchestrationV2DomainEvent): Record<string, u
       ? {}
       : { providerInstanceId: event.providerInstanceId }),
     ...(event.rawEventId === undefined ? {} : { rawEventId: event.rawEventId }),
+    ...(event.type === "run.updated" && event.queuedRunStartTarget === true
+      ? { queuedRunStartTarget: true }
+      : {}),
   };
 }
 
@@ -225,18 +228,12 @@ const rowToV2StoredEvent = Effect.fn("OrchestrationEventStore.rowToV2StoredEvent
   const values =
     typeof metadata === "object" && metadata !== null ? (metadata as Record<string, unknown>) : {};
   const event = yield* decodeV2EventJson({
+    ...values,
     id: row.event_id,
     threadId: row.stream_id,
     type: row.event_type,
     occurredAt: row.occurred_at,
     payload,
-    ...(values.runId === undefined ? {} : { runId: values.runId }),
-    ...(values.nodeId === undefined ? {} : { nodeId: values.nodeId }),
-    ...(values.driver === undefined ? {} : { driver: values.driver }),
-    ...(values.providerInstanceId === undefined
-      ? {}
-      : { providerInstanceId: values.providerInstanceId }),
-    ...(values.rawEventId === undefined ? {} : { rawEventId: values.rawEventId }),
   });
   return yield* decodeV2StoredEvent({
     sequence: row.sequence,

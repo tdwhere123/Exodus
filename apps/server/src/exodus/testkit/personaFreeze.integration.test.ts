@@ -25,9 +25,9 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
-import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
-import * as EventSink from "../../orchestration-v2/EventSink.ts";
-import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
+import * as EventSink from "../../orchestration-v2/commit/EventSink.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { readContextEvidence } from "../context/contextEvidence.ts";

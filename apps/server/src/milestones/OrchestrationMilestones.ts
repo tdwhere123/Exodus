@@ -17,9 +17,9 @@ import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { forkParked } from "../serverActivation.ts";
+import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
+import { forkParked } from "../host/startup/serverActivation.ts";
 import * as MilestoneHub from "./MilestoneHub.ts";
 
 const inputKind = (kind: OrchestrationV2RuntimeRequest["kind"]): MilestoneInputKind | null => {

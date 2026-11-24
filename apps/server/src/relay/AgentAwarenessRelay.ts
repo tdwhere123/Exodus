@@ -1,4 +1,4 @@
-import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
+import type { AgentAwarenessThread } from "../orchestration-v2/projection/ProjectionStore.ts";
 import {
   isListedThreadLineage,
   type EnvironmentId,
@@ -50,10 +50,10 @@ import {
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
+import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementService.ts";
+import { isSnoozed } from "../orchestration-v2/reactions/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { forkParked } from "../serverActivation.ts";
+import { forkParked } from "../host/startup/serverActivation.ts";
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,

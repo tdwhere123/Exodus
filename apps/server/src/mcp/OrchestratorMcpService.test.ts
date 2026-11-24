@@ -47,36 +47,36 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
-import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
-import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as CommandReceiptStore from "../orchestration-v2/journal/CommandReceiptStore.ts";
+import * as EffectWorker from "../orchestration-v2/effects/EffectWorker.ts";
+import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
-} from "../orchestration-v2/DispatchModeLimit.ts";
+} from "../orchestration-v2/policy/DispatchModeLimit.ts";
 import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   OrchestratorThreadAboveModeLimitError,
-} from "../orchestration-v2/Orchestrator.ts";
-import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+} from "../orchestration-v2/commands/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import * as ThreadLaunchService from "../orchestration-v2/threads/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
+import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
+import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
+import { buildUnavailableProviderSnapshot } from "../provider/catalog/unavailableProviderSnapshot.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
-import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
+import type { ProjectionRecordFilter } from "../orchestration-v2/projection/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
@@ -5173,6 +5173,51 @@ describe("OrchestratorMcpService thread lookup", () => {
       assert.deepStrictEqual(fromLink?.linkedSender, sender);
       assert.isUndefined(fromLink?.senderThreadId);
       assert.isUndefined((yield* sendAs(linked()))?.linkedSender);
+    }),
+  );
+
+  it.effect("rechecks the caller shell on each cross-thread send when no run was projected", () =>
+    Effect.gen(function* () {
+      const target = liveThreadShell(ThreadId.make("thread:target"));
+      const caller = yield* Ref.make(launched);
+      const sent = yield* Ref.make(0);
+      const scope: McpInvocationScope = {
+        ...client,
+        client: undefined,
+        thread: {
+          threadId: launched.id,
+          providerSessionId: "provider-session:send-to-other-thread",
+          providerInstanceId: launched.providerInstanceId,
+        },
+      };
+      const input = { threadId: target.id, message: "hello" };
+
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const result = yield* mcp.sendToThread(scope, input);
+        assert.equal(result.delivery, "started");
+
+        yield* Ref.update(caller, (shell) => ({ ...shell, activeRunId: null }));
+        const error = yield* mcp.sendToThread(scope, input).pipe(Effect.flip);
+        assert.equal(error.code, "parent_not_active");
+        assert.equal(yield* Ref.get(sent), 1);
+      }).pipe(
+        Effect.provide(
+          service([target], sent, {
+            getThreadRecords: () => Effect.succeed(idleThreadProjection(launched)),
+            getThreadShell: (threadId) =>
+              threadId === launched.id ? Ref.get(caller) : Effect.succeed(target),
+            getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(target)),
+            sendToThread: () =>
+              Ref.update(sent, (count) => count + 1).pipe(
+                Effect.as({
+                  run: { id: RunId.make("run:sent"), status: "running" },
+                  delivery: "started",
+                } as never),
+              ),
+          }),
+        ),
+      );
     }),
   );
 
