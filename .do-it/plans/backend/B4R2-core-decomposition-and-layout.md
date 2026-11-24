@@ -1,8 +1,8 @@
 # B4R2 — 服务端五大宿主拆解、12 级无环目录拓扑与 AST 结构守卫
 
-| 状态        | 依赖 | 实现                                                                                    | 评审                   |
-| ----------- | ---- | --------------------------------------------------------------------------------------- | ---------------------- |
-| in_progress | B4R1 | Sol high + AGY2 Gemini 4 Hydrogen xhigh + Grok xhigh（多车道短片 → WS → 纯移动 → 守卫） | 双评审（Astra + Neon） |
+| 状态 | 依赖 | 实现                                                                                      | 评审                   |
+| ---- | ---- | ----------------------------------------------------------------------------------------- | ---------------------- |
+| done | B4R1 | Sol high + AGY1/2 Gemini 4 Hydrogen xhigh + Grok xhigh（多车道短片 → WS → 纯移动 → 守卫） | 双评审（Astra + Neon） |
 
 **规范**：[product §1–§2](../../specs/product.md#1-产品定位)、[architecture §1–§2](../../specs/architecture.md#1-运行结构与目录)、[architecture §7–§9](../../specs/architecture.md#7-pi-only-与执行适配)、`AGENTS.md`（结构、导出与体量预算）。
 
@@ -85,4 +85,24 @@
 
 ## 完成记录
 
-（待填写）
+- **合并提交**：本地 `main` 合并提交 `98eac36fdba0fde969fbfe4d0d8e68754c77edc9`（`feat/b4r2-integration` `--no-ff` 合入）+ 全量门禁后 3 项服务端测试回归修复 `96a55062fb12ce45d53124662156253cde4b4899`（总变更 `ac24132..96a5506`：`889 files changed, +64,135 / -46,041`；未推送远端）。
+- **五大宿主拆解与根部归拢实测体量**：
+  - `Orchestrator.ts`：`17,252 → 628` 行（命令域归入 `orchestration-v2/commands/{delegation,execution,stop,thread}/`、`commandRouter.ts`、`readFacade.ts`、`reactions.ts`、`ThreadDeletion.ts`）；
+  - `ProjectionStore.ts`：`10,074 → 672` 行（归入 `orchestration-v2/projection/{apply,queries,shell}/`、`historyWindow.ts`、`localTimeline.ts`、`retainedHistory.ts`）；
+  - `provider-pi/src/server/adapter.ts`：`4,743 → 2,789` 行 + 拆出 `session/`、`protocol/`、`execution/` 14 个高内聚子模块；同步清理无消费者 `providerAuthFlow`、`resetCreditCoordinator`、`EventNdjsonLogger`，归拢 `provider-core` 与 `apps/server/src/provider/{registry,installation,credentials,catalog,host}/`；
+  - `OrchestratorMcpService.ts`：`3,996 → 287` 行、`McpHttpServer.ts`：`1,442 → 390` 行（归入 `mcp/{access,orchestrator,transport,toolkits}/`）；
+  - `ws/ws.ts`：`3,464 → 278` 行（拆出流桥、发现、惰性服务、静态 RPC handler 组及 `pullRequest/PullRequestMutationCoordinator.ts`）；
+  - `apps/server/src/` 顶层仅保留 5 个非测试入口文件（`bin.ts`、`binMain.ts`、`binCli.ts`、`server.ts`、`config.ts`），删除 `apps/server/src/utils/`；`orchestration-v2/` 根部仅保留 `runtimeLayer.ts`，12 级（Rank 0..11）单向 DAG 实测 **0 环、0 向上边、0 同级跨目录例外**；3 条既定运行时环依赖清零；Wave 1 非 Pi 文档、`skills/t3-workflows → .agents/skills/t3-workflows`、孤儿资产与仓库门面清理完成。
+- **AST 结构守卫与棘轮**：`scripts/ci/{check-repository-structure,structureGlobs,structureGraph,structureRules}.mjs`（`773 / 164 / 754 / 673` 行）+ `scripts/ci/repository-structure-policy.json` 已接入 `pnpm check:structure`、`scripts/check-changed.ts`、`.github/workflows/ci.yml` 与 `docs/handbook/README.md`；`check-repository-structure.test.ts`（31/31）与 `check-changed.test.ts`（21/21）全绿；`pnpm check:structure` 及 `--base-ref ac24132` 实测 `PASS: 6766 code files across 29 workspaces | errors=0 staleRatchets=0 warnings=417`。
+- **可独立演进证明**：
+  - **`B5`（队列 claim、变更与发送入口）**：独立落点 `apps/server/src/orchestration-v2/commands/execution/{queuedRunStart,queuedRunRecovery,queueMutations,messageDispatch}.ts`，直接复用宿主 `Orchestrator.ts` 的唯一 `ThreadCommandExecutor.withLock`、回执校验（`dispatchPlan.ts`）、`ExecutionSnapshot` 绑定与 `EventSink.commitCommand`，无需触碰委托/PR/元数据命令分支或另开 SQLite 事务。
+  - **`B6`（时间线窗口、交接与空闲压缩）**：独立落点 `apps/server/src/orchestration-v2/projection/{historyWindow,retainedHistory}.ts`、`commands/thread/contextTransferState.ts`、`continuity/ContextHandoffService.ts` 与 `reactions/IdleCompactionService.ts`，复用 `ProjectionStore.ts` 单 `SqlClient` / `NodeSqliteClient.readOnly` 快照序边界，无需复制投影事务或触碰命令路由。
+  - **`B8`（完成唤醒策略与子任务收尾）**：独立落点 `apps/server/src/orchestration-v2/commands/delegation/{completionCohort,subagentFinalization,delegationRequests}.ts`，复用唯一父子锁顺序与 `EventSink.writeWithEffects`，无需改动队列/消息分发或重复实现 MCP 调用者鉴权（单一权威留在 `mcp/access/`）。
+  - **`B12`（PR 变更与环境同步观察）**：独立落点 `apps/server/src/pullRequest/PullRequestMutationCoordinator.ts` 与 `orchestration-v2/reactions/{PullRequestSyncReactor,PullRequestWatchReactor}.ts`，处于 `PullRequestService` 之上且零新环，WS 处理器（`ws/handlers/`）仅薄转调服务而不再在 WS 追加后置同步副作用。
+- **双评审与独立串行全量门禁**：
+  - **双评审**：Round 5 经全新 Astra（`gpt-6.2-astra` `high`）+ Neon（`gemini-4-neon` `high`）双方 `VERDICT: APPROVE`（`5b74da3`）；全量门禁后修复 `96a5506` 再经全新 Astra + Neon 定向双审双方 `VERDICT: APPROVE`。
+  - **独立全量门禁（Grok 4.6 `xhigh` @ `98eac36` + 门禁后复验 @ `96a5506`）**：
+    - `pnpm install --frozen-lockfile`、`pnpm build`（6/6，0 `.do-it/` 导入）、`pnpm typecheck`（29/29 + `t3` / `@t3tools/desktop` `effect-tsgo`）、`pnpm lint`（7,012 文件，0 errors / 13 warnings）、`pnpm check:structure`（`errors=0 staleRatchets=0`）、`pnpm run knip:check:files` & `knip:check:exports`（均 0 issues）全部通过；
+    - 全部 24 个轻包 + `scripts`（45 文件 / 344 passed / 1 skipped）+ 10 份 Web Chromium 浏览器冒烟（单文件隔离全绿）全部通过；
+    - `apps/server` 全量（`--maxWorkers 1`）497/500 通过（7,133 passed / 17 skipped，含全部 B1–B4 真实边界与 `exodus/` 套件）；门禁暴露的 3 份因果失败文件（`cliCompileCache.test.ts`、`dispatchPlan.ts` cross-thread 回执冲突优先级、`OrchestratorMcpToolkit.integration.test.ts` Pi 子会话 detach 时序）在 `96a5506` 修复后，19 套件（`orchestration-v2/commands/` + `ThreadLaunchService.test.ts` + `cliCompileCache.test.ts` + `OrchestratorMcpToolkit.integration.test.ts`）293/293 全绿（且 `OrchestratorMcpToolkit.integration.test.ts` 连续 3× 4/4 零抖动）。
+- **`NOT_VERIFIED`**：`B4R3` 范围内的 `contracts`/`shared` 物理分域与 `source-control`/`onepassword` 跨包解耦（留待 `B4R3` 关闭 `S36`）；真实商业模型调用与原生桌面/移动端打包运行。

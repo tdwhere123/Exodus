@@ -1,8 +1,8 @@
 # B4R3 — `contracts`/`shared` 物理分域重整、跨包边界泄漏修复与全仓 CI/根部清扫
 
-| 状态    | 依赖 | 实现                                                                        | 评审                   |
-| ------- | ---- | --------------------------------------------------------------------------- | ---------------------- |
-| planned | B4R2 | AGY2 Gemini 4 Hydrogen xhigh + Grok 4.6 xhigh + GPT-6.2 Sol high（约 9 片） | 双评审（Astra + Neon） |
+| 状态        | 依赖 | 实现                                                                        | 评审                   |
+| ----------- | ---- | --------------------------------------------------------------------------- | ---------------------- |
+| in_progress | B4R2 | AGY1 Gemini 4 Hydrogen xhigh + Grok 4.6 xhigh + GPT-6.2 Sol high（约 8 片） | 双评审（Astra + Neon） |
 
 **规范**：[architecture §1–§2](../../specs/architecture.md#1-运行结构与目录)、`AGENTS.md`（结构、导出与体量预算）。
 
