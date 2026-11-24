@@ -14,7 +14,7 @@ import {
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_TOOL_CEILING_ENV,
 } from "./mcpExtensionSource.ts";
-import { loadMcpBridge } from "./mcpBridge.testkit.ts";
+import { loadMcpBridge } from "../mcpBridge.testkit.ts";
 
 type RequestHook = (
   event: { payload: unknown },

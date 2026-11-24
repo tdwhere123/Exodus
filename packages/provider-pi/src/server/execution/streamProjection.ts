@@ -20,7 +20,7 @@ import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,
   piRecordString as recordString,
-} from "../rpc.ts";
+} from "../protocol/rpc.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 

@@ -13,7 +13,7 @@ import {
   piRecordNumber as recordNumber,
   piRecordString as recordString,
   type PiRpcRecord,
-} from "../rpc.ts";
+} from "../protocol/rpc.ts";
 import {
   baseItemFields,
   contentText,

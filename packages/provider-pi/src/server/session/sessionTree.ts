@@ -12,7 +12,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { piRecordField as recordField, piRecordString as recordString } from "../rpc.ts";
+import { piRecordField as recordField, piRecordString as recordString } from "../protocol/rpc.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const decodeSessionLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));

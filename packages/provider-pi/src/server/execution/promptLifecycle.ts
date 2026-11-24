@@ -5,7 +5,7 @@ import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/s
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 
-import { piPromptContext } from "../commands.ts";
+import { piPromptContext } from "../protocol/commands.ts";
 import type { PiTurnProjectionContext, PiTurnProjectionTarget } from "./streamProjection.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");

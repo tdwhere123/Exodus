@@ -31,9 +31,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { parsePiCompactCommand } from "./commands.ts";
+import { parsePiCompactCommand } from "./protocol/commands.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { withExodusPiAgentEnvironment } from "./usage.ts";
+import { withExodusPiAgentEnvironment } from "./execution/usage.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -51,7 +51,7 @@ import {
   type PiRpcConnection,
   type PiRpcError,
   type PiRpcRecord,
-} from "./rpc.ts";
+} from "./protocol/rpc.ts";
 import {
   applyPiExtensionStatusUpdate,
   buildPiExtensionUiPrompt,

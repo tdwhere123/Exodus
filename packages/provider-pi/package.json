@@ -16,12 +16,12 @@
       "import": "./src/server.ts"
     },
     "./server/usage": {
-      "types": "./src/server/usage.ts",
-      "import": "./src/server/usage.ts"
+      "types": "./src/server/execution/usage.ts",
+      "import": "./src/server/execution/usage.ts"
     },
     "./server/toolCeiling": {
-      "types": "./src/server/toolCeiling.ts",
-      "import": "./src/server/toolCeiling.ts"
+      "types": "./src/server/execution/toolCeiling.ts",
+      "import": "./src/server/execution/toolCeiling.ts"
     },
     "./testkit": {
       "types": "./src/server/testkit.ts",

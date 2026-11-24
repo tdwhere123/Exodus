@@ -20,13 +20,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 
-import { PI_FILE_CHANGE_TOOLS } from "../mcpExtensionSource.ts";
+import { PI_FILE_CHANGE_TOOLS } from "./mcpExtensionSource.ts";
 import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,
   piRecordString as recordString,
   type PiRpcRecord,
-} from "../rpc.ts";
+} from "./rpc.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 
