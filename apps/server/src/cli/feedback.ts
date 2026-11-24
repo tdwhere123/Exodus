@@ -2,7 +2,6 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
@@ -60,7 +59,9 @@ const listReports = Effect.fn("cli.feedback.listReports")(function* (flags: CliA
   });
   return yield* Effect.gen(function* () {
     // Settings first, from the file alone, so Off never opens the database.
-    const { agentFeedback } = yield* ServerSettings.readServerSettingsFromDisk;
+    const { agentFeedback } = yield* ServerSettings.readServerSettingsFromDisk.pipe(
+      Effect.provide(ManagedPolicy.layer),
+    );
     if (agentFeedback.mode === "off") return yield* new FeedbackOffError({});
     const { dbPath } = yield* ServerConfig.ServerConfig;
     const fs = yield* FileSystem.FileSystem;
@@ -70,7 +71,7 @@ const listReports = Effect.fn("cli.feedback.listReports")(function* (flags: CliA
       Effect.provide(NodeSqliteClient.layer({ filename: dbPath, readonly: true })),
     );
   }).pipe(
-    Effect.provide(ManagedPolicy.layer.pipe(Layer.provideMerge(ServerConfig.layer(config)))),
+    Effect.provide(ServerConfig.layer(config)),
     Effect.provideService(References.MinimumLogLevel, "Error"),
   );
 });
