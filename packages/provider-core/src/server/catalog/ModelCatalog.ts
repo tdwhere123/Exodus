@@ -33,7 +33,7 @@ export class ModelCatalog extends Context.Service<
     readonly bundled: (driverKind: ProviderDriverKind) => ProviderCatalog | undefined;
     readonly refreshInBackground: Effect.Effect<void>;
   }
->()("@t3tools/provider-core/server/ModelCatalog") {}
+>()("@t3tools/provider-core/server/catalog/ModelCatalog") {}
 
 export interface CatalogMatching {
   readonly family?: (slug: string) => string;

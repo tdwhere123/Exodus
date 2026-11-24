@@ -3,11 +3,11 @@ import * as NodeCrypto from "node:crypto";
 export type {
   ProviderMaintenanceCapabilities,
   ProviderMaintenanceCommandAction,
-} from "@t3tools/provider-core/server/maintenance";
+} from "./maintenance.ts";
 import type {
   ProviderMaintenanceCapabilities,
   ProviderMaintenanceCommandAction,
-} from "@t3tools/provider-core/server/maintenance";
+} from "./maintenance.ts";
 import {
   ProviderDriverKind,
   type ServerProvider,
@@ -35,8 +35,8 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { collectUint8StreamText } from "./collectStreamText.ts";
-import * as ProviderLatestVersions from "./ProviderLatestVersions.ts";
+import { collectUint8StreamText } from "../adapter/collectStreamText.ts";
+import * as ProviderLatestVersions from "../catalog/ProviderLatestVersions.ts";
 
 const LATEST_VERSION_TIMEOUT_MS = 4_000;
 const PROBE_TIMEOUT_MS = 10_000;

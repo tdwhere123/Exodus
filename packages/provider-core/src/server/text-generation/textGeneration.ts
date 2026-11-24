@@ -9,7 +9,6 @@ import type {
 import type * as Effect from "effect/Effect";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
-import type { ThreadTitleForkSource } from "./textGenerationPrompts.ts";
 
 export interface CommitMessageGenerationInput {
   cwd: string;
@@ -58,6 +57,12 @@ export interface BranchNameGenerationInput {
 
 export interface BranchNameGenerationResult {
   branch: string;
+}
+
+/** The thread a fork branched from, and its conversation up to the fork point. */
+export interface ThreadTitleForkSource {
+  title: string;
+  history: string;
 }
 
 export interface ThreadTitleGenerationInput {

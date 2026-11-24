@@ -5,7 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
-import type { ProviderMaintenanceCapabilities } from "./maintenance.ts";
+import type { ProviderMaintenanceCapabilities } from "../maintenance/maintenance.ts";
 
 /** authLabel names the plan, for drivers whose usage report carries it. */
 export type ProviderUsageLimitsReport = ProviderUsageLimitsUpdate & {

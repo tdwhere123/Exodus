@@ -574,7 +574,7 @@ export interface ProviderAdapterV2OpenSessionInput {
 }
 
 export interface ProtectedProviderExecution {
-  readonly identity: import("./mcpSession.ts").ExecutionRunIdentity;
+  readonly identity: import("../sessions/mcpSession.ts").ExecutionRunIdentity;
   readonly projectId: import("@t3tools/contracts").ProjectId | null;
   readonly allowedToolIds: readonly string[];
   readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
@@ -923,4 +923,4 @@ export class ProviderAdapterV2 extends Context.Service<
       input: ProviderAdapterV2OpenSessionInput,
     ) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope>;
   }
->()("@t3tools/provider-core/server/ProviderAdapter/ProviderAdapterV2") {}
+>()("@t3tools/provider-core/server/adapter/ProviderAdapter/ProviderAdapterV2") {}
