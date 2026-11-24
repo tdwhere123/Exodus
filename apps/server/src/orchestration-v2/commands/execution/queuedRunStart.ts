@@ -57,14 +57,25 @@ import { sessionHasBackgroundWork } from "../thread/threadMetadata.ts";
 import { usageLimitHoldsQueue } from "../thread/threadOrganization.ts";
 import type { makeQueuedRunRecovery, WriteQueueEvents } from "./queuedRunRecovery.ts";
 
+interface QueuedRunTargets {
+  readonly queuedRunId?: RunId | undefined;
+  readonly allowedRunIds?: ReadonlySet<RunId> | undefined;
+}
+
 function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
-  queuedRunId?: RunId,
+  { queuedRunId, allowedRunIds }: QueuedRunTargets = {},
 ): OrchestrationV2Run | undefined {
   return queuedRunId === undefined
-    ? queuedRunsInDeliveryOrder(projection).find((run) => run.queueHeld !== true)
+    ? queuedRunsInDeliveryOrder(projection).find(
+        (run) => run.queueHeld !== true && (allowedRunIds?.has(run.id) ?? true),
+      )
     : projection.runs.find(
-        (run) => run.id === queuedRunId && run.status === "queued" && run.queueHeld !== true,
+        (run) =>
+          run.id === queuedRunId &&
+          run.status === "queued" &&
+          run.queueHeld !== true &&
+          (allowedRunIds?.has(run.id) ?? true),
       );
 }
 
@@ -180,14 +191,14 @@ export function makeQueuedRunStart({
   const failQueuedRunStart = Effect.fn("Orchestrator.failQueuedRunStart")(function* (
     threadId: ThreadId,
     cause: unknown,
-    queuedRunId?: RunId,
+    targets?: QueuedRunTargets,
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "nodes", "attempts", "providerThreads", "turnItems", "messages"],
       { turnItemTypes: ["user_message"], messageRoles: ["user"] },
     );
-    const queuedRun = nextQueuedRun(projection, queuedRunId);
+    const queuedRun = nextQueuedRun(projection, targets);
     if (queuedRun === undefined) return;
     // A steer that fell back to the queue keeps its user item, hidden while the
     // run is queued. Republish it before the failure so clients whose bounded
@@ -357,10 +368,9 @@ export function makeQueuedRunStart({
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
-      options?: {
+      options?: QueuedRunTargets & {
         readonly failedRunId?: RunId;
         readonly endedRunId?: RunId;
-        readonly queuedRunId?: RunId;
         /** Treat the latest executed run as the one that just ended, as its run-end handler would. */
         readonly latestRunEnded?: boolean;
         readonly userStarted?: boolean;
@@ -375,10 +385,17 @@ export function makeQueuedRunStart({
       )
         return;
 
+      let storedQueuedRun = nextQueuedRun(projection, options);
+      if (
+        storedQueuedRun === undefined &&
+        (options?.queuedRunId !== undefined || options?.allowedRunIds !== undefined)
+      ) {
+        return;
+      }
       if (yield* cancelStaleQuestionWakes(projection)) {
         projection = yield* readCommandProjection(threadId);
+        storedQueuedRun = nextQueuedRun(projection, options);
       }
-      let storedQueuedRun = nextQueuedRun(projection, options?.queuedRunId);
       while (
         storedQueuedRun !== undefined &&
         isStalePullRequestWatchWake(projection, storedQueuedRun)
@@ -387,7 +404,7 @@ export function makeQueuedRunStart({
           queuedRunCancellationEvents(projection, storedQueuedRun, yield* DateTime.now),
         );
         projection = yield* readCommandProjection(threadId);
-        storedQueuedRun = nextQueuedRun(projection, options?.queuedRunId);
+        storedQueuedRun = nextQueuedRun(projection, options);
       }
       // A wake that outlived some of its pull requests tells only the current ones.
       const currentWake =
@@ -687,16 +704,22 @@ export function makeQueuedRunStart({
       });
     },
     (effect, threadId, options?) =>
-      effect.pipe(
-        Effect.catch((cause) => failQueuedRunStart(threadId, cause, options?.queuedRunId)),
-      ),
+      effect.pipe(Effect.catch((cause) => failQueuedRunStart(threadId, cause, options))),
   );
 
   // A provider failure hold leaves buffered wakes unheld, so a second pass starts the first one.
-  const startNextQueuedRun = (...args: Parameters<typeof startNextQueuedRunOnce>) =>
-    startNextQueuedRunOnce(...args).pipe(
+  const startNextQueuedRun = (
+    threadId: ThreadId,
+    options?: Parameters<typeof startNextQueuedRunOnce>[1],
+  ) =>
+    startNextQueuedRunOnce(threadId, options).pipe(
       Effect.flatMap((wakeLeftUnheld) =>
-        wakeLeftUnheld === true ? startNextQueuedRunOnce(args[0]) : Effect.void,
+        wakeLeftUnheld === true
+          ? startNextQueuedRunOnce(threadId, {
+              queuedRunId: options?.queuedRunId,
+              allowedRunIds: options?.allowedRunIds,
+            })
+          : Effect.void,
       ),
     );
 

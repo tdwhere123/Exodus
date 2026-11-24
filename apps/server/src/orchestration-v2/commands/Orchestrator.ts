@@ -219,19 +219,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     stopReachedRun,
   } = router;
 
-  const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
+  const startAcceptedQueue = Effect.fn("orchestrationV2.dispatch.startAcceptedQueue")(function* (
     command: OrchestrationV2ServerCommand,
     receipt: CommandReceiptV2,
-    committedEvents?: ReadonlyArray<OrchestrationV2StoredEvent>,
+    storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
   ) {
-    yield* validateThreadCommandReceipt(command, receipt);
-    const storedEvents =
-      committedEvents ??
-      (yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
-        Stream.runCollect,
-        Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
-        mapDispatchError(command),
-      ));
     if (command.type === "queued-run.start") {
       const target = storedEvents.find(
         ({ event, sequence }) =>
@@ -257,8 +249,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
     } else if (command.type === "queue.resume") {
-      yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, { userStarted: true }));
+      const allowedRunIds = new Set<RunId>();
+      for (const { event, sequence } of storedEvents) {
+        if (
+          sequence <= receipt.resultSequence &&
+          event.type === "run.updated" &&
+          event.threadId === receipt.threadId &&
+          event.payload.status === "queued" &&
+          event.payload.queueHeld === false
+        ) {
+          allowedRunIds.add(event.payload.id);
+        }
+      }
+      if (allowedRunIds.size === 0) return;
+      yield* mapDispatchError(command)(
+        startNextQueuedRun(receipt.threadId, { userStarted: true, allowedRunIds }),
+      );
     }
+  });
+
+  const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
+    command: OrchestrationV2ServerCommand,
+    receipt: CommandReceiptV2,
+    committedEvents?: ReadonlyArray<OrchestrationV2StoredEvent>,
+  ) {
+    yield* validateThreadCommandReceipt(command, receipt);
+    const storedEvents =
+      committedEvents ??
+      (yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
+        Stream.runCollect,
+        Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
+        mapDispatchError(command),
+      ));
+    yield* startAcceptedQueue(command, receipt, storedEvents);
     return {
       sequence: receipt.resultSequence,
       storedEvents,
@@ -413,21 +436,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
       .pipe(mapDispatchError(command));
 
-    if (!committed.committed && command.type === "queued-run.start") {
+    const startsQueue = command.type === "queued-run.start" || command.type === "queue.resume";
+    if (!committed.committed && startsQueue) {
       return yield* replayCommandReceipt(command, committed.receipt, committed.storedEvents);
     }
     yield* validateThreadCommandReceipt(command, committed.receipt);
-    const followUps = planPostCommitFollowUps(command, committed.storedEvents);
-    if (followUps.startQueuedRun !== undefined) {
-      yield* mapDispatchError(command)(
-        startNextQueuedRun(followUps.startQueuedRun.threadId, {
-          userStarted: followUps.startQueuedRun.userStarted,
-          ...(followUps.startQueuedRun.queuedRunId === undefined
-            ? {}
-            : { queuedRunId: followUps.startQueuedRun.queuedRunId }),
-        }),
-      );
+    if (startsQueue) {
+      yield* startAcceptedQueue(command, committed.receipt, committed.storedEvents);
     }
+    const followUps = planPostCommitFollowUps(command, committed.storedEvents);
     if (followUps.offerDelegatedDeliveriesThreadId !== undefined) {
       yield* mapDispatchError(command)(
         offerDelegatedCompletionDeliveries(followUps.offerDelegatedDeliveriesThreadId),

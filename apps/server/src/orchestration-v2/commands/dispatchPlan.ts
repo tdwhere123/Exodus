@@ -72,11 +72,6 @@ export type CommandDispatchLockStrategy =
     };
 
 export interface PostCommitFollowUpPlan {
-  readonly startQueuedRun?: {
-    readonly threadId: ThreadId;
-    readonly userStarted: true;
-    readonly queuedRunId?: RunId;
-  };
   readonly offerDelegatedDeliveriesThreadId?: ThreadId;
   readonly offerParentDelegatedDeliveriesThreadId?: ThreadId;
   readonly advanceQueueAfterSteerFollowUpThreadId?: ThreadId;
@@ -470,14 +465,6 @@ export function planPostCommitFollowUps(
   command: OrchestrationV2ServerCommand,
   storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
 ): PostCommitFollowUpPlan {
-  const startQueuedRun =
-    command.type === "queue.resume" || command.type === "queued-run.start"
-      ? {
-          threadId: command.threadId,
-          userStarted: true as const,
-          ...(command.type === "queued-run.start" ? { queuedRunId: command.runId } : {}),
-        }
-      : undefined;
   const offerDelegatedDeliveriesThreadId =
     command.type === "notification.delivery.accept" ||
     // A steer restart that settled a wake can reserve the next one for its siblings.
@@ -501,7 +488,6 @@ export function planPostCommitFollowUps(
       : undefined;
 
   return {
-    ...(startQueuedRun === undefined ? {} : { startQueuedRun }),
     ...(offerDelegatedDeliveriesThreadId === undefined ? {} : { offerDelegatedDeliveriesThreadId }),
     ...(offerParentDelegatedDeliveriesThreadId === undefined
       ? {}

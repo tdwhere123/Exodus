@@ -4,6 +4,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  type OrchestrationV2Run,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -20,6 +21,8 @@ import * as Ref from "effect/Ref";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 
 import * as Orchestrator from "./Orchestrator.ts";
+import * as EventSink from "../commit/EventSink.ts";
+import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
@@ -41,6 +44,7 @@ const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "receipt-race" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -48,7 +52,7 @@ const layerTest = Layer.mergeAll(
   ),
 );
 
-const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
+const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = ThreadId.make("thread:receipt-queue");
@@ -66,22 +70,50 @@ const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
     createdBy: "user",
     creationSource: "web",
   });
-  for (const text of ["active", "sibling", "selected", "tail"]) {
-    yield* orchestrator.dispatch({
+  const send = (text: string, dispatchMode: "start_immediately" | "queue_after_active") =>
+    orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`send:${text}`),
       threadId,
       messageId: MessageId.make(`message:${text}`),
       text,
       attachments: [],
-      dispatchMode: { type: text === "active" ? "start_immediately" : "queue_after_active" },
+      dispatchMode: { type: dispatchMode },
       createdBy: "user",
       creationSource: "web",
     });
-  }
   const readRuns = projections
     .getThreadRecords(threadId, ["runs"])
     .pipe(Effect.map(({ runs }) => runs));
+  const readRun = (text: string) =>
+    readRuns.pipe(
+      Effect.map((runs) => {
+        const run = runs.find((entry) => entry.userMessageId === MessageId.make(`message:${text}`));
+        assert.ok(run);
+        return run;
+      }),
+    );
+  // Model persisted terminal state before the run-end reaction can advance the queue.
+  const completeRun = Effect.fn("ReceiptRaceTest.completeRun")(function* (run: OrchestrationV2Run) {
+    const now = yield* DateTime.now;
+    yield* projections.apply({
+      id: EventId.make(`complete:${run.id}`),
+      type: "run.updated",
+      threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, status: "completed", completedAt: now },
+    });
+  });
+  return { threadId, orchestrator, projections, send, readRuns, readRun, completeRun };
+});
+
+const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
+  const fixture = yield* makeQueueThread();
+  const { threadId, projections, send, readRuns } = fixture;
+  for (const text of ["active", "sibling", "selected", "tail"]) {
+    yield* send(text, text === "active" ? "start_immediately" : "queue_after_active");
+  }
   const runs = yield* readRuns;
   const now = yield* DateTime.now;
   // Set the restart state before any run-end reaction advances the queue.
@@ -102,7 +134,7 @@ const makeHeldQueue = Effect.fn("ReceiptRaceTest.makeHeldQueue")(function* () {
   const selected = runs.find((run) => run.userMessageId === MessageId.make("message:selected"));
   assert.ok(sibling);
   assert.ok(selected);
-  return { threadId, orchestrator, projections, readRuns, sibling, selected };
+  return { ...fixture, sibling, selected };
 });
 
 it.effect("a command id reused concurrently for two threads succeeds for only one", () =>
@@ -295,5 +327,158 @@ it.effect("a selected-run receipt only replays for the run selected at acceptanc
     assert.deepEqual(yield* readRuns, beforeReplay);
     assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
     assert.deepEqual(yield* readRuns, beforeReplay);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("replaying a completed selected run leaves a later stale question wake queued", () =>
+  Effect.gen(function* () {
+    const { threadId, orchestrator, projections, send, readRun, completeRun } =
+      yield* makeQueueThread();
+    const eventSink = yield* EventSink.EventSinkV2;
+    yield* send("blocker", "start_immediately");
+    yield* send("selected", "queue_after_active");
+    yield* completeRun(yield* readRun("blocker"));
+    const command = {
+      type: "queued-run.start",
+      commandId: CommandId.make("start:completed-target"),
+      threadId,
+      runId: (yield* readRun("selected")).id,
+    } as const;
+    const accepted = yield* orchestrator.dispatch(command);
+    const selected = yield* readRun("selected");
+    assert.equal(selected.status, "starting");
+    assert.ok(selected.rootNodeId);
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate:receipt-queue"),
+      parentThreadId: threadId,
+      parentRunId: selected.id,
+      parentNodeId: selected.rootNodeId,
+      task: "Check the queue",
+      completionWake: "settled_only",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    yield* send("later wake", "queue_after_active");
+    const laterWake = yield* readRun("later wake");
+    const { messages, subagents } = yield* projections.getThreadRecords(threadId, [
+      "messages",
+      "subagents",
+    ]);
+    const message = messages.find((entry) => entry.id === laterWake.userMessageId);
+    const task = subagents[0];
+    assert.ok(message);
+    assert.ok(task?.childThreadId);
+    const now = yield* DateTime.now;
+    // Restore a buffered question whose task already settled before the reactor saw it.
+    yield* projections.apply({
+      id: EventId.make("buffered-question"),
+      type: "message.updated",
+      threadId,
+      runId: laterWake.id,
+      occurredAt: now,
+      payload: {
+        ...message,
+        notification: {
+          source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
+          outcome: "updated",
+          summary: "Delegated task has a question",
+        },
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("question-task-completed"),
+      type: "subagent.updated",
+      threadId,
+      occurredAt: now,
+      payload: { ...task, status: "completed", completedAt: now },
+    });
+    yield* completeRun(selected);
+    assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+    const sequence = yield* eventSink.latestSequence({ threadId });
+
+    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.equal((yield* readRun("later wake")).status, "queued");
+    assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([false, true])(
+  "an empty resume receipt leaves subsequently queued runs alone (lost commit race: %s)",
+  (lostCommitRace) =>
+    Effect.gen(function* () {
+      const { threadId, orchestrator, projections, send, readRun, completeRun } =
+        yield* makeQueueThread();
+      const eventSink = yield* EventSink.EventSinkV2;
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const command = {
+        type: "queue.resume",
+        commandId: CommandId.make("resume:empty"),
+        threadId,
+      } as const;
+      const accepted = yield* orchestrator.dispatch(command);
+      assert.deepEqual(
+        accepted.storedEvents.map(({ event }) => event.type),
+        ["thread.metadata-updated"],
+      );
+      yield* send("blocker", "start_immediately");
+      yield* send("later", "queue_after_active");
+      yield* completeRun(yield* readRun("blocker"));
+      assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+      const sequence = yield* eventSink.latestSequence({ threadId });
+
+      if (lostCommitRace) {
+        // Simulate the loser's pre-commit read. The reservation and receipt lookup
+        // inside commitCommand still use the real SQLite store.
+        using _receiptLookup = vi
+          .spyOn(receipts, "getByCommandId")
+          .mockReturnValueOnce(Effect.succeedNone);
+        const commitCommand = eventSink.commitCommand;
+        using commit = vi
+          .spyOn(eventSink, "commitCommand")
+          .mockImplementation((input) =>
+            commitCommand(input).pipe(
+              Effect.tap((result) => Effect.sync(() => assert.isFalse(result.committed))),
+            ),
+          );
+        assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+        assert.lengthOf(commit.mock.calls, 1);
+      } else {
+        assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+      }
+      assert.equal((yield* readRun("later")).status, "queued");
+      assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("replaying a resume after its released run completed leaves a new run queued", () =>
+  Effect.gen(function* () {
+    const { threadId, orchestrator, projections, send, readRun, completeRun } =
+      yield* makeQueueThread();
+    const eventSink = yield* EventSink.EventSinkV2;
+    yield* send("blocker", "start_immediately");
+    yield* send("released", "queue_after_active");
+    yield* completeRun(yield* readRun("blocker"));
+    const command = {
+      type: "queue.resume",
+      commandId: CommandId.make("resume:released"),
+      threadId,
+    } as const;
+    const accepted = yield* orchestrator.dispatch(command);
+    const released = yield* readRun("released");
+    assert.equal(released.status, "starting");
+    yield* completeRun(released);
+    yield* send("later blocker", "start_immediately");
+    yield* send("later", "queue_after_active");
+    yield* completeRun(yield* readRun("later blocker"));
+    assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+    const sequence = yield* eventSink.latestSequence({ threadId });
+
+    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.equal((yield* readRun("later")).status, "queued");
+    assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
   }).pipe(Effect.provide(layerTest)),
 );
