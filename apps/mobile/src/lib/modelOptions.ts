@@ -13,11 +13,7 @@ import type {
   RuntimeMode,
   ServerConfig as T3ServerConfig,
 } from "@t3tools/contracts";
-import {
-  isManagedDriverAllowed,
-  isProviderDriverKind,
-  resolveProjectProviderInstanceEnabled,
-} from "@t3tools/contracts";
+import { isProviderDriverKind, resolveProjectProviderInstanceEnabled } from "@t3tools/contracts";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,
@@ -26,17 +22,6 @@ import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients"
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { filterPiRuntimeProviders, isPiRuntimeDriver } from "./piRuntime";
 
-/** The contracts `disallowedProviderMessage` English, as translatable sentences. */
-function disallowedProviderText(organization: string | undefined, label: string): string {
-  return organization === undefined
-    ? m(msg("Your organization policy does not allow the {label} provider.", { label }))
-    : m(
-        msg("{organization}''s policy does not allow the {label} provider.", {
-          organization,
-          label,
-        }),
-      );
-}
 export type ModelOption = {
   readonly key: string;
   readonly label: string;
@@ -141,15 +126,6 @@ function selectionDriver(
   );
 }
 
-/** Whether the environment's managed policy leaves this driver out; the server refuses its turns. */
-function isDriverDisallowed(config: T3ServerConfig | null | undefined, driver: string | undefined) {
-  return (
-    driver !== undefined &&
-    isProviderDriverKind(driver) &&
-    !isManagedDriverAllowed(config?.managedPolicy, driver)
-  );
-}
-
 function normalizeSelectionOptions(
   selection: ModelSelection,
   capabilities: ModelCapabilities | null,
@@ -205,9 +181,6 @@ export function isModelSelectionUnavailable(
   }
   const driver =
     provider?.driver ?? config.settings?.providerInstances[selection.instanceId]?.driver;
-  if (isDriverDisallowed(config, driver)) {
-    return true;
-  }
   return Boolean(driver && !isPiRuntimeDriver(driver));
 }
 
@@ -220,23 +193,6 @@ export function describeUnavailableModelSelection(
     (candidate) => candidate.instanceId === selection.instanceId,
   );
   const driver = selectionDriver(config, selection.instanceId);
-  if (isDriverDisallowed(config, driver)) {
-    const label = providerDisplayLabel({
-      driver: driver ?? selection.instanceId,
-      displayName:
-        provider?.displayName ??
-        config?.settings?.providerInstances[selection.instanceId]?.displayName,
-      instanceId: selection.instanceId,
-    });
-    return {
-      title: m(msg("Provider not allowed")),
-      detail: m(
-        msg("{message} Choose another model.", {
-          message: disallowedProviderText(config?.managedPolicy?.organization, label),
-        }),
-      ),
-    };
-  }
   const label = providerDisplayLabel({
     driver: driver ?? selection.instanceId,
     displayName:
@@ -380,7 +336,6 @@ export function buildModelOptions(
   for (const provider of filterPiRuntimeProviders(config?.providers ?? [])) {
     if (
       !matchesLockedProvider(provider) ||
-      isDriverDisallowed(config, provider.driver) ||
       !isProviderEnabledForProject(config, provider, projectId) ||
       !provider.installed ||
       provider.auth.status === "unauthenticated"
