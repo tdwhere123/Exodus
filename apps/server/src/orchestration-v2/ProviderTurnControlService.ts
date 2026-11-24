@@ -118,7 +118,6 @@ export const layer: Layer.Layer<
   ProviderTurnControlServiceV2,
   never,
   | EventSink.EventSinkV2
-  | McpAppModelContext.McpAppModelContext
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
 > = Layer.effect(
@@ -128,7 +127,7 @@ export const layer: Layer.Layer<
     const exodusTurnServices = yield* getExodusTurnServices();
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-    const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const mcpAppModelContext = yield* Effect.serviceOption(McpAppModelContext.McpAppModelContext);
 
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;
@@ -452,10 +451,9 @@ export const layer: Layer.Layer<
               cause: "The persisted steering message or target run is missing.",
             });
           }
-          const appContext = yield* McpAppModelContext.forProvider(
-            mcpAppModelContext,
-            input.threadId,
-          );
+          const appContext = Option.isSome(mcpAppModelContext)
+            ? yield* McpAppModelContext.forProvider(mcpAppModelContext.value, input.threadId)
+            : undefined;
           const session = loaded.session.value;
           const sql = exodusTurnServices.sql;
           const operation = Effect.gen(function* () {
@@ -484,7 +482,7 @@ export const layer: Layer.Layer<
                 ...(input.modelSelection === undefined
                   ? {}
                   : { modelSelection: input.modelSelection }),
-                ...(appContext.length === 0 ? {} : { appContext }),
+                ...(appContext?.length ? { appContext } : {}),
                 message: {
                   messageId: message.id,
                   text: withMessageSenderNote(

@@ -124,6 +124,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
+import * as McpAppModelContext from "./mcpApps/McpAppModelContext.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
@@ -1479,6 +1480,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
   },
 );
 
+const layerMcpAppRequests = McpAppRequests.layer.pipe(Layer.provide(McpAppModelContext.layer));
+
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
@@ -1519,7 +1522,6 @@ export const layerWsRpc = (
       const threadSearch = yield* ThreadSearch.ThreadSearch;
 
       const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
       const mcpSignIn = yield* McpSignIn.McpSignIn;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const originProps = clientAnalyticsProps;
@@ -1563,6 +1565,14 @@ export const layerWsRpc = (
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
+      const mcpAppRequests = yield* Effect.cached(
+        Layer.buildWithScope(layerMcpAppRequests, yield* Effect.scope).pipe(
+          Effect.provideContext(
+            yield* Effect.context<Layer.Services<typeof layerMcpAppRequests>>(),
+          ),
+          Effect.map(Context.get(McpAppRequests.McpAppRequests)),
+        ),
+      );
       const random = yield* SecureRandom.SecureRandom;
       // RPC client ids are only unique within one socket; terminals share viewers across sockets.
       const terminalViewerPrefix = yield* random.uuidV4();
@@ -2388,10 +2398,14 @@ export const layerWsRpc = (
                 }),
             };
           }),
-        [WS_METHODS.mcpAppsCallTool]: (input) => mcpAppRequests.callTool(input),
-        [WS_METHODS.mcpAppsToolInfo]: (input) => mcpAppRequests.toolInfo(input),
-        [WS_METHODS.mcpAppsUpdateModelContext]: (input) => mcpAppRequests.updateModelContext(input),
-        [WS_METHODS.mcpAppsReadResource]: (input) => mcpAppRequests.readResource(input),
+        [WS_METHODS.mcpAppsCallTool]: (input) =>
+          Effect.flatMap(mcpAppRequests, (service) => service.callTool(input)),
+        [WS_METHODS.mcpAppsToolInfo]: (input) =>
+          Effect.flatMap(mcpAppRequests, (service) => service.toolInfo(input)),
+        [WS_METHODS.mcpAppsUpdateModelContext]: (input) =>
+          Effect.flatMap(mcpAppRequests, (service) => service.updateModelContext(input)),
+        [WS_METHODS.mcpAppsReadResource]: (input) =>
+          Effect.flatMap(mcpAppRequests, (service) => service.readResource(input)),
         [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
         [WS_METHODS.providerUploadFeedback]:
