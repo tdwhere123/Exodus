@@ -1,8 +1,8 @@
 # B4R1 — 无价值外围模块清除、历史兼容退役与边缘隔离
 
-| 状态    | 依赖           | 实现                                                      | 评审                   |
-| ------- | -------------- | --------------------------------------------------------- | ---------------------- |
-| planned | B1, B2, B3, B4 | Grok 4.6 xhigh + GPT-6.2 Sol high（单能力短片端到端自绿） | 双评审（Astra + Neon） |
+| 状态        | 依赖           | 实现                                                      | 评审                   |
+| ----------- | -------------- | --------------------------------------------------------- | ---------------------- |
+| in_progress | B1, B2, B3, B4 | Grok 4.6 xhigh + GPT-6.2 Sol high（单能力短片端到端自绿） | 双评审（Astra + Neon） |
 
 **规范**：[product §1–§2](../../specs/product.md#1-产品定位)、[product §4 D24](../../specs/product.md#4-已确认的产品决定)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)、[architecture §13](../../specs/architecture.md#13-本机隔离与发行)。
 
