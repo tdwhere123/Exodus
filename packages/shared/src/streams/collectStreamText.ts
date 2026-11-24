@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import * as NodeBuffer from "node:buffer";
+
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const utf8LossyDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 export interface CollectedUint8StreamText {
   readonly text: string;
@@ -11,10 +13,34 @@ export interface CollectedUint8StreamText {
 
 export const decodeUtf8 = (
   bytes: Uint8Array,
-): Pick<CollectedUint8StreamText, "text" | "invalidUtf8"> => ({
-  text: Buffer.from(bytes).toString("utf8"),
-  invalidUtf8: !NodeBuffer.isUtf8(bytes),
-});
+): Pick<CollectedUint8StreamText, "text" | "invalidUtf8"> => {
+  try {
+    return {
+      text: utf8FatalDecoder.decode(bytes),
+      invalidUtf8: false,
+    };
+  } catch {
+    return {
+      text: utf8LossyDecoder.decode(bytes),
+      invalidUtf8: true,
+    };
+  }
+};
+
+const concatUint8Chunks = (chunks: ReadonlyArray<Uint8Array>, bytes: number): Uint8Array => {
+  if (bytes === 0) return new Uint8Array(0);
+  const first = chunks[0];
+  if (chunks.length === 1 && first !== undefined && first.byteLength === bytes) {
+    return first;
+  }
+  const combined = new Uint8Array(bytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
+};
 
 interface CollectState {
   chunks: Uint8Array[];
@@ -72,7 +98,7 @@ export const collectUint8StreamText = <E>(
 ): Effect.Effect<CollectedUint8StreamText, E> =>
   collectUint8StreamChunks(input).pipe(
     Effect.map(({ chunks, bytes, truncated }) => {
-      const decoded = decodeUtf8(Buffer.concat(chunks, bytes));
+      const decoded = decodeUtf8(concatUint8Chunks(chunks, bytes));
       const marker = input.truncatedMarker ?? "";
       return {
         text: truncated ? decoded.text + marker : decoded.text,

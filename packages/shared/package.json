@@ -646,6 +646,14 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./collectStreamText": {
+      "types": "./src/streams/collectStreamText.ts",
+      "import": "./src/streams/collectStreamText.ts"
+    },
+    "./spawnAndCollect": {
+      "types": "./src/host/spawnAndCollect.ts",
+      "import": "./src/host/spawnAndCollect.ts"
     }
   },
   "scripts": {

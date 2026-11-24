@@ -1,4 +1,3 @@
-import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   ProviderDriverKind,
   type CustomModelSetting,
@@ -8,6 +7,7 @@ import {
 import type { PiSettings } from "../../settings.ts";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { isCommandMissingCause, spawnAndCollect } from "@t3tools/shared/spawnAndCollect";
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,
@@ -38,11 +38,10 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
-  isCommandMissingCause,
   parseCliVersionResult,
   providerModelsFromSettings,
   providerProbeEnvironment,
-  spawnAndCollect,
+  resolveProviderProbeTimeoutMs,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
 import {

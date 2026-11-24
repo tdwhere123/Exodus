@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import { collectUint8StreamText } from "./collectStreamText.ts";
+import { collectUint8StreamText, decodeUtf8 } from "./collectStreamText.ts";
 
 const encoder = new TextEncoder();
 
@@ -39,4 +39,36 @@ describe("collectUint8StreamText", () => {
       assert.strictEqual(literal.text, "before\uFFFDafter");
     }),
   );
+
+  it.effect("preserves a leading UTF-8 BOM and handles empty streams", () =>
+    Effect.gen(function* () {
+      const bom = yield* collectUint8StreamText({
+        stream: Stream.make(new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69])),
+      });
+      const empty = yield* collectUint8StreamText({
+        stream: Stream.empty,
+      });
+
+      assert.deepStrictEqual(bom, {
+        text: "\uFEFFhi",
+        bytes: 5,
+        truncated: false,
+        invalidUtf8: false,
+      });
+      assert.deepStrictEqual(empty, {
+        text: "",
+        bytes: 0,
+        truncated: false,
+        invalidUtf8: false,
+      });
+    }),
+  );
+
+  it("decodes multi-byte invalid sequences identically to UTF-8 replacement", () => {
+    const decoded = decodeUtf8(new Uint8Array([0xf0, 0x90, 0x80]));
+    assert.deepStrictEqual(decoded, {
+      text: "\uFFFD",
+      invalidUtf8: true,
+    });
+  });
 });
