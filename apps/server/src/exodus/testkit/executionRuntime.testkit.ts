@@ -28,7 +28,6 @@ import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegist
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as SourceControl from "../../sourceControl/SourceControlProviderRegistry.ts";
-import * as AnalyticsService from "../../telemetry/AnalyticsService.ts";
 import * as Terminals from "../../terminal/Manager.ts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
@@ -42,7 +41,6 @@ import * as Effect from "effect/Effect";
 const dependencies = Layer.mergeAll(
   ModelManifest.layerTest,
   ProjectStore.layer,
-  Layer.mock(AnalyticsService.AnalyticsService)({ record: () => Effect.succeed(false) }),
   Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
   Layer.mock(CloudManagedEndpointRuntime)({}),
   Layer.mock(Device.DeviceService)({}),
