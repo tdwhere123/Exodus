@@ -103,17 +103,9 @@
       "types": "./src/server/ProviderAdapter.ts",
       "import": "./src/server/ProviderAdapter.ts"
     },
-    "./server/providerAuthFlow": {
-      "types": "./src/server/providerAuthFlow.ts",
-      "import": "./src/server/providerAuthFlow.ts"
-    },
     "./server/ProviderContinuationRequests": {
       "types": "./src/server/ProviderContinuationRequests.ts",
       "import": "./src/server/ProviderContinuationRequests.ts"
-    },
-    "./server/ProviderEventLoggers": {
-      "types": "./src/server/ProviderEventLoggers.ts",
-      "import": "./src/server/ProviderEventLoggers.ts"
     },
     "./server/ProviderHost": {
       "types": "./src/server/ProviderHost.ts",

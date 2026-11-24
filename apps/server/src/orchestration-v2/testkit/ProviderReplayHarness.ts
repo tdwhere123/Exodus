@@ -97,7 +97,6 @@ export function makeReplayServerConfig(
     });
     const stateDir = path.join(baseDir, "userdata");
     const logsDir = path.join(stateDir, "logs");
-    const providerLogsDir = path.join(logsDir, "provider");
     const terminalLogsDir = path.join(logsDir, "terminals");
     const attachmentsDir = path.join(stateDir, "attachments");
     const environmentThemesDir = path.join(stateDir, "themes");
@@ -107,7 +106,6 @@ export function makeReplayServerConfig(
     for (const directory of [
       stateDir,
       logsDir,
-      providerLogsDir,
       terminalLogsDir,
       attachmentsDir,
       environmentThemesDir,
@@ -160,8 +158,6 @@ export function makeReplayServerConfig(
       logsDir,
       serverLogPath: path.join(logsDir, "server.log"),
       serverTracePath: path.join(logsDir, "server.trace.ndjson"),
-      providerLogsDir,
-      providerEventLogPath: path.join(providerLogsDir, "events.log"),
       terminalLogsDir,
       anonymousIdPath: path.join(stateDir, "anonymous-id"),
       environmentIdPath: path.join(stateDir, "environment-id"),
