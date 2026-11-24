@@ -1,6 +1,17 @@
+// @effect-diagnostics nodeBuiltinImport:off - discovery uses e2e's installed glob walker on the real config tree.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import { describe, expect, it } from "@effect/vitest";
 
-import { buildProof, readSide } from "./prove-scenario.ts";
+import {
+  buildProof,
+  E2E_CONFIG_FROM_SCRIPTS,
+  proveE2eOutputDir,
+  proveE2eReportPath,
+  proveE2eRunArgs,
+  readSide,
+} from "./prove-scenario.ts";
 
 const report = (
   exitCode: number,
@@ -120,5 +131,39 @@ describe("prove-scenario", () => {
       "/out/head/results/tab/attempt-1/video/video.webm",
     ]);
     expect(JSON.stringify(proof)).not.toContain("secret");
+  });
+
+  it("discovers every scenario with the real e2e config and aligns --output with the report reader", async () => {
+    const scriptsRoot = NodePath.resolve(NodeURL.fileURLToPath(new URL("..", import.meta.url)));
+    const e2eEntry = import.meta.resolve("e2e");
+    const { discoverConfig } = (await import(new URL("./config/load.js", e2eEntry).href)) as {
+      discoverConfig: (
+        cwd: string,
+        explicitPath?: string,
+      ) => { configPath: string; projectRoot: string };
+    };
+    const { discoverFiles } = (await import(new URL("./internal/globs.js", e2eEntry).href)) as {
+      discoverFiles: (root: string, patterns: ReadonlyArray<string>) => Array<string>;
+    };
+
+    const discovered = discoverConfig(scriptsRoot, E2E_CONFIG_FROM_SCRIPTS);
+    expect(discovered.configPath).toBe(NodePath.join(scriptsRoot, E2E_CONFIG_FROM_SCRIPTS));
+    expect(discovered.projectRoot).toBe(NodePath.join(scriptsRoot, "scenarios"));
+
+    const configSource = await NodeFSP.readFile(discovered.configPath, "utf8");
+    expect(configSource).toMatch(/tests:\s*"\*\*\/\*\.e2e\.ts"/);
+
+    const files = discoverFiles(discovered.projectRoot, ["**/*.e2e.ts"]).filter((file) =>
+      file.endsWith(".e2e.ts"),
+    );
+    expect(files).toHaveLength(114);
+
+    const outputDir = proveE2eOutputDir(scriptsRoot, "base");
+    const args = proveE2eRunArgs("/abs/scripts/scenarios/name.e2e.ts", "web", outputDir);
+    const outputFlag = args[args.indexOf("--output") + 1];
+    expect(args[args.indexOf("--config") + 1]).toBe(E2E_CONFIG_FROM_SCRIPTS);
+    expect(outputFlag).toBe(outputDir);
+    expect(outputFlag).toBe(`${discovered.projectRoot}/.e2e/prove/base`);
+    expect(proveE2eReportPath(scriptsRoot, "base")).toBe(`${outputFlag}/report.json`);
   });
 });

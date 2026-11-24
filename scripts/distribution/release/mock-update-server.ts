@@ -1,5 +1,7 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - NodeHttpServer.layer takes `NodeHttp.createServer` as arg
+// @effect-diagnostics nodeBuiltinImport:off - NodeHttpServer.layer takes `NodeHttp.createServer`; root resolution matches the pre-move scripts/ layout.
 import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
 import * as Config from "effect/Config";
@@ -9,6 +11,15 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
+const REPO_ROOT = NodePath.resolve(NodeURL.fileURLToPath(new URL("../../..", import.meta.url)));
+
+/** Relative env overrides resolve from `scripts/`, as they did before this file moved. */
+export function resolveMockUpdateServerRoot(raw: string, repoRoot = REPO_ROOT): string {
+  return NodePath.isAbsolute(raw)
+    ? NodePath.resolve(raw)
+    : NodePath.resolve(repoRoot, "scripts", raw);
+}
+
 interface MockUpdateServerConfig {
   readonly port: number;
   readonly rootRealPath: string;
@@ -16,15 +27,14 @@ interface MockUpdateServerConfig {
 
 const resolveMockUpdateServerConfig = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const config = yield* Config.all({
     port: Config.Port("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.withDefault(3000)),
     root: Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_ROOT").pipe(
-      Config.withDefault("../../../release-mock"),
+      Config.withDefault("../release-mock"),
     ),
   });
 
-  const resolvedRoot = path.resolve(import.meta.dirname, config.root);
+  const resolvedRoot = resolveMockUpdateServerRoot(config.root);
 
   return {
     port: config.port,

@@ -11,7 +11,7 @@ import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schedule from "effect/Schedule";
 
-import { run, ScenarioError } from "../scenarios/shell.ts";
+import { run, ScenarioError } from "./shell.ts";
 
 // e2e loads this module for its values, so the paths and the host are resolved once, here.
 const resolved = await Effect.gen(function* () {
@@ -148,7 +148,7 @@ const simlock = (device: string): DeviceProvider => {
 };
 
 export default {
-  tests: "scenarios/**/*.e2e.ts",
+  tests: "**/*.e2e.ts",
   targets: [
     {
       name: "web",

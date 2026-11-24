@@ -15,6 +15,37 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import { run, ScenarioError } from "../scenarios/shell.ts";
 
+/** Config path for `e2e run --config`, relative to `scripts/`. */
+export const E2E_CONFIG_FROM_SCRIPTS = "scenarios/e2e.config.ts";
+
+/** Directory e2e writes for one proof side; must sit inside the scenario project root. */
+export function proveE2eOutputDir(scriptsRoot: string, side: "base" | "head"): string {
+  return `${scriptsRoot}/scenarios/.e2e/prove/${side}`;
+}
+
+/** `report.json` the proof reader opens after that side's `e2e run`. */
+export function proveE2eReportPath(scriptsRoot: string, side: "base" | "head"): string {
+  return `${proveE2eOutputDir(scriptsRoot, side)}/report.json`;
+}
+
+/** `e2e run` argv: `--output` is the directory that holds `report.json`. */
+export function proveE2eRunArgs(
+  scenarioPath: string,
+  target: string,
+  outputDir: string,
+): ReadonlyArray<string> {
+  return [
+    "run",
+    scenarioPath,
+    "--config",
+    E2E_CONFIG_FROM_SCRIPTS,
+    "--target",
+    target,
+    "--output",
+    outputDir,
+  ];
+}
+
 /** The parts of e2e's report.json (schema/report-v1.schema.json) a proof reads. */
 const E2EReport = Schema.Struct({
   run: Schema.Struct({
@@ -237,23 +268,14 @@ const runSide = Effect.fn("prove.runSide")(function* (
   const path = yield* Path.Path;
   const { scripts } = yield* roots;
   const sha = yield* git(["rev-parse", "--verify", `${rev}^{commit}`]);
-  const outDir = path.join(scripts, ".e2e/prove", side);
+  const outDir = proveE2eOutputDir(scripts, side);
   yield* fs.remove(outDir, { recursive: true, force: true });
   const environment = yield* HostProcess.Environment;
   yield* withCheckout(sha, (appDir) =>
     // The scenario and e2e come from this checkout; only the app comes from `appDir`.
     run(
       path.join(scripts, "node_modules/.bin/e2e"),
-      [
-        "run",
-        scenarioPath,
-        "--config",
-        "dev/e2e.config.ts",
-        "--target",
-        target,
-        "--output",
-        path.relative(scripts, outDir),
-      ],
+      [...proveE2eRunArgs(scenarioPath, target, outDir)],
       {
         cwd: scripts,
         env: { ...environment, T3_SCENARIO_APP_DIR: appDir, E2E_TELEMETRY_DISABLED: "1" },
@@ -263,7 +285,7 @@ const runSide = Effect.fn("prove.runSide")(function* (
       },
     ),
   );
-  const report = yield* fs.readFileString(path.join(outDir, "report.json")).pipe(
+  const report = yield* fs.readFileString(proveE2eReportPath(scripts, side)).pipe(
     Effect.flatMap(decodeReport),
     Effect.orElseSucceed(() => undefined),
   );

@@ -187,7 +187,6 @@ export async function startFixtureEnvironment(
   track(server);
   await waitForPort(port, `${spec.label} server`);
   await seedFixtureEnvironment({ baseDir });
-  // Legacy fixture threads are imported into V2 during server startup.
   await stopProcess(server);
   const seededServer = startServerProcess(
     baseDir,
