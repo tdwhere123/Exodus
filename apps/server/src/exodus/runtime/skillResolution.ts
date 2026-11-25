@@ -7,13 +7,58 @@ import * as Path from "effect/Path";
 
 import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/exodus";
 
-type CatalogSkill = {
+import type { DiscoveredBotSkill } from "../bots/botSkills.ts";
+import { resolveBotSkills } from "../bots/botSkills.ts";
+
+export type CatalogSkill = {
   readonly id: SkillId;
   readonly name: string;
   readonly path: string;
   readonly projectId: ProjectId | null;
   readonly enabled: boolean;
 };
+
+export function catalogSkillsFromDiscovered(
+  discovered: ReadonlyArray<DiscoveredBotSkill>,
+  targetProjectId: ProjectId | null = null,
+): ReadonlyArray<CatalogSkill> {
+  const { entries } = resolveBotSkills({
+    discovered,
+    configs: [],
+    targetProjectId,
+  });
+  return entries
+    .filter((entry) => entry.shadowedBy === null)
+    .map((entry) => ({
+      id: entry.skillId,
+      name: entry.name,
+      path: entry.path,
+      projectId: entry.projectId,
+      enabled: entry.providerEnabled,
+    }));
+}
+
+export function mergeDiscoveredWithCatalog(
+  discovered: ReadonlyArray<DiscoveredBotSkill>,
+  catalog: ReadonlyArray<CatalogSkill>,
+): ReadonlyArray<DiscoveredBotSkill> {
+  const knownPaths = new Set(discovered.map((skill) => `${skill.projectId ?? ""}:${skill.path}`));
+  const extra: Array<DiscoveredBotSkill> = [];
+  for (const skill of catalog) {
+    const key = `${skill.projectId ?? ""}:${skill.path}`;
+    if (knownPaths.has(key)) continue;
+    knownPaths.add(key);
+    extra.push({
+      skillId: skill.id,
+      name: skill.name,
+      scope: skill.projectId === null ? "pi_global" : "project",
+      projectId: skill.projectId,
+      path: skill.path,
+      providerEnabled: skill.enabled,
+    });
+  }
+  return extra.length === 0 ? discovered : [...discovered, ...extra];
+}
 
 export class ExecutionSkillCatalog extends Context.Reference<ReadonlyArray<CatalogSkill>>(
   "@exodus/server/exodus/runtime/ExecutionSkillCatalog",
