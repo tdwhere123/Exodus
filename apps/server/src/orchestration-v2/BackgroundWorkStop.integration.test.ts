@@ -223,12 +223,14 @@ const stopEarlierBackgroundWork = ({
           commandId: CommandId.make("stop"),
           threadId,
         });
-        // Stop is committed, but its provider interrupt has not run yet.
-        yield* send("Background task completed.", true);
-        const [stopped, followUp, wake] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        // Stop is committed, so a provider wake cannot sneak past the user-stop pause.
+        const wakeFailure = yield* Effect.flip(send("Background task completed.", true));
+        assert.equal(wakeFailure._tag, "OrchestratorDispatchError");
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const [stopped, followUp] = before.runs;
         assert.equal(stopped?.status, "running");
-        assert.isTrue(followUp?.queueHeld);
-        assert.isTrue(wake?.queueHeld);
+        assert.equal(followUp?.status, "queued");
+        assert.isNotNull(before.thread.queuePause?.hold);
 
         yield* drainUnconfirmedStop;
         yield* orchestrator.resumeQueuedRuns;
@@ -236,10 +238,9 @@ const stopEarlierBackgroundWork = ({
         const after = yield* orchestrator.getThreadProjection(threadId);
         assert.deepEqual(
           after.runs.map((run) => run.status),
-          ["interrupted", "queued", "queued"],
+          ["interrupted", "queued"],
         );
-        assert.isTrue(after.runs.find((run) => run.id === followUp?.id)?.queueHeld);
-        assert.isTrue(after.runs.find((run) => run.id === wake?.id)?.queueHeld);
+        assert.isNotNull(after.thread.queuePause?.hold);
         assert.lengthOf(started, 1);
         return;
       }
