@@ -6,7 +6,11 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 
-export function isPathWithin(path: Path.Path, directory: string, candidate: string): boolean {
+export function isPathWithin(
+  path: Pick<Path.Path, "relative" | "sep" | "isAbsolute">,
+  directory: string,
+  candidate: string,
+): boolean {
   const relative = path.relative(directory, candidate);
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
@@ -32,6 +36,17 @@ export const canonicalStatePath = Effect.fn("devHome.canonicalStatePath")(functi
     ),
   );
 });
+
+export const isUpstreamStatePath = Effect.fn("devHome.isUpstreamStatePath")(
+  function* (target: string, home: string) {
+    const path = yield* Path.Path;
+    const upstream = path.resolve(home, ".t3");
+    if (isPathWithin(path, upstream, target)) return true;
+    const canonicalTarget = yield* canonicalStatePath(target);
+    return isPathWithin(path, yield* canonicalStatePath(upstream), canonicalTarget);
+  },
+  (effect) => effect.pipe(Effect.orElseSucceed(() => true)),
+);
 
 export const isIsolatedDevHome = Effect.fn("devHome.isIsolatedDevHome")(
   function* (baseDir: string, home: string) {

@@ -29,6 +29,7 @@
     "generate:expo-schema": "node scripts/fetch-expo-schema.ts"
   },
   "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.0",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@exodus/issue-tracker-linear": "workspace:*",

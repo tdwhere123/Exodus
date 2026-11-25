@@ -1291,6 +1291,7 @@ process.disconnect();
       expect(yield* other.restart).toBe("skipped");
       const refused = yield* other.install().pipe(Effect.flip);
       expect(refused._tag).toBe("BootServiceOtherBaseDirError");
+      expect(refused.message).toContain("`exodus service uninstall --base-dir ");
       // The CLI prints a user message without a stack trace.
       expect(CliError.getUserMessage(refused)).toBe(refused.message);
       expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);

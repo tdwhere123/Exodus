@@ -26,5 +26,8 @@ export const modelSubprocessEnvironment = Object.freeze({
   ANTHROPIC_IDENTITY_TOKEN_FILE: "/tmp/fixture-anthropic-identity",
   AWS_BEARER_TOKEN_BEDROCK: "model-bedrock-token",
   GEMINI_API_KEY: "model-gemini-key",
+  NVIDIA_API_KEY: "model-nvidia-key",
+  AI_GATEWAY_API_KEY: "model-gateway-key",
+  KIMI_API_KEY: "model-kimi-key",
   openrouter_api_key: "model-openrouter-key",
 });

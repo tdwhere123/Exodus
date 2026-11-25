@@ -29,7 +29,8 @@ const artifactKey = `${hostPlatform}-${hostArchitecture}` as keyof typeof pins.p
 const piTestArtifact: PiArtifact | undefined = pins.pi.artifacts[artifactKey];
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const explicitPiTestExecutable = HostProcess.Environment.defaultValue().EXODUS_TEST_PI_EXECUTABLE;
-export const piTestExecutable = explicitPiTestExecutable || resolvePinnedPiExecutable();
+export const piTestExecutable =
+  explicitPiTestExecutable || Effect.runSync(resolvePinnedPiExecutable);
 
 export const requirePinnedPiExecutable = (exists: (path: string) => boolean): void => {
   if (!exists(piTestExecutable)) {

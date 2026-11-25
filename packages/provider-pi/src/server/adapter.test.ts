@@ -202,6 +202,7 @@ interface FakePi {
   ) => void;
   readonly closeStdout: Effect.Effect<void>;
   readonly lastSpawn: () => {
+    readonly command: string;
     readonly args: ReadonlyArray<string>;
     readonly env: NonNullable<ChildProcess.CommandOptions["env"]>;
   };
@@ -411,6 +412,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     });
 
   let lastSpawn: ReturnType<FakePi["lastSpawn"]> = {
+    command: "",
     args: [],
     env: {},
   };
@@ -418,6 +420,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     Effect.sync(() => {
       if (ChildProcess.isStandardCommand(command)) {
         lastSpawn = {
+          command: command.command,
           args: command.args.map(String),
           env: command.options.env ?? {},
         };
@@ -2453,7 +2456,9 @@ describe("PiAdapterV2", () => {
       fake.queueState({ sessionFile: FAKE_SESSION_FILE });
       fake.queueState({ sessionFile: forkFile });
       const resumed = yield* runtime.resumeThread({ providerThread: otherCwd });
-      const args = forkFake.lastSpawn().args;
+      const { command, args } = forkFake.lastSpawn();
+      assert.equal(command, "node");
+      assert.match(args[0] ?? "", /[/\\]pi-coding-agent[/\\]dist[/\\]bundle[/\\]cli\.js$/);
       assert.equal(args[args.indexOf("--fork") + 1], otherCwd.nativeThreadRef?.nativeId);
       assert.equal(lastSwitch(), forkFile);
       assert.equal(resumed.nativeThreadRef?.nativeId, forkFile);

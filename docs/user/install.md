@@ -148,12 +148,16 @@ Open **Settings → Providers** in the web or desktop app, select the environmen
 and enable Pi. Installation, login, and configuration belong to that
 environment's machine, even when you connect from a phone or another computer.
 
-| Provider | Install and authenticate                                                                           |
-| -------- | -------------------------------------------------------------------------------------------------- |
-| Pi       | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`. |
+| Provider | Install and authenticate                                                                                                                        |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pi       | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `PI_CODING_AGENT_DIR=~/.exodus/pi/agent pi` and enter `/login`. |
 
-Pi must be on the server's `PATH`. If Exodus cannot find it, set its **Binary
-path** in provider settings, especially when using a version manager.
+Exodus stores Pi auth in `<Exodus base>/pi/agent`, separate from the host's `~/.pi`.
+If your Exodus base or Pi instance uses a custom agent directory, set `PI_CODING_AGENT_DIR`
+to that instance's agent directory when logging in.
+
+The login command uses the `pi` on the server's `PATH`. Exodus runs its bundled Pi
+by default. To use a separate executable, set **Binary path** in provider settings.
 
 Exodus warns when a provider version has known compatibility problems with your
 release. Check **Settings → Providers** on that environment for the recommended

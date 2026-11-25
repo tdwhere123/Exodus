@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import serverManifest from "../../apps/server/package.json" with { type: "json" };
 import pins from "../../pins.json" with { type: "json" };
 import { findEsmImportsOfExternalPackages } from "./cli-executable-imports.ts";
 
@@ -34,12 +35,9 @@ describe("shouldBundleCliDependency", () => {
   it("stages the pinned Pi package alongside the bundled workspace provider", () => {
     const { package: pi, executableSubpath } = pins.pi.artifacts["linux-x64"];
     assert.isFalse(shouldBundleCliDependency(`${pi}/${executableSubpath}`));
-    assert.deepEqual(
-      selectCliRuntimeExternalDependencies({ "@exodus/provider-pi": "workspace:*" }),
-      {
-        [pi]: pins.pi.version,
-      },
-    );
+    const staged = selectCliRuntimeExternalDependencies(serverManifest.dependencies);
+    assert.equal(staged[pi], pins.pi.version);
+    assert.notProperty(staged, "@exodus/provider-pi");
   });
 
   it("leaves native addons and their dlopen wrappers external", () => {

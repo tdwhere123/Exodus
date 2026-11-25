@@ -5,11 +5,13 @@ extensions, skills, context files, and native session history.
 
 ## Set Up Pi
 
-1. Install [Pi](https://pi.dev) on the machine running the T3 Code server. Pi requires Node.js
-   22.19 or newer; its platform installers can install Node if needed. T3 Code supports Pi
-   0.84.3 or newer.
-2. Run `pi` in a terminal, then `/login` to connect your model provider or configure its API key.
-3. Open T3 Code Settings, enable Pi, and refresh the provider.
+1. Install [Pi](https://pi.dev) for interactive login on the machine running the Exodus
+   server. Pi requires Node.js 22.19 or newer, and its platform installers can install Node.
+2. Run `PI_CODING_AGENT_DIR=~/.exodus/pi/agent pi` in a terminal, then enter `/login` to
+   connect your model provider or configure its API key. Exodus stores Pi auth in
+   `<Exodus base>/pi/agent`, separate from the host's `~/.pi`. For a custom base or
+   Pi instance, set `PI_CODING_AGENT_DIR` to that instance's agent directory.
+3. Open Exodus Settings, enable Pi, and refresh the provider.
 
 For an npm installation, use:
 
@@ -17,13 +19,13 @@ For an npm installation, use:
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 ```
 
-If `pi` is not on the server's `PATH`, set Pi's binary path to the executable. Provider environment
-variables and launch arguments are also available for installations that need a custom agent
-directory, endpoint, or model configuration. `--provider` must be paired with `--model`. T3 Code
-rejects launch arguments that change Pi's execution mode or select a session because T3 owns those
-parts of the process lifecycle.
+Exodus runs its bundled Pi by default. To use a separate executable, set **Binary path** in
+provider settings. Provider environment variables and launch arguments are also available for
+custom agent directories, endpoints, and model configuration. Pair `--provider` with `--model`.
+Exodus owns Pi's execution mode and session selection and rejects launch arguments that change them.
 
-On a remote or headless server, connect to that machine over SSH and run `pi`, then `/login`.
+On a remote or headless server, connect to that machine over SSH and use the same
+`PI_CODING_AGENT_DIR` and `/login` steps with the remote instance's agent directory.
 Open the authorization URL on your own computer. If the callback cannot reach the server,
 paste the final redirect URL or authorization code back into Pi when prompted. You can also
 set your model provider's API-key environment variable in the Pi instance's settings; mark

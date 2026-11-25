@@ -84,9 +84,11 @@ export const evaluateForbiddenIds = (graph, policy) => {
     const isRootFile =
       rootFiles.has(relPath) || (rule.includeTrackedRootFiles && !relPath.includes("/"));
     const isAgentsMarkdown = ext === ".md" && relPath.startsWith(".agents/");
+    const isExtensionlessScript =
+      ext === "" && matchesRootSet(relPath, rule.extensionlessRoots ?? []);
     if (
       (!isRootFile && !matchesRootSet(relPath, rule.roots)) ||
-      (!isRootFile && !isAgentsMarkdown && !extensions.has(ext)) ||
+      (!isRootFile && !isAgentsMarkdown && !isExtensionlessScript && !extensions.has(ext)) ||
       matchesAnyGlob(relPath, rule.excludePaths)
     )
       continue;
@@ -116,6 +118,7 @@ export const evaluateForbiddenIds = (graph, policy) => {
       }
     }
     const text = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8");
+    if (isExtensionlessScript && text.includes("\0")) continue;
     const lines = text.split(/\r?\n/);
     const sectionRule = rule.ignoreMarkdownSectionLinePatterns?.[relPath];
     const ignoredLines = new Set([

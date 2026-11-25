@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - tests use POSIX path joining to match the Linux startup boundary.
 import * as NodePath from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
@@ -10,6 +12,40 @@ import {
 
 describe("DesktopEarlyElectronStartup", () => {
   const joinPath = NodePath.posix.join;
+
+  it("rejects upstream homes before opening early settings", () => {
+    const joinPath = NodePath.join;
+    using directory = NodeFS.mkdtempDisposableSync(joinPath(NodeOS.tmpdir(), "exodus-home-"));
+    const homeDirectory = directory.path;
+    const upstream = joinPath(homeDirectory, ".t3");
+    const alias = joinPath(homeDirectory, "alias");
+    const dangling = joinPath(homeDirectory, "dangling");
+    NodeFS.mkdirSync(joinPath(upstream, "userdata"), { recursive: true });
+    NodeFS.symlinkSync(upstream, alias, "junction");
+    NodeFS.symlinkSync(joinPath(upstream, "missing"), dangling, "junction");
+
+    for (const configuredHome of [
+      "~/.t3",
+      "~/.t3/sub",
+      upstream,
+      alias,
+      joinPath(alias, "missing", "sub"),
+      joinPath(dangling, "sub"),
+    ]) {
+      const paths: string[] = [];
+      const preference = resolveEarlyLinuxPasswordStorePreference({
+        env: { EXODUS_HOME: configuredHome, VITE_DEV_SERVER_URL: "http://localhost:5173" },
+        homeDirectory,
+        joinPath,
+        readFileString: (path) => {
+          paths.push(path);
+          return '{"linuxPasswordStore":"kwallet6"}';
+        },
+      });
+      assert.deepEqual(paths, [joinPath(homeDirectory, ".exodus/dev/desktop-settings.json")]);
+      assert.equal(preference, "kwallet6");
+    }
+  });
 
   it("reads the persisted linux password-store preference before Electron is ready", () => {
     const preference = resolveEarlyLinuxPasswordStorePreference({

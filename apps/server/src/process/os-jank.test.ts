@@ -3,12 +3,14 @@ import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { CommandAvailability, WindowsShellEnvironment } from "@exodus/shared/shell";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Observe the existing synchronous shell probe without launching the user's login shell.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
-import { assert, it, vi } from "vite-plus/test";
+import { assert, expect, it, vi } from "vite-plus/test";
 
-import { fixPath, hydratePosixHome, refreshWindowsPath } from "./os-jank.ts";
+import { fixPath, hydratePosixHome, refreshWindowsPath, resolveBaseDir } from "./os-jank.ts";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -228,4 +230,40 @@ effectIt.effect("adds a directory an installer wrote to the registry after launc
 
     assert.deepEqual(env, { PATH: `C:\\Tools;C:\\Windows;${installed}` });
   }),
+);
+
+effectIt.effect(
+  "falls back to the Exodus home when configured paths could reach upstream state",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-home-" });
+      const upstream = path.join(home, ".t3");
+      const alias = path.join(home, "alias");
+      const dangling = path.join(home, "dangling");
+      const defaultHome = path.join(home, ".exodus");
+      yield* fs.makeDirectory(path.join(upstream, "userdata"), { recursive: true });
+      yield* fs.symlink(upstream, alias);
+      yield* fs.symlink(path.join(upstream, "missing"), dangling);
+
+      const resolve = (raw: string) =>
+        resolveBaseDir(raw).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      for (const raw of [
+        "~/.t3",
+        "~/.t3/sub",
+        upstream,
+        alias,
+        path.join(alias, "missing"),
+        path.join(dangling, "sub"),
+      ]) {
+        expect(yield* resolve(raw)).toBe(defaultHome);
+      }
+      expect(yield* resolve("~/.t3-sibling/missing")).toBe(
+        path.join(home, ".t3-sibling", "missing"),
+      );
+
+      yield* fs.symlink(upstream, defaultHome);
+      expect((yield* resolve(alias).pipe(Effect.flip)).message).toContain("isolated --base-dir");
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

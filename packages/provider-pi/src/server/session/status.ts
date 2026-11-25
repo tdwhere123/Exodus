@@ -159,7 +159,7 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
     shortLived: true,
   });
   const connection = yield* makePiRpcConnection({
-    ...resolvePiLaunchCommand(piSettings.binaryPath, launch.args),
+    ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch.args)),
     cwd,
     env: launch.env,
   });
@@ -337,7 +337,7 @@ export const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionComma
   environment: NodeJS.ProcessEnv,
   cwd?: string,
 ) {
-  const launch = resolvePiLaunchCommand(piSettings.binaryPath, ["--version"]);
+  const launch = yield* resolvePiLaunchCommand(piSettings.binaryPath, ["--version"]);
   const probeEnv = providerProbeEnvironment(environment);
   const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
     env: probeEnv,
@@ -352,6 +352,22 @@ export const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionComma
     }),
   );
 });
+
+function failedVersionProbe(error: Effect.Error<ReturnType<typeof runPiVersionCommand>>) {
+  const unresolved = error._tag === "PiExecutableResolutionError";
+  const missing = unresolved || isCommandMissingCause(error);
+  return {
+    installed: !missing,
+    version: null,
+    status: "error",
+    auth: { status: "unknown" },
+    message: unresolved
+      ? error.message
+      : missing
+        ? "Could not launch Pi. Check the Exodus installation and the configured Pi binary path."
+        : "Failed to execute Pi CLI health check.",
+  } as const;
+}
 
 /**
  * Explains why Pi's active model cannot start a turn. Asks `pi auth check` whether credentials
@@ -371,25 +387,29 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     if (launchArgs.includes("--api-key")) {
       return unavailable;
     }
-    const launch = resolvePiLaunchCommand(piSettings.binaryPath, [
+    const output = yield* resolvePiLaunchCommand(piSettings.binaryPath, [
       "auth",
       "check",
       "--provider",
       model.provider,
       "--json",
       "--no-refresh",
-    ]);
-    const probeEnv = providerProbeEnvironment(environment);
-    const output = yield* resolveSpawnCommand(launch.command, launch.args, { env: probeEnv }).pipe(
-      Effect.flatMap((spawnCommand) =>
-        spawnAndCollect(
-          launch.command,
-          ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+    ]).pipe(
+      Effect.flatMap(
+        Effect.fnUntraced(function* (launch) {
+          const probeEnv = providerProbeEnvironment(environment);
+          const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
             env: probeEnv,
-            extendEnv: false,
-            shell: spawnCommand.shell,
-          }),
-        ),
+          });
+          return yield* spawnAndCollect(
+            launch.command,
+            ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+              env: probeEnv,
+              extendEnv: false,
+              shell: spawnCommand.shell,
+            }),
+          );
+        }),
       ),
       Effect.timeout(resolveProviderProbeTimeoutMs("pi", DEFAULT_TIMEOUT_MS, environment)),
       Effect.option,
@@ -479,15 +499,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
       enabled: piSettings.enabled,
       checkedAt,
       models: fallbackModels,
-      probe: {
-        installed: !isCommandMissingCause(error),
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: isCommandMissingCause(error)
-          ? "Could not launch Pi. Check the Exodus installation and the configured Pi binary path."
-          : "Failed to execute Pi CLI health check.",
-      },
+      probe: failedVersionProbe(error),
     });
   }
 
@@ -595,7 +607,9 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     const failure = Cause.findErrorOption(discoveryExit.cause);
     yield* Effect.logWarning("Pi RPC discovery failed.", {
       errorTag: causeErrorTag(discoveryExit.cause),
-      ...(Option.isSome(failure) && PI_LOGGED_RPC_OPERATIONS.has(failure.value.operation)
+      ...(Option.isSome(failure) &&
+      "operation" in failure.value &&
+      PI_LOGGED_RPC_OPERATIONS.has(failure.value.operation)
         ? { operation: failure.value.operation }
         : {}),
     });

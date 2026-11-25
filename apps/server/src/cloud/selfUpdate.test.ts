@@ -243,6 +243,15 @@ it.layer(NodeServices.layer)("server self update", (it) => {
   );
 
   // regression: #5181 make remote updates rollback-safe
+  it.effect("points unmanaged servers to the Exodus service installer before staging", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({ managed: false });
+      const error = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
+      expect(error.reason).toContain("`exodus service install`");
+      expect(order).toEqual([]);
+    }),
+  );
+
   it.effect("rejects invalid versions and desktop-managed servers before staging", () =>
     Effect.gen(function* () {
       const web = yield* makeHarness();

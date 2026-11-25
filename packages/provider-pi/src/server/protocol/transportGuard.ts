@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the private CLI file during synchronous module resolution.
+import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -21,20 +23,42 @@ class PiTransportGuardUnavailable extends Schema.TaggedError<
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const piPin = pins.pi.artifacts["linux-x64"];
 
-export function resolvePinnedPiExecutable(): string {
-  // The exported RPC entry lives beside the CLI, which the package does not export.
-  const entry = import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry");
-  return NodeURL.fileURLToPath(new URL(`../../${piPin.executableSubpath}`, entry));
+class PiExecutableResolutionError extends Schema.TaggedError<
+  PiExecutableResolutionError,
+  { readonly brand: unique symbol }
+>()("PiExecutableResolutionError", { cause: Schema.Defect() }) {
+  override get message() {
+    return "Could not resolve the bundled Pi executable. Check the Exodus installation.";
+  }
 }
+
+export const resolvePinnedPiExecutable = Effect.try({
+  try: () => {
+    // The RPC entry is exported, but the CLI bundle is private to the package.
+    const entry = import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry");
+    const executable = NodeURL.fileURLToPath(new URL(`../../${piPin.executableSubpath}`, entry));
+    if (!NodeFS.statSync(executable).isFile()) {
+      throw new Error("The bundled Pi executable is not a file.");
+    }
+    return executable;
+  },
+  catch: (cause) => new PiExecutableResolutionError({ cause }),
+});
 
 export function usesPinnedPiRuntime(binary: string): boolean {
   return binary === "" || binary === "pi";
 }
 
-export function resolvePiLaunchCommand(binary: string, args: readonly string[]) {
+export function resolvePiLaunchCommand(
+  binary: string,
+  args: readonly string[],
+): Effect.Effect<{ command: string; args: readonly string[] }, PiExecutableResolutionError> {
   return usesPinnedPiRuntime(binary)
-    ? { command: "node", args: [resolvePinnedPiExecutable(), ...args] }
-    : { command: binary, args };
+    ? Effect.map(resolvePinnedPiExecutable, (entry) => ({
+        command: "node",
+        args: [entry, ...args],
+      }))
+    : Effect.succeed({ command: binary, args });
 }
 
 export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(function* (input: {
@@ -54,7 +78,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     return yield* new PiTransportGuardUnavailable();
   }
   const entry = yield* fs.realPath(
-    usesPinnedPiRuntime(input.binary) ? resolvePinnedPiExecutable() : input.binary,
+    usesPinnedPiRuntime(input.binary) ? yield* resolvePinnedPiExecutable : input.binary,
   );
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-pi-guard-" });
   const preload = path.join(directory, "guard.mjs");

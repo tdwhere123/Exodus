@@ -891,6 +891,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       "tsconfig.base.json": JSON.stringify({ compilerOptions: { paths: { [packageName]: [] } } }),
       "pnpm-lock.yaml": `packages:\n  ${packageName}: {}\n`,
       "root-guide.txt": `Set ${serviceUnit} here.\n`,
+      ".vite-hooks/pre-commit": `vp staged\n${mcpToolName}\n`,
       "docs/user/install.md": `Set ${scenario} here.\n`,
       "docs/handbook/fork-baseline.md": [
         "# Fork baseline",
@@ -912,7 +913,8 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       ].join("\n"),
     });
     runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
-    runGitInFixture(fixture.root, ["add", "root-guide.txt"]);
+    NodeFS.chmodSync(NodePath.join(fixture.root, ".vite-hooks/pre-commit"), 0o755);
+    runGitInFixture(fixture.root, ["add", "root-guide.txt", ".vite-hooks/pre-commit"]);
     const policy = fixture.writePolicy({
       scan: livePolicy.scan,
       ratchetOwners: {},
@@ -927,11 +929,13 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       [
         [".env.example", 1],
         [".pnpmfile.cjs", 1],
+        [".vite-hooks/pre-commit", 2],
         ["docs/handbook/fork-baseline.md", 10],
         ["docs/handbook/fork-baseline.md", 12],
         ["docs/handbook/fork-baseline.md", 14],
         ["docs/handbook/fork-baseline.md", 16],
         ["docs/handbook/fork-baseline.md", 2],
+        ["docs/handbook/fork-baseline.md", 6],
         ["docs/handbook/fork-baseline.md", 7],
         ["docs/user/install.md", 1],
         ["pnpm-lock.yaml", 2],
@@ -960,6 +964,14 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const t3toolsScope = ["@", "t3tools", "/"].join("");
     const preservedB1Line = `  - 单元测试（分包串行）：24 个未改包在 \`3345186\` 全绿 + 5 个修复包在 \`0a54447\` 全绿（\`${t3toolsScope}evals\` 496/496、\`${t3toolsScope}client-runtime\` 2424/2424、\`${t3toolsScope}mobile\` 3735/3735、\`${t3toolsScope}web\` unit 5810/5810、\`apps/server\` 479 文件 7167/7167 通过、17 条主机/平台条件跳过）。`;
     const preservedB14AuditLine = `  - 包名残留检查：\`git grep '${t3toolsScope}'\` 除上述行级历史/审计豁免外为 0 命中；`;
+    const acceptanceFile = ".do-it/plans/acceptance.md";
+    const acceptanceRow = NodeFS.readFileSync(
+      new URL(`../../${acceptanceFile}`, import.meta.url),
+      "utf8",
+    )
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("| S35 "));
+    expect(acceptanceRow).toBeDefined();
     using fixture = createFixture({
       ".gitignore": "*.ignored.md\n.do-it/worklog/\n",
       "apps/server/src/replay.ndjson": `{"tool":"${mcpToolName}"}\n`,
@@ -979,7 +991,9 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       ".do-it/plans/backend/B14-exodus-naming-unification.md": [
         preservedB14AuditLine,
         `Use ${mcpToolName} in the next step.`,
+        `${preservedB14AuditLine} ${mcpToolName}`,
       ].join("\n"),
+      [acceptanceFile]: `${acceptanceRow}\n${acceptanceRow} ${mcpToolName}\n`,
       ".do-it/worklog/notes.md": `Worklog mentions ${mcpToolName}.\n`,
       "docs/scratch.ignored.md": `Ignored doc mentions ${mcpToolName}.\n`,
     });
@@ -1064,7 +1078,17 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       namingFindings
         .filter((f) => f.file === ".do-it/plans/backend/B14-exodus-naming-unification.md")
         .map((f) => [f.line, f.ruleId]),
-    ).toEqual([[2, "legacy-t3-mcp-tool-name"]]);
+    ).toEqual([
+      [3, "legacy-t3tools-scope"],
+      [2, "legacy-t3-mcp-tool-name"],
+      [3, "legacy-t3-mcp-tool-name"],
+    ]);
+    expect(
+      namingFindings.filter((f) => f.file === acceptanceFile).map((f) => [f.line, f.ruleId]),
+    ).toEqual([
+      [2, "legacy-t3tools-scope"],
+      [2, "legacy-t3-mcp-tool-name"],
+    ]);
     expect(
       namingFindings.some(
         (f) => f.file === ".do-it/worklog/notes.md" || f.file === "docs/scratch.ignored.md",

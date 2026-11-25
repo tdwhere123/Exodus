@@ -1,4 +1,5 @@
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { isUpstreamStatePath } from "@exodus/shared/devHome";
 import {
   buildEnvironmentCaptureCommand,
   extractEnvironmentValues,
@@ -17,6 +18,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as CliError from "effect/cli/CliError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the shared login shell probe runs synchronously through execFileSync.
@@ -253,13 +255,15 @@ export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const defaultHome = join(home, ".exodus");
-  if (!raw || raw.trim().length === 0) {
-    return defaultHome;
+  if (raw?.trim()) {
+    const resolved = resolve(yield* expandHomePath(raw.trim()));
+    if (!(yield* isUpstreamStatePath(resolved, home))) return resolved;
   }
-  const resolved = resolve(yield* expandHomePath(raw.trim()));
-  // A parent T3 process can inject EXODUS_HOME=~/.t3; never select that userdata.
-  if (resolved === resolve(join(home, ".t3"))) {
-    return defaultHome;
+  if (yield* isUpstreamStatePath(defaultHome, home)) {
+    return yield* new CliError.UserError({
+      cause: defaultHome,
+      userMessage: "The default Exodus home is unsafe. Select an isolated --base-dir.",
+    });
   }
-  return resolved;
+  return defaultHome;
 });

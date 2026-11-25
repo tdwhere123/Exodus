@@ -152,7 +152,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       });
       const launch = protectedLaunch?.(rpcLaunch) ?? {
         env: rpcLaunch.env,
-        ...resolvePiLaunchCommand(binary, rpcLaunch.args),
+        ...(yield* resolvePiLaunchCommand(binary, rpcLaunch.args)),
       };
       const scopedLaunch = yield* agentScope.wrap({
         command: launch.command,
@@ -186,6 +186,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       }
       return { connection, scope: connectionScope };
     }).pipe(
+      Effect.catchTags({ PiExecutableResolutionError: (error) => protocolError(error.message) }),
       Effect.provideService(Scope.Scope, connectionScope),
       Effect.onExit((exit) =>
         Exit.isFailure(exit) ? Scope.close(connectionScope, exit) : Effect.void,
@@ -213,8 +214,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const forkConnection = yield* makePiRpcConnection({
-          command: binary,
-          args: [...forkLaunch.args, "--fork", sourceFile],
+          ...(yield* resolvePiLaunchCommand(binary, [...forkLaunch.args, "--fork", sourceFile])),
           cwd,
           env: forkLaunch.env,
         });

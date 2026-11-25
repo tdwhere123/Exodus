@@ -1,8 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeURL from "node:url";
 import { assert, describe, it } from "@effect/vitest";
 import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
@@ -12,8 +14,14 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { vi } from "vite-plus/test";
 
 import { checkPiProviderStatus } from "./status.ts";
+
+vi.mock("node:url", async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeURL>();
+  return { ...actual, fileURLToPath: vi.fn(actual.fileURLToPath) };
+});
 
 const encoder = new TextEncoder();
 const decodeRpcRequest = Schema.decodeSync(
@@ -186,6 +194,32 @@ const BROKEN_ADVISORY = {
 } as const;
 
 describe("PiProvider", () => {
+  it.effect.each(["unresolvable entry", "missing executable"])(
+    "reports a bundled Pi provider error without spawning for %s",
+    (failure) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        vi.mocked(NodeURL.fileURLToPath).mockImplementationOnce(() => {
+          if (failure === "unresolvable entry") throw new Error("unresolvable bundled Pi entry");
+          return `${directory}/missing-cli.js`;
+        });
+        const snapshot = yield* checkPiProviderStatus(settings).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => Effect.die("Pi must not spawn when resolution fails")),
+          ),
+        );
+        assert.equal(snapshot.status, "error");
+        assert.isFalse(snapshot.installed);
+        assert.isNull(snapshot.version);
+        assert.equal(
+          snapshot.message,
+          "Could not resolve the bundled Pi executable. Check the Exodus installation.",
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("reports a version the policy rates broken as an error", () =>
     Effect.gen(function* () {
       const snapshot = yield* checkPiProviderStatus(settings, undefined, undefined, () =>

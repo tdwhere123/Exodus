@@ -91,7 +91,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
         disableTools: true,
       });
       const connection = yield* makePiRpcConnection({
-        ...resolvePiLaunchCommand(piSettings.binaryPath, launch.args),
+        ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch.args)),
         cwd,
         env: launch.env,
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
