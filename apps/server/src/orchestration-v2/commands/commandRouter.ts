@@ -442,7 +442,8 @@ export function makeCommandRouter({
     makeThreadOrganizationCommands({
       projectionStore,
       idAllocator,
-      dispatchRuntimeRequestRespond,
+      dispatchRuntimeRequestRespond: (...args) =>
+        dispatchRuntimeRequestRespond(...args).pipe(Effect.asVoid),
       dispatchQueuedRunCancel,
       closePendingLinkRequests,
     });
@@ -567,7 +568,10 @@ export function makeCommandRouter({
         yield* dispatchPreparedRunRetry(command, events);
         break;
       case "runtime-request.respond":
-        yield* dispatchRuntimeRequestRespond(command, events, effects);
+        if (yield* dispatchRuntimeRequestRespond(command, events, effects)) {
+          const plan = yield* finalizeCommandDispatchPlan(dispatchContext);
+          return { ...plan, idempotentNoop: true };
+        }
         break;
       case "thread.user-input.dismiss":
         yield* dispatchThreadUserInputDismiss(command, events, effects);

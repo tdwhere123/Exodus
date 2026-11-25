@@ -1,4 +1,9 @@
-import type { CommandId, OrchestrationV2ServerCommand, RunId } from "@exodus/contracts";
+import {
+  MessageId,
+  type CommandId,
+  type OrchestrationV2ServerCommand,
+  type RunId,
+} from "@exodus/contracts";
 import { ExecutionSnapshotId } from "@exodus/contracts/exodus";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -12,6 +17,93 @@ import { executionDispatchSelection } from "./executionStart.ts";
 export const ReturnUnreadSteer = Context.Reference<
   { readonly runId: RunId; readonly interruptCommandId: CommandId | undefined } | undefined
 >("@exodus/server/exodus/runtime/ReturnUnreadSteer", { defaultValue: () => undefined });
+
+export const runtimeResponseMessageId = (requestId: string) =>
+  MessageId.make(`async-answer:${requestId}`);
+
+export const workerContinuationSnapshotPrefix = (snapshotId: ExecutionSnapshotId) =>
+  `worker-response:${snapshotId}:`;
+
+const workerResponseModel = Symbol("workerResponseModel");
+type WorkerResponseModel = ReturnType<typeof executionDispatchSelection>;
+
+export const workerResponseDispatchModel = (
+  command: Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>,
+) =>
+  (command as typeof command & { readonly [workerResponseModel]?: WorkerResponseModel })[
+    workerResponseModel
+  ];
+
+const prepareWorkerResponse = Effect.fn("ExodusExecution.prepareWorkerResponse")(function* (
+  sql: SqlClient.SqlClient,
+  command: Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>,
+) {
+  if (command.decision === "decline" || command.decision === "cancel") return { command };
+  const [worker] = yield* sql<{
+    snapshotId: ExecutionSnapshotId | null;
+    responseRunId: RunId | null;
+  }>`
+    SELECT attempt.execution_snapshot_id AS snapshotId, node.run_id AS responseRunId
+    FROM orchestration_v2_projection_runtime_requests AS request
+    LEFT JOIN orchestration_v2_projection_nodes AS node ON node.node_id = request.node_id
+      AND node.thread_id = request.thread_id
+    JOIN exodus_execution_bindings AS binding ON binding.thread_id = request.thread_id
+    LEFT JOIN exodus_work_attempts AS attempt ON attempt.binding_id = binding.binding_id
+    WHERE request.thread_id = ${command.threadId} AND request.runtime_request_id = ${command.requestId}
+      AND request.status = 'pending' AND request.kind = 'user_input'
+      AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+      AND binding.kind = 'ephemeral_worker'
+  `;
+  if (worker === undefined) return { command };
+  const rejection = "The Worker question no longer has an authorized frozen execution.";
+  if (worker.snapshotId === null || worker.responseRunId === null)
+    return yield* Effect.fail(rejection);
+
+  const prefix = workerContinuationSnapshotPrefix(worker.snapshotId);
+  const snapshotId = ExecutionSnapshotId.make(`${prefix}${command.commandId}`);
+  const rows = yield* sql`
+    INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
+    SELECT ${snapshotId}, json_set(frozen.snapshot_json, '$.snapshotId', ${snapshotId})
+    FROM exodus_execution_snapshots AS frozen
+    JOIN exodus_execution_snapshots AS response ON response.run_id = ${worker.responseRunId}
+      AND response.thread_id = frozen.thread_id
+      AND (response.snapshot_id = frozen.snapshot_id OR instr(response.snapshot_id, ${prefix}) = 1)
+    JOIN exodus_work_attempts AS attempt ON attempt.execution_snapshot_id = frozen.snapshot_id
+    JOIN exodus_work_items AS work ON work.current_attempt_id = attempt.attempt_id
+      AND work.status IN ('open', 'running', 'waiting')
+    JOIN exodus_execution_bindings AS binding ON binding.binding_id = frozen.binding_id
+      AND binding.binding_id = attempt.binding_id AND binding.kind = 'ephemeral_worker'
+      AND binding.generation = frozen.binding_generation AND binding.status = 'valid'
+    JOIN exodus_bots AS bot ON bot.bot_id = binding.bot_id
+      AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = frozen.thread_id
+      AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+    WHERE frozen.snapshot_id = ${worker.snapshotId}
+      AND attempt.phase <> 'result_committed' AND attempt.child_thread_id = ${command.threadId}
+      AND binding.project_id IS work.project_id
+      AND binding.project_id IS json_extract(frozen.snapshot_json, '$.projectId')
+      AND (
+        work.project_id IS NULL OR EXISTS (
+          SELECT 1 FROM exodus_bot_project_grants AS grant
+          WHERE grant.bot_id = binding.bot_id AND grant.project_id = work.project_id
+            AND grant.status = 'active'
+        )
+      )
+    ON CONFLICT(snapshot_id) DO UPDATE SET snapshot_json = excluded.snapshot_json
+      WHERE exodus_execution_snapshots.snapshot_json = excluded.snapshot_json
+    RETURNING snapshot_id
+  `;
+  if (rows.length !== 1) return yield* Effect.fail(rejection);
+  const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  if (snapshot === undefined) return yield* Effect.fail(rejection);
+  const workerCommand = {
+    ...command,
+    [workerResponseModel]: executionDispatchSelection(snapshot.modelSelection),
+  };
+  return { command: workerCommand, snapshotId };
+});
 
 const freezeReturnedSteer = Effect.fn("ExodusExecution.freezeReturnedSteer")(function* (
   sql: SqlClient.SqlClient,
@@ -53,13 +145,20 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
   sql: SqlClient.SqlClient | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
 ) {
+  if (command.type === "runtime-request.respond" && sql !== undefined) {
+    return { ...(yield* prepareWorkerResponse(sql, command)), protectedSteer: undefined };
+  }
   if (command.type === "delegated_task.request") {
     const snapshotId = yield* DispatchExecutionSnapshot;
     if (snapshotId === undefined) {
       const access = yield* (
         authorization?.authorizeExecution({ threadId: command.parentThreadId }) ?? Effect.undefined
       );
-      if (access?.decision === "deny") {
+      if (
+        command.completionWake === "never" ||
+        "projectId" in command ||
+        access?.decision === "deny"
+      ) {
         return yield* Effect.fail("Protected delegation requires an admitted Worker snapshot.");
       }
       return { command };

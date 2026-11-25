@@ -5,6 +5,7 @@ import {
   CommandId,
   ContextTransferId,
   EnvironmentId,
+  EventId,
   GitCommandError,
   isLiveSubagentShell,
   MessageId,
@@ -27,6 +28,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
@@ -50,6 +52,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CommandReceiptStore from "../orchestration-v2/journal/CommandReceiptStore.ts";
+import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
 import * as EffectWorker from "../orchestration-v2/effects/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
@@ -6170,7 +6173,7 @@ describe("OrchestratorMcpService thread stop", () => {
   );
 
   it.effect(
-    "preserves completionWake never and disposed delivery across real cancelTask, taskStatus, and readThread",
+    "redacts Worker request details in MCP activity and item reads while preserving cancellation",
     () =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("mcp-never-real");
@@ -6259,14 +6262,110 @@ describe("OrchestratorMcpService thread stop", () => {
             modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
-            completionWake: "never",
+            completionWake: "settled_only",
             createdBy: "agent",
             creationSource: "mcp",
           });
           yield* worker.drain();
           const parentMid = yield* orchestrator.getThreadProjection(realThreadId);
-          const task = parentMid.subagents[0]!;
-          assert.equal(task.completionWake, "never");
+          const task = { ...parentMid.subagents[0]!, completionWake: "never" as const };
+          const sink = yield* EventSink.EventSinkV2;
+          const childThreadId = task.childThreadId!;
+          const child = yield* orchestrator.getThreadProjection(childThreadId);
+          const childRun = child.runs[0]!;
+          const now = yield* DateTime.now;
+          const requestItem = {
+            threadId: childThreadId,
+            runId: childRun.id,
+            nodeId: null,
+            providerThreadId: childRun.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: child.turnItems.length + 1,
+            status: "pending" as const,
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+          };
+          const questionId = TurnItemId.make("worker-question-item");
+          const approvalId = TurnItemId.make("worker-approval-item");
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make("fixture-non-waking-task"),
+                type: "subagent.updated",
+                threadId: realThreadId,
+                occurredAt: now,
+                payload: task,
+              },
+              {
+                id: EventId.make("fixture-worker-question"),
+                type: "turn-item.updated",
+                threadId: childThreadId,
+                occurredAt: now,
+                payload: {
+                  ...requestItem,
+                  id: questionId,
+                  type: "user_input_request",
+                  requestId: RuntimeRequestId.make("hidden-question-request"),
+                  title: "Private question title",
+                  questions: [
+                    {
+                      id: "private-question",
+                      question: "Private question prompt",
+                      header: "Private header",
+                      multiSelect: false,
+                      required: true,
+                      options: [{ label: "Private choice", description: "Private detail" }],
+                    },
+                  ],
+                },
+              },
+              {
+                id: EventId.make("fixture-worker-approval"),
+                type: "turn-item.updated",
+                threadId: childThreadId,
+                occurredAt: now,
+                payload: {
+                  ...requestItem,
+                  id: approvalId,
+                  ordinal: requestItem.ordinal + 1,
+                  type: "approval_request",
+                  requestId: RuntimeRequestId.make("hidden-approval-request"),
+                  title: "Private approval title",
+                  requestKind: "command",
+                  prompt: "Private approval prompt",
+                  reason: "Private approval reason",
+                },
+              },
+            ],
+          });
+          for (const reader of [scope, { ...scope, thread: undefined }]) {
+            const activity = yield* service.readThread(reader, {
+              threadId: childThreadId,
+              view: "activity",
+            });
+            for (const itemId of [questionId, approvalId]) {
+              const item = activity.items.find((candidate) => candidate.itemId === itemId);
+              assert.include(item, { status: "pending", title: null, text: null });
+              const specific = yield* service.readThread(reader, {
+                threadId: childThreadId,
+                view: "activity",
+                itemId,
+              });
+              assert.lengthOf(specific.items, 1);
+              assert.include(specific.items[0], {
+                itemId,
+                status: "pending",
+                title: null,
+                text: null,
+              });
+              assert.notInclude(JSON.stringify(specific.items), "Private");
+              assert.notInclude(JSON.stringify(specific.items), "hidden-");
+            }
+            assert.notInclude(JSON.stringify(activity.items), "Private");
+          }
 
           const statusBeforeCancel = yield* service.taskStatus(scope, task.id);
           assert.isUndefined(statusBeforeCancel.next);

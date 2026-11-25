@@ -33,7 +33,8 @@ import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegener
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import { continueRestartedRun } from "../reactions/RestartContinuation.ts";
-import { dispatchExodusEffect } from "../../exodus/effects/DispatchEffect.ts";
+import { dispatchExodusEffect, workerAnswerCommand } from "../../exodus/effects/DispatchEffect.ts";
+import { RuntimeRequestActor } from "../commands/thread/runtimeRequests.ts";
 import { WorkReconciler } from "../../exodus/work/workReconciler.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
 
@@ -706,6 +707,14 @@ export const layerExecutor = Layer.effect(
               worker?.dispatch,
               willRetry,
             ).pipe(Effect.mapError(mapEffectFailure(effect)));
+          case "exodus.worker.answer":
+            return threads
+              .dispatch(workerAnswerCommand({ ...effect, request: effect.request }))
+              .pipe(
+                Effect.provideService(RuntimeRequestActor, "user"),
+                Effect.asVoid,
+                Effect.mapError(mapEffectFailure(effect)),
+              );
           case "delegated-tasks.stop":
             return threads
               .stopDelegatedTasks({
@@ -728,7 +737,8 @@ const boundExecution =
   (effect: EffectOutbox.OrchestrationEffectV2) =>
   (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
     effect.request.type === "delegated-tasks.stop" ||
-    effect.request.type === "exodus.native.dispatch"
+    effect.request.type === "exodus.native.dispatch" ||
+    effect.request.type === "exodus.worker.answer"
       ? execution.pipe(
           Effect.timeoutOrElse({
             duration: BOUNDED_EFFECT_TIMEOUT,

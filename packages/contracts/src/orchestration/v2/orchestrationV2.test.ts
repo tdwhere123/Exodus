@@ -769,7 +769,7 @@ describe("command and event union assembly", () => {
   const decodeEvent = Schema.decodeUnknownSync(OrchestrationV2DomainEvent);
 
   it.each(["always", "settled_only", "never"] as const)(
-    "round-trips the %s policy in delegation commands and stored child events",
+    "round-trips the %s policy in stored child events and checks public delegation admission",
     (completionWake) => {
       const request = {
         type: "delegated_task.request" as const,
@@ -785,7 +785,11 @@ describe("command and event union assembly", () => {
         interactionMode: "default",
         completionWake,
       };
-      expect(encodeCommandJson(decodeCommandJson(request))).toEqual(request);
+      if (completionWake === "never") {
+        expect(Exit.isFailure(decodeCommand(request))).toBe(true);
+      } else {
+        expect(encodeCommandJson(decodeCommandJson(request))).toEqual(request);
+      }
       expect(Exit.isFailure(decodeCommand({ ...request, completionWake: "sometimes" }))).toBe(true);
 
       const stored = decodeEvent({
@@ -822,7 +826,7 @@ describe("command and event union assembly", () => {
     },
   );
 
-  it("accepts an explicit delegation project only on the server command path", () => {
+  it("reserves explicit non-waking delegation for the server command path", () => {
     const request = {
       type: "delegated_task.request",
       commandId: "delegate",
@@ -839,7 +843,12 @@ describe("command and event union assembly", () => {
       projectId: "target-project",
     };
     expect(decodeInternalDelegationCommandJson(request)).toEqual(request);
-    expect(decodeCommandJson(request)).not.toHaveProperty("projectId");
+    expect(() => decodeCommandJson(request)).toThrow("reserved for admitted Workers");
+    const { projectId: _project, ...unbound } = request;
+    expect(() => decodeCommandJson(unbound)).toThrow("reserved for admitted Workers");
+    expect(decodeCommandJson({ ...request, completionWake: "settled_only" })).not.toHaveProperty(
+      "projectId",
+    );
   });
 
   it("accepts client commands across thread, execution, and delegation modules", () => {

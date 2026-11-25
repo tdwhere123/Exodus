@@ -7,6 +7,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
+  type ProviderSessionId,
   resolveProjectProviderInstanceEnabled,
   type RunId,
   type ThreadId,
@@ -23,6 +24,11 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  runtimeResponseMessageId,
+  workerResponseDispatchModel,
+} from "../../../exodus/runtime/executionDispatch.ts";
+import { SourceAuthorization } from "../../../exodus/authorization/SourceAuthorization.ts";
 import type * as ServerSettings from "../../../settings/serverSettings.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
@@ -46,6 +52,10 @@ export const RuntimeRequestActor = Context.Reference<RuntimeRequestResponseActor
 export const hasEphemeralWorkerExecutionBinding = Effect.fn(
   "Orchestrator.hasEphemeralWorkerExecutionBinding",
 )(function* (threadId: ThreadId) {
+  const authorization = yield* Effect.serviceOption(SourceAuthorization);
+  if (Option.isSome(authorization) && authorization.value.isWorkerThread !== undefined) {
+    return yield* authorization.value.isWorkerThread(threadId);
+  }
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   if (Option.isNone(sql)) return false;
   const hasTable = yield* sql.value<{ readonly present: number }>`
@@ -151,7 +161,10 @@ function normalizeAttachmentsRecord(
 function isSameResolvedRuntimeResponse(
   runtimeRequest: OrchestrationV2RuntimeRequest,
   item: OrchestrationV2TurnItem | undefined,
-  command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+  command: Pick<
+    Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+    "decision" | "feedback" | "attachmentsByQuestionId"
+  >,
   normalizedAnswers: unknown,
 ): boolean {
   if ((runtimeRequest.decision ?? undefined) !== command.decision) return false;
@@ -197,8 +210,8 @@ const enforceHumanOnlyWorkerActor = Effect.fn("Orchestrator.enforceHumanOnlyWork
     nodeRunId: RunId | null | undefined,
     command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
   ) {
-    let humanOnly = false;
-    if (thread.lineage.parentThreadId !== null) {
+    let humanOnly = workerResponseDispatchModel(command) !== undefined;
+    if (!humanOnly && thread.lineage.parentThreadId !== null) {
       let runTaskId: string | undefined;
       if (nodeRunId !== undefined && nodeRunId !== null) {
         const childRecords = yield* projectionStore
@@ -239,30 +252,41 @@ const enforceHumanOnlyWorkerActor = Effect.fn("Orchestrator.enforceHumanOnlyWork
   },
 );
 
-const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalResolvedReplay")(function* (
-  runtimeRequest: OrchestrationV2RuntimeRequest,
-  item: OrchestrationV2TurnItem | undefined,
-  command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalResolvedReplay")(
+  function* (
+    runtimeRequest: OrchestrationV2RuntimeRequest,
+    item: OrchestrationV2TurnItem | undefined,
+    command: Pick<
+      Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+      "decision" | "feedback" | "answers" | "attachmentsByQuestionId"
+    >,
+  ) {
+    if (runtimeRequest.status !== "resolved") return false;
+    let replayAnswers: unknown = command.answers;
+    if (runtimeRequest.kind === "user_input" && command.answers !== undefined) {
+      const decoded = yield* Effect.result(decodeUserInputAnswers(command.answers));
+      if (Result.isFailure(decoded)) return false;
+      replayAnswers = normalizeDecodedUserInputAnswers(decoded.success);
+    }
+    return isSameResolvedRuntimeResponse(runtimeRequest, item, command, replayAnswers);
+  },
+);
+
+const canSteerRuntimeResponse = Effect.fn("Orchestrator.canSteerRuntimeResponse")(function* (
+  providerSessions: ProviderSessionManagerV2["Service"],
+  providerSessionId: ProviderSessionId,
+  command: Extract<OrchestrationV2Command, { type: "runtime-request.respond" }>,
 ) {
-  if (runtimeRequest.status !== "resolved") return false;
-  let replayAnswers: unknown = command.answers;
-  if (runtimeRequest.kind === "user_input" && command.answers !== undefined) {
-    const decoded = yield* Effect.result(decodeUserInputAnswers(command.answers));
-    if (Result.isFailure(decoded)) return false;
-    replayAnswers = normalizeDecodedUserInputAnswers(decoded.success);
-  }
-  return isSameResolvedRuntimeResponse(runtimeRequest, item, command, replayAnswers);
+  const session = yield* providerSessions.get(providerSessionId).pipe(mapDispatchError(command));
+  return (
+    Option.isSome(session) &&
+    session.value.providerSession.capabilities.turns.supportsActiveSteering
+  );
 });
 
 export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
-  const {
-    projectionStore,
-    idAllocator,
-    providerSessions,
-    serverSettings,
-    dispatchMessage,
-    recordSubagentFollowup,
-  } = deps;
+  const { projectionStore, idAllocator, serverSettings, dispatchMessage, recordSubagentFollowup } =
+    deps;
 
   const dispatchRuntimeRequestRespond = Effect.fn("Orchestrator.dispatchRuntimeRequestRespond")(
     function* (
@@ -287,7 +311,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
       const requestNode = context.node;
       yield* enforceHumanOnlyWorkerActor(projectionStore, thread, requestNode?.runId, command);
       if (yield* isIdenticalResolvedReplay(runtimeRequest, context.item, command)) {
-        return;
+        return true as const;
       }
       if (runtimeRequest.status !== "pending") {
         return yield* new OrchestratorDispatchError({
@@ -357,7 +381,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
           !resolveProjectProviderInstanceEnabled(
             settings,
             thread.projectId,
-            thread.providerInstanceId,
+            workerResponseDispatchModel(command)?.instanceId ?? thread.providerInstanceId,
           )
         ) {
           return yield* new OrchestratorDispatchError({
@@ -544,43 +568,45 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
       }
       if (runtimeRequest.responseCapability.type === "message") {
         if (resolvedNodeStatus === "cancelled") return;
+        const modelSelection = workerResponseDispatchModel(command);
         let dispatchMode: Extract<
           OrchestrationV2Command,
           { type: "message.dispatch" }
-        >["dispatchMode"] = {
-          type: "queue_after_active",
-        };
-        const {
-          run: activeRun,
-          providerThread: activeProviderThread,
-          providerTurn: activeProviderTurn,
-        } = yield* projectionStore
-          .getRunningTurnContext(command.threadId)
-          .pipe(mapDispatchError(command));
-        if (activeRun && activeProviderTurn && activeProviderThread?.providerSessionId) {
-          const activeSession = yield* providerSessions
-            .get(activeProviderThread.providerSessionId)
+        >["dispatchMode"] = { type: "queue_after_active" };
+        if (modelSelection === undefined) {
+          const { run, providerThread, providerTurn } = yield* projectionStore
+            .getRunningTurnContext(command.threadId)
             .pipe(mapDispatchError(command));
           if (
-            Option.isSome(activeSession) &&
-            activeSession.value.providerSession.capabilities.turns.supportsActiveSteering
+            run &&
+            providerTurn &&
+            providerThread?.providerSessionId &&
+            (yield* canSteerRuntimeResponse(
+              deps.providerSessions,
+              providerThread.providerSessionId,
+              command,
+            ))
           ) {
-            dispatchMode = { type: "steer_active", targetRunId: activeRun.id };
+            dispatchMode = { type: "steer_active", targetRunId: run.id };
           }
         }
         const answer = {
           type: "message.dispatch" as const,
           commandId: command.commandId,
           threadId: command.threadId,
-          messageId: MessageId.make(`async-answer:${command.requestId}`),
+          messageId: runtimeResponseMessageId(command.requestId),
           text: replies.join("\n\n"),
           attachments: [],
           createdBy: "user" as const,
           creationSource: "server" as const,
           dispatchMode,
+          ...(modelSelection === undefined ? {} : { modelSelection }),
         };
         yield* dispatchMessage(answer, events, effects);
-        return yield* recordSubagentFollowup(answer, events).pipe(mapDispatchError(answer));
+        if (modelSelection === undefined) {
+          yield* recordSubagentFollowup(answer, events).pipe(mapDispatchError(answer));
+        }
+        return;
       }
       if (providerSessionId === null) return;
       if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {

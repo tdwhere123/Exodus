@@ -13,6 +13,7 @@ import {
   MessageId,
   type ModelSelection,
   NodeId,
+  PositiveInt,
   type OrchestrationV2DelegatedCompletionWake,
   type OrchestrationV2Run,
   ProjectId,
@@ -26,6 +27,13 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  ExecutionSnapshotId,
+  Revision,
+} from "@exodus/contracts/exodus";
 import { PiProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -33,6 +41,7 @@ import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -49,12 +58,19 @@ import * as ServerSettings from "../../../settings/serverSettings.ts";
 import * as VcsDriverRegistry from "../../../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
+import { insertBinding } from "../../../exodus/authorization/Authorization.testkit.ts";
+import {
+  DispatchExecutionSnapshot,
+  freezeExecutionSnapshot,
+} from "../../../exodus/runtime/executionSnapshots.ts";
+import { createWorkItemWithInitialAttemptInTx } from "../../../exodus/work/workStore.ts";
 
 import * as EventSink from "../../commit/EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "../../reactions/ProviderRuntimeRecoveryService.ts";
 import { continueRestartedRun } from "../../reactions/RestartContinuation.ts";
 import * as RuntimeLayer from "../../runtimeLayer.ts";
+import { ThreadManagementService } from "../../threads/ThreadManagementService.ts";
 import * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
 import { limitRecoveryCommand } from "../../reactions/UsageLimitRecoveryWorker.ts";
 import * as ProviderTurnStartServiceTestkit from "../../testkit/ProviderTurnStartService.testkit.ts";
@@ -160,10 +176,10 @@ const layerTest = Layer.mergeAll(
   ),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerPlatformTest),
 );
@@ -1424,13 +1440,12 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
         const delegate = Effect.fn("test.delegate")(function* (
           policy: OrchestrationV2DelegatedCompletionWake,
         ) {
-          const result = yield* orchestrator.dispatch({
+          const command = {
             type: "delegated_task.request",
             commandId: CommandId.make(`delegate:${key}:${policy}`),
             parentThreadId: threadId,
             parentRunId: parent.id,
             parentNodeId: parent.rootNodeId!,
-            ...(policy === "never" ? { projectId: targetProjectId } : {}),
             task: `Do ${policy} work`,
             modelSelection,
             runtimeMode: "full-access",
@@ -1438,6 +1453,126 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
             completionWake: policy,
             createdBy: "agent",
             creationSource: "server",
+          } as const;
+          if (policy !== "never") {
+            const result = yield* orchestrator.dispatch(command);
+            const task = result.storedEvents.find(({ event }) => event.type === "subagent.updated");
+            if (task?.event.type !== "subagent.updated")
+              return yield* Effect.die("Expected delegated task");
+            return {
+              taskId: task.event.payload.id,
+              childThreadId: task.event.payload.childThreadId!,
+            };
+          }
+          const rejected = yield* orchestrator.dispatch(command).pipe(Effect.flip);
+          assert.equal(rejected._tag, "OrchestratorDispatchError");
+          if (rejected._tag === "OrchestratorDispatchError") {
+            assert.include(String(rejected.cause), "admitted Worker snapshot");
+          }
+          const sql = yield* SqlClient.SqlClient;
+          const botId = BotId.make(`bot:${key}`);
+          const conversationId = ConversationId.make(`conversation:${key}`);
+          const bindingId = BindingId.make(`binding:${key}:worker`);
+          const originBindingId = BindingId.make(`binding:${key}:main`);
+          const childThreadId = IdAllocator.derive.delegatedTaskThread(command);
+          const snapshotId = ExecutionSnapshotId.make(`snapshot:${key}`);
+          const createdAt = DateTime.formatIso(now);
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`
+              INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
+              VALUES (${botId}, 'Fixture', 'sage', 'active', 1, ${createdAt}, ${createdAt})
+            `;
+              yield* sql`
+              INSERT INTO exodus_conversations (conversation_id, kind, bot_id, version, created_at, updated_at)
+              VALUES (${conversationId}, 'main', ${botId}, 1, ${createdAt}, ${createdAt})
+            `;
+              yield* insertBinding({
+                bindingId: originBindingId,
+                conversationId,
+                botId,
+                kind: "bot_main",
+                projectId,
+                threadId,
+              });
+              yield* insertBinding({
+                bindingId,
+                conversationId,
+                botId,
+                kind: "ephemeral_worker",
+                projectId: targetProjectId,
+                threadId: childThreadId,
+              });
+              yield* createWorkItemWithInitialAttemptInTx({
+                origin: {
+                  conversationId,
+                  bindingId: originBindingId,
+                  messageId: null,
+                  initiator: { kind: "user" },
+                  audience: { kind: "bot_private", botId },
+                },
+                goal: command.task,
+                completionCondition: "Produce a result",
+                responsibleBotId: botId,
+                projectId: targetProjectId,
+                bindingId,
+                childThreadId,
+                launchMode: "parent_run_delegation",
+                parentRunId: parent.id,
+                delegatedTaskId: null,
+                executionSnapshotId: snapshotId,
+              });
+              assert.isTrue(
+                yield* freezeExecutionSnapshot({
+                  snapshotId,
+                  bindingId,
+                  bindingGeneration: PositiveInt.make(1),
+                  conversationId,
+                  projectId: targetProjectId,
+                  t3ThreadId: childThreadId,
+                  createdAt,
+                  workspaceIdentity: {
+                    cwd: `/workspace/${targetProjectId}`,
+                    cwdSource: "projectRoot",
+                    trackedRoots: [],
+                    extraRoots: [],
+                  },
+                  modelSelection: { ...modelSelection, model: "openai/gpt-5.4", effort: "off" },
+                  allowedToolIds: [],
+                  allowedSkillIds: [],
+                  toolPolicyRevision: Revision.make(1),
+                }),
+              );
+            }),
+          );
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const setTargetEnabled = (enabled: boolean) =>
+            settings.updateSettings({
+              projectSettingsOverrides: {
+                [projectId]: {
+                  providerInstances: { [modelSelection.instanceId]: { enabled: false } },
+                },
+                [targetProjectId]: {
+                  providerInstances: { [modelSelection.instanceId]: { enabled } },
+                },
+              },
+            });
+          const threads = yield* ThreadManagementService;
+          const workerDispatch = threads
+            .dispatch({
+              ...command,
+              completionWake: "never",
+              projectId: targetProjectId,
+            })
+            .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
+          yield* setTargetEnabled(false);
+          const disabled = yield* workerDispatch.pipe(Effect.flip);
+          assert.equal(disabled._tag, "ThreadManagementProviderInstanceDisabledError");
+          assert.propertyVal(disabled, "projectId", targetProjectId);
+          yield* setTargetEnabled(true);
+          const result = yield* workerDispatch;
+          yield* settings.updateSettings({
+            projectSettingsOverrides: { [projectId]: null, [targetProjectId]: null },
           });
           const event = result.storedEvents.find(
             ({ event }) => event.type === "subagent.updated",
@@ -1446,8 +1581,8 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
             return yield* Effect.die("Expected delegated task");
           return { taskId: event.payload.id, childThreadId: event.payload.childThreadId! };
         });
-        const worker = yield* delegate("never");
         const sibling = yield* delegate(wake);
+        const worker = yield* delegate("never");
         const workerThread = (yield* orchestrator.getThreadProjection(worker.childThreadId)).thread;
         assert.include(workerThread, {
           projectId: targetProjectId,

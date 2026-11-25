@@ -421,6 +421,19 @@ export const commitAttemptTerminalOutcome = Effect.fn("ExodusWorkState.commitTer
     };
 
     if (isSupersededOrTerminal) {
+      const current = otherAttempts.find(
+        (candidate) => candidate.attemptId === workItem.currentAttemptId,
+      );
+      const currentOutcome = current?.terminalOutcome;
+      const shouldWait =
+        (workItem.status === "running" || workItem.status === "open") &&
+        (currentOutcome === "failed" ||
+          currentOutcome === "interrupted" ||
+          currentOutcome === "unknown") &&
+        !otherAttempts.some(
+          (candidate) =>
+            candidate.attemptId !== attempt.attemptId && isActiveWorkAttemptPhase(candidate.phase),
+        );
       const delivery = makeDeliveryRecord({
         deliveryId: input.deliveryId,
         workItem,
@@ -430,8 +443,14 @@ export const commitAttemptTerminalOutcome = Effect.fn("ExodusWorkState.commitTer
         publishedAt: now,
       });
       return {
-        workItem,
-        workItemChanged: false,
+        workItem: shouldWait
+          ? withWaitingWorkItemStatus(
+              workItem,
+              currentOutcome === "unknown" ? "unknown_outcome" : "failed",
+              now,
+            )
+          : workItem,
+        workItemChanged: shouldWait,
         attempt: nextAttempt,
         delivery,
       };

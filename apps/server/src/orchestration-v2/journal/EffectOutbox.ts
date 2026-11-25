@@ -30,10 +30,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../../host/startup/serverActivation.ts";
-import { ExodusDispatchEffect } from "../../exodus/effects/DispatchEffect.ts";
+import {
+  ExodusDispatchEffect,
+  ExodusWorkerAnswerEffect,
+} from "../../exodus/effects/DispatchEffect.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   ExodusDispatchEffect,
+  ExodusWorkerAnswerEffect,
   Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
     sourceRunId: RunId,
@@ -155,6 +159,7 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
 
 export const RECONCILE_BEFORE_RETRY_EFFECT_TYPES = [
   ExodusDispatchEffect.fields.type.literal,
+  ExodusWorkerAnswerEffect.fields.type.literal,
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
 
 export const PROCESS_BOUND_EFFECT_TYPES = [
@@ -370,8 +375,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             -- Native command admission has its own lane and must not wait for a provider effect.
             AND (candidate.effect_type = 'thread-title.generate') =
                 (active.effect_type = 'thread-title.generate')
-            AND (candidate.effect_type = ${ExodusDispatchEffect.fields.type.literal}) =
-                (active.effect_type = ${ExodusDispatchEffect.fields.type.literal})
+            AND (candidate.effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}) =
+                (active.effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)})
         )
         AND ${
           maxRunningTitleGenerations === undefined

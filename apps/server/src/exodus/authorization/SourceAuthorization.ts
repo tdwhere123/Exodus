@@ -148,6 +148,17 @@ const authorizeGrant = Effect.fn("ExodusSourceAuthorization.authorizeGrant")(fun
   return allowExodus;
 });
 
+const recordBindingProjectDependency = Effect.fn(
+  "ExodusSourceAuthorization.recordBindingProjectDependency",
+)(function* (bindingId: BindingId, projectId: ProjectId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_binding_source_dependencies (binding_id, project_id, recorded_at)
+    VALUES (${bindingId}, ${projectId}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    ON CONFLICT (project_id, binding_id) DO NOTHING
+  `;
+});
+
 const authorizeProjectScope = Effect.fn("ExodusSourceAuthorization.authorizeProjectScope")(
   function* (caller: ExecutionCallerContext, targetProjectId: ProjectId) {
     if (caller.kind === "bot_fork" && caller.projectId !== targetProjectId) {
@@ -161,12 +172,7 @@ const authorizeProjectScope = Effect.fn("ExodusSourceAuthorization.authorizeProj
     }
     const decision = yield* authorizeGrant(caller.botId, targetProjectId);
     if (decision.decision === "deny") return decision;
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`
-      INSERT INTO exodus_binding_source_dependencies (binding_id, project_id, recorded_at)
-      VALUES (${caller.bindingId}, ${targetProjectId}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      ON CONFLICT (project_id, binding_id) DO NOTHING
-    `;
+    yield* recordBindingProjectDependency(caller.bindingId, targetProjectId);
     return decision;
   },
 );
@@ -231,7 +237,10 @@ const authorizeRestrictedWorkSource = Effect.fn(
           return denied;
         break;
       case "room":
-        if ((yield* authorizeRoomSource(caller, audience.roomId)).decision === "deny")
+        if (
+          (yield* authorizeRoomSource(caller, audience.roomId)).decision === "deny" ||
+          (work.projectId !== null && caller.projectId !== work.projectId)
+        )
           return denied;
         break;
       default:
@@ -248,10 +257,12 @@ const authorizeRestrictedWorkSource = Effect.fn(
   const { locator } = source;
   switch (locator.kind) {
     case "work_artifact":
-      return locator.workItemId === workItemId ? allowExodus : denied;
+      if (locator.workItemId !== workItemId) return denied;
+      break;
     case "thread_message": {
       const resultAttempt = yield* readWorkAttemptByChildThreadInTx(locator.threadId);
-      return resultAttempt?.workItemId === workItemId ? allowExodus : denied;
+      if (resultAttempt?.workItemId !== workItemId) return denied;
+      break;
     }
     case "project_file":
       return locator.projectId === work.projectId &&
@@ -261,6 +272,16 @@ const authorizeRestrictedWorkSource = Effect.fn(
     case "room_message":
       return denied;
   }
+  if (work.projectId !== null) {
+    if (
+      caller.projectId !== work.projectId &&
+      (yield* authorizeGrant(caller.botId, work.projectId)).decision === "deny"
+    ) {
+      return denied;
+    }
+    yield* recordBindingProjectDependency(caller.bindingId, work.projectId);
+  }
+  return allowExodus;
 });
 
 const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSourceRead")(function* (
@@ -481,6 +502,7 @@ export class SourceAuthorization extends Context.Service<
     readonly readLiveCallerByThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ExecutionCallerContext | undefined, InternalFault>;
+    readonly isWorkerThread?: (threadId: ThreadId) => Effect.Effect<boolean, InternalFault>;
   }
 >()("@exodus/server/exodus/authorization/SourceAuthorization") {}
 
@@ -495,6 +517,14 @@ const make = Effect.gen(function* () {
         Effect.catchTags({ SqlError: asFault }),
       );
   return SourceAuthorization.of({
+    isWorkerThread: Effect.fn("SourceAuthorization.isWorkerThread")((threadId) =>
+      run(
+        Effect.map(
+          loadLiveCallerByThread(threadId),
+          (live) => live?.caller.kind === "ephemeral_worker",
+        ),
+      ).pipe(NodeSqliteClient.readOnly),
+    ),
     authorizeProjectAccess: Effect.fn("SourceAuthorization.authorizeProjectAccess")(
       (caller, projectId) => run(authorizeProjectAccess(caller, projectId)),
     ),
