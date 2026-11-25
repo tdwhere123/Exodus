@@ -152,3 +152,32 @@ export {
   makeUpdateForkModelOverrideEnvelope,
 } from "./fork/envelopes.ts";
 export { selectForkById, selectForkEffectiveModel, selectForksByOrigin } from "./fork/selectors.ts";
+export {
+  makeChoiceSubmitEnvelope,
+  makeCollapseComponentEnvelope,
+  makeContinueWithSelectionEnvelope,
+  makeFilterTableEnvelope,
+  makeFormSubmitEnvelope,
+  makeOpenArtifactPreviewEnvelope,
+  makeSortTableEnvelope,
+  makeZoomComponentEnvelope,
+  routeRichViewAction,
+  type RichActionDispatchRoute,
+} from "./rich-content/envelopes.ts";
+export {
+  INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
+  applyRichViewLocalAction,
+  selectActiveArtifactPreview,
+  selectComponentLocalState,
+  selectRichViewById,
+  selectRichViewsForConversation,
+  selectTableDisplayRows,
+  selectVisibleRichComponents,
+  upsertRichViewInLocalState,
+  type RichAnyView,
+  type RichArtifactPreviewSelection,
+  type RichComponentLocalState,
+  type RichContentLocalUiState,
+  type RichTableLocalState,
+  type RichViewLocalState,
+} from "./rich-content/selectors.ts";

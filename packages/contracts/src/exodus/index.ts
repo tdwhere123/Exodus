@@ -28,4 +28,7 @@ export * from "./authorization.ts";
 export * from "./persona.ts";
 export * from "./main/main.ts";
 export * from "./fork/fork.ts";
+export * from "./rich-content/actions.ts";
+export * from "./rich-content/schemas.ts";
+export * from "./rich-content/validation.ts";
 export * from "./rpc.ts";
