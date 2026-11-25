@@ -50,6 +50,11 @@ import * as ProjectStore from "../projects/ProjectStore.ts";
 import * as GitManager from "../../git/GitManager.ts";
 import * as ProcessRunner from "../../process/processRunner.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
+import {
+  PullRequestSharedObservation,
+  makePullRequestSharedObservation,
+  type PullRequestObservationFact,
+} from "../../pullRequest/observation/PullRequestSharedObservation.ts";
 import * as ServerActivation from "../../host/startup/serverActivation.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
@@ -2501,5 +2506,196 @@ describe("PullRequestSyncReactor", () => {
         }).pipe(Effect.provide(dbLayer));
       }).pipe(Effect.scoped);
     },
+  );
+
+  it.effect(
+    "shares one host summary read across thread links, concurrent shared reads, and matching observation subscribers while isolating credential scopes and filters",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const projectB = ProjectId.make("sync-project-b");
+        const observerFactsA: Array<PullRequestObservationFact> = [];
+        const observerFactsCredB: Array<PullRequestObservationFact> = [];
+        const observerFactsFilterClosed: Array<PullRequestObservationFact> = [];
+        const customScopeReads: Array<string> = [];
+
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([
+            makeThread("thread-a1", { pullRequests: [makeLink(42)] }),
+            makeThread("thread-a2", { pullRequests: [makeLink(42)] }),
+            makeThread("thread-b1", { projectId: projectB, pullRequests: [makeLink(42)] }),
+          ]),
+          summary: (input) => Effect.succeed(makeSummary(input, { updatedAt: NOW })),
+        });
+
+        yield* Effect.gen(function* () {
+          const reactor = yield* PullRequestSyncReactor.PullRequestSyncReactor;
+
+          yield* reactor.registerObservationSubscriber({
+            subscriberId: "obs-proj-a",
+            target: { host: "github.com", repository: "owner/repository", number: 42 },
+            projectId: PROJECT_ID,
+            onFact: (fact) => {
+              observerFactsA.push(fact);
+            },
+          });
+
+          yield* reactor.registerObservationSubscriber({
+            subscriberId: "obs-cred-isolated",
+            target: { host: "github.com", repository: "owner/repository", number: 42 },
+            projectId: PROJECT_ID,
+            credentialFingerprint: "token-isolated-b",
+            readSummary: (target) =>
+              Effect.sync(() => {
+                customScopeReads.push(`credB:${target.number}`);
+                return makeSummary(
+                  { projectId: PROJECT_ID, ...target },
+                  { title: "Isolated Cred B" },
+                );
+              }),
+            onFact: (fact) => {
+              observerFactsCredB.push(fact);
+            },
+          });
+
+          yield* reactor.registerObservationSubscriber({
+            subscriberId: "obs-filter-closed",
+            target: { host: "github.com", repository: "owner/repository", number: 42 },
+            projectId: PROJECT_ID,
+            filter: { state: "closed" },
+            readSummary: (target) =>
+              Effect.sync(() => {
+                customScopeReads.push(`filterClosed:${target.number}`);
+                return makeSummary(
+                  { projectId: PROJECT_ID, ...target },
+                  { state: "closed", closedAt: NOW },
+                );
+              }),
+            onFact: (fact) => {
+              observerFactsFilterClosed.push(fact);
+            },
+          });
+
+          yield* startAndSweep(fixture);
+
+          // Within project-a, thread-a1 + thread-a2 + obs-proj-a share 1 PullRequestService read.
+          // project-b has its own 1 read (2 total PullRequestService summary calls).
+          const serviceCalls = yield* Ref.get(fixture.summaryCalls);
+          assert.strictEqual(serviceCalls.filter((c) => c.projectId === PROJECT_ID).length, 1);
+          assert.strictEqual(serviceCalls.filter((c) => c.projectId === projectB).length, 1);
+          assert.strictEqual(
+            (yield* Ref.get(fixture.syncCommands)).filter((cmd) => cmd.number === 42).length,
+            3,
+          );
+
+          // Distinct credential and filter observers performed isolated reads and got isolated facts.
+          assert.deepStrictEqual(customScopeReads, ["credB:42", "filterClosed:42"]);
+          assert.strictEqual(observerFactsA.length, 1);
+          assert.strictEqual(observerFactsA[0]!.summary?.title, "Pull request");
+          assert.strictEqual(observerFactsCredB.length, 1);
+          assert.strictEqual(observerFactsCredB[0]!.summary?.title, "Isolated Cred B");
+          assert.strictEqual(observerFactsFilterClosed.length, 1);
+          assert.strictEqual(observerFactsFilterClosed[0]!.state, "closed");
+
+          // Additional readSharedSummary within TTL reuses the cached host read for project-a.
+          const cached = yield* reactor.readSharedSummary({
+            target: { host: "GitHub.com", repository: "owner/repository.git", number: 42 },
+            projectId: PROJECT_ID,
+          });
+          assert.strictEqual(cached.number, 42);
+          assert.strictEqual(
+            (yield* Ref.get(fixture.summaryCalls)).filter((c) => c.projectId === PROJECT_ID).length,
+            1,
+          );
+
+          // Reading with a different filter key in the same project performs a separate isolated read.
+          const labeled = yield* reactor.readSharedSummary({
+            target: { host: "github.com", repository: "owner/repository", number: 42 },
+            projectId: PROJECT_ID,
+            filter: { labels: ["release"] },
+          });
+          assert.strictEqual(labeled.number, 42);
+          assert.strictEqual(
+            (yield* Ref.get(fixture.summaryCalls)).filter((c) => c.projectId === PROJECT_ID).length,
+            2,
+          );
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+  );
+
+  it.effect(
+    "shares host reads across standalone botless observation subscribers with zero thread dispatches while bounding shared cache capacity",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const botlessCalls: Array<number> = [];
+        const factsA: Array<PullRequestObservationFact> = [];
+        const factsB: Array<PullRequestObservationFact> = [];
+
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([]),
+          summary: (input) => Effect.succeed(makeSummary(input)),
+        });
+        const boundedLayer = fixture.layer.pipe(
+          Layer.provideMerge(
+            Layer.effect(
+              PullRequestSharedObservation,
+              makePullRequestSharedObservation({ capacity: 2, ttlMs: 10_000 }),
+            ),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const reactor = yield* PullRequestSyncReactor.PullRequestSyncReactor;
+
+          yield* reactor.registerObservationSubscriber({
+            subscriberId: "botless-1",
+            target: { host: "github.com", repository: "owner/repository", number: 99 },
+            credentialOrProjectScope: "shared-botless-cred",
+            readSummary: (target) =>
+              Effect.sync(() => {
+                botlessCalls.push(target.number);
+                return makeSummary(
+                  { projectId: PROJECT_ID, ...target },
+                  { title: "Botless Shared" },
+                );
+              }),
+            onFact: (fact) => {
+              factsA.push(fact);
+            },
+          });
+          yield* reactor.registerObservationSubscriber({
+            subscriberId: "botless-2",
+            target: { host: "github.com", repository: "owner/repository", number: 99 },
+            credentialOrProjectScope: "shared-botless-cred",
+            readSummary: (target) =>
+              Effect.sync(() => {
+                botlessCalls.push(target.number);
+                return makeSummary({ projectId: PROJECT_ID, ...target }, { title: "Should Share" });
+              }),
+            onFact: (fact) => {
+              factsB.push(fact);
+            },
+          });
+
+          yield* startAndSweep(fixture);
+          assert.deepStrictEqual(botlessCalls, [99]);
+          assert.strictEqual(factsA.length, 1);
+          assert.strictEqual(factsB.length, 1);
+          assert.strictEqual((yield* Ref.get(fixture.syncCommands)).length, 0);
+          assert.strictEqual((yield* Ref.get(fixture.linkCommands)).length, 0);
+
+          // Exceed bounded cache capacity (capacity = 2) -> oldest entry is evicted cleanly.
+          for (const prNumber of [101, 102, 103]) {
+            yield* reactor.readSharedSummary({
+              target: { host: "github.com", repository: "owner/repository", number: prNumber },
+              projectId: PROJECT_ID,
+            });
+          }
+          const stats = yield* reactor.sharedCacheStats();
+          assert.strictEqual(stats.size, 2);
+          assert.isAbove(stats.evictions, 0);
+        }).pipe(Effect.provide(boundedLayer));
+      }),
   );
 });

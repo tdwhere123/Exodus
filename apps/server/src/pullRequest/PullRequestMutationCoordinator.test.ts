@@ -38,6 +38,8 @@ import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "./PullRequestReviewGuideService.ts";
 import * as PullRequestService from "./PullRequestService.ts";
+import * as PullRequestSharedObservation from "./observation/PullRequestSharedObservation.ts";
+import { pullRequestSharedReadKey } from "./pullRequestSyncKey.ts";
 
 const timestamp = "2026-07-01T00:00:00.000Z";
 const github = SourceControlProviderKind.make("github");
@@ -358,4 +360,24 @@ it.effect("resolves linked threads through SQLite and returns an empty result wi
       }),
     ).toEqual({ threads: [] });
   }).pipe(Effect.provide(coordinatorLayer({}))),
+);
+
+it.effect("invalidates matching targets in PullRequestSharedObservation.readCache", () =>
+  Effect.gen(function* () {
+    const coordinator = yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
+    const observation = yield* PullRequestSharedObservation.PullRequestSharedObservation;
+    const cacheKey = pullRequestSharedReadKey({
+      target: key,
+      scope: { projectId: project.id },
+      filter: { operation: "summary" },
+    });
+    yield* observation.readCache.getOrFetch(cacheKey, Effect.succeed({ stale: true }));
+    expect(yield* observation.readCache.peek(cacheKey)).toEqual({ stale: true });
+    yield* coordinator.invalidate({ reference });
+    expect(yield* observation.readCache.peek(cacheKey)).toBeUndefined();
+  }).pipe(
+    Effect.provide(
+      coordinatorLayer({}).pipe(Layer.provideMerge(PullRequestSharedObservation.layer)),
+    ),
+  ),
 );

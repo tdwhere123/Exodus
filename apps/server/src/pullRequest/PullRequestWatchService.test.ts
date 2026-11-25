@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
+import * as AuthorizationFixture from "../exodus/authorization/Authorization.testkit.ts";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import {
   type PullRequestTestThread,
@@ -317,5 +318,85 @@ describe("PullRequestWatchService", () => {
       expect(error).toMatchObject({ _tag: "PullRequestWatchFromSubagentError" });
       expect(yield* Ref.get(harness.commands)).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "refuses new watches on revoked Exodus bindings while still allowing unwatch cleanup",
+    () =>
+      Effect.gen(function* () {
+        yield* AuthorizationFixture.seedMainBot();
+        const commands = yield* Ref.make<ReadonlyArray<OrchestrationCommand>>([]);
+        const revokedThread: PullRequestTestThread = {
+          ...makeThread([makeLink(1, { headBranch: "feature" })]),
+          id: AuthorizationFixture.threadId,
+          projectId: AuthorizationFixture.projectA,
+        };
+        const project = { ...makeProject(), id: AuthorizationFixture.projectA };
+        const deps = Layer.mergeAll(
+          Layer.mock(ProjectService.ProjectService)({
+            getShell: () => Effect.succeedSome(project),
+          }),
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            getThreadShell: (id) =>
+              Effect.succeed(id === revokedThread.id ? v2PullRequestThread(revokedThread) : null),
+            dispatch: (command) =>
+              Ref.update(commands, (recorded) => [...recorded, command]).pipe(
+                Effect.as({ sequence: 1, storedEvents: [] }),
+              ),
+          }),
+          Layer.mock(PullRequestService.PullRequestService)({
+            summary: (input) =>
+              Effect.succeed({
+                ...input,
+                provider: SourceControlProviderKind.make("github"),
+                title: "Pull request",
+                url: `https://github.com/${input.repository}/pull/${input.number}`,
+                state: "open",
+                headBranch: "feature",
+                baseBranch: "main",
+                updatedAt: "2026-08-20T00:00:00.000Z",
+              }),
+          }),
+          Layer.succeed(SecureRandom.SecureRandom, testCrypto),
+        );
+
+        const error = yield* Effect.gen(function* () {
+          const service = yield* PullRequestWatchService.PullRequestWatchService;
+          return yield* service
+            .setWatching({
+              threadId: AuthorizationFixture.threadId,
+              target: { repository: "t3tools/t3code", number: 1 },
+              watching: true,
+            })
+            .pipe(Effect.flip);
+        }).pipe(
+          Effect.provide(
+            PullRequestWatchService.layer.pipe(
+              Layer.provide(deps),
+              Layer.provide(AuthorizationFixture.layer),
+            ),
+          ),
+        );
+        expect(error).toMatchObject({ _tag: "PullRequestWatchFailedError" });
+        expect(yield* Ref.get(commands)).toEqual([]);
+
+        // Unwatch cleanup (watching: false) stays allowed.
+        const unwatched = yield* Effect.gen(function* () {
+          const service = yield* PullRequestWatchService.PullRequestWatchService;
+          return yield* service.setWatching({
+            threadId: AuthorizationFixture.threadId,
+            target: { repository: "t3tools/t3code", number: 1 },
+            watching: false,
+          });
+        }).pipe(
+          Effect.provide(
+            PullRequestWatchService.layer.pipe(
+              Layer.provide(deps),
+              Layer.provide(AuthorizationFixture.layer),
+            ),
+          ),
+        );
+        expect(unwatched.watching).toBe(false);
+      }).pipe(Effect.provide(AuthorizationFixture.layer)),
   );
 });
