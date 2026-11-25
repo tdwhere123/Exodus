@@ -641,12 +641,7 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
       if (targets.some((t) => dirs.some((d) => owns(t, d)))) return input.launchedAs;
     }
     const executable = yield* realPath(input.launchedAs);
-    if (
-      executable === undefined ||
-      realVersionsDir === undefined ||
-      !owns(executable, realVersionsDir)
-    )
-      return undefined;
+    if (!executable || !realVersionsDir || !owns(executable, realVersionsDir)) return undefined;
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(input.versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
