@@ -9,7 +9,9 @@ import * as ChapterService from "../exodus/chapters/chapterService.ts";
 import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../exodus/context/personaLoader.ts";
 import * as MainService from "../exodus/main/MainService.ts";
+import { ObservationExecutionAdmission } from "../exodus/observation/observationExecution.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
+import * as UsageAttribution from "../exodus/usage/UsageAttribution.ts";
 import * as ExodusRuntimeAdapter from "../exodus/runtime/ExodusRuntimeAdapter.ts";
 import { RoomContextProvider } from "../exodus/rooms/context/roomContextProvider.ts";
 import * as RoomCrudService from "../exodus/rooms/crud/roomCrudService.ts";
@@ -20,6 +22,7 @@ import * as TimelineQuery from "../exodus/timeline/timelineQuery.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as UsageLimitRecoveryWorker from "./reactions/UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
@@ -30,6 +33,7 @@ import * as ProviderAuthService from "../provider/credentials/ProviderAuthServic
 import * as ProviderInstallationGate from "../provider/installation/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as PullRequestSharedObservation from "../pullRequest/observation/PullRequestSharedObservation.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ScratchThreadPromotion from "../project/ScratchThreadPromotion.ts";
 import * as CheckpointCaptureService from "./checkpoints/CheckpointCaptureService.ts";
@@ -70,7 +74,6 @@ import * as ThreadManagementService from "./threads/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
-import * as ThreadIssueService from "./threads/ThreadIssueService.ts";
 import * as ThreadLaunchService from "./threads/ThreadLaunchService.ts";
 import * as ThreadForkService from "./continuity/ThreadForkService.ts";
 import * as TurnItemPositionStore from "./journal/TurnItemPositionStore.ts";
@@ -306,39 +309,8 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
-const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadLaunchProvided,
-      layerThreadManagementProvided,
-      ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
-    ).pipe(Layer.provideMerge(layerProjectService)),
-  ),
-  // Layers memoize by reference, so these are the links Settings and agents use.
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
-);
 const layerSecretRequestsProvided = SecretRequests.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
-);
-const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadLaunchProvided,
-      layerThreadManagementProvided,
-      layerManagedProjectFoldersProvided,
-      layerSecretRequestsProvided,
-      layerSourceAuthorization,
-    ),
-  ),
-);
-const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerManagedProjectFoldersProvided,
-      layerThreadManagementProvided,
-      layerScheduledTaskProvided,
-    ).pipe(Layer.provideMerge(layerProjectService)),
-  ),
 );
 const layerProviderContinuationWorkerProvided = ProviderContinuationService.layer.pipe(
   Layer.provide(
@@ -447,6 +419,44 @@ const layerExodusMain = MainService.layer.pipe(
   Layer.provide(Layer.mergeAll(layerCommandAdmission, layerCommandHandlers, layerWorkService)),
 );
 
+const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(layerThreadManagementProvided, layerExodusMain, layerWorkService).pipe(
+      Layer.provideMerge(layerProjectService),
+    ),
+  ),
+  // Layers memoize by reference, so these are the links Settings and agents use.
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+);
+const layerObservationExecutionAdmission = Layer.effect(
+  ObservationExecutionAdmission,
+  Effect.gen(function* () {
+    const main = yield* MainService.MainService;
+    const work = yield* WorkerService.WorkService;
+    return { main: { send: main.send }, work: { startWorker: work.startWorker } };
+  }),
+).pipe(Layer.provide(Layer.merge(layerExodusMain, layerWorkService)));
+const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+      layerSecretRequestsProvided,
+      layerObservationExecutionAdmission,
+    ),
+  ),
+  Layer.provide(layerSourceAuthorization),
+  Layer.provide(layerManagedProjectFoldersProvided),
+);
+const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
+  Layer.provide(
+    Layer.merge(layerThreadManagementProvided, layerScheduledTaskProvided).pipe(
+      Layer.provideMerge(layerProjectService),
+    ),
+  ),
+  Layer.provide(layerManagedProjectFoldersProvided),
+);
+
 export const layerProduction = Layer.mergeAll(
   layerCommandAdmission,
   layerPersonaDocuments,
@@ -471,6 +481,9 @@ export const layerProduction = Layer.mergeAll(
   layerWorkflowsProvided,
   layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
+  // Both PR reactors and the mutation coordinator receive this production context.
+  PullRequestSharedObservation.layer,
+  UsageAttribution.layer,
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(
       Layer.mergeAll(

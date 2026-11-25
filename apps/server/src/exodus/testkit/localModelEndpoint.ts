@@ -30,6 +30,7 @@ interface CapturedModelRequest {
   readonly url: string | undefined;
   readonly headers: NodeHttp.IncomingHttpHeaders;
   readonly rawHeaders: ReadonlyArray<string>;
+  readonly rawBody: string;
   readonly body: unknown;
   readonly disconnected: Promise<boolean>;
 }
@@ -115,12 +116,14 @@ export async function startLocalModelEndpoint(...initialReplies: ReadonlyArray<M
     void (async () => {
       const chunks: Buffer[] = [];
       for await (const chunk of incoming) chunks.push(chunk);
+      const rawBody = Buffer.concat(chunks).toString("utf8");
       const request = {
         method: incoming.method,
         url: incoming.url,
         headers: incoming.headers,
         rawHeaders: incoming.rawHeaders,
-        body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown,
+        rawBody,
+        body: JSON.parse(rawBody) as unknown,
         disconnected,
       };
       requests.push(request);

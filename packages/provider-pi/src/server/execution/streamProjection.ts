@@ -8,6 +8,7 @@ import {
   type ProviderThreadId,
   type RunId,
   type ThreadId,
+  type TurnTokenUsage,
 } from "@exodus/contracts";
 import type { IdAllocatorV2Derive } from "@exodus/provider-core/server/IdAllocator";
 import type { ProviderAdapterV2Event } from "@exodus/provider-core/server/ProviderAdapter";
@@ -40,6 +41,81 @@ export type PiMessageTokenUsage = Pick<
   OrchestrationV2ProviderTurnTokenUsage,
   "inputTokens" | "cachedInputTokens" | "outputTokens"
 >;
+
+type ReportedUsage = Pick<
+  TurnTokenUsage,
+  "inputTokens" | "outputTokens" | "cachedInputTokens" | "cacheCreationTokens" | "reasoningTokens"
+>;
+
+export function settledPiMessageUsage(message: unknown): ReportedUsage {
+  const stop = recordString(message, "stopReason");
+  // Pi constructs zero-filled usage for synthetic provider failures.
+  if (stop === "error" || stop === "aborted") return {};
+  const usage = recordField(message, "usage");
+  const count = (key: string) => {
+    const value = recordNumber(usage, key);
+    return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  };
+  const input = count("input");
+  const outputTokens = count("output");
+  const cachedInputTokens = count("cacheRead");
+  const cacheCreationTokens = count("cacheWrite");
+  const reasoningTokens = count("reasoning");
+  // A completed message can retain Pi's initialized counters when its provider omits usage.
+  // OpenAI-compatible responses add `reasoning` when an actual usage frame arrives, even at zero.
+  if (
+    input === 0 &&
+    outputTokens === 0 &&
+    cachedInputTokens === 0 &&
+    cacheCreationTokens === 0 &&
+    count("totalTokens") === 0 &&
+    reasoningTokens === undefined
+  )
+    return {};
+  return {
+    inputTokens:
+      input === undefined
+        ? undefined
+        : input + (cachedInputTokens ?? 0) + (cacheCreationTokens ?? 0),
+    outputTokens,
+    cachedInputTokens,
+    cacheCreationTokens,
+    reasoningTokens,
+  };
+}
+
+export function aggregatePiTurnUsage(
+  messages: Iterable<ReportedUsage>,
+  incomplete: boolean,
+  hasSubagents: boolean,
+): TurnTokenUsage | undefined {
+  const totals: { -readonly [K in keyof ReportedUsage]: ReportedUsage[K] } = {};
+  let partial = incomplete;
+  for (const message of messages) {
+    partial ||= message.inputTokens === undefined || message.outputTokens === undefined;
+    for (const key of [
+      "inputTokens",
+      "outputTokens",
+      "cachedInputTokens",
+      "cacheCreationTokens",
+      "reasoningTokens",
+    ] as const) {
+      const value = message[key];
+      if (value !== undefined) totals[key] = (totals[key] ?? 0) + value;
+    }
+  }
+  if (Object.keys(totals).length === 0) return undefined;
+  const common = { ...totals, usageScope: "main_agent" as const, hasSubagents };
+  if (partial || totals.inputTokens === undefined || totals.outputTokens === undefined) {
+    return { ...common, usageStatus: "partial" };
+  }
+  return {
+    ...common,
+    usageStatus: "complete",
+    inputTokens: totals.inputTokens,
+    outputTokens: totals.outputTokens,
+  };
+}
 
 export interface PiTurnProjectionTarget {
   readonly turnInput: {

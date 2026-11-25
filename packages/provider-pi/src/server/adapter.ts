@@ -107,6 +107,7 @@ import {
   type PiPromptSend,
 } from "./execution/promptLifecycle.ts";
 import {
+  aggregatePiTurnUsage,
   baseItemFields,
   completeOpenStreamItems,
   contentText,
@@ -116,6 +117,7 @@ import {
   projectPiAssistantMessageDelta,
   providerRef,
   reportLiveUsage,
+  settledPiMessageUsage,
   type PiMessageTokenUsage,
   type PiStreamItemState,
   type PiStreamProjectionContext,
@@ -265,6 +267,8 @@ interface ActivePiTurn {
   latestCompactionAfterTokens: number | null;
   lastLiveUsedTokens: number | null;
   lastMessageUsage: PiMessageTokenUsage | undefined;
+  readonly settledMessageUsage: Map<number, ReturnType<typeof settledPiMessageUsage>>;
+  hasSubagents: boolean;
   settleProbeGeneration: number;
   /** An extension may start compaction immediately after Pi emits agent_settled. */
   settleWhenIdle: boolean;
@@ -949,21 +953,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           turn.activeCompaction = null;
         }
         if (turn.activeProviderRetry !== null) {
-          if (interrupted) {
+          const retryStatus = interrupted
+            ? "interrupted"
+            : turn.failure === null
+              ? "completed"
+              : null;
+          if (retryStatus !== null) {
             yield* emitProviderRetry(
               projectionCtx,
               turn,
               turn.activeProviderRetry,
-              "interrupted",
-              completedAt,
-            );
-            turn.activeProviderRetry = null;
-          } else if (turn.failure === null) {
-            yield* emitProviderRetry(
-              projectionCtx,
-              turn,
-              turn.activeProviderRetry,
-              "completed",
+              retryStatus,
               completedAt,
             );
             turn.activeProviderRetry = null;
@@ -975,23 +975,28 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             yield* emitSteerStatus(emit, turn, messageId, "completed");
         const treeRefs =
           turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs();
+        const nativeTurnRef = treeRefs?.nativeTurnRef;
         const tokenUsage = readUsage ? yield* readTokenUsage(turn, completedAt) : undefined;
         const failure = interrupted ? null : (turn.rejectedPromptFailure ?? turn.failure);
+        const turnTokenUsage = aggregatePiTurnUsage(
+          turn.settledMessageUsage.values(),
+          interrupted || failure !== null,
+          turn.hasSubagents,
+        );
         yield* emit({
           type: "provider_turn.updated",
           driver: PI_PROVIDER,
           threadId: turn.turnInput.threadId,
           providerTurn: {
             ...turn.providerTurn,
-            ...(treeRefs === null || treeRefs.nativeTurnRef === undefined
-              ? {}
-              : { nativeTurnRef: treeRefs.nativeTurnRef }),
+            ...(nativeTurnRef === undefined ? {} : { nativeTurnRef }),
             ...(state.providerThread.nativeThreadRef === null
               ? {}
               : { nativeThreadRef: state.providerThread.nativeThreadRef }),
             status: interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
             completedAt,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
+            ...(turnTokenUsage === undefined ? {} : { turnTokenUsage }),
             ...(turn.reportedModel === undefined ? {} : { model: turn.reportedModel }),
           },
         });
@@ -1279,6 +1284,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (turn === null) return;
             const message = event["message"];
             if (recordString(message, "role") !== "assistant") return;
+            turn.settledMessageUsage.set(turn.messageOrdinal, settledPiMessageUsage(message));
             yield* completeOpenStreamItems(projectionCtx, turn);
             const outcome = extractPiAssistantMessageMetadata(message);
             if (outcome.reportedModel !== undefined) {
@@ -1295,6 +1301,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           case "tool_execution_start":
             if (turn !== null) {
               turn.sawAgentActivity = true;
+              turn.hasSubagents ||= event["toolName"] === "subagent";
               yield* emitToolItem(toolProjectionCtx, turn, event, "start");
             }
             return;
@@ -2026,9 +2033,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (rollbackBarrier !== null)
               return yield* protocolError("Cannot start a Pi turn during rollback");
             const state = threadState;
-            if (state === null) {
-              return yield* protocolError("Pi session has no registered thread");
-            }
+            if (state === null) return yield* protocolError("Pi session has no registered thread");
             while (true) {
               if (state.activeTurn !== null) {
                 return yield* new ProviderAdapter.ProviderAdapterProtocolError({
@@ -2042,9 +2047,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               if (pendingPromptResponsesDrained === null) break;
               yield* Deferred.await(pendingPromptResponsesDrained);
             }
-            if (!isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId)) {
+            if (!isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId))
               return yield* protocolError("Pi turn requested for a different native session");
-            }
             // Fork adoption uses the orchestrator-allocated row; preserve that identity in later updates.
             const continuation =
               turnInput.message.createdBy === "agent" &&
@@ -2110,6 +2114,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
               lastMessageUsage: undefined,
+              settledMessageUsage: new Map(),
+              hasSubagents: false,
               settleProbeGeneration: 0,
               settleWhenIdle: false,
               compactionCancelled: false,
