@@ -4,7 +4,12 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeURL from "node:url";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { canonicalStatePath, isPathWithin, resolveWorktreeT3Home } from "@exodus/shared/devHome";
+import {
+  canonicalStatePath,
+  isPathWithin,
+  protectedStateRoots,
+  resolveWorktreeT3Home,
+} from "@exodus/shared/devHome";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -34,7 +39,7 @@ export class MigrateDevDbSharedHomeError extends Schema.TaggedError<MigrateDevDb
   {},
 ) {
   override get message(): string {
-    return "Refusing to rebuild a database inside the shared ~/.exodus or upstream ~/.t3 directory. Use an isolated --base-dir.";
+    return "Refusing to rebuild a database inside the shared ~/.exodus or a protected host directory (~/.t3, ~/.pi, ~/.codex, or ~/.claude). Use an isolated --base-dir.";
   }
 }
 
@@ -54,7 +59,7 @@ class MigrateDevDbUpstreamSourceError extends Schema.TaggedError<MigrateDevDbUps
   {},
 ) {
   override get message(): string {
-    return "Refusing to read a migration source inside upstream ~/.t3. Use an Exodus database.";
+    return "Refusing to read a migration source inside a protected host directory (~/.t3, ~/.pi, ~/.codex, or ~/.claude). Use an Exodus database.";
   }
 }
 
@@ -539,23 +544,22 @@ const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDest
 
 const resolveMigrationSource = Effect.fn("migrateDevDb.resolveMigrationSource")(function* (
   sourcePath: string,
-  upstreamHome: string,
+  foreignHomes: readonly string[],
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (isPathWithin(path, upstreamHome, sourcePath)) {
+  if (foreignHomes.some((root) => isPathWithin(path, root, sourcePath))) {
     return yield* new MigrateDevDbUpstreamSourceError();
   }
-  const canonicalUpstream = yield* canonicalStatePath(upstreamHome);
+  const canonicalForeign = yield* Effect.forEach(foreignHomes, canonicalStatePath);
   const canonicalSource = yield* canonicalStatePath(sourcePath);
   const sourceFiles = yield* Effect.forEach(
     DATABASE_FILE_SUFFIXES.map((suffix) => canonicalSource + suffix),
     canonicalStatePath,
   );
   if (
-    sourceFiles.some(
-      (file) =>
-        isPathWithin(path, upstreamHome, file) || isPathWithin(path, canonicalUpstream, file),
+    [...foreignHomes, ...canonicalForeign].some((root) =>
+      sourceFiles.some((file) => isPathWithin(path, root, file)),
     )
   ) {
     return yield* new MigrateDevDbUpstreamSourceError();
@@ -579,7 +583,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
 
   const home = yield* HostProcess.HomeDirectory;
   const exodusHome = path.resolve(home, ".exodus");
-  const upstreamHome = path.resolve(home, ".t3");
+  const foreignHomes = protectedStateRoots(path, home);
   const sharedHome = path.resolve(options.sharedHome ?? exodusHome);
   const sourcePath = path.resolve(
     input.source ?? path.join(sharedHome, "userdata", "statev2.sqlite"),
@@ -594,10 +598,10 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   }
   const { stateDir, databasePath, snapshotPath, rewrittenPaths } =
     yield* resolveMigrationDestination(path.resolve(baseDir), [
-      ...new Set([exodusHome, upstreamHome, sharedHome]),
+      ...new Set([exodusHome, sharedHome, ...foreignHomes]),
     ]);
 
-  const canonicalSourcePath = yield* resolveMigrationSource(sourcePath, upstreamHome);
+  const canonicalSourcePath = yield* resolveMigrationSource(sourcePath, foreignHomes);
   if (rewrittenPaths.includes(canonicalSourcePath)) {
     return yield* new MigrateDevDbSourceIsDestinationError({ sourcePath });
   }

@@ -21,14 +21,63 @@ function Fail([string] $message) {
   exit 1
 }
 
+function Get-FullInstallPath([string] $path) {
+  if ($path.StartsWith('\??\')) { $path = '\\?\' + $path.Substring(4) }
+  if ($path -match '^\\\\[?.]\\UNC\\') {
+    $path = '\\' + $path.Substring(8)
+  } elseif ($path -match '^\\\\[?.]\\') {
+    $path = $path.Substring(4)
+    if ($path -notmatch '^[A-Za-z]:\\') { throw "Cannot resolve device path: $path" }
+  }
+  return [IO.Path]::GetFullPath($path)
+}
+
+function Resolve-InstallPath([string] $path, [int] $links = 0, [switch] $mustExist) {
+  $full = Get-FullInstallPath $path
+  $parent = [IO.Path]::GetDirectoryName($full)
+  if (-not $parent) { return $full }
+  $parent = Resolve-InstallPath $parent $links
+  $candidate = [IO.Path]::Combine($parent, [IO.Path]::GetFileName($full))
+  try {
+    $item = Get-Item -LiteralPath $candidate -Force
+  } catch [System.Management.Automation.ItemNotFoundException] {
+    if ($mustExist) { throw }
+    return $candidate
+  }
+  if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $candidate }
+
+  # Windows PowerShell exposes symlink and junction destinations via Target.
+  $targets = @($item.Target)
+  if ($links -ge 40 -or $targets.Count -ne 1 -or -not $targets[0]) {
+    throw "Cannot resolve reparse point: $candidate"
+  }
+  $target = $targets[0]
+  if (-not [IO.Path]::IsPathRooted($target)) { $target = [IO.Path]::Combine($parent, $target) }
+  return Resolve-InstallPath $target ($links + 1) -mustExist
+}
+
+function Assert-InstallDestination([string] $path, [string[]] $protectedHomes) {
+  $candidate = Resolve-InstallPath $path
+  foreach ($root in $protectedHomes) {
+    $prefix = $root.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    if ($path.Equals($root, [StringComparison]::OrdinalIgnoreCase) -or
+        $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or
+        $candidate.Equals($root, [StringComparison]::OrdinalIgnoreCase) -or
+        $candidate.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+      Fail "unsafe install destination: $path"
+    }
+  }
+}
+
 if (-not $env:EXODUS_RELEASE_BASE_URL) {
   Fail "EXODUS_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases."
 }
 $baseUrl = $env:EXODUS_RELEASE_BASE_URL.TrimEnd("/")
 $t3Home = if ($env:EXODUS_HOME) { $env:EXODUS_HOME } else { Join-Path $HOME ".exodus" }
 $binDir = if ($env:EXODUS_INSTALL_BIN_DIR) { $env:EXODUS_INSTALL_BIN_DIR } else { Join-Path $HOME ".local\bin" }
-# Absolute, so PATH never gets a folder that changes with the working directory.
-$binDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($binDir)
+# Use absolute paths for destination checks and launchers.
+$t3Home = Get-FullInstallPath ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($t3Home))
+$binDir = Get-FullInstallPath ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($binDir))
 
 $terminal = -not [Console]::IsErrorRedirected -and $env:TERM -ne "dumb"
 $interactive = $terminal -and $Host.UI.SupportsVirtualTerminal
@@ -154,6 +203,10 @@ $version = $env:EXODUS_VERSION
 if (-not $version) {
   Fail "EXODUS_VERSION is not set; set EXODUS_VERSION alongside EXODUS_RELEASE_BASE_URL (Exodus does not query GitHub releases)."
 }
+if ($version.EndsWith('.') -or $version.EndsWith(' ') -or
+    $version.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+  Fail "EXODUS_VERSION must be a single version name"
+}
 if ($version -match '-preview\.') {
   Write-Warning "exodus $version is a preview build. Preview builds are cut by maintainers from unreleased branches to exercise the release pipeline. They can be broken, receive no fixes, and are never offered as updates. Set EXODUS_CHANNEL=stable (the default) for a supported build."
   if ($channel -ne "preview" -and -not $env:EXODUS_VERSION) {
@@ -166,8 +219,17 @@ $archive = "$stem.zip"
 $versionsDir = Join-Path $t3Home "runtime\versions"
 $targetDir = Join-Path $versionsDir $version
 $marker = Join-Path $targetDir ".install-complete"
+$executable = Join-Path $targetDir "t3.exe"
+$launchers = Join-Path $t3Home "runtime\launchers"
+$shim = Join-Path $binDir "exodus.cmd"
+$protectedHomes = @(".t3", ".pi", ".codex", ".claude") | ForEach-Object { Join-Path $HOME $_ }
+$protectedHomes = $protectedHomes + @($protectedHomes | ForEach-Object { Resolve-InstallPath $_ })
+foreach ($destination in @($t3Home, (Join-Path $t3Home "runtime"), $versionsDir,
+    $targetDir, $marker, $executable, $launchers, $binDir, $shim)) {
+  Assert-InstallDestination $destination $protectedHomes
+}
 
-if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
+if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq $version)) {
   Step "Version $version is already downloaded."
 } else {
   New-Item -ItemType Directory -Force -Path $versionsDir | Out-Null
@@ -220,7 +282,6 @@ if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
 
 Step "Setting up the exodus command..."
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-$shim = Join-Path $binDir "exodus.cmd"
 # Replace only a shim that runs a version in this home; never the desktop app's or another exodus.
 if (Test-Path -LiteralPath $shim) {
   $existingTarget = ""
@@ -235,14 +296,13 @@ if (Test-Path -LiteralPath $shim) {
   $owned = $existingTarget.StartsWith($ownedPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and
     ($existingTarget.Substring($ownedPrefix.Length) -match '^[^\\/]+\\t3\.exe$')
   if (-not $owned) {
-    Fail "another exodus is already at $shim. Remove it and run this again, or run $(Join-Path $targetDir 't3.exe') directly."
+    Fail "another exodus is already at $shim. Remove it and run this again, or run $executable directly."
   }
 }
 # UTF-8 without a BOM: cmd.exe reads the shim as-is, and ASCII would corrupt
 # non-ASCII characters in the user's home path.
-[System.IO.File]::WriteAllText($shim, "@echo off`r`n`"$(Join-Path $targetDir 't3.exe')`" %*", (New-Object System.Text.UTF8Encoding $false))
+[System.IO.File]::WriteAllText($shim, "@echo off`r`n`"$executable`" %*", (New-Object System.Text.UTF8Encoding $false))
 # Pruning keeps what this shim points at; a background service cannot see $binDir otherwise.
-$launchers = Join-Path $t3Home "runtime\launchers"
 $shimPath = (Resolve-Path -LiteralPath $shim).Path
 if (-not ((Test-Path $launchers) -and ((Get-Content $launchers) -contains $shimPath))) {
   [System.IO.File]::AppendAllText($launchers, "$shimPath`r`n", (New-Object System.Text.UTF8Encoding $false))

@@ -1153,31 +1153,7 @@
     }
   ],
   "forbiddenIds": {
-    "includeTrackedRootFiles": true,
-    "extensionlessRoots": [".vite-hooks"],
-    "roots": [
-      "apps",
-      "packages",
-      "scripts",
-      "docs",
-      "evals",
-      "infra",
-      "oxlint-plugin-exodus",
-      ".github",
-      ".agents",
-      ".devcontainer",
-      ".vite-hooks",
-      ".do-it"
-    ],
-    "includeExtensions": [
-      ".ts",
-      ".tsx",
-      ".mts",
-      ".cts",
-      ".js",
-      ".jsx",
-      ".mjs",
-      ".cjs",
+    "codeIdExtensions": [
       ".json",
       ".jsonc",
       ".yml",
@@ -1185,15 +1161,40 @@
       ".md",
       ".sh",
       ".ps1",
-      ".ndjson"
+      ".ndjson",
+      ".py"
+    ],
+    "binaryExtensions": [
+      ".avif",
+      ".gif",
+      ".ico",
+      ".jpeg",
+      ".jpg",
+      ".mp3",
+      ".mp4",
+      ".pdf",
+      ".png",
+      ".ttf",
+      ".wav",
+      ".webm",
+      ".webp",
+      ".woff",
+      ".woff2",
+      ".zip"
     ],
     "excludePaths": [
       "scripts/ci/repository-structure-policy.json",
       "scripts/ci/check-repository-structure.test.ts",
       "LICENSE",
       "NOTICE",
-      ".env"
+      ".env",
+      "**/.env"
     ],
+    "maskFileLinePatterns": {
+      ".do-it/plans/acceptance.md": [
+        "(?<=^\\| S35\\s*\\| Exodus 命名统一与安全边界回归\\s*\\| )`@t3tools/\\*` 统一为 `@exodus/\\*`（零白名单外残留）；MCP server/工具前缀、Prompt 标签与内部运行时环境变量收口为 Exodus/`EXODUS_\\*`；工具上限、发送屏障、人格自写权限钩子与防回流结构守卫在真实 Pi 边界下零回归；白名单（MIT/NOTICE/`t3ThreadId`/T3 Connect/原生桥接）未被误改；`S01` 与独立全量门禁全绿（`B13` 终验再复核全旅程零回流）(?=\\s*\\|)"
+      ]
+    },
     "ignoreMarkdownSectionLinePatterns": {
       "docs/handbook/fork-baseline.md": {
         "headings": [
@@ -1272,9 +1273,6 @@
     "ignoreFileLinePatterns": {
       ".do-it/plans/README.md": [
         "^\\s*- \\*\\*静默窗口 Exodus 品牌与命名统一（`B14`，前置立基线）\\*\\*：趁 `B4R3` 收尾后零并行分支的最干净静默窗口，一次性完成全仓 `@t3tools/\\* → @exodus/\\*` 包名切换、`apps/server` 包名、MCP Server/前缀/工具名、Prompt 标签与 `T3_MCP_\\*`/`T3_PI_\\*`/`T3CODE_\\*`/内部指标前缀收口，并在 `pnpm check:structure` 锁死防回流（仅依法保留 MIT `LICENSE`/`NOTICE`、原生 Swift/Kotlin/C\\+\\+ 桥接类名与 Connect 线协议白名单）。$"
-      ],
-      ".do-it/plans/acceptance.md": [
-        "^\\| S35\\s*\\| Exodus 命名统一与安全边界回归\\s*\\| `@t3tools/\\*` 统一为 `@exodus/\\*`（零白名单外残留）；MCP server/工具前缀、Prompt 标签与内部运行时环境变量收口为 Exodus/`EXODUS_\\*`；工具上限、发送屏障、人格自写权限钩子与防回流结构守卫在真实 Pi 边界下零回归；白名单（MIT/NOTICE/`t3ThreadId`/T3 Connect/原生桥接）未被误改；`S01` 与独立全量门禁全绿（`B13` 终验再复核全旅程零回流）\\s*\\| B14（B13 终验复核无回流）\\s*\\|\\s*\\|$"
       ],
       ".do-it/plans/backend/B14-exodus-naming-unification.md": [
         "^\\s*- 将根仓库、所有保留 workspace 包、`apps/mobile/package\\.json` 引用的本地 `file:` JS 包 manifest/import 名，以及全仓脚本、`\\.github/workflows/\\*\\.yml`（如 `release\\.yml` 中的 `--filter @t3tools/\\*`）与文档中的现行 `@t3tools/\\*` 统一重命名为 `@exodus/\\*`（`apps/server/package\\.json` 的 `\"name\": \"t3\"` 统一为 `@exodus/server`，`infra/relay/package\\.json` 的 `\"name\": \"t3code-relay\"` 统一为 `@exodus/relay`）。$",

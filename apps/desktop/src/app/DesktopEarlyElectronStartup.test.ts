@@ -13,25 +13,37 @@ import {
 describe("DesktopEarlyElectronStartup", () => {
   const joinPath = NodePath.posix.join;
 
-  it("rejects upstream homes before opening early settings", () => {
+  it("rejects protected homes before opening early settings", () => {
     const joinPath = NodePath.join;
     using directory = NodeFS.mkdtempDisposableSync(joinPath(NodeOS.tmpdir(), "exodus-home-"));
     const homeDirectory = directory.path;
     const upstream = joinPath(homeDirectory, ".t3");
-    const alias = joinPath(homeDirectory, "alias");
     const dangling = joinPath(homeDirectory, "dangling");
-    NodeFS.mkdirSync(joinPath(upstream, "userdata"), { recursive: true });
-    NodeFS.symlinkSync(upstream, alias, "junction");
+    const protectedPaths = [joinPath(dangling, "sub")];
+    for (const name of [".t3", ".pi", ".codex", ".claude"]) {
+      const root = joinPath(homeDirectory, name);
+      const alias = joinPath(homeDirectory, `alias-${name}`);
+      NodeFS.mkdirSync(joinPath(root, "userdata"), { recursive: true });
+      NodeFS.symlinkSync(root, alias, "junction");
+      protectedPaths.push(
+        `~/${name}`,
+        `~/${name}/sub`,
+        root,
+        alias,
+        joinPath(alias, "missing", "sub"),
+      );
+    }
     NodeFS.symlinkSync(joinPath(upstream, "missing"), dangling, "junction");
+    const redirected = joinPath(homeDirectory, "redirected");
+    NodeFS.mkdirSync(redirected);
+    NodeFS.symlinkSync(
+      joinPath(upstream, "userdata"),
+      joinPath(redirected, "userdata"),
+      "junction",
+    );
+    protectedPaths.push(redirected);
 
-    for (const configuredHome of [
-      "~/.t3",
-      "~/.t3/sub",
-      upstream,
-      alias,
-      joinPath(alias, "missing", "sub"),
-      joinPath(dangling, "sub"),
-    ]) {
+    for (const configuredHome of protectedPaths) {
       const paths: string[] = [];
       const preference = resolveEarlyLinuxPasswordStorePreference({
         env: { EXODUS_HOME: configuredHome, VITE_DEV_SERVER_URL: "http://localhost:5173" },

@@ -1,6 +1,6 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
+import { matchesAnyGlob } from "./structureGlobs.mjs";
 import { createCollector } from "./structureRules.mjs";
 
 const lineNumberFromOffset = (text, index) => {
@@ -61,15 +61,26 @@ const matchingLineNumbers = (lines, patterns) => {
   return ignored;
 };
 
-export const evaluateForbiddenIds = (graph, policy) => {
+const readNamingText = (absolutePath) => {
+  try {
+    const realPath = NodeFS.realpathSync.native(absolutePath);
+    // An indexed path can have been replaced by a link in the working tree.
+    if (NodePath.relative(absolutePath, realPath) || !NodeFS.statSync(realPath).isFile()) return;
+    const bytes = NodeFS.readFileSync(realPath);
+    if (!bytes.includes(0)) return bytes.toString("utf8");
+  } catch (error) {
+    if (!["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) throw error;
+  }
+};
+
+export const evaluateForbiddenIds = (graph, policy, files = graph.allFiles) => {
   const rule = policy.forbiddenIds;
   if (!rule) return [];
   const findings = [];
   const add = createCollector(findings, "forbidden-ids");
-  const extensions = new Set(
-    rule.includeExtensions ?? [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
-  );
-  const rootFiles = new Set(rule.rootFiles ?? []);
+  const root = NodeFS.realpathSync.native(graph.rootDir);
+  const binaryExtensions = new Set(rule.binaryExtensions ?? []);
+  const codeIdExtensions = new Set(rule.codeIdExtensions ?? []);
   const compiled = (rule.rules ?? []).map((entry) => ({
     id: entry.id,
     description: entry.description ?? entry.id,
@@ -79,23 +90,21 @@ export const evaluateForbiddenIds = (graph, policy) => {
     excludePaths: entry.excludePaths ?? [],
     ignoreLineRegexes: (entry.ignoreLinePatterns ?? []).map((p) => new RegExp(p)),
   }));
-  for (const relPath of graph.allFiles) {
+  for (const relPath of new Set(files)) {
     const ext = NodePath.posix.extname(relPath);
-    const isRootFile =
-      rootFiles.has(relPath) || (rule.includeTrackedRootFiles && !relPath.includes("/"));
-    const isAgentsMarkdown = ext === ".md" && relPath.startsWith(".agents/");
-    const isExtensionlessScript =
-      ext === "" && matchesRootSet(relPath, rule.extensionlessRoots ?? []);
-    if (
-      (!isRootFile && !matchesRootSet(relPath, rule.roots)) ||
-      (!isRootFile && !isAgentsMarkdown && !isExtensionlessScript && !extensions.has(ext)) ||
-      matchesAnyGlob(relPath, rule.excludePaths)
-    )
+    if (binaryExtensions.has(ext.toLowerCase()) || matchesAnyGlob(relPath, rule.excludePaths))
       continue;
+    const source = readNamingText(NodePath.join(root, relPath));
+    if (source === undefined) continue;
     const namingOnly =
       relPath.startsWith("docs/") ||
       relPath.startsWith(".do-it/") ||
-      (isRootFile && (ext === ".md" || relPath === "pnpm-lock.yaml"));
+      (!relPath.includes("/") && (ext === ".md" || relPath === "pnpm-lock.yaml")) ||
+      !(
+        graph.files.has(relPath) ||
+        codeIdExtensions.has(ext) ||
+        (ext === "" && relPath.startsWith(".vite-hooks/"))
+      );
     const applicable = compiled.filter(
       (item) =>
         !(namingOnly && item.codeOnly) &&
@@ -117,9 +126,21 @@ export const evaluateForbiddenIds = (graph, policy) => {
         );
       }
     }
-    const text = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8");
-    if (isExtensionlessScript && text.includes("\0")) continue;
-    const lines = text.split(/\r?\n/);
+    const lines = source.split(/\r?\n/);
+    const masks = (rule.maskFileLinePatterns?.[relPath] ?? []).map(
+      (pattern) => new RegExp(pattern, "g"),
+    );
+    const text =
+      masks.length === 0
+        ? source
+        : lines
+            .map((line) =>
+              masks.reduce(
+                (masked, pattern) => masked.replace(pattern, (match) => " ".repeat(match.length)),
+                line,
+              ),
+            )
+            .join("\n");
     const sectionRule = rule.ignoreMarkdownSectionLinePatterns?.[relPath];
     const ignoredLines = new Set([
       ...markdownSectionLines(lines, rule.ignoreMarkdownSections?.[relPath]),

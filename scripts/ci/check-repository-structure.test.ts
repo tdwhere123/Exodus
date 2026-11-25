@@ -713,8 +713,6 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         },
       ],
       forbiddenIds: {
-        roots: ["apps"],
-        includeExtensions: [".ts"],
         rules: [{ id: "test-token", pattern: "\\bCARD_ID_TEST\\b" }],
       },
     });
@@ -1085,15 +1083,68 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     ]);
     expect(
       namingFindings.filter((f) => f.file === acceptanceFile).map((f) => [f.line, f.ruleId]),
-    ).toEqual([
-      [2, "legacy-t3tools-scope"],
-      [2, "legacy-t3-mcp-tool-name"],
-    ]);
+    ).toEqual([[2, "legacy-t3-mcp-tool-name"]]);
     expect(
       namingFindings.some(
         (f) => f.file === ".do-it/worklog/notes.md" || f.file === "docs/scratch.ignored.md",
       ),
     ).toBe(false);
+  });
+
+  it.each([
+    { result: "Verified at candidate", rules: [] },
+    { result: "Verified with t3_thread_read", rules: ["legacy-t3-mcp-tool-name"] },
+  ])("scans the acceptance result cell in '$result'", async ({ result, rules }) => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      scan: unknown;
+      forbiddenIds: unknown;
+    };
+    const acceptanceFile = ".do-it/plans/acceptance.md";
+    const row = NodeFS.readFileSync(NodePath.join(repoRoot, acceptanceFile), "utf8")
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("| S35 "));
+    expect(row).toBeDefined();
+    using fixture = createFixture({
+      [acceptanceFile]: row!.replace(/\|\s*\|$/, `| ${result} |\n`),
+    });
+    const policy = fixture.writePolicy({
+      scan: livePolicy.scan,
+      forbiddenIds: livePolicy.forbiddenIds,
+      ratchetOwners: {},
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(rules.length === 0);
+    expect(report.findings.map((finding) => finding.ruleId)).toEqual(rules);
+  });
+
+  it("scans tracked Python and non-ignored env examples while skipping binary and ignored files", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      forbiddenIds: unknown;
+    };
+    const token = "T3CODE_HOME";
+    const python = "scripts/dev/sample.py";
+    const envExample = "infra/relay/.env.example";
+    using fixture = createFixture({
+      ".gitignore": "*.ignored\n",
+      [python]: `import os\nprint(os.environ["${token}"])\n`,
+      [envExample]: `${token}=/tmp/retired-home\n`,
+      "scripts/dev/fixture.data": `\0${token}\0`,
+      "scripts/dev/local.ignored": token,
+    });
+    runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
+    runGitInFixture(fixture.root, ["add", python]);
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    expect(report.findings.map(({ file, ruleId }) => [file, ruleId]).sort()).toEqual([
+      [envExample, "legacy-t3-env-prefix"],
+      [python, "legacy-t3-env-prefix"],
+    ]);
   });
 
   it("rejects @t3tools imports, closing prompt tags, T3_ACP env, multiline metrics, and regressions outside apps/packages/scripts", async () => {

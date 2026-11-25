@@ -3,7 +3,7 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
+import { canonicalStatePath, isPathWithin, protectedStateRoots } from "@exodus/shared/devHome";
 import { fromJsonStringPretty } from "@exodus/shared/schemaJson";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -63,7 +63,7 @@ class SqliteStateUpstreamHomeError extends Schema.TaggedError<SqliteStateUpstrea
   {},
 ) {
   override get message(): string {
-    return "Refusing to access upstream ~/.t3 state. Use an Exodus --base-dir.";
+    return "Refusing to access protected host state (~/.t3, ~/.pi, ~/.codex, or ~/.claude). Use an Exodus --base-dir.";
   }
 }
 
@@ -146,7 +146,7 @@ const resolveSqliteStateDatabase = Effect.fn("resolveSqliteStateDatabase")(funct
   const baseDir = path.resolve(input.baseDir);
   const stateDir = path.join(baseDir, "userdata");
   const databasePath = path.join(stateDir, "statev2.sqlite");
-  const upstreamHome = path.resolve(home, ".t3");
+  const foreignHomes = protectedStateRoots(path, home);
   const exodusHome = path.resolve(home, ".exodus");
   const sharedHomes =
     input.operation === "exec"
@@ -173,13 +173,13 @@ const resolveSqliteStateDatabase = Effect.fn("resolveSqliteStateDatabase")(funct
       return yield* new SqliteStateSharedHomeMutationError();
     }
   });
-  yield* check(targets, [upstreamHome], sharedHomes);
-  const canonicalUpstream = yield* canonicalStatePath(upstreamHome);
+  yield* check(targets, foreignHomes, sharedHomes);
+  const canonicalForeign = yield* Effect.forEach(foreignHomes, canonicalStatePath);
   const canonicalShared = yield* Effect.forEach(sharedHomes, canonicalStatePath);
   const canonicalTargets = yield* Effect.forEach(targets, canonicalStatePath);
   yield* check(
     canonicalTargets,
-    [upstreamHome, canonicalUpstream],
+    [...foreignHomes, ...canonicalForeign],
     [...sharedHomes, ...canonicalShared],
   );
   return databasePath;

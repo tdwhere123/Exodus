@@ -1,4 +1,4 @@
-import { isPathWithin } from "@exodus/shared/devHome";
+import { isPathWithin, protectedStateRoots } from "@exodus/shared/devHome";
 import * as Option from "effect/Option";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- State paths are selected before Electron is ready.
 import * as NodeFS from "node:fs";
@@ -19,11 +19,14 @@ function canonicalStatePathSync(target: string): string {
   }
 }
 
-function isUpstreamStatePathSync(target: string, home: string): boolean {
-  const upstream = NodePath.resolve(home, ".t3");
-  if (isPathWithin(NodePath, upstream, target)) return true;
+function isProtectedStatePathSync(target: string, home: string): boolean {
+  const roots = protectedStateRoots(NodePath, home);
+  if (roots.some((root) => isPathWithin(NodePath, root, target))) return true;
   try {
-    return isPathWithin(NodePath, canonicalStatePathSync(upstream), canonicalStatePathSync(target));
+    const canonicalTarget = canonicalStatePathSync(target);
+    return [...roots, ...roots.map(canonicalStatePathSync)].some((root) =>
+      isPathWithin(NodePath, root, canonicalTarget),
+    );
   } catch {
     return true;
   }
@@ -46,8 +49,8 @@ export function resolveDesktopStatePaths(input: {
           : NodePath.resolve(configured);
     const stateDir = joinPath(baseDir, "userdata");
     if (
-      !isUpstreamStatePathSync(baseDir, homeDirectory) &&
-      !isUpstreamStatePathSync(stateDir, homeDirectory)
+      !isProtectedStatePathSync(baseDir, homeDirectory) &&
+      !isProtectedStatePathSync(stateDir, homeDirectory)
     ) {
       return { baseDir, stateDir };
     }
@@ -55,8 +58,8 @@ export function resolveDesktopStatePaths(input: {
   const baseDir = joinPath(homeDirectory, ".exodus");
   const stateDir = joinPath(baseDir, isDevelopment ? "dev" : "userdata");
   if (
-    isUpstreamStatePathSync(baseDir, homeDirectory) ||
-    isUpstreamStatePathSync(stateDir, homeDirectory)
+    isProtectedStatePathSync(baseDir, homeDirectory) ||
+    isProtectedStatePathSync(stateDir, homeDirectory)
   ) {
     throw new Error("The default Exodus home is unsafe. Select an isolated EXODUS_HOME.");
   }

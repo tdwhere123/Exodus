@@ -495,10 +495,11 @@ jobs:
           node --input-type=module >> "$GITHUB_ENV" <<'NODE'
           import { createHash } from "node:crypto";
           import { readFileSync } from "node:fs";
+          import * as Effect from "effect/Effect";
           import { resolvePinnedPiExecutable } from "./src/server/protocol/transportGuard.ts";
           import pins from "../../pins.json" with { type: "json" };
 
-          const executable = resolvePinnedPiExecutable();
+          const executable = Effect.runSync(resolvePinnedPiExecutable);
           const digest = createHash("sha256").update(readFileSync(executable)).digest("hex");
           if (digest !== pins.pi.artifacts["linux-x64"].sha256) {
             throw new Error(`Workspace Pi does not match the SHA-256 in pins.json: ${executable}`);

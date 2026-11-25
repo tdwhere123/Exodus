@@ -308,7 +308,8 @@ describe("PiProvider", () => {
         snapshot.models.map((model) => model.slug),
         ["default"],
       );
-      assert.include(snapshot.message ?? "", agentDir);
+      assert.include(snapshot.message ?? "", `PI_CODING_AGENT_DIR=${agentDir} pi`);
+      assert.include(snapshot.message ?? "", "/login");
       assert.notInclude(snapshot.message ?? "", "~/.pi/agent");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -319,7 +320,9 @@ describe("PiProvider", () => {
       version: "1.4.0",
       activeModel: { provider: "openai", id: "gpt-5" },
       authCheck: '{"status":"not_ready","provider":"openai","reason":"credentials_not_configured"}',
-      message: "Pi default (openai/gpt-5) has no credentials configured for openai.",
+      agentDir: "/tmp/exodus home/pi/agent",
+      message:
+        "Pi default (openai/gpt-5) has no credentials configured for openai. Choose another model, run `PI_CODING_AGENT_DIR='/tmp/exodus home/pi/agent' pi` in a terminal and use /login",
     },
     {
       label: "a pinned model with a runtime --api-key",
@@ -363,10 +366,13 @@ describe("PiProvider", () => {
         Effect.void,
         { version: row.version, state: { model: row.activeModel }, authCheck: row.authCheck },
       );
-      const snapshot = yield* checkPiProviderStatus({
-        ...settings,
-        launchArgs: row.launchArgs ?? "",
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      const snapshot = yield* checkPiProviderStatus(
+        {
+          ...settings,
+          launchArgs: row.launchArgs ?? "",
+        },
+        { PI_CODING_AGENT_DIR: row.agentDir },
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       assert.equal(snapshot.status, "ready");
       assert.equal(snapshot.auth.status, "authenticated");
       if (row.message === undefined) assert.isUndefined(snapshot.message);

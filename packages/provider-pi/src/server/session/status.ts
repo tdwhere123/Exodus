@@ -369,6 +369,13 @@ function failedVersionProbe(error: Effect.Error<ReturnType<typeof runPiVersionCo
   } as const;
 }
 
+function piLoginCommand(agentDir: string): string {
+  const homePrefix = agentDir.startsWith("~/") ? "~/" : "";
+  const path = agentDir.slice(homePrefix.length);
+  const argument = /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
+  return `PI_CODING_AGENT_DIR=${homePrefix}${argument} pi`;
+}
+
 /**
  * Explains why Pi's active model cannot start a turn. Asks `pi auth check` whether credentials
  * are missing, without refreshing or printing them. That command cannot see
@@ -381,6 +388,7 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     environment: NodeJS.ProcessEnv,
     launchArgs: ReadonlyArray<string>,
     model: { readonly provider: string; readonly id: string },
+    agentDir: string,
   ) {
     const label = `Pi default (${model.provider}/${model.id})`;
     const unavailable = `${label} uses ${model.provider}, which has no available models in Pi. Choose another model, or check that provider's setup and the Pi launch arguments.`;
@@ -419,7 +427,7 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
       (check) => check.reason === "credentials_not_configured",
     );
     return missingCredentials
-      ? `${label} has no credentials configured for ${model.provider}. Choose another model, or run \`pi\` in a terminal and use /login or configure its API key.`
+      ? `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir)}\` in a terminal and use /login, or configure its API key.`
       : unavailable;
   },
 );
@@ -651,7 +659,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     join: (...parts: string[]) => parts.join("/"),
   });
   const message = !discovery.authenticated
-    ? `Pi has no usable models. Run \`pi\` in a terminal and use /login, or configure an API key in ${agentDir}.`
+    ? `Pi has no usable models. Run \`${piLoginCommand(agentDir)}\` in a terminal and use /login, or configure an API key in ${agentDir}.`
     : discovery.unavailableActiveModel === undefined
       ? undefined
       : yield* describeUnavailablePiModel(
@@ -659,6 +667,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
           environment,
           resolvedLaunchArgs.args,
           discovery.unavailableActiveModel,
+          agentDir,
         );
   return {
     ...buildServerProvider({

@@ -233,37 +233,47 @@ effectIt.effect("adds a directory an installer wrote to the registry after launc
 );
 
 effectIt.effect(
-  "falls back to the Exodus home when configured paths could reach upstream state",
+  "falls back to the Exodus home when configured paths could reach protected state",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-home-" });
       const upstream = path.join(home, ".t3");
-      const alias = path.join(home, "alias");
       const dangling = path.join(home, "dangling");
       const defaultHome = path.join(home, ".exodus");
-      yield* fs.makeDirectory(path.join(upstream, "userdata"), { recursive: true });
-      yield* fs.symlink(upstream, alias);
-      yield* fs.symlink(path.join(upstream, "missing"), dangling);
-
-      const resolve = (raw: string) =>
+      const resolve = (raw?: string) =>
         resolveBaseDir(raw).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
-      for (const raw of [
-        "~/.t3",
-        "~/.t3/sub",
-        upstream,
-        alias,
-        path.join(alias, "missing"),
-        path.join(dangling, "sub"),
-      ]) {
-        expect(yield* resolve(raw)).toBe(defaultHome);
+      for (const name of [".t3", ".pi", ".codex", ".claude"]) {
+        const root = path.join(home, name);
+        const alias = path.join(home, `alias-${name}`);
+        yield* fs.makeDirectory(path.join(root, "userdata"), { recursive: true });
+        yield* fs.symlink(root, alias);
+        for (const raw of [
+          `~/${name}`,
+          `~/${name}/sub`,
+          root,
+          alias,
+          path.join(alias, "missing"),
+        ]) {
+          expect(yield* resolve(raw)).toBe(defaultHome);
+        }
       }
+      yield* fs.symlink(path.join(upstream, "missing"), dangling);
+      expect(yield* resolve(path.join(dangling, "sub"))).toBe(defaultHome);
       expect(yield* resolve("~/.t3-sibling/missing")).toBe(
         path.join(home, ".t3-sibling", "missing"),
       );
 
-      yield* fs.symlink(upstream, defaultHome);
-      expect((yield* resolve(alias).pipe(Effect.flip)).message).toContain("isolated --base-dir");
+      yield* fs.makeDirectory(defaultHome);
+      yield* fs.symlink(path.join(upstream, "userdata"), path.join(defaultHome, "dev"));
+      expect(
+        (yield* resolveBaseDir(undefined, true).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.flip,
+        )).message,
+      ).toContain("isolated --base-dir");
+      yield* fs.symlink(path.join(upstream, "userdata"), path.join(defaultHome, "userdata"));
+      expect((yield* resolve().pipe(Effect.flip)).message).toContain("isolated --base-dir");
     }).pipe(Effect.provide(NodeServices.layer)),
 );

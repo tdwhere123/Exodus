@@ -37,13 +37,18 @@ export const canonicalStatePath = Effect.fn("devHome.canonicalStatePath")(functi
   );
 });
 
-export const isUpstreamStatePath = Effect.fn("devHome.isUpstreamStatePath")(
+export function protectedStateRoots(path: Pick<Path.Path, "resolve">, home: string): string[] {
+  return [".t3", ".pi", ".codex", ".claude"].map((directory) => path.resolve(home, directory));
+}
+
+export const isProtectedStatePath = Effect.fn("devHome.isProtectedStatePath")(
   function* (target: string, home: string) {
     const path = yield* Path.Path;
-    const upstream = path.resolve(home, ".t3");
-    if (isPathWithin(path, upstream, target)) return true;
+    const roots = protectedStateRoots(path, home);
+    if (roots.some((root) => isPathWithin(path, root, target))) return true;
     const canonicalTarget = yield* canonicalStatePath(target);
-    return isPathWithin(path, yield* canonicalStatePath(upstream), canonicalTarget);
+    const canonicalRoots = yield* Effect.forEach(roots, canonicalStatePath);
+    return [...roots, ...canonicalRoots].some((root) => isPathWithin(path, root, canonicalTarget));
   },
   (effect) => effect.pipe(Effect.orElseSucceed(() => true)),
 );
@@ -53,30 +58,40 @@ export const isIsolatedDevHome = Effect.fn("devHome.isIsolatedDevHome")(
     const path = yield* Path.Path;
     const exodusHome = path.resolve(home, ".exodus");
     const exodusState = path.join(exodusHome, "userdata");
-    const upstreamHome = path.resolve(home, ".t3");
+    const protectedHomes = protectedStateRoots(path, home);
     const stateDir = path.join(baseDir, "userdata");
-    const isProtected = (candidate: string, upstream: string, exodus: string, state: string) =>
+    const isProtected = (
+      candidate: string,
+      foreignHomes: readonly string[],
+      exodus: string,
+      state: string,
+    ) =>
       path.relative(exodus, candidate) === "" ||
       isPathWithin(path, state, candidate) ||
-      isPathWithin(path, upstream, candidate);
-    if (isProtected(baseDir, upstreamHome, exodusHome, exodusState)) return false;
+      foreignHomes.some((root) => isPathWithin(path, root, candidate));
+    if (
+      [baseDir, stateDir].some((candidate) =>
+        isProtected(candidate, protectedHomes, exodusHome, exodusState),
+      )
+    )
+      return false;
     const [
       canonicalBase,
       canonicalState,
-      canonicalUpstream,
+      canonicalProtected,
       canonicalExodus,
       canonicalExodusState,
     ] = yield* Effect.all([
       canonicalStatePath(baseDir),
       canonicalStatePath(stateDir),
-      canonicalStatePath(upstreamHome),
+      Effect.forEach(protectedHomes, canonicalStatePath),
       canonicalStatePath(exodusHome),
       canonicalStatePath(exodusState),
     ]);
     return [canonicalBase, canonicalState].every(
       (candidate) =>
-        !isProtected(candidate, upstreamHome, exodusHome, exodusState) &&
-        !isProtected(candidate, canonicalUpstream, canonicalExodus, canonicalExodusState),
+        !isProtected(candidate, protectedHomes, exodusHome, exodusState) &&
+        !isProtected(candidate, canonicalProtected, canonicalExodus, canonicalExodusState),
     );
   },
   (effect) => effect.pipe(Effect.orElseSucceed(() => false)),

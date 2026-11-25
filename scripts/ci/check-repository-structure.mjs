@@ -307,7 +307,7 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
     ...siblingResult.findings,
     ...functionResult.findings,
     ...evaluateRootFileAllowlists(graph, policy),
-    ...evaluateForbiddenIds(graph, policy),
+    ...evaluateForbiddenIds(graph, policy, options.namingFiles),
     ...evaluateRatchetOwners(policy),
   ];
   const errors = findings.filter((f) => f.severity === "error");
@@ -380,7 +380,11 @@ export const parseCliArgs = (argv, defaultPolicyPath, defaultRootDir) => {
 };
 
 const runGit = (rootDir, args) =>
-  NodeChildProcess.spawnSync("git", args, { cwd: rootDir, encoding: "utf8" });
+  NodeChildProcess.spawnSync("git", args, {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
 
 const parseGitRenamesZ = (stdout) => {
   const renames = new Map();
@@ -615,13 +619,15 @@ export const runStructureCheck = ({
   env = NodeProcess.env,
 }) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
-  const tracked = policy.forbiddenIds?.includeTrackedRootFiles
-    ? runGit(rootDir, ["ls-files", "-z", "--cached", "--", ":(top,glob)*"])
+  const graph = collectRepositoryGraph(rootDir, policy.scan);
+  const listed = policy.forbiddenIds
+    ? runGit(rootDir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     : undefined;
-  const additionalRootFiles =
-    tracked?.status === 0 ? tracked.stdout.split("\0").filter(Boolean) : [];
-  const graph = collectRepositoryGraph(rootDir, { ...policy.scan, additionalRootFiles });
-  const report = evaluateAllRules(graph, policy, { checkStaleRatchets });
+  const policyFile = toPosix(NodePath.relative(rootDir, policyPath));
+  const namingFiles = (listed?.status === 0 ? listed.stdout.split("\0") : graph.allFiles).filter(
+    (file) => file && file !== policyFile,
+  );
+  const report = evaluateAllRules(graph, policy, { checkStaleRatchets, namingFiles });
   const mergeBase = resolveMergeBaseComparison({
     rootDir,
     policyPath,

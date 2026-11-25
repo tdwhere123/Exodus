@@ -13,6 +13,67 @@ const launcherScript = (executable: string) =>
   `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home", () => {
+  it.each([
+    { destination: ".t3", marker: true },
+    { destination: ".t3", marker: false },
+    { destination: ".pi", marker: true },
+    { destination: ".codex", marker: true },
+    { destination: ".claude", marker: true },
+    { destination: "alias", link: "alias", marker: true },
+    { destination: "safe", link: "safe/runtime", marker: true },
+    { destination: "safe", link: "safe/runtime/versions", marker: true },
+    { destination: "safe", link: "safe/runtime/versions/1.2.3", marker: true },
+    { destination: "safe", link: "safe/runtime/versions", marker: false },
+    { destination: "safe", link: "safe/runtime", marker: false, dangling: true },
+  ])("refuses unsafe destination $destination (link $link, marker $marker)", async (input) => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-install-guard-"));
+    const version = "1.2.3";
+    const leaf = `runtime/versions/${version}`;
+    const protectedHome = NodePath.join(root, input.link === undefined ? input.destination : ".t3");
+    const protectedTarget = NodePath.join(protectedHome, leaf);
+    const marker = NodePath.join(protectedTarget, ".install-complete");
+    const protectedFile = NodePath.join(protectedTarget, "keep");
+    try {
+      await NodeFSP.mkdir(protectedTarget, { recursive: true });
+      await NodeFSP.writeFile(protectedFile, "protected fixture");
+      if (input.marker) await NodeFSP.writeFile(marker, version);
+      if (input.link) {
+        const link = NodePath.join(root, input.link);
+        const suffix = input.dangling ? "missing" : input.link.split("/").slice(1).join("/");
+        await NodeFSP.mkdir(NodePath.dirname(link), { recursive: true });
+        await NodeFSP.symlink(NodePath.join(protectedHome, suffix), link);
+      }
+      const binDir = NodePath.join(root, "bin");
+      const result = NodeChildProcess.spawnSync(
+        "sh",
+        [NodePath.join(import.meta.dirname, "install.sh")],
+        {
+          env: {
+            ...HostProcess.Environment.defaultValue(),
+            HOME: root,
+            EXODUS_HOME: NodePath.join(root, input.destination),
+            EXODUS_VERSION: version,
+            EXODUS_INSTALL_BIN_DIR: binDir,
+            EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:1",
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(
+        /unsafe install destination|cannot resolve install destination/,
+      );
+      await expect(NodeFSP.stat(binDir)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await NodeFSP.readdir(protectedTarget)).sort()).toEqual(
+        input.marker ? [".install-complete", "keep"] : ["keep"],
+      );
+      expect(await NodeFSP.readFile(protectedFile, "utf8")).toBe("protected fixture");
+      if (input.marker) expect(await NodeFSP.readFile(marker, "utf8")).toBe(version);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("installs a relative home from a directory ending in a newline", async () => {
     const temporaryRoot = await NodeFSP.realpath(
       await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-home-")),

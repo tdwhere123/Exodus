@@ -188,6 +188,13 @@ Closed on local `main` (`427d343b83ce06902466b6dcf681517a8554228a`, relative to 
 | `.github/workflows/`, `.github/scripts/`, `.github/actions/`, retired `packaging/aur/`, `.github/triage/`, `.github/VOUCHED.td`, `.vercelignore`, `.github/ISSUE_TEMPLATE/via-triage.yml`                 | Retire 19 upstream community/preview/AUR/EAS/showcase workflows and consumer chains; strip hosted Vercel deploy jobs from `release.yml` while keeping `ci.yml`, `agent-context-budget.yml`, `windows-tests.yml`, `mobile-fingerprint-check.yml`                                                                                        | GitHub CI & local release builds                              | `build-desktop-artifact.test.ts`, `check-changed.test.ts`, `knip:check:files`                                                       |
 | `scripts/ci/{repository-structure-policy.json,structureGraph.mjs,structureRules.mjs,check-repository-structure.test.ts}`                                                                                  | Zero out pluggable-provider and moved-root ratchets; add `rootFileAllowlists`, `shared-browser-safe-no-node`, `shared-no-cross-workspace-imports`, `contracts-browser-safe-no-node`; strip query/fragment suffixes while preserving leading `#` subpath imports                                                                        | Repository structure gate & CI merge-base enforcement         | `check-repository-structure.test.ts` (33/33), `pnpm check:structure`, `--base-ref ed72754` (`errors=0 staleRatchets=0`)             |
 
+### B14 — Round 7 isolation and naming follow-up
+
+Server and Electron validate their state directories against the four protected host homes.
+The release installers check runtime destinations before reuse or replacement. CI and
+release evaluate the workspace Pi resolver before checking the pinned digest. The naming
+guard scans Git text files and checks the S35 result cell independently of its fixed requirement.
+
 ## Known limitations (B0)
 
 - Remote SSH installer in `packages/ssh/src/tunnel.ts` still uses

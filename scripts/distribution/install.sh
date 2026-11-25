@@ -40,6 +40,43 @@ fail() {
   exit 1
 }
 
+# Resolve existing parents physically, and keep missing leaves beneath them.
+# The trailing dot preserves paths whose last character is a newline.
+canonical_install_path() (
+  case "$1" in /*) ;; *) exit 1 ;; esac
+  if [ -d "$1" ]; then
+    CDPATH='' cd -P -- "$1" && printf '%s.' "$PWD"
+    exit
+  fi
+  [ ! -L "$1" ] || exit 1
+  parent="${1%/*}"
+  [ -n "$parent" ] || parent=/
+  resolved="$(canonical_install_path "$parent")" || exit 1
+  resolved="${resolved%.}"
+  case "${1##*/}" in
+    '' | .) printf '%s.' "$resolved" ;;
+    ..)
+      parent="${resolved%/*}"
+      printf '%s.' "${parent:-/}"
+      ;;
+    *) printf '%s/%s.' "${resolved%/}" "${1##*/}" ;;
+  esac
+)
+
+assert_install_destination() {
+  for name in .t3 .pi .codex .claude; do
+    case "$1" in "$HOME/$name" | "$HOME/$name/"*) fail "unsafe install destination: $1" ;; esac
+  done
+  destination="$(canonical_install_path "$1")" || fail "cannot resolve install destination: $1"
+  for name in .t3 .pi .codex .claude; do
+    protected="$(canonical_install_path "$HOME/$name")" || fail "cannot resolve protected home: $HOME/$name"
+    protected="${protected%.}"
+    case "${destination%.}" in
+      "$protected" | "${protected%/}/"*) fail "unsafe install destination: $1" ;;
+    esac
+  done
+}
+
 [ -n "$base_url" ] || fail "EXODUS_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases."
 
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
@@ -192,6 +229,7 @@ esac
 version="${EXODUS_VERSION:-}"
 [ -n "$version" ] || fail "EXODUS_VERSION is not set; set EXODUS_VERSION alongside EXODUS_RELEASE_BASE_URL (Exodus does not query GitHub releases)."
 case "$version" in
+  . | .. | */*) fail "EXODUS_VERSION must be a single version name" ;;
   *-preview.*)
     printf '%s\n' \
       "exodus ${version} is a preview build." \
@@ -208,6 +246,11 @@ stem="t3-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
 versions_dir="${t3_home}/runtime/versions"
 target_dir="${versions_dir}/${version}"
+launchers="${t3_home}/runtime/launchers"
+for destination_path in "$t3_home" "${t3_home}/runtime" "$versions_dir" "$target_dir" \
+  "${target_dir}/.install-complete" "${target_dir}/t3" "$launchers" "$bin_dir"; do
+  assert_install_destination "$destination_path"
+done
 
 if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
   step "Version ${version} is already downloaded."
@@ -328,7 +371,6 @@ rm -f "$launcher_tmp"
 trap - EXIT
 # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
 launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/exodus"
-launchers="${t3_home}/runtime/launchers"
 grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
 if "$interactive"; then printf '\r\033[2K' >&2; fi
 printf '  %sInstalled Exodus %s%s\n\n' "$green" "$version" "$reset" >&2

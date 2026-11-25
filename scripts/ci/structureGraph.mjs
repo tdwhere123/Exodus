@@ -527,7 +527,7 @@ export const collectRepositoryGraph = (rootDir, options = {}) => {
   const walkedDirs = [];
   for (const root of sourceRoots)
     walkDirectoryTree(rootDir, toPosix(root), ignoreDirs, ignoreRelPaths, walkedFiles, walkedDirs);
-  for (const file of [...rootFiles, ...(options.additionalRootFiles ?? [])]) {
+  for (const file of rootFiles) {
     const rel = toPosix(file);
     if (ignoreRelPaths.has(rel) || walkedFiles.includes(rel)) continue;
     const abs = NodePath.join(rootDir, file);
