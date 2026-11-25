@@ -19,6 +19,7 @@ import {
 } from "./domain.ts";
 import { SkillId } from "./execution.ts";
 import {
+  AnchorId,
   BindingId,
   BotId,
   ConversationId,
@@ -27,6 +28,7 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "./ids.ts";
+import { ChapterAnchorProjection } from "./timeline.ts";
 import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "./work.ts";
 
 export const ProjectionCursor = Schema.Struct({
@@ -48,6 +50,7 @@ export const DomainProjectionSnapshot = Schema.Struct({
   workItems: Schema.optionalKey(Schema.Array(WorkItemProjection)),
   workAttempts: Schema.optionalKey(Schema.Array(WorkAttemptProjection)),
   workDeliveries: Schema.optionalKey(Schema.Array(WorkDeliveryProjection)),
+  chapterAnchors: Schema.optionalKey(Schema.Array(ChapterAnchorProjection)),
 });
 export type DomainProjectionSnapshot = typeof DomainProjectionSnapshot.Type;
 
@@ -61,6 +64,7 @@ export const DomainProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("work_item"), workItemId: WorkItemId }),
   Schema.Struct({ entity: Schema.Literal("work_attempt"), attemptId: WorkAttemptId }),
   Schema.Struct({ entity: Schema.Literal("work_delivery"), deliveryId: DeliveryId }),
+  Schema.Struct({ entity: Schema.Literal("chapter_anchor"), anchorId: AnchorId }),
 ]);
 export type DomainProjectionKey = typeof DomainProjectionKey.Type;
 
@@ -74,6 +78,7 @@ export const DomainProjectionEntity = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("work_item"), value: WorkItemProjection }),
   Schema.Struct({ entity: Schema.Literal("work_attempt"), value: WorkAttemptProjection }),
   Schema.Struct({ entity: Schema.Literal("work_delivery"), value: WorkDeliveryProjection }),
+  Schema.Struct({ entity: Schema.Literal("chapter_anchor"), value: ChapterAnchorProjection }),
 ]);
 export type DomainProjectionEntity = typeof DomainProjectionEntity.Type;
 

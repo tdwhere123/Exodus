@@ -2,10 +2,14 @@ import {
   MessageId,
   NodeId,
   RunId,
+  ThreadId as ThreadIdSchema,
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  type OrchestrationV2UserMessageInputIntent,
   type ProjectId,
   type ThreadId,
 } from "@exodus/contracts";
@@ -16,6 +20,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { DEFERRED_WORK_ITEM_TYPES } from "../history/threadHistoryPaging.ts";
+import { encodeIdList } from "./codecs.ts";
 import {
   isProjectionStoreReadError,
   isProjectionStoreThreadNotFoundError,
@@ -394,3 +399,161 @@ export function makeTimelineIndex(deps: TimelineIndexDeps) {
 }
 
 export type TimelineIndexReader = ReturnType<typeof makeTimelineIndex>;
+
+export interface VisibleThreadTurnEntry {
+  readonly threadId: ThreadId;
+  readonly turnItemId: TurnItemId;
+  readonly runId: RunId | null;
+  readonly messageId: MessageId | null;
+  readonly itemType: OrchestrationV2TurnItem["type"];
+  readonly ordinal: number;
+  readonly updatedAt: string;
+  readonly rawTimestamp: string;
+}
+
+type MultiThreadRunRow = {
+  readonly thread_id: string;
+  readonly run_id: string;
+  readonly status: OrchestrationV2Run["status"];
+};
+
+type MultiThreadAttemptRow = {
+  readonly thread_id: string;
+  readonly run_id: string;
+  readonly root_node_id: string;
+  readonly status: OrchestrationV2RunAttempt["status"];
+};
+
+type MultiThreadTurnItemRow = {
+  readonly thread_id: string;
+  readonly turn_item_id: string;
+  readonly run_id: string | null;
+  readonly node_id: string | null;
+  readonly type: OrchestrationV2TurnItem["type"];
+  readonly ordinal: number;
+  readonly updated_at: string;
+  readonly input_intent: OrchestrationV2UserMessageInputIntent | null;
+  readonly message_id: string | null;
+  readonly raw_timestamp: string;
+};
+
+function pushGrouped<K, V>(map: Map<K, Array<V>>, key: K, value: V): void {
+  const existing = map.get(key);
+  if (existing !== undefined) {
+    existing.push(value);
+    return;
+  }
+  map.set(key, [value]);
+}
+
+function filterVisibleEntriesByThread(
+  threadIds: ReadonlyArray<ThreadId>,
+  runRows: ReadonlyArray<MultiThreadRunRow>,
+  attemptRows: ReadonlyArray<MultiThreadAttemptRow>,
+  itemRows: ReadonlyArray<MultiThreadTurnItemRow>,
+): Array<VisibleThreadTurnEntry> {
+  const runsByThread = new Map<
+    string,
+    Array<{ id: RunId; status: OrchestrationV2Run["status"] }>
+  >();
+  for (const row of runRows) {
+    pushGrouped(runsByThread, row.thread_id, { id: RunId.make(row.run_id), status: row.status });
+  }
+  const attemptsByThread = new Map<
+    string,
+    Array<{ runId: RunId; rootNodeId: NodeId; status: OrchestrationV2RunAttempt["status"] }>
+  >();
+  for (const row of attemptRows) {
+    pushGrouped(attemptsByThread, row.thread_id, {
+      runId: RunId.make(row.run_id),
+      rootNodeId: NodeId.make(row.root_node_id),
+      status: row.status,
+    });
+  }
+  const itemsByThread = new Map<string, Array<MultiThreadTurnItemRow>>();
+  for (const row of itemRows) {
+    pushGrouped(itemsByThread, row.thread_id, row);
+  }
+
+  const visible: Array<VisibleThreadTurnEntry> = [];
+  for (const threadId of threadIds) {
+    const key = String(threadId);
+    const threadItems = itemsByThread.get(key) ?? [];
+    if (threadItems.length === 0) continue;
+    const visibilityItems = threadItems.map((row) => ({
+      type: row.type,
+      runId: row.run_id === null ? null : RunId.make(row.run_id),
+      nodeId: row.node_id === null ? null : NodeId.make(row.node_id),
+      ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
+    }));
+    const isVisible = createOrchestrationV2TurnItemVisibility({
+      runs: runsByThread.get(key) ?? [],
+      attempts: attemptsByThread.get(key) ?? [],
+      items: visibilityItems,
+    });
+    for (let index = 0; index < threadItems.length; index++) {
+      const row = threadItems[index]!;
+      if (!isVisible(visibilityItems[index]!)) continue;
+      visible.push({
+        threadId: ThreadIdSchema.make(row.thread_id),
+        turnItemId: TurnItemId.make(row.turn_item_id),
+        runId: row.run_id === null ? null : RunId.make(row.run_id),
+        messageId: row.message_id === null ? null : MessageId.make(row.message_id),
+        itemType: row.type,
+        ordinal: row.ordinal,
+        updatedAt: row.updated_at,
+        rawTimestamp: row.raw_timestamp,
+      });
+    }
+  }
+  return visible;
+}
+
+/**
+ * Reads visible turn-item index rows across multiple threads in one SQL transaction without
+ * materializing full `payload_json` blobs, applying canonical run/attempt/interrupt visibility.
+ */
+export const readVisibleThreadTurnItemsInTx = Effect.fn(
+  "ProjectionStore.readVisibleThreadTurnItemsInTx",
+)(function* (sql: SqlClient.SqlClient, threadIds: ReadonlyArray<ThreadId>) {
+  const uniqueThreadIds = [...new Set(threadIds)];
+  if (uniqueThreadIds.length === 0) return [] as ReadonlyArray<VisibleThreadTurnEntry>;
+  const encodedThreadIds = encodeIdList(uniqueThreadIds);
+  const runRows = yield* sql<MultiThreadRunRow>`
+    SELECT thread_id, run_id, status
+    FROM orchestration_v2_projection_runs
+    WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
+  `;
+  const attemptRows = yield* sql<MultiThreadAttemptRow>`
+    SELECT thread_id, run_id, root_node_id, status
+    FROM orchestration_v2_projection_run_attempts
+    WHERE thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
+  `;
+  const itemRows = yield* sql<MultiThreadTurnItemRow>`
+    SELECT
+      item.thread_id,
+      item.turn_item_id,
+      item.run_id,
+      item.node_id,
+      item.type,
+      item.ordinal,
+      item.updated_at,
+      CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.inputIntent') END AS input_intent,
+      CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id,
+      COALESCE(
+        json_extract(item.payload_json, '$.startedAt'),
+        msg.created_at,
+        run.requested_at,
+        item.updated_at
+      ) AS raw_timestamp
+    FROM orchestration_v2_projection_turn_items AS item
+    LEFT JOIN orchestration_v2_projection_messages AS msg
+      ON item.type IN ('user_message', 'assistant_message')
+      AND msg.message_id = json_extract(item.payload_json, '$.messageId')
+    LEFT JOIN orchestration_v2_projection_runs AS run
+      ON run.run_id = item.run_id
+    WHERE item.thread_id IN (SELECT value FROM json_each(${encodedThreadIds}))
+    ORDER BY item.thread_id ASC, item.ordinal ASC, item.turn_item_id ASC
+  `;
+  return filterVisibleEntriesByThread(uniqueThreadIds, runRows, attemptRows, itemRows);
+});

@@ -3,6 +3,7 @@ import type {
   BotModelReadiness,
   BotProjectGrant,
   BotSkillConfig,
+  ChapterAnchorProjection,
   Conversation,
   CurrentBindingScope,
   CurrentExecutionBinding,
@@ -41,6 +42,7 @@ export interface DomainProjectionState {
   readonly workItems: Readonly<Record<string, WorkItemProjection>>;
   readonly workAttempts: Readonly<Record<string, WorkAttemptProjection>>;
   readonly workDeliveries: Readonly<Record<string, WorkDeliveryProjection>>;
+  readonly chapterAnchors: Readonly<Record<string, ChapterAnchorProjection>>;
   /** Highest applied entity version or tombstone, so a later stale event cannot regress state. */
   readonly watermarks: Readonly<Record<string, number>>;
 }
@@ -59,6 +61,7 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   workItems: {},
   workAttempts: {},
   workDeliveries: {},
+  chapterAnchors: {},
   watermarks: {},
 };
 
@@ -157,6 +160,7 @@ function applySnapshotPage(
     workItems: pages.flatMap((snapshot) => snapshot.workItems ?? []),
     workAttempts: pages.flatMap((snapshot) => snapshot.workAttempts ?? []),
     workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
+    chapterAnchors: pages.flatMap((snapshot) => snapshot.chapterAnchors ?? []),
   });
 }
 
@@ -196,6 +200,11 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     (delivery) => delivery.deliveryId,
     versionOf,
   );
+  const chapterAnchors = indexBy(
+    snapshot.chapterAnchors ?? [],
+    (anchor) => anchor.anchorId,
+    versionOf,
+  );
   return {
     cursor: snapshot.cursor,
     pendingSnapshot: null,
@@ -210,6 +219,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     workItems,
     workAttempts,
     workDeliveries,
+    chapterAnchors,
     watermarks: {
       ...watermarkMap("bot", bots, versionOf),
       ...watermarkMap("grant", grants, (grant) => grant.revision),
@@ -220,6 +230,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
       ...watermarkMap("work_item", workItems, versionOf),
       ...watermarkMap("work_attempt", workAttempts, versionOf),
       ...watermarkMap("work_delivery", workDeliveries, versionOf),
+      ...watermarkMap("chapter_anchor", chapterAnchors, versionOf),
     },
   };
 }
@@ -318,6 +329,7 @@ const projectionTables = {
   work_item: "workItems",
   work_attempt: "workAttempts",
   work_delivery: "workDeliveries",
+  chapter_anchor: "chapterAnchors",
 } as const;
 
 function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
@@ -344,6 +356,8 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       return ("value" in entity ? entity.value : entity).attemptId;
     case "work_delivery":
       return ("value" in entity ? entity.value : entity).deliveryId;
+    case "chapter_anchor":
+      return ("value" in entity ? entity.value : entity).anchorId;
   }
 }
 

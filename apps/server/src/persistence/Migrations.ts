@@ -12,6 +12,7 @@ import WorkflowsBaseline from "./Migrations/002_WorkflowsBaseline.ts";
 import ExodusBaseline from "./Migrations/003_ExodusBaseline.ts";
 import BotSkillsConfig from "./Migrations/004_BotSkillsConfig.ts";
 import ExodusWorkItems from "./Migrations/005_ExodusWorkItems.ts";
+import ExodusChaptersAndCompaction from "./Migrations/006_ExodusChaptersAndCompaction.ts";
 
 const migrationEntries = [
   [1, "EngineBaseline", EngineBaseline],
@@ -19,6 +20,7 @@ const migrationEntries = [
   [3, "ExodusBaseline", ExodusBaseline],
   [4, "BotSkillsConfig", BotSkillsConfig],
   [5, "ExodusWorkItems", ExodusWorkItems],
+  [6, "ExodusChaptersAndCompaction", ExodusChaptersAndCompaction],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

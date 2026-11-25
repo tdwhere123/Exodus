@@ -13,6 +13,15 @@ import {
   PersonaIntegrityError,
 } from "./persona.ts";
 import { DomainProjectionStreamItem, DomainProjectionSubscribeRequest } from "./projection.ts";
+import {
+  TimelineQueryError,
+  TimelineRulerRequest,
+  TimelineRulerResponse,
+  TimelineSearchRequest,
+  TimelineSearchResponse,
+  TimelineWindowAroundRequest,
+  TimelineWindowAroundResponse,
+} from "./timeline.ts";
 
 export const EXODUS_WS_METHODS = {
   dispatchCommand: "exodus.command.dispatch",
@@ -25,11 +34,41 @@ export const EXODUS_PERSONA_QUERY_METHODS = {
   history: "exodus.persona.history",
 } as const;
 
+export const EXODUS_TIMELINE_QUERY_METHODS = {
+  ruler: "exodus.timeline.ruler",
+  windowAround: "exodus.timeline.windowAround",
+  search: "exodus.timeline.search",
+} as const;
+
 const PersonaQueryError = Schema.Union([
   InternalFault,
   PersonaIntegrityError,
   EnvironmentAuthorizationError,
 ]);
+
+const TimelineQueryRpcError = Schema.Union([
+  InternalFault,
+  TimelineQueryError,
+  EnvironmentAuthorizationError,
+]);
+
+export const ExodusTimelineRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.ruler, {
+    payload: TimelineRulerRequest,
+    success: TimelineRulerResponse,
+    error: TimelineQueryRpcError,
+  }),
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.windowAround, {
+    payload: TimelineWindowAroundRequest,
+    success: TimelineWindowAroundResponse,
+    error: TimelineQueryRpcError,
+  }),
+  Rpc.make(EXODUS_TIMELINE_QUERY_METHODS.search, {
+    payload: TimelineSearchRequest,
+    success: TimelineSearchResponse,
+    error: TimelineQueryRpcError,
+  }),
+);
 
 export const ExodusRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_WS_METHODS.dispatchCommand, {
