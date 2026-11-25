@@ -31,7 +31,9 @@ import { applyGitStatusStreamEvent } from "@exodus/shared/git";
 import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusBroadcaster from "./VcsStatusBroadcaster.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as ServerConfig from "../config.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
@@ -2573,3 +2575,112 @@ it.effect("does not replay older queued branches after a new subscriber snapshot
     yield* Fiber.join(subscriber);
   }).pipe(Effect.provide(layerTestFor(state)));
 });
+
+it.effect(
+  "suppresses initial branch broadcasts, watchers, and remote pollers for projectless scratch cwd while preserving real-project subscriptions",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "vcs-broadcaster-projectless-" });
+      const scratchDir = path.join(tempDir, "scratch", "thread-1");
+      const realProjectDir = path.join(tempDir, "real-project");
+      yield* fs.makeDirectory(scratchDir, { recursive: true });
+      yield* fs.makeDirectory(realProjectDir, { recursive: true });
+      const realScratchDir = yield* fs.realPath(scratchDir);
+      const realProjectRealDir = yield* fs.realPath(realProjectDir);
+
+      let branchReads = 0;
+      const state = {
+        currentLocalStatus: baseLocalStatus,
+        currentRemoteStatus: baseRemoteStatus,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+        headPathCalls: 0,
+        automaticFetchInterval: Effect.succeed(Duration.seconds(10)),
+        branchRead: () => {
+          branchReads += 1;
+          return Effect.succeed(baseLocalStatus.refName);
+        },
+      };
+      const layer = layerTestFor(state).pipe(
+        Layer.provideMerge(ServerConfig.layerTest(tempDir, tempDir)),
+      );
+
+      yield* Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const publishedBranches: Array<{ readonly cwd: string; readonly refName: string | null }> =
+          [];
+        yield* broadcaster.streamBranchChanges.pipe(
+          Stream.runForEach((event) =>
+            Effect.sync(() => {
+              publishedBranches.push(event);
+            }),
+          ),
+          Effect.forkScoped,
+        );
+
+        // Negative control: projectless scratch cwd must emit zero branch broadcasts and retain zero pollers.
+        const scratchSubscription = yield* Scope.make();
+        const scratchStatus = yield* Stream.runCollect(
+          broadcaster.streamStatus({ cwd: realScratchDir, includeRemote: true }),
+        ).pipe(Scope.provide(scratchSubscription));
+        assert.deepEqual(Array.from(scratchStatus), [
+          {
+            _tag: "snapshot",
+            local: RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+            remote: null,
+          },
+        ]);
+        const scratchBranches = yield* Stream.runCollect(
+          broadcaster.streamBranchStatus({ cwd: realScratchDir }),
+        ).pipe(Scope.provide(scratchSubscription));
+        assert.deepEqual(Array.from(scratchBranches), [{ refName: null, isRepo: false }]);
+        assert.equal((yield* broadcaster.getStatus({ cwd: realScratchDir })).isRepo, false);
+        assert.deepEqual(yield* broadcaster.refreshBranchStatus({ cwd: realScratchDir }), {
+          refName: null,
+          isRepo: false,
+        });
+        assert.deepEqual(
+          yield* broadcaster.refreshLocalStatus(realScratchDir),
+          RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+        );
+        assert.equal((yield* broadcaster.refreshStatus(realScratchDir)).isRepo, false);
+        yield* broadcaster.refreshAfterCheckout(realScratchDir);
+        assert.isNull(yield* broadcaster.refreshPullRequestStatus(realScratchDir));
+
+        // Advance TestClock well past fetch interval: zero remote/local/head calls and zero broadcasts.
+        yield* TestClock.adjust(Duration.minutes(5));
+        yield* Scope.close(scratchSubscription, Exit.void);
+        assert.deepEqual(publishedBranches, []);
+        assert.equal(state.localStatusCalls, 0);
+        assert.equal(state.remoteStatusCalls, 0);
+        assert.equal(state.headPathCalls, 0);
+        assert.equal(branchReads, 0);
+
+        // Positive control: real project cwd publishes initial branch state and activates polling.
+        const realScope = yield* Scope.make();
+        const remoteLoaded = yield* Deferred.make<void>();
+        yield* Stream.runForEach(
+          broadcaster.streamStatus({ cwd: realProjectRealDir, includeRemote: true }),
+          (event) =>
+            event._tag === "remoteUpdated"
+              ? Deferred.succeed(remoteLoaded, undefined)
+              : Effect.void,
+        ).pipe(Effect.forkIn(realScope));
+        yield* Deferred.await(remoteLoaded);
+        yield* Scope.close(realScope, Exit.void);
+
+        assert.isTrue(
+          publishedBranches.some(
+            (event) =>
+              event.cwd === realProjectRealDir && event.refName === baseLocalStatus.refName,
+          ),
+        );
+        assert.isAbove(state.localStatusCalls, 0);
+        assert.isAbove(state.remoteStatusCalls, 0);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

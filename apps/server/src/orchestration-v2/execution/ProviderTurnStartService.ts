@@ -528,6 +528,34 @@ export const layer: Layer.Layer<
       },
     );
 
+    const resolveStartExecutionSkills = Effect.fn("ProviderTurnStartService.resolveSkills")(
+      function* <E>(
+        snapshot: Parameters<typeof resolveFrozenExecutionSkills>[0],
+        failStart: (failed: {
+          readonly signal: string;
+          readonly title: string;
+          readonly error: Error;
+        }) => Effect.Effect<void, E>,
+      ) {
+        const res = yield* resolveFrozenExecutionSkills(
+          snapshot,
+          skillCatalog,
+          Option.getOrUndefined(instances),
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.result,
+        );
+        if (res._tag === "Success") return Option.some(res.success);
+        yield* failStart({
+          signal: "execution-skill-resolution",
+          title: "Frozen execution skills could not be resolved",
+          error: res.failure,
+        });
+        return Option.none();
+      },
+    );
+
     const start = Effect.fn("orchestrationV2.providerTurnStart.start")(function* (
       input: {
         readonly threadId: ThreadId;
@@ -925,14 +953,9 @@ export const layer: Layer.Layer<
         return yield* resolvedPolicy.failure;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
-      const skills = yield* resolveFrozenExecutionSkills(
-        snapshot,
-        skillCatalog,
-        Option.getOrUndefined(instances),
-      ).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-      );
+      const skillsOpt = yield* resolveStartExecutionSkills(snapshot, settleStartFailure);
+      if (Option.isNone(skillsOpt)) return;
+      const skills = skillsOpt.value;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,

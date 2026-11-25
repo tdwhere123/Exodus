@@ -1,28 +1,56 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  CommandId,
+  EventId,
+  MessageId,
   PI_DRIVER_KIND,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
   RunAttemptId,
   RunId,
   type ServerProvider,
+  ThreadId,
 } from "@exodus/contracts";
-import { MainSendCommand, RequestId, SkillId } from "@exodus/contracts/exodus";
+import {
+  MainCancelQueuedItemCommand,
+  MainEditQueuedItemCommand,
+  MainPromoteQueuedItemToSteerCommand,
+  MainSendCommand,
+  RequestId,
+  SkillId,
+} from "@exodus/contracts/exodus";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as CommandReceiptStore from "../../orchestration-v2/journal/CommandReceiptStore.ts";
 import * as RuntimePolicy from "../../orchestration-v2/projects/RuntimePolicy.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
+import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { CodexProviderCapabilitiesV2 } from "../../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
+import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { admissionLayer } from "../admission/Admission.testkit.ts";
 import { layerCommandHandlers, makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
@@ -36,6 +64,7 @@ import {
   ExecutionSkillCatalog,
   mergeDiscoveredWithCatalog,
 } from "../runtime/skillResolution.ts";
+import { makeMainControlHandlers } from "./mainControl.ts";
 import { layer as mainServiceLayer, MainService } from "./MainService.ts";
 import { readCurrentMainBindingInTx } from "./mainStore.ts";
 
@@ -407,6 +436,614 @@ describe("main runtime unit and control contracts", () => {
           });
           expect(wsReceipt.outcome.kind).toBe("success");
         }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "allows steering a healthy active Run even when the Bot defaultModel is unavailable or cleared while rejecting new queued sends",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped();
+        const scratchDir = path.join(tempDir, "scratch");
+        const stateDir = path.join(tempDir, "state");
+        yield* fs.makeDirectory(scratchDir, { recursive: true });
+        yield* fs.makeDirectory(stateDir, { recursive: true });
+        const scratchProjectId = ProjectId.make("internal-scratch-id");
+        const dispatchedCommands: Array<Record<string, unknown>> = [];
+        let liveThreadProjection: Record<string, unknown> | undefined;
+        let currentProviders: ReadonlyArray<ServerProvider> = [makeReadyProvider()];
+
+        const dbLayer = SqlitePersistence.layerFromPath(path.join(stateDir, "exodus.sqlite"));
+        const configLayer = ServerConfig.layerTest(tempDir, stateDir);
+        const baseDeps = configLayer.pipe(
+          Layer.provideMerge(Layer.merge(dbLayer, NodeServices.layer)),
+        );
+        const docsLayer = PersonaDocuments.layer.pipe(Layer.provideMerge(baseDeps));
+        const managedFoldersLayer = Layer.mock(ManagedProjectFolders)({
+          scratchRoot: Effect.succeedSome(scratchDir),
+          ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
+          isScratchProject: (candidate) => Effect.succeed(candidate === scratchProjectId),
+          folderForThread: ({ threadId }) =>
+            Effect.gen(function* () {
+              const target = `${scratchDir}/${threadId}`;
+              yield* fs.makeDirectory(target, { recursive: true });
+              return target;
+            }).pipe(Effect.asSome, Effect.orDie),
+          namedProjectsRoot: scratchDir,
+        });
+        const authLayer = SourceAuthorization.layer.pipe(
+          Layer.provide(managedFoldersLayer),
+          Layer.provide(dbLayer),
+        );
+        const admitLayer = Layer.mergeAll(
+          admissionLayer,
+          EventStore.layer,
+          layerCommandHandlers.pipe(Layer.provide(docsLayer)),
+        ).pipe(Layer.provideMerge(Layer.merge(docsLayer, dbLayer)));
+        const threadMgmtLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadProjection: () =>
+            liveThreadProjection === undefined
+              ? Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never)
+              : Effect.succeed(liveThreadProjection as never),
+          dispatch: (command) => {
+            dispatchedCommands.push(command as unknown as Record<string, unknown>);
+            return Effect.succeed({ eventSequence: 1 } as never);
+          },
+        });
+        const providerInstancesLayer = Layer.mock(ProviderInstanceRegistry)({
+          getInstance: (id) =>
+            Effect.succeed(
+              id === piInstance
+                ? ({
+                    instanceId: piInstance,
+                    driverKind: PI_DRIVER_KIND,
+                    enabled: true,
+                    snapshot: {
+                      getSnapshot: Effect.sync(() => currentProviders[0] ?? makeReadyProvider()),
+                    },
+                  } as never)
+                : undefined,
+            ),
+        });
+        const runtimePolicyLayer = Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+          resolve: ({
+            thread,
+          }: {
+            readonly thread: {
+              readonly runtimeMode: unknown;
+              readonly worktreePath: string | null;
+            };
+          }) =>
+            Effect.succeed({
+              runtimeMode: thread.runtimeMode,
+              cwd: thread.worktreePath,
+              workspaceResolution: { cwdSource: "worktreePath", multiRootDegraded: false },
+              workspace: { folders: [], extraRoots: [] },
+            } as never),
+        } as never);
+        const shared = Layer.mergeAll(
+          admitLayer,
+          docsLayer,
+          authLayer,
+          baseDeps,
+          Layer.mock(ProviderRegistry)({
+            getProviders: Effect.sync(() => currentProviders),
+          }),
+          providerInstancesLayer,
+          runtimePolicyLayer,
+          managedFoldersLayer,
+          threadMgmtLayer,
+          Layer.succeed(ExecutionSkillCatalog, []),
+        );
+        const layer = Layer.mergeAll(BotService.layer, mainServiceLayer).pipe(
+          Layer.provideMerge(runtimeAdapterLayer.pipe(Layer.provideMerge(shared))),
+        );
+
+        yield* Effect.gen(function* () {
+          const bots = yield* BotService.BotService;
+          const main = yield* MainService;
+          const sql = yield* SqlClient.SqlClient;
+
+          const { bot, mainConversation } = yield* bots.createBot({
+            name: "SteerModelBot",
+            identityColor: "sage",
+            defaultModel: { instanceId: piInstance, model: "local/model-a", effort: "off" },
+          });
+          const first = yield* main.send({
+            requestId: RequestId.make("req-steer-model-1"),
+            botId: bot.botId,
+            text: "Start healthy run",
+          });
+          const bindingRow = yield* readCurrentMainBindingInTx(
+            mainConversation.conversationId,
+          ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
+          const activeRunId = RunId.make("run-active-healthy");
+          const activeAttemptId = RunAttemptId.make("attempt-healthy");
+          yield* sql`
+            UPDATE exodus_execution_snapshots
+            SET run_id = ${activeRunId}
+            WHERE snapshot_id = ${first.result.snapshotId}
+          `;
+          liveThreadProjection = {
+            thread: {
+              id: first.result.threadId,
+              projectId: scratchProjectId,
+              worktreePath: bindingRow!.cwd,
+              runtimeMode: "full-access",
+              queuePause: null,
+            },
+            runs: [
+              { id: activeRunId, status: "running", ordinal: 1, activeAttemptId, queueRevision: 0 },
+            ],
+            attempts: [{ id: activeAttemptId, runId: activeRunId, attemptOrdinal: 1 }],
+          };
+
+          // 1. Switch Bot's future defaultModel to an unavailable model.
+          yield* main.updateModel({
+            botId: bot.botId,
+            expectedVersion: bot.version,
+            defaultModel: { instanceId: piInstance, model: "local/unavailable", effort: "off" },
+          });
+          const unreadyQueued = yield* Effect.flip(
+            main.send({
+              requestId: RequestId.make("req-queued-unavailable"),
+              botId: bot.botId,
+              text: "Queue with unavailable defaultModel",
+            }),
+          );
+          expect(unreadyQueued.reason).toBe("model_unready");
+          expect(unreadyQueued.readiness?.reason).toBe("model_unavailable");
+
+          const steerUnavailableDefault = yield* main.send({
+            requestId: RequestId.make("req-steer-unavailable-default"),
+            botId: bot.botId,
+            text: "Steer while defaultModel is unavailable",
+            steerTargetRunId: activeRunId,
+          });
+          expect(steerUnavailableDefault.result.snapshotId).toBe(first.result.snapshotId);
+          expect(steerUnavailableDefault.result.steeredTargetRunId).toBe(activeRunId);
+
+          // 2. Clear Bot's defaultModel completely (null).
+          yield* sql`
+            UPDATE exodus_bots
+            SET default_provider_instance_id = NULL, default_model = NULL, default_effort = NULL
+            WHERE bot_id = ${bot.botId}
+          `;
+          const unreadyCleared = yield* Effect.flip(
+            main.send({
+              requestId: RequestId.make("req-queued-cleared"),
+              botId: bot.botId,
+              text: "Queue with cleared defaultModel",
+            }),
+          );
+          expect(unreadyCleared.reason).toBe("model_unready");
+          expect(unreadyCleared.readiness?.reason).toBe("unconfigured");
+
+          const steerClearedDefault = yield* main.send({
+            requestId: RequestId.make("req-steer-cleared-default"),
+            botId: bot.botId,
+            text: "Steer while defaultModel is cleared",
+            steerTargetRunId: activeRunId,
+          });
+          expect(steerClearedDefault.result.snapshotId).toBe(first.result.snapshotId);
+          expect(steerClearedDefault.result.steeredTargetRunId).toBe(activeRunId);
+
+          // 3. Negative control: when the active Run's frozen model itself becomes unavailable, steering rejects.
+          const baseReady = makeReadyProvider();
+          currentProviders = [
+            {
+              ...baseReady,
+              models: baseReady.models.filter((model) => model.slug !== "local/model-a"),
+            },
+          ];
+          const steerFrozenUnavailable = yield* Effect.flip(
+            main.send({
+              requestId: RequestId.make("req-steer-frozen-unavailable"),
+              botId: bot.botId,
+              text: "Steer when frozen model disappeared",
+              steerTargetRunId: activeRunId,
+            }),
+          );
+          expect(steerFrozenUnavailable.reason).toBe("model_unready");
+          expect(steerFrozenUnavailable.readiness?.reason).toBe("model_unavailable");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "recovers native-committed Main queue edit, cancel, and promote after crash before Main receipt without false rejection",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped();
+        const dbPath = path.join(tempDir, "crash-replay.sqlite");
+        const dbLayer = SqlitePersistence.layerFromPath(dbPath);
+        const configLayer = ServerConfig.layerTest(tempDir, tempDir);
+        const baseDeps = configLayer.pipe(
+          Layer.provideMerge(Layer.merge(dbLayer, NodeServices.layer)),
+        );
+        const docsLayer = PersonaDocuments.layer.pipe(Layer.provideMerge(baseDeps));
+        const projectId = ProjectId.make("proj-crash-replay");
+        const threadId = ThreadId.make("thread-crash-replay");
+        const modelSelection = { instanceId: piInstance, model: "local/model-a" };
+        const ts = "2026-06-21T00:00:00.000Z";
+        const now = DateTime.makeUnsafe(ts);
+
+        const adapter = {
+          instanceId: piInstance,
+          driver: ProviderDriverKind.make(PI_DRIVER_KIND),
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: (openInput: {
+            readonly providerSessionId: never;
+            readonly runtimePolicy: { readonly cwd: string };
+          }) =>
+            Effect.succeed({
+              driver: ProviderDriverKind.make(PI_DRIVER_KIND),
+              instanceId: piInstance,
+              providerSession: {
+                id: openInput.providerSessionId,
+                driver: ProviderDriverKind.make(PI_DRIVER_KIND),
+                providerInstanceId: piInstance,
+                status: "running",
+                cwd: openInput.runtimePolicy.cwd,
+                model: null,
+                capabilities: CodexProviderCapabilitiesV2,
+                createdAt: now,
+                updatedAt: now,
+                lastError: null,
+              },
+              steerTurn: () => Effect.void,
+              ensureThread: Effect.die("unused"),
+              startTurn: Effect.die("unused"),
+              interruptTurn: () => Effect.void,
+              close: Effect.void,
+              events: Stream.empty,
+            } as never),
+        } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
+
+        const replayRuntime = ProviderReplayHarness.layerWithRegistry(
+          { name: "main-queue-crash-replay" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          {
+            databaseLayer: dbLayer.pipe(Layer.provide(NodeServices.layer)),
+            runEffectWorker: false,
+          },
+        );
+        const admitLayer = Layer.mergeAll(
+          admissionLayer,
+          EventStore.layer,
+          layerCommandHandlers.pipe(Layer.provide(docsLayer)),
+        ).pipe(Layer.provideMerge(Layer.merge(docsLayer, dbLayer)));
+        const fullLayer = Layer.mergeAll(
+          baseDeps,
+          docsLayer,
+          admitLayer,
+          ProjectionStore.layer.pipe(Layer.provide(dbLayer)),
+          CommandReceiptStore.layer.pipe(Layer.provide(dbLayer)),
+          replayRuntime,
+          BotService.layer.pipe(Layer.provide(Layer.mergeAll(baseDeps, docsLayer, admitLayer))),
+        );
+
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const bots = yield* BotService.BotService;
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+          const baseAdmission = yield* CommandAdmission;
+          const threadManagementContext = yield* Layer.build(
+            ThreadManagement.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+                  Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, providerSessions),
+                  Layer.succeed(
+                    CommandReceiptStore.CommandReceiptStoreV2,
+                    yield* CommandReceiptStore.CommandReceiptStoreV2,
+                  ),
+                  ServerSettings.layerTest(),
+                ),
+              ),
+            ),
+          );
+          const threadManagement = Context.get(
+            threadManagementContext,
+            ThreadManagement.ThreadManagementService,
+          );
+          const { bot, mainConversation } = yield* bots.createBot({
+            name: "CrashReplayBot",
+            identityColor: "sage",
+            defaultModel: { instanceId: piInstance, model: "local/model-a", effort: "off" },
+          });
+          yield* sql`
+            INSERT INTO exodus_execution_bindings (
+              binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+              thread_id, status, version, created_at, updated_at
+            ) VALUES (
+              'binding-crash', ${mainConversation.conversationId}, ${bot.botId}, 'bot_main',
+              1, ${projectId}, ${tempDir}, ${threadId}, 'valid', 1, ${ts}, ${ts}
+            )
+          `;
+          yield* sql`
+            INSERT INTO exodus_current_bindings (
+              binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at
+            ) VALUES (
+              'binding-crash', ${mainConversation.conversationId}, ${bot.botId},
+              'bot_main', NULL, 1, ${ts}
+            )
+          `;
+          yield* sql`
+            INSERT INTO exodus_bot_project_grants (
+              bot_id, project_id, status, revision, created_at, updated_at
+            ) VALUES (
+              ${bot.botId}, ${projectId}, 'active', 1, ${ts}, ${ts}
+            )
+          `;
+
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("cmd-create-crash-thread"),
+            threadId,
+            projectId,
+            title: "Crash Replay Main",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("cmd-active-run"),
+            threadId,
+            messageId: MessageId.make("msg-active-run"),
+            text: "Active turn",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("cmd-queued-edit"),
+            threadId,
+            messageId: MessageId.make("msg-queued-edit"),
+            text: "Edit me",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("cmd-queued-cancel"),
+            threadId,
+            messageId: MessageId.make("msg-queued-cancel"),
+            text: "Cancel me",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("cmd-queued-promote"),
+            threadId,
+            messageId: MessageId.make("msg-queued-promote"),
+            text: "Promote me",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+
+          const initialProjection = yield* orchestrator.getThreadProjection(threadId);
+          const activeRun = initialProjection.runs.find(
+            (run) => run.userMessageId === MessageId.make("msg-active-run"),
+          )!;
+          const editRun = initialProjection.runs.find(
+            (run) => run.userMessageId === MessageId.make("msg-queued-edit"),
+          )!;
+          const cancelRun = initialProjection.runs.find(
+            (run) => run.userMessageId === MessageId.make("msg-queued-cancel"),
+          )!;
+          const promoteRun = initialProjection.runs.find(
+            (run) => run.userMessageId === MessageId.make("msg-queued-promote"),
+          )!;
+
+          const activeAttempt = initialProjection.attempts.find(
+            (attempt) => attempt.id === activeRun.activeAttemptId,
+          )!;
+          const activeProviderThread = initialProjection.providerThreads.find(
+            (pt) => pt.id === activeRun.providerThreadId,
+          )!;
+          const sessionId = activeProviderThread.providerSessionId!;
+          yield* providerSessions.open({
+            threadId,
+            providerSessionId: sessionId,
+            modelSelection,
+            runtimePolicy: {
+              cwd: tempDir,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            },
+          });
+          const turnId = ProviderTurnId.make("turn-active-crash");
+          yield* projections.apply({
+            id: EventId.make("ev-run-running"),
+            type: "run.updated",
+            threadId,
+            runId: activeRun.id,
+            occurredAt: now,
+            payload: { ...activeRun, status: "running", startedAt: now },
+          });
+          yield* projections.apply({
+            id: EventId.make("ev-attempt-running"),
+            type: "run-attempt.updated",
+            threadId,
+            runId: activeRun.id,
+            occurredAt: now,
+            payload: { ...activeAttempt, status: "running", startedAt: now },
+          });
+          yield* projections.apply({
+            id: EventId.make("ev-turn-running"),
+            type: "provider-turn.updated",
+            threadId,
+            runId: activeRun.id,
+            occurredAt: now,
+            payload: {
+              id: turnId,
+              providerThreadId: activeProviderThread.id,
+              nodeId: activeRun.rootNodeId!,
+              runAttemptId: activeAttempt.id,
+              nativeTurnRef: null,
+              ordinal: 1,
+              status: "running",
+              startedAt: now,
+              completedAt: null,
+            },
+          });
+
+          let crashBeforeMainReceipt = false;
+          const controls = makeMainControlHandlers({
+            sql: Option.some(sql),
+            admission: {
+              admit: (envelope, write) =>
+                crashBeforeMainReceipt
+                  ? Effect.die(new Error("Simulated process crash before Main receipt commit"))
+                  : baseAdmission.admit(envelope, write),
+            },
+            threadManagement: Option.some(threadManagement),
+          });
+
+          const editEnvelope = {
+            requestId: RequestId.make("req-crash-edit"),
+            expectedVersion: null,
+            command: MainEditQueuedItemCommand,
+            payload: {
+              botId: bot.botId,
+              runId: editRun.id,
+              expectedRevision: 0,
+              text: "Edited text before crash",
+            },
+          } as const;
+          const cancelEnvelope = {
+            requestId: RequestId.make("req-crash-cancel"),
+            expectedVersion: null,
+            command: MainCancelQueuedItemCommand,
+            payload: {
+              botId: bot.botId,
+              runId: cancelRun.id,
+              expectedRevision: 0,
+            },
+          } as const;
+          const promoteEnvelope = {
+            requestId: RequestId.make("req-crash-promote"),
+            expectedVersion: null,
+            command: MainPromoteQueuedItemToSteerCommand,
+            payload: {
+              botId: bot.botId,
+              queuedRunId: promoteRun.id,
+              targetRunId: activeRun.id,
+              expectedRevision: 0,
+            },
+          } as const;
+
+          // 1. Simulate crash after native commit and before Main receipt persistence for all 3 queue mutations.
+          crashBeforeMainReceipt = true;
+          expect(
+            Exit.isFailure(yield* Effect.exit(controls.editMainQueuedItem(editEnvelope))),
+          ).toBe(true);
+          expect(
+            Exit.isFailure(yield* Effect.exit(controls.cancelMainQueuedItem(cancelEnvelope))),
+          ).toBe(true);
+          expect(
+            Exit.isFailure(
+              yield* Effect.exit(controls.promoteMainQueuedItemToSteer(promoteEnvelope)),
+            ),
+          ).toBe(true);
+
+          // Native projection updated and native receipts committed, while Main receipts are still missing.
+          const afterCrashProjection = yield* orchestrator.getThreadProjection(threadId);
+          expect(
+            afterCrashProjection.runs.find((run) => run.id === editRun.id)?.queueRevision,
+          ).toBe(1);
+          expect(afterCrashProjection.runs.find((run) => run.id === cancelRun.id)?.status).toBe(
+            "cancelled",
+          );
+          expect(afterCrashProjection.runs.find((run) => run.id === promoteRun.id)?.status).toBe(
+            "cancelled",
+          );
+          expect(
+            yield* sql`SELECT request_id FROM exodus_command_receipts WHERE request_id IN ('req-crash-edit', 'req-crash-cancel', 'req-crash-promote')`,
+          ).toEqual([]);
+
+          // 2. Mismatched payload replay with the same requestId must fail with request_conflict.
+          crashBeforeMainReceipt = false;
+          const editMismatch = yield* Effect.flip(
+            controls.editMainQueuedItem({
+              ...editEnvelope,
+              payload: { ...editEnvelope.payload, text: "Different text" },
+            }),
+          );
+          expect(editMismatch.commandError._tag).toBe("request_conflict");
+          const cancelMismatch = yield* Effect.flip(
+            controls.cancelMainQueuedItem({
+              ...cancelEnvelope,
+              payload: { ...cancelEnvelope.payload, expectedRevision: 99 },
+            }),
+          );
+          expect(cancelMismatch.commandError._tag).toBe("request_conflict");
+          const promoteMismatch = yield* Effect.flip(
+            controls.promoteMainQueuedItemToSteer({
+              ...promoteEnvelope,
+              payload: { ...promoteEnvelope.payload, targetRunId: RunId.make("wrong-target") },
+            }),
+          );
+          expect(promoteMismatch.commandError._tag).toBe("request_conflict");
+
+          // 3. Exact replay recovers committed native receipts, persists Main success receipts, and stays idempotent.
+          const replayedEdit = yield* controls.editMainQueuedItem(editEnvelope);
+          expect(replayedEdit.receipt.outcome.kind).toBe("success");
+          expect(replayedEdit.result).toEqual({
+            botId: bot.botId,
+            conversationId: mainConversation.conversationId,
+            bindingId: "binding-crash",
+            threadId,
+          });
+          expect((yield* controls.editMainQueuedItem(editEnvelope)).receipt.receiptId).toBe(
+            replayedEdit.receipt.receiptId,
+          );
+
+          const replayedCancel = yield* controls.cancelMainQueuedItem(cancelEnvelope);
+          expect(replayedCancel.receipt.outcome.kind).toBe("success");
+          expect((yield* controls.cancelMainQueuedItem(cancelEnvelope)).receipt.receiptId).toBe(
+            replayedCancel.receipt.receiptId,
+          );
+
+          const replayedPromote = yield* controls.promoteMainQueuedItemToSteer(promoteEnvelope);
+          expect(replayedPromote.receipt.outcome.kind).toBe("success");
+          expect(
+            (yield* controls.promoteMainQueuedItemToSteer(promoteEnvelope)).receipt.receiptId,
+          ).toBe(replayedPromote.receipt.receiptId);
+
+          // 4. A fresh requestId with stale revision still fails honestly with version_conflict.
+          const freshStaleEdit = yield* Effect.flip(
+            controls.editMainQueuedItem({
+              ...editEnvelope,
+              requestId: RequestId.make("req-fresh-stale-edit"),
+              payload: { ...editEnvelope.payload, expectedRevision: 0 },
+            }),
+          );
+          expect(freshStaleEdit.commandError._tag).toBe("version_conflict");
+        }).pipe(Effect.provide(fullLayer));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

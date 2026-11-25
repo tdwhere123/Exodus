@@ -15,6 +15,7 @@ import {
   GitCommandError,
   MessageId,
   NodeId,
+  PI_DRIVER_KIND,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -32,6 +33,10 @@ import {
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
 } from "@exodus/contracts";
+import { ExecutionSnapshot, ExecutionSnapshotId, SkillId } from "@exodus/contracts/exodus";
+import { ProviderDriverError } from "@exodus/provider-core/server/errors";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -87,10 +92,19 @@ import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
 import * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
+import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
+import {
+  associateExecutionRun,
+  freezeExecutionSnapshot,
+} from "../../exodus/runtime/executionSnapshots.ts";
+import { ExecutionSkillCatalog } from "../../exodus/runtime/skillResolution.ts";
+import { runMigrations } from "../../persistence/Migrations.ts";
+import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
+const decodeExecutionSnapshot = Schema.decodeEffect(ExecutionSnapshot);
 // fs.realpath applies `..` and `.` before following symlinks.
 const normalize = (target: string) => {
   const parts: Array<string> = [];
@@ -3415,4 +3429,334 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
   }),
+);
+
+effectIt.effect(
+  "fails closed before opening a provider session when frozen skill discovery fails at execution time",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const projectDir = yield* fs.makeTempDirectoryScoped({ prefix: "turn-start-skill-fail-" });
+      const realProjectDir = yield* fs.realPath(projectDir);
+      const threadId = ThreadId.make("thread-frozen-skill-failure");
+      const projectId = ProjectId.make("project-frozen-skill-failure");
+      const runId = RunId.make("run-frozen-skill-failure");
+      const attemptId = RunAttemptId.make("attempt-frozen-skill-failure");
+      const rootNodeId = NodeId.make("node-frozen-skill-failure");
+      const providerThreadId = ProviderThreadId.make("pt-frozen-skill-failure");
+      const providerSessionId = ProviderSessionId.make("ps-frozen-skill-failure");
+      const messageId = MessageId.make("msg-frozen-skill-failure");
+      const checkpointScopeId = CheckpointScopeId.make("cs-frozen-skill-failure");
+      const instanceId = ProviderInstanceId.make("pi-frozen-skill-failure");
+      const now = DateTime.makeUnsafe("2026-06-21T00:00:00.000Z");
+      const timestamp = DateTime.formatIso(now);
+
+      let projection: OrchestrationV2ThreadProjection = {
+        schemaVersion: 1,
+        snapshotSequence: 1,
+        updatedAt: now,
+        thread: {
+          id: threadId,
+          projectId,
+          title: "Frozen skill failure",
+          providerInstanceId: instanceId,
+          modelSelection: {
+            instanceId,
+            model: "local/model-a",
+            options: [{ id: "thinking", value: "off" }],
+          },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: providerThreadId,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: now,
+          updatedAt: now,
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+        messages: [
+          {
+            id: messageId,
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            role: "user",
+            text: "Run with frozen skill",
+            attachments: [],
+            streaming: false,
+            createdBy: "user",
+            creationSource: "web",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        runs: [
+          {
+            id: runId,
+            threadId,
+            ordinal: 1,
+            userMessageId: messageId,
+            status: "starting",
+            rootNodeId,
+            activeAttemptId: attemptId,
+            providerInstanceId: instanceId,
+            providerThreadId,
+            modelSelection: {
+              instanceId,
+              model: "local/model-a",
+              options: [{ id: "thinking", value: "off" }],
+            },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            requestedAt: now,
+            startedAt: null,
+            completedAt: null,
+          },
+        ],
+        attempts: [
+          {
+            id: attemptId,
+            threadId,
+            runId,
+            attemptOrdinal: 1,
+            rootNodeId,
+            providerInstanceId: instanceId,
+            providerThreadId,
+            providerTurnId: null,
+            status: "starting",
+            reason: "initial",
+            startedAt: null,
+            completedAt: null,
+          },
+        ],
+        nodes: [
+          {
+            id: rootNodeId,
+            threadId,
+            runId,
+            parentNodeId: null,
+            rootNodeId,
+            checkpointScopeId,
+            nodeType: "root",
+            status: "starting",
+            title: "Root",
+            startedAt: null,
+            completedAt: null,
+          },
+        ],
+        providerThreads: [
+          {
+            id: providerThreadId,
+            driver: ProviderDriverKind.make(PI_DRIVER_KIND),
+            providerInstanceId: instanceId,
+            providerSessionId,
+            appThreadId: threadId,
+            ownerNodeId: null,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            status: "not_loaded",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        providerSessions: [],
+        providerTurns: [],
+        turnItems: [],
+        subagents: [],
+        runtimeRequests: [],
+        contextHandoffs: [],
+        contextTransfers: [],
+        checkpoints: [],
+        checkpointScopes: [
+          {
+            id: checkpointScopeId,
+            threadId,
+            runId,
+            rootNodeId,
+            providerThreadId,
+            cwd: realProjectDir,
+            status: "pending",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        proposedPlans: [],
+        hasConversation: true,
+      } as unknown as OrchestrationV2ThreadProjection;
+
+      const snapshot = yield* decodeExecutionSnapshot({
+        snapshotId: "snap-turn-start-skill-fail",
+        bindingId: "binding-turn-start-skill-fail",
+        bindingGeneration: 1,
+        conversationId: "conv-turn-start-skill-fail",
+        projectId,
+        t3ThreadId: threadId,
+        workspaceIdentity: {
+          cwdSource: "projectRoot",
+          cwd: realProjectDir,
+          trackedRoots: [],
+          extraRoots: [],
+        },
+        modelSelection: { instanceId, model: "local/model-a", effort: "off" },
+        allowedToolIds: [],
+        toolPolicyRevision: 1,
+        allowedSkillIds: [SkillId.make("project-skill")],
+        personaVersionRefs: {
+          publicBaselineVersion: null,
+          aboutMeVersion: null,
+          selfAgreementVersion: null,
+          selfHabitsVersion: null,
+        },
+        createdAt: timestamp,
+      });
+
+      const openSession = vi.fn(() =>
+        Effect.die("Must not open session when skill discovery fails"),
+      );
+      const startRootRun = vi.fn(() => Effect.die("Must not start run when skill discovery fails"));
+      const sqliteLayer = NodeSqliteClient.layer({ filename: ":memory:" });
+      const personaLayer = Layer.mock(PersonaDocuments)({
+        resolveVersionRefs: () => Effect.succeed(snapshot.personaVersionRefs),
+      });
+      const failingInstance = {
+        instanceId,
+        driverKind: PI_DRIVER_KIND,
+        enabled: true,
+        snapshot: {
+          getSnapshot: Effect.succeed({
+            instanceId,
+            driver: PI_DRIVER_KIND,
+            enabled: true,
+            installed: true,
+            version: "1.6.0",
+            status: "ready" as const,
+            auth: { status: "authenticated" as const, type: "pi" },
+            checkedAt: timestamp,
+            models: [],
+            slashCommands: [],
+            skills: [],
+          }),
+        },
+        snapshotForCwd: () =>
+          Effect.fail(
+            new ProviderDriverError({
+              driver: PI_DRIVER_KIND,
+              instanceId,
+              detail: "pi workspace discovery failed",
+              cause: new Error("pi workspace discovery failed"),
+            }),
+          ),
+      };
+
+      const turnStartLayer = ProviderTurnStart.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            sqliteLayer,
+            personaLayer,
+            Layer.succeed(ExecutionSkillCatalog, []),
+            Layer.mock(ProviderInstanceRegistry)({
+              getInstance: (id) =>
+                Effect.succeed(id === instanceId ? (failingInstance as never) : undefined),
+            }),
+            Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
+            Layer.mock(EventSink.EventSinkV2)({
+              writeIfRunCurrent: ({ events: incoming }) =>
+                Effect.sync(() => {
+                  for (const event of incoming) {
+                    projection = ProjectionStore.applyToProjection(projection, event);
+                  }
+                  return { committed: true, storedEvents: [] };
+                }),
+            }),
+            IdAllocator.layer,
+            Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
+            layerWorktreeLocation(),
+            layerNoTaskFolders,
+            Layer.succeed(FileSystem.FileSystem, fs),
+            Layer.mock(GitWorkflow.GitWorkflowService)({}),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: () => Effect.succeedSome({ workspaceRoot: realProjectDir } as never),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () => Effect.succeed(projection as never),
+              getTurnStartContext: () => Effect.succeed(projection as never),
+              getRuntimeRecoveryProjection: () => Effect.succeed(projection as never),
+              getRun: () => Effect.succeed(projection.runs[0]),
+              getTurnStartHistory: () => Effect.succeed([]),
+            }),
+            Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+              open: openSession,
+              get: () => Effect.succeedNone,
+            }),
+            Layer.mock(ProviderAuthService.ProviderAuthService)({}),
+            Layer.mock(RunExecutionService.RunExecutionServiceV2)({
+              startRootRun,
+              forkBaseline: () => Effect.succeed(Effect.void),
+            }),
+            Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+              resolve: ({ thread }) =>
+                Effect.succeed({
+                  cwd: realProjectDir,
+                  runtimeMode: thread.runtimeMode,
+                  interactionMode: thread.interactionMode,
+                  workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
+                } as never),
+            }),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations();
+        yield* sql`
+          INSERT INTO exodus_bots
+            (bot_id, name, identity_color, lifecycle, is_main, version, created_at, updated_at)
+          VALUES ('bot', 'Orchid', 'green', 'active', 1, 1, ${timestamp}, ${timestamp})
+        `;
+        yield* sql`
+          INSERT INTO exodus_conversations (conversation_id, kind, bot_id, version, created_at, updated_at)
+          VALUES ('conv-turn-start-skill-fail', 'main', 'bot', 1, ${timestamp}, ${timestamp})
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_bindings
+            (binding_id, conversation_id, bot_id, kind, generation, project_id, cwd, thread_id,
+             status, version, created_at, updated_at)
+          VALUES ('binding-turn-start-skill-fail', 'conv-turn-start-skill-fail', 'bot', 'bot_main',
+            1, ${projectId}, ${realProjectDir}, ${threadId}, 'valid', 1, ${timestamp}, ${timestamp})
+        `;
+        expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
+        expect(
+          yield* associateExecutionRun({
+            snapshotId: ExecutionSnapshotId.make("snap-turn-start-skill-fail"),
+            threadId,
+            runId,
+          }),
+        ).toBe(true);
+
+        const turnStart = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+        yield* turnStart.start({ threadId, runId });
+
+        expect(openSession).not.toHaveBeenCalled();
+        expect(startRootRun).not.toHaveBeenCalled();
+        expect(projection.runs[0]?.status).toBe("failed");
+        expect(projection.turnItems).toMatchObject([
+          {
+            type: "error",
+            title: "Frozen execution skills could not be resolved",
+          },
+        ]);
+      }).pipe(Effect.provide(Layer.mergeAll(sqliteLayer, personaLayer, turnStartLayer)));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
