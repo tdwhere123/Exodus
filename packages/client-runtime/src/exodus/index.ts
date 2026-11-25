@@ -23,6 +23,22 @@ export {
   selectMainBot,
   type BotBatchCreateCardView,
 } from "./bots/selectors.ts";
+export {
+  createMainDispatchCommand,
+  makeMainCancelQueuedItemEnvelope,
+  makeMainEditQueuedItemEnvelope,
+  makeMainPromoteQueuedItemToSteerEnvelope,
+  makeMainSendEnvelope,
+  makeMainStopRunEnvelope,
+  makeMainUpdateModelEnvelope,
+} from "./main/envelopes.ts";
+export {
+  type MainSendEligibility,
+  selectMainActiveProjectGrant,
+  selectMainBindingForBot,
+  selectMainConversationForBot,
+  selectMainSendEligibility,
+} from "./main/selectors.ts";
 export { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./command.ts";
 export * as Persona from "./persona/index.ts";
 export {

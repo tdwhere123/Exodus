@@ -1,0 +1,316 @@
+import type {
+  ChatAttachment,
+  OrchestrationMessageContext,
+  RunAttemptId,
+  RunId,
+} from "@exodus/contracts";
+import {
+  type Bot,
+  type BotId,
+  type BotModelReadiness,
+  type CommandEnvelope,
+  type CommandError,
+  type CommandReceipt,
+  type MainBindingView,
+  type MainHeldQueueDisposition,
+  type MainQueueMutationResult,
+  type MainSendResult,
+  type MainStopRunResult,
+  MainUpdateModelCommand,
+  MainUpdateModelPayload,
+  MainUpdateModelResult,
+  type PiModelSelection,
+  type RequestId,
+  toMainBindingView,
+} from "@exodus/contracts/exodus";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
+import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
+import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
+import { evaluateBotModelReadiness } from "../bots/botModelReadiness.ts";
+import { readBotById } from "../bots/botStore.ts";
+import { ExodusRuntimeAdapter } from "../runtime/ExodusRuntimeAdapter.ts";
+import { MainCommandError } from "./mainControl.ts";
+import {
+  hasActiveProjectGrantInTx,
+  readCurrentMainBindingInTx,
+  readMainConversationInTx,
+} from "./mainStore.ts";
+
+export interface MainStateView {
+  readonly bot: Bot;
+  readonly conversationId: string;
+  readonly binding: MainBindingView | null;
+  readonly modelReadiness: BotModelReadiness;
+  readonly activeProjectGrant: boolean;
+}
+
+export class MainService extends Context.Service<
+  MainService,
+  {
+    readonly getState: (botId: BotId) => Effect.Effect<MainStateView | null, CommandError>;
+    readonly dispatch: (envelope: CommandEnvelope) => Effect.Effect<CommandReceipt, CommandError>;
+    readonly send: (input: {
+      readonly requestId?: RequestId;
+      readonly expectedVersion?: number | null;
+      readonly botId: BotId;
+      readonly text: string;
+      readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly composerContext?: OrchestrationMessageContext;
+      readonly heldQueueDisposition?: MainHeldQueueDisposition;
+      readonly steerTargetRunId?: RunId;
+    }) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainSendResult },
+      MainCommandError
+    >;
+    readonly stopRun: (input: {
+      readonly requestId?: RequestId;
+      readonly botId: BotId;
+      readonly runId: RunId;
+      readonly expectedVersion: RunAttemptId;
+      readonly reason?: string;
+    }) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainStopRunResult },
+      MainCommandError
+    >;
+    readonly editQueuedItem: (input: {
+      readonly requestId?: RequestId;
+      readonly botId: BotId;
+      readonly runId: RunId;
+      readonly expectedRevision: number;
+      readonly text: string;
+    }) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainQueueMutationResult },
+      MainCommandError
+    >;
+    readonly cancelQueuedItem: (input: {
+      readonly requestId?: RequestId;
+      readonly botId: BotId;
+      readonly runId: RunId;
+      readonly expectedRevision: number;
+    }) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainQueueMutationResult },
+      MainCommandError
+    >;
+    readonly promoteQueuedItemToSteer: (input: {
+      readonly requestId?: RequestId;
+      readonly botId: BotId;
+      readonly queuedRunId: RunId;
+      readonly targetRunId: RunId;
+      readonly expectedRevision: number;
+    }) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainQueueMutationResult },
+      MainCommandError
+    >;
+    readonly updateModel: (input: {
+      readonly requestId?: RequestId;
+      readonly expectedVersion: number | null;
+      readonly botId: BotId;
+      readonly defaultModel: PiModelSelection;
+    }) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainUpdateModelResult },
+      MainCommandError
+    >;
+  }
+>()("@exodus/server/exodus/main/MainService") {}
+
+const makeRequestId = (explicit?: RequestId) => explicit ?? (`main-${uuidV4Unsafe()}` as RequestId);
+
+const mapCommandErrorToMainError = (error: CommandError) =>
+  new MainCommandError({
+    reason:
+      error._tag === "permission_denied"
+        ? "project_grant_required"
+        : error._tag === "version_conflict"
+          ? "version_conflict"
+          : error._tag === "configuration_unavailable"
+            ? "configuration_unavailable"
+            : error._tag === "request_conflict"
+              ? "request_conflict"
+              : "target_invalidated",
+    commandError: error,
+  });
+
+const encodeUpdateModelPayload = Schema.encodeEffect(MainUpdateModelPayload);
+const decodeUpdateModelResult = Schema.decodeUnknownEffect(MainUpdateModelResult);
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const runtime = yield* ExodusRuntimeAdapter;
+  const commandDispatch = yield* makeCommandDispatch();
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
+  const managedFolders = yield* Effect.serviceOption(ManagedProjectFolders);
+
+  const getState: MainService["Service"]["getState"] = Effect.fn("ExodusMainService.getState")(
+    function* (botId) {
+      const read = yield* Effect.gen(function* () {
+        const bot = yield* readBotById(botId);
+        if (bot === undefined) return null;
+        const conversation = yield* readMainConversationInTx(bot.botId);
+        if (conversation === undefined) return null;
+        const bindingRow = yield* readCurrentMainBindingInTx(conversation.conversationId);
+        const activeProjectGrant =
+          bindingRow === undefined || bindingRow.projectId === null
+            ? false
+            : yield* hasActiveProjectGrantInTx(bot.botId, bindingRow.projectId);
+        return { bot, conversation, bindingRow, activeProjectGrant };
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+      );
+      if (read === null) return null;
+      const providers = Option.isSome(providerRegistry)
+        ? yield* providerRegistry.value.getProviders
+        : [];
+      const readiness = evaluateBotModelReadiness(
+        read.bot,
+        providers,
+        read.bindingRow?.cwd ?? null,
+      );
+      let bindingView: MainBindingView | null = null;
+      if (read.bindingRow !== undefined) {
+        let isScratch = false;
+        if (read.bindingRow.projectId !== null && Option.isSome(managedFolders)) {
+          isScratch = yield* managedFolders.value.isScratchProject(read.bindingRow.projectId);
+        }
+        bindingView = toMainBindingView(read.bindingRow, () => isScratch);
+      }
+      return {
+        bot: read.bot,
+        conversationId: read.conversation.conversationId,
+        binding: bindingView,
+        modelReadiness: readiness,
+        activeProjectGrant: read.activeProjectGrant,
+      };
+    },
+  );
+
+  const send: MainService["Service"]["send"] = Effect.fn("ExodusMainService.send")(
+    function* (input) {
+      return yield* runtime.admitMainSend({
+        requestId: makeRequestId(input.requestId),
+        expectedVersion: (input.expectedVersion ?? null) as CommandEnvelope["expectedVersion"],
+        command: "main.send",
+        payload: {
+          botId: input.botId,
+          text: input.text,
+          ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),
+          ...(input.composerContext === undefined
+            ? {}
+            : { composerContext: input.composerContext }),
+          ...(input.heldQueueDisposition === undefined
+            ? {}
+            : { heldQueueDisposition: input.heldQueueDisposition }),
+          ...(input.steerTargetRunId === undefined
+            ? {}
+            : { steerTargetRunId: input.steerTargetRunId }),
+        } as CommandEnvelope["payload"],
+      });
+    },
+  );
+
+  const stopRun: MainService["Service"]["stopRun"] = Effect.fn("ExodusMainService.stopRun")(
+    function* (input) {
+      return yield* runtime.stopMainRun({
+        requestId: makeRequestId(input.requestId),
+        expectedVersion: null,
+        command: "main.stopRun",
+        payload: {
+          botId: input.botId,
+          runId: input.runId,
+          expectedVersion: input.expectedVersion,
+          ...(input.reason === undefined ? {} : { reason: input.reason }),
+        },
+      });
+    },
+  );
+
+  const editQueuedItem: MainService["Service"]["editQueuedItem"] = Effect.fn(
+    "ExodusMainService.editQueuedItem",
+  )(function* (input) {
+    return yield* runtime.editMainQueuedItem({
+      requestId: makeRequestId(input.requestId),
+      expectedVersion: null,
+      command: "main.editQueuedItem",
+      payload: {
+        botId: input.botId,
+        runId: input.runId,
+        expectedRevision: input.expectedRevision,
+        text: input.text,
+      },
+    });
+  });
+
+  const cancelQueuedItem: MainService["Service"]["cancelQueuedItem"] = Effect.fn(
+    "ExodusMainService.cancelQueuedItem",
+  )(function* (input) {
+    return yield* runtime.cancelMainQueuedItem({
+      requestId: makeRequestId(input.requestId),
+      expectedVersion: null,
+      command: "main.cancelQueuedItem",
+      payload: {
+        botId: input.botId,
+        runId: input.runId,
+        expectedRevision: input.expectedRevision,
+      },
+    });
+  });
+
+  const promoteQueuedItemToSteer: MainService["Service"]["promoteQueuedItemToSteer"] = Effect.fn(
+    "ExodusMainService.promoteQueuedItemToSteer",
+  )(function* (input) {
+    return yield* runtime.promoteMainQueuedItemToSteer({
+      requestId: makeRequestId(input.requestId),
+      expectedVersion: null,
+      command: "main.promoteQueuedItemToSteer",
+      payload: {
+        botId: input.botId,
+        queuedRunId: input.queuedRunId,
+        targetRunId: input.targetRunId,
+        expectedRevision: input.expectedRevision,
+      },
+    });
+  });
+
+  const updateModel: MainService["Service"]["updateModel"] = Effect.fn(
+    "ExodusMainService.updateModel",
+  )(function* (input) {
+    const encodedPayload = yield* encodeUpdateModelPayload({
+      botId: input.botId,
+      defaultModel: input.defaultModel,
+    }).pipe(Effect.mapError(() => mapCommandErrorToMainError({ _tag: "target_invalidated" })));
+    const receipt = yield* commandDispatch({
+      requestId: makeRequestId(input.requestId),
+      expectedVersion: input.expectedVersion as CommandEnvelope["expectedVersion"],
+      command: MainUpdateModelCommand,
+      payload: encodedPayload as CommandEnvelope["payload"],
+    }).pipe(Effect.mapError(mapCommandErrorToMainError));
+    if (receipt.outcome.kind === "error") {
+      return yield* mapCommandErrorToMainError(receipt.outcome.error);
+    }
+    const decoded = yield* decodeUpdateModelResult(receipt.outcome.value).pipe(
+      Effect.mapError(() => mapCommandErrorToMainError({ _tag: "internal_fault" })),
+    );
+    return { receipt, result: decoded };
+  });
+
+  return MainService.of({
+    getState,
+    dispatch: commandDispatch,
+    send,
+    stopRun,
+    editQueuedItem,
+    cancelQueuedItem,
+    promoteQueuedItemToSteer,
+    updateModel,
+  });
+});
+
+export const layer = Layer.effect(MainService, make);
