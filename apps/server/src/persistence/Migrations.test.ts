@@ -51,13 +51,19 @@ const readHistory = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
-  it.effect("detects the observation migration on a source-extensions database", () =>
-    Effect.gen(function* () {
-      yield* runMigrations({ toMigrationInclusive: 9 });
-      assert.isTrue(yield* hasPendingMigrations);
-      assert.deepStrictEqual(yield* runMigrations(), [[10, "ExodusObservation"]]);
-      assert.isFalse(yield* hasPendingMigrations);
-    }).pipe(Effect.provide(sqlite)),
+  it.effect(
+    "detects the observation and rich content migrations on a source-extensions database",
+    () =>
+      Effect.gen(function* () {
+        yield* runMigrations({ toMigrationInclusive: 9 });
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 10 }), [
+          [10, "ExodusObservation"],
+        ]);
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), [[11, "ExodusRichContent"]]);
+        assert.isFalse(yield* hasPendingMigrations);
+      }).pipe(Effect.provide(sqlite)),
   );
 
   it.effect("recreates the surviving schema from the full historical migration chain", () =>

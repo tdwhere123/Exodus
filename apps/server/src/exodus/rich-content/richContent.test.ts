@@ -1,0 +1,840 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { expect, it } from "@effect/vitest";
+import { ThreadId } from "@exodus/contracts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  ExecutionCallerContext,
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  RoomId,
+  SourceRevisionRef,
+} from "@exodus/contracts/exodus";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { toSafeThreadAttachmentSegment } from "../../attachments/attachmentStore.ts";
+import * as ServerConfig from "../../config.ts";
+import { runMigrations } from "../../persistence/Migrations.ts";
+import {
+  botId,
+  grantProject,
+  insertBot,
+  insertConversation,
+  layer as authorizationLayer,
+  layerNoScratchProjects,
+  mainCaller,
+  projectA,
+  projectB,
+  revokeProject,
+} from "../authorization/Authorization.testkit.ts";
+import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { RichContentService } from "./richContentService.ts";
+
+const timestamp = "2026-11-26T00:00:00.000Z";
+
+const decodeSourceRevisionRef = Schema.decodeUnknownSync(SourceRevisionRef);
+const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
+
+const dbServiceLayer = RichContentService.layer.pipe(Layer.provideMerge(authorizationLayer));
+
+const sampleTable = {
+  kind: "table" as const,
+  componentId: RichComponentId.make("tbl-main"),
+  columns: [
+    { key: "item", label: "Item", valueType: "text" as const, sortable: true },
+    { key: "score", label: "Score", valueType: "number" as const, sortable: true },
+  ],
+  rows: [{ rowId: "row-1", cells: { item: "alpha", score: 10 } }],
+};
+
+const sampleChecklist = {
+  kind: "choice_checklist" as const,
+  componentId: RichComponentId.make("choice-main"),
+  selectionMode: "single" as const,
+  minSelections: 1,
+  maxSelections: 1,
+  allowContinue: true,
+  options: [
+    { optionId: "opt-a", label: "Use WAL", selected: true },
+    { optionId: "opt-b", label: "Keep Rollback" },
+  ],
+};
+
+const sampleForm = {
+  kind: "form" as const,
+  componentId: RichComponentId.make("form-main"),
+  fields: [
+    {
+      name: "branchName",
+      label: "Branch",
+      fieldKind: "text" as const,
+      required: true,
+      minLength: 2,
+    },
+    { name: "workers", label: "Workers", fieldKind: "number" as const, min: 1, max: 8 },
+    { name: "strict", label: "Strict", fieldKind: "toggle" as const },
+    {
+      name: "profile",
+      label: "Profile",
+      fieldKind: "select" as const,
+      options: [
+        { value: "fast", label: "Fast" },
+        { value: "safe", label: "Safe" },
+      ],
+    },
+    { name: "confidence", label: "Confidence", fieldKind: "range" as const, min: 0, max: 100 },
+  ],
+};
+
+const seedBaseActorSql = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* runMigrations();
+  yield* insertBot(botId);
+  yield* insertConversation(mainCaller.conversationId, "main", botId, null);
+  yield* sql`
+    INSERT INTO exodus_execution_bindings (
+      binding_id, conversation_id, bot_id, kind, generation, project_id,
+      cwd, thread_id, status, version, created_at, updated_at
+    ) VALUES (
+      ${mainCaller.bindingId}, ${mainCaller.conversationId}, ${botId}, 'bot_main', 1, ${projectA},
+      '/repo/project-a', ${mainCaller.threadId}, 'valid', 1, ${timestamp}, ${timestamp}
+    )
+  `;
+});
+
+const seedMainActor = Effect.gen(function* () {
+  yield* seedBaseActorSql;
+  yield* grantProject("grant-a", { projectId: projectA });
+});
+
+it.effect(
+  "persists degraded and valid components in original order and replays identically after service restart with zero LLM dependencies",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-rich-restart-" });
+      const dbPath = path.join(tempDir, "rich-content.sqlite");
+      const sqliteFileLayer = NodeSqliteClient.layer({ filename: dbPath });
+      const instanceOneLayer = RichContentService.layer.pipe(
+        Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
+        Layer.provideMerge(sqliteFileLayer),
+      );
+
+      const viewId = RichViewId.make("view-restart-1");
+      yield* Effect.gen(function* () {
+        yield* seedBaseActorSql;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO exodus_bot_project_grants (
+            bot_id, project_id, status, revision, created_at, updated_at
+          ) VALUES (${botId}, ${projectA}, 'active', 1, ${timestamp}, ${timestamp})
+        `;
+        const service = yield* RichContentService;
+        const created = yield* service.createView({
+          viewId,
+          author: {
+            kind: "bot",
+            botId,
+            originBindingId: mainCaller.bindingId,
+          },
+          conversationId: mainCaller.conversationId,
+          projectId: projectA,
+          title: "Release Decision",
+          components: [
+            sampleTable,
+            {
+              kind: "jsx_widget",
+              componentId: "bad-jsx",
+              html: "<script>alert(1)</script>",
+            },
+            sampleChecklist,
+            sampleForm,
+          ],
+        });
+        expect(created.degradedComponentIds).toEqual([RichComponentId.make("bad-jsx")]);
+        expect(created.view.components.map((c) => c.kind)).toEqual([
+          "table",
+          "degraded",
+          "choice_checklist",
+          "form",
+        ]);
+      }).pipe(Effect.provide(instanceOneLayer));
+
+      // Fresh SQLite + fresh RichContentService instance simulates restart (no LLM layer provided).
+      const sqliteReloadLayer = NodeSqliteClient.layer({ filename: dbPath });
+      const instanceTwoLayer = RichContentService.layer.pipe(
+        Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
+        Layer.provideMerge(sqliteReloadLayer),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* RichContentService;
+        const replayed = yield* service.replayView({ viewId });
+        expect(replayed.kind).toBe("ready");
+        if (replayed.kind === "ready") {
+          expect(replayed.view.sourceVersion).toBe(1);
+          expect(replayed.view.components.map((c) => c.kind)).toEqual([
+            "table",
+            "degraded",
+            "choice_checklist",
+            "form",
+          ]);
+          expect(replayed.view.components[1]).toEqual({
+            kind: "degraded",
+            componentId: RichComponentId.make("bad-jsx"),
+            originalKind: "jsx_widget",
+            reason: "unsupported_kind",
+          });
+        }
+        const listed = yield* service.listConversationViews(mainCaller.conversationId);
+        expect(listed).toHaveLength(1);
+        expect(listed[0]?.viewId).toBe(viewId);
+
+        const revised = yield* service.reviseView({
+          viewId,
+          title: "Release Decision v2",
+          components: [sampleTable, sampleChecklist],
+        });
+        expect(revised?.sourceVersion).toBe(2);
+      }).pipe(Effect.provide(instanceTwoLayer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "invalidates only affected excerpt and artifact_preview components on grant revocation, source deletion, and revision drift",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      yield* grantProject("grant-b", { projectId: projectB });
+
+      const excerptRef = decodeSourceRevisionRef({ sourceId: "src-excerpt", revision: 1 });
+      const previewRef = decodeSourceRevisionRef({ sourceId: "src-preview", revision: 2 });
+
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+        ) VALUES
+          ('src-excerpt', 'project', ${projectB}, 'project_file', ${projectB}, 'notes.md',
+           'user', NULL, 1, 'digest-ex-1', 'committed', ${timestamp}, NULL),
+          ('src-preview', 'project', ${projectB}, 'project_file', ${projectB}, 'report.md',
+           'bot', ${botId}, 2, 'digest-pr-2', 'committed', ${timestamp}, NULL)
+      `;
+
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-sources-1");
+      yield* service.createView({
+        viewId,
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        projectId: projectA,
+        components: [
+          sampleTable,
+          {
+            kind: "excerpt",
+            componentId: RichComponentId.make("comp-excerpt"),
+            sourceRef: excerptRef,
+            author: { kind: "user" },
+            snippet: "Verified design decision in notes.md",
+          },
+          {
+            kind: "artifact_preview",
+            componentId: RichComponentId.make("comp-preview"),
+            title: "Verification Report",
+            sourceRef: previewRef,
+            previewMode: "file",
+          },
+          sampleChecklist,
+        ],
+      });
+
+      const initialReplay = yield* service.replayView({ viewId });
+      expect(initialReplay.kind).toBe("ready");
+      if (initialReplay.kind === "ready") {
+        expect(initialReplay.view.components.map((c) => c.kind)).toEqual([
+          "table",
+          "excerpt",
+          "artifact_preview",
+          "choice_checklist",
+        ]);
+      }
+
+      // Revoking projectB invalidates excerpt & artifact_preview only, leaving siblings healthy.
+      yield* revokeProject("revoke-b", { projectId: projectB });
+      const revokedReplay = yield* service.replayView({ viewId });
+      expect(revokedReplay.kind).toBe("ready");
+      if (revokedReplay.kind === "ready") {
+        expect(revokedReplay.view.components.map((c) => c.kind)).toEqual([
+          "table",
+          "invalidated",
+          "invalidated",
+          "choice_checklist",
+        ]);
+        expect(revokedReplay.view.components[1]).toMatchObject({
+          kind: "invalidated",
+          originalKind: "excerpt",
+          reason: "project_grant_revoked",
+        });
+        expect(revokedReplay.view.components[2]).toMatchObject({
+          kind: "invalidated",
+          originalKind: "artifact_preview",
+          reason: "project_grant_revoked",
+        });
+      }
+
+      // Restore grant and re-establish a valid binding, tombstone src-excerpt, and bump src-preview revision.
+      yield* grantProject("regrant-b", { projectId: projectB });
+      yield* sql`
+        UPDATE exodus_execution_bindings
+        SET status = 'valid', invalidation_reason = NULL
+        WHERE binding_id = ${mainCaller.bindingId}
+      `;
+      yield* sql`
+        UPDATE exodus_source_refs SET deleted_at = ${timestamp} WHERE source_id = 'src-excerpt'
+      `;
+      yield* sql`
+        UPDATE exodus_source_refs SET revision = 3 WHERE source_id = 'src-preview'
+      `;
+      const mutatedReplay = yield* service.replayView({ viewId });
+      expect(mutatedReplay.kind).toBe("ready");
+      if (mutatedReplay.kind === "ready") {
+        expect(mutatedReplay.view.components[0]).toEqual(sampleTable);
+        expect(mutatedReplay.view.components[1]).toMatchObject({
+          kind: "invalidated",
+          reason: "deleted",
+        });
+        expect(mutatedReplay.view.components[2]).toMatchObject({
+          kind: "invalidated",
+          reason: "revision_mismatch",
+        });
+        expect(mutatedReplay.view.components[3]).toEqual(sampleChecklist);
+      }
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "enforces idempotency, payload conflicts, version conflicts, continuations, and live authorization on submitAction",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      yield* grantProject("grant-b", { projectId: projectB });
+
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-actions-1");
+      yield* service.createView({
+        viewId,
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        projectId: projectB,
+        components: [sampleChecklist, sampleForm],
+      });
+
+      const choiceActionId = RichActionId.make("act-choice-1");
+      const firstReceipt = yield* service.submitAction({
+        envelope: {
+          channel: "server",
+          actionId: choiceActionId,
+          viewId,
+          sourceVersion: EntityVersion.make(1),
+          componentId: RichComponentId.make("choice-main"),
+          actionKind: "choice_submit",
+          payload: { selectedOptionIds: ["opt-a"] },
+        },
+      });
+      expect(firstReceipt.status).toBe("committed");
+      expect(firstReceipt.continuation).toBeNull();
+
+      // Exact retry with same actionId + same payload returns original receipt without duplicating row.
+      const retryReceipt = yield* service.submitAction({
+        envelope: {
+          channel: "server",
+          actionId: choiceActionId,
+          viewId,
+          sourceVersion: EntityVersion.make(1),
+          componentId: RichComponentId.make("choice-main"),
+          actionKind: "choice_submit",
+          payload: { selectedOptionIds: ["opt-a"] },
+        },
+      });
+      expect(retryReceipt).toEqual(firstReceipt);
+
+      const receiptRows = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM exodus_ui_action_receipts WHERE action_id = ${choiceActionId}
+      `;
+      expect(receiptRows[0]?.count).toBe(1);
+
+      // Same actionId + different payload rejects cleanly.
+      const payloadConflict = yield* Effect.flip(
+        service.submitAction({
+          envelope: {
+            channel: "server",
+            actionId: choiceActionId,
+            viewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId: RichComponentId.make("choice-main"),
+            actionKind: "choice_submit",
+            payload: { selectedOptionIds: ["opt-b"] },
+          },
+        }),
+      );
+      expect(payloadConflict._tag).toBe("action_payload_conflict");
+
+      // continue_with_selection produces user turn continuation.
+      const continueReceipt = yield* service.submitAction({
+        envelope: {
+          channel: "server",
+          actionId: RichActionId.make("act-continue-1"),
+          viewId,
+          sourceVersion: EntityVersion.make(1),
+          componentId: RichComponentId.make("choice-main"),
+          actionKind: "continue_with_selection",
+          payload: { selectedOptionIds: ["opt-a"], note: "ship phase 1" },
+        },
+      });
+      expect(continueReceipt.continuation).toEqual({
+        kind: "user_turn_input",
+        viewId,
+        componentId: RichComponentId.make("choice-main"),
+        selectedOptionIds: ["opt-a"],
+        selectedLabels: ["Use WAL"],
+        summaryText: "Use WAL (ship phase 1)",
+      });
+
+      // Invalid form values reject; valid form values commit.
+      const invalidForm = yield* Effect.flip(
+        service.submitAction({
+          envelope: {
+            channel: "server",
+            actionId: RichActionId.make("act-form-bad"),
+            viewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId: RichComponentId.make("form-main"),
+            actionKind: "form_submit",
+            payload: { values: { workers: 4 } },
+          },
+        }),
+      );
+      expect(invalidForm).toMatchObject({ _tag: "invalid_action", reason: "invalid_form_values" });
+
+      const validForm = yield* service.submitAction({
+        envelope: {
+          channel: "server",
+          actionId: RichActionId.make("act-form-ok"),
+          viewId,
+          sourceVersion: EntityVersion.make(1),
+          componentId: RichComponentId.make("form-main"),
+          actionKind: "form_submit",
+          payload: {
+            values: {
+              branchName: "feat/rich-ui",
+              workers: 4,
+              strict: true,
+              profile: "safe",
+              confidence: 95,
+            },
+          },
+        },
+      });
+      expect(validForm.status).toBe("committed");
+
+      // Revise view to sourceVersion 2 -> stale sourceVersion 1 triggers version_conflict.
+      yield* service.reviseView({
+        viewId,
+        components: [sampleChecklist, sampleForm],
+      });
+      const versionConflict = yield* Effect.flip(
+        service.submitAction({
+          envelope: {
+            channel: "server",
+            actionId: RichActionId.make("act-stale-1"),
+            viewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId: RichComponentId.make("choice-main"),
+            actionKind: "choice_submit",
+            payload: { selectedOptionIds: ["opt-b"] },
+          },
+        }),
+      );
+      expect(versionConflict).toEqual({
+        _tag: "version_conflict",
+        viewId,
+        expectedVersion: EntityVersion.make(2),
+        actualVersion: EntityVersion.make(1),
+      });
+
+      // Revoking project grant denies submitAction.
+      yield* revokeProject("revoke-b", { projectId: projectB });
+      const grantDenied = yield* Effect.flip(
+        service.submitAction({
+          envelope: {
+            channel: "server",
+            actionId: RichActionId.make("act-revoked-1"),
+            viewId,
+            sourceVersion: EntityVersion.make(2),
+            componentId: RichComponentId.make("choice-main"),
+            actionKind: "choice_submit",
+            payload: { selectedOptionIds: ["opt-b"] },
+          },
+        }),
+      );
+      expect(grantDenied).toEqual({
+        _tag: "permission_denied",
+        viewId,
+        reason: "project_grant_revoked",
+      });
+
+      // Removing Room member denies action on Room view.
+      yield* grantProject("regrant-b", { projectId: projectB });
+      yield* sql`
+        UPDATE exodus_execution_bindings
+        SET status = 'valid', invalidation_reason = NULL
+        WHERE binding_id = ${mainCaller.bindingId}
+      `;
+      const roomCoordinatorBotId = BotId.make("bot-room-coord");
+      yield* insertBot(roomCoordinatorBotId);
+      const roomConvId = ConversationId.make("conv-room-perm");
+      const roomId = RoomId.make("room-perm");
+      const roomBindId = BindingId.make("bind-room-perm");
+      const roomThreadId = ThreadId.make("thread-room-perm");
+      yield* insertConversation(roomConvId, "room", null, roomId);
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+        ) VALUES (${roomId}, ${roomConvId}, 'Perm Room', ${roomCoordinatorBotId}, NULL, 1, 1, ${timestamp}, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, conversation_id, bot_id, kind, generation, project_id,
+          cwd, thread_id, status, version, created_at, updated_at
+        ) VALUES (
+          ${roomBindId}, ${roomConvId}, ${botId}, 'room_member', 1, NULL,
+          '/scratch', ${roomThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES
+          (${roomId}, ${roomCoordinatorBotId}, 'active', 1, ${timestamp}, NULL, ${timestamp}),
+          (${roomId}, ${botId}, 'active', 1, ${timestamp}, NULL, ${timestamp})
+      `;
+      const roomViewId = RichViewId.make("view-room-perm");
+      const roomCaller = decodeCaller({
+        bindingId: roomBindId,
+        conversationId: roomConvId,
+        botId,
+        kind: "room_member",
+        generation: 1,
+        projectId: null,
+        threadId: roomThreadId,
+      });
+      yield* service.createView({
+        viewId: roomViewId,
+        author: { kind: "bot", botId, originBindingId: roomBindId },
+        conversationId: roomConvId,
+        roomId,
+        components: [sampleChecklist],
+      });
+      yield* sql`
+        UPDATE exodus_room_members
+        SET status = 'removed', removed_at = ${timestamp}
+        WHERE room_id = ${roomId} AND bot_id = ${botId}
+      `;
+      const memberDenied = yield* Effect.flip(
+        service.submitAction({
+          caller: roomCaller,
+          envelope: {
+            channel: "server",
+            actionId: RichActionId.make("act-room-removed"),
+            viewId: roomViewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId: RichComponentId.make("choice-main"),
+            actionKind: "choice_submit",
+            payload: { selectedOptionIds: ["opt-a"] },
+          },
+        }),
+      );
+      expect(memberDenied).toEqual({
+        _tag: "permission_denied",
+        viewId: roomViewId,
+        reason: "room_membership_denied",
+      });
+
+      // Archiving / deleting author Bot invalidates replay and rejects submitAction.
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${botId}`;
+      expect(yield* service.replayView({ viewId })).toEqual({
+        kind: "invalidated",
+        viewId,
+        reason: "author_bot_inactive",
+      });
+      expect(
+        yield* Effect.flip(
+          service.submitAction({
+            envelope: {
+              channel: "server",
+              actionId: RichActionId.make("act-archived"),
+              viewId,
+              sourceVersion: EntityVersion.make(2),
+              componentId: RichComponentId.make("choice-main"),
+              actionKind: "choice_submit",
+              payload: { selectedOptionIds: ["opt-a"] },
+            },
+          }),
+        ),
+      ).toEqual({
+        _tag: "view_invalidated",
+        viewId,
+        reason: "author_bot_inactive",
+      });
+
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'deleted', deletion_barrier_at = ${timestamp} WHERE bot_id = ${botId}`;
+      expect(yield* service.replayView({ viewId })).toEqual({
+        kind: "invalidated",
+        viewId,
+        reason: "author_bot_deleted",
+      });
+
+      expect(yield* service.invalidateView(roomViewId)).toBe(true);
+      expect(yield* service.replayView({ viewId: roomViewId })).toEqual({
+        kind: "invalidated",
+        viewId: roomViewId,
+        reason: "view_invalidated",
+      });
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "cleanupForBot removes private views, receipts, and html_render attachments while preserving Room views, messages, and other Bots",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+
+      const botB = BotId.make("bot-other");
+      yield* insertBot(botB);
+
+      const forkConvId = ConversationId.make("conv-a-fork");
+      const forkBindId = BindingId.make("bind-a-fork");
+      const forkThreadId = ThreadId.make("thread-a-fork");
+      yield* insertConversation(forkConvId, "fork", botId, null);
+      yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, conversation_id, bot_id, kind, generation, project_id,
+          cwd, thread_id, status, version, created_at, updated_at
+        ) VALUES (
+          ${forkBindId}, ${forkConvId}, ${botId}, 'bot_fork', 1, NULL,
+          '/scratch', ${forkThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+        )
+      `;
+
+      const otherConvId = ConversationId.make("conv-b-main");
+      const otherBindId = BindingId.make("bind-b-main");
+      const otherThreadId = ThreadId.make("thread-b-main");
+      yield* insertConversation(otherConvId, "main", botB, null);
+      yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, conversation_id, bot_id, kind, generation, project_id,
+          cwd, thread_id, status, version, created_at, updated_at
+        ) VALUES (
+          ${otherBindId}, ${otherConvId}, ${botB}, 'bot_main', 1, NULL,
+          '/scratch', ${otherThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+        )
+      `;
+
+      const roomConvId = ConversationId.make("conv-room-keep");
+      const roomId = RoomId.make("room-keep");
+      const roomBindId = BindingId.make("bind-room-keep");
+      const roomThreadId = ThreadId.make("thread-room-keep");
+      yield* insertConversation(roomConvId, "room", null, roomId);
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+        ) VALUES (${roomId}, ${roomConvId}, 'Shared Room', ${botB}, NULL, 2, 1, ${timestamp}, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, conversation_id, bot_id, kind, generation, project_id,
+          cwd, thread_id, status, version, created_at, updated_at
+        ) VALUES (
+          ${roomBindId}, ${roomConvId}, ${botId}, 'room_member', 1, NULL,
+          '/scratch', ${roomThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES
+          (${roomId}, ${botB}, 'active', 1, ${timestamp}, NULL, ${timestamp}),
+          (${roomId}, ${botId}, 'active', 1, ${timestamp}, NULL, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+        ) VALUES (
+          'room-msg-src', 'room', ${roomId}, 'room_message', ${roomId}, 'msg-1',
+          'bot', ${botId}, 1, 'room-msg-digest', 'committed', ${timestamp}, NULL
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_messages (
+          message_id, room_id, seq, author_kind, author_bot_id, source_id, revision,
+          publication_status, body_text, created_at, updated_at
+        ) VALUES (
+          'msg-1', ${roomId}, 1, 'bot', ${botId}, 'room-msg-src', 1,
+          'committed', 'Posted chart to room', ${timestamp}, ${timestamp}
+        )
+      `;
+
+      // Seed html_render turn items & real attachment files on disk for Bot A private, Room, and Bot B.
+      const mainAttId = `${toSafeThreadAttachmentSegment(mainCaller.threadId)}-00000000-0000-4000-8000-000000000001`;
+      const forkAttId = `${toSafeThreadAttachmentSegment(forkThreadId)}-00000000-0000-4000-8000-000000000002`;
+      const roomAttId = `${toSafeThreadAttachmentSegment(roomThreadId)}-00000000-0000-4000-8000-000000000003`;
+      const otherAttId = `${toSafeThreadAttachmentSegment(otherThreadId)}-00000000-0000-4000-8000-000000000004`;
+
+      const mainAttFile = path.join(config.attachmentsDir, `${mainAttId}.html`);
+      const forkAttFile = path.join(config.attachmentsDir, `${forkAttId}.html`);
+      const roomAttFile = path.join(config.attachmentsDir, `${roomAttId}.html`);
+      const otherAttFile = path.join(config.attachmentsDir, `${otherAttId}.html`);
+      for (const file of [mainAttFile, forkAttFile, roomAttFile, otherAttFile]) {
+        yield* fs.writeFileString(file, "<html><body>chart</body></html>");
+      }
+
+      const seedHtmlItem = (turnItemId: string, threadId: ThreadId, attachmentId: string) => sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
+        ) VALUES (
+          ${turnItemId},
+          ${threadId},
+          1,
+          'tool_call',
+          'completed',
+          ${timestamp},
+          ${JSON.stringify({
+            toolName: "mcp__exodus__html_render",
+            output: [
+              {
+                type: "text",
+                text: JSON.stringify({ htmlRender: { attachmentId, title: "Chart", height: 240 } }),
+              },
+            ],
+          })}
+        )
+      `;
+      yield* seedHtmlItem("ti-main", mainCaller.threadId, mainAttId);
+      yield* seedHtmlItem("ti-fork", forkThreadId, forkAttId);
+      yield* seedHtmlItem("ti-room", roomThreadId, roomAttId);
+      yield* seedHtmlItem("ti-other", otherThreadId, otherAttId);
+
+      const service = yield* RichContentService;
+      const mainViewId = RichViewId.make("view-a-main");
+      const forkViewId = RichViewId.make("view-a-fork");
+      const roomViewId = RichViewId.make("view-a-room");
+      const otherViewId = RichViewId.make("view-b-main");
+
+      yield* service.createView({
+        viewId: mainViewId,
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        components: [sampleChecklist],
+      });
+      yield* service.createView({
+        viewId: forkViewId,
+        author: { kind: "bot", botId, originBindingId: forkBindId },
+        conversationId: forkConvId,
+        components: [sampleChecklist],
+      });
+      yield* service.createView({
+        viewId: roomViewId,
+        author: { kind: "bot", botId, originBindingId: roomBindId },
+        conversationId: roomConvId,
+        roomId,
+        components: [sampleChecklist],
+      });
+      yield* service.createView({
+        viewId: otherViewId,
+        author: { kind: "bot", botId: botB, originBindingId: otherBindId },
+        conversationId: otherConvId,
+        components: [sampleChecklist],
+      });
+
+      yield* service.submitAction({
+        envelope: {
+          channel: "server",
+          actionId: RichActionId.make("act-a-main"),
+          viewId: mainViewId,
+          sourceVersion: EntityVersion.make(1),
+          componentId: RichComponentId.make("choice-main"),
+          actionKind: "choice_submit",
+          payload: { selectedOptionIds: ["opt-a"] },
+        },
+      });
+      yield* service.submitAction({
+        envelope: {
+          channel: "server",
+          actionId: RichActionId.make("act-a-room"),
+          viewId: roomViewId,
+          sourceVersion: EntityVersion.make(1),
+          componentId: RichComponentId.make("choice-main"),
+          actionKind: "choice_submit",
+          payload: { selectedOptionIds: ["opt-a"] },
+        },
+      });
+
+      const cleanup = yield* service.cleanupForBot(botId);
+      expect(cleanup.deletedViewCount).toBe(2);
+      expect(cleanup.deletedReceiptCount).toBe(1);
+      expect(cleanup.cleanedThreadCount).toBe(2);
+      expect([...cleanup.deletedAttachmentThreadIds].sort()).toEqual(
+        [mainCaller.threadId, forkThreadId].sort(),
+      );
+
+      // Private Bot A views and HTML attachments are gone.
+      expect((yield* service.replayView({ viewId: mainViewId })).kind).toBe("not_found");
+      expect((yield* service.replayView({ viewId: forkViewId })).kind).toBe("not_found");
+      expect(yield* fs.exists(mainAttFile)).toBe(false);
+      expect(yield* fs.exists(forkAttFile)).toBe(false);
+
+      // Shared Room views, messages, receipts, and Room HTML attachments are preserved.
+      const roomViewRows = yield* sql<{ readonly viewId: string }>`
+        SELECT view_id AS viewId FROM exodus_ui_views WHERE view_id = ${roomViewId}
+      `;
+      expect(roomViewRows).toHaveLength(1);
+      const roomMsgRows = yield* sql<{ readonly messageId: string }>`
+        SELECT message_id AS messageId FROM exodus_room_messages WHERE room_id = ${roomId}
+      `;
+      expect(roomMsgRows).toHaveLength(1);
+      expect(yield* fs.exists(roomAttFile)).toBe(true);
+
+      // Other Bot views and HTML attachments remain untouched.
+      expect((yield* service.replayView({ viewId: otherViewId })).kind).toBe("ready");
+      expect(yield* fs.exists(otherAttFile)).toBe(true);
+
+      // cleanupForConversation deletes conversation-scoped Room view, receipt, and attachment cleanly.
+      const convCleanup = yield* service.cleanupForConversation(roomConvId);
+      expect(convCleanup.deletedViewCount).toBe(1);
+      expect(convCleanup.deletedReceiptCount).toBe(1);
+      expect(yield* fs.exists(roomAttFile)).toBe(false);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          dbServiceLayer,
+          ServerConfig.layerTest(process.cwd(), { prefix: "exodus-rich-cleanup-" }),
+        ).pipe(Layer.provideMerge(NodeServices.layer)),
+      ),
+    ),
+);
