@@ -153,31 +153,6 @@ export const OrchestratorV2Error = Schema.Union([
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
-// The shared command schemas still decode guest writes. Reject them before intake or queue effects.
-export function rejectGuestMessageWrites(command: OrchestrationV2ServerCommand) {
-  const context =
-    command.type === "thread.create"
-      ? command.initialMessage?.context
-      : "context" in command
-        ? command.context
-        : undefined;
-  if (
-    command.type === "thread.guest-message.submit" ||
-    command.type === "thread.guest-message.dismiss" ||
-    (command.type === "message.dispatch" && command.guestMessageId !== undefined) ||
-    context?.guest !== undefined
-  ) {
-    return Effect.fail(
-      new OrchestratorCommandRejectedError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "Guest shares are read-only.",
-      }),
-    );
-  }
-  return Effect.void;
-}
-
 export const mapDispatchError =
   (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, OrchestratorDispatchError, R> =>

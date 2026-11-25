@@ -22,7 +22,6 @@ import {
 } from "../../identity/baseSchemas.ts";
 import { ChatAttachment } from "../../content/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../content/composerContext.ts";
-import { ThreadGuestShare } from "../../environment/guestShare.ts";
 import { ThreadIssueLink } from "../../source-control/issue.ts";
 import { ModelSelection } from "../../providers/modelSelection.ts";
 import { ProviderInstanceId } from "../../identity/providerInstance.ts";
@@ -96,7 +95,6 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
-  guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),

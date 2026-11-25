@@ -6,7 +6,6 @@ import {
   CheckpointScopeId,
   CommandId,
   EnvironmentId,
-  GuestMessageId,
   MessageId,
   NodeId,
   NonNegativeInt,
@@ -59,8 +58,6 @@ export const OrchestrationV2ExecutionCommandMembers = [
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
     notification: Schema.optional(OrchestrationV2Notification),
-    /** Sends this pending guest message; the server uses the guest's text, not `text`. */
-    guestMessageId: Schema.optional(GuestMessageId),
     ...OrchestrationV2CreationFields,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),

@@ -2,7 +2,6 @@ import type { ProjectThreadAwarenessV2Input } from "@exodus/shared/agentAwarenes
 import {
   idleCompactionOf,
   orchestrationV2RunWorkStartedAt,
-  pendingGuestMessageCount,
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2OlderSettledCount,
@@ -102,7 +101,6 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "archivedAt"
     | "snoozedUntil"
     | "snoozedAt"
-    | "pendingGuestMessageCount"
     | "activeRunId"
     | "latestRunId"
     | "hasActionableProposedPlan"
@@ -472,7 +470,6 @@ export function shellFromState(input: {
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
-    pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -514,7 +511,6 @@ export function agentAwarenessThreadFromState(state: ShellThreadState): AgentAwa
     archivedAt: state.thread.archivedAt,
     snoozedUntil: state.thread.snoozedUntil ?? null,
     snoozedAt: state.thread.snoozedAt ?? null,
-    pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
     activeRunId: state.activeRunId,
     latestRunId: state.latestRunId,
     hasActionableProposedPlan: state.hasActionableProposedPlan,

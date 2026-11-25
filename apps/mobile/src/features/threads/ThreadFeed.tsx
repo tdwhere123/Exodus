@@ -40,7 +40,6 @@ import {
   ThreadHandoffRow,
   ThreadModelSwitchDivider,
 } from "./thread-handoff-row";
-import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -1132,7 +1131,7 @@ function UserMessageVideo(props: {
   );
 }
 
-/** A message's files as its bubble shows them; a guest's waiting message uses it too. */
+/** A message's files as its bubble shows them. */
 function MessageAttachmentList(props: {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly environmentId: EnvironmentId;
@@ -2325,7 +2324,7 @@ function renderFeedEntry(
             : [],
         ),
       );
-      const standaloneMedia = foldRowId === null && presentation.attribution !== "guest";
+      const standaloneMedia = foldRowId === null;
       const mediaAttachments = standaloneMedia ? attachments.filter(isMediaAttachment) : [];
       const visibleAttachments = attachments.filter(
         (attachment) =>
@@ -2362,9 +2361,6 @@ function renderFeedEntry(
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
               {m(msg("Sent by T3 Code"))}
             </Text>
-          ) : null}
-          {presentation.guestName !== undefined ? (
-            <GuestMessageName name={presentation.guestName} />
           ) : null}
           {mediaAttachments.length + pendingMedia.length > 0 ? (
             <View
@@ -2426,7 +2422,6 @@ function renderFeedEntry(
                       : null),
               }}
             >
-              {presentation.attribution === "guest" ? <GuestBubbleTint /> : null}
               {foldRowId !== null ? (
                 <AgentMessageFoldHeader
                   environmentId={senderRef?.environmentId ?? props.environmentId}
@@ -2606,7 +2601,7 @@ function renderFeedEntry(
                 <UserMessageCopyButton
                   text={presentation.text}
                   onCopy={
-                    message.context && presentation.attribution !== "guest"
+                    message.context
                       ? () =>
                           writeComposerContextClipboard(message.text, {
                             version: 1,

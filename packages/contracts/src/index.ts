@@ -38,8 +38,6 @@ export * from "./source-control/issue.ts";
 export * from "./orchestration/orchestrationDispatch.ts";
 export * from "./orchestration/orchestrationProject.ts";
 export * from "./orchestration/v2/orchestrationV2.ts";
-export * from "./environment/guestShare.ts";
-export * from "./environment/guestStream.ts";
 export * from "./transport/applicationEvent.ts";
 export * from "./orchestration/orchestratorMcp.ts";
 export * from "./environment/peerLink.ts";

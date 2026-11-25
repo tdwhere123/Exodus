@@ -6,7 +6,6 @@ import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../exodus/context/personaLoader.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./reactions/UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Layer from "effect/Layer";
@@ -403,9 +402,6 @@ export const layerProduction = Layer.mergeAll(
   layerWorkflowsProvided,
   layerScratchThreadPromotionProvided,
   layerSecretRequestsProvided,
-  GuestShareService.layer.pipe(
-    Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
-  ),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(
       Layer.mergeAll(

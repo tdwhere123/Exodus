@@ -1,11 +1,6 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
-import {
-  GuestShareCreateError,
-  GuestShareCreateInput,
-  GuestShareCreateResult,
-} from "../../environment/guestShare.ts";
 import { EnvironmentAuthorizationError } from "../../identity/auth.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "../../identity/secretRequest.ts";
 import {
@@ -167,12 +162,6 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
-const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
-  payload: GuestShareCreateInput,
-  success: GuestShareCreateResult,
-  error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
-});
-
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -197,7 +186,6 @@ const WsScheduledTasksGetWebhookDeliveryRpc = Rpc.make(
 );
 
 export const delegationRpcs = [
-  WsGuestShareCreateRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,

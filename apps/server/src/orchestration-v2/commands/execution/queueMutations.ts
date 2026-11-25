@@ -573,10 +573,6 @@ export function makeQueueMutationCommands({
     ) {
       return yield* reject(command, "Automatic completion deliveries cannot be edited.");
     }
-    // Keep persisted guest-attributed messages consistent with the text clients display.
-    if (queuedMessage.context?.guest !== undefined) {
-      return yield* reject(command, "A guest's message cannot be edited. Cancel it instead.");
-    }
     const editProblem =
       queuedRun.outputSchema === undefined
         ? null

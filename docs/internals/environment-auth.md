@@ -45,20 +45,6 @@ call. Only an unexpired, unrevoked row moves, so an idle link still ends after
 30 days and a revoke is final. Other MCP clients keep the fixed 30 days their
 token carries.
 
-### Guest links are not sessions
-
-A [guest link](../user/guest-links.md) gives one browser read-only access to one
-thread. Its invite token is an HMAC of the share id under a server key (resolving
-the thread on redemption), and its session cookie is an HMAC of claims containing
-both the thread and share ids
-([GuestShareService](../../apps/server/src/guest/GuestShareService.ts)),
-so nothing secret is stored. The share in the thread projection is the only
-state: replacing, closing, or archiving it revokes every token, and the
-orchestrator's serial commands make each link redeemable once. Guest
-tokens never enter `SessionStore`, so no RPC, WebSocket, or MCP path can accept
-one. Guest routes also require T3 Connect to still serve the link's hostname;
-the request's Host header is not checked, because a LAN client can forge it.
-
 ### MCP clients are a separate audience
 
 Agents T3 Code did not launch sign in to `/mcp` through a narrow OAuth

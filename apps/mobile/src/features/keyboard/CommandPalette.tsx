@@ -52,7 +52,6 @@ import {
 } from "../../state/entities";
 import { useThreadSearch } from "../../state/queries";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
-import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useWorkspaceEnvironments } from "../../state/workspace";
@@ -268,7 +267,6 @@ export function CommandPalette(props: {
     query.startsWith(">") ? "" : query,
     environmentLabels === undefined ? {} : { environmentLabels },
   );
-  const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = new Map(
     search.matches
       .filter((match) => match.source === "user" || match.source === "assistant")
@@ -375,15 +373,6 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
-      if (canShareWithGuest) {
-        actions.push({
-          key: "shareWithGuest",
-          kind: "action",
-          title: gt("Share with guest"),
-          searchTerms: ["share", "guest", "invite", "link", "teammate"],
-          run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
-        });
-      }
     }
     const openProjects = projects.filter((project) => project.archivedAt == null);
     const projectItems: CommandPaletteItem[] = [
@@ -460,7 +449,6 @@ export function CommandPalette(props: {
     activeThread,
     activeThreadRef,
     environments.length,
-    canShareWithGuest,
     navigation,
     projects,
     runCommand,

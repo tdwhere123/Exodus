@@ -192,21 +192,6 @@ describe("resolveThreadListV2Status", () => {
     expect(resolveThreadListV2RowStatus({ ...failed, lastVisitedAt: null })).toBe("failed");
   });
 
-  it("keeps the actual status with a historical guest message", () => {
-    const runId = RunId.make("guest-history-run");
-    const thread = presentThreadShell(
-      environmentId,
-      decodeThreadShell(
-        makeRawThreadShell({ status: "running", activeRunId: runId, latestRunId: runId }),
-      ),
-    );
-    const guest = { ...thread, pendingGuestMessageCount: 1 };
-
-    expect(resolveThreadListV2Status(guest)).toBe("working");
-    expect(resolveThreadListV2Status({ ...guest, hasPendingUserInput: true })).toBe("input");
-    expect(resolveThreadListV2Status({ ...guest, hasPendingApprovals: true })).toBe("approval");
-  });
-
   it.each([
     { roster: "dev server", task: { kind: "command" }, status: "ready" },
     { roster: "dev server watchdog", task: { kind: "monitor" }, status: "ready" },

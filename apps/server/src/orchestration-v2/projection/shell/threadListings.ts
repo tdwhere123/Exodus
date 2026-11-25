@@ -2,7 +2,6 @@ import {
   EnvironmentId,
   ProjectId,
   ThreadId,
-  type GuestShareId,
   type OrchestrationV2ThreadLinkMetadata,
 } from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
@@ -310,18 +309,6 @@ export function makeThreadListings(deps: {
     >;
   }, Effect.mapError(shellSnapshotReadError));
 
-  const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
-    shareId: GuestShareId,
-  ) {
-    const rows = yield* sql<{ readonly thread_id: string }>`
-        SELECT thread_id
-        FROM orchestration_v2_projection_threads
-        WHERE json_extract(payload_json, '$.guestShare.id') = ${shareId}
-        LIMIT 1
-      `;
-    return rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id);
-  }, Effect.mapError(shellSnapshotReadError));
-
   const listOlderSettledThreads: (
     query: OlderSettledThreadsQuery,
   ) => Effect.Effect<OlderSettledThreadsListing, ProjectionStoreV2Error> = Effect.fn(
@@ -382,7 +369,6 @@ export function makeThreadListings(deps: {
     listActiveThreads,
     getThreadLinkMetadata,
     getThreadTitles,
-    findGuestShareThreadId,
     listOlderSettledThreads,
   };
 }

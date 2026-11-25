@@ -38,7 +38,6 @@ import {
   normalizeRejectedDispatchError,
   OrchestratorDispatchError,
   OrchestratorThreadAboveModeLimitError,
-  rejectGuestMessageWrites,
 } from "./errors.ts";
 
 const commandId = CommandId.make("cmd:plan-test");
@@ -387,16 +386,6 @@ describe("commands/dispatchPlan", () => {
         dispatchError,
       );
       assert.equal(normalized._tag, "OrchestratorCommandRejectedError");
-
-      const guestRejected = yield* Effect.exit(
-        rejectGuestMessageWrites({
-          type: "thread.guest-message.dismiss",
-          commandId,
-          threadId,
-          guestMessageId: "guest:1" as never,
-        }),
-      );
-      assert.isTrue(Exit.isFailure(guestRejected));
 
       const claimedSubagentEvent: OrchestrationV2StoredEvent = {
         sequence: 1,

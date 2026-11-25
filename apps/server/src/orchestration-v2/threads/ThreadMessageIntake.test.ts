@@ -8,7 +8,6 @@ import {
   ChatAttachmentId,
   CommandId,
   EventId,
-  GuestMessageId,
   MessageId,
   RunId,
   RuntimeRequestId,
@@ -31,7 +30,6 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import {
   OrchestratorCommandPreviouslyRejectedError,
-  OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
 } from "../commands/Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -375,35 +373,6 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
         entry.startsWith("thread-retry-"),
       ),
     ).toHaveLength(2);
-  }).pipe(Effect.provide(layerIntakeTest)),
-);
-
-it.effect("rejects a guest send before looking up its thread or claiming attachments", () =>
-  Effect.gen(function* () {
-    const error = yield* dispatchCommand({
-      type: "message.dispatch",
-      commandId: CommandId.make("send-guest-message"),
-      threadId: ThreadId.make("thread-guest"),
-      messageId: MessageId.make("message-guest"),
-      guestMessageId: GuestMessageId.make("guest-message:one"),
-      text: "Hello",
-      attachments: [
-        {
-          type: "image",
-          id: ChatAttachmentId.make(createPendingAttachmentId()!),
-          name: "screen.png",
-          mimeType: "image/png",
-          sizeBytes: 3,
-        },
-      ],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "user",
-      creationSource: "web",
-    }).pipe(
-      Effect.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
-      Effect.flip,
-    );
-    expect(error).toBeInstanceOf(OrchestratorCommandRejectedError);
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 

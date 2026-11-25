@@ -138,15 +138,6 @@ describe("createInboxReturnTracker", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("keeps the working grace when a historical guest message is present", () => {
-    const tracker = createInboxReturnTracker();
-    const idle = { ...thread("a", false), pendingGuestMessageCount: 1 };
-    tracker.observe([thread("a", true)]);
-    tracker.observe([idle]);
-    expect(tracker.isWorking(idle)).toBe(true);
-    expect(tracker.returnedAt(idle)).toBeUndefined();
-  });
-
   it.each(["interrupted", "cancelled", "rolled_back"] as const)(
     "holds a %s run, because the server can still settle it",
     (status) => {

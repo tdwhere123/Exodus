@@ -1,6 +1,5 @@
 import {
   NodeId,
-  pendingGuestMessageCount,
   RunId,
   ThreadId,
   type OrchestrationV2AppThread,
@@ -83,7 +82,6 @@ export type ProjectionSettlementCandidate = Pick<
   | "activityRunStatus"
   | "pendingRuntimeRequest"
   | "pendingBackgroundTasks"
-  | "pendingGuestMessageCount"
 > &
   Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
     readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
@@ -598,7 +596,6 @@ export function makeRecoveryQueries(
                 activityRunStatus: null,
                 activityRunStartedAt: null,
                 pendingRuntimeRequest: null,
-                pendingGuestMessageCount: pendingGuestMessageCount(thread.guestShare),
                 pendingBackgroundTasks: derivePendingBackgroundWork({
                   latestRun:
                     latestRunId === null || status === "idle"

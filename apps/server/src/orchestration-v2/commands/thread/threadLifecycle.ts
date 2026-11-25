@@ -14,14 +14,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as Result from "effect/Result";
 
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
-import {
-  decideGuestShareCommand,
-  releasedGuestAttachmentIds,
-  type GuestShareCommand,
-} from "../../policy/GuestShareDecider.ts";
 import type { ProjectStoreV2 } from "../../projects/ProjectStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { planThreadDeletion } from "../ThreadDeletion.ts";
@@ -94,26 +88,6 @@ export const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV
       task.childThreadId !== null &&
       isOrchestrationV2WorkActive(task.status),
   );
-
-export function releaseGuestAttachments(
-  command: { readonly commandId: CommandId; readonly threadId: ThreadId },
-  before: OrchestrationV2AppThread["guestShare"],
-  after: OrchestrationV2AppThread["guestShare"],
-  effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-) {
-  const attachmentIds = releasedGuestAttachmentIds(before ?? null, after ?? null);
-  return attachmentIds.length === 0
-    ? Effect.void
-    : Ref.update(effects, (existing) => [
-        ...existing,
-        {
-          id: `effect:${command.commandId}:guest-attachment.cleanup`,
-          commandId: command.commandId,
-          threadId: command.threadId,
-          request: { type: "attachment.cleanup", attachmentIds, skipReferenced: true },
-        } satisfies PendingOrchestrationEffectV2,
-      ]);
-}
 
 export interface ThreadLifecycleCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
@@ -268,38 +242,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
         },
       });
     }
-  });
-
-  const dispatchGuestShare = Effect.fn("orchestrationV2.dispatch.guestShare")(function* (
-    command: GuestShareCommand,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-  ) {
-    const projection = yield* projectionStore
-      .getThreadRecords(command.threadId, [])
-      .pipe(mapProjectionError(command.threadId));
-    const thread = projection.thread;
-    const now = yield* DateTime.now;
-    const decided =
-      thread.deletedAt !== null
-        ? Result.fail(`Thread ${command.threadId} is deleted.`)
-        : decideGuestShareCommand({ thread, command, now });
-    if (Result.isFailure(decided)) {
-      return yield* rejectDispatch(command, decided.failure);
-    }
-    if (decided.success === thread) return;
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "thread.guest-share-updated",
-      threadId: command.threadId,
-      providerInstanceId: thread.providerInstanceId,
-      occurredAt: now,
-      payload: decided.success,
-    });
-    yield* releaseGuestAttachments(command, thread.guestShare, decided.success.guestShare, effects);
   });
 
   const dispatchThreadProjectAdoptFolder = Effect.fn(
@@ -503,7 +445,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
       ...thread,
       archivedAt: now,
       titleRegeneration: null,
-      guestShare: null,
       pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
       updatedAt: now,
     };
@@ -518,7 +459,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
       occurredAt: now,
       payload: updatedThread,
     });
-    yield* releaseGuestAttachments(command, thread.guestShare, updatedThread.guestShare, effects);
     yield* cancelArchivedThreadWork(command, now, events);
     yield* closePendingLinkRequests({ command, events, threadId: command.threadId, now });
     if (liveSessions.length > 0) {
@@ -766,7 +706,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     dispatchThreadAutoSettle,
     dispatchThreadDelete,
     dispatchThreadArchiveCascade,
-    dispatchGuestShare,
     dispatchThreadProjectAdoptFolder,
     dispatchThreadMutation,
   };

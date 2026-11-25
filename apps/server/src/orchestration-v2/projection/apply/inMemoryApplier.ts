@@ -146,7 +146,6 @@ export function applyToProjection(
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":
     case "thread.provider-switched":
-    case "thread.guest-share-updated":
       return {
         ...base,
         thread: event.payload,

@@ -16,7 +16,6 @@ import {
 } from "../rightPanelStore";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import { setMarkdownTaskChecked } from "@exodus/shared/markdownTaskEdits";
-import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
@@ -105,6 +104,25 @@ vi.mock(import("../remoteOpen"), async (original) => ({
   ...(await original()),
   useRemoteOpenResolution: () => ({ state: { mode: "local-exec" }, isResolved: true }) as never,
 }));
+const mockAssetUrls = vi.hoisted(() => new Map<string, string>());
+vi.mock(import("../assets/assetUrls"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useAssetUrlState: ((
+      environmentId: EnvironmentId | null,
+      resource: { readonly _tag?: string; readonly path?: string } | null,
+    ) => {
+      if (resource?._tag === "media-file" && typeof resource.path === "string") {
+        const url = mockAssetUrls.get(resource.path);
+        if (url !== undefined) {
+          return { _tag: "Success" as const, url, expiresAt: Number.MAX_SAFE_INTEGER };
+        }
+      }
+      return actual.useAssetUrlState(environmentId, resource as never);
+    }) as never,
+  };
+});
 const { renderDiagram } = vi.hoisted(() => ({
   renderDiagram: vi.fn<(source: string) => Promise<string> | undefined>(),
 }));
@@ -179,6 +197,7 @@ it("keeps compact audio playback loaded across signed URL renewals", async () =>
 function setup() {
   appearance.value = "light";
   parsedSources.length = 0;
+  mockAssetUrls.clear();
   settingsOverrides.mathRenderingEnabled = false;
   renderDiagram.mockReset();
   threadWorktrees.clear();
@@ -236,36 +255,23 @@ it("shows unavailable audio when a workspace embed has no thread", async () => {
   expect(screen.container.querySelector("audio")).toBeNull();
 });
 
-it("loads a host image through the page's own route when there is no environment", async () => {
+it("loads the <picture> source for the current theme", async () => {
   setup();
   const pixel =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-  const hostImageUrl = vi.fn((_path: string) => pixel);
+  mockAssetUrls.set("/work/dark.png", `${pixel}#/work/dark.png`);
+  mockAssetUrls.set("/work/light.png", `${pixel}#/work/light.png`);
   await using screen = await render(
-    <HostImageUrlContext value={hostImageUrl}>
-      <ChatMarkdown cwd={undefined} text="![Shot](</work/my shot.png>)" />
-    </HostImageUrlContext>,
-  );
-  await expect.element(screen.getByAltText("Shot")).toHaveAttribute("src", pixel);
-  expect(new Set(hostImageUrl.mock.calls.map(([path]) => path))).toEqual(
-    new Set(["/work/my shot.png"]),
-  );
-});
-
-it("loads the <picture> source for the current theme through the image route", async () => {
-  setup();
-  const pixel =
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-  const hostImageUrl = (path: string) => `${pixel}#${path}`;
-  await using screen = await render(
-    <HostImageUrlContext value={hostImageUrl}>
-      <ChatMarkdown
-        cwd={undefined}
-        text={
-          '<picture><source media="(prefers-color-scheme: dark)" srcset="/work/dark.png"><img src="/work/light.png" alt="Shot"></picture>'
-        }
-      />
-    </HostImageUrlContext>,
+    <ChatMarkdown
+      cwd={undefined}
+      threadRef={{
+        environmentId: EnvironmentId.make("env-1"),
+        threadId: ThreadId.make("thread-1"),
+      }}
+      text={
+        '<picture><source media="(prefers-color-scheme: dark)" srcset="/work/dark.png"><img src="/work/light.png" alt="Shot"></picture>'
+      }
+    />,
   );
   await expect
     .element(screen.getByAltText("Shot"))
@@ -285,16 +291,19 @@ it("sizes a raw HTML image by width and height written with px units", async () 
   const largeImage = `data:image/svg+xml,${encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>',
   )}`;
+  mockAssetUrls.set("/work/spinner.gif", largeImage);
   await using screen = await render(
-    <HostImageUrlContext value={() => largeImage}>
-      <ChatMarkdown
-        cwd={undefined}
-        parseRawHtml
-        text={
-          '### PR Review in progress <img src="/work/spinner.gif" alt="spinner" width="14px" height="7px" />'
-        }
-      />
-    </HostImageUrlContext>,
+    <ChatMarkdown
+      cwd={undefined}
+      threadRef={{
+        environmentId: EnvironmentId.make("env-1"),
+        threadId: ThreadId.make("thread-1"),
+      }}
+      parseRawHtml
+      text={
+        '### PR Review in progress <img src="/work/spinner.gif" alt="spinner" width="14px" height="7px" />'
+      }
+    />,
   );
   const image = screen.getByAltText("spinner");
   await expect.element(image).toHaveAttribute("src", largeImage);

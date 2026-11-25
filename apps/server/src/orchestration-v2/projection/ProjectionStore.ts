@@ -2,7 +2,6 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import type {
   CheckpointId,
   CheckpointScopeId,
-  GuestShareId,
   MessageId,
   NodeId,
   OrchestrationV2AppThread,
@@ -276,10 +275,6 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, ProjectionStoreV2Error>;
-  /** The thread whose current guest share has this id. Scans thread rows; only redeem uses it. */
-  readonly findGuestShareThreadId: (
-    shareId: GuestShareId,
-  ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
   readonly getThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>;
@@ -609,7 +604,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       readShellSnapshot: readOnReader(shellQueries.readShellSnapshot),
       listOlderSettledThreads: readOnReader(threadListings.listOlderSettledThreads),
       getThreadShell: readOnReader(shellQueries.getThreadShell),
-      findGuestShareThreadId: readOnReader(threadListings.findGuestShareThreadId),
       getThread: readOnReader(controlQueries.getThread),
       findThread: readOnReader(controlQueries.findThread),
       findThreadLineage: readOnReader(controlQueries.findThreadLineage),

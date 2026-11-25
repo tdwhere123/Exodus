@@ -102,7 +102,6 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   incoming: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
-  yield* Orchestrator.rejectGuestMessageWrites(incoming);
   const command =
     incoming.type === "queued-run.edit" && !sender.managesProviders
       ? yield* withQueuedAttachmentsOnSignOutText(incoming)

@@ -310,7 +310,6 @@ describe("resolveSidebarThreadStatus", () => {
       [{ ...idle, hasPendingUserInput: true }, "Needs your input"],
       [{ ...idle, runtime: { ...runtime, status: "preparing" as const } }, "Working"],
       [{ ...idle, runtime }, "Working"],
-      [{ ...idle, runtime, pendingGuestMessageCount: 1 }, "Working"],
       [{ ...idle, runtime, blockedOnThreadWait: true }, "Working"],
       [{ ...idle, runtime: { ...runtime, status: "idle" as const } }, null],
       [{ ...idle, runtime: { ...runtime, status: "failed" as const } }, null],
@@ -467,13 +466,6 @@ describe("resolveThreadStatusPill", () => {
       updatedAt: "2026-03-09T10:00:00.000Z",
     },
   };
-
-  it("keeps the actual status and folder dot with a historical guest message", () => {
-    const thread = { ...baseThread, pendingGuestMessageCount: 1 };
-    expect(resolveSidebarThreadStatus(thread)).toBe("working");
-    expect(resolveThreadStatusPill({ thread })).toMatchObject({ label: "Working" });
-    expect(resolveSidebarFolderDot([thread])).toBe("working");
-  });
 
   it("shows an active thread wait without a pulse and resumes Working when it ends", () => {
     const blocked = { ...baseThread, blockedOnThreadWait: true };

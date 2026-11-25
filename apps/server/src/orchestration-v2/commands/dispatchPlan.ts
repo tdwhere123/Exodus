@@ -83,11 +83,6 @@ export function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId
     case "thread.archive":
     case "thread.unarchive":
     case "thread.delete":
-    case "thread.guest-share.open":
-    case "thread.guest-share.redeem":
-    case "thread.guest-share.close":
-    case "thread.guest-message.submit":
-    case "thread.guest-message.dismiss":
     case "thread.settle":
     case "thread.auto-settle":
     case "thread.unsettle":
@@ -317,8 +312,6 @@ function allowsEmptyCommandEvents(command: OrchestrationV2ServerCommand): boolea
     command.type === "thread.interrupt.unresponsive" ||
     command.type === "thread.stop" ||
     command.type === "subagent.stop" ||
-    // Closing a share again, or after it ended, is not an error.
-    command.type === "thread.guest-share.close" ||
     (command.type === "thread.delete" && command.onlyIfUnused === true)
   );
 }

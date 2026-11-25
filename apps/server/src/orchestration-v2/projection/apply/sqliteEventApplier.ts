@@ -498,7 +498,6 @@ export function makeSqliteEventApplier(deps: {
           case "thread.interaction-mode-updated":
           case "thread.model-selection-updated":
           case "thread.provider-switched":
-          case "thread.guest-share-updated":
             yield* upsertThreadRow(event.payload);
             break;
           case "run.created":

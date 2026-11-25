@@ -543,15 +543,6 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
             ),
           ),
       );
-      // A guest's waiting files are pending uploads that no message row holds yet.
-      const guestFiles = yield* sql<{ id: string }>`
-        SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
-        FROM orchestration_v2_projection_threads AS thread,
-          json_each(thread.payload_json, '$.guestShare.messages') AS message,
-          json_each(message.value, '$.attachments') AS attachment
-        WHERE thread.thread_id = ${threadId}
-          AND json_extract(message.value, '$.status') = 'pending'
-      `;
       return [
         ...new Set([
           ...(yield* unshownRunAttachmentIds(
@@ -559,7 +550,6 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
             options?.includeShownByLiveFork ? -1 : afterRun(own.with_fork),
             Number.MAX_SAFE_INTEGER,
           )),
-          ...guestFiles.map((row) => row.id),
           ...released.flat(),
         ]),
       ];

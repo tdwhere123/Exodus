@@ -197,16 +197,6 @@ export interface FixtureIds {
   readonly projectId: ProjectId;
 }
 
-export const CODEX_MODEL_SELECTION = {
-  instanceId: ProviderInstanceId.make("codex"),
-  model: "gpt-6-luna",
-} satisfies ModelSelection;
-
-export const CLAUDE_MODEL_SELECTION = {
-  instanceId: ProviderInstanceId.make("claudeAgent"),
-  model: "claude-sonnet-4-6",
-} satisfies ModelSelection;
-
 export const GROK_MODEL_SELECTION = {
   instanceId: ProviderInstanceId.make("grok"),
   model: "grok-build",

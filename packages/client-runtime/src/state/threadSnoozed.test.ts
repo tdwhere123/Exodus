@@ -78,13 +78,6 @@ function makeQueuedTurnShell(overrides: Partial<QueuedTurnShell> = {}): QueuedTu
 }
 
 describe("effectiveSnoozed", () => {
-  it("allows snoozing and stays snoozed with a historical guest message", () => {
-    const shell = { ...makeShell({ snoozedUntil: FUTURE_WAKE }), pendingGuestMessageCount: 1 };
-    expect(canSnooze(shell, { now: NOW })).toBe(true);
-    expect(effectiveSnoozed(shell, { now: NOW })).toBe(true);
-    expect(threadWokeAt(shell, { now: NOW })).toBeNull();
-  });
-
   it("never hides on malformed wake data", () => {
     expect(effectiveSnoozed(makeShell({ snoozedUntil: "not-a-date" }), { now: NOW })).toBe(false);
   });

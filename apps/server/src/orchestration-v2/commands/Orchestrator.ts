@@ -71,7 +71,6 @@ import {
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   type OrchestratorV2Error,
-  rejectGuestMessageWrites,
 } from "./errors.ts";
 import { startOrchestratorReactions } from "./reactions.ts";
 import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
@@ -90,7 +89,6 @@ export {
   OrchestratorProviderSelectionBusyError,
   OrchestratorThreadAboveModeLimitError,
   OrchestratorV2Error,
-  rejectGuestMessageWrites,
 } from "./errors.ts";
 export { threadHasUnfinishedWork } from "./thread/threadLifecycle.ts";
 
@@ -487,7 +485,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
-    yield* rejectGuestMessageWrites(command);
     const lockStrategy = resolveCommandDispatchLockStrategy(command);
     const dispatch = threadDispatch.withLock(
       commandThreadId(command),

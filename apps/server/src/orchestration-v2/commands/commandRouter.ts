@@ -456,7 +456,6 @@ export function makeCommandRouter({
     dispatchThreadDelete,
     dispatchThreadArchiveCascade,
     dispatchThreadCreate,
-    dispatchGuestShare,
     dispatchThreadProjectAdoptFolder,
     dispatchThreadMutation,
   } = makeThreadLifecycleCommands({
@@ -542,11 +541,6 @@ export function makeCommandRouter({
         break;
       case "thread.pull-request-watch.sync":
         yield* dispatchPullRequestWatchSync(command, events, effects);
-        break;
-      case "thread.guest-share.open":
-      case "thread.guest-share.redeem":
-      case "thread.guest-share.close":
-        yield* dispatchGuestShare(command, events, effects);
         break;
       case "provider-session.detach":
         yield* dispatchProviderSessionDetach(command, events, effects);

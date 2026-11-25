@@ -1,8 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
-  GuestMessageId,
-  GuestShareId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -16,7 +14,6 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
-  type ThreadGuestShare,
 } from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,7 +25,6 @@ import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts
 import {
   hasRunningDelegatedTasks,
   makeThreadLifecycleCommands,
-  releaseGuestAttachments,
   threadHasUnfinishedWork,
 } from "./threadLifecycle.ts";
 import {
@@ -168,64 +164,12 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
     );
   });
 
-  it.effect("queues skipReferenced attachment cleanup only for orphaned guest attachments", () =>
-    Effect.gen(function* () {
-      const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
-      const before: ThreadGuestShare = {
-        id: GuestShareId.make("share:1"),
-        host: "host.test",
-        createdAt: DateTime.formatIso(now),
-        expiresAt: DateTime.formatIso(DateTime.add(now, { hours: 1 })),
-        guestName: "Guest",
-        messages: [
-          {
-            id: GuestMessageId.make("gm:pending"),
-            status: "pending",
-            text: "pending",
-            submittedAt: DateTime.formatIso(now),
-            attachments: [
-              {
-                type: "file",
-                id: "att:orphan",
-                name: "orphan.txt",
-                mimeType: "text/plain",
-                sizeBytes: 4,
-              },
-            ],
-          },
-          {
-            id: GuestMessageId.make("gm:sent"),
-            status: "sent",
-            text: "sent",
-            submittedAt: DateTime.formatIso(now),
-            attachments: [
-              {
-                type: "file",
-                id: "att:kept",
-                name: "kept.txt",
-                mimeType: "text/plain",
-                sizeBytes: 4,
-              },
-            ],
-          },
-        ],
-      };
-
-      yield* releaseGuestAttachments({ commandId, threadId }, before, null, effects);
-      const queued = yield* Ref.get(effects);
-      assert.equal(queued.length, 1);
-      assert.deepEqual(queued[0]?.request, {
-        type: "attachment.cleanup",
-        attachmentIds: ["att:orphan"],
-        skipReferenced: true,
-      });
-
-      const titleEffect = pendingThreadTitleGenerationEffect(commandId, threadId, {
-        type: "regenerate",
-      });
-      assert.equal(titleEffect.request.type, "thread-title.generate");
-    }),
-  );
+  it("builds thread title regeneration effects", () => {
+    const titleEffect = pendingThreadTitleGenerationEffect(commandId, threadId, {
+      type: "regenerate",
+    });
+    assert.equal(titleEffect.request.type, "thread-title.generate");
+  });
 
   it.effect("handles thread visit, provider session detach, create, and project adopt-folder", () =>
     Effect.gen(function* () {

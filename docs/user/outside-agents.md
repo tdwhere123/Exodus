@@ -137,7 +137,7 @@ Agents without OAuth support cannot connect.
 
 A bot that supports MCP Events (`io.modelcontextprotocol/events`) can learn
 when something happens without reading threads over and over: a turn ended, an
-agent waits on a person, a guest asked something, a watched pull request woke
+agent waits on a person, a watched pull request woke
 its thread. [Workflow runs](workflows.md) are events too: a run started, paused,
 resumed or ended, or waits on a person. A bot can poll, stream, or receive each
 event type by webhook, narrowed to projects and threads or to workflows and

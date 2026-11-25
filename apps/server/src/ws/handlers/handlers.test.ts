@@ -53,7 +53,6 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../settings/environmentTheme.ts";
 import { CommandAdmission } from "../../exodus/admission/CommandAdmission.ts";
 import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
-import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as IssueService from "../../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../issue/IssueTrackerConnections.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
@@ -176,7 +175,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
-  Layer.mock(GuestShareService.GuestShareService)({}),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),

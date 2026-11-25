@@ -4,7 +4,6 @@ import * as Stream from "effect/Stream";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
 import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
-import * as GuestShareService from "../../guest/GuestShareService.ts";
 import * as IssueService from "../../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../issue/IssueTrackerConnections.ts";
 import * as ThreadIssueService from "../../orchestration-v2/threads/ThreadIssueService.ts";
@@ -28,7 +27,6 @@ type CollaborationRpcTag = Extract<
   | `issueTrackers.${string}`
   | `workflows.${string}`
   | `scheduledTasks.${string}`
-  | typeof WS_METHODS.guestShareCreate
   | `peerLinks.${string}`
   | `pullRequests.${string}`
   | `sourceControl.${string}`
@@ -44,7 +42,6 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
   // The service's messages are built from its own attributes, so they are safe to send.
   const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
     new WorkflowRequestError({ message: error.message });
-  const guestShares = yield* GuestShareService.GuestShareService;
   const pullRequestCoordinator =
     yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
   const issues = yield* IssueService.IssueService;
@@ -113,10 +110,6 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
     [WS_METHODS.scheduledTasksRotateWebhookToken]: (input) =>
       Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
         Effect.andThen(scheduledTasks.rotateWebhookToken(input)),
-      ),
-    [WS_METHODS.guestShareCreate]: (input) =>
-      Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-        Effect.andThen(guestShares.create(input)),
       ),
     [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
       Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(

@@ -791,12 +791,10 @@ describe("command and event union assembly", () => {
   it("rejects server-internal commands across all command modules", () => {
     const internalCommands = [
       {
-        type: "thread.guest-share.open",
+        type: "thread.project.adopt-folder",
         commandId: "cmd-4",
         threadId: "thread-1",
-        shareId: "share-1",
-        host: "relay.example",
-        expiresAt: "2026-04-21T00:00:00.000Z",
+        projectId: "project-1",
       },
       {
         type: "secret_request.record",

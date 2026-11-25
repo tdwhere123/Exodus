@@ -1,5 +1,4 @@
 import type {
-  GuestShareId,
   MessageId,
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
@@ -155,9 +154,6 @@ export interface OrchestratorV2ReadShape {
     Effect.Success<ReturnType<ProjectionStoreV2["Service"]["findThreadLineage"]>>,
     OrchestratorV2Error
   >;
-  readonly findGuestShareThreadId: (
-    shareId: GuestShareId,
-  ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -336,11 +332,6 @@ export function makeOrchestratorReadFacade({
     findThreadLineage: Effect.fn("OrchestratorV2.findThreadLineage")(function (threadId) {
       return projectionStore
         .findThreadLineage(threadId)
-        .pipe(Effect.mapError(shellProjectionError));
-    }),
-    findGuestShareThreadId: Effect.fn("OrchestratorV2.findGuestShareThreadId")(function (shareId) {
-      return projectionStore
-        .findGuestShareThreadId(shareId)
         .pipe(Effect.mapError(shellProjectionError));
     }),
     getThreadLinkMetadata: Effect.fn("OrchestratorV2.getThreadLinkMetadata")(function (threadIds) {

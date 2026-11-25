@@ -77,7 +77,6 @@ const OrchestrationV2ThreadUpdateType = Schema.Literals([
   "thread.interaction-mode-updated",
   "thread.model-selection-updated",
   "thread.provider-switched",
-  "thread.guest-share-updated",
 ]);
 
 export const OrchestrationV2DomainEvent = Schema.Union([
