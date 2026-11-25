@@ -20,7 +20,7 @@ import {
   VcsProcessTimeoutError,
 } from "@exodus/contracts";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
+import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { SourceControlProcessInput } from "@exodus/source-control-core/server/SourceControlHost";
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
@@ -234,7 +234,7 @@ export const make = Effect.gen(function* () {
   ) {
     let failedExit = false;
     const environment = {
-      ...scrubSubprocessEnvironment(hostEnvironment),
+      ...scrubNonModelSubprocessEnvironment(hostEnvironment),
       ...(input.command === "git"
         ? unsetInheritedRepositoryEnv(hostEnvironment, hostPlatform)
         : {}),

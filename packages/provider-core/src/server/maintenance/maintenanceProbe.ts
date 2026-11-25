@@ -1,6 +1,6 @@
 import { collectUint8StreamText } from "@exodus/shared/collectStreamText";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
+import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import { causeErrorTag } from "@exodus/shared/observability";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import * as Duration from "effect/Duration";
@@ -20,7 +20,10 @@ export const runProbe = Effect.fn("runProbe")(function* (
   okExitCodes: ReadonlyArray<number> = [0],
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const probeEnv = scrubSubprocessEnvironment({ ...(yield* HostProcess.Environment), ...env });
+  const probeEnv = scrubNonModelSubprocessEnvironment({
+    ...(yield* HostProcess.Environment),
+    ...env,
+  });
   const collect = Effect.gen(function* () {
     // Windows package managers are `.cmd` shims that need the shell.
     const resolved = yield* resolveSpawnCommand(command, args, { env: probeEnv });
