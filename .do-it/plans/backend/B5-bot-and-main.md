@@ -1,8 +1,8 @@
 # B5 — Bot、无项目去 ADE 化与 Main 发送/队列/停止
 
-| 状态    | 依赖               | 实现                                                                     | 评审                   |
-| ------- | ------------------ | ------------------------------------------------------------------------ | ---------------------- |
-| planned | B3, B4, B4R2, B4R3 | Grok 4.6 xhigh + GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh（三波） | 双评审（Astra + Neon） |
+| 状态    | 依赖                    | 实现                                                                     | 评审                   |
+| ------- | ----------------------- | ------------------------------------------------------------------------ | ---------------------- |
+| planned | B3, B4, B4R2, B4R3, B14 | Grok 4.6 xhigh + GPT-6.2 Sol high + AGY1 Gemini 4 Hydrogen xhigh（三波） | 双评审（Astra + Neon） |
 
 **规范**：[conversations §1](../../specs/conversations.md#1-bot-与创建)、[conversations §6](../../specs/conversations.md#6-发送队列插话与停止)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)；产品决定 D01、D02、D22、D25、D27。
 
