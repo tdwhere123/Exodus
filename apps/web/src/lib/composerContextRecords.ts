@@ -29,7 +29,6 @@ import type {
   ThreadId,
 } from "@exodus/contracts";
 import { decodeMsg, msg } from "gt-react";
-import { upgradeLegacyContextMessage } from "@exodus/shared/composerContextLegacy";
 import { encodeComposerContextFragment } from "@exodus/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
@@ -629,7 +628,7 @@ export function resolveUserMessageContext(message: {
 }): ResolvedUserMessageContext {
   const resolved = message.context
     ? { text: message.text, records: message.context.records }
-    : upgradeLegacyContextMessage(message.text);
+    : { text: message.text, records: [] };
   return {
     text: resolved.text,
     records: resolved.records,

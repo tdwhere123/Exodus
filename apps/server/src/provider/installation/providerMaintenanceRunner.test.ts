@@ -1432,11 +1432,10 @@ it.effect.each([
       const provider = result.providers[0];
       assert.ok(provider);
       assert.strictEqual(provider.updateState?.status, status);
-      if (mode === "default" || mode === "default-precurrent" || mode === "targeted") {
-        assert.strictEqual(
-          provider.updateState?.message,
-          "OpenCode CLI updated. Restart the configured local OpenCode server to use the new version.",
-        );
+      if (mode === "default-precurrent") {
+        assert.strictEqual(provider.updateState?.message, "Already up to date.");
+      } else if (mode === "default" || mode === "targeted") {
+        assert.strictEqual(provider.updateState?.message, "Provider updated.");
       }
       assert.strictEqual(provider.version, version);
       assert.strictEqual("installedVersion" in provider, mode !== "legacy");

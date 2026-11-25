@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { upgradeLegacyContextMessage } from "@exodus/shared/composerContextLegacy";
+import type { ComposerContextId, ReviewCommentContextRecord } from "@exodus/contracts";
 import { formatComposerContextReference } from "@exodus/shared/composerContextReferences";
 
 import { pullRequestComposerContext } from "../../lib/composerContext";
@@ -18,6 +18,33 @@ import {
   type ReviewCommentTarget,
 } from "./reviewCommentSelection";
 import { setReviewSelectedSectionId } from "./reviewState";
+
+function reviewCommentRecordFromXml(
+  xml: string,
+  contextId: string,
+): { text: string; records: ReviewCommentContextRecord[] } {
+  const [parsed] = parseReviewInlineComments(xml);
+  if (parsed === undefined) {
+    throw new Error("expected a review comment");
+  }
+  const basename = parsed.filePath.split(/[\\/]/).at(-1) ?? parsed.filePath;
+  const record: ReviewCommentContextRecord = {
+    version: 1,
+    contextId: contextId as ComposerContextId,
+    kind: "review-comment",
+    label: `${basename} ${parsed.rangeLabel}`,
+    sectionId: parsed.sectionId,
+    sectionTitle: parsed.sectionTitle,
+    filePath: parsed.filePath,
+    startIndex: parsed.startIndex,
+    endIndex: parsed.endIndex,
+    rangeLabel: parsed.rangeLabel,
+    text: parsed.text,
+    diff: parsed.diff,
+    ...(parsed.fenceLanguage !== undefined ? { fenceLanguage: parsed.fenceLanguage } : {}),
+  };
+  return { text: formatComposerContextReference(record), records: [record] };
+}
 
 function makeTarget(): ReviewCommentTarget {
   return {
@@ -77,8 +104,9 @@ describe("review comment serialization", () => {
   });
 
   it("reads an added review comment after the composer upgrades it to a context chip", () => {
-    const upgraded = upgradeLegacyContextMessage(
+    const upgraded = reviewCommentRecordFromXml(
       formatReviewCommentContext(makeTarget(), "Please keep this configurable."),
+      "review-comment_0",
     );
     const comments = parseReviewInlineComments(upgraded.text, {
       version: 1,
@@ -101,19 +129,20 @@ describe("review comment serialization", () => {
     ]);
   });
 
-  it("keeps legacy comments and counts a typed comment only while its chip is present", () => {
-    const upgraded = upgradeLegacyContextMessage(
+  it("keeps xml comments and counts a typed comment only while its chip is present", () => {
+    const upgraded = reviewCommentRecordFromXml(
       formatReviewCommentContext(makeTarget(), "Typed comment"),
+      "review-comment_0",
     );
     const context = { version: 1, records: upgraded.records } as const;
-    const legacy = formatReviewCommentContext(makeTarget(), "Legacy comment");
+    const xmlComment = formatReviewCommentContext(makeTarget(), "Legacy comment");
     const comments = parseReviewInlineComments(
-      `${legacy}\n${upgraded.text}\n${upgraded.text}`,
+      `${xmlComment}\n${upgraded.text}\n${upgraded.text}`,
       context,
     );
 
     expect(comments.map((comment) => comment.text)).toEqual(["Legacy comment", "Typed comment"]);
-    expect(parseReviewInlineComments(legacy, context).map((comment) => comment.text)).toEqual([
+    expect(parseReviewInlineComments(xmlComment, context).map((comment) => comment.text)).toEqual([
       "Legacy comment",
     ]);
     expect(parseReviewInlineComments("", context)).toEqual([]);

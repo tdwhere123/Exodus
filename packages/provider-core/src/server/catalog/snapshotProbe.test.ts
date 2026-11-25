@@ -107,12 +107,12 @@ describe("providerModelsFromSettings", () => {
 
 describe("parseGenericCliVersion", () => {
   it("parses a v-prefixed version", () => {
-    expect(parseGenericCliVersion("opencode v2.0.3")).toBe("2.0.3");
+    expect(parseGenericCliVersion("cli v2.0.3")).toBe("2.0.3");
     expect(parseGenericCliVersion("v22.19.0")).toBe("22.19.0");
   });
 
   it("parses a version embedded in other output", () => {
-    expect(parseGenericCliVersion("codex-cli 0.53.0 (build abc)")).toBe("0.53.0");
+    expect(parseGenericCliVersion("tool-cli 0.53.0 (build abc)")).toBe("0.53.0");
   });
 
   it("ignores versions glued to other word characters", () => {
@@ -122,16 +122,12 @@ describe("parseGenericCliVersion", () => {
 
 describe("resolveProviderProbeTimeoutMs", () => {
   it.each([
-    "codex",
-    "claude",
-    "cursor",
     "antigravity",
     "grok",
     "kiro",
     "fx",
     "pi",
     "muse",
-    "opencode",
     "acp_registry",
   ])("uses only %s's readiness override", (provider) => {
     const key = `EXODUS_${provider.toUpperCase()}_PROBE_TIMEOUT_MS`;
@@ -145,7 +141,7 @@ describe("resolveProviderProbeTimeoutMs", () => {
     "retains the phase default for invalid value %s",
     (value) => {
       expect(
-        resolveProviderProbeTimeoutMs("claude", 25000, { EXODUS_CLAUDE_PROBE_TIMEOUT_MS: value }),
+        resolveProviderProbeTimeoutMs("pi", 25000, { EXODUS_PI_PROBE_TIMEOUT_MS: value }),
       ).toBe(25000);
     },
   );

@@ -5,20 +5,14 @@ import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "../composer/composerContextRef
 import { searchableMessageSegments, searchablePlanSegments } from "./threadFindText.ts";
 
 it("excludes review attachments rendered as context chips", () => {
-  const text = [
-    "Before **review**",
-    '<review_comment sectionId="turn:2" sectionTitle="Turn 2" filePath="hidden.ts" startIndex="3" endIndex="14" rangeLabel="L4">',
-    "Keep **this literal** comment.",
-    "```diff",
-    "+ hidden patch content",
-    "```",
-    "</review_comment>",
-    "After review",
-  ].join("\n");
-  expect(searchableMessageSegments({ role: "user", text, streaming: false })).toEqual([
-    "Before review",
-    " After review",
-  ]);
+  expect(
+    searchableMessageSegments({
+      role: "user",
+      streaming: false,
+      text: "Before **review**[hidden.ts L4](t3-context://v1/review-comment/rc_1)After review",
+      context: { version: 1, records: [] },
+    }),
+  ).toEqual(["Before review", "After review"]);
 });
 
 it("indexes single tildes in user paths as typed", () => {
@@ -67,7 +61,7 @@ it("excludes the hidden prompt of an attachment-only message", () => {
   ).toEqual([]);
 });
 
-it("does not upgrade literal legacy tags in messages with structured context", () => {
+it("indexes literal context tags in user messages", () => {
   const text =
     "<terminal_context>\n- Terminal 1 line 12:\n  12 | visible output\n</terminal_context>";
   expect(
@@ -78,17 +72,19 @@ it("does not upgrade literal legacy tags in messages with structured context", (
       context: { version: 1, records: [] },
     })?.join("\n"),
   ).toContain("visible output");
-  expect(searchableMessageSegments({ role: "user", streaming: false, text })).toEqual([]);
+  expect(searchableMessageSegments({ role: "user", streaming: false, text })?.join("\n")).toContain(
+    "visible output",
+  );
 });
 
-it("excludes repeated legacy attachments containing literal context tags", () => {
-  const context =
-    "<terminal_context>\n- Terminal 1 line 12:\n  12 | <terminal_context>literal</terminal_context>\n</terminal_context>";
+it("excludes repeated context chips containing the same excerpt", () => {
+  const chip = "[Terminal 1 line 12](t3-context://v1/terminal/terminal_1)";
   expect(
     searchableMessageSegments({
       role: "user",
       streaming: false,
-      text: `Fix this\n\n${context}\n\n${context}`,
+      text: `Fix this\n\n${chip}\n\n${chip}`,
+      context: { version: 1, records: [] },
     }),
   ).toEqual(["Fix this"]);
 });

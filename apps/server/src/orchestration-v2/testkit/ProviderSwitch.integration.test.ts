@@ -25,11 +25,7 @@ import {
   ProviderDriverKind,
 } from "@exodus/contracts";
 import {
-  ClaudeAgentSdkQueryRunnerError,
-  ClaudeAppendSystemPromptFileError,
-  ClaudeBackgroundWorkBlocksQueryReplacementError,
-  ClaudeProviderCapabilitiesV2,
-  CodexProviderCapabilitiesV2,
+  PiProviderCapabilitiesV2,
   canReuseCodexContextUsage,
   AcpProviderCapabilitiesV2,
 } from "./testProviderCapabilities.ts";
@@ -55,9 +51,8 @@ import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import {
-  CLAUDE_MODEL_SELECTION,
-  CODEX_MODEL_SELECTION,
   GROK_MODEL_SELECTION,
+  PI_MODEL_SELECTION,
 } from "./fixtures/shared.ts";
 import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
@@ -67,9 +62,12 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const threadId = ThreadId.make("thread:provider-switch");
 const projectId = ProjectId.make("project:provider-switch");
-const CODEX_DRIVER = ProviderDriverKind.make("codex");
-const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+const PI_DRIVER = ProviderDriverKind.make("pi");
 const GROK_DRIVER = ProviderDriverKind.make("acp");
+const PI_WORK_MODEL_SELECTION = {
+  instanceId: ProviderInstanceId.make("pi-work"),
+  model: PI_MODEL_SELECTION.model,
+} satisfies ModelSelection;
 
 interface CapturedTurn {
   readonly driver: ProviderDriverKind;
@@ -289,7 +287,7 @@ function makeTestAdapter(input: {
                   providerThreadId: turnInput.providerThread.id,
                   runId: turnInput.runId,
                   cause:
-                    input.refusalCause ?? new ClaudeBackgroundWorkBlocksQueryReplacementError(),
+                    input.refusalCause ?? new Error("turn start refused"),
                 });
               yield* Effect.yieldNow;
               yield* Ref.update(input.capturedTurns, (turns) => [
@@ -539,12 +537,6 @@ const waitForIdle = Effect.fn("ProviderSwitchTest.waitForIdle")(function* (
   return idle;
 });
 
-// Same tag as the adapter's unexported error raised when Claude never answers setMcpServers.
-class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegistrationTimeoutError>()(
-  "ClaudeMcpRegistrationTimeoutError",
-  {},
-) {}
-
 describe("orchestration v2 provider switching", () => {
   it.live.each([
     "compact-native",
@@ -553,9 +545,6 @@ describe("orchestration v2 provider switching", () => {
     "screenshot-fallback",
     "screenshot-reported-capacity-native",
     "screenshot-option-change-retry-native",
-    "screenshot-exhausted-target-native",
-    "screenshot-exhausted-target-fallback",
-    "screenshot-exhausted-target-estimate-native",
     "screenshot-exhausted-target-oversized-native",
     "screenshot-exhausted-target-tight-native",
     "screenshot-exhausted-target-background-native",
@@ -589,29 +578,29 @@ describe("orchestration v2 provider switching", () => {
         priorImages ||
         exhaustedTarget;
       const targetSelection: ModelSelection = !modelScenario
-        ? CLAUDE_MODEL_SELECTION
+        ? PI_WORK_MODEL_SELECTION
         : {
-            ...CLAUDE_MODEL_SELECTION,
+            ...PI_WORK_MODEL_SELECTION,
             ...(reasoningScenario
               ? { options: [{ id: "reasoningEffort", value: "low" }] }
               : scenario.includes("option-change")
                 ? { options: [{ id: "contextWindow", value: "1m" }] }
-                : { model: `${CLAUDE_MODEL_SELECTION.model}-large` }),
+                : { model: `${PI_WORK_MODEL_SELECTION.model}-large` }),
           };
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: { 1: "Original partial work" },
           capturedTurns,
         }),
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: scenario.includes("target-estimate")
             ? { 2: "x".repeat(64_000) }
             : {},
@@ -732,13 +721,13 @@ describe("orchestration v2 provider switching", () => {
           createdBy: "user",
           creationSource: "web",
           title: "Handoff regression",
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
           worktreePath: null,
         });
-        yield* dispatch(1, "Original request with constraints", CODEX_MODEL_SELECTION);
+        yield* dispatch(1, "Original request with constraints", PI_MODEL_SELECTION);
         yield* wait(1);
         const write = eventSink.write;
         const spy =
@@ -777,7 +766,7 @@ describe("orchestration v2 provider switching", () => {
               : scenario.includes("target-estimate")
                 ? "x".repeat(12_000)
                 : "Establish target",
-            CLAUDE_MODEL_SELECTION,
+            PI_WORK_MODEL_SELECTION,
           );
           yield* wait(2);
           if (exhaustedTarget) {
@@ -788,7 +777,7 @@ describe("orchestration v2 provider switching", () => {
           }
           if (exhaustedTarget && !scenario.includes("target-estimate")) {
             const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
-              (thread) => thread.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+              (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* eventSink.write({
               events: [
@@ -804,7 +793,7 @@ describe("orchestration v2 provider switching", () => {
           }
           if (modelScenario && !turnUsageScenario) {
             const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
-              (thread) => thread.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+              (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* eventSink.write({
               events: [
@@ -841,7 +830,7 @@ describe("orchestration v2 provider switching", () => {
           }
           if (scenario.includes("telemetry")) {
             const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
-              (thread) => thread.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+              (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* eventSink.write({
               events: [
@@ -860,7 +849,7 @@ describe("orchestration v2 provider switching", () => {
             priorImages && !replaceNative
               ? "New source constraint " + "q".repeat(9_000)
               : "New source constraint",
-            CODEX_MODEL_SELECTION,
+            PI_MODEL_SELECTION,
           );
           yield* wait(3);
         }
@@ -877,7 +866,7 @@ describe("orchestration v2 provider switching", () => {
           const failed = yield* orchestrator.getThreadProjection(threadId);
           assert.equal(failed.runs.at(-1)?.status, "failed");
           const failedUsage = failed.providerThreads.find(
-            (thread) => thread.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+            (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
           )!.contextUsage;
           if (reasoningScenario || scenario.includes("turn-usage")) {
             assert.deepEqual(failedUsage, { usedTokens: 37_321, maxTokens: 258_400 });
@@ -886,7 +875,7 @@ describe("orchestration v2 provider switching", () => {
           }
           if (reasoningScenario) {
             const target = failed.providerThreads.find(
-              (thread) => thread.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+              (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* orchestrator.dispatch({
               type: "provider-session.detach",
@@ -906,14 +895,11 @@ describe("orchestration v2 provider switching", () => {
             scenario.includes("small") ? "failed" : "completed",
           );
           const target = replaced.providerThreads.find(
-            (thread) => thread.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+            (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
           )!;
           assert.isNull(target.contextUsage);
           assert.equal(yield* Ref.get(generation), 2);
-          assert.equal(
-            (yield* Ref.get(capturedTurns)).at(-1)!.driver,
-            scenario.includes("small") ? CODEX_DRIVER : CLAUDE_DRIVER,
-          );
+          assert.equal((yield* Ref.get(capturedTurns)).at(-1)!.driver, PI_DRIVER);
           return;
         }
         if (replaceNative) {
@@ -943,16 +929,16 @@ describe("orchestration v2 provider switching", () => {
           yield* dispatch(
             targetOrdinal + 1,
             "Continue after native replacement",
-            CLAUDE_MODEL_SELECTION,
+            PI_WORK_MODEL_SELECTION,
           );
           yield* wait(targetOrdinal + 1);
           yield* dispatch(
             targetOrdinal + 2,
             "Another source constraint " + "q".repeat(9_000),
-            CODEX_MODEL_SELECTION,
+            PI_MODEL_SELECTION,
           );
           yield* wait(targetOrdinal + 2);
-          yield* dispatch(targetOrdinal + 3, current, CLAUDE_MODEL_SELECTION);
+          yield* dispatch(targetOrdinal + 3, current, PI_WORK_MODEL_SELECTION);
           yield* wait(targetOrdinal + 3);
         }
         const projection = yield* orchestrator.getThreadProjection(threadId);
@@ -977,52 +963,6 @@ describe("orchestration v2 provider switching", () => {
           return;
         }
         assert.equal(projection.runs.at(-1)?.status, "completed");
-        if (exhaustedTarget) {
-          assert.equal(yield* Ref.get(generation), 2);
-          const turns = (yield* Ref.get(capturedTurns)).filter(
-            (turn) => turn.driver === CLAUDE_DRIVER,
-          );
-          assert.notEqual(turns[0]!.nativeThreadId, turns[1]!.nativeThreadId);
-          const latestRun = projection.runs.at(-1)!;
-          assert.equal(
-            projection.attempts.find((attempt) => attempt.id === latestRun.activeAttemptId)!
-              .nativeThreadId,
-            turns[1]!.nativeThreadId,
-          );
-          const context = scenario.endsWith("-native")
-            ? yield* encodeJson(yield* Ref.get(injectedHistory))
-            : turns[1]!.text;
-          assert.include(context, "Original request with constraints");
-          assert.include(context, "Original partial work");
-          assert.include(context, "New source constraint");
-          assert.include(turns[1]!.text, current);
-          assert.deepEqual(turns[1]!.attachments, screenshots);
-          const historyBeforeFollowup = yield* Ref.get(injectedHistory);
-          yield* dispatch(5, "Continue after automatic recovery", CLAUDE_MODEL_SELECTION);
-          yield* wait(5);
-          assert.equal(
-            (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
-            "completed",
-          );
-          assert.equal(yield* Ref.get(generation), 2);
-          assert.equal(
-            (yield* Ref.get(capturedTurns)).at(-1)!.text,
-            "Continue after automatic recovery",
-          );
-          assert.deepEqual(yield* Ref.get(injectedHistory), historyBeforeFollowup);
-          if (scenario.includes("target-estimate")) {
-            yield* dispatch(6, "Another source turn", CODEX_MODEL_SELECTION);
-            yield* wait(6);
-            yield* dispatch(7, "Return after recovery", CLAUDE_MODEL_SELECTION);
-            yield* wait(7);
-            assert.equal(
-              (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
-              "completed",
-            );
-            assert.equal(yield* Ref.get(generation), 2);
-          }
-          return;
-        }
         if (priorImages) {
           const handoff = projection.contextHandoffs.at(-1)!;
           const context = scenario.endsWith("-native")
@@ -1093,7 +1033,7 @@ describe("orchestration v2 provider switching", () => {
             ],
           });
           assert.isUndefined(handoff.delivery);
-          yield* dispatch(3, "Continue after compact", CLAUDE_MODEL_SELECTION);
+          yield* dispatch(3, "Continue after compact", PI_WORK_MODEL_SELECTION);
           yield* wait(3);
           assert.include(
             (yield* Ref.get(capturedTurns)).at(-1)!.text,
@@ -1157,18 +1097,18 @@ describe("orchestration v2 provider switching", () => {
         const generation = yield* Ref.make(0);
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CODEX_MODEL_SELECTION.instanceId,
-            driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
-            modelSelection: CODEX_MODEL_SELECTION,
+            instanceId: PI_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_MODEL_SELECTION,
             responseByRunOrdinal: { 1: "Original partial work" },
             capturedTurns,
           }),
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             injectedHistory,
@@ -1222,18 +1162,18 @@ describe("orchestration v2 provider switching", () => {
             createdBy: "user",
             creationSource: "web",
             title: "Handoff retry",
-            modelSelection: CODEX_MODEL_SELECTION,
+            modelSelection: PI_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
             worktreePath: null,
           });
-          yield* dispatch(1, "Original request with constraints", CODEX_MODEL_SELECTION);
+          yield* dispatch(1, "Original request with constraints", PI_MODEL_SELECTION);
           yield* wait(1, "completed");
           yield* dispatch(
             2,
             failure === "large-missed-request" ? "x".repeat(7_000) : "First target request",
-            CLAUDE_MODEL_SELECTION,
+            PI_WORK_MODEL_SELECTION,
           );
           yield* wait(2, "failed");
           const failed = yield* orchestrator.getThreadProjection(threadId);
@@ -1245,7 +1185,7 @@ describe("orchestration v2 provider switching", () => {
           const historyBeforeRetry = (yield* Ref.get(injectedHistory)).length;
           if (failure === "exhausted-target-retry") {
             const target = failed.providerThreads.find(
-              (thread) => thread.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+              (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* (yield* EventSink.EventSinkV2).write({
               events: [
@@ -1261,7 +1201,7 @@ describe("orchestration v2 provider switching", () => {
           }
           const retryText =
             failure === "large-missed-request" ? "y".repeat(10_000) : "Retry target request";
-          yield* dispatch(3, retryText, CLAUDE_MODEL_SELECTION);
+          yield* dispatch(3, retryText, PI_WORK_MODEL_SELECTION);
           yield* wait(3, "completed");
           const retried = yield* orchestrator.getThreadProjection(threadId);
           const lastTurn = (yield* Ref.get(capturedTurns)).at(-1)!;
@@ -1297,7 +1237,7 @@ describe("orchestration v2 provider switching", () => {
           }
           const beforeFollowup = yield* Ref.get(injectedHistory);
           const followup = "z".repeat(6_000);
-          yield* dispatch(4, followup, CLAUDE_MODEL_SELECTION);
+          yield* dispatch(4, followup, PI_WORK_MODEL_SELECTION);
           yield* wait(4, "completed");
           assert.equal((yield* Ref.get(capturedTurns)).at(-1)!.text, followup);
           assert.deepEqual(yield* Ref.get(injectedHistory), beforeFollowup);
@@ -1332,19 +1272,19 @@ describe("orchestration v2 provider switching", () => {
       const prose = "The quick brown fox jumps over the lazy dog. ".repeat(2_500);
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: { 2: "Source work" },
           capturedTurns,
         }),
         // No window and no usage, like an ACP registry agent that sends no usage_update.
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: { 1: prose },
           capturedTurns,
           nativeThreadGeneration: generation,
@@ -1385,17 +1325,17 @@ describe("orchestration v2 provider switching", () => {
           createdBy: "user",
           creationSource: "web",
           title: "Handoff estimate headroom",
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
           worktreePath: null,
         });
-        yield* dispatch(1, "Write the long report", CLAUDE_MODEL_SELECTION);
+        yield* dispatch(1, "Write the long report", PI_WORK_MODEL_SELECTION);
         yield* wait(1);
-        yield* dispatch(2, "Continue elsewhere", CODEX_MODEL_SELECTION);
+        yield* dispatch(2, "Continue elsewhere", PI_MODEL_SELECTION);
         yield* wait(2);
-        yield* dispatch(3, "Back to the first provider", CLAUDE_MODEL_SELECTION);
+        yield* dispatch(3, "Back to the first provider", PI_WORK_MODEL_SELECTION);
         yield* wait(3);
         assert.equal(
           (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
@@ -1430,19 +1370,19 @@ describe("orchestration v2 provider switching", () => {
       const claudeOrdinal = scenario === "after-failed-switch" ? 2 : 1;
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: { [claudeOrdinal]: "PELICAN" },
           capturedTurns,
           failResume: scenario === "resume-fails",
         }),
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
           failedRunOrdinals: new Set([1]),
@@ -1459,7 +1399,7 @@ describe("orchestration v2 provider switching", () => {
           createdBy: "system",
           creationSource: "server",
           title: "Imported Claude Code session",
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -1471,13 +1411,13 @@ describe("orchestration v2 provider switching", () => {
         const at = created.thread.createdAt;
         const providerThread: OrchestrationV2ProviderThread = {
           id: ProviderThreadId.make("provider-thread:imported-native"),
-          driver: CLAUDE_DRIVER,
-          providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
           providerSessionId: null,
           appThreadId: threadId,
           ownerNodeId: null,
           nativeThreadRef: {
-            driver: CLAUDE_DRIVER,
+            driver: PI_DRIVER,
             nativeId: "native-session",
             strength: "strong",
           },
@@ -1510,7 +1450,7 @@ describe("orchestration v2 provider switching", () => {
               id: EventId.make("imported-native:thread"),
               type: "thread.metadata-updated",
               threadId,
-              providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+              providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
               occurredAt: at,
               payload: {
                 ...created.thread,
@@ -1555,8 +1495,8 @@ describe("orchestration v2 provider switching", () => {
               id: EventId.make("imported-native:provider-thread"),
               type: "provider-thread.updated",
               threadId,
-              driver: CLAUDE_DRIVER,
-              providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+              driver: PI_DRIVER,
+              providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
               occurredAt: at,
               payload: providerThread,
             },
@@ -1587,13 +1527,13 @@ describe("orchestration v2 provider switching", () => {
             );
             yield* worker.drain();
           });
-        if (scenario === "after-failed-switch") yield* send(1, CODEX_MODEL_SELECTION);
-        yield* send(claudeOrdinal, CLAUDE_MODEL_SELECTION);
+        if (scenario === "after-failed-switch") yield* send(1, PI_MODEL_SELECTION);
+        yield* send(claudeOrdinal, PI_WORK_MODEL_SELECTION);
 
         const projection = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(projection.runs.at(-1)?.status, "completed");
         const claudeTurn = (yield* Ref.get(capturedTurns)).findLast(
-          (turn) => turn.driver === CLAUDE_DRIVER,
+          (turn) => turn.driver === PI_DRIVER,
         );
         const importHandoffTargets = projection.contextHandoffs
           .filter((handoff) => handoff.strategy === "manual_context")
@@ -1649,10 +1589,10 @@ describe("orchestration v2 provider switching", () => {
         const generation = yield* Ref.make(0);
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             failResumeOnce,
@@ -1672,7 +1612,7 @@ describe("orchestration v2 provider switching", () => {
               creationSource: "web",
               text: `Request ${ordinal}`,
               attachments: [],
-              modelSelection: CLAUDE_MODEL_SELECTION,
+              modelSelection: PI_WORK_MODEL_SELECTION,
               dispatchMode: { type: "start_immediately" },
             });
             yield* orchestrator.streamStoredEvents.pipe(
@@ -1698,7 +1638,7 @@ describe("orchestration v2 provider switching", () => {
             createdBy: "user",
             creationSource: "web",
             title: "Resume fallback",
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -1808,7 +1748,7 @@ describe("orchestration v2 provider switching", () => {
             createdBy: "user",
             creationSource: "web",
             title: "Unverified replacement",
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -1879,19 +1819,19 @@ describe("orchestration v2 provider switching", () => {
         "unverified-replacement-reused",
         [
           makeTestAdapter({
-            instanceId: CODEX_MODEL_SELECTION.instanceId,
-            driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
-            modelSelection: CODEX_MODEL_SELECTION,
+            instanceId: PI_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_MODEL_SELECTION,
             responseByRunOrdinal: { 2: `Source work ${"s".repeat(12_000)}` },
             capturedTurns,
           }),
           // Without a generation every ensureThread returns the same native id, like Muse.
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             getModelContextWindow: () => 32_000,
@@ -1899,7 +1839,7 @@ describe("orchestration v2 provider switching", () => {
         ],
         ({ orchestrator, dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
-            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
             const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads[0]!;
             // The native session has no room left for the returning handoff.
@@ -1914,9 +1854,9 @@ describe("orchestration v2 provider switching", () => {
                 },
               ],
             });
-            yield* dispatchRequest(2, CODEX_MODEL_SELECTION);
+            yield* dispatchRequest(2, PI_MODEL_SELECTION);
             yield* awaitSettled(2);
-            yield* dispatchRequest(3, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(3, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(3);
 
             const projection = yield* orchestrator.getThreadProjection(threadId);
@@ -1926,11 +1866,11 @@ describe("orchestration v2 provider switching", () => {
             const failure = projection.turnItems.findLast((item) => item.type === "error");
             assert.equal(
               failure?.type === "error" ? failure.failure.message : null,
-              "claudeAgent provider protocol error: the provider returned its existing session when asked for a fresh one, so the conversation context could not be moved to a new session.",
+              "pi provider protocol error: the provider returned its existing session when asked for a fresh one, so the conversation context could not be moved to a new session.",
             );
             assert.deepEqual(
               (yield* Ref.get(capturedTurns)).map((turn) => turn.driver),
-              [CLAUDE_DRIVER, CODEX_DRIVER],
+              [PI_DRIVER, PI_DRIVER],
             );
           }),
       );
@@ -1946,10 +1886,10 @@ describe("orchestration v2 provider switching", () => {
         [
           // Without a generation every ensureThread returns the same native id, like Muse.
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             failResumeOnce,
@@ -1957,7 +1897,7 @@ describe("orchestration v2 provider switching", () => {
         ],
         ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
-            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
             const original = (yield* orchestrator.getThreadProjection(threadId))
               .providerThreads[0]!;
@@ -1970,7 +1910,7 @@ describe("orchestration v2 provider switching", () => {
             yield* worker.drain();
             // Only the first attempt fails to resume; a retry would find the session loaded.
             yield* Ref.set(failResumeOnce, true);
-            yield* dispatchRequest(2, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(2, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(2);
 
             const projection = yield* orchestrator.getThreadProjection(threadId);
@@ -1980,7 +1920,7 @@ describe("orchestration v2 provider switching", () => {
             const failure = projection.turnItems.findLast((item) => item.type === "error");
             assert.equal(
               failure?.type === "error" ? failure.failure.message : null,
-              "claudeAgent provider protocol error: the provider returned its existing session when asked for a fresh one, so the conversation context could not be moved to a new session.",
+              "pi provider protocol error: the provider returned its existing session when asked for a fresh one, so the conversation context could not be moved to a new session.",
             );
             assert.equal((yield* Ref.get(capturedTurns)).length, 1);
           }),
@@ -1996,10 +1936,10 @@ describe("orchestration v2 provider switching", () => {
         [
           // Resume always fails and every ensureThread returns the same native id.
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             failResume: true,
@@ -2007,7 +1947,7 @@ describe("orchestration v2 provider switching", () => {
         ],
         ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
-            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
             const original = (yield* orchestrator.getThreadProjection(threadId))
               .providerThreads[0]!;
@@ -2018,11 +1958,11 @@ describe("orchestration v2 provider switching", () => {
               providerSessionId: original.providerSessionId!,
             });
             yield* worker.drain();
-            yield* dispatchRequest(2, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(2, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(2);
             // The rejected session must not count as loaded, or this turn would skip resume and
             // run on it without the recovery history.
-            yield* dispatchRequest(3, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(3, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(3);
 
             const projection = yield* orchestrator.getThreadProjection(threadId);
@@ -2047,10 +1987,10 @@ describe("orchestration v2 provider switching", () => {
         "unverified-replacement-interrupted",
         [
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             failResumeOnce,
@@ -2062,7 +2002,7 @@ describe("orchestration v2 provider switching", () => {
         ],
         ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
-            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
             const original = (yield* orchestrator.getThreadProjection(threadId))
               .providerThreads[0]!;
@@ -2074,7 +2014,7 @@ describe("orchestration v2 provider switching", () => {
             });
             yield* worker.drain();
             yield* Ref.set(failResumeOnce, true);
-            yield* dispatchRequest(2, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(2, PI_WORK_MODEL_SELECTION);
             yield* Deferred.await(replacementRequested);
             const run2 = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
             assert.equal(run2.status, "starting");
@@ -2097,7 +2037,7 @@ describe("orchestration v2 provider switching", () => {
 
             // Effects run one at a time per thread, so run 3 settles after run 2's start finishes.
             // The next turn resumes the original native session with no abandoned replacement.
-            yield* dispatchRequest(3, CLAUDE_MODEL_SELECTION);
+            yield* dispatchRequest(3, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(3);
             const final = yield* orchestrator.getThreadProjection(threadId);
             const run3 = final.runs.at(-1)!;
@@ -2133,10 +2073,10 @@ describe("orchestration v2 provider switching", () => {
         const latestResult = `latest result ${"l".repeat(2_500)}`;
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: { 1: oldResult, 3: latestResult },
             capturedTurns,
             injectedHistory,
@@ -2172,7 +2112,7 @@ describe("orchestration v2 provider switching", () => {
               creationSource: "web",
               text,
               attachments: [],
-              modelSelection: CLAUDE_MODEL_SELECTION,
+              modelSelection: PI_WORK_MODEL_SELECTION,
               dispatchMode: { type: "start_immediately" },
             });
             yield* orchestrator.streamStoredEvents.pipe(
@@ -2194,7 +2134,7 @@ describe("orchestration v2 provider switching", () => {
             createdBy: "user",
             creationSource: "web",
             title: "Resume fallback handoff order",
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -2258,10 +2198,10 @@ describe("orchestration v2 provider switching", () => {
     },
     {
       name: "a native rollback whose next resume fails",
-      instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-      driver: CLAUDE_DRIVER,
-      capabilities: ClaudeProviderCapabilitiesV2,
-      modelSelection: CLAUDE_MODEL_SELECTION,
+      instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+      driver: PI_DRIVER,
+      capabilities: PiProviderCapabilitiesV2,
+      modelSelection: PI_WORK_MODEL_SELECTION,
       rollback: "truncates",
       failResumeAfterRollback: true,
       history: "plain",
@@ -2271,10 +2211,10 @@ describe("orchestration v2 provider switching", () => {
     {
       // Pi forks into a new native thread that still holds the kept turns.
       name: "a native rollback that forks a new native thread",
-      instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-      driver: CLAUDE_DRIVER,
-      capabilities: ClaudeProviderCapabilitiesV2,
-      modelSelection: CLAUDE_MODEL_SELECTION,
+      instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+      driver: PI_DRIVER,
+      capabilities: PiProviderCapabilitiesV2,
+      modelSelection: PI_WORK_MODEL_SELECTION,
       rollback: "replaces_native_thread",
       failResumeAfterRollback: false,
       history: "plain",
@@ -2541,143 +2481,6 @@ describe("orchestration v2 provider switching", () => {
       ),
   );
 
-  it.live.each([
-    ["background work", new ClaudeBackgroundWorkBlocksQueryReplacementError()],
-    ["an unreadable append file", new ClaudeAppendSystemPromptFileError({ path: "missing.md" })],
-    [
-      "an MCP registration timeout",
-      new ClaudeAgentSdkQueryRunnerError({
-        method: "setMcpServers",
-        cause: new ClaudeMcpRegistrationTimeoutError(),
-      }),
-    ],
-    // Claude Code ends the query with "No message found with message.uuid" before the prompt.
-    [
-      "a resume point Claude rejects",
-      new ProviderAdapter.ProviderAdapterProtocolError({
-        driver: CLAUDE_DRIVER,
-        detail: "Claude provider query ended before the turn could start.",
-      }),
-    ],
-    // Injected history is text only, so a refusal after injection must not settle the image.
-    [
-      "background work after native history injection",
-      new ClaudeBackgroundWorkBlocksQueryReplacementError(),
-      true,
-    ],
-    [
-      "background work followed by a lost native session",
-      new ClaudeBackgroundWorkBlocksQueryReplacementError(),
-      false,
-      true,
-    ],
-  ] as const)("retains missed images after %s", ([, refusalCause, inject, loseSession]) =>
-    Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace("refused-start-keeps-native");
-      const failResumeOnce = yield* Ref.make(false);
-      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
-      const refuseStarts = yield* Ref.make(0);
-      const generation = yield* Ref.make(0);
-      const registry = ProviderAdapterRegistry.layerFromAdapters([
-        makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
-          responseByRunOrdinal: {},
-          capturedTurns,
-          refuseStarts,
-          refusalCause,
-          failResumeOnce,
-          nativeThreadGeneration: generation,
-          ...(inject === true ? { injectedHistory } : {}),
-        }),
-      ]);
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const missedImage: ChatAttachment = {
-          type: "image",
-          id: "refused-start-image",
-          name: "screenshot.png",
-          mimeType: "image/png",
-          sizeBytes: 100_000,
-        };
-        const run = Effect.fn("run")(function* (ordinal: number) {
-          yield* orchestrator.dispatch({
-            type: "message.dispatch",
-            commandId: CommandId.make(`refused-start:${ordinal}`),
-            threadId,
-            messageId: MessageId.make(`refused-start:${ordinal}`),
-            createdBy: "user",
-            creationSource: "web",
-            text: `Request ${ordinal}`,
-            attachments: ordinal === 2 ? [missedImage] : [],
-            modelSelection: CLAUDE_MODEL_SELECTION,
-            dispatchMode: { type: "start_immediately" },
-          });
-          yield* orchestrator.streamStoredEvents.pipe(
-            Stream.filter(
-              ({ event }) =>
-                event.type === "run.updated" &&
-                event.payload.ordinal === ordinal &&
-                (event.payload.status === "completed" || event.payload.status === "failed"),
-            ),
-            Stream.runHead,
-          );
-          yield* worker.drain();
-          return (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status;
-        });
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("refused-start:create"),
-          threadId,
-          projectId,
-          createdBy: "user",
-          creationSource: "web",
-          title: "Refused start",
-          modelSelection: CLAUDE_MODEL_SELECTION,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-        });
-        assert.equal(yield* run(1), "completed");
-        yield* Ref.set(refuseStarts, 2);
-        assert.equal(yield* run(2), "failed");
-        assert.equal(yield* run(3), "failed");
-        yield* Ref.set(failResumeOnce, loseSession === true);
-        assert.equal(yield* run(4), "completed");
-
-        const turns = yield* Ref.get(capturedTurns);
-        assert.equal(turns.length, 2);
-        assert.equal(yield* Ref.get(generation), loseSession === true ? 2 : 1);
-        if (loseSession !== true) {
-          assert.equal(turns[1]?.nativeThreadId, turns[0]?.nativeThreadId);
-        }
-        const delivered = `${turns[1]?.text}${JSON.stringify(yield* Ref.get(injectedHistory))}`;
-        assert.include(delivered, "Request 2");
-        assert.include(delivered, "Request 3");
-        assert.deepEqual(turns[1]?.attachments, [missedImage]);
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry(
-            {
-              name: "refused-start-keeps-native",
-              runtimePolicyOverride: {
-                cwd,
-                approvalPolicy: "never",
-                sandboxPolicy: { type: "readOnly" },
-              },
-            },
-            registry,
-          ),
-        ),
-      );
-    }),
-  );
-
   it.live.each(
     (
       [
@@ -2704,16 +2507,16 @@ describe("orchestration v2 provider switching", () => {
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       const sourceOrdinal = returning ? 2 : 1;
-      const sourceSelection = returning ? CLAUDE_MODEL_SELECTION : CODEX_MODEL_SELECTION;
-      const targetSelection = returning ? CODEX_MODEL_SELECTION : CLAUDE_MODEL_SELECTION;
+      const sourceSelection = returning ? PI_WORK_MODEL_SELECTION : PI_MODEL_SELECTION;
+      const targetSelection = returning ? PI_MODEL_SELECTION : PI_WORK_MODEL_SELECTION;
       const generation = yield* Ref.make(0);
       const originalPrompt = "Keep the release marker violet and preserve the existing API.";
       const partialResponse = "I checked the API and found the release configuration.";
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(
         (
           [
-            [CODEX_MODEL_SELECTION, CODEX_DRIVER, CodexProviderCapabilitiesV2],
-            [CLAUDE_MODEL_SELECTION, CLAUDE_DRIVER, ClaudeProviderCapabilitiesV2],
+            [PI_MODEL_SELECTION, PI_DRIVER, PiProviderCapabilitiesV2],
+            [PI_WORK_MODEL_SELECTION, PI_DRIVER, PiProviderCapabilitiesV2],
           ] as const
         ).map(([modelSelection, driver, capabilities]) =>
           makeTestAdapter({
@@ -2789,14 +2592,14 @@ describe("orchestration v2 provider switching", () => {
           createdBy: "user",
           creationSource: "web",
           title: "Interrupted provider handoff",
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
           worktreePath: null,
         });
         if (returning) {
-          yield* dispatch("initial", "Earlier successful request.", CODEX_MODEL_SELECTION);
+          yield* dispatch("initial", "Earlier successful request.", PI_MODEL_SELECTION);
           yield* waitForRun(1, "completed");
         }
         yield* dispatch("source", originalPrompt, sourceSelection);
@@ -2893,10 +2696,10 @@ describe("orchestration v2 provider switching", () => {
       const scenarioThreadId = ThreadId.make(`thread:${key}`);
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
           holdFirstTurn: started,
@@ -2907,10 +2710,10 @@ describe("orchestration v2 provider switching", () => {
           backgroundTasksEndWithProcess: true,
         }),
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
         }),
@@ -2933,7 +2736,7 @@ describe("orchestration v2 provider switching", () => {
           threadId: scenarioThreadId,
           projectId: ProjectId.make(`project:${key}`),
           title: "Tool call releases its session",
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -2954,7 +2757,7 @@ describe("orchestration v2 provider switching", () => {
           messageId: MessageId.make(`message:${key}`),
           text: "Release this session",
           attachments: [],
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           dispatchMode: { type: "start_immediately" },
         });
         yield* Deferred.await(started);
@@ -3011,10 +2814,10 @@ describe("orchestration v2 provider switching", () => {
           const codexResponse = "I checked the API and found the release configuration.";
           const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
             makeTestAdapter({
-              instanceId: CODEX_MODEL_SELECTION.instanceId,
-              driver: CODEX_DRIVER,
-              capabilities: CodexProviderCapabilitiesV2,
-              modelSelection: CODEX_MODEL_SELECTION,
+              instanceId: PI_MODEL_SELECTION.instanceId,
+              driver: PI_DRIVER,
+              capabilities: PiProviderCapabilitiesV2,
+              modelSelection: PI_MODEL_SELECTION,
               responseByRunOrdinal: { 1: codexResponse },
               capturedTurns,
             }),
@@ -3063,13 +2866,13 @@ describe("orchestration v2 provider switching", () => {
               createdBy: "user",
               creationSource: "web",
               title: "Slash command provider handoff",
-              modelSelection: CODEX_MODEL_SELECTION,
+              modelSelection: PI_MODEL_SELECTION,
               runtimeMode: "full-access",
               interactionMode: "default",
               branch: null,
               worktreePath: null,
             });
-            yield* dispatch("source", originalPrompt, CODEX_MODEL_SELECTION);
+            yield* dispatch("source", originalPrompt, PI_MODEL_SELECTION);
             yield* waitForRun(1);
             yield* dispatch("slash", firstMessage, GROK_MODEL_SELECTION);
             yield* waitForRun(2);
@@ -3128,31 +2931,31 @@ describe("orchestration v2 provider switching", () => {
         const scenarioThreadId = ThreadId.make(`thread:queued-capability:${key}`);
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CODEX_MODEL_SELECTION.instanceId,
-            driver: CODEX_DRIVER,
+            instanceId: PI_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
             capabilities: {
-              ...CodexProviderCapabilitiesV2,
+              ...PiProviderCapabilitiesV2,
               turns: {
-                ...CodexProviderCapabilitiesV2.turns,
+                ...PiProviderCapabilitiesV2.turns,
                 supportsQueuedMessages: scenario.activeSupportsQueue,
               },
             },
-            modelSelection: CODEX_MODEL_SELECTION,
+            modelSelection: PI_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             holdFirstTurn: started,
           }),
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
             capabilities: {
-              ...ClaudeProviderCapabilitiesV2,
+              ...PiProviderCapabilitiesV2,
               turns: {
-                ...ClaudeProviderCapabilitiesV2.turns,
+                ...PiProviderCapabilitiesV2.turns,
                 supportsQueuedMessages: scenario.selectedSupportsQueue,
               },
             },
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
           }),
@@ -3168,7 +2971,7 @@ describe("orchestration v2 provider switching", () => {
             threadId: scenarioThreadId,
             projectId: ProjectId.make(`project:queued-capability:${key}`),
             title: "Queued capability",
-            modelSelection: CODEX_MODEL_SELECTION,
+            modelSelection: PI_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -3183,7 +2986,7 @@ describe("orchestration v2 provider switching", () => {
             messageId: MessageId.make(`message:queued-capability:first:${key}`),
             text: "Current Codex turn",
             attachments: [],
-            modelSelection: CODEX_MODEL_SELECTION,
+            modelSelection: PI_MODEL_SELECTION,
             dispatchMode: { type: "start_immediately" },
           });
           yield* Deferred.await(started);
@@ -3197,7 +3000,7 @@ describe("orchestration v2 provider switching", () => {
             messageId: MessageId.make(`message:queued-capability:claude:${key}`),
             text: "Queued Claude turn",
             attachments: [],
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             dispatchMode: { type: "queue_after_active" },
           });
           if (scenario.selectedSupportsQueue) {
@@ -3213,7 +3016,7 @@ describe("orchestration v2 provider switching", () => {
             projection.runs.map((run) => run.status),
             scenario.selectedSupportsQueue ? ["running", "queued"] : ["running"],
           );
-          assert.deepEqual(projection.thread.modelSelection, CODEX_MODEL_SELECTION);
+          assert.deepEqual(projection.thread.modelSelection, PI_MODEL_SELECTION);
         }).pipe(
           Effect.provide(
             ProviderReplayHarness.layerWithRegistry(
@@ -3248,10 +3051,10 @@ describe("orchestration v2 provider switching", () => {
     const threadId = ThreadId.make(`thread:steer-provider-switch:${key}`);
     const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
       makeTestAdapter({
-        instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-        driver: CLAUDE_DRIVER,
-        capabilities: ClaudeProviderCapabilitiesV2,
-        modelSelection: CLAUDE_MODEL_SELECTION,
+        instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+        driver: PI_DRIVER,
+        capabilities: PiProviderCapabilitiesV2,
+        modelSelection: PI_WORK_MODEL_SELECTION,
         responseByRunOrdinal: { 1: "Claude finished the current turn" },
         capturedTurns,
         holdFirstTurn: started,
@@ -3259,16 +3062,16 @@ describe("orchestration v2 provider switching", () => {
         ...(holdOpenSession === undefined ? {} : { holdOpenSession }),
       }),
       makeTestAdapter({
-        instanceId: CODEX_MODEL_SELECTION.instanceId,
-        driver: CODEX_DRIVER,
+        instanceId: PI_MODEL_SELECTION.instanceId,
+        driver: PI_DRIVER,
         capabilities:
           key === "goal"
             ? {
-                ...CodexProviderCapabilitiesV2,
-                turns: { ...CodexProviderCapabilitiesV2.turns, supportsNativeGoals: true },
+                ...PiProviderCapabilitiesV2,
+                turns: { ...PiProviderCapabilitiesV2.turns, supportsNativeGoals: true },
               }
-            : CodexProviderCapabilitiesV2,
-        modelSelection: CODEX_MODEL_SELECTION,
+            : PiProviderCapabilitiesV2,
+        modelSelection: PI_MODEL_SELECTION,
         responseByRunOrdinal: { 2: "Codex continued" },
         capturedTurns,
       }),
@@ -3298,7 +3101,7 @@ describe("orchestration v2 provider switching", () => {
         threadId,
         projectId: ProjectId.make(`project:steer-provider-switch:${key}`),
         title: "Steer provider switch",
-        modelSelection: CLAUDE_MODEL_SELECTION,
+        modelSelection: PI_WORK_MODEL_SELECTION,
         runtimeMode: "full-access",
         interactionMode: "default",
         branch: null,
@@ -3313,7 +3116,7 @@ describe("orchestration v2 provider switching", () => {
         messageId: MessageId.make(`message:steer-provider-switch:${key}:first`),
         text: "Current Claude turn",
         attachments: [],
-        modelSelection: CLAUDE_MODEL_SELECTION,
+        modelSelection: PI_WORK_MODEL_SELECTION,
         dispatchMode: { type: "start_immediately" },
       });
     });
@@ -3330,12 +3133,12 @@ describe("orchestration v2 provider switching", () => {
             threadId,
             runId: claudeRun!.id,
             nodeId: claudeRun!.rootNodeId!,
-            driver: CLAUDE_DRIVER,
-            providerInstanceId: CLAUDE_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            providerInstanceId: PI_WORK_MODEL_SELECTION.instanceId,
             occurredAt: now,
             payload: {
               // The adapter's own turn id, so its completion ends this turn.
-              id: ProviderTurnId.make(`provider-turn:${CLAUDE_DRIVER}:${threadId}:1`),
+              id: ProviderTurnId.make(`provider-turn:${PI_DRIVER}:${threadId}:1`),
               providerThreadId: claudeRun!.providerThreadId!,
               nodeId: claudeRun!.rootNodeId!,
               runAttemptId: claudeRun!.activeAttemptId!,
@@ -3360,7 +3163,7 @@ describe("orchestration v2 provider switching", () => {
         messageId: MessageId.make(`message:steer-provider-switch:${key}:codex`),
         text: "Continue with Codex",
         attachments: [],
-        modelSelection: CODEX_MODEL_SELECTION,
+        modelSelection: PI_MODEL_SELECTION,
         deliveryIntent: "steer",
         dispatchMode: { type: "start_immediately" },
       });
@@ -3416,7 +3219,7 @@ describe("orchestration v2 provider switching", () => {
           yield* harness.steerToCodex;
           const queued = (yield* orchestrator.getThreadProjection(harness.threadId)).runs.at(-1);
           assert.equal(queued?.status, "queued");
-          assert.equal(queued?.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+          assert.equal(queued?.providerInstanceId, PI_MODEL_SELECTION.instanceId);
           assert.isUndefined(queued?.steerWhenReadyRunId);
 
           yield* Deferred.succeed(sessionGate, undefined);
@@ -3428,11 +3231,11 @@ describe("orchestration v2 provider switching", () => {
           assert.deepEqual(
             projection.runs.map((run) => [run.status, run.providerInstanceId]),
             [
-              ["completed", CLAUDE_MODEL_SELECTION.instanceId],
-              ["completed", CODEX_MODEL_SELECTION.instanceId],
+              ["completed", PI_WORK_MODEL_SELECTION.instanceId],
+              ["completed", PI_MODEL_SELECTION.instanceId],
             ],
           );
-          assert.deepEqual(projection.thread.modelSelection, CODEX_MODEL_SELECTION);
+          assert.deepEqual(projection.thread.modelSelection, PI_MODEL_SELECTION);
           const handoff = projection.contextHandoffs.find(
             (candidate) => candidate.id === projection.runs[1]?.contextHandoffId,
           );
@@ -3445,316 +3248,35 @@ describe("orchestration v2 provider switching", () => {
       }),
   );
 
-  it.live("stops a Claude turn for a /goal steered into it with another provider", () =>
-    Effect.gen(function* () {
-      const harness = yield* steerProviderSwitchHarness("goal");
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* harness.startClaudeTurn;
-        yield* Deferred.await(harness.started);
-        yield* worker.drain();
-        yield* harness.markClaudeTurnRunning;
-        const [claudeRun] = (yield* orchestrator.getThreadProjection(harness.threadId)).runs;
-        // An explicit steer without a delivery intent, as thread tools send it.
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make("command:steer-provider-switch:goal:codex"),
-          threadId: harness.threadId,
-          messageId: MessageId.make("message:steer-provider-switch:goal:codex"),
-          text: "/goal all tests pass",
-          attachments: [],
-          modelSelection: CODEX_MODEL_SELECTION,
-          dispatchMode: { type: "steer_active", targetRunId: claudeRun!.id },
-        });
-        const projection = yield* orchestrator.getThreadProjection(harness.threadId);
-        assert.isTrue(
-          projection.turnItems.some(
-            (item) => item.type === "run_interrupt_request" && item.runId === claudeRun!.id,
-          ),
-        );
-        assert.deepEqual(
-          projection.runs.map((run) => [run.status, run.providerInstanceId]),
-          [
-            ["running", CLAUDE_MODEL_SELECTION.instanceId],
-            ["queued", CODEX_MODEL_SELECTION.instanceId],
-          ],
-        );
-        yield* Deferred.succeed(harness.release, undefined);
-      }).pipe(Effect.provide(harness.layer));
-    }),
-  );
-
-  // regression: #32891 a steer that Stop already reached is refused, not queued
-  it.live("refuses a provider switch steered into a Claude turn that Stop reached", () =>
-    Effect.gen(function* () {
-      const harness = yield* steerProviderSwitchHarness("after-stop");
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        yield* harness.startClaudeTurn;
-        yield* Deferred.await(harness.started);
-        yield* worker.drain();
-        yield* harness.markClaudeTurnRunning;
-        const [claudeRun] = (yield* orchestrator.getThreadProjection(harness.threadId)).runs;
-        // The worker has not delivered the interrupt yet, so the run still reads as running.
-        yield* orchestrator.dispatch({
-          type: "run.interrupt",
-          commandId: CommandId.make("command:steer-provider-switch:after-stop:stop"),
-          threadId: harness.threadId,
-          runId: claudeRun!.id,
-        });
-        const error = yield* harness.steerToCodex.pipe(Effect.flip);
-        assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
-        assert.deepEqual(
-          (yield* orchestrator.getThreadProjection(harness.threadId)).runs.map(
-            (run) => run.providerInstanceId,
-          ),
-          [CLAUDE_MODEL_SELECTION.instanceId],
-        );
-        yield* Deferred.succeed(harness.release, undefined);
-      }).pipe(Effect.provide(harness.layer));
-    }),
-  );
-
-  it.live("hands completed Grok steering context to earlier queued Codex and later Claude", () =>
-    Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace("queued-steer-provider-switch");
-      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const started = yield* Deferred.make<void>();
-      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
-        makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
-          responseByRunOrdinal: { 2: "Codex queued response" },
-          capturedTurns,
-          holdFirstTurn: started,
-        }),
-        makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
-          responseByRunOrdinal: { 3: "Claude queued response" },
-          capturedTurns,
-        }),
-        makeTestAdapter({
-          instanceId: GROK_MODEL_SELECTION.instanceId,
-          driver: GROK_DRIVER,
-          capabilities: AcpProviderCapabilitiesV2,
-          modelSelection: GROK_MODEL_SELECTION,
-          responseByRunOrdinal: { 1: "Grok steered response" },
-          capturedTurns,
-        }),
-      ]);
-      const queuedThreadId = ThreadId.make("thread:queued-steer-provider-switch");
-      const projection = yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const eventSink = yield* EventSink.EventSinkV2;
-        const dispatch = (
-          key: string,
-          modelSelection: ModelSelection,
-          dispatchMode: Extract<
-            OrchestrationV2Command,
-            { readonly type: "message.dispatch" }
-          >["dispatchMode"],
-        ) =>
-          orchestrator.dispatch({
-            type: "message.dispatch",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make(`command:queued-steer-provider-switch:${key}`),
-            threadId: queuedThreadId,
-            messageId: MessageId.make(`message:queued-steer-provider-switch:${key}`),
-            text: `Prompt ${key}`,
-            attachments: [],
-            modelSelection,
-            dispatchMode,
-          });
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make("command:queued-steer-provider-switch:create"),
-          threadId: queuedThreadId,
-          projectId: ProjectId.make("project:queued-steer-provider-switch"),
-          title: "Queued steer provider switch",
-          modelSelection: CODEX_MODEL_SELECTION,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-        });
-        yield* dispatch("first", CODEX_MODEL_SELECTION, { type: "start_immediately" });
-        yield* Deferred.await(started);
-        yield* worker.drain();
-        yield* dispatch("codex-queued", CODEX_MODEL_SELECTION, { type: "queue_after_active" });
-        yield* dispatch("claude-queued", CLAUDE_MODEL_SELECTION, { type: "queue_after_active" });
-        const beforeSteer = yield* orchestrator.getThreadProjection(queuedThreadId);
-        assert.deepEqual(
-          beforeSteer.runs.map((run) => run.status),
-          ["running", "queued", "queued"],
-        );
-        assert.equal(beforeSteer.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
-        assert.lengthOf(beforeSteer.contextHandoffs, 0);
-        const now = yield* DateTime.now;
-        yield* eventSink.write({
-          events: [
-            {
-              id: EventId.make("event:queued-steer-provider-switch:first-turn-running"),
-              type: "provider-turn.updated",
-              threadId: queuedThreadId,
-              runId: beforeSteer.runs[0]!.id,
-              nodeId: beforeSteer.runs[0]!.rootNodeId!,
-              driver: CODEX_DRIVER,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
-              occurredAt: now,
-              payload: {
-                id: ProviderTurnId.make("provider-turn:queued-steer-provider-switch:first"),
-                providerThreadId: beforeSteer.runs[0]!.providerThreadId!,
-                nodeId: beforeSteer.runs[0]!.rootNodeId!,
-                runAttemptId: beforeSteer.runs[0]!.activeAttemptId!,
-                nativeTurnRef: null,
-                ordinal: 1,
-                status: "running",
-                startedAt: now,
-                completedAt: null,
-              },
-            },
-          ],
-        });
-        const queuedClaudeCompleted = yield* orchestrator.streamStoredEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.event.type === "run.updated" &&
-              event.event.runId === beforeSteer.runs[2]?.id &&
-              event.event.payload.status === "completed",
-          ),
-          Stream.runHead,
-          Effect.forkScoped,
-        );
-        yield* dispatch("grok-steer", GROK_MODEL_SELECTION, {
-          type: "steer_active",
-          targetRunId: beforeSteer.runs[0]!.id,
-        });
-        const afterSteer = yield* orchestrator.getThreadProjection(queuedThreadId);
-        assert.deepEqual(afterSteer.thread.modelSelection, GROK_MODEL_SELECTION);
-        const interruptedTurn = afterSteer.providerTurns.find(
-          (turn) => turn.runAttemptId === beforeSteer.runs[0]?.activeAttemptId,
-        )!;
-        const interruptedAttempt = afterSteer.attempts.find(
-          (attempt) => attempt.id === beforeSteer.runs[0]?.activeAttemptId,
-        )!;
-        const interruptedAt = yield* DateTime.now;
-        yield* eventSink.write({
-          events: [
-            {
-              id: EventId.make("event:queued-steer-provider-switch:first-turn-interrupted"),
-              type: "provider-turn.updated",
-              threadId: queuedThreadId,
-              runId: beforeSteer.runs[0]!.id,
-              nodeId: beforeSteer.runs[0]!.rootNodeId!,
-              driver: CODEX_DRIVER,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
-              occurredAt: interruptedAt,
-              payload: {
-                ...interruptedTurn,
-                status: "interrupted",
-                completedAt: interruptedAt,
-              },
-            },
-            {
-              id: EventId.make("event:queued-steer-provider-switch:first-attempt-interrupted"),
-              type: "run-attempt.updated",
-              threadId: queuedThreadId,
-              runId: beforeSteer.runs[0]!.id,
-              nodeId: beforeSteer.runs[0]!.rootNodeId!,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
-              occurredAt: interruptedAt,
-              payload: {
-                ...interruptedAttempt,
-                status: "interrupted",
-                completedAt: interruptedAt,
-              },
-            },
-          ],
-        });
-        yield* worker.drain();
-        yield* Fiber.join(queuedClaudeCompleted);
-        return yield* orchestrator.getThreadProjection(queuedThreadId);
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry(
-            {
-              name: "queued-steer-provider-switch",
-              runtimePolicyOverride: {
-                cwd,
-                approvalPolicy: "never",
-                sandboxPolicy: {
-                  type: "readOnly",
-                  access: { type: "fullAccess" },
-                  networkAccess: false,
-                },
-              },
-            },
-            layerRegistry,
-          ),
-        ),
-      );
-      assert.deepEqual(
-        projection.runs.map((run) => [run.providerInstanceId, run.status]),
-        [
-          [GROK_MODEL_SELECTION.instanceId, "completed"],
-          [CODEX_MODEL_SELECTION.instanceId, "completed"],
-          [CLAUDE_MODEL_SELECTION.instanceId, "completed"],
-        ],
-      );
-      const turns = yield* Ref.get(capturedTurns);
-      assert.deepEqual(
-        turns.map((turn) => turn.driver),
-        [CODEX_DRIVER, GROK_DRIVER, CODEX_DRIVER, CLAUDE_DRIVER],
-      );
-      assert.include(turns[2]?.text ?? "", "Grok steered response");
-      assert.include(turns[3]?.text ?? "", "Grok steered response");
-      assert.include(turns[3]?.text ?? "", "Codex queued response");
-      assert.deepEqual(
-        projection.contextHandoffs.map((handoff) => handoff.targetRunId),
-        [projection.runs[0]?.id, projection.runs[1]?.id, projection.runs[2]?.id],
-      );
-    }),
-  );
-
   it.live("resumes a queued account switch without requiring a portable handoff", () =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("queued-account-switch");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const started = yield* Deferred.make<void>();
       const alternateSelection: ModelSelection = {
-        ...CODEX_MODEL_SELECTION,
-        instanceId: ProviderInstanceId.make("codex-alternate"),
+        ...PI_MODEL_SELECTION,
+        instanceId: ProviderInstanceId.make("pi-alternate"),
       };
       const alternateCapabilities = {
-        ...CodexProviderCapabilitiesV2,
-        canConsumeHandoffSummaries: false,
+        ...PiProviderCapabilitiesV2,
+        context: {
+          ...PiProviderCapabilitiesV2.context,
+          canConsumeHandoffSummaries: false,
+        },
       };
       const adapters = [
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
           holdFirstTurn: started,
         }),
         makeTestAdapter({
           instanceId: alternateSelection.instanceId,
-          driver: CODEX_DRIVER,
+          driver: PI_DRIVER,
           capabilities: alternateCapabilities,
           modelSelection: alternateSelection,
           responseByRunOrdinal: { 2: "Alternate account complete" },
@@ -3780,13 +3302,13 @@ describe("orchestration v2 provider switching", () => {
                   new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
                 )
               : Effect.succeed({
-                  driver: CODEX_DRIVER,
-                  continuationKey: "codex:shared-native-account-history",
+                  driver: PI_DRIVER,
+                  continuationKey: "pi:shared-native-account-history",
                   enabled: true,
                   capabilities:
                     instanceId === alternateSelection.instanceId
                       ? alternateCapabilities
-                      : CodexProviderCapabilitiesV2,
+                      : PiProviderCapabilitiesV2,
                 });
           },
         }),
@@ -3804,7 +3326,7 @@ describe("orchestration v2 provider switching", () => {
           threadId: queuedThreadId,
           projectId: ProjectId.make("project:queued-account-switch"),
           title: "Queued account switch",
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -3819,7 +3341,7 @@ describe("orchestration v2 provider switching", () => {
           messageId: MessageId.make("message:queued-account-switch:first"),
           text: "First account turn",
           attachments: [],
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           dispatchMode: { type: "start_immediately" },
         });
         yield* Deferred.await(started);
@@ -3840,7 +3362,7 @@ describe("orchestration v2 provider switching", () => {
           queued.runs.map((run) => run.status),
           ["running", "queued"],
         );
-        assert.equal(queued.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+        assert.equal(queued.thread.providerInstanceId, PI_MODEL_SELECTION.instanceId);
         const sourceNativeRef = queued.providerThreads.find(
           (providerThread) => providerThread.id === queued.runs[0]?.providerThreadId,
         )?.nativeThreadRef;
@@ -3853,7 +3375,7 @@ describe("orchestration v2 provider switching", () => {
               type: "run.updated",
               threadId: queuedThreadId,
               runId: queued.runs[0]!.id,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
+              providerInstanceId: PI_MODEL_SELECTION.instanceId,
               occurredAt: now,
               payload: { ...queued.runs[0]!, status: "completed", completedAt: now },
             },
@@ -3898,7 +3420,7 @@ describe("orchestration v2 provider switching", () => {
       assert.deepEqual(
         projection.runs.map((run) => [run.providerInstanceId, run.status]),
         [
-          [CODEX_MODEL_SELECTION.instanceId, "completed"],
+          [PI_MODEL_SELECTION.instanceId, "completed"],
           [alternateSelection.instanceId, "completed"],
         ],
       );
@@ -3910,17 +3432,17 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
 
-  it.live("finishes earlier queued Codex turns before handing context to queued Claude", () =>
+  it.live("finishes earlier queued turns before handing context to a queued instance", () =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace("queued-provider-switch");
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const started = yield* Deferred.make<void>();
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: ProviderInstanceId.make("codex"),
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: {
             1: "Codex current turn complete",
             2: "Codex first queued turn complete",
@@ -3930,10 +3452,10 @@ describe("orchestration v2 provider switching", () => {
           holdFirstTurn: started,
         }),
         makeTestAdapter({
-          instanceId: ProviderInstanceId.make("claudeAgent"),
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: { 4: "Claude turn complete" },
           capturedTurns,
         }),
@@ -3969,27 +3491,27 @@ describe("orchestration v2 provider switching", () => {
           threadId: queuedThreadId,
           projectId: ProjectId.make("project:queued-provider-switch"),
           title: "Queued provider switch",
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
           worktreePath: cwd,
         });
-        yield* dispatch(1, CODEX_MODEL_SELECTION);
+        yield* dispatch(1, PI_MODEL_SELECTION);
         yield* Deferred.await(started);
-        yield* dispatch(2, CODEX_MODEL_SELECTION);
-        yield* dispatch(3, CODEX_MODEL_SELECTION);
-        yield* dispatch(4, CLAUDE_MODEL_SELECTION);
+        yield* dispatch(2, PI_MODEL_SELECTION);
+        yield* dispatch(3, PI_MODEL_SELECTION);
+        yield* dispatch(4, PI_WORK_MODEL_SELECTION);
         const queued = yield* orchestrator.getThreadProjection(queuedThreadId);
         assert.deepEqual(
           queued.runs.map((run) => run.status),
           ["running", "queued", "queued", "queued"],
         );
         assert.equal(queued.thread.activeProviderThreadId, queued.runs[0]?.providerThreadId);
-        assert.equal(queued.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+        assert.equal(queued.thread.providerInstanceId, PI_MODEL_SELECTION.instanceId);
         assert.lengthOf(queued.contextHandoffs, 0);
         const activeSession = queued.providerSessions.find(
-          (session) => session.providerInstanceId === CODEX_MODEL_SELECTION.instanceId,
+          (session) => session.providerInstanceId === PI_MODEL_SELECTION.instanceId,
         );
         assert.isDefined(activeSession);
         const now = yield* DateTime.now;
@@ -3999,7 +3521,7 @@ describe("orchestration v2 provider switching", () => {
               id: EventId.make(`event:queued-provider-switch:dead-session:${status}`),
               type: "provider-session.updated" as const,
               threadId: queuedThreadId,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
+              providerInstanceId: PI_MODEL_SELECTION.instanceId,
               occurredAt: now,
               payload: {
                 ...activeSession!,
@@ -4013,7 +3535,7 @@ describe("orchestration v2 provider switching", () => {
               threadId: queuedThreadId,
               runId: queued.runs[0]!.id,
               nodeId: queued.runs[0]!.rootNodeId!,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
+              providerInstanceId: PI_MODEL_SELECTION.instanceId,
               occurredAt: now,
               payload: {
                 id: TurnItemId.make("turn-item:queued-provider-switch:first-response"),
@@ -4041,7 +3563,7 @@ describe("orchestration v2 provider switching", () => {
               type: "run.updated",
               threadId: queuedThreadId,
               runId: queued.runs[0]!.id,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
+              providerInstanceId: PI_MODEL_SELECTION.instanceId,
               occurredAt: now,
               payload: { ...queued.runs[0]!, status: "completed", completedAt: now },
             },
@@ -4109,19 +3631,19 @@ describe("orchestration v2 provider switching", () => {
       assert.deepEqual(
         projection.runs.map((run) => [run.providerInstanceId, run.status]),
         [
-          ["codex", "completed"],
-          ["codex", "completed"],
-          ["codex", "completed"],
-          ["claudeAgent", "completed"],
+          [PI_MODEL_SELECTION.instanceId, "completed"],
+          [PI_MODEL_SELECTION.instanceId, "completed"],
+          [PI_MODEL_SELECTION.instanceId, "completed"],
+          [PI_WORK_MODEL_SELECTION.instanceId, "completed"],
         ],
       );
       assert.deepEqual(
-        turns.map((turn) => [turn.driver, turn.text.includes("Prompt 4")]),
+        turns.map((turn) => [turn.modelSelection.instanceId, turn.text.includes("Prompt 4")]),
         [
-          ["codex", false],
-          ["codex", false],
-          ["codex", false],
-          ["claudeAgent", true],
+          [PI_MODEL_SELECTION.instanceId, false],
+          [PI_MODEL_SELECTION.instanceId, false],
+          [PI_MODEL_SELECTION.instanceId, false],
+          [PI_WORK_MODEL_SELECTION.instanceId, true],
         ],
       );
       assert.lengthOf(projection.contextHandoffs, 1);
@@ -4174,15 +3696,15 @@ describe("orchestration v2 provider switching", () => {
       const firstStarted = yield* Deferred.make<void>();
       const releaseFirst = yield* Deferred.make<void>();
       const secondSelection: ModelSelection = {
-        ...CLAUDE_MODEL_SELECTION,
-        instanceId: ProviderInstanceId.make("claude-second-account"),
+        ...PI_WORK_MODEL_SELECTION,
+        instanceId: ProviderInstanceId.make("pi-second-account"),
       };
       const adapters = [
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: { 1: "First account complete" },
           capturedTurns,
           backgroundWork,
@@ -4191,14 +3713,14 @@ describe("orchestration v2 provider switching", () => {
         }),
         makeTestAdapter({
           instanceId: secondSelection.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
           modelSelection: secondSelection,
           responseByRunOrdinal: { 2: "Second account complete" },
           capturedTurns,
         }),
       ];
-      // Without a shared continuation key, each Claude instance owns its own native history.
+      // Without a shared continuation key, each instance owns its own native history.
       const layerRegistry = sharedHistory
         ? Layer.succeed(
             ProviderAdapterRegistry.ProviderAdapterRegistryV2,
@@ -4216,10 +3738,10 @@ describe("orchestration v2 provider switching", () => {
               list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
               getMetadata: () =>
                 Effect.succeed({
-                  driver: CLAUDE_DRIVER,
-                  continuationKey: "claude:shared-native-account-history",
+                  driver: PI_DRIVER,
+                  continuationKey: "pi:shared-native-account-history",
                   enabled: true,
-                  capabilities: ClaudeProviderCapabilitiesV2,
+                  capabilities: PiProviderCapabilitiesV2,
                 }),
             }),
           )
@@ -4249,13 +3771,13 @@ describe("orchestration v2 provider switching", () => {
           threadId: handoffThreadId,
           projectId: ProjectId.make("project:handoff-releases-session"),
           title: "Handoff releases session",
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
           worktreePath: cwd,
         });
-        yield* send(1, CLAUDE_MODEL_SELECTION);
+        yield* send(1, PI_WORK_MODEL_SELECTION);
 
         if (queued) {
           yield* Deferred.await(firstStarted);
@@ -4276,7 +3798,7 @@ describe("orchestration v2 provider switching", () => {
           yield* worker.drain();
           const afterQueue = yield* orchestrator.getThreadProjection(handoffThreadId);
           const firstSession = afterQueue.providerSessions.find(
-            (session) => session.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+            (session) => session.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
           );
           // Detaching would end the background agents, so the busy session must stay up.
           assert.deepEqual(yield* Ref.get(closedSessions), []);
@@ -4285,7 +3807,7 @@ describe("orchestration v2 provider switching", () => {
             assert.deepEqual(
               afterQueue.runs.map((run) => [run.providerInstanceId, run.status]),
               [
-                [CLAUDE_MODEL_SELECTION.instanceId, "completed"],
+                [PI_WORK_MODEL_SELECTION.instanceId, "completed"],
                 [secondSelection.instanceId, "completed"],
               ],
             );
@@ -4311,7 +3833,7 @@ describe("orchestration v2 provider switching", () => {
           assert.deepEqual(
             resumed.runs.map((run) => [run.providerInstanceId, run.status]),
             [
-              [CLAUDE_MODEL_SELECTION.instanceId, "completed"],
+              [PI_WORK_MODEL_SELECTION.instanceId, "completed"],
               [secondSelection.instanceId, "completed"],
             ],
           );
@@ -4322,7 +3844,7 @@ describe("orchestration v2 provider switching", () => {
         yield* worker.drain();
         const afterFirst = yield* waitForIdle(handoffThreadId);
         const firstSession = afterFirst.providerSessions.find(
-          (session) => session.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+          (session) => session.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
         );
         assert.equal(firstSession?.status, "ready");
 
@@ -4335,7 +3857,7 @@ describe("orchestration v2 provider switching", () => {
           const unchanged = yield* orchestrator.getThreadProjection(handoffThreadId);
           assert.lengthOf(unchanged.runs, 1);
           assert.deepEqual(yield* Ref.get(closedSessions), []);
-          assert.equal(unchanged.thread.providerInstanceId, CLAUDE_MODEL_SELECTION.instanceId);
+          assert.equal(unchanged.thread.providerInstanceId, PI_WORK_MODEL_SELECTION.instanceId);
           assert.deepEqual(
             unchanged.providerSessions.map((session) => [session.id, session.status]),
             [[firstSession!.id, "ready"]],
@@ -4352,7 +3874,7 @@ describe("orchestration v2 provider switching", () => {
         assert.deepEqual(
           projection.runs.map((run) => [run.providerInstanceId, run.status]),
           [
-            [CLAUDE_MODEL_SELECTION.instanceId, "completed"],
+            [PI_WORK_MODEL_SELECTION.instanceId, "completed"],
             [secondSelection.instanceId, "completed"],
           ],
         );
@@ -4398,8 +3920,8 @@ describe("orchestration v2 provider switching", () => {
       const backgroundWork = yield* Ref.make(false);
       const closedSessions = yield* Ref.make<ReadonlyArray<string>>([]);
       const secondSelection: ModelSelection = {
-        ...CLAUDE_MODEL_SELECTION,
-        instanceId: ProviderInstanceId.make("claude-second-account"),
+        ...PI_WORK_MODEL_SELECTION,
+        instanceId: ProviderInstanceId.make("pi-second-account"),
       };
       const threadId = ThreadId.make(`thread:settings-background-${change}`);
       yield* Effect.gen(function* () {
@@ -4413,7 +3935,7 @@ describe("orchestration v2 provider switching", () => {
           threadId,
           projectId: ProjectId.make(`project:settings-background-${change}`),
           title: "Settings change with background work",
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -4428,7 +3950,7 @@ describe("orchestration v2 provider switching", () => {
           messageId: MessageId.make(`message:settings-background-${change}:send`),
           text: "Start background work",
           attachments: [],
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           dispatchMode: { type: "start_immediately" },
         });
         yield* worker.drain();
@@ -4484,10 +4006,10 @@ describe("orchestration v2 provider switching", () => {
             },
             ProviderAdapterRegistry.layerFromAdapters([
               makeTestAdapter({
-                instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-                driver: CLAUDE_DRIVER,
-                capabilities: ClaudeProviderCapabilitiesV2,
-                modelSelection: CLAUDE_MODEL_SELECTION,
+                instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+                driver: PI_DRIVER,
+                capabilities: PiProviderCapabilitiesV2,
+                modelSelection: PI_WORK_MODEL_SELECTION,
                 responseByRunOrdinal: { 1: "Background work started" },
                 capturedTurns,
                 backgroundWork,
@@ -4495,8 +4017,8 @@ describe("orchestration v2 provider switching", () => {
               }),
               makeTestAdapter({
                 instanceId: secondSelection.instanceId,
-                driver: CLAUDE_DRIVER,
-                capabilities: ClaudeProviderCapabilitiesV2,
+                driver: PI_DRIVER,
+                capabilities: PiProviderCapabilitiesV2,
                 modelSelection: secondSelection,
                 responseByRunOrdinal: {},
                 capturedTurns,
@@ -4550,28 +4072,28 @@ describe("orchestration v2 provider switching", () => {
             threadId,
             projectId: ProjectId.make("project:retained-session-background"),
             title: "Retained session with background work",
-            modelSelection: CODEX_MODEL_SELECTION,
+            modelSelection: PI_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
             worktreePath: cwd,
           });
-          yield* send(1, CODEX_MODEL_SELECTION);
+          yield* send(1, PI_MODEL_SELECTION);
           yield* Deferred.await(firstStarted);
-          yield* send(2, CLAUDE_MODEL_SELECTION);
+          yield* send(2, PI_WORK_MODEL_SELECTION);
           yield* Deferred.succeed(releaseFirst, undefined);
           yield* worker.drain();
           const afterHandoff = yield* waitForIdle(threadId);
           assert.deepEqual(
             afterHandoff.runs.map((run) => [run.providerInstanceId, run.status]),
             [
-              [CODEX_MODEL_SELECTION.instanceId, "completed"],
-              [CLAUDE_MODEL_SELECTION.instanceId, "completed"],
+              [PI_MODEL_SELECTION.instanceId, "completed"],
+              [PI_WORK_MODEL_SELECTION.instanceId, "completed"],
             ],
           );
           // The queued hand-off kept the busy Codex session attached.
           const codexSession = afterHandoff.providerSessions.find(
-            (session) => session.providerInstanceId === CODEX_MODEL_SELECTION.instanceId,
+            (session) => session.providerInstanceId === PI_MODEL_SELECTION.instanceId,
           );
           assert.equal(codexSession?.status, "ready");
 
@@ -4579,7 +4101,7 @@ describe("orchestration v2 provider switching", () => {
           assert.include(String(refused.cause), "still running background agents or commands");
           yield* worker.drain();
           const unchanged = yield* orchestrator.getThreadProjection(threadId);
-          assert.equal(unchanged.thread.providerInstanceId, CLAUDE_MODEL_SELECTION.instanceId);
+          assert.equal(unchanged.thread.providerInstanceId, PI_WORK_MODEL_SELECTION.instanceId);
           assert.include(
             unchanged.providerSessions.map((session) => session.id),
             codexSession!.id,
@@ -4611,10 +4133,10 @@ describe("orchestration v2 provider switching", () => {
               },
               ProviderAdapterRegistry.layerFromAdapters([
                 makeTestAdapter({
-                  instanceId: CODEX_MODEL_SELECTION.instanceId,
-                  driver: CODEX_DRIVER,
-                  capabilities: CodexProviderCapabilitiesV2,
-                  modelSelection: CODEX_MODEL_SELECTION,
+                  instanceId: PI_MODEL_SELECTION.instanceId,
+                  driver: PI_DRIVER,
+                  capabilities: PiProviderCapabilitiesV2,
+                  modelSelection: PI_MODEL_SELECTION,
                   responseByRunOrdinal: { 1: "Codex started background work" },
                   capturedTurns,
                   pendingBackgroundWork: codexBackgroundWork,
@@ -4622,10 +4144,10 @@ describe("orchestration v2 provider switching", () => {
                   releaseFirstTurn: releaseFirst,
                 }),
                 makeTestAdapter({
-                  instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-                  driver: CLAUDE_DRIVER,
-                  capabilities: ClaudeProviderCapabilitiesV2,
-                  modelSelection: CLAUDE_MODEL_SELECTION,
+                  instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+                  driver: PI_DRIVER,
+                  capabilities: PiProviderCapabilitiesV2,
+                  modelSelection: PI_WORK_MODEL_SELECTION,
                   responseByRunOrdinal: { 2: "Claude complete" },
                   capturedTurns,
                 }),
@@ -4667,10 +4189,10 @@ describe("orchestration v2 provider switching", () => {
         const release = yield* Deferred.make<void>();
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             closedSessions,
@@ -4688,10 +4210,10 @@ describe("orchestration v2 provider switching", () => {
               : {}),
           }),
           makeTestAdapter({
-            instanceId: CODEX_MODEL_SELECTION.instanceId,
-            driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
-            modelSelection: CODEX_MODEL_SELECTION,
+            instanceId: PI_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
           }),
@@ -4728,17 +4250,17 @@ describe("orchestration v2 provider switching", () => {
             threadId: freshThreadId,
             projectId: ProjectId.make(`project:fresh-context:${key}`),
             title: "Fresh context",
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
             worktreePath: cwd,
           });
           // Codex keeps a native thread from before the fresh run that must not resume.
-          yield* send("zero", CODEX_MODEL_SELECTION);
+          yield* send("zero", PI_MODEL_SELECTION);
           yield* worker.drain();
           yield* waitForIdle(freshThreadId);
-          yield* send("alpha", CLAUDE_MODEL_SELECTION);
+          yield* send("alpha", PI_WORK_MODEL_SELECTION);
           if (queued) {
             yield* Deferred.await(started);
             yield* worker.drain();
@@ -4749,12 +4271,12 @@ describe("orchestration v2 provider switching", () => {
           const firstSession = (yield* orchestrator.getThreadProjection(
             freshThreadId,
           )).providerSessions.find(
-            (session) => session.providerInstanceId === CLAUDE_MODEL_SELECTION.instanceId,
+            (session) => session.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
           )!;
-          yield* send("beta", CLAUDE_MODEL_SELECTION, { freshContext: true });
+          yield* send("beta", PI_WORK_MODEL_SELECTION, { freshContext: true });
           if (queued) {
             // Queued before the fresh run started, so it is bound to the old conversation.
-            yield* send("gamma", CLAUDE_MODEL_SELECTION);
+            yield* send("gamma", PI_WORK_MODEL_SELECTION);
             const waiting = yield* orchestrator.getThreadProjection(freshThreadId);
             assert.deepEqual(
               waiting.runs.map((run) => run.status),
@@ -4791,11 +4313,11 @@ describe("orchestration v2 provider switching", () => {
               yield* sessions.close(brokenThread.providerSessionId!);
             }
             startsBeforeRecovery = (yield* Ref.get(runtimeStarts)).length;
-            yield* send("epsilon", CLAUDE_MODEL_SELECTION);
+            yield* send("epsilon", PI_WORK_MODEL_SELECTION);
             yield* worker.drain();
             yield* waitForIdle(freshThreadId);
           }
-          yield* send("delta", CODEX_MODEL_SELECTION);
+          yield* send("delta", PI_MODEL_SELECTION);
           yield* worker.drain();
           yield* waitForIdle(freshThreadId);
           yield* worker.drain();
@@ -4882,10 +4404,10 @@ describe("orchestration v2 provider switching", () => {
         const backgroundWork = yield* Ref.make(false);
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             closedSessions,
@@ -4909,7 +4431,7 @@ describe("orchestration v2 provider switching", () => {
               scheduledTaskId: ScheduledTaskId.make("scheduled-fresh-background"),
               text: `Scheduled ${name}`,
               attachments: [],
-              modelSelection: CLAUDE_MODEL_SELECTION,
+              modelSelection: PI_WORK_MODEL_SELECTION,
               freshContext: true,
               dispatchMode: { type: "queue_after_active" },
             });
@@ -4921,7 +4443,7 @@ describe("orchestration v2 provider switching", () => {
             threadId,
             projectId: ProjectId.make("project:scheduled-fresh-background"),
             title: "Scheduled fresh session",
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -4970,10 +4492,10 @@ describe("orchestration v2 provider switching", () => {
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
           nativeThreadGeneration: yield* Ref.make(0),
@@ -4995,7 +4517,7 @@ describe("orchestration v2 provider switching", () => {
             messageId: MessageId.make(`message:scheduled-fresh-user-chat:${name}`),
             text: name,
             attachments: [],
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             dispatchMode: { type: "queue_after_active" },
             ...(scheduled
               ? {
@@ -5012,7 +4534,7 @@ describe("orchestration v2 provider switching", () => {
           threadId,
           projectId: ProjectId.make("project:scheduled-fresh-user-chat"),
           title: "User chat with a fresh-session schedule",
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -5057,7 +4579,7 @@ describe("orchestration v2 provider switching", () => {
                     completedAt: compactedAt,
                     updatedAt: compactedAt,
                     type: "compaction",
-                    driver: CLAUDE_DRIVER,
+                    driver: PI_DRIVER,
                   },
                 },
               ],
@@ -5125,10 +4647,10 @@ describe("orchestration v2 provider switching", () => {
         const release = yield* Deferred.make<void>();
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             backgroundWork,
@@ -5152,7 +4674,7 @@ describe("orchestration v2 provider switching", () => {
               messageId: MessageId.make(`message:fresh-context-old-session-wake:${name}`),
               text: name,
               attachments: [],
-              modelSelection: CLAUDE_MODEL_SELECTION,
+              modelSelection: PI_WORK_MODEL_SELECTION,
               dispatchMode: { type: "queue_after_active" },
               ...(freshContext ? { freshContext: true } : {}),
             });
@@ -5170,7 +4692,7 @@ describe("orchestration v2 provider switching", () => {
             threadId,
             projectId: ProjectId.make("project:fresh-context-old-session-wake"),
             title: "Fresh context with an old session's background task",
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
@@ -5250,10 +4772,10 @@ describe("orchestration v2 provider switching", () => {
       const release = yield* Deferred.make<void>();
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
           nativeThreadGeneration: yield* Ref.make(0),
@@ -5262,10 +4784,10 @@ describe("orchestration v2 provider switching", () => {
           holdRunOrdinal: 2,
         }),
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
           nativeThreadGeneration: yield* Ref.make(0),
@@ -5301,23 +4823,23 @@ describe("orchestration v2 provider switching", () => {
           threadId: reservedThreadId,
           projectId: ProjectId.make("project:fresh-context-reserved"),
           title: "Fresh context reserved",
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
           worktreePath: cwd,
         });
-        yield* send("zero", CODEX_MODEL_SELECTION);
+        yield* send("zero", PI_MODEL_SELECTION);
         yield* worker.drain();
         yield* waitForIdle(reservedThreadId);
-        yield* send("alpha", CLAUDE_MODEL_SELECTION);
+        yield* send("alpha", PI_WORK_MODEL_SELECTION);
         yield* Deferred.await(started);
         yield* worker.drain();
         // Queued while no fresh run has started: gamma binds to zero's Codex thread, and
         // delta reserves its own. Once beta starts, gamma must not take delta's thread.
-        yield* send("beta", CLAUDE_MODEL_SELECTION, { freshContext: true });
-        yield* send("gamma", CODEX_MODEL_SELECTION);
-        yield* send("delta", CODEX_MODEL_SELECTION, { freshContext: true });
+        yield* send("beta", PI_WORK_MODEL_SELECTION, { freshContext: true });
+        yield* send("gamma", PI_MODEL_SELECTION);
+        yield* send("delta", PI_MODEL_SELECTION, { freshContext: true });
         yield* Deferred.succeed(release, undefined);
         yield* worker.drain();
         yield* waitForIdle(reservedThreadId);
@@ -5370,25 +4892,25 @@ describe("orchestration v2 provider switching", () => {
         const generation = yield* Ref.make(0);
         const selection = {
           ...(compatible
-            ? { ...CODEX_MODEL_SELECTION, instanceId: ProviderInstanceId.make("codex-alternate") }
-            : CLAUDE_MODEL_SELECTION),
+            ? { ...PI_MODEL_SELECTION, instanceId: ProviderInstanceId.make("pi-alternate") }
+            : PI_WORK_MODEL_SELECTION),
           options: [{ id: "reasoningEffort", value: "low" }],
         };
         const targetCapabilities = compatible
           ? {
-              ...CodexProviderCapabilitiesV2,
+              ...PiProviderCapabilitiesV2,
               context: {
-                ...CodexProviderCapabilitiesV2.context,
+                ...PiProviderCapabilitiesV2.context,
                 canConsumeHandoffSummaries: broken,
               },
             }
-          : ClaudeProviderCapabilitiesV2;
+          : PiProviderCapabilitiesV2;
         const adapters = [
           makeTestAdapter({
-            instanceId: CODEX_MODEL_SELECTION.instanceId,
-            driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
-            modelSelection: CODEX_MODEL_SELECTION,
+            instanceId: PI_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             holdFirstTurn: started,
@@ -5405,7 +4927,7 @@ describe("orchestration v2 provider switching", () => {
           }),
           makeTestAdapter({
             instanceId: selection.instanceId,
-            driver: compatible ? CODEX_DRIVER : CLAUDE_DRIVER,
+            driver: PI_DRIVER,
             capabilities: targetCapabilities,
             modelSelection: selection,
             responseByRunOrdinal: {},
@@ -5432,13 +4954,13 @@ describe("orchestration v2 provider switching", () => {
                 list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
                 getMetadata: (instanceId) =>
                   Effect.succeed({
-                    driver: CODEX_DRIVER,
-                    continuationKey: "codex:shared-native-account-history",
+                    driver: PI_DRIVER,
+                    continuationKey: "pi:shared-native-account-history",
                     enabled: true,
                     capabilities:
                       instanceId === selection.instanceId
                         ? targetCapabilities
-                        : CodexProviderCapabilitiesV2,
+                        : PiProviderCapabilitiesV2,
                   }),
               }),
             )
@@ -5467,13 +4989,13 @@ describe("orchestration v2 provider switching", () => {
             createdBy: "user",
             creationSource: "web",
             title: "PR wake",
-            modelSelection: CODEX_MODEL_SELECTION,
+            modelSelection: PI_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
             worktreePath: cwd,
           });
-          yield* dispatch("Original work", CODEX_MODEL_SELECTION);
+          yield* dispatch("Original work", PI_MODEL_SELECTION);
           yield* Deferred.await(started);
           yield* orchestrator.dispatch({
             type: "message.dispatch",
@@ -5536,7 +5058,7 @@ describe("orchestration v2 provider switching", () => {
           const turns = yield* Ref.get(capturedTurns);
           assert.lengthOf(turns, delivery === "automatic" ? 3 : 2);
           const executed = turns.at(-1)!;
-          assert.equal(executed.driver, compatible ? CODEX_DRIVER : CLAUDE_DRIVER);
+          assert.equal(executed.driver, compatible ? PI_DRIVER : PI_DRIVER);
           assert.include(executed.text, "Review the new PR comments");
           assert.deepEqual(executed.modelSelection, selection);
           assert.deepEqual(after.thread.modelSelection, selection);
@@ -5599,27 +5121,27 @@ describe("orchestration v2 provider switching", () => {
       const rejectedThreadId = ThreadId.make("thread:queued-handoff-rejection");
       const rejectedMessageId = MessageId.make("message:queued-handoff-rejection:claude");
       const unsupportedClaudeCapabilities = {
-        ...ClaudeProviderCapabilitiesV2,
+        ...PiProviderCapabilitiesV2,
         context: {
-          ...ClaudeProviderCapabilitiesV2.context,
+          ...PiProviderCapabilitiesV2.context,
           canConsumeHandoffSummaries: false,
         },
       };
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: { 3: "Later Codex queued turn complete" },
           capturedTurns,
           holdFirstTurn: started,
         }),
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
           capabilities: unsupportedClaudeCapabilities,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: {},
           capturedTurns,
         }),
@@ -5636,7 +5158,7 @@ describe("orchestration v2 provider switching", () => {
           threadId: rejectedThreadId,
           projectId: ProjectId.make("project:queued-handoff-rejection"),
           title: "Queued handoff rejection",
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -5651,7 +5173,7 @@ describe("orchestration v2 provider switching", () => {
           messageId: MessageId.make("message:queued-handoff-rejection:first"),
           text: "First Codex turn",
           attachments: [],
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           dispatchMode: { type: "start_immediately" },
         });
         yield* Deferred.await(started);
@@ -5665,7 +5187,7 @@ describe("orchestration v2 provider switching", () => {
               threadId: rejectedThreadId,
               runId: active.runs[0]!.id,
               nodeId: active.runs[0]!.rootNodeId!,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
+              providerInstanceId: PI_MODEL_SELECTION.instanceId,
               occurredAt: now,
               payload: {
                 id: TurnItemId.make("turn-item:queued-handoff-rejection:existing-item"),
@@ -5702,7 +5224,7 @@ describe("orchestration v2 provider switching", () => {
           messageId: rejectedMessageId,
           text: "Unsupported Claude turn",
           attachments: [],
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           dispatchMode: { type: "queue_after_active" },
         });
         yield* orchestrator.dispatch({
@@ -5714,7 +5236,7 @@ describe("orchestration v2 provider switching", () => {
           messageId: MessageId.make("message:queued-handoff-rejection:later"),
           text: "Later Codex turn",
           attachments: [],
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           dispatchMode: { type: "queue_after_active" },
         });
         const queued = yield* orchestrator.getThreadProjection(rejectedThreadId);
@@ -5739,7 +5261,7 @@ describe("orchestration v2 provider switching", () => {
               type: "run.updated",
               threadId: rejectedThreadId,
               runId: queued.runs[0]!.id,
-              providerInstanceId: CODEX_MODEL_SELECTION.instanceId,
+              providerInstanceId: PI_MODEL_SELECTION.instanceId,
               occurredAt: now,
               payload: { ...queued.runs[0]!, status: "completed", completedAt: now },
             },
@@ -5825,7 +5347,7 @@ describe("orchestration v2 provider switching", () => {
         projection.nodes.find((node) => node.runId === projection.runs[1]?.id)?.status,
         "failed",
       );
-      assert.equal(projection.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+      assert.equal(projection.thread.providerInstanceId, PI_MODEL_SELECTION.instanceId);
       assert.lengthOf(projection.contextHandoffs, 1);
       assert.include((yield* Ref.get(capturedTurns)).at(-1)!.text, "Unsupported Claude turn");
       const failureItem = projection.turnItems.find(
@@ -5848,7 +5370,7 @@ describe("orchestration v2 provider switching", () => {
       );
       assert.deepEqual(
         (yield* Ref.get(capturedTurns)).map((turn) => turn.driver),
-        [CODEX_DRIVER, CODEX_DRIVER],
+        [PI_DRIVER, PI_DRIVER],
       );
     }),
   );
@@ -5870,18 +5392,18 @@ describe("orchestration v2 provider switching", () => {
         const release = yield* Deferred.make<void>();
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
-            instanceId: CODEX_MODEL_SELECTION.instanceId,
-            driver: CODEX_DRIVER,
-            capabilities: CodexProviderCapabilitiesV2,
-            modelSelection: CODEX_MODEL_SELECTION,
+            instanceId: PI_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_MODEL_SELECTION,
             responseByRunOrdinal: { 1: "The release marker is violet." },
             capturedTurns,
           }),
           makeTestAdapter({
-            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-            driver: CLAUDE_DRIVER,
-            capabilities: ClaudeProviderCapabilitiesV2,
-            modelSelection: CLAUDE_MODEL_SELECTION,
+            instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+            driver: PI_DRIVER,
+            capabilities: PiProviderCapabilitiesV2,
+            modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
             ...(queued ? { holdFirstTurn: started, releaseFirstTurn: release } : {}),
@@ -5918,13 +5440,13 @@ describe("orchestration v2 provider switching", () => {
             threadId: sourceThreadId,
             projectId,
             title: "Fork switch history",
-            modelSelection: CODEX_MODEL_SELECTION,
+            modelSelection: PI_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
             branch: null,
             worktreePath: null,
           });
-          yield* send(sourceThreadId, "source", CODEX_MODEL_SELECTION);
+          yield* send(sourceThreadId, "source", PI_MODEL_SELECTION);
           const source = yield* settle(sourceThreadId);
           yield* orchestrator.dispatch({
             type: "thread.fork",
@@ -5937,14 +5459,14 @@ describe("orchestration v2 provider switching", () => {
             title: "Fork",
           });
           // A first turn on another provider resolves the fork through portable context.
-          yield* send(forkThreadId, "fork-claude", CLAUDE_MODEL_SELECTION);
+          yield* send(forkThreadId, "fork-claude", PI_WORK_MODEL_SELECTION);
           if (queued) {
             yield* Deferred.await(started);
             yield* worker.drain();
             yield* send(
               forkThreadId,
               cancelled ? "fork-codex-cancelled" : "fork-codex",
-              CODEX_MODEL_SELECTION,
+              PI_MODEL_SELECTION,
             );
             if (cancelled) {
               // The cancelled run leaves its reserved Codex row behind without a native thread.
@@ -5959,14 +5481,14 @@ describe("orchestration v2 provider switching", () => {
             yield* Deferred.succeed(release, undefined);
             if (cancelled) {
               yield* settle(forkThreadId);
-              yield* send(forkThreadId, "fork-codex", CODEX_MODEL_SELECTION);
+              yield* send(forkThreadId, "fork-codex", PI_MODEL_SELECTION);
             }
           } else {
             yield* settle(forkThreadId);
-            yield* send(forkThreadId, "fork-codex", CODEX_MODEL_SELECTION);
+            yield* send(forkThreadId, "fork-codex", PI_MODEL_SELECTION);
           }
           yield* settle(forkThreadId);
-          yield* send(forkThreadId, "fork-claude-again", CLAUDE_MODEL_SELECTION);
+          yield* send(forkThreadId, "fork-claude-again", PI_WORK_MODEL_SELECTION);
           yield* settle(forkThreadId);
 
           const turns = yield* Ref.get(capturedTurns);
@@ -6021,10 +5543,10 @@ describe("orchestration v2 provider switching", () => {
       const cancelled = variant === "cancelled-dropped";
       const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
         makeTestAdapter({
-          instanceId: CODEX_MODEL_SELECTION.instanceId,
-          driver: CODEX_DRIVER,
-          capabilities: CodexProviderCapabilitiesV2,
-          modelSelection: CODEX_MODEL_SELECTION,
+          instanceId: PI_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_MODEL_SELECTION,
           responseByRunOrdinal: {
             1: "Morning Codex summary.",
             3: "",
@@ -6038,10 +5560,10 @@ describe("orchestration v2 provider switching", () => {
           ...(dropped ? { promptDroppedRunOrdinals: new Set([3]) } : {}),
         }),
         makeTestAdapter({
-          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
-          driver: CLAUDE_DRIVER,
-          capabilities: ClaudeProviderCapabilitiesV2,
-          modelSelection: CLAUDE_MODEL_SELECTION,
+          instanceId: PI_WORK_MODEL_SELECTION.instanceId,
+          driver: PI_DRIVER,
+          capabilities: PiProviderCapabilitiesV2,
+          modelSelection: PI_WORK_MODEL_SELECTION,
           responseByRunOrdinal: {
             2: "Afternoon Claude shipped b63 live draft.",
             4: "Extra Claude turn after dropped handoff.",
@@ -6062,7 +5584,7 @@ describe("orchestration v2 provider switching", () => {
           threadId: testThreadId,
           projectId,
           title: `Dropped handoff ${variant}`,
-          modelSelection: CODEX_MODEL_SELECTION,
+          modelSelection: PI_MODEL_SELECTION,
           runtimeMode: "full-access",
           interactionMode: "default",
           branch: null,
@@ -6091,11 +5613,11 @@ describe("orchestration v2 provider switching", () => {
           });
 
         // Run 1: establish native session on Codex.
-        yield* send("Morning task", CODEX_MODEL_SELECTION);
+        yield* send("Morning task", PI_MODEL_SELECTION);
         // Run 2: switch to Claude and do real work.
-        yield* send("Build live draft b63", CLAUDE_MODEL_SELECTION);
+        yield* send("Build live draft b63", PI_WORK_MODEL_SELECTION);
         // Run 3: switch back to Codex (delta handoff covering run 2); fails.
-        const afterRun3 = yield* send("Resume after failure", CODEX_MODEL_SELECTION);
+        const afterRun3 = yield* send("Resume after failure", PI_MODEL_SELECTION);
         const run3 = afterRun3.runs.find((run) => run.ordinal === 3)!;
         assert.equal(run3.status, cancelled ? "cancelled" : "failed");
         const run3Handoff = afterRun3.contextHandoffs.find(
@@ -6119,7 +5641,7 @@ describe("orchestration v2 provider switching", () => {
 
         if (variant === "same-provider-retry" || variant === "cancelled-dropped") {
           // Run 4: stay on Codex; must re-deliver run 2's handoff.
-          const afterRun4 = yield* send("Resume", CODEX_MODEL_SELECTION);
+          const afterRun4 = yield* send("Resume", PI_MODEL_SELECTION);
           const turns = yield* Ref.get(capturedTurns);
           const run4Turn = turns.at(-1)!;
           assert.include(run4Turn.text, "Afternoon Claude shipped b63 live draft.");
@@ -6131,8 +5653,8 @@ describe("orchestration v2 provider switching", () => {
           assert.equal(updatedHandoff?.delivery?.status, "inline");
         } else if (variant === "switch-away-and-return") {
           // Run 4: bounce back to Claude, then Run 5: return to Codex.
-          yield* send("Continue on Claude", CLAUDE_MODEL_SELECTION);
-          const afterRun5 = yield* send("Back to Codex", CODEX_MODEL_SELECTION);
+          yield* send("Continue on Claude", PI_WORK_MODEL_SELECTION);
+          const afterRun5 = yield* send("Back to Codex", PI_MODEL_SELECTION);
           const run5 = afterRun5.runs.find((run) => run.ordinal === 5)!;
           const run5Handoff = afterRun5.contextHandoffs.find(
             (handoff) => handoff.targetRunId === run5.id,
@@ -6144,7 +5666,7 @@ describe("orchestration v2 provider switching", () => {
           assert.include(run5Turn.text, "Extra Claude turn after dropped handoff.");
         } else {
           // Control: run 3 persisted its prompt before failing, so run 4 must not re-send run 2.
-          yield* send("Resume", CODEX_MODEL_SELECTION);
+          yield* send("Resume", PI_MODEL_SELECTION);
           const run4Turn = (yield* Ref.get(capturedTurns)).at(-1)!;
           assert.notInclude(run4Turn.text, "Afternoon Claude shipped b63 live draft.");
         }

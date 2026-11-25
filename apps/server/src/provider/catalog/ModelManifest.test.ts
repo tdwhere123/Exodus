@@ -148,8 +148,8 @@ const REMOTE_MANIFEST: ModelManifest.ModelManifestData = {
   version: 1,
   updatedAt: REMOTE_UPDATED_AT,
   currentModels: {
-    codex: ["remote-model"],
-    claudeAgent: ["remote-agent-model"],
+    pi: ["remote-model"],
+    antigravity: ["remote-agent-model"],
   },
 };
 

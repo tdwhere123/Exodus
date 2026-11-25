@@ -15,14 +15,12 @@ describe("mergeProviderInstanceEnvironment", () => {
     Effect.gen(function* () {
       const path = yield* Path.Path;
       const baseEnv = {
-        CODEX_HOME: "~/.inherited-codex",
-        CLAUDE_CONFIG_DIR: "~/.inherited-claude",
+        PI_HOME: "~/.inherited-pi",
         GROK_HOME: "~/.inherited-grok",
       };
       const environment = yield* mergeProviderInstanceEnvironment(
         [
-          { name: "CODEX_HOME", value, sensitive: false },
-          { name: "CLAUDE_CONFIG_DIR", value, sensitive: false },
+          { name: "PI_HOME", value, sensitive: false },
           { name: "GROK_HOME", value, sensitive: false },
           { name: "CUSTOM_VALUE", value, sensitive: false },
         ],
@@ -30,14 +28,12 @@ describe("mergeProviderInstanceEnvironment", () => {
       );
 
       expect(environment).toEqual({
-        CODEX_HOME: path.join("/home/ada", tail),
-        CLAUDE_CONFIG_DIR: path.join("/home/ada", tail),
+        PI_HOME: path.join("/home/ada", tail),
         GROK_HOME: path.join("/home/ada", tail),
         CUSTOM_VALUE: value,
       });
       expect(baseEnv).toEqual({
-        CODEX_HOME: "~/.inherited-codex",
-        CLAUDE_CONFIG_DIR: "~/.inherited-claude",
+        PI_HOME: "~/.inherited-pi",
         GROK_HOME: "~/.inherited-grok",
       });
     }).pipe(
@@ -48,7 +44,7 @@ describe("mergeProviderInstanceEnvironment", () => {
 
   it.effect("leaves inherited provider homes unchanged", () =>
     Effect.gen(function* () {
-      const baseEnv = { CODEX_HOME: "~/.codex", CLAUDE_CONFIG_DIR: "~\\.claude" };
+      const baseEnv = { PI_HOME: "~/.pi", GROK_HOME: "~\\.grok" };
 
       expect(
         yield* mergeProviderInstanceEnvironment(
@@ -96,13 +92,13 @@ describe("mergeProviderInstanceEnvironment", () => {
       // A home variable in another spelling is still expanded.
       expect(
         yield* mergeProviderInstanceEnvironment(
-          [{ name: "Codex_Home", value: "~/corp", sensitive: false }],
+          [{ name: "Pi_Home", value: "~/corp", sensitive: false }],
           {},
         ).pipe(
           Effect.provideService(HostProcess.Platform, "win32"),
           Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
         ),
-      ).toEqual({ CODEX_HOME: "/home/ada/corp" });
+      ).toEqual({ PI_HOME: "/home/ada/corp" });
       // Upper case sorts first, so it also wins where a spawn merges the parent environment back.
       expect(yield* merge("win32")).toEqual({ HTTPS_PROXY: "http://gateway", PATH: "/bin" });
       expect(yield* merge("linux")).toEqual({
