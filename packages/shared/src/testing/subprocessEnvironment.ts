@@ -23,6 +23,8 @@ export const foreignSubprocessEnvironment = Object.freeze({
 export const modelSubprocessEnvironment = Object.freeze({
   OPENAI_API_KEY: "model-openai-key",
   ANTHROPIC_AUTH_TOKEN: "model-anthropic-token",
+  ANTHROPIC_IDENTITY_TOKEN_FILE: "/tmp/fixture-anthropic-identity",
+  AWS_BEARER_TOKEN_BEDROCK: "model-bedrock-token",
   GEMINI_API_KEY: "model-gemini-key",
   openrouter_api_key: "model-openrouter-key",
 });

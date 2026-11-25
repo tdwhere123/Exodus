@@ -8,7 +8,6 @@ import {
 } from "@exodus/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import type { AgentScopeShape } from "@exodus/shared/AgentScope";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,7 +29,7 @@ import {
   piRecordField as recordField,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
-import { preparePiTransportGuard } from "../protocol/transportGuard.ts";
+import { preparePiTransportGuard, resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
 import { piForkEntry, piSessionHeaderNamesCwd, type PiForkBoundary } from "./sessionTree.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
@@ -94,8 +93,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   if (!resolvedLaunchArgs.ok) {
     return yield* protocolError(resolvedLaunchArgs.message);
   }
-  const binary = settings.binaryPath || "pi";
-  const home = yield* HostProcess.HomeDirectory;
+  const binary = settings.binaryPath;
   const protectedLaunch =
     execution === undefined || mcpSession === undefined
       ? undefined
@@ -103,7 +101,6 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
           preparePiTransportGuard({
             binary,
             bridge: extensionPath,
-            home,
             session: mcpSession,
             model: input.modelSelection.model,
             effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",
@@ -146,7 +143,10 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
           }),
         catch: (error) => protocolError(String(error)),
       });
-      const launch = protectedLaunch?.(rpcLaunch) ?? { ...rpcLaunch, command: binary };
+      const launch = protectedLaunch?.(rpcLaunch) ?? {
+        env: rpcLaunch.env,
+        ...resolvePiLaunchCommand(binary, rpcLaunch.args),
+      };
       const scopedLaunch = yield* agentScope.wrap({
         command: launch.command,
         args: launch.args,

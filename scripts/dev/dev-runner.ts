@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 
-import * as NodeOS from "node:os";
-
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@exodus/shared/Net";
-import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@exodus/shared/devHome";
+import {
+  canonicalStatePath,
+  isPathWithin,
+  resolveGitWorktreePath,
+  resolveWorktreeT3Home,
+} from "@exodus/shared/devHome";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import * as Config from "effect/Config";
@@ -67,8 +70,9 @@ function sharedBackendTargetHost(host: string | undefined): string {
   return "127.0.0.1";
 }
 
-export const DEFAULT_T3_HOME = Effect.map(Effect.service(Path.Path), (path) =>
-  path.join(NodeOS.homedir(), ".exodus"),
+export const DEFAULT_T3_HOME = Effect.map(
+  Effect.all([Path.Path, HostProcess.HomeDirectory]),
+  ([path, home]) => path.join(home, ".exodus"),
 );
 
 const MODE_ARGS = {
@@ -270,23 +274,52 @@ export function resolveOffset(config: {
 }
 
 const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
-  baseDir: string | undefined,
+  baseDir: string,
 ): Effect.fn.Return<string, never, Path.Path> {
   const path = yield* Path.Path;
-  const configured = baseDir?.trim();
-
-  if (configured === "~") {
+  if (baseDir === "~") {
     return yield* HostProcess.HomeDirectory;
   }
-  if (configured?.startsWith("~/") || configured?.startsWith("~\\")) {
-    return path.join(yield* HostProcess.HomeDirectory, configured.slice(2));
+  if (baseDir.startsWith("~/") || baseDir.startsWith("~\\")) {
+    return path.join(yield* HostProcess.HomeDirectory, baseDir.slice(2));
   }
-  if (configured) {
-    return path.resolve(configured);
-  }
-
-  return yield* DEFAULT_T3_HOME;
+  return path.resolve(baseDir);
 });
+
+const isIsolatedDevHome = Effect.fn("dev-runner.isIsolatedDevHome")(
+  function* (baseDir: string) {
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+    const exodusHome = path.resolve(home, ".exodus");
+    const exodusState = path.join(exodusHome, "userdata");
+    const upstreamHome = path.resolve(home, ".t3");
+    const stateDir = path.join(baseDir, "userdata");
+    const isProtected = (candidate: string, upstream: string, exodus: string, state: string) =>
+      path.relative(exodus, candidate) === "" ||
+      isPathWithin(path, state, candidate) ||
+      isPathWithin(path, upstream, candidate);
+    if (isProtected(baseDir, upstreamHome, exodusHome, exodusState)) return false;
+    const [
+      canonicalBase,
+      canonicalState,
+      canonicalUpstream,
+      canonicalExodus,
+      canonicalExodusState,
+    ] = yield* Effect.all([
+      canonicalStatePath(baseDir),
+      canonicalStatePath(stateDir),
+      canonicalStatePath(upstreamHome),
+      canonicalStatePath(exodusHome),
+      canonicalStatePath(exodusState),
+    ]);
+    return [canonicalBase, canonicalState].every(
+      (candidate) =>
+        !isProtected(candidate, upstreamHome, exodusHome, exodusState) &&
+        !isProtected(candidate, canonicalUpstream, canonicalExodus, canonicalExodusState),
+    );
+  },
+  (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
+);
 
 interface CreateDevRunnerEnvInput {
   readonly mode: DevMode;
@@ -314,11 +347,16 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   host,
   port,
   devUrl,
-}: CreateDevRunnerEnvInput): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
+}: CreateDevRunnerEnvInput): Effect.fn.Return<
+  NodeJS.ProcessEnv,
+  never,
+  Path.Path | FileSystem.FileSystem
+> {
   const serverPort = port ?? BASE_SERVER_PORT + serverOffset;
   const webPort = BASE_WEB_PORT + webOffset;
   const configuredBaseDir = t3Home?.trim() || undefined;
-  const resolvedBaseDir = yield* resolveBaseDir(configuredBaseDir);
+  const resolvedBaseDir =
+    configuredBaseDir === undefined ? undefined : yield* resolveBaseDir(configuredBaseDir);
   const isDesktopMode = mode === "dev:desktop";
 
   const output: NodeJS.ProcessEnv = {
@@ -329,15 +367,7 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       `http://${isDesktopMode ? DESKTOP_DEV_LOOPBACK_HOST : "localhost"}:${webPort}`,
   };
 
-  const path = yield* Path.Path;
-  const homeDirectory = yield* HostProcess.HomeDirectory;
-  // The server stores an explicit home's state in userdata. ~/.exodus is the live Exodus
-  // install; ~/.t3 is the live T3 Code install. Left implicit, dev state goes to
-  // ~/.exodus/dev. Never select the live T3 userdata.
-  const isLiveHome =
-    resolvedBaseDir === path.join(homeDirectory, ".exodus") ||
-    resolvedBaseDir === path.join(homeDirectory, ".t3");
-  if (configuredBaseDir !== undefined && !isLiveHome) {
+  if (resolvedBaseDir !== undefined && (yield* isIsolatedDevHome(resolvedBaseDir))) {
     output.EXODUS_HOME = resolvedBaseDir;
   } else {
     delete output.EXODUS_HOME;

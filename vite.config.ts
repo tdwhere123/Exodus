@@ -91,6 +91,7 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
 };
 
 export default defineConfig({
+  envDir: false,
   run: {
     cache: { scripts: false },
     tasks: {

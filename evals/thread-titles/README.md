@@ -10,7 +10,8 @@ pnpm thread-titles --model <pi model> --out runs/titles
 pnpm thread-titles --model <pi model> --out runs/titles-new --baseline runs/titles/results.json
 ```
 
-- It uses your local Pi login, like the server does.
+- Supply the selected model's provider credentials in the eval process environment.
+  Pi uses an isolated temporary home.
 - `--case <id>` limits the run to one case. Repeat the flag for multiple cases.
 - `--initial` titles from the first message only, as a new thread does.
 - A run writes `results.json` (titles and latency), `review.json` (titles A and B in random order, with a rubric), and `answer-key.json`. Score `review.json` before you open `answer-key.json`.

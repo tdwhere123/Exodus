@@ -42,3 +42,15 @@ it("ignores env files while retaining explicitly configured Vite values", async 
     await NodeFSP.rm(root, { recursive: true, force: true });
   }
 });
+
+it.each(["../../../vite.config.ts", "../../../packages/client-runtime/vite.config.ts"])(
+  "disables env file loading in %s",
+  async (configPath) => {
+    const config = await resolveConfig(
+      { configFile: NodeURL.fileURLToPath(new URL(configPath, import.meta.url)) },
+      "serve",
+    );
+
+    expect(config.envDir).toBe(false);
+  },
+);

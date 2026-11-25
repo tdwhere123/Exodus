@@ -4,6 +4,34 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
+
+export function isPathWithin(path: Path.Path, directory: string, candidate: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+export const canonicalStatePath = Effect.fn("devHome.canonicalStatePath")(function* (
+  target: string,
+): Effect.fn.Return<string, PlatformError, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* fs.realPath(target).pipe(
+    Effect.catchReason("PlatformError", "NotFound", (_reason, error) =>
+      Effect.gen(function* () {
+        const parent = path.dirname(target);
+        if (parent === target) return yield* error;
+        // Missing paths inherit their parent's canonical location. Unresolvable links fail closed.
+        const exists = yield* fs.lstat(target).pipe(
+          Effect.as(true),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
+        );
+        if (exists) return yield* error;
+        return path.join(yield* canonicalStatePath(parent), path.basename(target));
+      }),
+    ),
+  );
+});
 
 // Match worktrees/<name>; bare repos and GIT_COMMON_DIR need not use a directory named .git.
 const pointsAtLinkedWorktree = (gitFileContents: string, path: Path.Path): boolean => {

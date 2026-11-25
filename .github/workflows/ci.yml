@@ -488,27 +488,23 @@ jobs:
         if: steps.changes.outputs.test_server != 'false'
         uses: ./.github/actions/setup-ci-deps
 
-      - name: Cache pinned Pi runtime
-        id: pi_cache
+      - name: Verify workspace Pi for server tests
         if: steps.changes.outputs.test_server != 'false'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/exodus-pi
-          key: exodus-pi-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pins.json') }}
-
-      - name: Provision isolated Pi for server tests
-        if: steps.changes.outputs.test_server != 'false'
-        env:
-          PI_CACHE_HIT: ${{ steps.pi_cache.outputs.cache-hit }}
+        working-directory: packages/provider-pi
         run: |
-          pi_root="$RUNNER_TEMP/exodus-pi"
-          pi_executable="$pi_root/node_modules/.bin/pi"
-          if [[ "$PI_CACHE_HIT" != true ]]; then
-            pi_version=$(node -p "require('./pins.json').pi.version")
-            npm install --prefix "$pi_root" --no-audit --no-fund --ignore-scripts --save-exact "@earendil-works/pi-coding-agent@$pi_version"
-          fi
-          test -x "$pi_executable"
-          echo "EXODUS_TEST_PI_EXECUTABLE=$pi_executable" >> "$GITHUB_ENV"
+          node --input-type=module >> "$GITHUB_ENV" <<'NODE'
+          import { createHash } from "node:crypto";
+          import { readFileSync } from "node:fs";
+          import { resolvePinnedPiExecutable } from "./src/server/protocol/transportGuard.ts";
+          import pins from "../../pins.json" with { type: "json" };
+
+          const executable = resolvePinnedPiExecutable();
+          const digest = createHash("sha256").update(readFileSync(executable)).digest("hex");
+          if (digest !== pins.pi.artifacts["linux-x64"].sha256) {
+            throw new Error(`Workspace Pi does not match the SHA-256 in pins.json: ${executable}`);
+          }
+          console.log(`EXODUS_TEST_PI_EXECUTABLE=${executable}`);
+          NODE
 
       # No Electron setup here: `@exodus/server` (apps/server) has no Electron dependency
       # and none of its tests touch the runtime. Only the non-server `test`

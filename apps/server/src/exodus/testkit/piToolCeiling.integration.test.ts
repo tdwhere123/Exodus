@@ -1,18 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixtures exercise native Pi and loopback MCP.
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@exodus/contracts";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import pins from "../../../../../pins.json" with { type: "json" };
 import {
   buildPiRpcLaunch,
   materializePiT3McpExtension,
@@ -22,14 +21,15 @@ import {
   piRecordString,
   type PiRpcConnection,
 } from "@exodus/provider-pi/testkit";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestExecutable,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "./piTestHarness.ts";
 import type { ModelReply } from "./localModelEndpoint.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
-
-const executable =
-  process.env.EXODUS_TEST_PI_EXECUTABLE ||
-  NodePath.join(NodeOS.homedir(), pins.pi.artifacts["linux-x64"].executablePath.slice("~/".length));
 
 const fixtureTools = `
 import { Type } from "typebox";
@@ -128,7 +128,7 @@ const fixture = Effect.fn("PiToolCeiling.fixture")(function* (
     XDG_STATE_HOME: NodePath.join(harness.home, "state"),
     PI_CODING_AGENT_DIR: harness.agentDir,
     PI_CODING_AGENT_SESSION_DIR: harness.sessionDir,
-    PATH: [NodePath.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+    PATH: [NodePath.dirname(yield* HostProcess.ExecutablePath), "/usr/bin", "/bin"].join(":"),
   };
   const launchArgs = [
     "--offline",
@@ -152,7 +152,7 @@ const fixture = Effect.fn("PiToolCeiling.fixture")(function* (
       ...options,
     });
   const connect = ({ args, env }: ReturnType<typeof launch>) =>
-    makePiRpcConnection({ command: executable, args, env, cwd: harness.cwd });
+    makePiRpcConnection({ command: piTestExecutable, args, env, cwd: harness.cwd });
   const mcpSession = (endpoint: string): McpProviderSessionConfig => ({
     endpoint,
     authorizationHeader: "Bearer local-fixture",

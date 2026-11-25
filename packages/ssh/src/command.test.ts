@@ -2,15 +2,22 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import {
+  foreignSubprocessEnvironment,
+  modelSubprocessEnvironment,
+} from "@exodus/shared/testing/subprocessEnvironment";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { vi } from "vite-plus/test";
 
 import { baseSshArgs, parseSshResolveOutput, remoteStateKey, runSshCommand } from "./command.ts";
 import { SshCommandError } from "./errors.ts";
@@ -37,6 +44,55 @@ const makeFailedProcess = (input: { readonly stdout: string; readonly stderr?: s
 };
 
 describe("ssh command", () => {
+  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "passes only scrubbed host settings and explicit askpass credentials to SSH",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const bin = yield* fs.makeTempDirectoryScoped();
+        const fakeSsh = path.join(bin, "ssh");
+        const privateEnvironment = {
+          ...foreignSubprocessEnvironment,
+          ...modelSubprocessEnvironment,
+        };
+        const privateKeys = Object.keys(privateEnvironment);
+        yield* fs.writeFileString(
+          fakeSsh,
+          [
+            "#!/bin/sh",
+            ...privateKeys.map(
+              (name) => `if [ "\${${name}+set}" = set ]; then printf 'leaked %s\\n' '${name}'; fi`,
+            ),
+            'printf "%s\\n" "$EXODUS_SSH_AUTH_SECRET" "$SSH_ASKPASS" "$SSH_ASKPASS_REQUIRE" "$DISPLAY" "$SSH_AUTH_SOCK" "$GH_TOKEN"',
+          ].join("\n") + "\n",
+        );
+        yield* fs.chmod(fakeSsh, 0o700);
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            for (const [key, value] of Object.entries({
+              ...privateEnvironment,
+              EXODUS_SSH_AUTH_SECRET: "ambient-ssh-secret",
+              PATH: bin,
+              DISPLAY: ":fixture",
+              SSH_AUTH_SOCK: "/fixture/socket",
+              GH_TOKEN: "fixture-forge-token",
+            }))
+              vi.stubEnv(key, value);
+          }),
+          () => Effect.sync(() => vi.unstubAllEnvs()),
+        );
+        const result = yield* runSshCommand(
+          { alias: "fixture", hostname: "fixture", username: null, port: null },
+          { authSecret: "explicit-ssh-secret", interactiveAuth: true },
+        );
+        const [secret, askpass, ...rest] = result.stdout.trimEnd().split("\n");
+        assert.equal(secret, "explicit-ssh-secret");
+        assert.match(askpass ?? "", /[/]ssh-askpass\.sh$/);
+        assert.deepEqual(rest, ["force", ":fixture", "/fixture/socket", "fixture-forge-token"]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("parses resolved ssh config output into a target", () =>
     Effect.sync(() => {
       assert.deepEqual(

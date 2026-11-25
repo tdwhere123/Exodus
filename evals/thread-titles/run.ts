@@ -16,6 +16,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { threadTitleEvaluationCases } from "./cases.ts";
+import { evalPiEnvironment } from "../shared/piEnvironment.ts";
 import {
   formatThreadTitleContext,
   type ThreadTitleMessage,
@@ -68,7 +69,10 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-title-evaluation-" });
-    const generation = yield* makePiTextGeneration(yield* decodeSettings({}));
+    const generation = yield* makePiTextGeneration(
+      yield* decodeSettings({}),
+      yield* evalPiEnvironment(cwd),
+    );
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];

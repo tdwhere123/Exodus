@@ -21,6 +21,7 @@ import {
   resolvePiModelSlug,
 } from "../protocol/rpc.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
+import { resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
 import * as TextGenerationOperations from "@exodus/provider-core/server/textGenerationOperations";
 import { isPiThinkingLevel } from "./modelCapabilities.ts";
 import { runPiVersionCommand } from "./status.ts";
@@ -40,7 +41,7 @@ const piTurnErrorDetail = (errorMessage: string | undefined) => {
 
 export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* (
   piSettings: PiSettings,
-  environment: NodeJS.ProcessEnv = process.env,
+  environment: NodeJS.ProcessEnv,
   compatibility: ProviderCompatibilityLookup = noCompatibilityPolicy,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -90,8 +91,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
         disableTools: true,
       });
       const connection = yield* makePiRpcConnection({
-        command: piSettings.binaryPath || "pi",
-        args: launch.args,
+        ...resolvePiLaunchCommand(piSettings.binaryPath, launch.args),
         cwd,
         env: launch.env,
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));

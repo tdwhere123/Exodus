@@ -2,7 +2,8 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodeOS from "node:os";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { canonicalStatePath, isPathWithin } from "@exodus/shared/devHome";
 import { fromJsonStringPretty } from "@exodus/shared/schemaJson";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -53,7 +54,16 @@ export class SqliteStateDatabaseMissingError extends Schema.TaggedError<SqliteSt
   },
 ) {
   override get message(): string {
-    return `Database does not exist at '${this.databasePath}'. Start T3 once to run migrations.`;
+    return `Database does not exist at '${this.databasePath}'. Start Exodus once to run migrations.`;
+  }
+}
+
+class SqliteStateUpstreamHomeError extends Schema.TaggedError<SqliteStateUpstreamHomeError>()(
+  "SqliteStateUpstreamHomeError",
+  {},
+) {
+  override get message(): string {
+    return "Refusing to access upstream ~/.t3 state. Use an Exodus --base-dir.";
   }
 }
 
@@ -62,7 +72,7 @@ export class SqliteStateSharedHomeMutationError extends Schema.TaggedError<Sqlit
   {},
 ) {
   override get message(): string {
-    return "Refusing to mutate the shared ~/.t3 database. Use an isolated --base-dir.";
+    return "Refusing to mutate shared Exodus state. Use an isolated --base-dir.";
   }
 }
 
@@ -127,6 +137,54 @@ export interface RunSqliteStateOptions {
   readonly sharedHome?: string | undefined;
 }
 
+const resolveSqliteStateDatabase = Effect.fn("resolveSqliteStateDatabase")(function* (
+  input: RunSqliteStateInput,
+  options: RunSqliteStateOptions,
+) {
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const baseDir = path.resolve(input.baseDir);
+  const stateDir = path.join(baseDir, "userdata");
+  const databasePath = path.join(stateDir, "statev2.sqlite");
+  const upstreamHome = path.resolve(home, ".t3");
+  const exodusHome = path.resolve(home, ".exodus");
+  const sharedHomes =
+    input.operation === "exec"
+      ? [...new Set([exodusHome, path.resolve(options.sharedHome ?? exodusHome)])]
+      : [];
+  const targets = [
+    baseDir,
+    stateDir,
+    databasePath,
+    ...["-wal", "-shm", "-journal"].map((suffix) => databasePath + suffix),
+  ];
+
+  const check = Effect.fn("resolveSqliteStateDatabase.checkProtectedHomes")(function* (
+    candidates: ReadonlyArray<string>,
+    upstreamHomes: ReadonlyArray<string>,
+    liveHomes: ReadonlyArray<string>,
+  ) {
+    if (
+      candidates.some((target) => upstreamHomes.some((root) => isPathWithin(path, root, target)))
+    ) {
+      return yield* new SqliteStateUpstreamHomeError();
+    }
+    if (candidates.some((target) => liveHomes.some((root) => isPathWithin(path, root, target)))) {
+      return yield* new SqliteStateSharedHomeMutationError();
+    }
+  });
+  yield* check(targets, [upstreamHome], sharedHomes);
+  const canonicalUpstream = yield* canonicalStatePath(upstreamHome);
+  const canonicalShared = yield* Effect.forEach(sharedHomes, canonicalStatePath);
+  const canonicalTargets = yield* Effect.forEach(targets, canonicalStatePath);
+  yield* check(
+    canonicalTargets,
+    [upstreamHome, canonicalUpstream],
+    [...sharedHomes, ...canonicalShared],
+  );
+  return databasePath;
+});
+
 const resolveSqlSource = Effect.fn("resolveSqliteStateSqlSource")(function* (
   sql: string | undefined,
   file: string | undefined,
@@ -179,25 +237,12 @@ export const runSqliteState = Effect.fn("runSqliteState")(function* (
   options: RunSqliteStateOptions = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const baseDir = path.resolve(input.baseDir);
-  const sharedHome = path.resolve(options.sharedHome ?? path.join(NodeOS.homedir(), ".exodus"));
-  const databasePath = path.join(baseDir, "userdata", "statev2.sqlite");
+  const databasePath = yield* resolveSqliteStateDatabase(input, options);
   const source = yield* resolveSqlSource(input.sql, input.file);
 
   if (!(yield* fs.exists(databasePath))) {
     return yield* new SqliteStateDatabaseMissingError({ databasePath });
   }
-  if (input.operation === "exec") {
-    const [canonicalBaseDir, canonicalSharedHome] = yield* Effect.all([
-      fs.realPath(baseDir),
-      fs.realPath(sharedHome).pipe(Effect.orElseSucceed(() => sharedHome)),
-    ]);
-    if (canonicalBaseDir === canonicalSharedHome) {
-      return yield* new SqliteStateSharedHomeMutationError();
-    }
-  }
-
   const program = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql.unsafe("PRAGMA busy_timeout = 5000").unprepared;

@@ -486,7 +486,7 @@ if [ -z "$T3_ARCHIVE_VERSION" ]; then
   exit 1
 fi
 T3_SYSTEM_EXECUTABLE="$(command -v exodus 2>/dev/null || true)"
-if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && { [ "$T3_SYSTEM_VERSION" = "exodus v$T3_ARCHIVE_VERSION" ] || [ "$T3_SYSTEM_VERSION" = "t3 v$T3_ARCHIVE_VERSION" ]; }; then
+if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$T3_SYSTEM_VERSION" = "exodus v$T3_ARCHIVE_VERSION" ]; then
   # A matching host-provided runtime supports platforms such as musl Linux,
   # where the portable release archive cannot run.
   exec "$T3_SYSTEM_EXECUTABLE" "$@"
@@ -1618,7 +1618,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     .spawn(
       ChildProcess.make(sshCommand, args, {
         env: childEnvironment,
-        extendEnv: true,
+        extendEnv: false,
         stdin,
       }),
     )

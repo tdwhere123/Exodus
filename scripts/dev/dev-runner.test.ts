@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NetService from "@exodus/shared/Net";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -72,6 +73,58 @@ const devServerInput = {
 
 it.layer(NodeServices.layer)("dev-runner", (it) => {
   describe("createDevRunnerEnv", () => {
+    it.effect.skipIf(!symlinksSupported)(
+      "drops live home aliases and keeps isolated dev homes",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const home = yield* fs.makeTempDirectoryScoped();
+          const upstream = path.join(home, "upstream");
+          const exodus = path.join(home, ".exodus");
+          const liveUserdata = path.join(exodus, "userdata");
+          const upstreamAlias = path.join(home, "t3-alias");
+          const exodusAlias = path.join(home, "exodus-alias");
+          const userdataAlias = path.join(home, "userdata-alias");
+          const devDir = path.join(exodus, "dev");
+          const linkedState = path.join(home, "linked-state");
+          yield* fs.makeDirectory(upstream);
+          yield* fs.makeDirectory(liveUserdata, { recursive: true });
+          yield* fs.makeDirectory(linkedState);
+          yield* fs.symlink(upstream, path.join(home, ".t3"));
+          yield* fs.symlink(upstream, upstreamAlias);
+          yield* fs.symlink(exodus, exodusAlias);
+          yield* fs.symlink(liveUserdata, userdataAlias);
+          yield* fs.symlink(liveUserdata, path.join(linkedState, "userdata"));
+          const selected = (t3Home: string) =>
+            createDevRunnerEnv({
+              ...devServerInput,
+              baseEnv: { EXODUS_HOME: t3Home },
+              t3Home,
+              serverOffset: 0,
+              webOffset: 0,
+            }).pipe(
+              Effect.provideService(HostProcess.HomeDirectory, home),
+              Effect.map((env) => env.EXODUS_HOME),
+            );
+
+          for (const target of [
+            upstreamAlias,
+            path.join(upstreamAlias, "missing"),
+            path.join(upstream, "other-missing"),
+            exodusAlias,
+            userdataAlias,
+            linkedState,
+          ]) {
+            assert.isUndefined(yield* selected(target));
+          }
+          assert.equal(yield* selected(devDir), devDir);
+          assert.equal(
+            yield* selected(path.join(exodusAlias, "dev")),
+            path.join(exodusAlias, "dev"),
+          );
+        }),
+    );
     it.effect("does not load repository env files during dev startup by default", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

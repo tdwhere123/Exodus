@@ -10,6 +10,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NetService from "@exodus/shared/Net";
+import {
+  foreignSubprocessEnvironment,
+  modelSubprocessEnvironment,
+} from "@exodus/shared/testing/subprocessEnvironment";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -349,7 +353,7 @@ describe("ssh tunnel scripts", () => {
 
   it.each([
     { installed: ARCHIVE.archiveVersion, status: 0, prefix: "exodus", reuses: true },
-    { installed: ARCHIVE.archiveVersion, status: 0, prefix: "t3", reuses: true },
+    { installed: ARCHIVE.archiveVersion, status: 0, prefix: "t3", reuses: false },
     { installed: ARCHIVE.archiveVersion, status: 1, prefix: "exodus", reuses: false },
     { installed: "9.9.9", status: 0, prefix: "exodus", reuses: false },
   ])(
@@ -1281,6 +1285,11 @@ describe("ssh tunnel scripts", () => {
   ])("when the tunnel cannot sign in again, $name", ({ masterLive }) =>
     Effect.gen(function* () {
       const denied = "julius@devbox: Permission denied (publickey,keyboard-interactive).\n";
+      const ambientCredentials = {
+        ...foreignSubprocessEnvironment,
+        ...modelSubprocessEnvironment,
+        EXODUS_SSH_AUTH_SECRET: "ambient-ssh-secret",
+      };
       const openedForwards: Array<string | undefined> = [];
       const cancelledForwards: Array<string | undefined> = [];
       const spawner = ChildProcessSpawner.make((command) =>
@@ -1306,6 +1315,16 @@ describe("ssh tunnel scripts", () => {
             return makeSuccessfulProcess("");
           }
           if (forward !== undefined) {
+            assert.isTrue(ChildProcess.isStandardCommand(command));
+            if (ChildProcess.isStandardCommand(command)) {
+              assert.isFalse(command.options.extendEnv);
+              assert.equal(command.options.env?.SSH_AUTH_SOCK, "/fixture/socket");
+              assert.equal(command.options.env?.SSH_ASKPASS_REQUIRE, "force");
+              assert.match(String(command.options.env?.SSH_ASKPASS ?? ""), /ssh-askpass\.(sh|cmd)$/);
+              for (const key of Object.keys(ambientCredentials)) {
+                assert.notProperty(command.options.env, key);
+              }
+            }
             // Only the signed-in master can pass the host's one-time-code prompt.
             if (!masterLive || args.includes("ControlPath=none")) return failed(denied);
             openedForwards.push(forward);
@@ -1329,6 +1348,10 @@ describe("ssh tunnel scripts", () => {
         Layer.succeed(NetService.NetService, testNetService),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(HostProcess.Environment, {
+          ...ambientCredentials,
+          SSH_AUTH_SOCK: "/fixture/socket",
+        }),
       );
       const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
       yield* Effect.gen(function* () {

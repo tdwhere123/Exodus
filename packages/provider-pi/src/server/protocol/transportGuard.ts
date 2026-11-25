@@ -1,3 +1,4 @@
+import * as NodeURL from "node:url";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -18,11 +19,27 @@ class PiTransportGuardUnavailable extends Schema.TaggedError<
 }
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const piPin = pins.pi.artifacts["linux-x64"];
+
+export function resolvePinnedPiExecutable(): string {
+  // The exported RPC entry lives beside the CLI, which the package does not export.
+  const entry = import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry");
+  return NodeURL.fileURLToPath(new URL(`../../${piPin.executableSubpath}`, entry));
+}
+
+export function usesPinnedPiRuntime(binary: string): boolean {
+  return binary === "" || binary === "pi";
+}
+
+export function resolvePiLaunchCommand(binary: string, args: readonly string[]) {
+  return usesPinnedPiRuntime(binary)
+    ? { command: "node", args: [resolvePinnedPiExecutable(), ...args] }
+    : { command: binary, args };
+}
 
 export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(function* (input: {
   readonly binary: string;
   readonly bridge: string;
-  readonly home: string;
   readonly session: McpProviderSessionConfig;
   readonly model: string;
   readonly effort: string;
@@ -30,17 +47,14 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const pin = pins.pi.artifacts["linux-x64"];
   const execution = input.session.execution;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
-  if (execution === undefined || platform !== pin.platform || architecture !== pin.arch) {
+  if (execution === undefined || platform !== piPin.platform || architecture !== piPin.arch) {
     return yield* new PiTransportGuardUnavailable();
   }
   const entry = yield* fs.realPath(
-    input.binary === "pi" || input.binary === path.join(input.home, pin.launcher.path.slice(2))
-      ? path.join(input.home, pin.executablePath.slice(2))
-      : input.binary,
+    usesPinnedPiRuntime(input.binary) ? resolvePinnedPiExecutable() : input.binary,
   );
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-pi-guard-" });
   const preload = path.join(directory, "guard.mjs");
@@ -58,8 +72,8 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     skillPaths: input.skillPaths,
     bridge: input.bridge,
     entry,
-    entryHash: pin.sha256,
-    hashes: pin.executionGuardInputs,
+    entryHash: piPin.sha256,
+    hashes: piPin.executionGuardInputs,
   });
   return (launch: { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv }) => {
     const env: NodeJS.ProcessEnv = { ...launch.env, [PI_EXECUTION_GUARD_ENV]: context };

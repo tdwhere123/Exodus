@@ -1,6 +1,9 @@
+import pins from "../../pins.json" with { type: "json" };
+
 /** Keep bundler externals and staged runtime dependency roots aligned. */
 // Filesystem-loaded externals need dependencies outside the bundle.
 const CLI_RUNTIME_EXTERNAL_PREFIXES = [
+  "@earendil-works/pi-coding-agent",
   // Playwright reads package.json and browsers.json beside its runtime modules.
   "playwright-core",
   "node-pty",
@@ -36,9 +39,14 @@ export function shouldBundleCliDependency(id: string): boolean {
 export function selectCliRuntimeExternalDependencies(
   dependencies: Readonly<Record<string, string>>,
 ): Record<string, string> {
-  return Object.fromEntries(
+  const selected = Object.fromEntries(
     Object.entries(dependencies).filter(([name]) => isRuntimeExternalCliDependency(name)),
   );
+  // The provider stays bundled, but it launches Pi from the staged runtime installation.
+  if (dependencies["@exodus/provider-pi"] !== undefined) {
+    selected[pins.pi.artifacts["linux-x64"].package] = pins.pi.version;
+  }
+  return selected;
 }
 
 /** regionCount distinguishes a clean bundle from a changed marker format the scan cannot see. */

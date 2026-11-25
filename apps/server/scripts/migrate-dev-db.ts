@@ -4,14 +4,13 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeURL from "node:url";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { resolveWorktreeT3Home } from "@exodus/shared/devHome";
+import { canonicalStatePath, isPathWithin, resolveWorktreeT3Home } from "@exodus/shared/devHome";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag } from "effect/cli";
@@ -47,6 +46,15 @@ export class MigrateDevDbSourceMissingError extends Schema.TaggedError<MigrateDe
 ) {
   override get message(): string {
     return `Source database does not exist at '${this.sourcePath}'.`;
+  }
+}
+
+class MigrateDevDbUpstreamSourceError extends Schema.TaggedError<MigrateDevDbUpstreamSourceError>()(
+  "MigrateDevDbUpstreamSourceError",
+  {},
+) {
+  override get message(): string {
+    return "Refusing to read a migration source inside upstream ~/.t3. Use an Exodus database.";
   }
 }
 
@@ -496,48 +504,21 @@ const forgetPeerLinksPreviewHistory = Effect.fn("forgetPeerLinksPreviewHistory")
   );
 });
 
-const canonicalMigrationPath = Effect.fn("migrateDevDb.canonicalMigrationPath")(function* (
-  target: string,
-): Effect.fn.Return<string, PlatformError, FileSystem.FileSystem | Path.Path> {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  return yield* fs.realPath(target).pipe(
-    Effect.catchReason("PlatformError", "NotFound", (_reason, error) =>
-      Effect.gen(function* () {
-        const parent = path.dirname(target);
-        if (parent === target) return yield* error;
-        // A dangling symlink is an existing entry whose destination we cannot verify.
-        const exists = yield* fs.lstat(target).pipe(
-          Effect.as(true),
-          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
-        );
-        if (exists) return yield* error;
-        return path.join(yield* canonicalMigrationPath(parent), path.basename(target));
-      }),
-    ),
-  );
-});
-
 const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDestination")(
   function* (baseDir: string, protectedHomes: ReadonlyArray<string>) {
     const path = yield* Path.Path;
     const insideAnyHome = (candidate: string, homes: ReadonlyArray<string>) =>
-      homes.some((home) => {
-        const relative = path.relative(home, candidate);
-        return (
-          relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
-        );
-      });
+      homes.some((home) => isPathWithin(path, home, candidate));
     if (insideAnyHome(baseDir, protectedHomes)) {
       return yield* new MigrateDevDbSharedHomeError();
     }
-    const canonicalHomes = yield* Effect.forEach(protectedHomes, canonicalMigrationPath);
+    const canonicalHomes = yield* Effect.forEach(protectedHomes, canonicalStatePath);
     const allHomes = [...protectedHomes, ...canonicalHomes];
-    const canonicalBaseDir = yield* canonicalMigrationPath(baseDir);
+    const canonicalBaseDir = yield* canonicalStatePath(baseDir);
     if (insideAnyHome(canonicalBaseDir, allHomes)) {
       return yield* new MigrateDevDbSharedHomeError();
     }
-    const stateDir = yield* canonicalMigrationPath(path.join(canonicalBaseDir, "userdata"));
+    const stateDir = yield* canonicalStatePath(path.join(canonicalBaseDir, "userdata"));
     if (insideAnyHome(stateDir, allHomes)) {
       return yield* new MigrateDevDbSharedHomeError();
     }
@@ -547,7 +528,7 @@ const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDest
       [databasePath, snapshotPath].flatMap((file) =>
         DATABASE_FILE_SUFFIXES.map((suffix) => file + suffix),
       ),
-      canonicalMigrationPath,
+      canonicalStatePath,
     );
     if (rewrittenPaths.some((file) => insideAnyHome(file, allHomes))) {
       return yield* new MigrateDevDbSharedHomeError();
@@ -555,6 +536,35 @@ const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDest
     return { stateDir, databasePath, snapshotPath, rewrittenPaths };
   },
 );
+
+const resolveMigrationSource = Effect.fn("migrateDevDb.resolveMigrationSource")(function* (
+  sourcePath: string,
+  upstreamHome: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (isPathWithin(path, upstreamHome, sourcePath)) {
+    return yield* new MigrateDevDbUpstreamSourceError();
+  }
+  const canonicalUpstream = yield* canonicalStatePath(upstreamHome);
+  const canonicalSource = yield* canonicalStatePath(sourcePath);
+  const sourceFiles = yield* Effect.forEach(
+    DATABASE_FILE_SUFFIXES.map((suffix) => canonicalSource + suffix),
+    canonicalStatePath,
+  );
+  if (
+    sourceFiles.some(
+      (file) =>
+        isPathWithin(path, upstreamHome, file) || isPathWithin(path, canonicalUpstream, file),
+    )
+  ) {
+    return yield* new MigrateDevDbUpstreamSourceError();
+  }
+  if (!(yield* fs.exists(canonicalSource))) {
+    return yield* new MigrateDevDbSourceMissingError({ sourcePath });
+  }
+  return canonicalSource;
+});
 
 export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   input: RunMigrateDevDbInput,
@@ -587,10 +597,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
       ...new Set([exodusHome, upstreamHome, sharedHome]),
     ]);
 
-  if (!(yield* fs.exists(sourcePath))) {
-    return yield* new MigrateDevDbSourceMissingError({ sourcePath });
-  }
-  const canonicalSourcePath = yield* fs.realPath(sourcePath);
+  const canonicalSourcePath = yield* resolveMigrationSource(sourcePath, upstreamHome);
   if (rewrittenPaths.includes(canonicalSourcePath)) {
     return yield* new MigrateDevDbSourceIsDestinationError({ sourcePath });
   }
@@ -609,7 +616,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   yield* removeDatabaseFiles(snapshotPath);
   const { executedMigrations, pruned } = yield* Effect.gen(function* () {
     yield* Console.log(`Copying visible threads from ${sourcePath} (read-only)...`);
-    yield* copySourceSlice(sourcePath).pipe(
+    yield* copySourceSlice(canonicalSourcePath).pipe(
       Effect.provide(NodeSqliteClient.layer({ filename: snapshotPath })),
       Effect.catchTags({
         SqlError: (cause) =>

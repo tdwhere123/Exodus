@@ -137,7 +137,7 @@ const piDiscoverySpawner = (
     ChildProcessSpawner.make((command) => {
       if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
       options.onSpawn?.(command);
-      const args = command.args;
+      const args = command.command === "node" ? command.args.slice(1) : command.args;
       if (args.includes("--version")) {
         return Effect.succeed(processHandle({ stdout: `pi ${options.version ?? "0.84.3"}\n` }));
       }
@@ -361,8 +361,10 @@ describe("PiProvider", () => {
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       assert.isTrue(launches.some(({ args }) => args.includes("--version")));
       assert.isTrue(launches.some(({ args }) => args.includes("--mode")));
-      assert.isTrue(launches.some(({ args }) => args[0] === "auth"));
-      for (const { options } of launches) {
+      assert.isTrue(launches.some(({ args }) => args[1] === "auth"));
+      for (const { command, args, options } of launches) {
+        assert.equal(command, "node");
+        assert.match(String(args[0] ?? ""), /[/\\]dist[/\\]bundle[/\\]cli\.js$/);
         assert.isFalse(options.extendEnv);
         assert.deepEqual(options.env, { PATH: "/fixture/bin", MISE_OFFLINE: "1" });
       }

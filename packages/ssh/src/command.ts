@@ -290,7 +290,7 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
     .spawn(
       ChildProcess.make(sshCommand, args, {
         env: environment,
-        extendEnv: true,
+        extendEnv: false,
         forceKillAfter: "1 second",
         stdin: {
           stream: stdinStream(input.stdin),

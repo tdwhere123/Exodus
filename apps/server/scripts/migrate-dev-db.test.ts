@@ -653,4 +653,35 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
         assert.isFalse(yield* fs.exists(path.join(upstream, "missing-child")));
       }),
   );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "refuses a direct or aliased upstream database as a migration source",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const upstream = path.join(home, "upstream");
+        const source = yield* createFixtureSource(upstream);
+        const baseDir = path.join(home, "destination");
+        const alias = path.join(home, "source-alias.sqlite");
+        yield* fs.symlink(upstream, path.join(home, ".t3"));
+        yield* fs.symlink(source, alias);
+
+        for (const candidate of [
+          path.join(home, ".t3", "userdata", "statev2.sqlite"),
+          source,
+          alias,
+        ]) {
+          const error = yield* runMigrateDevDb({
+            source: candidate,
+            baseDir,
+            projects: 5,
+            threadsPerProject: 2,
+          }).pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          assert.equal(error._tag, "MigrateDevDbUpstreamSourceError");
+        }
+        assert.isFalse(yield* fs.exists(baseDir));
+      }),
+  );
 });

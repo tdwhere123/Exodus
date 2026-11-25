@@ -11,6 +11,7 @@ import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLa
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { piUsageReader, resolvePiInstanceEnvironment } from "./execution/usage.ts";
 import { makePiTextGeneration } from "./session/textGeneration.ts";
+import { usesPinnedPiRuntime } from "./protocol/transportGuard.ts";
 import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import {
@@ -28,6 +29,7 @@ import {
 import type { ServerProviderDraft } from "@exodus/provider-core/server/snapshotProbe";
 import {
   makeCachedProviderMaintenanceResolution,
+  makeManualOnlyProviderMaintenanceCapabilities,
   makePackageManagedProviderMaintenanceResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
 } from "@exodus/provider-core/server/maintenanceResolver";
@@ -40,6 +42,10 @@ import {
 const decodePiSettings = Schema.decodeSync(PiSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("pi");
+const PINNED_MAINTENANCE = makeManualOnlyProviderMaintenanceCapabilities({
+  provider: DRIVER_KIND,
+  packageName: null,
+});
 const UPDATE = makePackageManagedProviderMaintenanceResolver({
   provider: DRIVER_KIND,
   npmPackageName: "@earendil-works/pi-coding-agent",
@@ -113,16 +119,18 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       continuationGroupKey: continuationIdentity.continuationKey,
     });
     const effectiveConfig = { ...config, enabled } satisfies PiSettings;
-    const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
-      resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
-        binaryPath: effectiveConfig.binaryPath,
-        env: processEnv,
-      }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, pathService),
-      ),
-    );
+    const resolveMaintenance = usesPinnedPiRuntime(effectiveConfig.binaryPath)
+      ? () => Effect.succeed(PINNED_MAINTENANCE)
+      : yield* makeCachedProviderMaintenanceResolution(
+          resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
+            binaryPath: effectiveConfig.binaryPath,
+            env: processEnv,
+          }).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, pathService),
+          ),
+        );
 
     const orchestrationAdapter = yield* PiAdapterV2Driver.create({
       instanceId,

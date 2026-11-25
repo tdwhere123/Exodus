@@ -13,6 +13,7 @@ import * as ServerConfig from "../../apps/server/src/config.ts";
 
 import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/textGeneration/TranscriptionPostProcessing.ts";
 import { cases } from "./cases.ts";
+import { evalPiEnvironment } from "../shared/piEnvironment.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -48,7 +49,10 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-voice-eval-" });
-    const service = yield* makePiTextGeneration(yield* decodeSettings({}));
+    const service = yield* makePiTextGeneration(
+      yield* decodeSettings({}),
+      yield* evalPiEnvironment(cwd),
+    );
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];

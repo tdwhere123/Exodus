@@ -26,6 +26,90 @@ const createFixtureDatabase = Effect.fn("createSqliteStateFixtureDatabase")(func
 });
 
 it.layer(NodeServices.layer)("exodus-sqlite-state", (it) => {
+  it.effect.skipIf(!symlinksSupported)(
+    "denies upstream state through home, userdata, and database aliases",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const upstreamRoot = path.join(home, "upstream");
+        const upstream = path.join(upstreamRoot, "nested");
+        const stateDir = path.join(upstream, "userdata");
+        yield* createFixtureDatabase(upstream);
+        yield* fs.symlink(upstreamRoot, path.join(home, ".t3"));
+        const baseAlias = path.join(home, "base-alias");
+        const stateAlias = path.join(home, "state-alias");
+        const databaseAlias = path.join(home, "database-alias");
+        yield* fs.symlink(upstream, baseAlias);
+        yield* fs.makeDirectory(stateAlias);
+        yield* fs.symlink(stateDir, path.join(stateAlias, "userdata"));
+        yield* fs.makeDirectory(path.join(databaseAlias, "userdata"), { recursive: true });
+        yield* fs.symlink(
+          path.join(stateDir, "statev2.sqlite"),
+          path.join(databaseAlias, "userdata", "statev2.sqlite"),
+        );
+
+        for (const baseDir of [
+          path.join(home, ".t3", "nested"),
+          upstream,
+          baseAlias,
+          stateAlias,
+          databaseAlias,
+        ]) {
+          for (const operation of ["query", "exec"] as const) {
+            const result = yield* runSqliteState({
+              operation,
+              baseDir,
+              sql: "SELECT * FROM fixtures",
+            }).pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+            assert.equal(result._tag, "SqliteStateUpstreamHomeError");
+          }
+        }
+        assert.deepEqual(yield* fs.readDirectory(stateDir), ["statev2.sqlite"]);
+      }),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "allows reading shared Exodus state and rejects writes through descendants and aliases",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const sharedHome = path.join(home, "custom-shared");
+        const exodus = path.join(home, ".exodus", "nested");
+        const custom = path.join(sharedHome, "nested");
+        yield* createFixtureDatabase(exodus);
+        yield* createFixtureDatabase(custom);
+        const alias = path.join(home, "exodus-alias");
+        yield* fs.symlink(exodus, alias);
+        const dangling = path.join(home, "dangling");
+        yield* fs.symlink(path.join(exodus, "missing"), dangling);
+
+        for (const baseDir of [exodus, custom, alias]) {
+          const result = yield* runSqliteState(
+            { operation: "query", baseDir, sql: "SELECT label FROM fixtures" },
+            { sharedHome },
+          ).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+          assert.equal(result.operation, "query");
+          if (result.operation === "query") assert.deepEqual(result.rows, [{ label: "existing" }]);
+          const denied = yield* runSqliteState(
+            { operation: "exec", baseDir, sql: "DELETE FROM fixtures" },
+            { sharedHome },
+          ).pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+          assert.equal(denied._tag, "SqliteStateSharedHomeMutationError");
+        }
+        const denied = yield* runSqliteState({
+          operation: "exec",
+          baseDir: path.join(dangling, "child"),
+          sql: "DELETE FROM fixtures",
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, home), Effect.flip);
+        assert.equal(denied._tag, "PlatformError");
+        assert.isFalse(yield* fs.exists(path.join(exodus, "missing")));
+      }),
+  );
+
   it.effect("enables checkpoint_fullfsync on its direct connection", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

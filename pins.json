@@ -19,18 +19,14 @@
         "platform": "linux",
         "arch": "x64",
         "binary": "pi",
-        "executablePath": "~/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+        "package": "@earendil-works/pi-coding-agent",
+        "executableSubpath": "dist/bundle/cli.js",
         "sha256": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
         "executionGuardInputs": {
           "cli-runtime.js": "f21d61c909b0398f3b153f68044d7e6125bc9eea73bb26128e16f7b77245667b",
           "chunks/chunk-P5VHIEWH.js": "26d7d1663219cb5055cb04f70aad06bd876046ecc95a9bf7566d3c9b8e022c50",
           "chunks/chunk-KSDI5FD4.js": "5558c943edf1c00ca788788bc6b041d6a70a50ae7e646be2192ad399f1df7e34",
           "chunks/openai-codex-responses-MSQDSDUR.js": "190a1aad5b20b8ec7b28354bcc8c34cdf992a1c010263600ff5536ff79c0e98a"
-        },
-        "launcher": {
-          "path": "~/.local/bin/pi",
-          "resolvedPath": "~/.pi/agent/bin/pi",
-          "sha256": "da0c6a49fe94aadc9765cc7afc6ba6b17e553eed0247d0385c160bc188f5cfbb"
         }
       }
     }

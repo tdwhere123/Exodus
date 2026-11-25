@@ -17,8 +17,10 @@ pnpm workflow-authoring --out runs/baseline
 pnpm workflow-authoring --out runs/shorter --skill /path/to/variant.md --baseline runs/baseline/results.ndjson
 ```
 
-- Models go through the `vibeproxy` CLIProxyAPI provider in `~/.codex/config.toml`. Default models:
-  `gpt-6.1-terra` and `gpt-6-luna`. Pass `--model` once per model to change them.
+- Set `EXODUS_EVAL_BASE_URL` to the HTTP(S) API base URL, including any API path such as `/v1`.
+  Set `EXODUS_EVAL_API_KEY` for bearer authentication and `EXODUS_EVAL_HEADERS_JSON` for any
+  extra string-valued request headers. The runner appends `/responses` to the base URL.
+- The default models are `gpt-6.1-terra` and `gpt-6-luna`. Pass `--model` once per model to change them.
 - Flags: `--skill <file>` (a variant of the skill), `--case <id>` (repeatable), `--samples <n>`
   (default 3), `--reasoning <level>` (default `low`), `--baseline <results.ndjson>`.
 - Each answer is saved next to the results as `<case>.<model>.<sample>.ts`, and `summary.md` lists

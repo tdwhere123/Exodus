@@ -239,6 +239,13 @@ describe("t3 server command safety", () => {
 });
 
 describe("t3 app", () => {
+  it.effect("reports the Exodus command name and version", () =>
+    Effect.gen(function* () {
+      yield* runCli(["--version"]);
+      expect(yield* TestConsole.logLines).toContain("exodus v0.0.0");
+    }).pipe(Effect.provide(Layer.fresh(TestConsole.layer))),
+  );
+
   it.live.each(["permissions", "owner", "symlink", "missing owner"] as const)(
     "rejects unsafe %s on the socket directory before sending",
     (unsafe) =>

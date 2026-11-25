@@ -28,6 +28,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { resolvePiAgentDirectories } from "../execution/usage.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
+import { resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
 import {
   makePiRpcConnection,
   PiRpcError,
@@ -158,8 +159,7 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
     shortLived: true,
   });
   const connection = yield* makePiRpcConnection({
-    command: piSettings.binaryPath || "pi",
-    args: launch.args,
+    ...resolvePiLaunchCommand(piSettings.binaryPath, launch.args),
     cwd,
     env: launch.env,
   });
@@ -337,13 +337,13 @@ export const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionComma
   environment: NodeJS.ProcessEnv,
   cwd?: string,
 ) {
-  const command = piSettings.binaryPath || "pi";
+  const launch = resolvePiLaunchCommand(piSettings.binaryPath, ["--version"]);
   const probeEnv = providerProbeEnvironment(environment);
-  const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
+  const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
     env: probeEnv,
   });
   return yield* spawnAndCollect(
-    command,
+    launch.command,
     ChildProcess.make(spawnCommand.command, spawnCommand.args, {
       env: probeEnv,
       extendEnv: false,
@@ -371,16 +371,19 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     if (launchArgs.includes("--api-key")) {
       return unavailable;
     }
-    const command = piSettings.binaryPath || "pi";
+    const launch = resolvePiLaunchCommand(piSettings.binaryPath, [
+      "auth",
+      "check",
+      "--provider",
+      model.provider,
+      "--json",
+      "--no-refresh",
+    ]);
     const probeEnv = providerProbeEnvironment(environment);
-    const output = yield* resolveSpawnCommand(
-      command,
-      ["auth", "check", "--provider", model.provider, "--json", "--no-refresh"],
-      { env: probeEnv },
-    ).pipe(
+    const output = yield* resolveSpawnCommand(launch.command, launch.args, { env: probeEnv }).pipe(
       Effect.flatMap((spawnCommand) =>
         spawnAndCollect(
-          command,
+          launch.command,
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
             env: probeEnv,
             extendEnv: false,
@@ -482,7 +485,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         status: "error",
         auth: { status: "unknown" },
         message: isCommandMissingCause(error)
-          ? "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`."
+          ? "Could not launch Pi. Check the Exodus installation and the configured Pi binary path."
           : "Failed to execute Pi CLI health check.",
       },
     });

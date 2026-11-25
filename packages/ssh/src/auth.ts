@@ -1,5 +1,5 @@
 import * as HostProcess from "@exodus/shared/HostProcess";
-import * as Config from "effect/Config";
+import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -208,19 +208,14 @@ export const buildSshChildEnvironment = Effect.fn("ssh/auth.buildSshChildEnviron
   PlatformError.PlatformError,
   FileSystem.FileSystem | Path.Path
 > {
-  const baseEnv = { ...input.baseEnv };
+  const baseEnv = scrubNonModelSubprocessEnvironment(
+    input.baseEnv ?? (yield* HostProcess.Environment),
+  );
   if (!input.interactiveAuth) {
     return baseEnv;
   }
 
   const platform = yield* HostProcess.Platform;
-  const hostDisplay = input.baseEnv
-    ? input.baseEnv.DISPLAY
-    : yield* Config.String("DISPLAY").pipe(
-        Config.option,
-        Effect.orElseSucceed(() => Option.none<string>()),
-        Effect.map(Option.getOrUndefined),
-      );
   const sshAskpass =
     input.askpassDirectory === undefined
       ? yield* ensureDefaultSshAskpassHelpers()
@@ -231,7 +226,7 @@ export const buildSshChildEnvironment = Effect.fn("ssh/auth.buildSshChildEnviron
     SSH_ASKPASS: sshAskpass,
     SSH_ASKPASS_REQUIRE: "force",
     ...(input.authSecret === undefined ? {} : { EXODUS_SSH_AUTH_SECRET: input.authSecret ?? "" }),
-    ...(platform === "win32" || baseEnv.DISPLAY || hostDisplay ? {} : { DISPLAY: "t3code" }),
+    ...(platform === "win32" || baseEnv.DISPLAY ? {} : { DISPLAY: "t3code" }),
   };
 });
 
