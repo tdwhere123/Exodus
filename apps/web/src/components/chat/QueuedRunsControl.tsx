@@ -12,7 +12,6 @@ import {
 } from "@exodus/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@exodus/shared/composerInlineTokens";
 import {
-  parseGoalCommand,
   type ChatAttachment as ContractChatAttachment,
   type EnvironmentId,
   type MessageId,
@@ -53,6 +52,7 @@ import { buildExpandedImagePreview, type ExpandedImagePreview } from "./Expanded
 
 export interface EditQueuedRunRequest {
   readonly runId: RunId;
+  readonly expectedRevision: number;
   readonly messageId: MessageId;
   readonly text: string;
   readonly attachments: ReadonlyArray<ContractChatAttachment>;
@@ -122,11 +122,16 @@ export function QueuedRunsControl({
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
   const queued = workflow?.queuedRuns ?? [];
   const activeRun = workflow?.activeRun ?? null;
-  // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
-  const canSendRun = (freshContext: boolean) =>
-    workflow?.canSendNow === true ||
-    (workflow?.canPromoteToSteer === true &&
-      (!freshContext || workflow.promoteSkipsCompaction === true));
+  const canSendRun = (runId: RunId | null) => {
+    const entry = queued.find(({ run }) => run.id === runId);
+    if (entry === undefined) return false;
+    return workflow?.canSendNow === true
+      ? queued[0]?.run.id === runId
+      : workflow?.canPromoteToSteer === true &&
+          entry.run.freshContext !== true &&
+          entry.run.outputSchema === undefined &&
+          !isSlashCommand({ text: entry.text, attachments: entry.attachments });
+  };
   const queuedImageUrlById = new Map(
     queuedImageAttachmentUrls.flatMap((url, index) => {
       const resource = queuedImageAttachmentResources[index];
@@ -137,15 +142,15 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued.map(({ run, text, attachments, message }, serverIndex) => ({
+    ...queued.map(({ run, text, attachments, message, editable }, serverIndex) => ({
       key: run.id,
       message,
       runId: run.id,
       messageId: run.userMessageId,
-      freshContext: run.freshContext === true,
+      revision: run.queueRevision ?? 0,
       serverIndex,
       text,
-      editable: true,
+      editable,
       attachments,
       thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
         const previewUrl = queuedImageUrlById.get(attachment.id);
@@ -162,10 +167,10 @@ export function QueuedRunsControl({
       message: undefined,
       runId: null,
       messageId: null,
-      freshContext: false,
+      revision: 0,
       serverIndex: null,
       text: message.text,
-      editable: true,
+      editable: false,
       attachments: [] as ReadonlyArray<ContractChatAttachment>,
       thumbnails: (message.attachments ?? []).filter(isImageAttachment),
       pending: true,
@@ -173,10 +178,8 @@ export function QueuedRunsControl({
   ];
 
   const sendQueuedMessage = async (queuedRunId: RunId) => {
-    const freshContext = queued.some(
-      ({ run }) => run.id === queuedRunId && run.freshContext === true,
-    );
-    if (!canSendRun(freshContext) || steerInFlightRef.current) return;
+    const entry = queued.find(({ run }) => run.id === queuedRunId);
+    if (entry === undefined || !canSendRun(queuedRunId) || steerInFlightRef.current) return;
     steerInFlightRef.current = true;
     setBusyRunId(queuedRunId);
     const result = workflow?.canSendNow
@@ -187,7 +190,12 @@ export function QueuedRunsControl({
       : activeRun !== null
         ? await promote({
             environmentId: props.environmentId,
-            input: { threadId: props.threadId, queuedRunId, targetRunId: activeRun.id },
+            input: {
+              threadId: props.threadId,
+              queuedRunId,
+              targetRunId: activeRun.id,
+              expectedRevision: entry.run.queueRevision ?? 0,
+            },
           })
         : null;
     steerInFlightRef.current = false;
@@ -208,7 +216,7 @@ export function QueuedRunsControl({
   useImperativeHandle(ref, () => ({
     steerNext(repeat) {
       const next = queued[0];
-      if (!next || !canSendRun(next.run.freshContext === true)) return false;
+      if (!next || !canSendRun(next.run.id)) return false;
       if (!repeat && busyRunId === null) void sendQueuedMessage(next.run.id);
       return true;
     },
@@ -216,7 +224,7 @@ export function QueuedRunsControl({
     editLatest(repeat) {
       const latest = queued.at(-1);
       if (
-        !latest ||
+        !latest?.editable ||
         props.editingRunId !== null ||
         props.editBlockedReason !== null ||
         busyRunId !== null
@@ -227,6 +235,7 @@ export function QueuedRunsControl({
         setShowAll(true);
         props.onEditQueuedRun({
           runId: latest.run.id,
+          expectedRevision: latest.run.queueRevision ?? 0,
           messageId: latest.run.userMessageId,
           text: latest.text,
           attachments: latest.attachments,
@@ -238,11 +247,11 @@ export function QueuedRunsControl({
 
   if (items.length === 0) return null;
 
-  const remove = async (runId: RunId) => {
+  const remove = async (runId: RunId, expectedRevision: number) => {
     setBusyRunId(runId);
     await cancel({
       environmentId: props.environmentId,
-      input: { threadId: props.threadId, runId },
+      input: { threadId: props.threadId, runId, expectedRevision },
     });
     setBusyRunId(null);
   };
@@ -275,9 +284,6 @@ export function QueuedRunsControl({
                 ),
               ).trim();
           const isEditing = item.runId !== null && item.runId === props.editingRunId;
-          // The server decides on the agent's text, and a goal command can stop the turn.
-          const sentText = { text: item.message?.text ?? item.text, attachments: item.attachments };
-          const movesCommandFirst = isSlashCommand(sentText) && parseGoalCommand(sentText) === null;
           return (
             <li
               key={item.key}
@@ -300,7 +306,7 @@ export function QueuedRunsControl({
                 onOpenThread={props.onOpenThread}
                 onImageExpand={props.onImageExpand}
               >
-                {canSendRun(item.freshContext) && !isEditing ? (
+                {canSendRun(item.runId) && !isEditing ? (
                   <>
                     <Tooltip>
                       <TooltipTrigger render={<span className="flex shrink-0" />}>
@@ -319,29 +325,9 @@ export function QueuedRunsControl({
                         </Button>
                       </TooltipTrigger>
                       <TooltipPopup>
-                        {item.serverIndex === 0 && props.steerShortcutLabel
-                          ? workflow?.canSendNow
-                            ? gt("Start a turn with this message ({shortcut})", {
-                                shortcut: props.steerShortcutLabel,
-                              })
-                            : workflow?.promoteSkipsCompaction
-                              ? gt("Skip compaction and send this message ({shortcut})", {
-                                  shortcut: props.steerShortcutLabel,
-                                })
-                              : movesCommandFirst
-                                ? gt("Move this command to the front of the queue ({shortcut})", {
-                                    shortcut: props.steerShortcutLabel,
-                                  })
-                                : gt("Send into the current turn ({shortcut})", {
-                                    shortcut: props.steerShortcutLabel,
-                                  })
-                          : workflow?.canSendNow
-                            ? gt("Start a turn with this message")
-                            : workflow?.promoteSkipsCompaction
-                              ? gt("Skip compaction and send this message")
-                              : movesCommandFirst
-                                ? gt("Move this command to the front of the queue")
-                                : gt("Send into the current turn")}
+                        {workflow?.canSendNow
+                          ? gt("Start a turn with this message")
+                          : gt("Send into the current turn")}
                       </TooltipPopup>
                     </Tooltip>
                   </>
@@ -385,6 +371,7 @@ export function QueuedRunsControl({
                             if (item.runId !== null && item.messageId !== null) {
                               props.onEditQueuedRun({
                                 runId: item.runId,
+                                expectedRevision: item.revision,
                                 messageId: item.messageId,
                                 text: item.text,
                                 attachments: item.attachments,
@@ -413,7 +400,7 @@ export function QueuedRunsControl({
                             aria-label={gt("Remove queued message")}
                             disabled={item.runId === null || busyRunId !== null}
                             onClick={() => {
-                              if (item.runId !== null) void remove(item.runId);
+                              if (item.runId !== null) void remove(item.runId, item.revision);
                             }}
                           />
                         }

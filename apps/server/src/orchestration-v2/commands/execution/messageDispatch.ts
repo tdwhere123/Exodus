@@ -1,3 +1,5 @@
+import { ReturningUserStopSteer } from "../steerClear.ts";
+import type { makeQueueMutationCommands } from "./queueMutations.ts";
 import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
@@ -56,14 +58,14 @@ export function makeMessageDispatchCommands(
     Parameters<typeof makeMessageRunStart>[0] & {
       readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getMessageCount">;
       readonly commandPolicy: Pick<CommandPolicyV2["Service"], "ensureQueuedMessages">;
+      readonly releaseUserStopPause: ReturnType<
+        typeof makeQueueMutationCommands
+      >["releaseUserStopPause"];
       readonly stopRunForQueuedCommand: (
         input: CommandDispatchContext & {
           readonly command: MessageDispatchCommand;
-          readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">;
-          readonly queuedRunId: RunId;
           readonly targetRunId: RunId | undefined;
           readonly reason: string;
-          readonly now: DateTime.Utc;
         },
       ) => Effect.Effect<CancelUnsettledEffectsSpec | undefined, OrchestratorDispatchError>;
     },
@@ -78,7 +80,7 @@ export function makeMessageDispatchCommands(
     nextRunOrdinal,
     stopReachedRun,
     stopRunForQueuedCommand,
-    getProjectionWithPendingEvents,
+    releaseUserStopPause,
   } = dependencies;
   const { loadMessageProjection, admitMessage } = makeMessageAdmission(dependencies);
   const startMessageRun = makeMessageRunStart(dependencies);
@@ -251,7 +253,6 @@ export function makeMessageDispatchCommands(
       steerFollowUpSource,
       followsThreadSelection,
       worktreeSetupUnresolved,
-      heldRunsToRelease,
     } = queue;
     const {
       delegatedCompletion,
@@ -365,32 +366,6 @@ export function makeMessageDispatchCommands(
       command.createdBy === "agent" &&
       command.creationSource === "provider" &&
       !(yield* stopReachedRun(command, command.threadId, activeRun.id));
-    let steerFollowUpQueuePosition: number | undefined;
-    if (command.steerFollowUpAfterRunOrdinal !== undefined) {
-      const afterRunOrdinal = command.steerFollowUpAfterRunOrdinal;
-      const steerOrdinal =
-        projection.turnItems.find(
-          (item) => item.type === "user_message" && item.messageId === command.messageId,
-        )?.ordinal ?? -1;
-      // Earlier declined steers have newer runs but retain their original turn-item ordinals.
-      const earlierSteerMessageIds = new Set(
-        projection.turnItems.flatMap((item) =>
-          item.type === "user_message" && item.ordinal < steerOrdinal ? [item.messageId] : [],
-        ),
-      );
-      steerFollowUpQueuePosition =
-        Math.max(
-          0,
-          ...projection.runs
-            .filter(
-              (candidate) =>
-                candidate.status === "queued" &&
-                (candidate.ordinal <= afterRunOrdinal ||
-                  earlierSteerMessageIds.has(candidate.userMessageId)),
-            )
-            .map((candidate) => candidate.queuePosition ?? candidate.ordinal),
-        ) + 1;
-    }
     const run: OrchestrationV2Run = {
       id: runId,
       threadId: command.threadId,
@@ -406,22 +381,11 @@ export function makeMessageDispatchCommands(
       // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
       ...(worktreeMissingRun !== undefined ||
       steerFollowUpSource?.status === "cancelled" ||
-      (heldRunsToRelease.length === 0 &&
-        queueIsHeld &&
-        !wakeSkipsHold &&
-        queuedRunStop?.skipsHeldQueue !== true)
+      (queueIsHeld && !wakeSkipsHold)
         ? { queueHeld: true }
         : {}),
-      queuePosition:
-        queuedRunStop !== undefined
-          ? 1
-          : (steerFollowUpQueuePosition ??
-            Math.max(
-              0,
-              ...projection.runs
-                .filter((candidate) => candidate.status === "queued")
-                .map((candidate) => candidate.queuePosition ?? candidate.ordinal),
-            ) + 1),
+      queuePosition: ordinal,
+      queueRevision: 0,
       requestedAt: now,
       startedAt: null,
       completedAt: null,
@@ -517,27 +481,6 @@ export function makeMessageDispatchCommands(
       ...runEvent,
       payload: run,
     });
-    if (steerFollowUpQueuePosition !== undefined) {
-      for (const queued of projection.runs) {
-        if (
-          queued.status !== "queued" ||
-          (queued.queuePosition ?? queued.ordinal) < steerFollowUpQueuePosition
-        )
-          continue;
-        yield* emitEvent({
-          type: "run.updated",
-          threadId: command.threadId,
-          runId: queued.id,
-          providerInstanceId: queued.providerInstanceId,
-          occurredAt: now,
-          payload: {
-            ...queued,
-            ...(heldRunsToRelease.includes(queued) ? { queueHeld: false } : {}),
-            queuePosition: (queued.queuePosition ?? queued.ordinal) + 1,
-          },
-        });
-      }
-    }
     yield* completeSourcePlan(now);
     yield* emitEvent({
       type: "run-attempt.created",
@@ -587,11 +530,8 @@ export function makeMessageDispatchCommands(
         command,
         events,
         effects,
-        projection: yield* getProjectionWithPendingEvents(command.threadId, events),
-        queuedRunId: runId,
         targetRunId: queuedRunStop.runId,
         reason: queuedRunStop.reason,
-        now,
       });
     }
   });
@@ -601,9 +541,49 @@ export function makeMessageDispatchCommands(
     events: CommandDispatchContext["events"],
     effects: CommandDispatchContext["effects"],
   ) {
-    const loadedProjection = yield* loadMessageProjection(command, events);
+    let loadedProjection = yield* loadMessageProjection(command, events);
     if (loadedProjection === undefined) return;
-    const emitEvent = emit(events, command);
+    const hold = loadedProjection.thread.queuePause?.hold;
+    const returningStop = yield* ReturningUserStopSteer;
+    const isReturningSteer =
+      returningStop !== undefined &&
+      hold?.interruptCommandId === returningStop &&
+      hold.steerClear.status === "returning" &&
+      hold.steerClear.messageIds.includes(command.messageId);
+    if (hold != null && !isReturningSteer) {
+      const disposition = command.heldQueueDisposition;
+      if (command.createdBy !== "user" || disposition === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Choose whether to resume or clear the paused queue before sending.",
+        });
+      }
+      const released = yield* releaseUserStopPause(
+        command,
+        events,
+        loadedProjection,
+        disposition === "clear_and_send",
+      );
+      loadedProjection = {
+        ...loadedProjection,
+        thread: { ...loadedProjection.thread, queuePause: released.queuePause },
+        runs: loadedProjection.runs.map((run) =>
+          released.cancelledRuns.has(run.id) ? { ...run, status: "cancelled" } : run,
+        ),
+      };
+      command = {
+        ...command,
+        dispatchMode: { type: "queue_after_active" },
+        deliveryIntent: "auto",
+      };
+    } else if (command.heldQueueDisposition !== undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The user-stop pause has already been resolved.",
+      });
+    }
     const { projection, continuedTaskId } = yield* prepareDispatchThread(
       command,
       { events, effects },
@@ -629,18 +609,6 @@ export function makeMessageDispatchCommands(
     });
     const modelSelection = queue.queuedModelSelection ?? admitted.modelSelection;
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
-    const releasedAt = yield* DateTime.now;
-    for (const held of queue.heldRunsToRelease) {
-      yield* emitEvent({
-        type: "run.updated",
-        threadId: command.threadId,
-        runId: held.id,
-        providerInstanceId: held.providerInstanceId,
-        occurredAt: releasedAt,
-        payload: { ...held, queueHeld: false },
-      });
-    }
-
     if (queue.queueBehindRun !== undefined) {
       return yield* queueMessage({
         command,

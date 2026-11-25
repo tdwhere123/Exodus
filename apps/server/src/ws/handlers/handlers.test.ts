@@ -261,7 +261,7 @@ const buildHandlerGroups = Effect.fn("test.buildHandlerGroups")(function* (
 ) {
   const refreshGitStatus = (_cwd: string) => Effect.void;
   return [
-    yield* makeOrchestrationHandlers({ currentSession: session }),
+    yield* makeOrchestrationHandlers(),
     yield* makeProjectWorkspaceHandlers({ refreshGitStatus }),
     yield* makeGitTerminalHandlers({ refreshGitStatus }),
     yield* makeCollaborationHandlers({ currentSession: session, refreshGitStatus }),

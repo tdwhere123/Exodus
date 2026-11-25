@@ -13,7 +13,6 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RuntimeRequestId,
-  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts";
@@ -157,7 +156,15 @@ const threadState = (threadId: ThreadId) =>
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projection = yield* orchestrator.getThreadProjection(threadId);
     return {
-      runs: projection.runs.map((run) => `${run.status}${run.queueHeld === true ? ":held" : ""}`),
+      runs: projection.runs.map(
+        (run) =>
+          `${run.status}${
+            run.status === "queued" &&
+            (run.queueHeld === true || projection.thread.queuePause?.hold != null)
+              ? ":held"
+              : ""
+          }`,
+      ),
       watched: (projection.thread.pullRequests ?? [])
         .filter((link) => link.watch !== undefined)
         .map((link) => link.number),
@@ -166,7 +173,6 @@ const threadState = (threadId: ThreadId) =>
 
 it.effect.each([
   ["idle", "thread.stop"],
-  ["idle", "run.interrupt"],
   ["idle", "subagent.stop"],
   ["running", "subagent.stop"],
   ["bound", "subagent.stop"],
@@ -380,41 +386,6 @@ it.effect.each([
         occurredAt: now,
         payload: { ...parent.runs[0]!, status: "completed", completedAt: now },
       });
-      if (type === "run.interrupt") {
-        const run = parent.runs[0]!;
-        yield* apply({
-          type: "provider-turn.updated",
-          threadId: parentThreadId,
-          occurredAt: now,
-          payload: {
-            id: ProviderTurnId.make("provider-turn:orphan-parent"),
-            providerThreadId: run.providerThreadId!,
-            nodeId: run.rootNodeId!,
-            runAttemptId: run.activeAttemptId!,
-            nativeTurnRef: null,
-            ordinal: 1,
-            status: "completed",
-            startedAt: now,
-            completedAt: now,
-          },
-        });
-        yield* apply({
-          type: "run-attempt.updated",
-          threadId: parentThreadId,
-          occurredAt: now,
-          payload: { ...parent.attempts[0]!, status: "completed", completedAt: now },
-        });
-        yield* apply({
-          type: "node.updated",
-          threadId: parentThreadId,
-          occurredAt: now,
-          payload: {
-            ...parent.nodes.find((node) => node.id === run.rootNodeId)!,
-            status: "completed",
-            completedAt: now,
-          },
-        });
-      }
       if (childState === "archived") {
         yield* apply({
           type: "thread.archived",
@@ -435,11 +406,9 @@ it.effect.each([
         threadId: parentThreadId,
       };
       yield* orchestrator.dispatch(
-        type === "run.interrupt"
-          ? { ...stop, type, runId: parent.runs.at(-1)!.id, holdQueue: true }
-          : type === "subagent.stop"
-            ? { ...stop, type, runId: original.runId!, subagentId: taskId }
-            : { ...stop, type },
+        type === "subagent.stop"
+          ? { ...stop, type, runId: original.runId!, subagentId: taskId }
+          : { ...stop, type },
       );
       const after = yield* orchestrator.getThreadProjection(parentThreadId);
       // The Lineage stop of one subagent leaves the parent's watches alone.
@@ -527,14 +496,13 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
       commandId: CommandId.make("stop:unreadable-child"),
       threadId: parentThreadId,
       runId: (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!.id,
-      holdQueue: true,
     });
-    assert.deepEqual(yield* threadState(parentThreadId), { runs: ["interrupted"], watched: [] });
+    assert.deepEqual(yield* threadState(parentThreadId), { runs: ["interrupted"], watched: [1] });
   }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect.each(["run.interrupt", "thread.stop"] as const)(
-  "%s Stop ends watches, holds queues, and stops the delegated tasks under the thread",
+  "%s applies stop effects only within its declared scope",
   (type) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -571,23 +539,26 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
               commandId: stopCommandId,
               threadId: parentThreadId,
               runId: secondRun.id,
-              holdQueue: true,
             },
       );
 
       assert.deepEqual(yield* threadState(parentThreadId), {
         runs: ["completed", "interrupted"],
-        watched: [],
+        watched: type === "thread.stop" ? [] : [1],
       });
       const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-      assert.equal(parent.subagents[0]?.completionDelivery?.state, "disposed");
+      assert.equal(
+        parent.subagents[0]?.completionDelivery?.state === "disposed",
+        type === "thread.stop",
+      );
       const effects = yield* sql<{ readonly effect_type: string }>`
       SELECT effect_type FROM orchestration_v2_effect_outbox WHERE command_id = ${stopCommandId}
     `;
-      assert.include(
-        effects.map((row) => row.effect_type),
-        "delegated-tasks.stop",
+      assert.equal(
+        effects.some((row) => row.effect_type === "delegated-tasks.stop"),
+        type === "thread.stop",
       );
+      if (type === "run.interrupt") return;
 
       yield* threads.stopDelegatedTasks({ threadId: parentThreadId, commandId: stopCommandId });
       assert.deepEqual(yield* threadState(childThreadId), {
@@ -655,7 +626,7 @@ it.effect("a repeated Stop that changes nothing still stops the delegated tasks"
 );
 
 it.effect.each(["thread.stop", "run.interrupt"] as const)(
-  "%s cancels buffered wakes and preserves durable queued messages",
+  "%s persists a pause and keeps buffered wakes outside targeted cleanup",
   (type) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -689,12 +660,15 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
       )!;
       const stop = { commandId: CommandId.make(`stop:${type}`), threadId };
       yield* orchestrator.dispatch(
-        type === "run.interrupt"
-          ? { ...stop, type, runId: before.runs[0]!.id, holdQueue: true }
-          : { ...stop, type },
+        type === "run.interrupt" ? { ...stop, type, runId: before.runs[0]!.id } : { ...stop, type },
       );
       const stopped = yield* orchestrator.getThreadProjection(threadId);
-      assert.equal(stopped.runs.find((run) => run.id === buffered.id)?.status, "cancelled");
+      assert.equal(stopped.thread.queuePause?.hold?.reason, "user_stop");
+      assert.equal(
+        stopped.runs.find((run) => run.id === buffered.id)?.status,
+        type === "thread.stop" ? "cancelled" : "queued",
+      );
+      if (type === "run.interrupt") return;
       assert.equal(
         stopped.attempts.find((attempt) => attempt.runId === buffered.id)?.status,
         "cancelled",
@@ -703,175 +677,82 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
         stopped.nodes.find((node) => node.id === buffered.rootNodeId)?.status,
         "cancelled",
       );
-      assert.deepEqual(
-        stopped.runs.filter((run) => run.status === "queued").map((run) => run.queueHeld),
-        [true, true],
-      );
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.pausedQueuedCount, 2);
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("a message the user sends after Stop releases the held queue; an agent's does not", () =>
+it.effect("rejects an agent's auto send while the thread is paused", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = ThreadId.make("thread:stop-release");
-    const agentSend = (text: string) =>
-      orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`agent-send:${text}`),
-        threadId,
-        messageId: MessageId.make(`message:${threadId}:${text}`),
-        text,
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "mcp",
-      });
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const threadId = ThreadId.make("thread:stop-mcp-send");
     yield* createWatchingThread(threadId, 6);
     yield* send(threadId, "active", "start_immediately");
+    const initial = yield* orchestrator.getThreadProjection(threadId);
+    const run = initial.runs[0]!;
+    const providerSessionId = ProviderSessionId.make("session:stop-mcp-send");
+    const now = yield* DateTime.now;
+    yield* projections.apply({
+      id: EventId.make("event:stop-mcp-send:session"),
+      type: "provider-session.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: providerSessionId,
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        status: "ready",
+        cwd: "/repo",
+        model: modelSelection.model,
+        capabilities: CodexProviderCapabilitiesV2,
+        createdAt: now,
+        updatedAt: now,
+        lastError: null,
+      },
+    });
+    yield* projections.apply({
+      id: EventId.make("event:stop-mcp-send:provider-thread"),
+      type: "provider-thread.updated",
+      threadId,
+      occurredAt: now,
+      payload: { ...initial.providerThreads[0]!, providerSessionId },
+    });
+    yield* projections.apply({
+      id: EventId.make("event:stop-mcp-send:running"),
+      type: "run.updated",
+      threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, status: "running", startedAt: now },
+    });
+    yield* projections.apply({
+      id: EventId.make("event:stop-mcp-send:turn"),
+      type: "provider-turn.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: ProviderTurnId.make("provider-turn:stop-mcp-send"),
+        providerThreadId: run.providerThreadId!,
+        nodeId: run.rootNodeId!,
+        runAttemptId: run.activeAttemptId!,
+        nativeTurnRef: null,
+        ordinal: 1,
+        status: "running",
+        startedAt: now,
+        completedAt: null,
+      },
+    });
     yield* send(threadId, "queued before the stop", "queue_after_active");
     yield* orchestrator.dispatch({
       type: "thread.stop",
-      commandId: CommandId.make("stop-release"),
+      commandId: CommandId.make("stop-mcp-send"),
       threadId,
     });
-    assert.deepEqual((yield* threadState(threadId)).runs, ["interrupted", "queued:held"]);
+    assert.deepEqual((yield* threadState(threadId)).runs, ["running", "queued:held"]);
 
-    // An agent's message starts on the idle thread, but the hold is the user's.
-    yield* agentSend("agent nudge");
-    assert.deepEqual((yield* threadState(threadId)).runs, [
-      "interrupted",
-      "queued:held",
-      "starting",
-    ]);
-    const nudge = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
-    const now = yield* DateTime.now;
-    yield* projections.apply({
-      id: EventId.make("event:stop-release:nudge-completed"),
-      type: "run.updated",
-      threadId,
-      runId: nudge.id,
-      occurredAt: now,
-      payload: { ...nudge, status: "completed", completedAt: now },
-    });
-
-    // A scheduled task the user created is not the user coming back.
-    yield* orchestrator.dispatch({
-      type: "message.dispatch",
-      commandId: CommandId.make("scheduled-send"),
-      threadId,
-      messageId: MessageId.make(`message:${threadId}:scheduled`),
-      text: "Nightly check",
-      attachments: [],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "user",
-      creationSource: "web",
-      scheduledTaskId: ScheduledTaskId.make("scheduled:nightly"),
-    });
-    const scheduled = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
-    assert.deepEqual((yield* threadState(threadId)).runs, [
-      "interrupted",
-      "queued:held",
-      "completed",
-      "starting",
-    ]);
-    yield* projections.apply({
-      id: EventId.make("event:stop-release:scheduled-completed"),
-      type: "run.updated",
-      threadId,
-      runId: scheduled.id,
-      occurredAt: now,
-      payload: { ...scheduled, status: "completed", completedAt: now },
-    });
-
-    // The user is back: the held message follows their run, and a wake that
-    // queues behind it is not held by the old Stop.
-    yield* send(threadId, "back", "start_immediately");
-    yield* agentSend("task finished");
-    assert.deepEqual((yield* threadState(threadId)).runs, [
-      "interrupted",
-      "queued",
-      "completed",
-      "completed",
-      "starting",
-      "queued",
-    ]);
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect(
-  "an agent's auto send queues behind a run that is still stopping instead of steering it",
-  () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const threads = yield* ThreadManagementService.ThreadManagementService;
-      const threadId = ThreadId.make("thread:stop-mcp-send");
-      yield* createWatchingThread(threadId, 6);
-      yield* send(threadId, "active", "start_immediately");
-      const initial = yield* orchestrator.getThreadProjection(threadId);
-      const run = initial.runs[0]!;
-      const providerSessionId = ProviderSessionId.make("session:stop-mcp-send");
-      const now = yield* DateTime.now;
-      yield* projections.apply({
-        id: EventId.make("event:stop-mcp-send:session"),
-        type: "provider-session.updated",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: providerSessionId,
-          driver: adapter.driver,
-          providerInstanceId: instanceId,
-          status: "ready",
-          cwd: "/repo",
-          model: modelSelection.model,
-          capabilities: CodexProviderCapabilitiesV2,
-          createdAt: now,
-          updatedAt: now,
-          lastError: null,
-        },
-      });
-      yield* projections.apply({
-        id: EventId.make("event:stop-mcp-send:provider-thread"),
-        type: "provider-thread.updated",
-        threadId,
-        occurredAt: now,
-        payload: { ...initial.providerThreads[0]!, providerSessionId },
-      });
-      yield* projections.apply({
-        id: EventId.make("event:stop-mcp-send:running"),
-        type: "run.updated",
-        threadId,
-        runId: run.id,
-        occurredAt: now,
-        payload: { ...run, status: "running", startedAt: now },
-      });
-      yield* projections.apply({
-        id: EventId.make("event:stop-mcp-send:turn"),
-        type: "provider-turn.updated",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: ProviderTurnId.make("provider-turn:stop-mcp-send"),
-          providerThreadId: run.providerThreadId!,
-          nodeId: run.rootNodeId!,
-          runAttemptId: run.activeAttemptId!,
-          nativeTurnRef: null,
-          ordinal: 1,
-          status: "running",
-          startedAt: now,
-          completedAt: null,
-        },
-      });
-      yield* send(threadId, "queued before the stop", "queue_after_active");
-      yield* orchestrator.dispatch({
-        type: "thread.stop",
-        commandId: CommandId.make("stop-mcp-send"),
-        threadId,
-      });
-      assert.deepEqual((yield* threadState(threadId)).runs, ["running", "queued:held"]);
-
-      const result = yield* threads.sendToThread({
+    const result = yield* threads
+      .sendToThread({
         projectId: ProjectId.make("project:thread-stop"),
         commandId: CommandId.make("command:stop-mcp-send"),
         threadId,
@@ -881,14 +762,11 @@ it.effect(
         mode: "auto",
         createdBy: "agent",
         creationSource: "mcp",
-      });
-      assert.equal(result.delivery, "queued");
-      assert.deepEqual((yield* threadState(threadId)).runs, [
-        "running",
-        "queued:held",
-        "queued:held",
-      ]);
-    }).pipe(Effect.provide(layerTest)),
+      })
+      .pipe(Effect.flip);
+    assert.isDefined(result);
+    assert.deepEqual((yield* threadState(threadId)).runs, ["running", "queued:held"]);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(
@@ -966,6 +844,12 @@ it.effect.each([false, true])(
         assert.equal(result?.latestRunStopRequested, stopped);
       }
 
+      if (stopped)
+        yield* orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("resume:completed-watch"),
+          threadId,
+        });
       yield* send(threadId, "next", "start_immediately");
       assert.isFalse((yield* projections.getThreadShell(threadId))?.latestRunStopRequested);
     }).pipe(Effect.provide(layerTest)),
@@ -992,6 +876,7 @@ it.effect("a run Stop reached cannot delegate or start a watch, even after it en
     const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
     yield* orchestrator.dispatch({
       type: "queued-run.cancel",
+      expectedRevision: 0,
       commandId: CommandId.make("cancel-queued"),
       threadId,
       runId: queued.id,
@@ -1173,29 +1058,32 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
               commandId: CommandId.make("stop-resumed-queue"),
               threadId,
               runId: queued!.id,
-              holdQueue: true,
             },
       );
       const stopped = yield* orchestrator.getThreadProjection(threadId);
       const interrupted = stopped.runs.find((run) => run.id === queued!.id)!;
       assert.equal(interrupted.status, "interrupted");
       assert.equal(DateTime.toEpochMillis(interrupted.completedAt!), DateTime.toEpochMillis(now));
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("restart-after-stop"),
-        threadId,
-        messageId: MessageId.make("message:restart-after-stop"),
-        text: "Continue.",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "agent",
-        creationSource: "server",
-        restartContinuationOfRunId: source.id,
-      });
-      assert.deepEqual(yield* threadState(threadId), {
-        runs: ["completed", "cancelled", "interrupted"],
-        watched: [],
-      });
+      const restart = yield* orchestrator
+        .dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("restart-after-stop"),
+          threadId,
+          messageId: MessageId.make("message:restart-after-stop"),
+          text: "Continue.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+          restartContinuationOfRunId: source.id,
+        })
+        .pipe(Effect.result);
+      if (stopType === "run.interrupt") assert.equal(restart._tag, "Failure");
+      assert.isFalse(
+        (yield* orchestrator.getThreadProjection(threadId)).runs.some(
+          (run) => run.restartContinuationOfRunId === source.id,
+        ),
+      );
     }).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(TestClock.layer())))),
 );
 

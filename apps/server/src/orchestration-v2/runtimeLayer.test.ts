@@ -643,180 +643,156 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
       }),
   );
 
-  it.effect.each(["no fork", "a live fork"] as const)(
-    "a queued edit's cleanup keeps a file earlier history still shows, with %s",
-    (fork) =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const eventSink = yield* EventSink.EventSinkV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const config = yield* ServerConfig.ServerConfig;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const key = `queued-edit-shared-file-${fork.replaceAll(" ", "-")}`;
-        const threadId = ThreadId.make(key);
-        const storedFile = (name: string) =>
-          ({
-            type: "image",
-            id: createAttachmentId(threadId)!,
-            name: `${name}.png`,
-            mimeType: "image/png",
-            sizeBytes: 5,
-          }) as const;
-        const shared = storedFile("shared");
-        const dropped = storedFile("dropped");
-        const filePath = (file: typeof shared) =>
-          path.join(config.attachmentsDir, `${file.id}.png`);
-        yield* fileSystem.writeFileString(filePath(shared), "bytes");
-        yield* fileSystem.writeFileString(filePath(dropped), "bytes");
+  it.effect("thread deletion preserves an attachment referenced by a live fork", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const key = "fork-shared-file";
+      const threadId = ThreadId.make(key);
+      const storedFile = (name: string) =>
+        ({
+          type: "image",
+          id: createAttachmentId(threadId)!,
+          name: `${name}.png`,
+          mimeType: "image/png",
+          sizeBytes: 5,
+        }) as const;
+      const shared = storedFile("shared");
+      const filePath = (file: typeof shared) => path.join(config.attachmentsDir, `${file.id}.png`);
+      yield* fileSystem.writeFileString(filePath(shared), "bytes");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`${key}:create`),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId: ProjectId.make("queued-edit-shared-file-project"),
+        title: "Shared file",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const writeRun = Effect.fn("test.writeQueuedEditRun")(function* (input: {
+        readonly name: string;
+        readonly ordinal: number;
+        readonly status: "completed" | "queued";
+        readonly attachments: ReadonlyArray<typeof shared>;
+      }) {
+        const now = yield* DateTime.now;
+        const runId = RunId.make(`${key}:${input.name}`);
+        const messageId = MessageId.make(`${key}:${input.name}`);
+        const completed = input.status === "completed";
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${key}:${input.name}:run`),
+              type: "run.created",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: {
+                id: runId,
+                threadId,
+                ordinal: input.ordinal,
+                providerInstanceId: modelSelection.instanceId,
+                modelSelection,
+                providerThreadId: null,
+                userMessageId: messageId,
+                rootNodeId: null,
+                activeAttemptId: null,
+                status: input.status,
+                requestedAt: now,
+                startedAt: completed ? now : null,
+                completedAt: completed ? now : null,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+            {
+              id: EventId.make(`${key}:${input.name}:message`),
+              type: "message.updated",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: {
+                id: messageId,
+                threadId,
+                runId,
+                nodeId: null,
+                role: "user",
+                text: `Send ${input.name} work`,
+                attachments: input.attachments,
+                streaming: false,
+                createdBy: "user",
+                creationSource: "web",
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+        return runId;
+      });
+
+      const sourceRunId = yield* writeRun({
+        name: "source",
+        ordinal: 1,
+        status: "completed",
+        attachments: [shared],
+      });
+      {
+        const forkThreadId = ThreadId.make(`${key}:fork`);
         yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make(`${key}:create`),
+          type: "thread.fork",
+          commandId: CommandId.make(`${key}:fork`),
+          sourceThreadId: threadId,
+          targetThreadId: forkThreadId,
+          sourcePoint: { type: "run", runId: sourceRunId },
           createdBy: "user",
           creationSource: "web",
-          threadId,
-          projectId: ProjectId.make("queued-edit-shared-file-project"),
-          title: "Shared file",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
         });
-        const writeRun = Effect.fn("test.writeQueuedEditRun")(function* (input: {
-          readonly name: string;
-          readonly ordinal: number;
-          readonly status: "completed" | "queued";
-          readonly attachments: ReadonlyArray<typeof shared>;
-        }) {
-          const now = yield* DateTime.now;
-          const runId = RunId.make(`${key}:${input.name}`);
-          const messageId = MessageId.make(`${key}:${input.name}`);
-          const completed = input.status === "completed";
-          yield* eventSink.write({
-            events: [
-              {
-                id: EventId.make(`${key}:${input.name}:run`),
-                type: "run.created",
-                threadId,
-                runId,
-                occurredAt: now,
-                payload: {
-                  id: runId,
-                  threadId,
-                  ordinal: input.ordinal,
-                  providerInstanceId: modelSelection.instanceId,
-                  modelSelection,
-                  providerThreadId: null,
-                  userMessageId: messageId,
-                  rootNodeId: null,
-                  activeAttemptId: null,
-                  status: input.status,
-                  requestedAt: now,
-                  startedAt: completed ? now : null,
-                  completedAt: completed ? now : null,
-                  checkpointId: null,
-                  contextHandoffId: null,
-                },
-              },
-              {
-                id: EventId.make(`${key}:${input.name}:message`),
-                type: "message.updated",
-                threadId,
-                runId,
-                occurredAt: now,
-                payload: {
-                  id: messageId,
-                  threadId,
-                  runId,
-                  nodeId: null,
-                  role: "user",
-                  text: `Send ${input.name} work`,
-                  attachments: input.attachments,
-                  streaming: false,
-                  createdBy: "user",
-                  creationSource: "web",
-                  createdAt: now,
-                  updatedAt: now,
-                },
-              },
-            ],
-          });
-          return runId;
-        });
-
-        const sourceRunId = yield* writeRun({
-          name: "source",
-          ordinal: 1,
+      }
+      {
+        const laterRunId = yield* writeRun({
+          name: "later",
+          ordinal: 3,
           status: "completed",
           attachments: [shared],
         });
-        if (fork !== "no fork") {
-          const forkThreadId = ThreadId.make(`${key}:fork`);
-          yield* orchestrator.dispatch({
-            type: "thread.fork",
-            commandId: CommandId.make(`${key}:fork`),
-            sourceThreadId: threadId,
-            targetThreadId: forkThreadId,
-            sourcePoint: { type: "run", runId: sourceRunId },
-            createdBy: "user",
-            creationSource: "web",
-          });
-        }
-        const queuedRunId = yield* writeRun({
-          name: "queued",
-          ordinal: 2,
-          status: "queued",
-          attachments: [shared, dropped],
-        });
+        const laterForkId = ThreadId.make(`${key}:later-fork`);
         yield* orchestrator.dispatch({
-          type: "queued-run.edit",
-          commandId: CommandId.make(`${key}:edit`),
-          threadId,
-          runId: queuedRunId,
-          text: "Send queued work without files",
-          attachments: [],
+          type: "thread.fork",
+          commandId: CommandId.make(`${key}:later-fork`),
+          sourceThreadId: threadId,
+          targetThreadId: laterForkId,
+          sourcePoint: { type: "run", runId: laterRunId },
+          createdBy: "user",
+          creationSource: "web",
         });
-        yield* worker.drain();
-
-        assert.isFalse(yield* fileSystem.exists(filePath(dropped)));
-        assert.equal(yield* fileSystem.readFileString(filePath(shared)), "bytes");
-
-        if (fork !== "no fork") {
-          const laterRunId = yield* writeRun({
-            name: "later",
-            ordinal: 3,
-            status: "completed",
-            attachments: [shared],
-          });
-          const laterForkId = ThreadId.make(`${key}:later-fork`);
-          yield* orchestrator.dispatch({
-            type: "thread.fork",
-            commandId: CommandId.make(`${key}:later-fork`),
-            sourceThreadId: threadId,
-            targetThreadId: laterForkId,
-            sourcePoint: { type: "run", runId: laterRunId },
-            createdBy: "user",
-            creationSource: "web",
-          });
-          for (const id of [threadId, laterForkId]) {
-            yield* orchestrator.dispatch({
-              type: "thread.delete",
-              commandId: CommandId.make(`${key}:delete:${id}`),
-              threadId: id,
-            });
-            yield* worker.drain();
-            assert.equal(yield* fileSystem.readFileString(filePath(shared)), "bytes");
-          }
+        for (const id of [threadId, laterForkId]) {
           yield* orchestrator.dispatch({
             type: "thread.delete",
-            commandId: CommandId.make(`${key}:delete-first-fork`),
-            threadId: ThreadId.make(`${key}:fork`),
+            commandId: CommandId.make(`${key}:delete:${id}`),
+            threadId: id,
           });
           yield* worker.drain();
-          assert.isFalse(yield* fileSystem.exists(filePath(shared)));
+          assert.equal(yield* fileSystem.readFileString(filePath(shared)), "bytes");
         }
-      }).pipe(Effect.provide(NodeServices.layer)),
+        yield* orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make(`${key}:delete-first-fork`),
+          threadId: ThreadId.make(`${key}:fork`),
+        });
+        yield* worker.drain();
+        assert.isFalse(yield* fileSystem.exists(filePath(shared)));
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("waits for an in-flight thread update before planning deletion", () =>
@@ -1999,8 +1975,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             providerThreadId: providerThread.id,
             providerTurnId: providerTurn.id,
             messageId: steerMessageId,
-            modelSelection: run.modelSelection,
-            steerFollowUpAfterRunOrdinal: run.ordinal,
           },
         ],
       );
@@ -3322,6 +3296,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       assert.isDefined(queuedRun);
       yield* orchestrator.dispatch({
         type: "queued-run.cancel",
+        expectedRevision: 0,
         commandId: CommandId.make("runtime-layer-merge-target-cancel-queue"),
         threadId: targetThreadId,
         runId: queuedRun.id,
@@ -8655,15 +8630,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           return run;
         });
       yield* dispatch("prompt", false);
-      yield* dispatch("queued", false);
       yield* dispatch("early-wake", true);
-      yield* orchestrator.dispatch({
-        type: "queued-run.reorder",
-        commandId: CommandId.make("runtime-layer-wake-work-start-reorder"),
-        threadId,
-        runId: (yield* runFor("queued")).id,
-        beforeRunId: null,
-      });
+      yield* dispatch("queued", false);
       yield* dispatch("late-wake", true);
       assert.isUndefined((yield* runFor("early-wake")).workStartedAt);
 
@@ -9546,6 +9514,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       });
       yield* orchestrator.dispatch({
         type: "queued-run.cancel",
+        expectedRevision: 0,
         commandId: CommandId.make(`${threadId}:cancel-limited`),
         threadId,
         runId: limited.id,
@@ -10221,7 +10190,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`${threadId}:stop`),
           threadId,
           runId: active.id,
-          holdQueue: true,
         });
         yield* orchestrator.dispatch({
           type: "thread.model-selection.set",
@@ -10309,7 +10277,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`${threadId}:stop`),
           threadId,
           runId: active.id,
-          holdQueue: true,
         });
         // The user moves the thread off the pinned model while the delivery is held.
         const movedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
@@ -10405,7 +10372,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`${threadId}:stop`),
           threadId,
           runId: active.id,
-          holdQueue: true,
         });
         yield* orchestrator.dispatch({
           type: "thread.model-selection.set",
@@ -10479,14 +10445,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         commandId: CommandId.make(`${threadId}:interrupt`),
         threadId,
         runId: activeRun.id,
-        holdQueue: true,
       });
 
       yield* orchestrator.resumeQueuedRuns;
       const after = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(after.runs.find((run) => run.id === activeRun.id)?.status, "interrupted");
       assert.equal(after.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
-      assert.isTrue(after.runs.find((run) => run.id === queuedRun.id)?.queueHeld);
+      assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
       assert.isFalse(after.turnItems.some((item) => item.runId === queuedRun.id));
     }),
   );
@@ -10538,7 +10503,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         commandId: CommandId.make(`${threadId}:interrupt`),
         threadId,
         runId: (yield* runFor("active")).id,
-        holdQueue: true,
       });
       yield* dispatch("continue", true);
       yield* orchestrator.dispatch({
@@ -11039,17 +11003,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         if (started) {
           yield* orchestrator.dispatch({
             type: "queued-run.edit",
+            expectedRevision: 0,
             commandId: CommandId.make(`${threadId}:edit`),
             threadId,
             runId: second.id,
             text: "Edited second message",
-          });
-          yield* orchestrator.dispatch({
-            type: "queued-run.reorder",
-            commandId: CommandId.make(`${threadId}:reorder`),
-            threadId,
-            runId: second.id,
-            beforeRunId: first.id,
           });
         }
         assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
@@ -11061,8 +11019,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         yield* orchestrator.dispatch(resume);
         yield* orchestrator.dispatch(resume);
         const resumed = yield* orchestrator.getThreadProjection(threadId);
-        assert.equal(resumed.runs.find((run) => run.id === second.id)?.status, "starting");
-        assert.equal(resumed.runs.find((run) => run.id === first.id)?.status, "queued");
+        assert.equal(
+          resumed.runs.find((run) => run.id === (started ? first.id : second.id))?.status,
+          "starting",
+        );
+        assert.equal(
+          resumed.runs.find((run) => run.id === (started ? second.id : first.id))?.status,
+          "queued",
+        );
         assert.isFalse(resumed.runs.some((run) => run.status === "queued" && run.queueHeld));
         assert.equal(
           resumed.messages.find((row) => row.id === second.userMessageId)?.text,
@@ -11439,23 +11403,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
   it.effect("edits and removes queued runs", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
       const threadId = ThreadId.make("runtime-layer-queued-edit-thread");
-      const attachment = (name: string) =>
-        ({
-          type: "image",
-          id: `runtime-layer-queued-edit-${name}`,
-          name: `${name}.png`,
-          mimeType: "image/png",
-          sizeBytes: 128,
-        }) as const;
-      const kept = attachment("kept");
-      const shared = attachment("shared");
-      const dropped = attachment("dropped");
-      const effectRequests = (commandId: string) =>
-        Effect.map(outbox.listByCommandId(CommandId.make(commandId)), (effects) =>
-          effects.map((effect) => effect.request),
-        );
 
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -11479,7 +11427,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         threadId,
         messageId: MessageId.make("runtime-layer-queued-edit-active-message"),
         text: "Keep the provider occupied.",
-        attachments: [shared],
+        attachments: [],
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
@@ -11502,6 +11450,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
 
       yield* orchestrator.dispatch({
         type: "queued-run.edit",
+        expectedRevision: 0,
         commandId: CommandId.make("runtime-layer-queued-edit-edit"),
         threadId,
         runId: queuedRun.id,
@@ -11518,61 +11467,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       );
       assert.isUndefined(editedItem, "editing queue state must not create a timeline turn item");
 
-      yield* orchestrator.dispatch({
-        type: "queued-run.edit",
-        commandId: CommandId.make("runtime-layer-queued-edit-attachments"),
-        threadId,
-        runId: queuedRun.id,
-        text: "Updated queued text with an attachment.",
-        attachments: [kept, shared, dropped],
-      });
-      yield* orchestrator.dispatch({
-        type: "queued-run.edit",
-        commandId: CommandId.make("runtime-layer-queued-edit-drop-attachments"),
-        threadId,
-        runId: queuedRun.id,
-        text: "Updated queued text with an attachment.",
-        attachments: [kept],
-      });
-      const afterAttachmentEdit = yield* orchestrator.getThreadProjection(threadId);
-      assert.deepEqual(
-        afterAttachmentEdit.messages
-          .find((message) => message.id === queuedRun.userMessageId)
-          ?.attachments.map((attachment) => attachment.id),
-        [kept.id],
-      );
-      assert.deepEqual(
-        yield* effectRequests("runtime-layer-queued-edit-drop-attachments"),
-        [
-          {
-            type: "attachment.cleanup",
-            attachmentIds: [shared.id, dropped.id],
-            skipReferenced: true,
-          },
-        ],
-        "dropped files are queued for a cleanup that skips files the thread still references",
-      );
-
-      yield* orchestrator.dispatch({
-        type: "queued-run.edit",
-        commandId: CommandId.make("runtime-layer-queued-edit-text-only"),
-        threadId,
-        runId: queuedRun.id,
-        text: "Text-only edit keeps attachments.",
-      });
-      const afterTextOnlyEdit = yield* orchestrator.getThreadProjection(threadId);
-      assert.deepEqual(
-        afterTextOnlyEdit.messages
-          .find((message) => message.id === queuedRun.userMessageId)
-          ?.attachments.map((attachment) => attachment.id),
-        [kept.id],
-        "an edit without attachments must leave the stored attachments untouched",
-      );
-      assert.deepEqual(yield* effectRequests("runtime-layer-queued-edit-text-only"), []);
-
       const emptyEditError = yield* orchestrator
         .dispatch({
           type: "queued-run.edit",
+          expectedRevision: 1,
           commandId: CommandId.make("runtime-layer-queued-edit-empty"),
           threadId,
           runId: queuedRun.id,
@@ -11583,6 +11481,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
 
       yield* orchestrator.dispatch({
         type: "queued-run.cancel",
+        expectedRevision: 1,
         commandId: CommandId.make("runtime-layer-queued-edit-cancel"),
         threadId,
         runId: queuedRun.id,
@@ -11609,6 +11508,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const cancelAgainError = yield* orchestrator
         .dispatch({
           type: "queued-run.cancel",
+          expectedRevision: 2,
           commandId: CommandId.make("runtime-layer-queued-edit-cancel-again"),
           threadId,
           runId: queuedRun.id,
@@ -11941,6 +11841,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
       const edit = (key: string, text: string) =>
         orchestrator.dispatch({
           type: "queued-run.edit",
+          expectedRevision: 0,
           commandId: CommandId.make(`runtime-layer-command-output-edit-${key}`),
           threadId,
           runId: queued.id,

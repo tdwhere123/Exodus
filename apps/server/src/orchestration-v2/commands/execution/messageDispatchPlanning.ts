@@ -1,3 +1,4 @@
+import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
 import {
   latestProviderTurnForAttempt,
   type OrchestrationV2Command,
@@ -89,7 +90,11 @@ export function planMessageQueue({
     command.steerFollowUpOfRunId === undefined
       ? undefined
       : projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
-  const queueBehindRun = activeRun ?? worktreeMissingRun ?? steerFollowUpSource;
+  const queueBehindRun =
+    activeRun ??
+    worktreeMissingRun ??
+    steerFollowUpSource ??
+    queuedRunsInDeliveryOrder(projection)[0];
   const startsOrQueuesRun =
     dispatchMode.type === "defer_start" ||
     dispatchMode.type === "start_immediately" ||
@@ -103,12 +108,14 @@ export function planMessageQueue({
   const followsThreadSelection =
     command.modelSelection === undefined &&
     (command.scheduledTaskId !== undefined ||
-      (shouldQueue &&
+      (command.createdBy !== "user" &&
+        shouldQueue &&
         !followsCurrentConversation(incomingMessage) &&
         !isBufferedProviderNotification(incomingMessage)));
   const queuedModelSelection =
     shouldQueue &&
     // A steer whose run ended keeps the thread's selection, as it did before it queued.
+    command.createdBy !== "user" &&
     queueBehindRun !== steerFollowUpSource &&
     steerWhenReadyRunId === undefined &&
     command.modelSelection === undefined &&
@@ -117,18 +124,7 @@ export function planMessageQueue({
     !isBufferedProviderNotification(incomingMessage)
       ? queueTailModelSelection(projection)
       : undefined;
-  // Client messages resume held queues; server continuations and scheduled tasks do not.
-  // Provider failure or usage limits re-hold the queue.
   const worktreeSetupUnresolved = worktreeSetupPending(projection);
-  const sentByUserFromClient =
-    command.steerFollowUpOfRunId === undefined &&
-    command.createdBy === "user" &&
-    (command.creationSource === "web" || command.creationSource === "mobile") &&
-    command.scheduledTaskId === undefined;
-  const heldRunsToRelease =
-    sentByUserFromClient && startsOrQueuesRun && !worktreeSetupUnresolved
-      ? projection.runs.filter((run) => run.status === "queued" && run.queueHeld === true)
-      : [];
   return {
     activeRun,
     worktreeMissingRun,
@@ -137,6 +133,5 @@ export function planMessageQueue({
     followsThreadSelection,
     queuedModelSelection,
     worktreeSetupUnresolved,
-    heldRunsToRelease,
   };
 }

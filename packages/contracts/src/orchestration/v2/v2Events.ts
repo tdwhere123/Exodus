@@ -39,6 +39,7 @@ import {
   OrchestrationV2CheckpointScope,
   OrchestrationV2ConversationMessage,
   OrchestrationV2PlanArtifact,
+  OrchestrationV2QueuePause,
   OrchestrationV2ThreadVisit,
 } from "./v2ThreadRecords.ts";
 import { OrchestrationV2TurnItem, OrchestrationV2TurnItemJson } from "./v2TurnItems.ts";
@@ -99,6 +100,12 @@ export const OrchestrationV2DomainEvent = Schema.Union([
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("thread.visit-recorded"),
     payload: OrchestrationV2ThreadVisit,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("thread.queue-pause-updated"),
+    resumedRunIds: Schema.optionalKey(Schema.Array(RunId)),
+    payload: OrchestrationV2QueuePause,
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -423,6 +430,12 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("thread.visit-recorded"),
     payload: OrchestrationV2ThreadVisitJson,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("thread.queue-pause-updated"),
+    resumedRunIds: Schema.optionalKey(Schema.Array(RunId)),
+    payload: OrchestrationV2QueuePause,
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,

@@ -15,6 +15,7 @@ export type ShellThreadRow = {
   readonly payload_json: string;
   readonly forked_from_run_source_thread_id: string | null;
   readonly worktree_path: string | null;
+  readonly paused_queued_count: number | null;
   readonly latest_run_id: string | null;
   readonly latest_run_status: string | null;
   readonly latest_run_requested_at: string | null;
@@ -61,6 +62,12 @@ export type ShellItemCountRow = {
   readonly item_count: number;
   readonly runless_item_count: number;
 };
+
+const pausedQueueCount = (sql: SqlClient.SqlClient) => sql`
+  CASE WHEN json_type(t.payload_json, '$.queuePause.hold') = 'object' THEN (
+                SELECT COUNT(*) FROM orchestration_v2_projection_runs queued
+                WHERE queued.thread_id = t.thread_id AND queued.status = 'queued'
+              ) END`;
 
 export function makeShellRowQueries(sql: SqlClient.SqlClient) {
   const forkSourceThreadId = sql`CASE
@@ -177,6 +184,7 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
             SELECT
               t.thread_id,
               t.payload_json,
+              ${pausedQueueCount(sql)} AS paused_queued_count,
               ${forkSourceThreadId} AS forked_from_run_source_thread_id,
               json_extract(t.payload_json, '$.worktreePath') AS worktree_path,
               presented.run_id AS latest_run_id,
@@ -205,7 +213,6 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
                 LIMIT 1
               ) AS activity_run_status,
               (
-                -- Mirrors orchestrationV2RunWorkStartedAt.
                 SELECT COALESCE(
                   json_extract(r.payload_json, '$.workStartedAt'),
                   json_extract(r.payload_json, '$.startedAt'),

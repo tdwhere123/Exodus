@@ -115,6 +115,7 @@ export type ShellActivityRunStatus = "preparing" | "running" | "starting" | "wai
 
 export type ShellThreadState = {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
+  readonly pausedQueuedCount?: number;
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
   readonly latestRunRequestedAt: DateTime.Utc | null;
@@ -498,6 +499,12 @@ export function shellFromState(input: {
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
+    ...(input.state.thread.queuePause === undefined
+      ? {}
+      : { queuePause: input.state.thread.queuePause }),
+    ...(input.state.pausedQueuedCount === undefined
+      ? {}
+      : { pausedQueuedCount: input.state.pausedQueuedCount }),
     limitRecovery: input.state.thread.limitRecovery ?? null,
     deletedAt: input.state.thread.deletedAt,
   };
@@ -592,6 +599,11 @@ export function threadShellFromProjection(
   return shellFromState({
     state: {
       thread: projection.thread,
+      ...(projection.thread.queuePause?.hold == null
+        ? {}
+        : {
+            pausedQueuedCount: projection.runs.filter((run) => run.status === "queued").length,
+          }),
       latestRunId: latestRun?.id ?? null,
       latestRunRequestedAt: latestRun?.requestedAt ?? null,
       latestRunStartedAt: latestRun?.startedAt ?? null,

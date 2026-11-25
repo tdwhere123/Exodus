@@ -13,6 +13,7 @@ import {
   PositiveInt,
   ProviderThreadId,
   ProviderTurnId,
+  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ScheduledTaskId,
@@ -80,9 +81,9 @@ export const OrchestrationV2ExecutionCommandMembers = [
     usageLimitContinuationOfRunId: Schema.optional(RunId),
     manualContinuationOfRunId: Schema.optional(RunId),
     steerFollowUpOfRunId: Schema.optional(RunId),
-    steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
+    heldQueueDisposition: Schema.optional(Schema.Literals(["resume_then_send", "clear_and_send"])),
     delegatedCompletion: Schema.optional(
       Schema.Struct({
         parentRunId: RunId,
@@ -139,7 +140,8 @@ export const OrchestrationV2ExecutionCommandMembers = [
     threadId: ThreadId,
     runId: RunId,
     reason: Schema.optional(Schema.String),
-    holdQueue: Schema.optional(Schema.Boolean),
+    /** The attempt identity is the version of the execution being stopped. */
+    expectedVersion: Schema.optionalKey(RunAttemptId),
   }),
   Schema.Struct({
     type: Schema.Literal("queued-message.promote-to-steer"),
@@ -147,6 +149,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     threadId: ThreadId,
     queuedRunId: RunId,
     targetRunId: RunId,
+    expectedRevision: NonNegativeInt,
   }),
   Schema.Struct({
     type: Schema.Literal("queue.resume"),
@@ -160,27 +163,24 @@ export const OrchestrationV2ExecutionCommandMembers = [
     runId: RunId,
   }),
   Schema.Struct({
-    type: Schema.Literal("queued-run.reorder"),
+    type: Schema.Literal("queue.clear"),
     commandId: CommandId,
     threadId: ThreadId,
-    runId: RunId,
-    beforeRunId: Schema.NullOr(RunId),
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.cancel"),
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+    expectedRevision: NonNegativeInt,
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.edit"),
-    context: Schema.optional(OrchestrationMessageContext),
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+    expectedRevision: NonNegativeInt,
     text: Schema.String,
-    // Replaces all attachments; absent preserves them for older clients editing text.
-    attachments: Schema.optional(Schema.Array(ChatAttachment)),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
@@ -209,6 +209,13 @@ export const OrchestrationV2ExecutionCommandMembers = [
 ] as const;
 
 export const OrchestrationV2ExecutionInternalCommandMembers = [
+  Schema.Struct({
+    type: Schema.Literal("queue.reconcile-steer-clear"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    interruptCommandId: CommandId,
+    unreadMessageIds: Schema.Array(MessageId),
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

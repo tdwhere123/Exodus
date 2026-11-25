@@ -89,7 +89,7 @@ const otherProjectId = ProjectId.make("project:launch-other");
 const encodeThreadProjection = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson);
 const dispatchIntakeCommand = (
   command: Parameters<typeof ThreadMessageIntake.dispatchCommand>[0],
-) => ThreadMessageIntake.dispatchCommand(command, { managesProviders: true });
+) => ThreadMessageIntake.dispatchCommand(command);
 const modelSelection = {
   instanceId: ProviderInstanceId.make("pi"),
   model: "openai/gpt-5.1",
@@ -2891,56 +2891,17 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
       (message) => message.id === queuedRun.userMessageId,
     );
     assert.isDefined(queuedMessage);
-    const file: ChatAttachment = {
-      type: "file",
-      id: ChatAttachmentId.make(createPendingAttachmentId("pdf")),
-      name: "queued.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 4,
-    };
-    const filePath = resolveAttachmentPath({
-      attachmentsDir: config.attachmentsDir,
-      attachment: file,
-    });
-    assert.isNotNull(filePath);
-    yield* fs.writeFile(filePath, new Uint8Array([5, 6, 7, 8]));
-    const edit = dispatchIntakeCommand({
-      type: "queued-run.edit",
-      commandId: CommandId.make("intake-edit"),
-      threadId: input.threadId,
-      runId: queuedRun.id,
-      text: "Edited with a file",
-      attachments: [...queuedMessage.attachments, file],
-    });
-    yield* edit;
-    yield* edit;
-    const editedProjection = yield* threads.getThreadProjection(input.threadId);
-    const editedMessage = editedProjection.messages.find(
-      (message) => message.id === queuedRun.userMessageId,
-    );
-    assert.isDefined(editedMessage);
-    assert.equal(editedMessage.attachments.length, 2);
-    assert.deepEqual(editedMessage.attachments[0], queuedMessage.attachments[0]);
-    assert.notEqual(editedMessage.attachments[1]?.id, file.id);
-    const durableFilePath = resolveAttachmentPath({
-      attachmentsDir: config.attachmentsDir,
-      attachment: editedMessage.attachments[1]!,
-    });
-    assert.isNotNull(durableFilePath);
-    assert.deepEqual(yield* fs.readFile(durableFilePath), new Uint8Array([5, 6, 7, 8]));
-    assert.deepEqual(yield* fs.readFile(filePath), new Uint8Array([5, 6, 7, 8]));
     const beforeRejectedEdit = (yield* claimedFiles).length;
     const rejectedEdit = yield* dispatchIntakeCommand({
       type: "queued-run.edit",
+      expectedRevision: 0,
       commandId: CommandId.make("intake-edit-rejected"),
       threadId: input.threadId,
       runId: queuedRun.id,
-      text: "",
-      attachments: [file],
+      text: "Plain-text replacement",
     }).pipe(Effect.flip);
     assert.equal(rejectedEdit._tag, "OrchestratorCommandRejectedError");
     assert.equal((yield* claimedFiles).length, beforeRejectedEdit);
-    assert.deepEqual(yield* fs.readFile(filePath), new Uint8Array([5, 6, 7, 8]));
     const send = ThreadMessageIntake.sendToThread({
       commandId: CommandId.make("intake-send"),
       projectId,
@@ -2954,7 +2915,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
     });
     yield* send;
     yield* send;
-    assert.equal((yield* claimedFiles).length, 4);
+    assert.equal((yield* claimedFiles).length, 3);
     const final = yield* threads.getThreadProjection(input.threadId);
     assert.equal(final.messages.length, 3);
     for (const message of final.messages) {

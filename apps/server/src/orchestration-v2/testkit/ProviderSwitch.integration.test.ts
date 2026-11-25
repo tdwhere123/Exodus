@@ -4281,6 +4281,7 @@ describe("orchestration v2 provider switching", () => {
             const promoted = yield* orchestrator
               .dispatch({
                 type: "queued-message.promote-to-steer",
+                expectedRevision: 0,
                 commandId: CommandId.make(`command:fresh-context:${key}:promote`),
                 threadId: freshThreadId,
                 queuedRunId: waiting.runs.find((run) => run.freshContext === true)!.id,
@@ -5468,6 +5469,7 @@ describe("orchestration v2 provider switching", () => {
               const pending = (yield* orchestrator.getThreadProjection(forkThreadId)).runs.at(-1)!;
               yield* orchestrator.dispatch({
                 type: "queued-run.cancel",
+                expectedRevision: 0,
                 commandId: CommandId.make(`command:fork-switch-history:${key}:cancel`),
                 threadId: forkThreadId,
                 runId: pending.id,

@@ -77,6 +77,7 @@ const commandTool = {
 };
 const queueEntry = Schema.Struct({
   queuedRunId: RunId,
+  revision: NonNegativeInt,
   text: Schema.String,
   truncated: Schema.Boolean,
 });
@@ -84,20 +85,14 @@ const QUEUE_READ_ACTIONS = ["list", "read"] as const;
 const QueueTool = Tool.make("exodus_queue", {
   ...commandTool,
   description:
-    "Manage a thread's queued messages. Omit `threadId` for this thread. list: send order, paged by `cursor` and `limit`. read: up to 16,000 chars of one. edit: replace its `text`; attachments stay. cancel. reorder: before `beforeRunId`, or to the end with null. promote_to_steer: send it now as steering to active `targetRunId`. Writes fail once the run is no longer queued.",
+    "Manage a thread's queued messages. Omit `threadId` for this thread. list: send order, paged by `cursor` and `limit`. read: up to 16,000 chars of one. edit: replace the text of a plain-text item. cancel: remove the item. promote_to_steer: send it as steering to the active `targetRunId`. Writes require the expected revision from list or read.",
   parameters: Schema.Struct({
-    action: Schema.Literals([
-      ...QUEUE_READ_ACTIONS,
-      "edit",
-      "cancel",
-      "reorder",
-      "promote_to_steer",
-    ]),
+    action: Schema.Literals([...QUEUE_READ_ACTIONS, "edit", "cancel", "promote_to_steer"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     queuedRunId: Schema.optional(RunId),
     text: Schema.optional(Schema.String.check(Schema.isMaxLength(100000))),
-    beforeRunId: Schema.optional(Schema.NullOr(RunId)),
+    expectedRevision: Schema.optional(NonNegativeInt),
     targetRunId: Schema.optional(RunId),
     cursor: Schema.optional(NonNegativeInt),
     limit: Schema.optional(clampedPositiveInt(100)),

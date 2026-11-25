@@ -1027,27 +1027,46 @@ const stopEarlierBackgroundWork = ({
         });
       }
 
-      yield* orchestrator.dispatch(
-        stopWithQueue === "thread.stop"
-          ? {
-              type: "thread.stop",
-              commandId: CommandId.make("stop-background-work"),
-              threadId,
-            }
-          : {
-              type: "run.interrupt",
-              commandId: CommandId.make("stop-background-work"),
-              threadId,
-              runId: olderStart
-                ? watcherRun.runId
-                : failedStart
-                  ? failedRun.runId
-                  : latestRun.runId,
-              ...(stopWithQueue === undefined ? {} : { holdQueue: true }),
-            },
-      );
+      const stop = yield* orchestrator
+        .dispatch(
+          stopWithQueue === "thread.stop"
+            ? {
+                type: "thread.stop",
+                commandId: CommandId.make("stop-background-work"),
+                threadId,
+              }
+            : {
+                type: "run.interrupt",
+                commandId: CommandId.make("stop-background-work"),
+                threadId,
+                runId: olderStart
+                  ? watcherRun.runId
+                  : failedStart
+                    ? failedRun.runId
+                    : latestRun.runId,
+              },
+        )
+        .pipe(Effect.result);
       yield* worker.drain();
 
+      if (stopWithQueue !== "thread.stop") {
+        const targetTurnId = olderStart
+          ? watcherRun.providerTurnId
+          : failedStart
+            ? failedRun.providerTurnId
+            : latestRun.providerTurnId;
+        assert.isTrue(interrupts.every((interrupt) => interrupt.providerTurnId === targetTurnId));
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(after.turnItems.find((item) => item.id === reviewerId)?.status, "running");
+        if (stop._tag === "Success") {
+          assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
+        } else {
+          assert.isEmpty(interrupts);
+          assert.isUndefined(after.thread.queuePause);
+        }
+        return;
+      }
+      assert.equal(stop._tag, "Success");
       assert.sameDeepMembers(
         interrupts.map((interrupt) => [interrupt.providerThread.id, interrupt.providerTurnId]),
         [
@@ -1061,7 +1080,7 @@ const stopEarlierBackgroundWork = ({
       }
       if (stopWithQueue !== undefined) {
         assert.equal(after.runs.at(-1)?.status, "queued");
-        assert.equal(after.runs.at(-1)?.queueHeld, true);
+        assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
         assert.lengthOf(started, 1);
       }
       assert.deepEqual(
@@ -1111,7 +1130,7 @@ const stopEarlierBackgroundWork = ({
     );
   });
 
-it.effect("Stop reaches background work an earlier provider thread still runs", () =>
+it.effect("targeted Stop leaves background work on an earlier provider thread alone", () =>
   stopEarlierBackgroundWork({}),
 );
 

@@ -1,14 +1,17 @@
-import type {
+import { makeAcceptedQueueStart } from "./Orchestrator.queueReceipts.ts";
+import { validateSteerClearReceipt } from "./steerClear.ts";
+import {
   CommandId,
-  NodeId,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2LimitRecoveryUpdate,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2Subagent,
-  RunId,
-  ThreadId,
+  type MessageId,
+  type NodeId,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2LimitRecoveryUpdate,
+  type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2StoredEvent,
+  type OrchestrationV2Subagent,
+  type RunId,
+  type ThreadId,
 } from "@exodus/contracts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
@@ -118,6 +121,12 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  /** Report the native clear result using original application message ids in delivery order. */
+  readonly reconcileSteerClear: (input: {
+    readonly threadId: ThreadId;
+    readonly interruptCommandId: CommandId;
+    readonly unreadMessageIds: ReadonlyArray<MessageId>;
+  }) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly autoArmLimitRecovery: (input: {
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
@@ -217,60 +226,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     stopReachedRun,
   } = router;
 
-  const startAcceptedQueue = Effect.fn("orchestrationV2.dispatch.startAcceptedQueue")(function* (
-    command: OrchestrationV2ServerCommand,
-    receipt: CommandReceiptV2,
-    storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
-    replayingReceipt = false,
-  ) {
-    if (command.type === "queued-run.start") {
-      const target = storedEvents.find(
-        ({ event, sequence }) =>
-          sequence <= receipt.resultSequence &&
-          event.type === "run.updated" &&
-          event.threadId === receipt.threadId &&
-          event.queuedRunStartTarget === true &&
-          event.payload.status === "queued" &&
-          event.payload.queueHeld === false,
-      );
-      if (target?.event.runId !== command.runId) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause:
-            "The receipt does not identify the requested run as the accepted queue start target.",
-        });
-      }
-      yield* mapDispatchError(command)(
-        startNextQueuedRun(receipt.threadId, {
-          userStarted: true,
-          queuedRunId: target.event.runId,
-          replayingReceipt,
-        }),
-      );
-    } else if (command.type === "queue.resume") {
-      const allowedRunIds = new Set<RunId>();
-      for (const { event, sequence } of storedEvents) {
-        if (
-          sequence <= receipt.resultSequence &&
-          event.type === "run.updated" &&
-          event.threadId === receipt.threadId &&
-          event.payload.status === "queued" &&
-          event.payload.queueHeld === false
-        ) {
-          allowedRunIds.add(event.payload.id);
-        }
-      }
-      if (allowedRunIds.size === 0) return;
-      yield* mapDispatchError(command)(
-        startNextQueuedRun(receipt.threadId, {
-          userStarted: true,
-          allowedRunIds,
-          replayingReceipt,
-        }),
-      );
-    }
-  });
+  const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, startNextQueuedRun });
 
   const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
     command: OrchestrationV2ServerCommand,
@@ -285,6 +241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
         mapDispatchError(command),
       ));
+    yield* validateSteerClearReceipt(command, receipt, storedEvents);
     yield* startAcceptedQueue(command, receipt, storedEvents, true);
     return {
       sequence: receipt.resultSequence,
@@ -360,7 +317,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          if (!shouldRecordRejectedCommandReceipt(cause)) {
+          if (
+            command.type === "queue.reconcile-steer-clear" ||
+            !shouldRecordRejectedCommandReceipt(cause)
+          ) {
             return yield* cause;
           }
           const rejectedAt = yield* DateTime.now;
@@ -440,7 +400,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
       .pipe(mapDispatchError(command));
 
-    const startsQueue = command.type === "queued-run.start" || command.type === "queue.resume";
+    const startsQueue =
+      command.type === "queued-run.start" ||
+      command.type === "queue.resume" ||
+      (command.type === "message.dispatch" && command.heldQueueDisposition !== undefined);
     if (!committed.committed && startsQueue) {
       return yield* replayCommandReceipt(command, committed.receipt, committed.storedEvents);
     }
@@ -564,6 +527,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
+    reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
+      dispatchWithReceipt({
+        type: "queue.reconcile-steer-clear",
+        commandId: CommandId.make(`command:steer-clear:${input.interruptCommandId}`),
+        ...input,
+      }),
+    ),
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

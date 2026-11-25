@@ -880,7 +880,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeActivityRun = isServerThread ? serverActivityRun : (activeThread?.latestRun ?? null);
   const activeRuntime = isServerThread ? serverRuntime : (activeThread?.runtime ?? null);
   const hasHeldQueuedRuns =
-    isServerThread &&
+    (isServerThread && serverProjection?.thread.queuePause?.hold != null) ||
     serverProjection?.runs.some((run) => run.status === "queued" && run.queueHeld === true) ===
       true;
   const resumableRunId =

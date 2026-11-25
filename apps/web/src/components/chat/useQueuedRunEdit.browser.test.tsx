@@ -1,20 +1,9 @@
+import { useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
 import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
-import {
-  EnvironmentId,
-  ChatAttachmentId,
-  ComposerContextId,
-  MessageId,
-  RunId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@exodus/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId, type ScopedThreadRef } from "@exodus/contracts";
 import { useImperativeHandle, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  threadContextRecord,
-} from "@exodus/shared/composerContextReferences";
-import { toastManager } from "../ui/toast";
+import { threadContextRecord } from "@exodus/shared/composerContextReferences";
 
 import { act, render } from "../../../test/render";
 import { useComposerDraftStore, useComposerThreadDraft } from "../../composerDraftStore";
@@ -29,7 +18,6 @@ import { deriveComposerSendState } from "../ChatView.logic";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { useQueuedRunEdit } from "./useQueuedRunEdit";
-import { readAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
 
 interface RunStatus {
   readonly id: RunId;
@@ -195,6 +183,7 @@ async function beginChangedEdit(hook: { current: HookResult | null }) {
   await act(() =>
     requireHook(hook).beginEdit({
       runId: RUN,
+      expectedRevision: 0,
       messageId: MessageId.make("message-1"),
       text: "original",
       attachments: [],
@@ -220,61 +209,6 @@ const promptOf = (ref: ScopedThreadRef) =>
   useComposerDraftStore.getState().getComposerDraft(ref)?.prompt ?? "";
 
 describe("useQueuedRunEdit", () => {
-  it.each(["", "Ultrathink:\n"])(
-    "opens attachment-only edits without the placeholder and preserves effort on save (%j)",
-    async (prefix) => {
-      const { hook } = setup();
-      mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
-      await using screen = await render(view(THREAD_A, "queued", hook));
-      using toast = vi.spyOn(toastManager, "add");
-      const attachments = [
-        {
-          type: "image" as const,
-          id: ChatAttachmentId.make("kept"),
-          name: "kept.png",
-          mimeType: "image/png",
-          sizeBytes: 10,
-        },
-      ];
-      const request = {
-        runId: RUN,
-        messageId: MessageId.make("message-1"),
-        text: prefix + ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-        attachments,
-      };
-      await act(() => requireHook(hook).beginEdit(request));
-      expect(
-        useComposerDraftStore.getState().getComposerDraft(requireHook(hook).draftTarget)?.prompt ??
-          "",
-      ).toBe(prefix.trimEnd());
-      expect(requireHook(hook).editingAttachments?.map(({ attachment }) => attachment)).toEqual(
-        attachments,
-      );
-      await act(() =>
-        useComposerDraftStore
-          .getState()
-          .setRuntimeMode(requireHook(hook).draftTarget, "full-access"),
-      );
-      await act(() => setRuns(THREAD_A, "running"));
-      expect(toast).not.toHaveBeenCalled();
-      expect(requireHook(hook).isEditing).toBe(false);
-      await act(() => setRuns(THREAD_A, "queued"));
-      await act(() => requireHook(hook).beginEdit(request));
-      const update = screen.getByRole("button", { name: "Update queued message" });
-      await expect.element(update).toBeEnabled();
-      await update.click();
-      await vi.waitFor(() => expect(mocks.editQueuedRun).toHaveBeenCalledOnce());
-      expect(mocks.editQueuedRun).toHaveBeenCalledWith(
-        expect.objectContaining({
-          input: expect.objectContaining({
-            text: prefix + ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-            edit: expect.objectContaining({ attachments }),
-          }),
-        }),
-      );
-    },
-  );
-
   it.each([
     // Cmd+Enter or Cmd-click with Queue as the default: save, then steer.
     { dispatchMode: "steer", submissionIntent: "alternate", steers: true },
@@ -303,46 +237,18 @@ describe("useQueuedRunEdit", () => {
       }
       expect(mocks.promoteQueuedRun).toHaveBeenCalledExactlyOnceWith({
         environmentId: ENV,
-        input: { threadId: THREAD_A.threadId, queuedRunId: RUN, targetRunId: activeRun },
+        input: {
+          threadId: THREAD_A.threadId,
+          queuedRunId: RUN,
+          targetRunId: activeRun,
+          expectedRevision: 1,
+        },
       });
       expect(mocks.editQueuedRun.mock.invocationCallOrder[0]).toBeLessThan(
         mocks.promoteQueuedRun.mock.invocationCallOrder[0]!,
       );
     },
   );
-
-  it("saves an effort-only prompt without claiming removed attachments remain", async () => {
-    const { hook } = setup();
-    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
-    await using screen = await render(view(THREAD_A, "queued", hook));
-    await act(() =>
-      requireHook(hook).beginEdit({
-        runId: RUN,
-        messageId: MessageId.make("message-1"),
-        text: `Ultrathink:\n${ATTACHMENT_ONLY_BOOTSTRAP_PROMPT}`,
-        attachments: [
-          {
-            type: "image",
-            id: ChatAttachmentId.make("removed"),
-            name: "removed.png",
-            mimeType: "image/png",
-            sizeBytes: 10,
-          },
-        ],
-      }),
-    );
-    await act(() => requireHook(hook).removeEditingAttachment("removed"));
-    await screen.getByRole("button", { name: "Update queued message" }).click();
-    await vi.waitFor(() => expect(mocks.editQueuedRun).toHaveBeenCalledOnce());
-    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: expect.objectContaining({
-          text: "Ultrathink:",
-          edit: expect.objectContaining({ attachments: [] }),
-        }),
-      }),
-    );
-  });
 
   it("opens an edit with only the thread and machine records its text still mentions", async () => {
     const { hook } = setup();
@@ -356,7 +262,15 @@ describe("useQueuedRunEdit", () => {
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
 
-    await act(() => requireHook(hook).beginEdit({ runId: RUN, messageId, text, attachments: [] }));
+    await act(() =>
+      requireHook(hook).beginEdit({
+        runId: RUN,
+        expectedRevision: 0,
+        messageId,
+        text,
+        attachments: [],
+      }),
+    );
 
     const draft = useComposerDraftStore.getState().getComposerDraft(requireHook(hook).draftTarget);
     expect(draft?.prompt).toBe(text);
@@ -364,99 +278,23 @@ describe("useQueuedRunEdit", () => {
     expect(draft?.environmentContexts).toEqual([machine]);
   });
 
-  it("saves only the thread mentions and attachments still in the edited message", async () => {
+  it("keeps an edit open when saving with an attached file", async () => {
     const { hook } = setup();
-    mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
-    const kept = threadContextRecord(THREAD_B, "Kept");
-    const removed = threadContextRecord(THREAD_A, "Removed");
-    const removedImageId = ChatAttachmentId.make("server-image-removed");
-    const keptFileId = ChatAttachmentId.make("server-file-kept");
-    const removedImageContextId = ComposerContextId.make("image_local-removed");
-    const keptFileContextId = ComposerContextId.make("file_local-kept");
-    const removedImage = {
-      type: "image" as const,
-      id: removedImageId,
-      name: "image.png",
-      mimeType: "image/png",
-      sizeBytes: 67,
-    };
-    const keptFile = {
+    await using _screen = await render(view(THREAD_A, "queued", hook));
+    await beginChangedEdit(hook);
+    const file = {
       type: "file" as const,
-      id: keptFileId,
-      name: "legacy.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 40,
+      id: "blocked-file",
+      name: "report.txt",
+      mimeType: "text/plain",
+      sizeBytes: 5,
+      file: new File(["hello"], "report.txt", { type: "text/plain" }),
     };
-    const removedImageRecord = {
-      version: 1 as const,
-      kind: "image" as const,
-      contextId: removedImageContextId,
-      label: "image.png",
-      attachmentId: removedImageId,
-      name: "image.png",
-      mimeType: "image/png",
-      sizeBytes: 67,
-    };
-    const keptFileRecord = {
-      version: 1 as const,
-      kind: "file" as const,
-      contextId: keptFileContextId,
-      label: "legacy.pdf",
-      attachmentId: keptFileId,
-      name: "legacy.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 40,
-    };
-    const messageId = MessageId.make("message-1");
-    const text = [
-      formatInlineContextReference(threadContextReference(kept)),
-      formatInlineContextReference(threadContextReference(removed)),
-      formatInlineContextReference({
-        kind: "image",
-        contextId: removedImageContextId,
-        label: "image.png",
-      }),
-    ].join(" and ");
-    const messages = [
-      {
-        id: messageId,
-        text,
-        context: { version: 1, records: [kept, removed, removedImageRecord, keptFileRecord] },
-      },
-    ];
-    await using _screen = await render(view(THREAD_A, "queued", hook, messages));
     await act(() =>
-      requireHook(hook).beginEdit({
-        runId: RUN,
-        messageId,
-        text,
-        attachments: [removedImage, keptFile],
-      }),
+      requireHook(hook).saveEdit({ ...savedContent("changed"), files: [file] }, () => {}),
     );
-    const target = requireHook(hook).draftTarget;
-    await act(() => {
-      useComposerDraftStore.getState().setThreadContexts(target, [kept]);
-      requireHook(hook).removeEditingAttachment(removedImageId);
-    });
-
-    const draft = useComposerDraftStore.getState().getComposerDraft(target);
-    expect(draft?.prompt).not.toContain(removedImageContextId);
-    await requireHook(hook).saveEdit(
-      { ...savedContent(draft?.prompt ?? ""), threadContexts: draft?.threadContexts ?? [] },
-      () => {},
-    );
-
-    expect(mocks.editQueuedRun).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: expect.objectContaining({
-          text: draft?.prompt,
-          edit: expect.objectContaining({
-            attachments: [keptFile],
-            context: { version: 1, records: [keptFileRecord, kept] },
-          }),
-        }),
-      }),
-    );
+    expect(mocks.editQueuedRun).not.toHaveBeenCalled();
+    expect(requireHook(hook).isEditing).toBe(true);
   });
 
   it("adds terminal context to the queued message being edited", async () => {
@@ -536,78 +374,6 @@ describe("useQueuedRunEdit", () => {
     expect(requireHook(hook).isEditing).toBe(false);
     expect(promptOf(THREAD_A)).toBe("");
   });
-
-  it.each([
-    { transition: "cancel", result: "Success" },
-    { transition: "recover", result: "Failure" },
-    { transition: "replace", result: "Success" },
-  ] as const)(
-    "settles saved attachments after $transition and $result",
-    async ({ transition, result }) => {
-      const { hook } = setup();
-      let finishSave!: (result: { readonly _tag: "Success" | "Failure" }) => void;
-      let started!: () => void;
-      const saving = new Promise<{ readonly _tag: "Success" | "Failure" }>((resolve) => {
-        finishSave = resolve;
-      });
-      const requested = new Promise<void>((resolve) => {
-        started = resolve;
-      });
-      mocks.editQueuedRun.mockImplementation(() => {
-        started();
-        return saving;
-      });
-      await using _screen = await render(view(THREAD_A, "queued", hook));
-      await beginChangedEdit(hook);
-      const image = {
-        type: "image" as const,
-        id: "saved-image",
-        name: "image.png",
-        mimeType: "image/png",
-        sizeBytes: 5,
-        file: new File(["image"], "image.png", { type: "image/png" }),
-        previewUrl: "blob:saved-image",
-      };
-      using revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-      await act(() =>
-        useComposerDraftStore.getState().addImage(requireHook(hook).draftTarget, image),
-      );
-      useAttachmentUploadStore.setState({
-        uploadsByImageId: {
-          [image.id]: { status: "ready", environmentId: ENV, attachmentId: "saved-upload" },
-        },
-      });
-      const target = requireHook(hook).draftTarget;
-      const saved = requireHook(hook).saveEdit(
-        { ...savedContent("changed"), images: [image] },
-        () => {},
-      );
-      await act(() => requested);
-      expect(requireHook(hook).isSaving).toBe(true);
-      if (transition === "cancel") await act(() => requireHook(hook).cancelEdit());
-      if (transition === "recover") await act(() => setRuns(THREAD_A, "running"));
-      if (transition === "replace") {
-        await beginChangedEdit(hook);
-        await act(() =>
-          useComposerDraftStore.getState().addImage(requireHook(hook).draftTarget, image),
-        );
-      }
-      expect(readAttachmentUpload(image.id)).toBeDefined();
-      expect(revoke).not.toHaveBeenCalled();
-      finishSave({ _tag: result });
-      await act(() => saved);
-      if (transition === "cancel") {
-        expect(readAttachmentUpload(image.id)).toBeUndefined();
-        expect(revoke).toHaveBeenCalledWith(image.previewUrl);
-        expect(useComposerDraftStore.getState().getComposerDraft(target)).toBeNull();
-      } else {
-        expect(readAttachmentUpload(image.id)).toBeDefined();
-        expect(revoke).not.toHaveBeenCalled();
-        const owner = transition === "recover" ? THREAD_A : target;
-        expect(useComposerDraftStore.getState().getComposerDraft(owner)?.images).toEqual([image]);
-      }
-    },
-  );
 
   it("leaves a newer edit alone when a save from before navigation finishes", async () => {
     const { hook } = setup();

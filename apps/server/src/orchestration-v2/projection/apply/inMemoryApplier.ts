@@ -114,6 +114,8 @@ export function applyToProjection(
   projection: OrchestrationV2ThreadProjection,
   event: OrchestrationV2DomainEvent,
 ): OrchestrationV2ThreadProjection {
+  const { queuePause } = projection.thread;
+  const queuePauseField = queuePause === undefined ? {} : { queuePause };
   const base = {
     ...projection,
     thread: {
@@ -124,6 +126,8 @@ export function applyToProjection(
   };
 
   switch (event.type) {
+    case "thread.queue-pause-updated":
+      return { ...base, thread: { ...base.thread, queuePause: event.payload } };
     case "thread.pull-request-link-updated":
       return {
         ...projection,
@@ -146,25 +150,21 @@ export function applyToProjection(
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":
     case "thread.provider-switched":
-      return {
-        ...base,
-        thread: event.payload,
-      };
-    // Reordering and PR refreshes preserve the orchestrator's activity timestamp.
+      return { ...base, thread: { ...event.payload, ...queuePauseField } };
     case "thread.active-reordered":
     case "thread.tags-updated":
     case "thread.pull-request-synced":
     case "thread.issue-synced":
       return {
         ...base,
-        thread: event.payload,
+        thread: { ...event.payload, ...queuePauseField },
         updatedAt: event.payload.updatedAt,
       };
     case "thread.visited":
     case "thread.marked-unread":
       return {
         ...projection,
-        thread: event.payload,
+        thread: { ...event.payload, ...queuePauseField },
       };
     case "thread.visit-recorded":
       return {

@@ -11,7 +11,7 @@ const delegatedCompletion = {
 };
 
 describe("queued run delivery order", () => {
-  it("delivers completions and queued messages in request order, keeping manual queue order", () => {
+  it("uses committed admission ordinals for every queued item", () => {
     const projection = {
       messages: [
         { id: "message:old" },
@@ -57,8 +57,8 @@ describe("queued run delivery order", () => {
 
     expect(queuedRunsInDeliveryOrder(projection).map((run) => run.id)).toEqual([
       "run:earlier-completion",
-      "run:moved",
       "run:old",
+      "run:moved",
       "run:later-completion",
     ]);
   });

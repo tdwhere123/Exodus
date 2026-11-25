@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+import { OrchestrationV2QueuePause } from "@exodus/contracts";
 import {
   applyOrchestrationV2ThreadVisit,
   type NodeId,
@@ -82,20 +84,15 @@ const isInlineWorkOutput = (payloadJson: string) => {
   );
 };
 
-export function makeSqliteEventApplier(deps: {
-  readonly sql: SqlClient.SqlClient;
-  readonly getThread: (
-    threadId: ThreadId,
-  ) => Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>;
-  readonly invalidateThread: (threadId: ThreadId) => void;
-}) {
-  const { sql, getThread, invalidateThread } = deps;
-  const { writeExecutionEvent } = makeSqliteRunWriter(sql);
+const encodeQueuePause = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2QueuePause));
 
-  const upsertThreadRow = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
-    const payloadJson = yield* encodeThreadPayload(thread);
-    const payload = parseEncodedPayload(payloadJson);
-    yield* sql`
+const upsertThreadRow = Effect.fn("ProjectionStore.upsertThreadRow")(function* (
+  sql: SqlClient.SqlClient,
+  thread: OrchestrationV2AppThread,
+) {
+  const payloadJson = yield* encodeThreadPayload(thread);
+  const payload = parseEncodedPayload(payloadJson);
+  yield* sql`
       INSERT INTO orchestration_v2_projection_threads (
         thread_id,
         project_id,
@@ -139,9 +136,44 @@ export function makeSqliteEventApplier(deps: {
         updated_at = excluded.updated_at,
         archived_at = excluded.archived_at,
         deleted_at = excluded.deleted_at,
-        payload_json = excluded.payload_json
+        payload_json = CASE
+          WHEN json_type(orchestration_v2_projection_threads.payload_json, '$.queuePause') IS NOT NULL
+          THEN json_set(
+            excluded.payload_json,
+            '$.queuePause',
+            json_extract(orchestration_v2_projection_threads.payload_json, '$.queuePause')
+          )
+          ELSE excluded.payload_json
+        END
     `;
-  });
+});
+
+const applyQueuePause = Effect.fn("ProjectionStore.applyQueuePause")(function* (
+  sql: SqlClient.SqlClient,
+  event: Extract<OrchestrationV2DomainEvent, { type: "thread.queue-pause-updated" }>,
+) {
+  const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
+  const pause = yield* encodeQueuePause(event.payload);
+  yield* sql`
+              UPDATE orchestration_v2_projection_threads
+              SET updated_at = ${updatedAt},
+                  payload_json = json_set(
+                    payload_json, '$.queuePause', json(${pause}),
+                    '$.updatedAt', ${updatedAt}
+                  )
+              WHERE thread_id = ${event.threadId}
+            `;
+});
+
+export function makeSqliteEventApplier(deps: {
+  readonly sql: SqlClient.SqlClient;
+  readonly getThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>;
+  readonly invalidateThread: (threadId: ThreadId) => void;
+}) {
+  const { sql, getThread, invalidateThread } = deps;
+  const { writeExecutionEvent } = makeSqliteRunWriter(sql);
 
   const upsertMessageRow = Effect.fnUntraced(function* (
     message: OrchestrationV2ConversationMessage,
@@ -453,6 +485,9 @@ export function makeSqliteEventApplier(deps: {
         }
 
         switch (event.type) {
+          case "thread.queue-pause-updated":
+            yield* applyQueuePause(sql, event);
+            break;
           case "thread.pull-request-link-updated": {
             const thread = yield* getThread(event.threadId);
             yield* apply({
@@ -494,7 +529,7 @@ export function makeSqliteEventApplier(deps: {
           case "thread.interaction-mode-updated":
           case "thread.model-selection-updated":
           case "thread.provider-switched":
-            yield* upsertThreadRow(event.payload);
+            yield* upsertThreadRow(sql, event.payload);
             break;
           case "run.created":
           case "run.updated":

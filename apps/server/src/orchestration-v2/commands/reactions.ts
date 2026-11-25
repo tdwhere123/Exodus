@@ -235,10 +235,7 @@ export const startOrchestratorReactions = Effect.fnUntraced(function* ({
       if (run === undefined) return;
       const pending = projection.runs
         .filter((queued) => queued.status === "queued" && queued.steerWhenReadyRunId === run.id)
-        .toSorted(
-          (left, right) =>
-            (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal),
-        );
+        .toSorted((left, right) => left.ordinal - right.ordinal);
       for (const queued of pending) {
         yield* dispatchWithReceiptEffect({
           type: "queued-message.promote-to-steer",
@@ -247,6 +244,7 @@ export const startOrchestratorReactions = Effect.fnUntraced(function* ({
           ),
           threadId,
           queuedRunId: queued.id,
+          expectedRevision: queued.queueRevision ?? 0,
           targetRunId: run.id,
         }).pipe(
           Effect.catchCause((cause) =>

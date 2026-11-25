@@ -1,3 +1,4 @@
+import { isPlainTextQueuedMessage } from "@exodus/contracts";
 import {
   type ChatAttachment,
   isCompactionCommandMessage,
@@ -29,6 +30,7 @@ export interface QueuedThreadRun {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly messageId: Message["id"];
+  readonly editable: boolean;
   readonly context?: Message["context"];
   /** Carries the attribution a sent message shows: automation or agent sender. */
   readonly message?: Message;
@@ -39,8 +41,6 @@ export interface ThreadQueueWorkflowState {
   readonly queuedRuns: ReadonlyArray<QueuedThreadRun>;
   readonly isHeld: boolean;
   readonly canPromoteToSteer: boolean;
-  /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
-  readonly promoteSkipsCompaction: boolean;
   readonly canSendNow: boolean;
 }
 
@@ -179,8 +179,8 @@ export function deriveThreadQueueWorkflowState(
   const activeMessage = projection.messages.find(
     (message) => message.id === activeRun?.userMessageId,
   );
-  const promoteSkipsCompaction =
-    activeMessage !== undefined && isCompactionCommandMessage(activeMessage);
+  const isCompacting = activeMessage !== undefined && isCompactionCommandMessage(activeMessage);
+  const userPaused = projection.thread.queuePause?.hold != null;
   const hasSteerableProviderTurn =
     activeRun?.status === "running" &&
     activeRun.activeAttemptId !== null &&
@@ -189,9 +189,7 @@ export function deriveThreadQueueWorkflowState(
     );
   const queuedRuns = copySorted(
     getUserQueuedThreadRuns(projection),
-    (left, right) =>
-      (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal) ||
-      left.ordinal - right.ordinal,
+    (left, right) => left.ordinal - right.ordinal,
   ).map((run) => {
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
     return {
@@ -199,6 +197,7 @@ export function deriveThreadQueueWorkflowState(
       text: message?.text ?? resolve(msg("Queued message")),
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
+      editable: run.outputSchema === undefined && isPlainTextQueuedMessage(message),
       ...(message?.context ? { context: message.context } : {}),
       ...(message ? { message } : {}),
     };
@@ -207,17 +206,15 @@ export function deriveThreadQueueWorkflowState(
   return {
     activeRun,
     queuedRuns,
-    isHeld: projection.runs.some((run) => run.status === "queued" && run.queueHeld === true),
+    isHeld:
+      userPaused ||
+      projection.runs.some((run) => run.status === "queued" && run.queueHeld === true),
     canSendNow:
+      !userPaused &&
       activeRun === null &&
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
-    canPromoteToSteer:
-      promoteSkipsCompaction ||
-      ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
-        (capabilities === undefined || canSteer)) ||
-      (hasSteerableProviderTurn && canSteer),
-    promoteSkipsCompaction,
+    canPromoteToSteer: !userPaused && !isCompacting && hasSteerableProviderTurn && canSteer,
   };
 }
 

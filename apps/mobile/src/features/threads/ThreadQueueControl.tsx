@@ -170,15 +170,17 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const act = async (runId: RunId, action: QueueAction) => {
     if (busyRef.current) return;
     const index = queuedRuns.findIndex(({ run }) => run.id === runId);
-    if (index < 0) return;
+    const entry = queuedRuns[index];
+    if (entry === undefined) return;
+    const expectedRevision = entry.run.queueRevision ?? 0;
     if (action === "edit") {
-      if (editBlockedReason !== null) return;
-      const entry = queuedRuns[index]!;
+      if (editBlockedReason !== null || !entry.editable) return;
       void Haptics.selectionAsync();
       beginQueuedRunEdit(
         threadKey,
         {
           runId,
+          expectedRevision,
           messageId: entry.messageId,
           originalText: entry.text,
           existingAttachments: entry.attachments,
@@ -202,8 +204,8 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     void Haptics.selectionAsync();
     const result =
       action === "remove"
-        ? await cancel(buildCancelQueuedRunCommand({ ...target, runId }))
-        : workflow?.canSendNow
+        ? await cancel(buildCancelQueuedRunCommand({ ...target, runId, expectedRevision }))
+        : workflow?.canSendNow && index === 0
           ? await resume({ ...target, input: { threadId: target.threadId, runId } })
           : workflow?.activeRun && workflow.canPromoteToSteer
             ? await promote({
@@ -211,6 +213,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                 input: {
                   threadId: target.threadId,
                   queuedRunId: runId,
+                  expectedRevision,
                   targetRunId: workflow.activeRun.id,
                 },
               })
@@ -273,15 +276,15 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           <T>No messages waiting in this queue.</T>
         </Text>
       ) : null}
-      {queuedRuns.map(({ run, text, attachments, message }, index) => {
+      {queuedRuns.map(({ run, text, attachments, message, editable }, index) => {
         const controls = resolveThreadQueueRowControls({
           busy: busyRunId !== null,
-          // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
           canPromoteToSteer:
             (workflow?.canPromoteToSteer ?? false) &&
-            (run.freshContext !== true || workflow?.promoteSkipsCompaction === true),
-          canSendNow: workflow?.canSendNow ?? false,
-          editBlocked: editBlockedReason !== null,
+            run.freshContext !== true &&
+            run.outputSchema === undefined,
+          canSendNow: workflow?.canSendNow === true && index === 0,
+          editBlocked: editBlockedReason !== null || !editable,
           isEditing: editing?.runId === run.id,
           text,
         });

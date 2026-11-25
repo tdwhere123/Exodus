@@ -772,6 +772,7 @@ describe("command and event union assembly", () => {
         commandId: "cmd-2",
         threadId: "thread-1",
         runId: "run-1",
+        expectedRevision: 0,
         text: "Updated prompt",
       },
       {

@@ -682,6 +682,7 @@ describe("V2 environment commands", () => {
           commandId,
           threadId: v2ThreadId,
           queuedRunId: RunId.make("queued"),
+          expectedRevision: 0,
           targetRunId: RunId.make("running"),
         }),
     },
@@ -871,7 +872,6 @@ describe("V2 environment commands", () => {
                   commandId: expect.any(String),
                   threadId: v2ThreadId,
                   runId: waitingRunId,
-                  holdQueue: true,
                 },
               ],
         );

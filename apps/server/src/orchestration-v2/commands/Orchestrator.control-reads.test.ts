@@ -459,6 +459,11 @@ it.effect("marks a never-visited thread's first completion unread", () =>
     );
 
     yield* TestClock.adjust("1 second");
+    yield* orchestrator.dispatch({
+      type: "queue.resume",
+      commandId: CommandId.make("continue-completion-watermark"),
+      threadId,
+    });
     yield* dispatch("second-completion-watermark");
     assert.deepEqual(
       (yield* projections.getThreadShell(threadId))?.lastVisitedAt,
@@ -2924,6 +2929,7 @@ it.effect("queued-message commands read a long thread's history without walking 
     yield* observed(
       orchestrator.dispatch({
         type: "queued-run.edit",
+        expectedRevision: 0,
         commandId: CommandId.make("edit:long-history-reads"),
         threadId,
         runId: queuedRun.id,
@@ -2932,13 +2938,16 @@ it.effect("queued-message commands read a long thread's history without walking 
     );
     walks.push(...(yield* historyWalks("queued-run.edit")));
     yield* observed(
-      orchestrator.dispatch({
-        type: "queued-message.promote-to-steer",
-        commandId: CommandId.make("promote:long-history-reads"),
-        threadId,
-        queuedRunId: queuedRun.id,
-        targetRunId: activeRun.id,
-      }),
+      orchestrator
+        .dispatch({
+          type: "queued-message.promote-to-steer",
+          expectedRevision: 1,
+          commandId: CommandId.make("promote:long-history-reads"),
+          threadId,
+          queuedRunId: queuedRun.id,
+          targetRunId: activeRun.id,
+        })
+        .pipe(Effect.flip),
     );
     walks.push(...(yield* historyWalks("queued-message.promote-to-steer")));
     yield* dispatch("cancelled");
@@ -2948,6 +2957,7 @@ it.effect("queued-message commands read a long thread's history without walking 
     yield* observed(
       orchestrator.dispatch({
         type: "queued-run.cancel",
+        expectedRevision: 0,
         commandId: CommandId.make("cancel:long-history-reads"),
         threadId,
         runId: cancelledRun.id,

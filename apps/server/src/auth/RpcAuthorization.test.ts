@@ -800,6 +800,7 @@ it.effect("requires provider management to send /logout through chat", () =>
     });
     const edit = (commandId: string) => ({
       type: "queued-run.edit" as const,
+      expectedRevision: 0,
       commandId: CommandId.make(commandId),
       threadId: ThreadId.make("thread"),
       runId: RunId.make("run"),
@@ -815,10 +816,7 @@ it.effect("requires provider management to send /logout through chat", () =>
     const dispatch = operator[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
     yield* dispatch(message("hello", "hello"));
     yield* dispatch({ ...message("attached", "/logout"), attachments });
-    yield* dispatch({ ...edit("attached-edit"), attachments });
-    // This edit keeps the queued attachments; message intake decides it.
-    yield* dispatch(edit("kept-attachments-edit"));
-    for (const command of [message("logout", " /LOGOUT "), { ...edit("edit"), attachments: [] }]) {
+    for (const command of [message("logout", " /LOGOUT "), edit("edit")]) {
       expect(yield* dispatch(command).pipe(Effect.flip)).toMatchObject({
         requiredPermission: AuthProvidersManageScope,
       });
@@ -832,12 +830,7 @@ it.effect("requires provider management to send /logout through chat", () =>
       ),
     );
     yield* manager[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](message("manager", "/logout"));
-    expect(handled).toEqual([
-      "hello",
-      "attached",
-      "attached-edit",
-      "kept-attachments-edit",
-      "manager",
-    ]);
+    yield* manager[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](edit("manager-edit"));
+    expect(handled).toEqual(["hello", "attached", "manager", "manager-edit"]);
   }).pipe(Effect.scoped),
 );

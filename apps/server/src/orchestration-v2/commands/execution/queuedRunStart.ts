@@ -81,12 +81,8 @@ function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
   targets?: QueuedRunTargets,
 ): OrchestrationV2Run | undefined {
-  const candidates =
-    targets?.queuedRunId === undefined ? queuedRunsInDeliveryOrder(projection) : projection.runs;
-  return candidates.find(
-    (run) =>
-      run.status === "queued" && run.queueHeld !== true && matchesQueuedRunTarget(run.id, targets),
-  );
+  const head = queuedRunsInDeliveryOrder(projection).find((run) => run.queueHeld !== true);
+  return head !== undefined && matchesQueuedRunTarget(head.id, targets) ? head : undefined;
 }
 
 // Delegated completions, monitor notifications and queued messages that name no model never choose a

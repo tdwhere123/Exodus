@@ -62,7 +62,7 @@ import { makeMessageDispatchCommands } from "./execution/messageDispatch.ts";
 import { FRESH_CONTEXT_DETACH_REASON, makeQueuedRunContext } from "./execution/queuedRunContext.ts";
 import { makeQueuedRunRecovery } from "./execution/queuedRunRecovery.ts";
 import { makeQueuedRunStart, queuedRunModelSelection } from "./execution/queuedRunStart.ts";
-import { ensureSteeringMessage, makeSteerDispatch } from "./execution/steerDispatch.ts";
+import { makeSteerDispatch } from "./execution/steerDispatch.ts";
 import { makePreparedRunCommands } from "./execution/preparedRuns.ts";
 import { makePullRequestLinkCommands } from "./thread/pullRequestLinks.ts";
 import { makeQueueMutationCommands } from "./execution/queueMutations.ts";
@@ -167,6 +167,7 @@ export function makeCommandRouter({
     retryContinuationStart,
     releaseUnattendedHolds,
     requeueUnreadSteers,
+    reconcileSteerClear,
     resumeQueuedRuns,
   } = makeQueuedRunRecovery({
     projectionStore,
@@ -282,6 +283,57 @@ export function makeCommandRouter({
     providerSessionIdFor,
     acceptDelegatedCompletionDelivery,
   });
+  const {
+    releaseUserStopPause,
+    dispatchQueueDisposition,
+    dispatchQueuedMessagePromoteToSteer,
+    dispatchQueuedRunCancel,
+    dispatchRunOutputSubmit,
+    dispatchQueuedRunEdit,
+  } = makeQueueMutationCommands({
+    projectionStore,
+    idAllocator,
+    queuedRunModelSelection,
+    reconcileSteerClear,
+    stopReachedRun,
+    steerQueuedMessage: ({
+      command,
+      events,
+      effects,
+      projection,
+      modelSelection,
+      message: queuedMessage,
+    }) =>
+      dispatchSteerIntoRun({
+        command,
+        events,
+        effects,
+        projection,
+        modelSelection,
+        targetRunId: command.targetRunId,
+        messageId: queuedMessage.id,
+        text: queuedMessage.text,
+        attachments: queuedMessage.attachments,
+        ...(queuedMessage.context ? { context: queuedMessage.context } : {}),
+        createdBy: queuedMessage.createdBy,
+        creationSource: queuedMessage.creationSource,
+        ...(queuedMessage.scheduledTaskId === undefined
+          ? {}
+          : { scheduledTaskId: queuedMessage.scheduledTaskId }),
+        ...(queuedMessage.senderThreadId === undefined
+          ? {}
+          : { senderThreadId: queuedMessage.senderThreadId }),
+        ...(queuedMessage.linkedSender === undefined
+          ? {}
+          : { linkedSender: queuedMessage.linkedSender }),
+        ...(queuedMessage.idleCompaction === undefined
+          ? {}
+          : { idleCompaction: queuedMessage.idleCompaction }),
+        forceRestart: false,
+      }),
+    disposeDelegatedCompletionCohort,
+    emitQueuedRunCancellation,
+  });
   const { dispatchMessage } = makeMessageDispatchCommands({
     idAllocator,
     projectionStore,
@@ -293,6 +345,7 @@ export function makeCommandRouter({
     runtimePolicy,
     checkpointService,
     dispatchSteerIntoRun,
+    releaseUserStopPause,
     goalDriverFor,
     isLiveRun,
     isStaleQuestionWake,
@@ -378,62 +431,6 @@ export function makeCommandRouter({
     dispatchMessage,
     recordSubagentFollowup: (dispatchCommand, events) =>
       recordSubagentFollowup(dispatchCommand, events).pipe(mapDispatchError(dispatchCommand)),
-  });
-  const {
-    dispatchQueueResumeOrStart,
-    dispatchQueuedMessagePromoteToSteer,
-    dispatchQueuedRunReorder,
-    dispatchQueuedRunCancel,
-    dispatchRunOutputSubmit,
-    dispatchQueuedRunEdit,
-  } = makeQueueMutationCommands({
-    projectionStore,
-    idAllocator,
-    providerAdapters,
-    commandPolicy,
-    isLiveRun,
-    queuedRunModelSelection,
-    goalDriverFor,
-    stopReachedRun,
-    stopRunForQueuedCommand,
-    ensureSteeringMessage,
-    steerQueuedMessage: ({
-      command,
-      events,
-      effects,
-      projection,
-      modelSelection,
-      message: queuedMessage,
-    }) =>
-      dispatchSteerIntoRun({
-        command,
-        events,
-        effects,
-        projection,
-        modelSelection,
-        targetRunId: command.targetRunId,
-        messageId: queuedMessage.id,
-        text: queuedMessage.text,
-        attachments: queuedMessage.attachments,
-        ...(queuedMessage.context ? { context: queuedMessage.context } : {}),
-        createdBy: queuedMessage.createdBy,
-        creationSource: queuedMessage.creationSource,
-        ...(queuedMessage.scheduledTaskId === undefined
-          ? {}
-          : { scheduledTaskId: queuedMessage.scheduledTaskId }),
-        ...(queuedMessage.senderThreadId === undefined
-          ? {}
-          : { senderThreadId: queuedMessage.senderThreadId }),
-        ...(queuedMessage.linkedSender === undefined
-          ? {}
-          : { linkedSender: queuedMessage.linkedSender }),
-        ...(queuedMessage.idleCompaction === undefined
-          ? {}
-          : { idleCompaction: queuedMessage.idleCompaction }),
-        forceRestart: false,
-      }),
-    disposeDelegatedCompletionCohort,
-    emitQueuedRunCancellation,
   });
   const {
     dispatchPreparedRunProgress,
@@ -585,24 +582,19 @@ export function makeCommandRouter({
         cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
         break;
       case "queued-message.promote-to-steer":
-        cancelUnsettledEffects = yield* dispatchQueuedMessagePromoteToSteer(
-          command,
-          events,
-          effects,
-        );
+        yield* dispatchQueuedMessagePromoteToSteer(command, events, effects);
         break;
+      case "queue.reconcile-steer-clear":
       case "queued-run.start":
       case "queue.resume":
-        yield* dispatchQueueResumeOrStart(command, events);
-        break;
-      case "queued-run.reorder":
-        yield* dispatchQueuedRunReorder(command, events);
+      case "queue.clear":
+        yield* dispatchQueueDisposition(command, events);
         break;
       case "queued-run.cancel":
         yield* dispatchQueuedRunCancel(command, events);
         break;
       case "queued-run.edit":
-        yield* dispatchQueuedRunEdit(command, events, effects);
+        yield* dispatchQueuedRunEdit(command, events);
         break;
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);

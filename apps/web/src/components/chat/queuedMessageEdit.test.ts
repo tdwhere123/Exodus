@@ -13,16 +13,11 @@ import {
   DraftId,
   useComposerDraftStore,
   type ComposerFileAttachment,
-  type ComposerImageAttachment,
 } from "../../composerDraftStore";
 import { readAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
 import { environmentContextRecord, responseContextRecord } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
-import {
-  matchRestorableQueuedAttachment,
-  prepareQueuedEditAttachments,
-  recoverQueuedMessageEdit,
-} from "./queuedMessageEdit";
+import { matchRestorableQueuedAttachment, recoverQueuedMessageEdit } from "./queuedMessageEdit";
 
 const environmentId = EnvironmentId.make("remote-environment");
 const threadTarget = scopeThreadRef(environmentId, ThreadId.make("thread:edit"));
@@ -56,15 +51,6 @@ const file: ComposerFileAttachment = {
   sizeBytes: 6,
   file: new File(["report"], "report.pdf", { type: "application/pdf" }),
 };
-const image: ComposerImageAttachment = {
-  type: "image",
-  id: "image:screen",
-  name: "screen.png",
-  mimeType: "image/png",
-  sizeBytes: 5,
-  file: new File(["image"], "screen.png", { type: "image/png" }),
-  previewUrl: "blob:screen",
-};
 const uploadedFile = {
   type: "file" as const,
   id: "upload:report",
@@ -76,38 +62,6 @@ const uploadedFile = {
 describe("queued message file edits", () => {
   beforeEach(() => {
     useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
-  });
-
-  it.each([
-    { images: [], label: "file-only" },
-    { images: [image], label: "mixed" },
-  ])("preserves a generic file in a $label save", async ({ images }) => {
-    const attachments = await prepareQueuedEditAttachments({
-      existingAttachments: [],
-      images,
-      files: [file],
-      uploadFiles: async () => [uploadedFile],
-      readImage: async () => "data:image/png;base64,aW1hZ2U=",
-    });
-    expect(attachments.at(-1)).toEqual(uploadedFile);
-    expect(attachments.length).toBe(images.length + 1);
-    if (images.length > 0)
-      expect(attachments[0]).toMatchObject({
-        type: "image",
-        dataUrl: "data:image/png;base64,aW1hZ2U=",
-      });
-  });
-
-  it("fails a save instead of dropping a file whose upload is missing", async () => {
-    await expect(
-      prepareQueuedEditAttachments({
-        existingAttachments: [],
-        images: [image],
-        files: [file],
-        uploadFiles: async () => [],
-        readImage: async () => "image",
-      }),
-    ).rejects.toThrow("Retry or remove");
   });
 
   it("keeps file-only edits when another client starts the queued run", () => {

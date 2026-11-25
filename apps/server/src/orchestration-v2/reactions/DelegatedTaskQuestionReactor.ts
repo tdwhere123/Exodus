@@ -79,6 +79,7 @@ const make = Effect.gen(function* () {
           commandId: CommandId.make(`server:delegated-task-question-cancel:${key}`),
           threadId: parentThreadId,
           runId: queued.id,
+          expectedRevision: queued.queueRevision ?? 0,
         })
         .pipe(
           Effect.catchCause((cause) =>

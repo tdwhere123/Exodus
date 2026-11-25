@@ -1310,6 +1310,7 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         threadId: input.threadId,
         runId: explicitRun.id,
+        expectedRevision: explicitRun.queueRevision ?? 0,
       });
       return { type: "interrupt_requested", run: explicitRun, dispatch } as const;
     }
@@ -1338,7 +1339,6 @@ const make = Effect.gen(function* () {
     });
     return { type: "interrupt_requested", run: interruptibleRun, dispatch } as const;
   });
-
   const forceStopThread: ThreadManagementServiceShape["forceStopThread"] = Effect.fn(
     "ThreadManagementService.forceStopThread",
   )(
