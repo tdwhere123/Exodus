@@ -8,7 +8,6 @@ import {
 } from "@exodus/client-runtime/state/subagentRuntime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
-import { claudeResumeCompactionAge } from "@exodus/shared/claudeCompaction";
 import {
   IDLE_COMPACTING_LABELS,
   IDLE_COMPACTION_TITLES,
@@ -1810,8 +1809,6 @@ export function deriveMessagesTimelineRows(
   // continuing?" question folds into the compaction it asked for.
   const compactionRuns = new Map<RunId, OrchestrationV2IdleCompaction | undefined>();
   const compactedRunIds = new Set<RunId>();
-  const pendingResumeCompactionAgeByRunId = new Map<RunId, string>();
-  const resumeCompactionAgeByEntryId = new Map<string, string>();
   for (const entry of timelineEntries) {
     if (
       entry.kind === "message" &&
@@ -1819,27 +1816,14 @@ export function deriveMessagesTimelineRows(
       isCompactionCommandMessage(entry.message)
     ) {
       compactionRuns.set(entry.message.runId, idleCompactionOf(entry.message));
-    } else if (entry.kind === "work" && entry.entry.runId) {
-      if (timelineEntryIsCompaction(entry)) {
-        compactedRunIds.add(entry.entry.runId);
-        const age = pendingResumeCompactionAgeByRunId.get(entry.entry.runId);
-        if (age !== undefined) {
-          resumeCompactionAgeByEntryId.set(entry.id, age);
-          pendingResumeCompactionAgeByRunId.delete(entry.entry.runId);
-        }
-      }
-      const age = entry.entry.questionAnswer
-        ? claudeResumeCompactionAge(entry.entry.questionAnswer)
-        : null;
-      if (age !== null) pendingResumeCompactionAgeByRunId.set(entry.entry.runId, age);
+    } else if (entry.kind === "work" && entry.entry.runId && timelineEntryIsCompaction(entry)) {
+      compactedRunIds.add(entry.entry.runId);
     }
   }
-  const compactionTitle = (runId: RunId | null | undefined, entryId: string) => {
+  const compactionTitle = (runId: RunId | null | undefined) => {
     if (runId == null) return undefined;
     const reason = compactionRuns.get(runId);
-    if (reason !== undefined) return resolve(IDLE_COMPACTION_TITLES[reason]);
-    const age = resumeCompactionAgeByEntryId.get(entryId);
-    return age ? resolve(msg("Context compacted after {age} idle", { age })) : undefined;
+    return reason !== undefined ? resolve(IDLE_COMPACTION_TITLES[reason]) : undefined;
   };
   const activeCompactionEntry = timelineEntries.find(
     (entry): entry is Extract<TimelineEntry, { kind: "work" }> =>
@@ -1868,15 +1852,7 @@ export function deriveMessagesTimelineRows(
   // it is waiting. Any other compaction shows only its live divider, never both.
   const compactsOnReturn =
     runningCompactionRunId !== null && compactionRuns.get(runningCompactionRunId) === "onReturn";
-  // The question is answered mid-turn, so the row times this compaction, not the turn.
-  const resumeCompactionEntry =
-    activeCompactionEntry?.entry.runId != null &&
-    resumeCompactionAgeByEntryId.has(activeCompactionEntry.id)
-      ? activeCompactionEntry
-      : undefined;
-  const activeCompactionRunId = compactsOnReturn
-    ? runningCompactionRunId
-    : (resumeCompactionEntry?.entry.runId ?? null);
+  const activeCompactionRunId = compactsOnReturn ? runningCompactionRunId : null;
   const endedRunId = input.latestRun?.turnEnded === true ? input.latestRun.runId : null;
   const zenAnswerLanded =
     input.toolCallVisibility === "zen" &&
@@ -1889,10 +1865,7 @@ export function deriveMessagesTimelineRows(
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
-      createdAt:
-        (compactsOnReturn ? undefined : resumeCompactionEntry?.entry.createdAt) ??
-        input.activeTurnStartedAt ??
-        null,
+      createdAt: input.activeTurnStartedAt ?? null,
       ...(activeCompactionRunId !== null ? { compacting: true as const } : {}),
     });
   };
@@ -2007,7 +1980,7 @@ export function deriveMessagesTimelineRows(
         continue;
       const compaction = timelineEntry.entry.structuredPayload;
       const compactionRunId = timelineEntry.entry.runId;
-      const title = compactionTitle(compactionRunId, timelineEntry.id);
+      const title = compactionTitle(compactionRunId);
       const reason = compactionRunId == null ? undefined : compactionRuns.get(compactionRunId);
       const failed = compaction?.type === "compaction" && compaction.status === "failed";
       const failure = failed ? compaction.summary?.trim() || undefined : undefined;
@@ -2032,16 +2005,6 @@ export function deriveMessagesTimelineRows(
           compaction?.type === "compaction" ? contextCompactionTokenCounts(compaction) : null,
         active,
       });
-      continue;
-    }
-
-    if (
-      timelineEntry.kind === "work" &&
-      timelineEntry.entry.runId != null &&
-      compactedRunIds.has(timelineEntry.entry.runId) &&
-      timelineEntry.entry.questionAnswer !== undefined &&
-      claudeResumeCompactionAge(timelineEntry.entry.questionAnswer) !== null
-    ) {
       continue;
     }
 

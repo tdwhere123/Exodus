@@ -427,9 +427,9 @@
       "types": "./src/orchestration/tools/commandOutput.ts",
       "import": "./src/orchestration/tools/commandOutput.ts"
     },
-    "./claudeCompaction": {
-      "types": "./src/orchestration/v2/claudeCompaction.ts",
-      "import": "./src/orchestration/v2/claudeCompaction.ts"
+    "./contextCompaction": {
+      "types": "./src/orchestration/v2/contextCompaction.ts",
+      "import": "./src/orchestration/v2/contextCompaction.ts"
     },
     "./nodeSqliteClient": {
       "types": "./src/persistence/nodeSqliteClient.ts",

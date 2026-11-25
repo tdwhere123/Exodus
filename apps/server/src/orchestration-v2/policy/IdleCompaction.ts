@@ -1,12 +1,8 @@
 import { isListedThreadLineage, type OrchestrationV2ThreadProjection } from "@exodus/contracts";
-import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@exodus/shared/claudeCompaction";
+import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
-// Claude idle compaction uses the same 200K floor as the shared compaction helper.
-// Below that a cold re-read is cheap, so compacting mostly loses context for
-// little saving.
-const MIN_CONTEXT_TOKENS = COMPACTION_SUGGESTION_MIN_TOKENS;
 // Start this long before the cache expires: enough for the session to resume
 // and send the compaction while the cache is still warm.
 const LEAD_MS = 2 * 60_000;
@@ -23,10 +19,18 @@ export type IdleCompactionRecords = Pick<
   | "contextTransfers"
 >;
 
+export interface IdleCompactionWindowOptions {
+  readonly contextWindow?: number | null | undefined;
+  readonly reserveTokens?: number | null | undefined;
+  readonly thresholdRatio?: number | null | undefined;
+  readonly promptCacheTtlMs?: number | null | undefined;
+}
+
 /**
- * When an idle Claude thread should compact, or null when it should not. The
- * window ends when the prompt cache of the last request expires; compacting
- * after that pays a full uncached read.
+ * When an idle Pi thread should compact, or null when it should not. The window
+ * starts shortly before the prompt cache expires so compaction reuses the warm
+ * cache; when prompt caching is disabled (`promptCacheTtlMs` missing) or
+ * usage/window is below threshold, returns null with zero requests.
  */
 export function idleCompactionWindow(
   {
@@ -40,6 +44,7 @@ export function idleCompactionWindow(
     contextTransfers,
   }: IdleCompactionRecords,
   nowMs: number,
+  options?: IdleCompactionWindowOptions,
 ): {
   readonly runId: (typeof runs)[number]["id"];
   readonly startMs: number;
@@ -86,9 +91,8 @@ export function idleCompactionWindow(
   const providerThread = providerThreads.find(
     (candidate) => candidate.id === thread.activeProviderThreadId,
   );
-  // Idle compaction currently targets legacy Claude sessions only; Pi idle compaction is deferred.
   if (
-    providerThread?.driver !== "claudeAgent" ||
+    providerThread?.driver !== "pi" ||
     providerThread.id !== latestRun.providerThreadId ||
     providerThread.providerInstanceId !== thread.providerInstanceId ||
     latestRun.providerInstanceId !== thread.providerInstanceId
@@ -98,11 +102,35 @@ export function idleCompactionWindow(
     .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
     .map((turn) => turn.tokenUsage!)
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
-  if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
-  // A request served fully from cache creates no cache entry and reports no
-  // TTL, but it still refreshes the cache. Treat it as unknown and skip.
-  const expiresAt = usages[0]?.promptCacheExpiresAt;
+  const latestUsage = usages[0];
+  if (latestUsage === undefined) return null;
+  if (
+    !isCompactionThresholdMet({
+      usedTokens: latestUsage.usedTokens,
+      contextWindow: latestUsage.maxTokens ?? options?.contextWindow,
+      autoCompactThreshold: latestUsage.autoCompactThreshold,
+      reserveTokens: options?.reserveTokens,
+      thresholdRatio: options?.thresholdRatio,
+    })
+  ) {
+    return null;
+  }
+  const promptCacheTtlMs =
+    options !== undefined && Object.hasOwn(options, "promptCacheTtlMs")
+      ? options.promptCacheTtlMs
+      : latestUsage.promptCacheTtlMs;
+  if (
+    typeof promptCacheTtlMs !== "number" ||
+    !Number.isFinite(promptCacheTtlMs) ||
+    promptCacheTtlMs <= 0
+  ) {
+    return null;
+  }
+  // A request with no reported expiry skips idle compaction instead of guessing a TTL.
+  const expiresAt = latestUsage.promptCacheExpiresAt;
   const endMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
   if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
-  return { runId: latestRun.id, startMs: endMs - LEAD_MS, endMs };
+  // Clamp lead time on short TTLs so idle compaction waits until the second half of the TTL.
+  const leadMs = Math.min(LEAD_MS, Math.floor(promptCacheTtlMs / 2));
+  return { runId: latestRun.id, startMs: endMs - leadMs, endMs };
 }
