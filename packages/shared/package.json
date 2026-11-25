@@ -303,10 +303,6 @@
       "types": "./src/orchestration/composer/composerContextReferences.ts",
       "import": "./src/orchestration/composer/composerContextReferences.ts"
     },
-    "./composerContextLegacy": {
-      "types": "./src/orchestration/composer/composerContextLegacy.ts",
-      "import": "./src/orchestration/composer/composerContextLegacy.ts"
-    },
     "./composerContextClipboard": {
       "types": "./src/orchestration/composer/composerContextClipboard.ts",
       "import": "./src/orchestration/composer/composerContextClipboard.ts"

@@ -7,7 +7,7 @@ import {
   ThreadId,
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts";
-import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
+import { PiProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,14 +17,14 @@ import { acpSelectionTransition } from "@exodus/provider-core/server/selectionTr
 import * as ProviderSwitch from "./ProviderSwitchService.ts";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
-const driver = ProviderDriverKind.make("codex");
-const currentInstanceId = ProviderInstanceId.make("codex_primary");
+const driver = ProviderDriverKind.make("pi");
+const currentInstanceId = ProviderInstanceId.make("pi_primary");
 const currentSessionId = ProviderSessionId.make("session_primary");
 const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 const capabilitiesWithoutModelSwitch = {
-  ...CodexProviderCapabilitiesV2,
+  ...PiProviderCapabilitiesV2,
   sessions: {
-    ...CodexProviderCapabilitiesV2.sessions,
+    ...PiProviderCapabilitiesV2.sessions,
     supportsModelSwitchInSession: false,
   },
 };
@@ -33,7 +33,7 @@ function projection(): OrchestrationV2ThreadProjection {
   return {
     thread: {
       id: ThreadId.make("thread_switch_service"),
-      modelSelection: { instanceId: currentInstanceId, model: "gpt-5.1-codex" },
+      modelSelection: { instanceId: currentInstanceId, model: "pi-model-a" },
       runtimeMode: "full-access",
       interactionMode: "default",
       worktreePath: "/repo",
@@ -122,13 +122,13 @@ it.effect("releases the newest live session, not the newest record overall", () 
           deadSessionRecord("dead_session", "stopped", DateTime.add(now, { seconds: 2 })),
         ],
       },
-      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
+      targetModelSelection: { instanceId: currentInstanceId, model: "pi-model-b" },
     });
     assert.equal(result.transition.type, "restart_and_resume");
     assert.deepEqual(result.releaseProviderSessionIds, [newerLiveSessionId]);
   }).pipe(
     Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }),
+      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }),
     ),
   ),
 );
@@ -145,13 +145,13 @@ it.effect("creates a fresh session with handoff when every recorded session is d
           deadSessionRecord("dead_session_newer", "error", DateTime.add(now, { seconds: 2 })),
         ],
       },
-      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
+      targetModelSelection: { instanceId: currentInstanceId, model: "pi-model-b" },
     });
     assert.equal(result.transition.type, "create_with_handoff");
     assert.deepEqual(result.releaseProviderSessionIds, []);
   }).pipe(
     Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }),
+      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }),
     ),
   ),
 );
@@ -199,13 +199,13 @@ it.effect("falls back to the native provider thread when every recorded session 
     const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
     const result = yield* service.plan({
       projection: deadNativeThreadProjection("stopped"),
-      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
+      targetModelSelection: { instanceId: currentInstanceId, model: "pi-model-b" },
     });
     assert.equal(result.transition.type, "restart_and_resume");
     assert.deepEqual(result.releaseProviderSessionIds, []);
   }).pipe(
     Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }),
+      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }),
     ),
   ),
 );
@@ -216,8 +216,8 @@ it.effect("hands off from a native provider thread after its session detaches", 
     const result = yield* service.plan({
       projection: { ...deadNativeThreadProjection("stopped"), providerSessions: [] },
       targetModelSelection: {
-        instanceId: ProviderInstanceId.make("codex_other"),
-        model: "gpt-5.2-codex",
+        instanceId: ProviderInstanceId.make("pi_other"),
+        model: "pi-model-b",
       },
     });
     assert.equal(result.transition.type, "create_with_handoff");
@@ -225,8 +225,8 @@ it.effect("hands off from a native provider thread after its session detaches", 
   }).pipe(
     Effect.provide(
       layerTest({
-        [currentInstanceId]: { continuationKey: "codex:account:primary" },
-        codex_other: { continuationKey: "codex:account:other" },
+        [currentInstanceId]: { continuationKey: "pi:account:primary" },
+        pi_other: { continuationKey: "pi:account:other" },
       }),
     ),
   ),
@@ -238,14 +238,14 @@ it.effect.each(["stopped", "error"] as const)(
     Effect.gen(function* () {
       const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
       const result = yield* service.plan({
-        projection: deadNativeThreadProjection(deadStatus, CodexProviderCapabilitiesV2),
-        targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
+        projection: deadNativeThreadProjection(deadStatus, PiProviderCapabilitiesV2),
+        targetModelSelection: { instanceId: currentInstanceId, model: "pi-model-b" },
       });
       assert.equal(result.transition.type, "switch_model_in_session");
       assert.deepEqual(result.releaseProviderSessionIds, []);
     }).pipe(
       Effect.provide(
-        layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }, (input) =>
+        layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, (input) =>
           Effect.succeed(acpSelectionTransition(input)),
         ),
       ),
@@ -257,13 +257,13 @@ it.effect("applies a model change on next turn after a settled thread's session 
     const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
     const result = yield* service.plan({
       projection: { ...deadNativeThreadProjection("stopped"), providerSessions: [] },
-      targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
+      targetModelSelection: { instanceId: currentInstanceId, model: "pi-model-b" },
     });
     assert.equal(result.transition.type, "switch_model_in_session");
     assert.deepEqual(result.releaseProviderSessionIds, []);
   }).pipe(
     Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }, (input) =>
+      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, (input) =>
         Effect.succeed(acpSelectionTransition(input)),
       ),
     ),
@@ -276,13 +276,13 @@ it.effect("rejects a model change the dead record never negotiated support for",
     const result = yield* service
       .plan({
         projection: deadNativeThreadProjection("stopped"),
-        targetModelSelection: { instanceId: currentInstanceId, model: "gpt-5.2-codex" },
+        targetModelSelection: { instanceId: currentInstanceId, model: "pi-model-b" },
       })
       .pipe(Effect.flip);
     assert.instanceOf(result, ProviderSwitch.ProviderSwitchPlanError);
   }).pipe(
     Effect.provide(
-      layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }, (input) =>
+      layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, (input) =>
         Effect.succeed(acpSelectionTransition(input)),
       ),
     ),
@@ -292,24 +292,24 @@ it.effect("rejects a model change the dead record never negotiated support for",
 it.effect("distinguishes compatible and incompatible instances of the same driver", () =>
   Effect.gen(function* () {
     const service = yield* ProviderSwitch.ProviderSwitchServiceV2;
-    const compatibleId = ProviderInstanceId.make("codex_compatible");
-    const incompatibleId = ProviderInstanceId.make("codex_incompatible");
+    const compatibleId = ProviderInstanceId.make("pi_compatible");
+    const incompatibleId = ProviderInstanceId.make("pi_incompatible");
     const compatible = yield* service.plan({
       projection: projection(),
-      targetModelSelection: { instanceId: compatibleId, model: "gpt-5.1-codex" },
+      targetModelSelection: { instanceId: compatibleId, model: "pi-model-a" },
     });
     const incompatible = yield* service.plan({
       projection: projection(),
-      targetModelSelection: { instanceId: incompatibleId, model: "gpt-5.1-codex" },
+      targetModelSelection: { instanceId: incompatibleId, model: "pi-model-a" },
     });
     assert.equal(compatible.transition.type, "restart_and_resume");
     assert.equal(incompatible.transition.type, "create_with_handoff");
   }).pipe(
     Effect.provide(
       layerTest({
-        [currentInstanceId]: { continuationKey: "codex:account:primary" },
-        codex_compatible: { continuationKey: "codex:account:primary" },
-        codex_incompatible: { continuationKey: "codex:account:other" },
+        [currentInstanceId]: { continuationKey: "pi:account:primary" },
+        pi_compatible: { continuationKey: "pi:account:primary" },
+        pi_incompatible: { continuationKey: "pi:account:other" },
       }),
     ),
   ),
@@ -328,7 +328,7 @@ it.effect(
         },
         targetModelSelection: {
           instanceId: currentInstanceId,
-          model: "gpt-5.1-codex",
+          model: "pi-model-a",
           options: [{ id: "fastMode", value: true }],
         },
       });
@@ -336,7 +336,7 @@ it.effect(
       assert.deepEqual(result.releaseProviderSessionIds, []);
     }).pipe(
       Effect.provide(
-        layerTest({ [currentInstanceId]: { continuationKey: "codex:account:primary" } }, () =>
+        layerTest({ [currentInstanceId]: { continuationKey: "pi:account:primary" } }, () =>
           Effect.succeed({ type: "apply_on_next_turn" }),
         ),
       ),

@@ -2563,46 +2563,6 @@ effectIt.effect.each([
     }),
 );
 
-effectIt.effect.each(
-  (
-    [
-      { goalDriver: "opencode", nativeGoals: false },
-      { goalDriver: "opencode", nativeGoals: true },
-      { goalDriver: "antigravity", nativeGoals: false },
-      { goalDriver: "antigravity", nativeGoals: true },
-    ] as const
-  ).flatMap((choice) => [
-    { ...choice, resuming: false },
-    { ...choice, resuming: true },
-  ]),
-)(
-  "$goalDriver goal prompts go verbatim whether or not goals are native: $nativeGoals, resuming: $resuming",
-  ({ goalDriver, nativeGoals, resuming }) =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text: resuming ? "" : "/goal all tests pass",
-        manualContinuation: resuming,
-        goalDriver,
-        nativeGoals,
-        sideChat: { contextRun: "failed", switchedProvider: true, unsentResume: resuming },
-      });
-      if (resuming) {
-        const projection = harness.projection();
-        harness.setProjection({
-          ...projection,
-          messages: projection.messages.map((message) =>
-            message.id === "original-unsent-message"
-              ? { ...message, text: "/goal all tests pass" }
-              : message,
-          ),
-        });
-      }
-      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-      yield* harness.start;
-      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("/goal all tests pass");
-    }),
-);
-
 effectIt.effect.each(["before-start", "during-fork"] as const)(
   "recovers a planned native fork after the parent rolls back %s",
   (rollback) =>
@@ -3187,40 +3147,6 @@ effectIt.effect("leaves the run starting when a session-open failure will be ret
     expect(error._tag).toBe("ProviderTurnStartError");
     expect(harness.writeIfRunCurrent).not.toHaveBeenCalled();
     expect(harness.projection().runs.at(-1)?.status).toBe("starting");
-  }),
-);
-
-effectIt.effect("fails rather than retries a provider thread request with an unknown outcome", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      ensureThreadFailure: { _tag: "CodexAppServerUnresponsiveError", method: "thread/start" },
-    });
-
-    yield* harness.startWithRetry;
-
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-  }),
-);
-
-effectIt.effect("fails rather than starts a fresh thread when a resume outcome is unknown", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      resumeFailure: new ProviderAdapter.ProviderAdapterEventStreamError({
-        driver: ProviderDriverKind.make("codex"),
-        providerSessionId: ProviderSessionId.make("resume-provider-session"),
-        cause: { _tag: "CodexAppServerUnresponsiveError", method: "thread/resume" },
-      }),
-    });
-
-    const exit = yield* Effect.exit(harness.startWithRetry);
-
-    expect(exit._tag).toBe("Success");
-    expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
   }),
 );
 

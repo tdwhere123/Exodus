@@ -21,7 +21,6 @@ import {
   shouldRenderMarkdownImageAsFileLink,
 } from "../../content/markdown/markdownLinks.ts";
 import { mediaKindFromPath } from "../../content/media/mediaPreview.ts";
-import { upgradeLegacyContextMessage } from "../composer/composerContextLegacy.ts";
 import {
   isAttachmentOnlyBootstrapPrompt,
   parseComposerContextHref,
@@ -227,8 +226,7 @@ export function searchableMessageSegments(
   if (message.role === "user") {
     // Clients hide this prompt, so find must not match text nobody can see.
     if (isAttachmentOnlyBootstrapPrompt(message.text)) return [];
-    const text = message.context ? message.text : upgradeLegacyContextMessage(message.text).text;
-    return markdownThreadFindText(text, { userMessage: true, cwd, skills, theme });
+    return markdownThreadFindText(message.text, { userMessage: true, cwd, skills, theme });
   }
   if (message.role !== "assistant") return null;
   return markdownThreadFindText(message.text || (message.streaming ? "" : "(empty response)"), {

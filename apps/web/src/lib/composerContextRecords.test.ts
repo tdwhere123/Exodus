@@ -8,7 +8,6 @@ import {
   type PreviewAnnotationPayload,
 } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
-import { upgradeLegacyContextMessage } from "@exodus/shared/composerContextLegacy";
 
 import {
   formatInlineContextReference,
@@ -332,11 +331,17 @@ describe("composerContextRecords", () => {
 
   it("finds the destination collision for different legacy terminal messages", () => {
     const legacy = (text: string) =>
-      asKnownContextRecord(
-        upgradeLegacyContextMessage(
-          `Inspect this\n\n<terminal_context>\n- Terminal 1 line 1:\n  1 | ${text}\n</terminal_context>`,
-        ).records[0],
-      )!;
+      asKnownContextRecord({
+        version: 1,
+        contextId: "legacy_terminal_1" as ComposerContextId,
+        kind: "terminal",
+        label: "Terminal 1 line 1",
+        terminalId: "default",
+        terminalLabel: "Terminal 1",
+        lineStart: 1,
+        lineEnd: 1,
+        text,
+      })!;
     const first = legacy("A");
     const second = legacy("B");
     if (first.kind !== "terminal" || second.kind !== "terminal") {
@@ -369,7 +374,7 @@ describe("composerContextRecords", () => {
     expect(isSameComposerContextPayload(canonical, { ...canonical, text: "B" })).toBe(false);
   });
 
-  it("resolves structured context directly and upgrades legacy text otherwise", () => {
+  it("resolves structured context directly and leaves unstructured text as-is", () => {
     const structured = resolveUserMessageContext({
       text: "hi [b.ts L4](t3-context://v1/review-comment/rc-1)",
       context: {
@@ -390,11 +395,13 @@ describe("composerContextRecords", () => {
       },
     });
     expect(structured.recordsById.get("review-comment_rc-1")?.kind).toBe("review-comment");
-    const legacy = resolveUserMessageContext({
+    const unstructured = resolveUserMessageContext({
       text: "hi\n\n<terminal_context>\n- T line 1:\n  1 | x\n</terminal_context>",
     });
-    expect(legacy.text).toBe("hi\n\n[T line 1](t3-context://v1/terminal/legacy_terminal_1)");
-    expect(legacy.recordsById.get("legacy_terminal_1")?.kind).toBe("terminal");
+    expect(unstructured.text).toBe(
+      "hi\n\n<terminal_context>\n- T line 1:\n  1 | x\n</terminal_context>",
+    );
+    expect(unstructured.records).toEqual([]);
   });
 });
 
