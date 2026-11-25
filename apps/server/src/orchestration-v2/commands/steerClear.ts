@@ -8,7 +8,6 @@ import type {
   OrchestrationV2StoredEvent,
   ThreadId,
 } from "@exodus/contracts";
-import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -17,11 +16,6 @@ import type { CommandReceiptV2 } from "../journal/CommandReceiptStore.ts";
 import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import type { OrchestratorV2DispatchResult } from "./dispatchPlan.ts";
 import { mapDispatchError, OrchestratorDispatchError, type OrchestratorV2Error } from "./errors.ts";
-
-export const ReturningUserStopSteer = Context.Reference<CommandId | undefined>(
-  "@exodus/server/orchestration-v2/ReturningUserStopSteer",
-  { defaultValue: () => undefined },
-);
 
 export function makeSteerClear({
   projectionStore,
@@ -48,9 +42,9 @@ export function makeSteerClear({
         { readonly type: "queue.reconcile-steer-clear" }
       >,
     ) {
-      const { threadId, interruptCommandId, unreadMessageIds } = command;
+      const { threadId, interruptCommandId, outcome } = command;
       const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {
-        messageIds: unreadMessageIds,
+        messageIds: outcome.status === "cleared" ? outcome.unreadMessageIds : [],
       });
       const pause = projection.thread.queuePause;
       const hold = pause?.hold;
@@ -63,10 +57,26 @@ export function makeSteerClear({
       if (pause === undefined || hold?.interruptCommandId !== interruptCommandId) {
         return yield* reject("The steer clear result does not match the active interrupt.");
       }
+      const clear = hold.steerClear;
+      if (outcome.status === "unknown") {
+        if (clear.status !== "pending") {
+          return yield* reject("The native steer clear outcome has already been recorded.");
+        }
+        return {
+          ...pause,
+          hold: {
+            ...hold,
+            steerClear: { status: "unknown" as const, messageIds: clear.messageIds },
+          },
+        };
+      }
+      const { unreadMessageIds } = outcome;
       const sourceRun = projection.runs.find((run) => run.id === hold.runId);
       if (sourceRun === undefined) return yield* reject("The stopped run is missing.");
-      const clear = hold.steerClear;
-      const allowedIds = clear.status === "reconciled" ? [] : clear.messageIds;
+      if (clear.status !== "pending" && clear.status !== "returning") {
+        return yield* reject("The native steer clear outcome has already been recorded.");
+      }
+      const allowedIds = clear.messageIds;
       if (
         new Set(unreadMessageIds).size !== unreadMessageIds.length ||
         unreadMessageIds.some((id) => !allowedIds.includes(id)) ||
@@ -141,12 +151,15 @@ export const validateSteerClearReceipt = Effect.fn("Orchestrator.validateSteerCl
       )?.event;
       const hold =
         reconciled?.type === "thread.queue-pause-updated" ? reconciled.payload.hold : null;
-      if (
-        hold?.interruptCommandId !== command.interruptCommandId ||
-        hold.steerClear.status !== "reconciled" ||
-        hold.steerClear.messageIds.length !== command.unreadMessageIds.length ||
-        command.unreadMessageIds.some((id, index) => id !== hold.steerClear.messageIds[index])
-      ) {
+      const { outcome } = command;
+      const clear = hold?.steerClear;
+      const matchesOutcome =
+        outcome.status === "unknown"
+          ? clear?.status === "unknown"
+          : clear?.status === "reconciled" &&
+            clear.messageIds.length === outcome.unreadMessageIds.length &&
+            outcome.unreadMessageIds.every((id, index) => id === clear.messageIds[index]);
+      if (hold?.interruptCommandId !== command.interruptCommandId || !matchesOutcome) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,

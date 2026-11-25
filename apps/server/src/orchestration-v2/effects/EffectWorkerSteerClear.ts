@@ -8,7 +8,7 @@ import type { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInterruptedSteers")(
   function* (
     orchestrator: Pick<OrchestratorV2["Service"], "reconcileSteerClear">,
-    projections: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+    projections: Pick<ProjectionStoreV2["Service"], "findThread" | "getThreadRecords">,
     effect: OrchestrationEffectV2,
     request: Extract<
       OrchestrationEffectV2["request"],
@@ -16,21 +16,21 @@ export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInter
     >,
     clear: ProviderAdapterV2SteerClear | undefined,
   ) {
+    if (request.subagent !== undefined) return;
+    const thread = yield* projections.findThread(effect.threadId);
+    const hold = thread?.queuePause?.hold;
     if (
-      request.subagent !== undefined ||
-      (clear?.status !== "cleared" && effect.attemptCount <= 1)
+      hold?.interruptCommandId !== effect.commandId ||
+      hold.steerClear.status === "reconciled" ||
+      hold.steerClear.status === "unknown"
     ) {
       return;
     }
-    const { thread, providerTurns } = yield* projections.getThreadRecords(
+    const { providerTurns } = yield* projections.getThreadRecords(
       effect.threadId,
       ["providerTurns"],
       { providerTurnIds: [request.providerTurnId] },
     );
-    const hold = thread.queuePause?.hold;
-    if (hold?.interruptCommandId !== effect.commandId || hold.steerClear.status === "reconciled") {
-      return;
-    }
     const attemptId = providerTurns[0]?.runAttemptId;
     if (attemptId == null) return;
     const { attempts } = yield* projections.getThreadRecords(effect.threadId, ["attempts"], {
@@ -38,18 +38,14 @@ export const reconcileInterruptedSteers = Effect.fn("EffectWorker.reconcileInter
     });
     // A thread stop can also interrupt provider turns belonging to earlier runs.
     if (attempts[0]?.runId !== hold.runId) return;
-    const unreadMessageIds =
+    const outcome =
       hold.steerClear.status === "returning"
-        ? hold.steerClear.messageIds
-        : clear?.status === "cleared"
-          ? clear.unreadMessageIds
-          : undefined;
-    if (unreadMessageIds !== undefined) {
-      yield* orchestrator.reconcileSteerClear({
-        threadId: effect.threadId,
-        interruptCommandId: effect.commandId,
-        unreadMessageIds,
-      });
-    }
+        ? { status: "cleared" as const, unreadMessageIds: hold.steerClear.messageIds }
+        : (clear ?? { status: "unknown" as const });
+    yield* orchestrator.reconcileSteerClear({
+      threadId: effect.threadId,
+      interruptCommandId: effect.commandId,
+      outcome,
+    });
   },
 );

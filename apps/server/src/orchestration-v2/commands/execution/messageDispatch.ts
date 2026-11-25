@@ -1,4 +1,4 @@
-import { ReturningUserStopSteer } from "../steerClear.ts";
+import { ReturnUnreadSteer } from "../../../exodus/runtime/executionDispatch.ts";
 import type { makeQueueMutationCommands } from "./queueMutations.ts";
 import {
   type OrchestrationV2AppThread,
@@ -544,7 +544,7 @@ export function makeMessageDispatchCommands(
     let loadedProjection = yield* loadMessageProjection(command, events);
     if (loadedProjection === undefined) return;
     const hold = loadedProjection.thread.queuePause?.hold;
-    const returningStop = yield* ReturningUserStopSteer;
+    const returningStop = (yield* ReturnUnreadSteer)?.interruptCommandId;
     const isReturningSteer =
       returningStop !== undefined &&
       hold?.interruptCommandId === returningStop &&
@@ -563,7 +563,7 @@ export function makeMessageDispatchCommands(
         command,
         events,
         loadedProjection,
-        disposition === "clear_and_send",
+        disposition.action === "clear_and_send",
       );
       loadedProjection = {
         ...loadedProjection,

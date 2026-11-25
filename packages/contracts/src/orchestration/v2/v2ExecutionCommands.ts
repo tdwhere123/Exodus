@@ -37,6 +37,7 @@ import {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "./v2Primitives.ts";
 import { OrchestrationV2ProviderFailure } from "./v2RunRecords.ts";
+import { OrchestrationV2HeldQueueDisposition } from "./v2ThreadRecords.ts";
 import {
   OrchestrationV2LinkRequestStatus,
   OrchestrationV2SecretRequestDelivery,
@@ -83,7 +84,7 @@ export const OrchestrationV2ExecutionCommandMembers = [
     steerFollowUpOfRunId: Schema.optional(RunId),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
-    heldQueueDisposition: Schema.optional(Schema.Literals(["resume_then_send", "clear_and_send"])),
+    heldQueueDisposition: Schema.optional(OrchestrationV2HeldQueueDisposition),
     delegatedCompletion: Schema.optional(
       Schema.Struct({
         parentRunId: RunId,
@@ -214,7 +215,13 @@ export const OrchestrationV2ExecutionInternalCommandMembers = [
     commandId: CommandId,
     threadId: ThreadId,
     interruptCommandId: CommandId,
-    unreadMessageIds: Schema.Array(MessageId),
+    outcome: Schema.Union([
+      Schema.Struct({
+        status: Schema.Literal("cleared"),
+        unreadMessageIds: Schema.Array(MessageId),
+      }),
+      Schema.Struct({ status: Schema.Literal("unknown") }),
+    ]),
   }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({

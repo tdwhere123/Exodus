@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "../../content/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../content/composerContext.ts";
+import { OrchestrationV2HeldQueueDisposition } from "../../orchestration/v2/v2ThreadRecords.ts";
 import {
   MessageId as NativeMessageId,
   NonNegativeInt,
@@ -38,7 +39,7 @@ export const MainUserCommands = [
   MainUpdateModelCommand,
 ] as const;
 
-export const MainHeldQueueDisposition = Schema.Literals(["resume_then_send", "clear_and_send"]);
+export const MainHeldQueueDisposition = OrchestrationV2HeldQueueDisposition;
 export type MainHeldQueueDisposition = typeof MainHeldQueueDisposition.Type;
 
 export const MainSendPayload = Schema.Struct({

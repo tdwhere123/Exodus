@@ -2,7 +2,6 @@ import { makeAcceptedQueueStart } from "./Orchestrator.queueReceipts.ts";
 import { validateSteerClearReceipt } from "./steerClear.ts";
 import {
   CommandId,
-  type MessageId,
   type NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2LimitRecoveryUpdate,
@@ -28,6 +27,7 @@ import * as Stream from "effect/Stream";
 
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
 import { prepareExecutionDispatch } from "../../exodus/runtime/executionDispatch.ts";
+import { DispatchExecutionSnapshot } from "../../exodus/runtime/executionSnapshots.ts";
 import { withCommandMetrics } from "../../observability/Metrics.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
@@ -121,11 +121,14 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  /** Report the native clear result using original application message ids in delivery order. */
+  /** Record the native clear outcome, with original application message ids in delivery order when known. */
   readonly reconcileSteerClear: (input: {
     readonly threadId: ThreadId;
     readonly interruptCommandId: CommandId;
-    readonly unreadMessageIds: ReadonlyArray<MessageId>;
+    readonly outcome: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "queue.reconcile-steer-clear" }
+    >["outcome"];
   }) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly autoArmLimitRecovery: (input: {
     readonly commandId: CommandId;
@@ -286,7 +289,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Option.getOrUndefined(executionSql),
       sourceAuthorization,
     ).pipe(mapDispatchError(command));
-    const { snapshotId } = execution;
     command = execution.command;
 
     // Recheck under the lock; the user may have raised modes since sender preflight.
@@ -312,6 +314,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+      Effect.provideService(DispatchExecutionSnapshot, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, { protectedSteer: execution.protectedSteer }),
       ),
@@ -376,7 +379,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const executionAttachment = yield* resolveExecutionRunAttachment(
       command,
       plan.events,
-      snapshotId,
+      execution.snapshotId,
     );
     const cancelledTaskEvent =
       cancelledTask === undefined

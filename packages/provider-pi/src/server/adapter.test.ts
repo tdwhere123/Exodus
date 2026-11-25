@@ -6496,6 +6496,83 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "returns native and compaction-held steers in order when compaction ends during Stop",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const running = yield* takeEvent(
+          (event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+        );
+        if (running.type !== "provider_turn.updated") return assert.fail();
+        const providerTurnId = running.providerTurn.id;
+        const steer = (id: string) =>
+          runtime.steerTurn({
+            threadId: THREAD_ID,
+            runId: RunId.make("run:thread-pi-test:1"),
+            providerThread,
+            providerTurnId,
+            message: {
+              messageId: MessageId.make(id),
+              text: id,
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+            },
+          });
+        fake.deferNextLifecycle("prompt");
+        yield* steer("In Pi");
+        const queued = yield* fake.takeRequest("prompt");
+        const steering = [queued["message"]];
+        yield* fake.emit({ type: "queue_update", steering, followUp: [] });
+        yield* fake.emit({
+          type: "response",
+          command: "prompt",
+          id: queued["id"],
+          success: true,
+          data: { disposition: "queued" },
+        });
+        yield* takeEvent((event) => event.type === "steer.updated" && event.status === "pending");
+
+        yield* fake.emit({ type: "compaction_start", reason: "manual" });
+        yield* takeEvent(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "compaction",
+        );
+        yield* steer("Held first");
+        yield* steer("Held second");
+        fake.setClearQueue("lost");
+        const stopping = yield* runtime
+          .interruptTurn({ providerThread, providerTurnId })
+          .pipe(Effect.forkScoped);
+        const clear = yield* fake.takeRequest("clear_queue");
+        yield* fake.emit({ type: "compaction_end", reason: "manual", result: null, aborted: true });
+        yield* fake.emit({
+          type: "response",
+          command: "clear_queue",
+          id: clear["id"],
+          success: true,
+          data: { steering, followUp: [] },
+        });
+        assert.deepEqual(yield* Fiber.join(stopping), {
+          status: "cleared",
+          unreadMessageIds: ["In Pi", "Held first", "Held second"].map((id) => MessageId.make(id)),
+        });
+        assert.isFalse(
+          fake.allRequests().some((request) => String(request["message"]).startsWith("Held")),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("stops active retry progress when the turn is interrupted", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;

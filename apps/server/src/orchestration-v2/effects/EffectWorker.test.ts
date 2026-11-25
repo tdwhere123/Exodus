@@ -177,7 +177,9 @@ function layerExecutorFor(input: {
         layerDependencies,
         Layer.mock(Orchestrator.OrchestratorV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(input.threads ?? {}),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          findThread: () => Effect.succeed(null),
+        }),
         ServerSettings.layerTest(
           input.continueAfterRestart === true ? { continueThreadsAfterServerUpdate: true } : {},
         ),
@@ -200,7 +202,7 @@ it.effect.each([
     dispatched: ["thread.interrupt.unresponsive"],
   },
   {
-    name: "settles the Stop without reconciling an unknown native clear",
+    name: "settles the Stop without a matching pause to reconcile",
     unresponsive: false,
     unknownClear: true,
     dispatched: ["thread.background-work.settle"],

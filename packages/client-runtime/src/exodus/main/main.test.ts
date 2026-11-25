@@ -77,7 +77,7 @@ describe("main client-runtime envelopes and selectors", () => {
         requestId: "req-send",
         botId,
         text: "Hi Bot",
-        heldQueueDisposition: "resume_then_send",
+        heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 2 },
         steerTargetRunId: runId,
       }),
     ).toEqual({
@@ -87,7 +87,7 @@ describe("main client-runtime envelopes and selectors", () => {
       payload: {
         botId,
         text: "Hi Bot",
-        heldQueueDisposition: "resume_then_send",
+        heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 2 },
         steerTargetRunId: runId,
       },
     });

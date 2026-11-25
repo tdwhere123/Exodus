@@ -1,14 +1,88 @@
-import { ProviderDriverKind, type ChatAttachment, type MessageId } from "@exodus/contracts";
-import type { ProviderAdapterV2TurnInput } from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderDriverKind,
+  type ChatAttachment,
+  type MessageId,
+  type ProviderTurnId,
+} from "@exodus/contracts";
+import type {
+  ProviderAdapterV2SteerClear,
+  ProviderAdapterV2TurnInput,
+} from "@exodus/provider-core/server/ProviderAdapter";
 import type { ProviderHost } from "@exodus/provider-core/server/ProviderHost";
 import { providerMessageTextWithAttachmentPaths } from "@exodus/provider-core/server/attachmentPrompt";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 
 import { piPromptContext } from "../protocol/commands.ts";
+import type { PiRpcRecord } from "../protocol/rpc.ts";
 import type { PiTurnProjectionContext, PiTurnProjectionTarget } from "./streamProjection.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
+
+export interface PiPromptSend {
+  readonly providerTurnId: ProviderTurnId;
+  readonly kind: "turn_start" | "steer";
+  readonly record: PiRpcRecord;
+  readonly messageId?: MessageId;
+  readonly assemblyId?: string;
+}
+
+// The adapter serializes access to this queue with its session event permit.
+export class PiCompactionPromptQueue {
+  private active = false;
+  private readonly held: PiPromptSend[] = [];
+  private rejectedCount = 0;
+
+  get compacting() {
+    return this.active;
+  }
+
+  start() {
+    this.active = true;
+  }
+
+  hold(prompt: PiPromptSend) {
+    if (!this.active) return false;
+    this.held.push(prompt);
+    return true;
+  }
+
+  holdRejected(prompt: PiPromptSend) {
+    // These prompts reached Pi before it announced compaction.
+    this.held.splice(this.rejectedCount++, 0, prompt);
+  }
+
+  end(clearingTurnId: ProviderTurnId | undefined) {
+    this.active = false;
+    this.rejectedCount = 0;
+    return this.drain((prompt) => prompt.providerTurnId !== clearingTurnId);
+  }
+
+  private drain(matches: (prompt: PiPromptSend) => boolean) {
+    const drained: PiPromptSend[] = [];
+    for (const prompt of this.held.splice(0)) {
+      (matches(prompt) ? drained : this.held).push(prompt);
+    }
+    return drained;
+  }
+
+  clear = Effect.fn("PiCompactionPromptQueue.clear")(function* (
+    this: PiCompactionPromptQueue,
+    turnId: ProviderTurnId,
+    native: ProviderAdapterV2SteerClear,
+    finish: (assemblyId: string | undefined) => Effect.Effect<void>,
+  ) {
+    const held = this.drain((prompt) => prompt.providerTurnId === turnId);
+    this.rejectedCount = 0;
+    yield* Effect.forEach(held, (prompt) => finish(prompt.assemblyId), { discard: true });
+    if (native.status === "unknown") return native;
+    // Native inputs reached Pi before the compaction-held inputs.
+    const locallyHeldSteers = held.flatMap(({ messageId }) =>
+      messageId === undefined ? [] : [messageId],
+    );
+    return { ...native, unreadMessageIds: [...native.unreadMessageIds, ...locallyHeldSteers] };
+  });
+}
 
 type PiPromptFiles = Pick<
   ProviderHost["Service"],

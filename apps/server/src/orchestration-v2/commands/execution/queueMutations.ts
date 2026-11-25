@@ -8,6 +8,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2InternalCommand,
+  type OrchestrationV2QueuePause,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
@@ -62,6 +63,37 @@ type CommandIdentity = Pick<OrchestrationV2ServerCommand, "commandId" | "type">;
 
 const reject = (command: CommandIdentity, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
+
+type UserStopDispositionCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "message.dispatch" | "queue.resume" | "queue.clear" }
+>;
+
+const requireResolvableUserStopPause = Effect.fn("Orchestrator.requireResolvableUserStopPause")(
+  function* (command: UserStopDispositionCommand, pause: OrchestrationV2QueuePause | undefined) {
+    if (
+      pause?.hold != null &&
+      command.type === "message.dispatch" &&
+      command.heldQueueDisposition?.expectedPauseVersion !== pause.version
+    ) {
+      return yield* reject(
+        command,
+        "The user-stop pause has changed. Review the current queue before sending.",
+      );
+    }
+    if (
+      pause?.hold == null ||
+      pause.hold.steerClear.status === "pending" ||
+      pause.hold.steerClear.status === "returning"
+    ) {
+      return yield* reject(
+        command,
+        "The user-stop pause is unavailable or awaiting steer reconciliation.",
+      );
+    }
+    return pause;
+  },
+);
 
 function requireQueuedRevision(
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -401,10 +433,7 @@ export function makeQueueMutationCommands({
   });
 
   const releaseUserStopPause = Effect.fn("Orchestrator.releaseUserStopPause")(function* (
-    command: Extract<
-      OrchestrationV2ServerCommand,
-      { readonly type: "message.dispatch" | "queue.resume" | "queue.clear" }
-    >,
+    command: UserStopDispositionCommand,
     events: CommandDispatchContext["events"],
     projection: Pick<
       OrchestrationV2ThreadProjection,
@@ -412,13 +441,7 @@ export function makeQueueMutationCommands({
     >,
     clear: boolean,
   ) {
-    const pause = projection.thread.queuePause;
-    if (pause?.hold == null || pause.hold.steerClear.status !== "reconciled") {
-      return yield* reject(
-        command,
-        "The user-stop pause is unavailable or awaiting steer reconciliation.",
-      );
-    }
+    const pause = yield* requireResolvableUserStopPause(command, projection.thread.queuePause);
     const now = yield* DateTime.now;
     const cancelledRuns = new Set<RunId>();
     if (clear) {

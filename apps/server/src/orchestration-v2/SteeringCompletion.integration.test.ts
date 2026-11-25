@@ -32,6 +32,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
@@ -519,7 +520,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   name: string,
   canRestart = false,
   canSteer = true,
-  interruptTurn: Effect.Effect<void> = Effect.void,
+  interruptTurn: Effect.Effect<void | ProviderAdapter.ProviderAdapterV2SteerClear> = Effect.void,
   steeringAcceptsAttachments = true,
   nativeGoals?: boolean,
   onSteer?: (
@@ -647,7 +648,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
               interrupted.push(providerTurnId);
             }).pipe(
               Effect.andThen(interruptTurn),
-              Effect.andThen(
+              Effect.tap(
                 Effect.forEach(
                   started.filter(
                     (turn) =>
@@ -2598,7 +2599,7 @@ it.effect.each([false, true])(
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make("restart"),
-          heldQueueDisposition: "resume_then_send",
+          heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 1 },
           threadId,
           messageId: MessageId.make("message:restart"),
           text: "restart",
@@ -2813,7 +2814,7 @@ it.effect("returns native unread steers before allowing a held disposition", () 
         messageId: MessageId.make("message:new"),
         text: "Next",
         dispatchMode: { type: "start_immediately" },
-        heldQueueDisposition: "resume_then_send",
+        heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 1 },
       } as const;
       const blocked = yield* orchestrator
         .dispatch({
@@ -2826,10 +2827,14 @@ it.effect("returns native unread steers before allowing a held disposition", () 
         .reconcileSteerClear({
           threadId,
           interruptCommandId,
-          unreadMessageIds: [MessageId.make("message:invalid")],
+          outcome: { status: "cleared", unreadMessageIds: [MessageId.make("message:invalid")] },
         })
         .pipe(Effect.flip);
-      const reconcile = { threadId, interruptCommandId, unreadMessageIds: [messageId] };
+      const reconcile = {
+        threadId,
+        interruptCommandId,
+        outcome: { status: "cleared", unreadMessageIds: [messageId] },
+      } as const;
       const result = yield* orchestrator.reconcileSteerClear(reconcile);
       assert.deepEqual(yield* orchestrator.reconcileSteerClear(reconcile), {
         ...result,
@@ -2848,10 +2853,110 @@ it.effect("returns native unread steers before allowing a held disposition", () 
         replayed: true,
       });
       yield* orchestrator
-        .reconcileSteerClear({ ...reconcile, unreadMessageIds: [] })
+        .reconcileSteerClear({ ...reconcile, outcome: { status: "cleared", unreadMessageIds: [] } })
         .pipe(Effect.flip);
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect.each(["resume_then_send", "clear_and_send"] as const)(
+  "replays an unknown steer clear on reconnect and allows %s",
+  (action) =>
+    Effect.gen(function* () {
+      const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
+        "stop-steer-unknown",
+        false,
+        true,
+        Effect.succeed({ status: "unknown" }),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        const { runId } = started[0]!;
+        const base = {
+          type: "message.dispatch",
+          threadId,
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+        } as const;
+        const uncertainId = MessageId.make("message:uncertain");
+        const retainedId = MessageId.make("message:retained");
+        yield* orchestrator.dispatch({
+          ...base,
+          commandId: CommandId.make("steer:uncertain"),
+          messageId: uncertainId,
+          text: "Steer with no clear reply",
+          dispatchMode: { type: "steer_active", targetRunId: runId },
+        });
+        yield* orchestrator.dispatch({
+          ...base,
+          commandId: CommandId.make("send:retained"),
+          messageId: retainedId,
+          text: "Known queued item",
+          dispatchMode: { type: "queue_after_active" },
+        });
+        const interruptCommandId = CommandId.make("interrupt:unknown-clear");
+        const stop = yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: interruptCommandId,
+          threadId,
+          runId,
+        });
+        yield* worker.drain();
+        const afterStop = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause;
+        if (afterStop?.hold == null) return yield* Effect.die("Missing user-stop pause");
+        assert.deepEqual(afterStop.hold.steerClear, {
+          status: "unknown",
+          messageIds: [uncertainId],
+        });
+        const replay = yield* orchestrator
+          .streamStoredEventsFrom({ threadId, afterSequence: stop.sequence })
+          .pipe(
+            Stream.map(({ event }) => event),
+            Stream.filter((event) => event.type === "thread.queue-pause-updated"),
+            Stream.map((event) => event.payload),
+            Stream.runHead,
+          );
+        assert.deepEqual(Option.getOrThrow(replay), afterStop);
+
+        const next = {
+          ...base,
+          commandId: CommandId.make("send:after-unknown-clear"),
+          messageId: MessageId.make("message:next"),
+          text: "Send after disposition",
+          dispatchMode: { type: "start_immediately" },
+        } as const;
+        yield* orchestrator.dispatch(next).pipe(Effect.flip);
+        yield* orchestrator.dispatch({
+          ...next,
+          commandId: CommandId.make("send:with-disposition"),
+          heldQueueDisposition: { action, expectedPauseVersion: afterStop.version },
+        });
+        yield* worker.drain();
+        const afterSend = yield* orchestrator.getThreadProjection(threadId);
+        assert.isNull(afterSend.thread.queuePause?.hold);
+        assert.equal(afterSend.messages.find(({ id }) => id === uncertainId)?.runId, runId);
+        assert.notInclude(
+          started.map(({ message }) => message.messageId),
+          uncertainId,
+        );
+        if (action === "resume_then_send") {
+          assert.equal(started[1]?.message.messageId, retainedId);
+          assert.equal(
+            afterSend.runs.find((run) => run.userMessageId === next.messageId)?.status,
+            "queued",
+          );
+        } else {
+          assert.equal(
+            afterSend.runs.find((run) => run.userMessageId === retainedId)?.status,
+            "cancelled",
+          );
+          assert.equal(started[1]?.message.messageId, next.messageId);
+        }
+      }).pipe(Effect.provide(layer));
+    }),
 );
 
 const goalHarness = Effect.fn("goalHarness")(function* (

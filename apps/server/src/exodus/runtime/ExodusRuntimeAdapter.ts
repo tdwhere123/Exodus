@@ -142,6 +142,7 @@ function buildMainSendDispatchEffect(input: {
   readonly snapshot: ExecutionSnapshotAdmission | undefined;
 }) {
   const { prep, payload, messageId, bindingCreated, snapshot } = input;
+  const { heldQueueDisposition } = prep;
   const effectiveModel = prep.steeredTargetSnapshot?.modelSelection ?? prep.modelSelection;
   return {
     threadId: prep.targetThreadId,
@@ -172,9 +173,7 @@ function buildMainSendDispatchEffect(input: {
           payload.steerTargetRunId !== undefined
             ? { type: "steer_active" as const, targetRunId: payload.steerTargetRunId }
             : { type: "start_immediately" as const },
-        ...(prep.heldQueueDisposition === undefined
-          ? {}
-          : { heldQueueDisposition: prep.heldQueueDisposition }),
+        ...(heldQueueDisposition === undefined ? {} : { heldQueueDisposition }),
         createdBy: "user" as const,
         creationSource: "web" as const,
       },

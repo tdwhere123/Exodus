@@ -50,7 +50,7 @@ import {
   type MessageDispatchCommand,
   resolveInitialMessageDispatchMode,
 } from "./messageDispatchPlanning.ts";
-import { ReturningUserStopSteer } from "../steerClear.ts";
+import { ReturnUnreadSteer } from "../../../exodus/runtime/executionDispatch.ts";
 import { ensureSteeringMessage, type makeSteerDispatch } from "./steerDispatch.ts";
 
 import type { makeQueuedRunStart } from "./queuedRunStart.ts";
@@ -134,7 +134,7 @@ export function makeMessageAdmission({
         ) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
-        ((yield* ReturningUserStopSteer) === undefined &&
+        ((yield* ReturnUnreadSteer)?.interruptCommandId === undefined &&
           (yield* stopReachedRun(command, command.threadId, source.id)))
       ) {
         yield* emit(

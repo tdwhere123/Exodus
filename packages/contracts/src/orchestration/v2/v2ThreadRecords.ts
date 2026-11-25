@@ -48,6 +48,12 @@ import {
   OrchestrationV2WorkflowOrigin,
 } from "./v2Primitives.ts";
 
+export const OrchestrationV2HeldQueueDisposition = Schema.Struct({
+  action: Schema.Literals(["resume_then_send", "clear_and_send"]),
+  expectedPauseVersion: PositiveInt,
+});
+export type OrchestrationV2HeldQueueDisposition = typeof OrchestrationV2HeldQueueDisposition.Type;
+
 export const OrchestrationV2QueuePause = Schema.Struct({
   version: PositiveInt,
   hold: Schema.NullOr(
@@ -58,6 +64,7 @@ export const OrchestrationV2QueuePause = Schema.Struct({
       steerClear: Schema.Union([
         Schema.Struct({ status: Schema.Literal("pending"), messageIds: Schema.Array(MessageId) }),
         Schema.Struct({ status: Schema.Literal("returning"), messageIds: Schema.Array(MessageId) }),
+        Schema.Struct({ status: Schema.Literal("unknown"), messageIds: Schema.Array(MessageId) }),
         Schema.Struct({
           status: Schema.Literal("reconciled"),
           messageIds: Schema.Array(MessageId),

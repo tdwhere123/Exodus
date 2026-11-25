@@ -290,7 +290,9 @@ export const layerExecutor = Layer.effect(
                   reconcileSteers(
                     effect,
                     request,
-                    outcome && "unreadMessageIds" in outcome ? outcome : undefined,
+                    outcome && (outcome.status === "cleared" || outcome.status === "unknown")
+                      ? outcome
+                      : undefined,
                   ),
                 ),
                 Effect.andThen(({ unresponsive, outcome }) =>

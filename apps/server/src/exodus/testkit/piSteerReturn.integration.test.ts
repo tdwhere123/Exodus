@@ -1,24 +1,59 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration checks the pinned executable.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import { ChatAttachmentId, CommandId, MessageId, ProjectId, ThreadId } from "@exodus/contracts";
+import {
+  ChatAttachmentId,
+  CommandId,
+  EventId,
+  MessageId,
+  type OrchestrationV2ServerCommand,
+} from "@exodus/contracts";
+import { ExecutionSnapshotId, Revision } from "@exodus/contracts/exodus";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../../config.ts";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import {
+  grantProject,
+  mainCaller,
+  projectA,
+  seedMainBot,
+  threadId,
+} from "../authorization/Authorization.testkit.ts";
+import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
+import {
+  DispatchExecutionSnapshot,
+  freezeExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../runtime/executionSnapshots.ts";
+import { makeExecutionHttp } from "./executionHttpTestkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
+import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
+const layer = Layer.mergeAll(
+  piTestServices,
+  personaRuntimeLayer,
+  ServerConfig.layerTest(process.cwd(), { prefix: "native-steer-return-" }).pipe(
+    Layer.provide(piTestServices),
+  ),
+);
+
 it.live.each(["resume_then_send", "clear_and_send"] as const)(
-  "returns an unread native Pi steer to the paused queue before %s",
-  (heldQueueDisposition) =>
+  "returns an unread native Pi steer to the bound Main queue before %s",
+  (action) =>
     Effect.gen(function* () {
       const firstRequest = Promise.withResolvers<void>();
       const releaseFirst = Promise.withResolvers<void>();
@@ -37,25 +72,59 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         ],
       });
       yield* Effect.addFinalizer(() => Effect.sync(() => releaseFirst.resolve()));
+      const http = yield* makeExecutionHttp(Layer.empty);
+      const database = Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient);
+      const projectStore = yield* ProjectStore.ProjectStoreV2.pipe(
+        Effect.provide(ProjectStore.layer.pipe(Layer.provide(database))),
+      );
+      const now = DateTime.formatIso(yield* DateTime.now);
+      yield* seedMainBot();
+      yield* grantProject("grant-steer-return");
+      yield* projectStore.apply({
+        sequence: 0,
+        eventId: EventId.make("seed-project"),
+        aggregateKind: "project",
+        aggregateId: projectA,
+        occurredAt: now,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "project.created",
+        payload: {
+          projectId: projectA,
+          workspaceRoot: pi.cwd,
+          title: "Native steer return",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
       const runtime = yield* ProviderReplayHarness.layerWithRegistry(
-        { name: "native-steer-return", runtimePolicyOverride: { cwd: pi.cwd } },
+        { name: "native-steer-return" },
         ProviderAdapterRegistry.layerFromAdapters([pi.adapter]),
         {
+          databaseLayer: database,
           runEffectWorker: false,
           providerInstances: {
             getInstance: (id) => Effect.succeed(id === pi.instanceId ? pi.instance : undefined),
+          },
+          executionMcp: {
+            registry: http.registry,
+            sessions: yield* McpProviderSessions.McpProviderSessions,
+            documents: yield* PersonaDocuments,
           },
         },
       ).pipe(Layer.build);
       const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
       const worker = Context.get(runtime, EffectWorker.OrchestrationEffectWorkerV2);
       const drain = worker.drain().pipe(Effect.timeout("12 seconds"));
-      const threadId = ThreadId.make("thread:native-steer-return");
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create"),
         threadId,
-        projectId: ProjectId.make("project:native-steer-return"),
+        projectId: projectA,
         title: "Native steer return",
         modelSelection: { instanceId: pi.instanceId, model: pi.model },
         runtimeMode: "full-access",
@@ -73,18 +142,57 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         creationSource: "web",
         dispatchMode: { type: "start_immediately" },
       } as const;
+      const freeze = Effect.fn("SteerReturnFixture.freeze")(function* (id: string) {
+        const snapshotId = ExecutionSnapshotId.make(id);
+        expect(
+          yield* freezeExecutionSnapshot({
+            snapshotId,
+            bindingId: mainCaller.bindingId,
+            bindingGeneration: mainCaller.generation,
+            conversationId: mainCaller.conversationId,
+            projectId: projectA,
+            t3ThreadId: threadId,
+            workspaceIdentity: {
+              cwd: pi.cwd,
+              cwdSource: "projectRoot",
+              trackedRoots: [],
+              extraRoots: [],
+            },
+            modelSelection: { instanceId: pi.instanceId, model: pi.model, effort: "high" },
+            allowedToolIds: [],
+            allowedSkillIds: [],
+            toolPolicyRevision: Revision.make(1),
+            createdAt: now,
+          }),
+        ).toBe(true);
+        return snapshotId;
+      });
+      const dispatchFrozen = (
+        command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+        snapshotId: ExecutionSnapshotId,
+      ) =>
+        orchestrator
+          .dispatch(command)
+          .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
       const activeMessageId = MessageId.make("active");
-      yield* orchestrator.dispatch({
+      const first = {
         ...input,
         commandId: CommandId.make("start"),
         messageId: activeMessageId,
         text: "Hold this active response",
-      });
+      };
+      const unbound = yield* orchestrator
+        .dispatch({ ...first, commandId: CommandId.make("start-without-frozen-snapshot") })
+        .pipe(Effect.flip);
+      expect(unbound).toMatchObject({ cause: expect.stringContaining("Protected execution") });
+      yield* dispatchFrozen(first, yield* freeze("active-snapshot"));
       yield* drain;
       yield* Effect.promise(() => firstRequest.promise).pipe(Effect.timeout("12 seconds"));
       const records = orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
       const active = (yield* records).runs.find((run) => run.userMessageId === activeMessageId);
       if (active?.activeAttemptId == null) return yield* Effect.die("Missing active Pi attempt");
+      const activeSnapshot = yield* readExecutionSnapshot({ runId: active.id });
+      if (activeSnapshot === undefined) return yield* Effect.die("Missing frozen Main snapshot");
 
       const steerId = MessageId.make("unread");
       const steerText = "Return this exact unread instruction";
@@ -125,13 +233,18 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         messageId: MessageId.make("next"),
         text: "Process the new message",
       };
-      expect((yield* records).thread.queuePause?.hold?.steerClear).toEqual({
+      const { queuePause } = (yield* records).thread;
+      if (queuePause === undefined) return yield* Effect.die("Missing user-stop pause");
+      const heldQueueDisposition = { action, expectedPauseVersion: queuePause.version };
+      const nextSnapshotId = yield* freeze("next-snapshot");
+      expect(queuePause.hold?.steerClear).toEqual({
         status: "pending",
         messageIds: [steerId],
       });
-      const pending = yield* orchestrator
-        .dispatch({ ...next, commandId: CommandId.make("send-before-clear"), heldQueueDisposition })
-        .pipe(Effect.flip);
+      const pending = yield* dispatchFrozen(
+        { ...next, commandId: CommandId.make("send-before-clear"), heldQueueDisposition },
+        nextSnapshotId,
+      ).pipe(Effect.flip);
       expect(pending).toMatchObject({
         cause: expect.stringContaining("awaiting steer reconciliation"),
       });
@@ -143,20 +256,28 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         steerClear: { status: "reconciled", messageIds: [steerId] },
       });
       const returned = paused.runs.find((run) => run.userMessageId === steerId);
-      expect(returned?.status).toBe("queued");
+      if (returned === undefined) return yield* Effect.die("Missing returned steer Run");
+      expect(returned.status).toBe("queued");
+      const returnedSnapshot = yield* readExecutionSnapshot({ runId: returned.id });
+      expect(returnedSnapshot?.snapshotId).not.toBe(activeSnapshot.snapshotId);
+      expect(returnedSnapshot).toEqual({
+        ...activeSnapshot,
+        snapshotId: returnedSnapshot?.snapshotId,
+      });
       expect(paused.messages.find((message) => message.id === steerId)).toMatchObject({
-        runId: returned?.id,
+        runId: returned.id,
         text: steerText,
         attachments: [image],
       });
       expect(pi.endpoint.requests).toHaveLength(1);
-      const noDisposition = yield* orchestrator
-        .dispatch({ ...next, commandId: CommandId.make("send-without-disposition") })
-        .pipe(Effect.flip);
+      const noDisposition = yield* dispatchFrozen(
+        { ...next, commandId: CommandId.make("send-without-disposition") },
+        nextSnapshotId,
+      ).pipe(Effect.flip);
       expect(noDisposition).toMatchObject({
         cause: expect.stringContaining("Choose whether to resume or clear"),
       });
-      yield* orchestrator.dispatch({ ...next, heldQueueDisposition });
+      yield* dispatchFrozen({ ...next, heldQueueDisposition }, nextSnapshotId);
       yield* EffectWorker.runDaemon.pipe(Effect.provide(runtime), Effect.forkScoped);
       yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
         Stream.filter(
@@ -169,14 +290,14 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         Effect.timeout("12 seconds"),
       );
       const settled = yield* records;
-      const resumed = heldQueueDisposition === "resume_then_send";
+      const resumed = action === "resume_then_send";
       expect(settled.thread.queuePause?.hold).toBeNull();
-      expect(settled.runs.find((run) => run.id === returned?.id)?.status).toBe(
+      expect(settled.runs.find((run) => run.id === returned.id)?.status).toBe(
         resumed ? "completed" : "cancelled",
       );
       expect(pi.endpoint.requests).toHaveLength(resumed ? 3 : 2);
       if (resumed) expect(JSON.stringify(pi.endpoint.requests[1]?.body)).toContain(steerText);
       else expect(JSON.stringify(pi.endpoint.requests[1]?.body)).not.toContain(steerText);
       expect(JSON.stringify(pi.endpoint.requests.at(-1)?.body)).toContain(next.text);
-    }).pipe(Effect.scoped, Effect.provide(piTestServices)),
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

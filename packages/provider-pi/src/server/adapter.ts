@@ -8,7 +8,6 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
   type ProviderInstanceId,
-  type MessageId,
 } from "@exodus/contracts";
 import { PiSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
@@ -98,8 +97,10 @@ import {
 } from "./execution/modelSelection.ts";
 import {
   emitSteerStatus,
+  PiCompactionPromptQueue,
   resolvePromptRecord,
   steerPromptRecord,
+  type PiPromptSend,
 } from "./execution/promptLifecycle.ts";
 import {
   baseItemFields,
@@ -279,14 +280,6 @@ interface ActivePiTurn {
 interface PendingPiPrompt extends Omit<PiBuiltUiPrompt, "runtimeRequest"> {
   expirationFiber: Fiber.Fiber<void> | null;
   runtimeRequest: OrchestrationV2RuntimeRequest;
-}
-
-interface PiPromptSend {
-  readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
-  readonly kind: "turn_start" | "steer";
-  readonly record: PiRpcRecord;
-  readonly messageId?: MessageId;
-  readonly assemblyId?: string;
 }
 
 interface PiThreadState {
@@ -473,19 +466,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         readonly kind: "turn_start" | "steer";
         readonly assemblyId?: string;
       }> = [];
-      // Pi rejects every prompt while it compacts, including compaction an
-      // extension starts after the turn settled. Hold prompts until it ends.
-      let nativeCompacting = false;
-      const heldPrompts: Array<PiPromptSend> = [];
-      // Prompts sent before the pump observed compaction_start are rejected
-      // after it; they precede every prompt held since.
-      let rejectedHeldCount = 0;
+      const compactionPrompts = new PiCompactionPromptQueue();
 
       const sendPrompt = Effect.fnUntraced(function* (prompt: PiPromptSend) {
-        if (nativeCompacting) {
-          heldPrompts.push(prompt);
-          return;
-        }
+        if (compactionPrompts.hold(prompt)) return;
         const id = `t3-prompt-${nextPromptId++}`;
         yield* connection.send({
           ...prompt.record,
@@ -1479,12 +1463,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               pendingPrompt?.providerTurnId === turn?.providerTurn.id ? turn : null;
             if (
               event["success"] === false &&
-              nativeCompacting &&
+              compactionPrompts.compacting &&
               recordString(event, "error")?.startsWith(PI_COMPACTING_PROMPT_REJECTION) === true &&
               pendingPrompt !== undefined &&
               responseTurn !== null
             ) {
-              heldPrompts.splice(rejectedHeldCount++, 0, pendingPrompt);
+              compactionPrompts.holdRejected(pendingPrompt);
               return;
             }
             if (
@@ -1660,13 +1644,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             Effect.gen(function* () {
               // Tracked here rather than in handleSessionEvent, which also
               // replays buffered wake events after they were observed.
-              if (event["type"] === "compaction_start") nativeCompacting = true;
+              if (event["type"] === "compaction_start") compactionPrompts.start();
               if (event["type"] === "compaction_end") {
-                nativeCompacting = false;
-                // Send before the handler can probe settlement, so Pi sees the
-                // prompt first. Prompts whose turn ended or is stopping are dropped.
-                rejectedHeldCount = 0;
-                for (const held of heldPrompts.splice(0)) {
+                // Release before the settlement probe. Clear drains its interrupted turn.
+                for (const held of compactionPrompts.end(clearingTurn?.providerTurn.id)) {
                   const turn = threadState?.activeTurn;
                   if (
                     turn?.providerTurn.id !== held.providerTurnId ||
@@ -2305,27 +2286,41 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         ),
         interruptTurn: Effect.fn("PiAdapter.interruptTurn")(
           function* (interruptInput) {
-            const turn = threadState?.activeTurn ?? null;
-            if (turn === null && interruptInput.requestRuntimeRestart === true) {
-              if (pendingWake !== null)
-                yield* sessionEventPermit.withPermits(1)(stopPendingWake(pendingWake));
-              return { status: "unknown" } as const;
-            }
-            if (turn === null || turn.providerTurn.id !== interruptInput.providerTurnId) {
-              return yield* protocolError(`Pi turn ${interruptInput.providerTurnId} is not active`);
-            }
-            if (clearingTurn !== null) return { status: "unknown" } as const;
-            turn.interrupted = true;
-            clearingTurn = turn;
+            const turn = yield* sessionEventPermit.withPermits(1)(
+              Effect.gen(function* () {
+                const candidate = threadState?.activeTurn ?? null;
+                if (candidate === null && interruptInput.requestRuntimeRestart === true) {
+                  if (pendingWake !== null) yield* stopPendingWake(pendingWake);
+                  return null;
+                }
+                if (candidate?.providerTurn.id !== interruptInput.providerTurnId) {
+                  return yield* protocolError(
+                    `Pi turn ${interruptInput.providerTurnId} is not active`,
+                  );
+                }
+                if (clearingTurn !== null) return null;
+                candidate.interrupted = true;
+                clearingTurn = candidate;
+                return candidate;
+              }),
+            );
+            if (turn === null) return { status: "unknown" } as const;
             const clear = yield* turn.steerQueue
               .clear(connection, interruptInput.interruptCommandId ?? turn.providerTurn.id)
-              .pipe(Effect.ensuring(Effect.sync(() => (clearingTurn = null))));
+              .pipe(
+                Effect.flatMap((outcome) =>
+                  sessionEventPermit.withPermits(1)(
+                    compactionPrompts.clear(turn.providerTurn.id, outcome, finishExodusSteer),
+                  ),
+                ),
+                Effect.ensuring(Effect.sync(() => (clearingTurn = null))),
+              );
             if (
               interruptInput.requestRuntimeRestart === true ||
               turn.settleWhenIdle ||
               turn.activeCompaction !== null ||
               turn.manualCompactInFlight ||
-              nativeCompacting
+              compactionPrompts.compacting
             ) {
               // Generic abort misses manual compaction; terminate so Stop covers /compact and recovery.
               stopRequested = true;

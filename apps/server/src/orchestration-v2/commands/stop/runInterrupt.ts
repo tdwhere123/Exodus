@@ -1,9 +1,11 @@
 import { pendingBackgroundTurnItems } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import {
   isOrchestrationV2WorkActive,
+  type CommandId,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2QueuePause,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
@@ -49,6 +51,27 @@ export function cancelledAppOwnedTask(
     updatedAt: now,
     completionDelivery: { state: "disposed", observedByRunId: null },
   };
+}
+
+function initialSteerClear(
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  commandId: CommandId,
+  effects: ReadonlyArray<PendingOrchestrationEffectV2>,
+): NonNullable<OrchestrationV2QueuePause["hold"]>["steerClear"] {
+  const messageIds = turnItems.flatMap((item) =>
+    item.type === "user_message" &&
+    (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer")
+      ? [item.messageId]
+      : [],
+  );
+  if (messageIds.length === 0) return { status: "reconciled", messageIds };
+  const hasNativeInterrupt = effects.some(
+    (effect) =>
+      effect.commandId === commandId &&
+      effect.request.type === "provider-turn.interrupt" &&
+      effect.request.subagent === undefined,
+  );
+  return { status: hasNativeInterrupt ? "pending" : "unknown", messageIds };
 }
 
 interface RunInterruptDeps {
@@ -563,12 +586,6 @@ export function makeRunInterruptCommands({
       effects,
       stopThreadBackground,
     );
-    const messageIds = projection.turnItems.flatMap((item) =>
-      item.type === "user_message" &&
-      (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer")
-        ? [item.messageId]
-        : [],
-    );
     const now = yield* DateTime.now;
     yield* emitCommandEvent(
       idAllocator,
@@ -585,10 +602,11 @@ export function makeRunInterruptCommands({
           reason: "user_stop",
           runId: command.runId,
           interruptCommandId: command.commandId,
-          steerClear:
-            messageIds.length === 0
-              ? { status: "reconciled", messageIds: [] }
-              : { status: "pending", messageIds },
+          steerClear: initialSteerClear(
+            projection.turnItems,
+            command.commandId,
+            yield* Ref.get(effects),
+          ),
         },
       },
     });

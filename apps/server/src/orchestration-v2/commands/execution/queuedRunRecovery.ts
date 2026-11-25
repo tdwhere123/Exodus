@@ -1,4 +1,4 @@
-import { makeSteerClear, ReturningUserStopSteer } from "../steerClear.ts";
+import { makeSteerClear } from "../steerClear.ts";
 import {
   CommandId,
   type OrchestrationV2CheckpointScope,
@@ -26,6 +26,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { ReturnUnreadSteer } from "../../../exodus/runtime/executionDispatch.ts";
 import {
   isActiveRun,
   type CommandPolicyCapabilityUnsupportedError,
@@ -504,7 +505,7 @@ export function makeQueuedRunRecovery({
         : { scheduledTaskId: message.scheduledTaskId }),
       ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
       ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
-    }).pipe(Effect.provideService(ReturningUserStopSteer, interruptCommandId));
+    }).pipe(Effect.provideService(ReturnUnreadSteer, { runId: run.id, interruptCommandId }));
 
   const requeueUnreadSteers = Effect.fn("Orchestrator.requeueUnreadSteers")(function* (
     threadId: ThreadId,

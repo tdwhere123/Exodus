@@ -56,7 +56,7 @@ describe("main contracts", () => {
     expectRoundTrip(MainSendPayload, {
       botId,
       text: "hello main",
-      heldQueueDisposition: "resume_then_send",
+      heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 2 },
       steerTargetRunId: RunId.make("run-1"),
     });
     expectRoundTrip(MainSendResult, {

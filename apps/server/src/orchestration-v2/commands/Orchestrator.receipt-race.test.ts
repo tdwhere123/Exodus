@@ -5,6 +5,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2Run,
+  type OrchestrationV2HeldQueueDisposition,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -81,7 +82,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
     text: string,
     dispatchMode: "start_immediately" | "queue_after_active",
     selection?: typeof modelSelection,
-    heldQueueDisposition?: "resume_then_send" | "clear_and_send",
+    heldQueueDisposition?: OrchestrationV2HeldQueueDisposition,
   ) =>
     orchestrator.dispatch({
       type: "message.dispatch",
@@ -761,7 +762,10 @@ it.effect.each([0, 2] as const)(
       assert.deepEqual(yield* readRuns, queuedBefore);
       assert.deepEqual(yield* orchestrator.dispatch(stop), { ...accepted, replayed: true });
       assert.deepEqual(yield* projections.getThreadShell(threadId), shell);
-      const choice = count === 0 ? "clear_and_send" : "resume_then_send";
+      const choice = {
+        action: count === 0 ? "clear_and_send" : "resume_then_send",
+        expectedPauseVersion: 1,
+      } as const;
       const resumed = yield* send("new", "start_immediately", undefined, choice);
       assert.equal((yield* projections.getThread(threadId)).queuePause?.hold, null);
       assert.deepEqual(yield* send("new", "start_immediately", undefined, choice), {
@@ -787,7 +791,10 @@ it.effect("clear and send cancels retained runs in the send receipt", () =>
       commandId: CommandId.make("stop:clear"),
       runId: (yield* readRun("target")).id,
     });
-    const receipt = yield* send("replacement", "start_immediately", undefined, "clear_and_send");
+    const receipt = yield* send("replacement", "start_immediately", undefined, {
+      action: "clear_and_send",
+      expectedPauseVersion: 1,
+    });
     assert.equal((yield* readRun("retained")).status, "cancelled");
     assert.equal((yield* readRun("replacement")).status, "starting");
     assert.isTrue(
@@ -800,6 +807,48 @@ it.effect("clear and send cancels retained runs in the send receipt", () =>
     );
     assert.isTrue(receipt.storedEvents.some(({ event }) => event.type === "run.created"));
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["clear_and_send", "resume_then_send"] as const)(
+  "rejects a delayed %s without changing the newer pause or its queue",
+  (action) =>
+    Effect.gen(function* () {
+      const { threadId, orchestrator, projections, send, readRun, readRuns } =
+        yield* makeQueueThread();
+      yield* send("first", "start_immediately");
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        threadId,
+        commandId: CommandId.make("stop:first"),
+        runId: (yield* readRun("first")).id,
+      });
+      const { queuePause: firstPause } = yield* projections.getThread(threadId);
+      assert.isDefined(firstPause);
+      const expectedPauseVersion = firstPause!.version;
+      yield* send("second", "start_immediately", undefined, {
+        action: "resume_then_send",
+        expectedPauseVersion,
+      });
+      yield* send("retained", "queue_after_active");
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        threadId,
+        commandId: CommandId.make("stop:second"),
+        runId: (yield* readRun("second")).id,
+      });
+      const { queuePause: secondPause } = yield* projections.getThread(threadId);
+      assert.equal(secondPause?.hold?.interruptCommandId, "stop:second");
+      assert.isAbove(secondPause!.version, expectedPauseVersion);
+      const before = yield* readRuns;
+      const stale = yield* send("delayed", "start_immediately", undefined, {
+        action,
+        expectedPauseVersion,
+      }).pipe(Effect.flip);
+      assert.match(String(stale.cause), /user-stop pause has changed/);
+      assert.deepEqual((yield* projections.getThread(threadId)).queuePause, secondPause);
+      assert.deepEqual(yield* readRuns, before);
+      assert.equal((yield* readRun("retained")).status, "queued");
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("serializes a queued edit and cancel against the claim of the same item", () =>
