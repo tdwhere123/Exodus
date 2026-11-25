@@ -37,6 +37,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
+import { StartWorkerToolName } from "../mcp/tools.ts";
 
 import { isActiveRun } from "../../orchestration-v2/policy/CommandPolicy.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
@@ -129,6 +130,7 @@ export function resolveMainAllowedToolIds(
     ToolId.make("mcp__exodus__tool_search"),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfAgreementToolName)),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfHabitsToolName)),
+    ToolId.make(StartWorkerToolName),
     ...(isMainBot ? [ToolId.make(CreateBotsToolName)] : []),
   ];
   return [...new Set(projectId === null ? baseTools : [...PROJECT_DEFAULT_TOOL_IDS, ...baseTools])];
