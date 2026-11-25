@@ -21,6 +21,7 @@ const Cursor = Schema.fromJsonString(Schema.Tuple([SourceId, Revision, NonNegati
 const encodeCursor = Schema.encodeSync(Cursor);
 const decodeCursor = Schema.decodeUnknownOption(Cursor);
 const decodeSource = Schema.decodeUnknownEffect(SourceRef);
+const decodeMetadataJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 function sourceOwner(ownerKind: string, ownerId: string) {
   switch (ownerKind) {
@@ -32,6 +33,8 @@ function sourceOwner(ownerKind: string, ownerId: string) {
       return { kind: ownerKind, projectId: ownerId };
     case "restricted_work":
       return { kind: ownerKind, workItemId: ownerId };
+    case "user_private":
+      return { kind: ownerKind };
   }
 }
 
@@ -45,6 +48,8 @@ function sourceLocator(nativeKind: string, scopeId: string, nativeId: string) {
       return { kind: nativeKind, projectId: scopeId, path: nativeId };
     case "work_artifact":
       return { kind: nativeKind, workItemId: scopeId, artifactId: nativeId };
+    case "environment_event":
+      return { kind: nativeKind, subscriptionId: scopeId, eventId: nativeId };
   }
 }
 
@@ -83,11 +88,13 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     readonly publicationStatus: string;
     readonly createdAt: string;
     readonly deletedAt: string | null;
+    readonly metadataJson: string | null;
   }>`
     SELECT source_id AS sourceId, owner_kind AS ownerKind, owner_id AS ownerId,
            native_kind AS nativeKind, native_scope_id AS nativeScopeId, native_id AS nativeId,
            author_kind AS authorKind, author_bot_id AS authorBotId, revision, digest,
-           publication_status AS publicationStatus, created_at AS createdAt, deleted_at AS deletedAt
+           publication_status AS publicationStatus, created_at AS createdAt, deleted_at AS deletedAt,
+           metadata_json AS metadataJson
     FROM exodus_source_refs WHERE source_id = ${sourceId}
   `.pipe(NodeSqliteClient.readOnly);
   if (row === undefined) return undefined;
@@ -100,6 +107,7 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     nativeId,
     authorKind,
     authorBotId,
+    metadataJson,
     ...ref
   } = row;
   return yield* decodeSource({
@@ -107,6 +115,7 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     owner: sourceOwner(ownerKind, ownerId),
     locator: sourceLocator(nativeKind, nativeScopeId, nativeId),
     author: sourceAuthor(authorKind, authorBotId),
+    ...(metadataJson === null ? {} : { metadata: yield* decodeMetadataJson(metadataJson) }),
   });
 });
 
@@ -169,6 +178,7 @@ export const openSourceReader = Effect.fn("ExodusSourceReader.open")(function* (
     return {
       kind: "page",
       source: { sourceId: sourceRef, revision },
+      ...(current.source.metadata === undefined ? {} : { metadata: current.source.metadata }),
       text,
       nextCursor: hasMore
         ? SourcePageCursor.make(

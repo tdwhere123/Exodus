@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { Revision, SourceId } from "@exodus/contracts/exodus";
+import { Revision, SourceId, type SourceResourceMetadata } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -20,7 +20,8 @@ import {
   sourceId,
   threadId,
 } from "../authorization/Authorization.testkit.ts";
-import { openSourceReader } from "./SourceReader.ts";
+import { lookupFormalSource, openSourceReader } from "./SourceReader.ts";
+import { createFormalSource, reviseFormalSource, tombstoneFormalSource } from "./sourceStore.ts";
 
 const time = "2026-11-20T00:00:00.000Z";
 
@@ -131,6 +132,89 @@ it.effect("refuses a restricted work artifact before reading its formal body", (
       { kind: "unauthorized" },
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "returns resource metadata at the authorized revision and keeps tombstones immutable",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      yield* grantProject("grant-media-project");
+      const metadata = {
+        resourceKind: "image",
+        mimeType: "image/png",
+        byteSize: 1024,
+        location: { kind: "managed_attachment", attachmentId: "attachment:diagram" },
+      } satisfies SourceResourceMetadata;
+      const source = {
+        sourceId,
+        revision: Revision.make(1),
+        owner: { kind: "project", projectId: projectA },
+        locator: { kind: "project_file", projectId: projectA, path: "diagram.png" },
+        digest: "image-digest",
+        author: { kind: "user" },
+        publicationStatus: "committed",
+        createdAt: time,
+        metadata,
+      } as const;
+      yield* sql`
+        CREATE TABLE formal_body (id TEXT PRIMARY KEY, revision INTEGER, digest TEXT, body TEXT) STRICT
+      `;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* createFormalSource(source);
+          yield* sql`INSERT INTO formal_body VALUES ('diagram.png', 1, 'image-digest', 'Original caption')`;
+        }),
+      );
+      assert.deepEqual(yield* lookupFormalSource(sourceId), { ...source, deletedAt: null });
+      const { reader } = yield* openFormalReader(mainCaller);
+      const request = { sourceRef: sourceId, revision: source.revision, cursor: null, limit: 32 };
+      assert.deepEqual(yield* reader.read(request), {
+        kind: "page",
+        source: { sourceId, revision: source.revision },
+        text: "Original caption",
+        nextCursor: null,
+        metadata,
+      });
+
+      const updatedMetadata = { ...metadata, byteSize: 2048 };
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          assert.isTrue(
+            yield* reviseFormalSource({
+              ...source,
+              digest: "next-digest",
+              metadata: updatedMetadata,
+            }),
+          );
+          yield* sql`
+          UPDATE formal_body SET revision = 2, digest = 'next-digest', body = 'Updated caption'
+          WHERE id = 'diagram.png'
+        `;
+        }),
+      );
+      assert.isFalse(yield* reviseFormalSource(source));
+      assert.deepEqual(yield* reader.read(request), { kind: "revision_mismatch" });
+      const revision = Revision.make(2);
+      assert.deepEqual(yield* reader.read({ ...request, revision }), {
+        kind: "page",
+        source: { sourceId, revision },
+        text: "Updated caption",
+        nextCursor: null,
+        metadata: updatedMetadata,
+      });
+
+      assert.isFalse(
+        yield* tombstoneFormalSource({ sourceId, revision: source.revision, deletedAt: time }),
+      );
+      assert.isTrue(yield* tombstoneFormalSource({ sourceId, revision, deletedAt: time }));
+      assert.isFalse(yield* reviseFormalSource({ ...source, revision }));
+      yield* Effect.flip(
+        sql`UPDATE exodus_source_refs SET deleted_at = NULL WHERE source_id = ${sourceId}`,
+      );
+      assert.deepEqual(yield* reader.read({ ...request, revision }), { kind: "deleted" });
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("refuses a Room binding that asks for a bot-private source", () =>

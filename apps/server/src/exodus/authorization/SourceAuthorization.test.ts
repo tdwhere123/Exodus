@@ -9,6 +9,7 @@ import {
   Revision,
   SourceId,
   WorkItemId,
+  type SourceOwner,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,7 +18,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../../config.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
-import { openSourceReader } from "../sources/SourceReader.ts";
+import { lookupFormalSource, openSourceReader } from "../sources/SourceReader.ts";
+import { createFormalSource } from "../sources/sourceStore.ts";
 import { seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
 import {
   appendRetryAttemptInTx,
@@ -50,6 +52,190 @@ import {
   workerCaller,
 } from "./Authorization.testkit.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
+
+const observedAt = "2026-11-20T00:00:00.000Z";
+
+const environmentSource = (owner: SourceOwner, eventId: string) =>
+  ({
+    sourceId: SourceId.make(`source:${eventId}`),
+    revision: Revision.make(1),
+    owner,
+    locator: { kind: "environment_event", subscriptionId: "subscription", eventId },
+    digest: "event-digest",
+    author: { kind: "system" },
+    publicationStatus: "committed",
+    createdAt: observedAt,
+  }) as const;
+
+it.effect("denies user-private sources to every execution binding before reading the body", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedRoomMember();
+    yield* seedWorker();
+    const fork = caller({
+      ...mainCaller,
+      kind: "bot_fork",
+      bindingId: BindingId.make("binding:fork"),
+      conversationId: ConversationId.make("conversation:fork"),
+      threadId: ThreadId.make("thread:fork"),
+    });
+    yield* insertConversation(fork.conversationId, "fork", botId, null);
+    yield* insertBinding(fork);
+    const event = environmentSource({ kind: "user_private" }, "private-event");
+    const note = {
+      ...event,
+      sourceId: SourceId.make("source:private-note"),
+      locator: { kind: "thread_message", threadId, messageId: MessageId.make("private-note") },
+      author: { kind: "user" },
+    } as const;
+    const auth = yield* SourceAuthorization.SourceAuthorization;
+    for (const source of [event, note]) {
+      yield* createFormalSource(source);
+      const stored = yield* lookupFormalSource(source.sourceId);
+      if (stored === undefined) return yield* Effect.die("Expected a stored private SourceRef");
+      assert.deepEqual(stored, { ...source, deletedAt: null });
+      for (const binding of [mainCaller, roomCaller, fork, workerCaller]) {
+        assert.deepEqual(yield* auth.authorizeSourceRead(binding, stored), {
+          decision: "deny",
+          reason: "source_scope_denied",
+        });
+        const reader = yield* openSourceReader({
+          caller: binding,
+          readBodyPage: () => Effect.die("A Bot received user-private content"),
+        });
+        assert.deepEqual(
+          yield* reader.read({
+            sourceRef: stored.sourceId,
+            revision: stored.revision,
+            cursor: null,
+            limit: 16,
+          }),
+          { kind: "unauthorized" },
+        );
+      }
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "records a project dependency for environment events and denies immediately after revoke",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      const source = environmentSource({ kind: "project", projectId: projectB }, "project-event");
+      yield* createFormalSource(source);
+      const reader = yield* openSourceReader({
+        caller: mainCaller,
+        readBodyPage: (ref) =>
+          Effect.succeed({
+            kind: "page",
+            text: ref.locator.kind === "environment_event" ? ref.locator.eventId : "",
+            hasMore: false,
+          }),
+      });
+      const request = {
+        sourceRef: source.sourceId,
+        revision: source.revision,
+        cursor: null,
+        limit: 32,
+      };
+      assert.deepEqual(yield* reader.read(request), { kind: "unauthorized" });
+      yield* grantProject("grant-event-project", { projectId: projectB });
+      assert.deepEqual(yield* reader.read(request), {
+        kind: "page",
+        source: { sourceId: source.sourceId, revision: source.revision },
+        text: "project-event",
+        nextCursor: null,
+      });
+      assert.deepEqual(
+        yield* sql`SELECT project_id FROM exodus_binding_source_dependencies WHERE binding_id = ${mainCaller.bindingId}`,
+        [{ project_id: projectB }],
+      );
+      yield* revokeProject("revoke-event-project", { projectId: projectB });
+      assert.deepEqual(yield* reader.read(request), { kind: "unauthorized" });
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("requires both active Room membership and a live binding to read a Room event", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    yield* seedOtherBot();
+    yield* seedRoomMember();
+    yield* sql`
+      INSERT INTO exodus_rooms (
+        room_id, conversation_id, name, coordinator_bot_id, revision, created_at, updated_at
+      ) VALUES (${roomId}, ${roomCaller.conversationId}, 'Room', ${otherCaller.botId}, 1, ${observedAt}, ${observedAt})
+    `;
+    const source = environmentSource({ kind: "room", roomId }, "room-event");
+    yield* createFormalSource(source);
+    const stored = yield* lookupFormalSource(source.sourceId);
+    if (stored === undefined) return yield* Effect.die("Expected a stored Room SourceRef");
+    const auth = yield* SourceAuthorization.SourceAuthorization;
+    const denied = { decision: "deny", reason: "room_membership_denied" } as const;
+    assert.deepEqual(yield* auth.authorizeSourceRead(roomCaller, stored), denied);
+    yield* sql`
+      INSERT INTO exodus_room_members (room_id, bot_id, status, revision, joined_at, updated_at)
+      VALUES (${roomId}, ${botId}, 'active', 1, ${observedAt}, ${observedAt}),
+             (${roomId}, ${otherCaller.botId}, 'active', 1, ${observedAt}, ${observedAt})
+    `;
+    assert.deepEqual(yield* auth.authorizeSourceRead(roomCaller, stored), {
+      decision: "allow",
+      subject: "exodus",
+    });
+    assert.deepEqual(yield* auth.authorizeSourceRead(mainCaller, stored), denied);
+    yield* sql`
+      UPDATE exodus_room_members SET status = 'removed', revision = 2, removed_at = ${observedAt}
+      WHERE room_id = ${roomId} AND bot_id = ${botId}
+    `;
+    assert.deepEqual(yield* auth.authorizeSourceRead(roomCaller, stored), denied);
+    yield* sql`
+      UPDATE exodus_room_members SET status = 'active', revision = 3, removed_at = NULL
+      WHERE room_id = ${roomId} AND bot_id = ${botId}
+    `;
+    yield* sql`
+      UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'test'
+      WHERE binding_id = ${roomCaller.bindingId}
+    `;
+    assert.deepEqual(yield* auth.authorizeSourceRead(roomCaller, stored), {
+      decision: "deny",
+      reason: "binding_invalidated",
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("requires a live grant for the project behind an otherwise readable resource", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedOtherBot();
+    yield* seedRoomMember();
+    const event = environmentSource({ kind: "bot_private", botId }, "bot-event");
+    const source = {
+      ...event,
+      deletedAt: null,
+      metadata: {
+        resourceKind: "document",
+        mimeType: "text/plain",
+        byteSize: 10,
+        location: { kind: "project_relative", projectId: projectB, relativePath: "report.txt" },
+      },
+    } as const;
+    const auth = yield* SourceAuthorization.SourceAuthorization;
+    const denied = { decision: "deny", reason: "source_scope_denied" } as const;
+    assert.deepEqual(yield* auth.authorizeSourceRead(mainCaller, source), {
+      decision: "deny",
+      reason: "project_grant_missing",
+    });
+    yield* grantProject("grant-resource-project", { projectId: projectB });
+    assert.deepEqual(yield* auth.authorizeSourceRead(mainCaller, source), {
+      decision: "allow",
+      subject: "exodus",
+    });
+    assert.deepEqual(yield* auth.authorizeSourceRead(otherCaller, source), denied);
+    assert.deepEqual(yield* auth.authorizeSourceRead(roomCaller, source), denied);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("denies a scratch binding after its backing thread moves even before invalidation", () =>
   Effect.gen(function* () {
@@ -461,6 +647,11 @@ it.effect("revokes cross-project Worker results and dependent bindings", () =>
     assert.deepEqual(yield* authorization.authorizeSourceRead(retry, result), allowed);
     assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, result), denied);
     assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, result), denied);
+    const event = { ...environmentSource(result.owner, "work-event"), deletedAt: null };
+    yield* createFormalSource(event);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, event), allowed);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(retry, event), allowed);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, event), denied);
     assert.deepEqual(
       yield* authorization.authorizeSourceRead(mainCaller, {
         ...result,
@@ -473,6 +664,7 @@ it.effect("revokes cross-project Worker results and dependent bindings", () =>
     assert.deepEqual(yield* authorization.authorizeSourceRead(retry, result), denied);
     yield* revokeProject("revoke-target-project", { projectId: projectB });
     assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, result), denied);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, event), denied);
     assert.deepEqual(
       yield* sql`
       SELECT status FROM exodus_execution_bindings WHERE binding_id = ${mainCaller.bindingId}
