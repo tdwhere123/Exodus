@@ -57,6 +57,24 @@ interface PiSessionConnectionOptions {
   readonly protocolError: (detail: string) => ProviderAdapterProtocolError;
 }
 
+const mapOpenSessionCacheFs =
+  (
+    fileSystem: FileSystem.FileSystem,
+    providerSessionId: PiSessionConnectionOptions["input"]["providerSessionId"],
+  ) =>
+  <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
+    effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.mapError(
+        (cause) =>
+          new ProviderAdapterOpenSessionError({
+            driver: PI_DRIVER_KIND,
+            providerSessionId,
+            cause,
+          }),
+      ),
+    );
+
 // Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
 export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   input,
@@ -73,18 +91,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   protocolError,
 }: PiSessionConnectionOptions) {
   const { execution } = input;
-  const provideCacheFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
-    effect.pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterOpenSessionError({
-            driver: PI_DRIVER_KIND,
-            providerSessionId: input.providerSessionId,
-            cause,
-          }),
-      ),
-    );
+  const provideCacheFs = mapOpenSessionCacheFs(fileSystem, input.providerSessionId);
   // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
   const extensionPath = yield* provideCacheFs(
     materializePiT3McpExtension(host.paths.providerStatusCacheDir),

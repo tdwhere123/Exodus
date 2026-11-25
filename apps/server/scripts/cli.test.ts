@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -14,6 +15,8 @@ it.layer(NodeServices.layer)("apps/server/scripts/cli.ts publish", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const hostEnv = yield* HostProcess.Environment;
+      const nodePath = yield* HostProcess.ExecutablePath;
       const cliPath = yield* path.fromFileUrl(CLI_SCRIPT);
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-server-cli-publish-" });
       const packagesDir = path.join(root, "npm-packages");
@@ -32,12 +35,12 @@ it.layer(NodeServices.layer)("apps/server/scripts/cli.ts publish", (it) => {
         Effect.gen(function* () {
           const child = yield* spawner.spawn(
             ChildProcess.make(
-              process.execPath,
+              nodePath,
               [cliPath, "publish", "--packages-dir", packagesDir, ...args],
               {
                 env: {
-                  ...process.env,
-                  PATH: `${binDir}:${process.env.PATH ?? ""}`,
+                  ...hostEnv,
+                  PATH: `${binDir}:${hostEnv.PATH ?? ""}`,
                 },
                 stdout: "pipe",
                 stderr: "pipe",

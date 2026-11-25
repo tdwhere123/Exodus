@@ -4,8 +4,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@exodus/shared/Net";
 import {
-  canonicalStatePath,
-  isPathWithin,
+  isIsolatedDevHome,
   resolveGitWorktreePath,
   resolveWorktreeT3Home,
 } from "@exodus/shared/devHome";
@@ -286,41 +285,6 @@ const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
   return path.resolve(baseDir);
 });
 
-const isIsolatedDevHome = Effect.fn("dev-runner.isIsolatedDevHome")(
-  function* (baseDir: string) {
-    const path = yield* Path.Path;
-    const home = yield* HostProcess.HomeDirectory;
-    const exodusHome = path.resolve(home, ".exodus");
-    const exodusState = path.join(exodusHome, "userdata");
-    const upstreamHome = path.resolve(home, ".t3");
-    const stateDir = path.join(baseDir, "userdata");
-    const isProtected = (candidate: string, upstream: string, exodus: string, state: string) =>
-      path.relative(exodus, candidate) === "" ||
-      isPathWithin(path, state, candidate) ||
-      isPathWithin(path, upstream, candidate);
-    if (isProtected(baseDir, upstreamHome, exodusHome, exodusState)) return false;
-    const [
-      canonicalBase,
-      canonicalState,
-      canonicalUpstream,
-      canonicalExodus,
-      canonicalExodusState,
-    ] = yield* Effect.all([
-      canonicalStatePath(baseDir),
-      canonicalStatePath(stateDir),
-      canonicalStatePath(upstreamHome),
-      canonicalStatePath(exodusHome),
-      canonicalStatePath(exodusState),
-    ]);
-    return [canonicalBase, canonicalState].every(
-      (candidate) =>
-        !isProtected(candidate, upstreamHome, exodusHome, exodusState) &&
-        !isProtected(candidate, canonicalUpstream, canonicalExodus, canonicalExodusState),
-    );
-  },
-  (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
-);
-
 interface CreateDevRunnerEnvInput {
   readonly mode: DevMode;
   readonly baseEnv: NodeJS.ProcessEnv;
@@ -367,7 +331,10 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       `http://${isDesktopMode ? DESKTOP_DEV_LOOPBACK_HOST : "localhost"}:${webPort}`,
   };
 
-  if (resolvedBaseDir !== undefined && (yield* isIsolatedDevHome(resolvedBaseDir))) {
+  if (
+    resolvedBaseDir !== undefined &&
+    (yield* isIsolatedDevHome(resolvedBaseDir, yield* HostProcess.HomeDirectory))
+  ) {
     output.EXODUS_HOME = resolvedBaseDir;
   } else {
     delete output.EXODUS_HOME;

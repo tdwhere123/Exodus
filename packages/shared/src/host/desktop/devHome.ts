@@ -33,6 +33,40 @@ export const canonicalStatePath = Effect.fn("devHome.canonicalStatePath")(functi
   );
 });
 
+export const isIsolatedDevHome = Effect.fn("devHome.isIsolatedDevHome")(
+  function* (baseDir: string, home: string) {
+    const path = yield* Path.Path;
+    const exodusHome = path.resolve(home, ".exodus");
+    const exodusState = path.join(exodusHome, "userdata");
+    const upstreamHome = path.resolve(home, ".t3");
+    const stateDir = path.join(baseDir, "userdata");
+    const isProtected = (candidate: string, upstream: string, exodus: string, state: string) =>
+      path.relative(exodus, candidate) === "" ||
+      isPathWithin(path, state, candidate) ||
+      isPathWithin(path, upstream, candidate);
+    if (isProtected(baseDir, upstreamHome, exodusHome, exodusState)) return false;
+    const [
+      canonicalBase,
+      canonicalState,
+      canonicalUpstream,
+      canonicalExodus,
+      canonicalExodusState,
+    ] = yield* Effect.all([
+      canonicalStatePath(baseDir),
+      canonicalStatePath(stateDir),
+      canonicalStatePath(upstreamHome),
+      canonicalStatePath(exodusHome),
+      canonicalStatePath(exodusState),
+    ]);
+    return [canonicalBase, canonicalState].every(
+      (candidate) =>
+        !isProtected(candidate, upstreamHome, exodusHome, exodusState) &&
+        !isProtected(candidate, canonicalUpstream, canonicalExodus, canonicalExodusState),
+    );
+  },
+  (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
+);
+
 // Match worktrees/<name>; bare repos and GIT_COMMON_DIR need not use a directory named .git.
 const pointsAtLinkedWorktree = (gitFileContents: string, path: Path.Path): boolean => {
   const gitdir = gitFileContents

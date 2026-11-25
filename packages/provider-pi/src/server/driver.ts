@@ -78,6 +78,26 @@ const withInstanceIdentity =
     continuation: { groupKey: input.continuationGroupKey },
   });
 
+const makePiMaintenanceResolver = (
+  binaryPath: string,
+  processEnv: NodeJS.ProcessEnv,
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  fileSystem: FileSystem.FileSystem,
+  pathService: Path.Path,
+) =>
+  usesPinnedPiRuntime(binaryPath)
+    ? Effect.succeed(() => Effect.succeed(PINNED_MAINTENANCE))
+    : makeCachedProviderMaintenanceResolution(
+        resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
+          binaryPath,
+          env: processEnv,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, pathService),
+        ),
+      );
+
 export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
   metadata: {
@@ -119,18 +139,13 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       continuationGroupKey: continuationIdentity.continuationKey,
     });
     const effectiveConfig = { ...config, enabled } satisfies PiSettings;
-    const resolveMaintenance = usesPinnedPiRuntime(effectiveConfig.binaryPath)
-      ? () => Effect.succeed(PINNED_MAINTENANCE)
-      : yield* makeCachedProviderMaintenanceResolution(
-          resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
-            binaryPath: effectiveConfig.binaryPath,
-            env: processEnv,
-          }).pipe(
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, pathService),
-          ),
-        );
+    const resolveMaintenance = yield* makePiMaintenanceResolver(
+      effectiveConfig.binaryPath,
+      processEnv,
+      spawner,
+      fileSystem,
+      pathService,
+    );
 
     const orchestrationAdapter = yield* PiAdapterV2Driver.create({
       instanceId,
