@@ -32,6 +32,7 @@ import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readBotById } from "../bots/botStore.ts";
 import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import { hasActiveProjectGrantInTx } from "../main/mainStore.ts";
+import { publishMainUserMessage } from "../sources/mainMessageSources.ts";
 import { writeBringBackConclusionInTx } from "./forkBringBack.ts";
 import { selectForkSummaryContinuationInTx } from "./forkHandoff.ts";
 import {
@@ -43,6 +44,7 @@ import {
   type ForkBindingRow,
   insertForkConversationAndBindingInTx,
   insertForkRowAndBuildChangesInTx,
+  readFailedNativeForkTransferInTx,
   readForkAndBindingInTx,
   readOriginBindingInTx,
   readOriginConversationMetaInTx,
@@ -94,7 +96,14 @@ const mapWriteErrors = <A, E>(
 ): ForkCommandWrite extends Effect.Effect<infer _W, infer Err, SqlClient.SqlClient>
   ? Effect.Effect<A, Err, SqlClient.SqlClient>
   : never =>
-  effect.pipe(Effect.mapError((error) => (isPrecondition(error) ? error : internalFault))) as never;
+  effect.pipe(
+    Effect.tapError((error) =>
+      isPrecondition(error)
+        ? Effect.void
+        : Effect.logError("Exodus fork command write failed", error),
+    ),
+    Effect.mapError((error) => (isPrecondition(error) ? error : internalFault)),
+  ) as never;
 
 function toOutcome<A>(
   value: A,
@@ -407,7 +416,9 @@ export const handleUpdateForkModelOverride = (envelope: CommandEnvelope): ForkCo
       if (
         loaded === undefined ||
         loaded.fork.status === "archived" ||
-        loaded.fork.status === "failed"
+        loaded.fork.status === "failed" ||
+        (loaded.fork.mode === "native_fork" &&
+          (yield* readFailedNativeForkTransferInTx(sql, loaded.fork.threadId)) !== undefined)
       ) {
         return yield* Effect.fail(targetInvalidated);
       }
@@ -454,7 +465,12 @@ export const handleForkSendMessage = (envelope: CommandEnvelope): ForkCommandWri
       }
       const sql = yield* SqlClient.SqlClient;
       const loaded = yield* readForkAndBindingInTx(sql, payload.forkConversationId);
-      if (loaded === undefined || loaded.fork.status !== "active") {
+      if (
+        loaded === undefined ||
+        loaded.fork.status !== "active" ||
+        (loaded.fork.mode === "native_fork" &&
+          (yield* readFailedNativeForkTransferInTx(sql, loaded.fork.threadId)) !== undefined)
+      ) {
         return yield* Effect.fail(targetInvalidated);
       }
       const bot = yield* readBotById(loaded.fork.botId);
@@ -496,6 +512,15 @@ export const handleForkSendMessage = (envelope: CommandEnvelope): ForkCommandWri
         heldQueueDisposition: payload.heldQueueDisposition,
         context,
       });
+      if (payload.text.trim().length > 0) {
+        yield* publishMainUserMessage({
+          botId: bot.botId,
+          threadId: loaded.binding.threadId,
+          messageId: dispatch.result.messageId,
+          text: payload.text,
+          createdAt: dispatch.effect.snapshot.createdAt,
+        });
+      }
       const encoded = yield* encodeSendResult(dispatch.result).pipe(
         Effect.mapError(() => internalFault),
       );

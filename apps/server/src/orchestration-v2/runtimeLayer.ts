@@ -8,6 +8,7 @@ import * as BotService from "../exodus/bots/BotService.ts";
 import * as ChapterService from "../exodus/chapters/chapterService.ts";
 import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../exodus/context/personaLoader.ts";
+import * as ForkService from "../exodus/fork/forkService.ts";
 import * as MainService from "../exodus/main/MainService.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
 import * as ExodusRuntimeAdapter from "../exodus/runtime/ExodusRuntimeAdapter.ts";
@@ -421,6 +422,17 @@ const layerWorkService = WorkerService.layer.pipe(
     ),
   ),
 );
+const layerForkService = ForkService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerCommandAdmission,
+      layerOrchestratorProvided,
+      layerSourceAuthorization,
+      layerManagedProjectFoldersProvided,
+      layerRuntimePolicyProvided,
+    ),
+  ),
+);
 const layerRoomDeliveryDispatch = CommandDispatch.layerRoomDeliveryDispatch.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -460,6 +472,7 @@ export const layerProduction = Layer.mergeAll(
   CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
   layerWorkService,
   layerWorkerReconciler,
+  layerForkService,
   layerExodusMain,
   BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
   WorktreeBranchSync.layer.pipe(

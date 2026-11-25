@@ -372,20 +372,69 @@ export const updateForkStatusInTx = Effect.fn("ExodusForkStore.updateStatus")(fu
   },
 ) {
   const nextVersion = EntityVersion.make(input.expectedVersion + 1);
-  const rows = yield* sql<{ readonly forkConversationId: string }>`
+  const rows = yield* sql<{ readonly bindingId: BindingId }>`
     UPDATE exodus_forks
     SET status = ${input.status}, failure_reason = ${input.failureReason},
         version = ${nextVersion}, updated_at = ${input.now}
     WHERE fork_conversation_id = ${input.forkConversationId}
       AND version = ${input.expectedVersion}
-    RETURNING fork_conversation_id AS forkConversationId
+    RETURNING binding_id AS bindingId
   `;
-  if (rows.length !== 1) return undefined;
+  const updated = rows[0];
+  if (updated === undefined) return undefined;
+  if (input.status === "failed") {
+    yield* sql`
+      UPDATE exodus_execution_bindings
+      SET status = 'invalidated',
+          invalidation_reason = 'native_fork_failed',
+          version = version + 1,
+          updated_at = ${input.now}
+      WHERE binding_id = ${updated.bindingId}
+        AND status = 'valid'
+    `;
+  }
   const loaded = yield* readForkAndBindingInTx(sql, input.forkConversationId);
   return loaded === undefined
     ? undefined
     : { fork: loaded.fork, changes: [forkProjectionChange(loaded.fork)] };
 });
+
+export const readFailedNativeForkTransferInTx = Effect.fn(
+  "ExodusForkStore.readFailedNativeForkTransfer",
+)(function* (sql: SqlClient.SqlClient, threadId: ThreadId) {
+  const [transfer] = yield* sql<{ readonly status: string; readonly error: string | null }>`
+    SELECT status, json_extract(payload_json, '$.error') AS error
+    FROM orchestration_v2_projection_context_transfers
+    WHERE target_thread_id = ${threadId} AND type = 'fork'
+    ORDER BY updated_at DESC, context_transfer_id DESC
+    LIMIT 1
+  `;
+  return transfer?.status === "failed" ? (transfer.error ?? "native_fork_failed") : undefined;
+});
+
+export const reconcileNativeForkStatusInTx = Effect.fn("ExodusForkStore.reconcileNativeForkStatus")(
+  function* (sql: SqlClient.SqlClient, forkConversationId: ConversationId, now: string) {
+    const loaded = yield* readForkAndBindingInTx(sql, forkConversationId);
+    if (
+      loaded === undefined ||
+      loaded.fork.mode !== "native_fork" ||
+      loaded.fork.status === "failed" ||
+      loaded.fork.status === "archived"
+    ) {
+      return loaded;
+    }
+    const failureReason = yield* readFailedNativeForkTransferInTx(sql, loaded.fork.threadId);
+    if (failureReason === undefined) return loaded;
+    yield* updateForkStatusInTx(sql, {
+      forkConversationId: loaded.fork.forkConversationId,
+      expectedVersion: loaded.fork.version,
+      status: "failed",
+      failureReason,
+      now,
+    });
+    return yield* readForkAndBindingInTx(sql, forkConversationId);
+  },
+);
 
 export const updateForkModelOverrideInTx = Effect.fn("ExodusForkStore.updateModelOverride")(
   function* (

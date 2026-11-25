@@ -13,7 +13,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readCompactionRecordsByBinding } from "../chapters/chapterStore.ts";
-import { authorizePinnedSource } from "../context/dynamicContext.ts";
+import { authorizePinnedSource, authorizeSummaryOriginBinding } from "../context/dynamicContext.ts";
 import {
   MAX_HANDOFF_EXCHANGES,
   pinSource,
@@ -73,6 +73,21 @@ const readVerifiedMessageBody = Effect.fn("ExodusForkHandoff.readVerifiedMessage
   return source.digest === mainMessageDigest(row.text) ? row.text : undefined;
 });
 
+const previewOriginBinding = Effect.fn("ExodusForkHandoff.previewOriginBinding")(function* (
+  sql: SqlClient.SqlClient,
+  caller: ExecutionCallerContext,
+  authorization: SourceAuthorization["Service"],
+  bindingId: BindingId,
+) {
+  return yield* sql
+    .withTransaction(
+      authorizeSummaryOriginBinding(caller, authorization, bindingId).pipe(
+        Effect.flatMap((preview) => Effect.fail({ _tag: "preview_rollback", preview } as const)),
+      ),
+    )
+    .pipe(Effect.catchTags({ preview_rollback: ({ preview }) => Effect.succeed(preview) }));
+});
+
 const evaluateOriginCompactions = Effect.fn("ExodusForkHandoff.evaluateCompactions")(function* (
   sql: SqlClient.SqlClient,
   input: {
@@ -109,8 +124,18 @@ const evaluateOriginCompactions = Effect.fn("ExodusForkHandoff.evaluateCompactio
       summaryDroppedReason ??= "unverified_handoff_source";
       continue;
     }
-    const pinned = [];
     let blocked = false;
+    const originStatus = yield* previewOriginBinding(
+      sql,
+      input.targetCaller,
+      input.authorization,
+      record.bindingId,
+    );
+    if (originStatus !== "ok") {
+      summaryDroppedReason ??= originStatus;
+      blocked = true;
+    }
+    const pinned = [];
     for (const source of record.constituentSources) {
       const live = yield* previewPinnedSource(sql, input.targetCaller, input.authorization, source);
       if (typeof live === "string") {

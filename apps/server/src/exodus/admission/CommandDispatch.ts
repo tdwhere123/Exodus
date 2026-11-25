@@ -2,6 +2,7 @@ import {
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
+  ForkUserCommands,
   RemoveRoomMemberPayload,
   RoomRemoveMemberCommand,
   WorkUserCommands,
@@ -23,8 +24,11 @@ import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
+import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { makeBotCommandHandlers } from "../bots/botCommands.ts";
 import { chapterCommandHandlers } from "../chapters/chapterService.ts";
+import { forkCommandHandlers } from "../fork/forkCommands.ts";
+import { ForkService } from "../fork/forkService.ts";
 import { mainCommandHandlers } from "../main/mainCommands.ts";
 import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
@@ -34,10 +38,12 @@ import { roomDeliveryCommandHandlers } from "../rooms/delivery/roomDeliveryComma
 import type { RoomRoutingError } from "../rooms/routing/roomRouting.ts";
 import { interruptRemovedMemberReplies } from "../rooms/timeline/roomMemberInterrupt.ts";
 import { ExodusRuntimeAdapter, MAIN_RUNTIME_COMMANDS } from "../runtime/ExodusRuntimeAdapter.ts";
+import { ExecutionSkillCatalog } from "../runtime/skillResolution.ts";
 import { isSegmentCommand, makeSegmentDispatch } from "../segments/segmentService.ts";
 import { WorkService } from "../work/workService.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
 
+const forkCommands = new Set<string>(ForkUserCommands);
 const workCommands = new Set<string>(WorkUserCommands);
 const decodeRemoveRoomMember = Schema.decodeUnknownOption(RemoveRoomMemberPayload);
 
@@ -141,6 +147,7 @@ export const layerCommandHandlers = Layer.effect(
       ...mainCommandHandlers,
       ...chapterCommandHandlers,
       ...roomCrudCommandHandlers,
+      ...forkCommandHandlers,
     ]);
   }),
 );
@@ -237,16 +244,63 @@ const interruptRemovedMemberWithRuntime = Effect.fn(
   );
 });
 
+const captureForkRuntimeServices = Effect.gen(function* () {
+  return {
+    authorization: Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization)),
+    skillCatalog: Option.getOrUndefined(yield* Effect.serviceOption(ExecutionSkillCatalog)),
+  };
+});
+
+const provideForkFallbackRuntime = Effect.fn("ExodusCommandDispatch.provideForkFallbackRuntime")((
+  write: Parameters<CommandAdmission["Service"]["admit"]>[1],
+  roomRuntime: CapturedRoomRuntime,
+  forkRuntime: Effect.Success<typeof captureForkRuntimeServices>,
+) => {
+  let next = write;
+  if (forkRuntime.authorization !== undefined) {
+    next = next.pipe(Effect.provideService(SourceAuthorization, forkRuntime.authorization));
+  }
+  if (roomRuntime.providerRegistry !== undefined) {
+    next = next.pipe(Effect.provideService(ProviderRegistry, roomRuntime.providerRegistry));
+  }
+  if (roomRuntime.providerInstances !== undefined) {
+    next = next.pipe(
+      Effect.provideService(ProviderInstanceRegistry, roomRuntime.providerInstances),
+    );
+  }
+  if (roomRuntime.runtimePolicy !== undefined) {
+    next = next.pipe(Effect.provideService(RuntimePolicyV2, roomRuntime.runtimePolicy));
+  }
+  if (roomRuntime.managedFolders !== undefined) {
+    next = next.pipe(Effect.provideService(ManagedProjectFolders, roomRuntime.managedFolders));
+  }
+  if (roomRuntime.fileSystem !== undefined) {
+    next = next.pipe(Effect.provideService(FileSystem.FileSystem, roomRuntime.fileSystem));
+  }
+  if (roomRuntime.path !== undefined) {
+    next = next.pipe(Effect.provideService(Path.Path, roomRuntime.path));
+  }
+  if (forkRuntime.skillCatalog !== undefined) {
+    next = next.pipe(Effect.provideService(ExecutionSkillCatalog, forkRuntime.skillCatalog));
+  }
+  return next;
+});
+
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* () {
   const handlers = yield* CommandHandlers;
   const admission = yield* CommandAdmission;
   const adapter = Option.getOrUndefined(yield* Effect.serviceOption(ExodusRuntimeAdapter));
   const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkService));
+  const fork = Option.getOrUndefined(yield* Effect.serviceOption(ForkService));
   const roomDelivery = Option.getOrUndefined(yield* Effect.serviceOption(RoomDeliveryDispatch));
   const dispatchSegment = yield* makeSegmentDispatch();
   const roomRuntime = yield* captureRoomRuntimeServices;
+  const forkRuntime = yield* captureForkRuntimeServices;
 
   return Effect.fn("ExodusCommandDispatch.dispatch")(function* (envelope: CommandEnvelope) {
+    if (fork !== undefined && forkCommands.has(envelope.command)) {
+      return yield* fork.dispatch(envelope);
+    }
     if (work !== undefined && workCommands.has(envelope.command)) {
       return yield* work.dispatch(envelope);
     }
@@ -263,6 +317,19 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
         roomRuntime,
         roomDeliveryHandler,
         envelope,
+      );
+    }
+    if (forkCommands.has(envelope.command)) {
+      const forkHandler =
+        handlers.get(envelope.command) ?? forkCommandHandlers.get(envelope.command);
+      if (forkHandler === undefined) {
+        return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+      }
+      return yield* admission.admit(
+        envelope,
+        Effect.suspend(() =>
+          provideForkFallbackRuntime(forkHandler(envelope), roomRuntime, forkRuntime),
+        ),
       );
     }
     const handler = handlers.get(envelope.command);

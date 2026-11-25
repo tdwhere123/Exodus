@@ -25,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readBotById } from "../bots/botStore.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
+import { mainMessageDigest } from "../sources/mainMessageSources.ts";
 import {
   type ForkBindingRow,
   readForkAndBindingInTx,
@@ -126,6 +127,47 @@ const resolveTargetOriginBindingInTx = Effect.fn("ExodusForkBringBack.resolveTar
   },
 );
 
+const ensureForkReplySourceInTx = Effect.fn("ExodusForkBringBack.ensureForkReplySource")(
+  function* (
+    sql: SqlClient.SqlClient,
+    forkBinding: ForkBindingRow,
+    citedSource: SourceRevisionRef,
+  ) {
+    const prefix = "main-reply:";
+    if (!citedSource.sourceId.startsWith(prefix) || citedSource.revision !== 1) return;
+    const messageId = citedSource.sourceId.slice(prefix.length);
+    if (messageId.length === 0) return;
+    const [reply] = yield* sql<{ readonly text: string; readonly updatedAt: string }>`
+      SELECT json_extract(m.payload_json, '$.text') AS text, m.updated_at AS updatedAt
+      FROM orchestration_v2_projection_messages AS m
+      JOIN orchestration_v2_projection_runs AS r
+        ON r.run_id = m.run_id AND r.thread_id = m.thread_id
+      WHERE m.thread_id = ${forkBinding.threadId}
+        AND m.message_id = ${messageId}
+        AND m.role = 'assistant'
+        AND m.streaming = 0
+        AND r.status = 'completed'
+        AND json_type(m.payload_json, '$.text') = 'text'
+        AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND 12000
+      LIMIT 1
+    `;
+    if (reply === undefined) return;
+    const ownerKind = forkBinding.projectId === null ? "bot_private" : "project";
+    const ownerId = forkBinding.projectId ?? forkBinding.botId;
+    yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, author_bot_id, revision, digest, publication_status, created_at
+      ) VALUES (
+        ${citedSource.sourceId}, ${ownerKind}, ${ownerId}, 'thread_message',
+        ${forkBinding.threadId}, ${messageId}, 'bot', ${forkBinding.botId}, 1,
+        ${mainMessageDigest(reply.text)}, 'committed', ${reply.updatedAt}
+      ) ON CONFLICT (source_id) DO NOTHING
+    `;
+  },
+  Effect.mapError(() => internalFault),
+);
+
 const verifyCitedSourceInTx = Effect.fn("ExodusForkBringBack.verifyCitedSource")(function* (
   sql: SqlClient.SqlClient,
   authorization: SourceAuthorization["Service"],
@@ -133,9 +175,15 @@ const verifyCitedSourceInTx = Effect.fn("ExodusForkBringBack.verifyCitedSource")
   targetBinding: ForkBindingRow,
   citedSource: SourceRevisionRef,
 ) {
-  const formal = yield* lookupFormalSource(citedSource.sourceId).pipe(
+  let formal = yield* lookupFormalSource(citedSource.sourceId).pipe(
     Effect.mapError(() => internalFault),
   );
+  if (formal === undefined) {
+    yield* ensureForkReplySourceInTx(sql, forkBinding, citedSource);
+    formal = yield* lookupFormalSource(citedSource.sourceId).pipe(
+      Effect.mapError(() => internalFault),
+    );
+  }
   if (
     formal === undefined ||
     formal.deletedAt !== null ||
