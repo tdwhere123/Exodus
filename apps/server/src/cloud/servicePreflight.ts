@@ -65,6 +65,15 @@ export function runServicePreflight(input: {
       reason: `Could not read this database to confirm exodus@${version} supports it.`,
     };
   }
+  const incompatible = migrationHistoryConflicts(recorded);
+  if (incompatible.length > 0) {
+    return {
+      status: "blocked",
+      version,
+      reason: `This database has incompatible migration history: ${incompatible.join(", ")}. Open a database created by this release or use a fresh data directory.`,
+    };
+  }
+
   const newer = recorded
     .filter(({ id }) => id > BUILD_MIGRATION_HEAD)
     .map(({ id, name }) => `${id}_${name}`);
@@ -73,15 +82,6 @@ export function runServicePreflight(input: {
       status: "blocked",
       version,
       reason: `This database has migrations that exodus@${version} does not know: ${newer.join(", ")}. A newer build wrote them, and running exodus@${version} on this database is not safe. Stay on the newer release, or wait for a release that includes these migrations.`,
-    };
-  }
-
-  const incompatible = migrationHistoryConflicts(recorded);
-  if (incompatible.length > 0) {
-    return {
-      status: "blocked",
-      version,
-      reason: `This database has incompatible migration history: ${incompatible.join(", ")}. Open a database created by this release or use a fresh data directory.`,
     };
   }
 

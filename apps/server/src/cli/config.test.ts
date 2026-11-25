@@ -219,33 +219,6 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
-  it.effect("refuses a manual web launch when a pre-lock record belongs to a live process", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-preflight-legacy-" });
-      const child = yield* liveProcess;
-      assert(child.pid !== undefined);
-      const stateDir = path.join(baseDir, "userdata");
-      yield* fs.makeDirectory(stateDir, { recursive: true });
-      yield* fs.writeFileString(
-        path.join(stateDir, "server-runtime.json"),
-        yield* encodeUnknownJson({
-          version: 1,
-          pid: child.pid,
-          port: 3773,
-          origin: "http://127.0.0.1:3773",
-          startedAt: "2026-10-01T00:00:00.000Z",
-        }),
-      );
-      const cwd = path.join(baseDir, "project");
-      const result = yield* resolveManualWebLaunch(baseDir, cwd);
-      assert(Result.isFailure(result));
-      expect(result.failure).toContain(`pid ${child.pid}`);
-      expect(yield* fs.exists(cwd)).toBe(false);
-    }),
-  );
-
   it.effect(
     "allows a manual web launch when a lock-aware record's PID was reused by an unrelated process",
     () =>
@@ -283,18 +256,14 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       for (const source of ["flag", "EXODUS_HOME", "default"] as const) {
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-preflight-pair-" });
         const baseDir = source === "default" ? path.join(home, ".exodus") : home;
-        const stateDir = path.join(baseDir, "userdata");
-        yield* fs.makeDirectory(stateDir, { recursive: true });
-        yield* fs.writeFileString(
-          path.join(stateDir, "server-runtime.json"),
-          yield* encodeUnknownJson({
-            version: 1,
-            pid: child.pid,
-            port: 3773,
-            origin: "http://127.0.0.1:3773",
-            startedAt: "2026-10-01T00:00:00.000Z",
-          }),
-        );
+        const owner = yield* acquireOwnership(baseDir);
+        yield* owner.publish({
+          version: 1,
+          pid: child.pid,
+          port: 3773,
+          origin: "http://127.0.0.1:3773",
+          startedAt: "2026-10-01T00:00:00.000Z",
+        });
         const error = yield* resolveServerConfig(
           {
             ...minimalWebFlags(baseDir),

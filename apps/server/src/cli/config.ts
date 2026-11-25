@@ -367,8 +367,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       runtime.value.pid > 0 &&
       runtime.value.pid !== process.pid &&
       isProcessAlive(runtime.value.pid) &&
-      (runtime.value.ownerId === undefined ||
-        isServerOwnershipHeld(derivedPaths.serverRuntimeStatePath))
+      isServerOwnershipHeld(derivedPaths.serverRuntimeStatePath)
     ) {
       // Bare `exodus pair` prefers a linked worktree's `.exodus`, so always name this home.
       const { command: pairCommand } = yield* resolveHostCliCommand("pair", [
