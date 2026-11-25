@@ -1,5 +1,4 @@
 import type { RunId, ThreadId, TurnItemId } from "@exodus/contracts";
-import { MCP_APP_OUTPUT_KEY } from "@exodus/shared/mcpApp";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -466,7 +465,6 @@ export function makeRetainedHistory(sql: SqlClient.SqlClient) {
     WHERE item.thread_id = ${threadId}
       AND item.type = 'dynamic_tool'
       AND (item.payload_json LIKE '%htmlRender%'
-        OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
         OR item.payload_json LIKE '%preview_recording_stop%')
       AND ${runOrdinalBetween("item.run_id", from, through)}
   `,

@@ -13,7 +13,6 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
-import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderAuthService from "../provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstallationGate from "../provider/installation/ProviderInstallationGate.ts";
@@ -373,14 +372,9 @@ const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.laye
   ),
 );
 
-const layerMcpSignInProvided = McpSignIn.layer.pipe(
-  Layer.provide(Layer.merge(layerThreadManagementProvided, layerProviderSessionManagerProvided)),
-);
-
 export const layer = Layer.mergeAll(
   layerCommandOutputHubProvided,
   layerOrchestratorProvided,
-  layerMcpSignInProvided,
   layerThreadManagementProvided,
   layerEffectWorkerProvided,
   layerProviderSessionManagerProvided,

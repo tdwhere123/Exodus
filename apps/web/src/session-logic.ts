@@ -14,20 +14,12 @@ import {
   type ToolActivitySurface,
   type ToolActivityIcon,
   type ToolActivitySource,
-  type ThreadId,
-  type TurnItemId,
 } from "@exodus/contracts";
 import { extractToolActivityPresentation } from "@exodus/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@exodus/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@exodus/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
-import { turnItemDetailRevision } from "@exodus/client-runtime/work-log/item-detail";
-import type { McpAppReference } from "@exodus/shared/mcpApp";
-import {
-  htmlRenderFromToolItem,
-  mcpAppFromToolItem,
-  sentMessageFromToolItem,
-} from "@exodus/shared/toolOutput";
+import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@exodus/shared/toolOutput";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
@@ -132,16 +124,6 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
-    }
-  | {
-      readonly id: string;
-      readonly kind: "mcp-app";
-      readonly createdAt: string;
-      readonly runId: RunId | null;
-      readonly sourceThreadId: ThreadId;
-      readonly itemId: TurnItemId;
-      readonly revision: string;
-      readonly mcpApp: McpAppReference;
     }
   | {
       readonly id: string;
@@ -741,21 +723,6 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       entry: projectedWorkEntry(row, input.resolve ?? m),
       ...attemptMetadata,
     });
-
-    const mcpApp = item.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
-    if (mcpApp !== undefined) {
-      entries.push({
-        id: `mcp-app:${item.id}`,
-        kind: "mcp-app",
-        createdAt,
-        runId: item.runId,
-        sourceThreadId: row.sourceThreadId,
-        itemId: row.sourceItemId,
-        revision: turnItemDetailRevision(item),
-        mcpApp,
-        ...attemptMetadata,
-      });
-    }
   }
 
   const retainedMessageIds = new Set([
@@ -940,9 +907,6 @@ function canRederiveInPlace(
     item.item.type !== "user_message" &&
     item.item.type !== "assistant_message" &&
     item.item.type !== "user_input_request" &&
-    // An app call projects two entries; in-place reuse replaces one.
-    (previousItem.item.type !== "dynamic_tool" ||
-      mcpAppFromToolItem(previousItem.item) === undefined) &&
     ((input.anchoredMessages?.length ?? 0) === 0 ||
       projectedItemCreatedAt(item) === projectedItemCreatedAt(previousItem))
   );

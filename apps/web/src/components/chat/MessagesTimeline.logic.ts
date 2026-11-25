@@ -63,15 +63,12 @@ import {
   type RunAttemptId,
   type RuntimeRequestId,
   RunId,
-  type ThreadId,
-  type TurnItemId,
 } from "@exodus/contracts";
 import type { ThreadRunSummary } from "@exodus/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@exodus/contracts/settings";
 import { resolveExodusMcpToolDefinition } from "@exodus/shared/exodusMcpToolPresentation";
 import { compactDynamicToolOutput } from "@exodus/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@exodus/shared/htmlRender";
-import { mcpAppReferencesEqual, type McpAppReference } from "@exodus/shared/mcpApp";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -90,7 +87,7 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (entry.kind === "html-render" || entry.kind === "sent-message") {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -682,15 +679,6 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       text: string;
-    }
-  | {
-      kind: "mcp-app";
-      id: string;
-      createdAt: string;
-      sourceThreadId: ThreadId;
-      itemId: TurnItemId;
-      revision: string;
-      mcpApp: McpAppReference;
     };
 
 export interface StableMessagesTimelineRowsState {
@@ -865,7 +853,6 @@ function deriveSupersededAttemptFolds(
       (entry.kind === "message" && entry.message.role === "user") ||
       (entry.kind === "event" && entry.projectedItem.item.type === "handoff") ||
       entry.kind === "html-render" ||
-      entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
@@ -1636,7 +1623,7 @@ export function deriveMessagesTimelineRows(
   const timelineEntries = timelineRowEntries(input);
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
-    if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
+    if (entry.kind === "html-render" && entry.runId !== null) {
       embeddedResultRunIds.add(entry.runId);
     }
   }
@@ -2237,19 +2224,6 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         text: timelineEntry.text,
-      });
-      continue;
-    }
-
-    if (timelineEntry.kind === "mcp-app") {
-      nextRows.push({
-        kind: "mcp-app",
-        id: timelineEntry.id,
-        createdAt: timelineEntry.createdAt,
-        sourceThreadId: timelineEntry.sourceThreadId,
-        itemId: timelineEntry.itemId,
-        revision: timelineEntry.revision,
-        mcpApp: timelineEntry.mcpApp,
       });
       continue;
     }
@@ -2855,15 +2829,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
-    }
-
-    case "mcp-app": {
-      const bm = b as typeof a;
-      return (
-        a.createdAt === bm.createdAt &&
-        a.revision === bm.revision &&
-        mcpAppReferencesEqual(a.mcpApp, bm.mcpApp)
-      );
     }
 
     case "event":

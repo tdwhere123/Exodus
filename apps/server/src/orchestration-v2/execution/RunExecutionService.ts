@@ -34,7 +34,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
@@ -42,7 +41,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
-import * as McpAppModelContext from "../../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as CheckpointService from "../checkpoints/CheckpointService.ts";
@@ -713,7 +711,6 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const mcpAppModelContext = yield* Effect.serviceOption(McpAppModelContext.McpAppModelContext);
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
@@ -2207,9 +2204,6 @@ export const layer: Layer.Layer<
           }),
         );
         yield* touchMcpCredential;
-        const appContext = Option.isSome(mcpAppModelContext)
-          ? yield* McpAppModelContext.forProvider(mcpAppModelContext.value, input.run.threadId)
-          : undefined;
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2230,9 +2224,8 @@ export const layer: Layer.Layer<
           message: input.message,
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
-          ...(appContext?.length ? { appContext } : {}),
         };
-        // Check after the optional context read: ingestion can settle the run while
+        // Check before starting the turn: ingestion can settle the run while
         // it awaits. A failed ownership read fails the start below.
         const shouldStart =
           input.shouldStartProviderTurn === undefined

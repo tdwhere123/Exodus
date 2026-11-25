@@ -4185,60 +4185,8 @@
   "0014ce0aaf1bd68a": "Schreibgeschützt",
   "048b8a737af895ac": "Noch nichts in diesem Thread.",
   "d148218513d9950a": "Tritt einem Netzwerk bei, in dem es sich befindet, etwa seinem Tailscale-Netzwerk, und versuche es erneut. Du kannst hier weiterlesen.",
-  "6ebd73c7bfb58bb7": "App",
-  "7e072f3b5535dc99": "Vollbild beenden",
-  "d3a4862f72c90c1e": "Diese App kann nicht angezeigt werden.",
-  "ced684880c2e1961": "{server} erlauben, {tool} auszuführen?",
-  "908efcecc448d693": "Erlauben",
-  "6fe313bc90c0e6bc": "Einen Link von {server} öffnen?",
-  "f9a66fb70d32aa76": "Öffnen",
-  "b66fa23b5647b62d": "Diese Nachricht von {server} senden?",
   "989b48012c170fe4": "Senden",
-  "63ede6be18fd872a": "Eine Datei von {server} speichern?",
   "fbed4c323b9102f9": "Speichern",
-  "0f59c589287aaa6e": "App anzeigen",
-  "efd6c11387619a64": "{server}-App",
-  "af84976f700979bd": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ist im Vollbild geöffnet"
-  ],
-  "cda76d56e346d417": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " wurde geschlossen"
-  ],
-  "705cf2b2ee4e0e42": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " hat ihre Seite verlassen und wurde gestoppt"
-  ],
-  "5ef18e4d39b398bf": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " kann nicht geladen werden"
-  ],
-  "15f32e12fd49533f": "Die Anmeldung konnte nicht fortgesetzt werden. Versuche es erneut.",
-  "54789628a737f557": "Bei {server} anmelden",
-  "f8fde2e549c61546": "Adresse der Seite, die dein Browser geöffnet hat",
-  "d9f6244b252d11f6": "Anmeldung abschließen",
-  "8aecbd38f1facf71": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
   "12ba9fa1445f92a2": "Arbeit der Subagenten",
   "eaa6c91a05d95ce7": "Aktualisieren",
   "4740c38b2edd194d": "Nur lesen. Diese Subagenten können keine Nachrichten annehmen.",
@@ -4817,16 +4765,12 @@
   "d5365c5e28a18442": "{summary}: {message}",
   "bff5692f10fc10b0": "Lange drücken zum Kopieren.",
   "a1984c617f973156": "{preview}, Tool-Aufruf fehlgeschlagen",
-  "38574c0d1e49b278": "{preview}, angemeldet",
   "fd0d04d5a6627f70": "Öffnet den Thread dieses Agenten. Lange drücken zum Kopieren.",
-  "6e5bcc452add4f9b": "Öffnet die Anmeldung. Lange drücken zum Kopieren.",
   "7ba47e54094ba298": "Doppeltippen, um alle Details auszublenden. Lange drücken zum Kopieren.",
   "1862ffb47bf6736c": "Doppeltippen, um alle Details anzuzeigen. Lange drücken zum Kopieren.",
   "b2bb42d5ad881fd8": "{count, plural, one {Doppeltippen, um {count} Tool-Aufruf auszublenden.} other {Doppeltippen, um {count} Tool-Aufrufe auszublenden.}}",
   "f2338bdac15becc2": "{count, plural, one {Doppeltippen, um {count} Tool-Aufruf anzuzeigen.} other {Doppeltippen, um {count} Tool-Aufrufe anzuzeigen.}}",
   "e7588632064e0364": "Kopiert",
-  "83be7aade7ff6360": "Angemeldet",
-  "ec21b232e0eacd4a": "Anmelden",
   "2b1ed298db8e25c9": "Weniger anzeigen",
   "ad6717b82320da35": "Vollständiges Skript anzeigen",
   "24eea689f67a94a3": "Workflow gestartet",

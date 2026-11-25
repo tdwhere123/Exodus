@@ -53,7 +53,6 @@ export * from "./projects/workspaceFolders.ts";
 export * from "./projects/filesystem.ts";
 export * from "./content/assets.ts";
 export * from "./source-control/review.ts";
-export * from "./content/mcpApps.ts";
 export * from "./device/browserImport.ts";
 export * from "./device/browserProfile.ts";
 export * from "./device/device.ts";

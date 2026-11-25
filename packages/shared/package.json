@@ -559,10 +559,6 @@
       "types": "./src/orchestration/composer/inlineSkills.ts",
       "import": "./src/orchestration/composer/inlineSkills.ts"
     },
-    "./mcpApp": {
-      "types": "./src/orchestration/tools/mcpApp.ts",
-      "import": "./src/orchestration/tools/mcpApp.ts"
-    },
     "./atomicWrite": {
       "types": "./src/host/node/atomicWrite.ts",
       "import": "./src/host/node/atomicWrite.ts"

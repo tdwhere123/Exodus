@@ -5,7 +5,6 @@ import {
   EnvironmentHttpApi,
 } from "@exodus/contracts";
 import { isDevProxiedPath } from "@exodus/shared/devProxy";
-import { injectMcpAppCookieBootstrap, injectMcpAppThemeBootstrap } from "@exodus/shared/mcpApp";
 import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 import { decodeOtlpTraceRecords } from "@exodus/shared/observability";
 import * as ByteSize from "effect/ByteSize";
@@ -18,7 +17,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
-import { cast, pipe } from "effect/Function";
+import { cast } from "effect/Function";
 import {
   HttpClient,
   HttpClientResponse,
@@ -33,7 +32,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "../config.ts";
-import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "../assets/AssetAccess.ts";
+import { ASSET_ROUTE_PREFIX, readPreviewHtml, resolveAsset } from "../assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "../assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "../assets/MediaFile.ts";
 import {
@@ -169,7 +168,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly fileName?: string;
     readonly mimeType?: string;
     readonly file?: OpenMediaFile;
-    readonly renderIntent?: "mcp-app" | "file-preview";
+    readonly renderIntent?: "file-preview";
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -177,31 +176,11 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
 ) {
   const headers = assetResponseHeaders(asset.path, asset);
   if (
-    asset.renderIntent === "mcp-app" &&
-    !asset.download &&
-    headers["Content-Type"] === "text/html; charset=utf-8"
-  ) {
-    const bytes = yield* readMcpAppHtml(asset.path);
-    if (bytes === null) {
-      return HttpServerResponse.text("MCP app is too large to preview.", { status: 413 });
-    }
-    const body = pipe(
-      new TextDecoder().decode(bytes),
-      injectMcpAppThemeBootstrap,
-      injectMcpAppCookieBootstrap,
-      (html) => new TextEncoder().encode(html),
-    );
-    headers["Content-Length"] = String(body.byteLength);
-    return method === "HEAD"
-      ? HttpServerResponse.empty({ status: 200, headers })
-      : HttpServerResponse.uint8Array(body, { headers });
-  }
-  if (
     asset.renderIntent === "file-preview" &&
     !asset.download &&
     headers["Content-Type"] === "text/html; charset=utf-8"
   ) {
-    const bytes = yield* readMcpAppHtml(asset.path);
+    const bytes = yield* readPreviewHtml(asset.path);
     // A page too large to buffer is served as is, without scroll restoration.
     if (bytes !== null) {
       const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);

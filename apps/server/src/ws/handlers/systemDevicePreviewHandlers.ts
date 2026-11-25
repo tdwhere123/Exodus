@@ -32,7 +32,6 @@ import * as RemoteOpenTargets from "../../environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../settings/environmentTheme.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
-import * as McpSignIn from "../../mcpApps/McpSignIn.ts";
 import * as EventLoopMonitor from "../../observability/EventLoopMonitor.ts";
 import * as OtlpEndpointCheck from "../../observability/OtlpEndpointCheck.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
@@ -60,11 +59,7 @@ import * as StorageCleanup from "../../persistence/maintenance/storageCleanup.ts
 import * as TextGenerators from "../../textGeneration/TextGenerators.ts";
 import * as UsageService from "../../usage/UsageService.ts";
 import { withLateConfigDiscovery } from "../environmentDiscovery.ts";
-import {
-  authorizeScopedEffect,
-  type CoreWsRpcGroup,
-  makeLazyMcpAppRequests,
-} from "../rpcSessionSetup.ts";
+import { authorizeScopedEffect, type CoreWsRpcGroup } from "../rpcSessionSetup.ts";
 import {
   makeServerConfigLoader,
   refreshServerProviders,
@@ -85,7 +80,6 @@ type CoreWsRpc = RpcGroup.Rpcs<typeof CoreWsRpcGroup>;
 type SystemDevicePreviewRpcTag = Extract<
   CoreWsRpc["_tag"],
   | `server.${string}`
-  | `mcpApps.${string}`
   | `provider.${string}`
   | `cloud.${string}`
   | `preview.${string}`
@@ -114,11 +108,9 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
     const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
     const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
-    const mcpSignIn = yield* McpSignIn.McpSignIn;
     const deviceService = yield* DeviceService.DeviceService;
     const deviceHostContext =
       yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
-    const mcpAppRequests = yield* makeLazyMcpAppRequests();
     const usage = yield* UsageService.UsageService;
     const keybindings = yield* Keybindings.Keybindings;
     const featureFlags = yield* FeatureFlags.FeatureFlags;
@@ -203,16 +195,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
           secretResolver,
           serverSettings,
         }),
-      [WS_METHODS.mcpAppsCallTool]: (input) =>
-        Effect.flatMap(mcpAppRequests, (service) => service.callTool(input)),
-      [WS_METHODS.mcpAppsToolInfo]: (input) =>
-        Effect.flatMap(mcpAppRequests, (service) => service.toolInfo(input)),
-      [WS_METHODS.mcpAppsUpdateModelContext]: (input) =>
-        Effect.flatMap(mcpAppRequests, (service) => service.updateModelContext(input)),
-      [WS_METHODS.mcpAppsReadResource]: (input) =>
-        Effect.flatMap(mcpAppRequests, (service) => service.readResource(input)),
-      [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
-      [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
       [WS_METHODS.providerUploadFeedback]:
         /* Request instrumentation already owns the span; keep this helper in that context. */
         Effect.fnUntraced(

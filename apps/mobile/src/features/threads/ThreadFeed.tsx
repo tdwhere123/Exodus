@@ -271,7 +271,6 @@ import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@exodus/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
-import { ThreadMcpApp } from "./McpAppWebView";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { readEnvironmentScope, usePreparedConnection } from "../../state/session";
@@ -2116,21 +2115,6 @@ function renderFeedEntry(
           </View>
         ))}
       </View>
-    );
-  }
-
-  if (entry.type === "mcp-app") {
-    return (
-      <ThreadMcpApp
-        key={entry.app.attachmentId}
-        environmentId={props.environmentId}
-        threadId={entry.sourceThreadId}
-        conversationThreadId={props.threadId}
-        itemId={entry.itemId}
-        revision={entry.revision}
-        app={entry.app}
-        width={props.contentWidth}
-      />
     );
   }
 

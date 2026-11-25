@@ -1736,8 +1736,6 @@
   "2fd6d178493fb407": "Die aktuelle Runde konnte nicht unterbrochen werden.",
   "7841f029ad83593d": "Kann nicht zum Chat hinzugefügt werden",
   "86a59f2432768c7f": "Das Eingabefeld ist beschäftigt; versuche es erneut, sobald es bereit ist.",
-  "ddbd48554168bc6e": "Nachrichten von Apps brauchen einen gestarteten Thread.",
-  "881cec6c80bb6477": "Die Nachricht der App konnte nicht gesendet werden.",
   "94d640e2a0d2e849": "Nebenchats können keine Nebenchats starten.",
   "3208297e5c0ed324": "Subagenten-Threads können keine Nebenchats starten.",
   "cbf94e4eba3e039f": "Nebenchats sind noch nicht bereit. Versuche es gleich noch einmal.",
@@ -3671,47 +3669,7 @@
   "d510b122f84051a0": "Als CSV kopieren",
   "66c4ee40252d9dec": "Als HTML kopieren",
   "2912e4ac3697686b": "Thread auf {label} lesen",
-  "ced684880c2e1961": "{server} erlauben, {tool} auszuführen?",
-  "b66fa23b5647b62d": "Diese Nachricht von {server} senden?",
-  "bae7f74153fa8a05": "{names} von {server} speichern?",
-  "7e072f3b5535dc99": "Vollbild beenden",
-  "efd6c11387619a64": "{server}-App",
-  "cda76d56e346d417": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " wurde geschlossen"
-  ],
-  "dff97202cbdaec5b": "App anzeigen",
-  "705cf2b2ee4e0e42": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " hat ihre Seite verlassen und wurde gestoppt"
-  ],
-  "5ef18e4d39b398bf": [
-    "Die App ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " kann nicht geladen werden"
-  ],
-  "0fd6b38d7839f885": "Bei {server} angemeldet",
-  "54789628a737f557": "Bei {server} anmelden",
-  "8aecbd38f1facf71": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
-  "2281dc87b05d4a4c": "Anmeldung wird gestartet…",
-  "f91296e641fed934": "Anmeldeseite öffnen",
   "2d951e0612bc14d6": "Link kopieren",
-  "880d3e6e7ff86899": "Adresse der Seite, die dein Browser geöffnet hat",
-  "e52585cdfcf317cf": "Anmeldung abschließen",
   "9cc6288e83305ca3": "Das Diagramm konnte nicht gerendert werden.",
   "74d986aed0381cb0": "Der Diagramm-Renderer konnte nicht geladen werden.",
   "d694484d6fea351e": "Diagramm vergrößern",

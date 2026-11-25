@@ -15,7 +15,6 @@ import {
   dedupeSubagentBodies,
   dedupeTurnItemBodies,
 } from "@exodus/shared/orchestrationV2DedupedBodies";
-import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@exodus/shared/mcpApp";
 import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
@@ -237,21 +236,6 @@ function boundToolResult(output: unknown): unknown {
       ];
 }
 
-function boundToolOutput(output: unknown): unknown {
-  if (typeof output !== "object" || output === null || !("result" in output)) {
-    return boundToolResult(output);
-  }
-  const app =
-    MCP_APP_OUTPUT_KEY in output ? readMcpAppReference(output[MCP_APP_OUTPUT_KEY]) : undefined;
-  if (app === undefined) return boundToolResult(output);
-  // The app receives this result, so its image data stays unless it is too large to send.
-  const fits = boundDynamicValue(output.result) === output.result;
-  return {
-    [MCP_APP_OUTPUT_KEY]: app,
-    result: fits ? output.result : boundToolResult(output.result),
-  };
-}
-
 export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
     case "command_execution":
@@ -264,7 +248,7 @@ export function projectTurnItemForDetail(item: OrchestrationV2TurnItem): Orchest
       return {
         ...item,
         input: boundDynamicValue(item.input),
-        output: boundToolOutput(item.output),
+        output: boundToolResult(item.output),
       };
     case "subagent":
       return {

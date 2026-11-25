@@ -1,11 +1,6 @@
 import type { AssetResource, OrchestrationV2TurnItem } from "@exodus/contracts";
 import { commandItemOutput } from "@exodus/shared/commandOutput";
-import { MCP_APP_OUTPUT_KEY } from "@exodus/shared/mcpApp";
-import {
-  mcpToolResultOutput,
-  toolOutputImageBlocks,
-  toolOutputImages,
-} from "@exodus/shared/toolOutput";
+import { toolOutputImageBlocks, toolOutputImages } from "@exodus/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;
@@ -190,18 +185,6 @@ export function turnItemNeedsDetailFetch(item: OrchestrationV2TurnItem): boolean
   }
 }
 
-// App calls store the provider result beside the app reference; its images get no preview.
-function dynamicToolOutputText(
-  item: Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>,
-): string | null {
-  const output = item.output;
-  if (!isRecord(output) || !(MCP_APP_OUTPUT_KEY in output) || !("result" in output)) {
-    return formatToolValue(output, item.viewedImagePath !== undefined);
-  }
-  const result = output.result;
-  return formatToolValue(isRecord(result) ? mcpToolResultOutput(result) : result, false, []);
-}
-
 export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
     case "command_execution": {
@@ -209,7 +192,9 @@ export function turnItemOutputText(item: OrchestrationV2TurnItem): string | null
       return output?.trim() ? output : null;
     }
     case "dynamic_tool":
-      return item.outputOmitted === true ? null : dynamicToolOutputText(item);
+      return item.outputOmitted === true
+        ? null
+        : formatToolValue(item.output, item.viewedImagePath !== undefined);
     case "file_search":
       return item.results?.length
         ? item.results

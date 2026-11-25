@@ -4180,58 +4180,8 @@
   "0014ce0aaf1bd68a": "Solo lectura",
   "048b8a737af895ac": "Aún no hay nada en este hilo.",
   "d148218513d9950a": "Únete a una red en la que esté, como su red de Tailscale, y vuelve a intentarlo. Puedes seguir leyendo aquí.",
-  "6ebd73c7bfb58bb7": "App",
-  "7e072f3b5535dc99": "Salir de pantalla completa",
-  "d3a4862f72c90c1e": "No se puede mostrar esta app.",
-  "ced684880c2e1961": "¿Permitir que {server} ejecute {tool}?",
-  "908efcecc448d693": "Permitir",
-  "6fe313bc90c0e6bc": "¿Abrir un enlace de {server}?",
-  "f9a66fb70d32aa76": "Abrir",
-  "b66fa23b5647b62d": "¿Enviar este mensaje desde {server}?",
   "989b48012c170fe4": "Enviar",
-  "63ede6be18fd872a": "¿Guardar un archivo de {server}?",
   "fbed4c323b9102f9": "Guardar",
-  "0f59c589287aaa6e": "Mostrar app",
-  "efd6c11387619a64": "App {server}",
-  "af84976f700979bd": [
-    "La app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " está abierta a pantalla completa"
-  ],
-  "cda76d56e346d417": [
-    "Se cerró la app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "705cf2b2ee4e0e42": [
-    "La app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " salió de su página y se detuvo"
-  ],
-  "5ef18e4d39b398bf": [
-    "No se puede cargar la app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "15f32e12fd49533f": "No se pudo continuar con el inicio de sesión. Vuelve a intentarlo.",
-  "54789628a737f557": "Iniciar sesión en {server}",
-  "f8fde2e549c61546": "Dirección de la página que abrió tu navegador",
-  "d9f6244b252d11f6": "Terminar de iniciar sesión",
-  "8aecbd38f1facf71": "Aprueba el acceso en tu navegador. Después abrirá una página que puede no cargar: copia la dirección de esa página y pégala aquí.",
   "12ba9fa1445f92a2": "Trabajo del subagente",
   "eaa6c91a05d95ce7": "Actualizar",
   "4740c38b2edd194d": "Solo lectura. Estos subagentes no pueden recibir mensajes.",
@@ -4810,16 +4760,12 @@
   "d5365c5e28a18442": "{summary}: {message}",
   "bff5692f10fc10b0": "Mantén pulsado para copiar.",
   "a1984c617f973156": "{preview}, falló la llamada a la herramienta",
-  "38574c0d1e49b278": "{preview}, sesión iniciada",
   "fd0d04d5a6627f70": "Abre el hilo de este agente. Mantén pulsado para copiar.",
-  "6e5bcc452add4f9b": "Abre el inicio de sesión. Mantén pulsado para copiar.",
   "7ba47e54094ba298": "Toca dos veces para ocultar los detalles completos. Mantén pulsado para copiar.",
   "1862ffb47bf6736c": "Toca dos veces para mostrar los detalles completos. Mantén pulsado para copiar.",
   "b2bb42d5ad881fd8": "{count, plural, one {Toca dos veces para ocultar {count} llamada a herramienta.} other {Toca dos veces para ocultar {count} llamadas a herramientas.}}",
   "f2338bdac15becc2": "{count, plural, one {Toca dos veces para mostrar {count} llamada a herramienta.} other {Toca dos veces para mostrar {count} llamadas a herramientas.}}",
   "e7588632064e0364": "Copiado",
-  "83be7aade7ff6360": "Sesión iniciada",
-  "ec21b232e0eacd4a": "Iniciar sesión",
   "2b1ed298db8e25c9": "Mostrar menos",
   "ad6717b82320da35": "Mostrar el script completo",
   "24eea689f67a94a3": "Flujo de trabajo iniciado",

@@ -8,7 +8,7 @@ import {
 } from "@exodus/contracts";
 import { searchableMessageSegments, searchablePlanSegments } from "@exodus/shared/threadFindText";
 import { countThreadSearchOccurrences } from "@exodus/shared/threadSearch";
-import { htmlRenderFromToolItem, mcpAppFromToolItem } from "@exodus/shared/toolOutput";
+import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
 import * as Cache from "effect/Cache";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -433,8 +433,8 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           const { item } = yield* decode(payload);
           if (
             item.type === "dynamic_tool" &&
-            ((item.status === "completed" && htmlRenderFromToolItem(item)) ||
-              mcpAppFromToolItem(item))
+            item.status === "completed" &&
+            htmlRenderFromToolItem(item)
           )
             embeddedResultRunIds.add(item.runId);
         }

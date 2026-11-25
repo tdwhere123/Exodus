@@ -56,7 +56,6 @@ import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderCommitBatch from "../commit/ProviderCommitBatch.ts";
 import * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
-import * as McpAppModelContext from "../../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
@@ -911,85 +910,6 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
     assert.equal(yield* Ref.get(guardCalls), 2);
     assert.equal(yield* Ref.get(providerStarts), 0);
   }).pipe(Effect.provide(layerRunExecutionTest)),
-);
-
-it.effect.each(["disabled", "enabled"] as const)("starts a turn with MCP app context %s", (mode) =>
-  Effect.gen(function* () {
-    const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-    const started = yield* Deferred.make<ProviderAdapter.ProviderAdapterV2TurnInput>();
-    const threadId = ThreadId.make("thread:run-execution-app-context");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const attemptId = RunAttemptId.make("attempt:run-execution-app-context");
-    const session = {
-      events: Stream.never,
-      startTurn: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
-        Deferred.succeed(started, input),
-    } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
-
-    yield* runExecution.startRootRun({
-      commandId: CommandId.make("command:run-execution-app-context"),
-      appThread: rootAppThread(threadId),
-      providerSessionId: ProviderSessionId.make("session:run-execution-app-context"),
-      session,
-      run: {
-        id: RunId.make("run:run-execution-app-context"),
-        threadId,
-        ordinal: 1,
-        providerInstanceId,
-      } as OrchestrationV2Run,
-      rootNode: {
-        id: NodeId.make("node:run-execution-app-context"),
-      } as OrchestrationV2ExecutionNode,
-      checkpointScope: {
-        id: CheckpointScopeId.make("checkpoint-scope:run-execution-app-context"),
-      } as OrchestrationV2CheckpointScope,
-      providerThread: {
-        id: ProviderThreadId.make("provider-thread:run-execution-app-context"),
-        driver,
-      } as OrchestrationV2ProviderThread,
-      attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
-      attemptId,
-      providerTurnOrdinal: 1,
-      message: {
-        messageId: MessageId.make("message:run-execution-app-context"),
-        text: "What is on my list?",
-        attachments: [],
-        createdBy: "user",
-        creationSource: "web",
-      },
-      modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-      runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: process.cwd() },
-    });
-
-    const input = yield* Deferred.await(started);
-    if (mode === "enabled") {
-      assert.deepEqual(input.appContext, [
-        { key: "mcp_app_turn-item_provider_codex_native-item_call-1", text: "2 overdue" },
-      ]);
-    } else {
-      assert.notProperty(input, "appContext");
-    }
-  }).pipe(
-    Effect.provide(
-      mode === "enabled"
-        ? layerRunExecutionTest.pipe(
-            Layer.provide(
-              Layer.mock(McpAppModelContext.McpAppModelContext)({
-                forThread: () =>
-                  Effect.succeed([
-                    {
-                      itemId: "turn-item:provider:codex:native-item:call-1",
-                      server: "my tools>",
-                      tool: "list",
-                      text: "2 overdue",
-                    },
-                  ]),
-              }),
-            ),
-          )
-        : layerRunExecutionTest,
-    ),
-  ),
 );
 
 it.effect("fails the run when its ownership check cannot be read before calling the provider", () =>
@@ -3917,31 +3837,6 @@ it.effect("leaves the run to restart recovery when shutdown interrupts its event
   }),
 );
 
-it.effect("does not start a turn whose run settled during the app context read", () =>
-  Effect.gen(function* () {
-    const contextReadStarted = yield* Deferred.make<void>();
-    const runFailed = yield* Deferred.make<void>();
-    const current = yield* Ref.make(true);
-    const providerCalls = yield* Ref.make(0);
-    const { observed } = yield* captureRootRunTermination({
-      key: "stream-end:context-read",
-      shouldStartProviderTurn: () => Ref.get(current),
-      shouldFinalizeRun: () => Ref.get(current),
-      events: () => Stream.unwrap(Deferred.await(contextReadStarted).pipe(Effect.as(Stream.empty))),
-      appContext: Deferred.succeed(contextReadStarted, undefined).pipe(
-        Effect.andThen(Deferred.await(runFailed)),
-        Effect.as([]),
-      ),
-      refreshAfterTurn: Ref.set(current, false).pipe(
-        Effect.andThen(Deferred.succeed(runFailed, undefined)),
-      ),
-      startTurn: () => Ref.update(providerCalls, (count) => count + 1),
-    });
-    assert.deepEqual(observed, ["run:failed", "pull-requests-refreshed"]);
-    assert.equal(yield* Ref.get(providerCalls), 0);
-  }),
-);
-
 it.effect("keeps completed runs completed when pull request refresh fails", () =>
   Effect.gen(function* () {
     const { observed } = yield* captureRootRunTermination({
@@ -4031,7 +3926,6 @@ function captureRootRunTermination(input: {
   readonly refreshAfterTurn?: Effect.Effect<void>;
   readonly onSubscriptionClose?: Effect.Effect<void>;
   readonly shouldStartProviderTurn?: RunExecutionService.RunExecutionServiceV2StartRootRunInput["shouldStartProviderTurn"];
-  readonly appContext?: ReturnType<McpAppModelContext.McpAppModelContext["Service"]["forThread"]>;
   readonly ingestNormalized?: ProviderEventIngestor.ProviderEventIngestorV2["Service"]["ingestNormalized"];
   readonly beforeTerminalWrite?: (
     request: Parameters<EventSink.EventSinkV2["Service"]["writeIfRunCurrent"]>[0],
@@ -4097,13 +3991,9 @@ function captureRootRunTermination(input: {
           }
         }
       });
-    const appContext = input.appContext;
     const layerTest = RunExecutionService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          appContext === undefined
-            ? Layer.empty
-            : Layer.mock(McpAppModelContext.McpAppModelContext)({ forThread: () => appContext }),
           Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
           layerTurnItemPositionsTest,
           mockEventSink({

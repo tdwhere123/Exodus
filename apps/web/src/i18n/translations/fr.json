@@ -1737,8 +1737,6 @@
   "2fd6d178493fb407": "Échec de l’interruption du tour en cours.",
   "7841f029ad83593d": "Impossible d’ajouter à la discussion",
   "86a59f2432768c7f": "La zone de saisie est occupée ; réessayez quand elle sera prête.",
-  "ddbd48554168bc6e": "Les messages des apps nécessitent un fil démarré.",
-  "881cec6c80bb6477": "Impossible d’envoyer le message de l’app.",
   "94d640e2a0d2e849": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",
   "3208297e5c0ed324": "Les fils de sous-agents ne peuvent pas lancer de discussions annexes.",
   "cbf94e4eba3e039f": "Les discussions annexes ne sont pas encore prêtes. Réessayez dans un instant.",
@@ -3670,46 +3668,7 @@
   "d510b122f84051a0": "Copier en CSV",
   "66c4ee40252d9dec": "Copier au format HTML",
   "2912e4ac3697686b": "Lire le fil sur {label}",
-  "ced684880c2e1961": "Autoriser {server} à exécuter {tool} ?",
-  "b66fa23b5647b62d": "Envoyer ce message depuis {server} ?",
-  "bae7f74153fa8a05": "Enregistrer {names} depuis {server} ?",
-  "7e072f3b5535dc99": "Quitter le plein écran",
-  "efd6c11387619a64": "App {server}",
-  "cda76d56e346d417": [
-    "L’app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " a été fermée"
-  ],
-  "dff97202cbdaec5b": "Afficher l’app",
-  "705cf2b2ee4e0e42": [
-    "L’app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " a quitté sa page et a été arrêtée"
-  ],
-  "5ef18e4d39b398bf": [
-    "Impossible de charger l’app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "0fd6b38d7839f885": "Connecté à {server}",
-  "54789628a737f557": "Se connecter à {server}",
-  "8aecbd38f1facf71": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
-  "2281dc87b05d4a4c": "Démarrage de la connexion…",
-  "f91296e641fed934": "Ouvrir la page de connexion",
   "2d951e0612bc14d6": "Copier le lien",
-  "880d3e6e7ff86899": "Adresse de la page ouverte par votre navigateur",
-  "e52585cdfcf317cf": "Terminer la connexion",
   "9cc6288e83305ca3": "Impossible d’afficher le diagramme.",
   "74d986aed0381cb0": "Le moteur de rendu des diagrammes n’a pas pu se charger.",
   "d694484d6fea351e": "Agrandir le diagramme",

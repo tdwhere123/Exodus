@@ -56,7 +56,6 @@ import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import * as IssueService from "../../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../../issue/IssueTrackerConnections.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
-import * as McpSignIn from "../../mcpApps/McpSignIn.ts";
 import * as EventLoopMonitor from "../../observability/EventLoopMonitor.ts";
 import * as OtlpEndpointCheck from "../../observability/OtlpEndpointCheck.ts";
 import { rpcInstrumentationLayer } from "../../observability/RpcInstrumentation.ts";
@@ -185,7 +184,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),
   Layer.mock(EventLoopMonitor.EventLoopMonitor)({}),
-  Layer.mock(McpSignIn.McpSignIn)({}),
   Layer.mock(DeviceService.DeviceService)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(Keybindings.Keybindings)({}),

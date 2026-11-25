@@ -10,11 +10,6 @@ import { ClientActivityReportInput } from "../../orchestration/background.ts";
 import { IsoDateTime, TrimmedNonEmptyString } from "../../identity/baseSchemas.ts";
 import { KeybindingsConfigError } from "../../content/keybindings.ts";
 import {
-  ProviderMcpSignInCompleteInput,
-  ProviderMcpSignInCompleteResult,
-  ProviderMcpSignInError,
-  ProviderMcpSignInStartInput,
-  ProviderMcpSignInStartResult,
   ProviderUploadFeedbackError,
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
@@ -251,18 +246,6 @@ const WsProviderUploadFeedbackRpc = Rpc.make(WS_METHODS.providerUploadFeedback, 
   error: Schema.Union([ProviderUploadFeedbackError, EnvironmentAuthorizationError]),
 });
 
-const WsProviderMcpSignInStartRpc = Rpc.make(WS_METHODS.providerMcpSignInStart, {
-  payload: ProviderMcpSignInStartInput,
-  success: ProviderMcpSignInStartResult,
-  error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
-});
-
-const WsProviderMcpSignInCompleteRpc = Rpc.make(WS_METHODS.providerMcpSignInComplete, {
-  payload: ProviderMcpSignInCompleteInput,
-  success: ProviderMcpSignInCompleteResult,
-  error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
-});
-
 const WsServerGetNpmReleaseRpc = Rpc.make(WS_METHODS.serverGetNpmRelease, {
   payload: ServerNpmReleaseInput,
   success: Schema.NullOr(ServerNpmRelease),
@@ -490,8 +473,6 @@ export const serverRpcs = [
   WsProviderInstallSubscribeRpc,
   WsProviderInstallRemoveRpc,
   WsProviderUploadFeedbackRpc,
-  WsProviderMcpSignInStartRpc,
-  WsProviderMcpSignInCompleteRpc,
   WsServerUpdateServerRpc,
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,

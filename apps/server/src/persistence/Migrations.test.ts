@@ -13,6 +13,7 @@ const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
 
 const retiredTables = [
   "agent_feedback",
+  "mcp_app_model_context",
   "orchestration_v2_legacy_imports",
   "projection_thread_messages",
   "projection_turns",

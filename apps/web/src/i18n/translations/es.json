@@ -1737,8 +1737,6 @@
   "2fd6d178493fb407": "No se pudo interrumpir el turno actual.",
   "7841f029ad83593d": "No se puede añadir al chat",
   "86a59f2432768c7f": "El cuadro de mensaje está ocupado; vuelve a intentarlo cuando esté listo.",
-  "ddbd48554168bc6e": "Los mensajes de apps necesitan un hilo iniciado.",
-  "881cec6c80bb6477": "No se pudo enviar el mensaje de la app.",
   "94d640e2a0d2e849": "Los chats laterales no pueden iniciar chats laterales.",
   "3208297e5c0ed324": "Los hilos de subagentes no pueden iniciar chats laterales.",
   "cbf94e4eba3e039f": "Los chats laterales aún no están listos. Vuelve a intentarlo en un momento.",
@@ -3670,45 +3668,7 @@
   "d510b122f84051a0": "Copiar como CSV",
   "66c4ee40252d9dec": "Copiar como HTML",
   "2912e4ac3697686b": "Leer el hilo en {label}",
-  "ced684880c2e1961": "¿Permitir que {server} ejecute {tool}?",
-  "b66fa23b5647b62d": "¿Enviar este mensaje desde {server}?",
-  "bae7f74153fa8a05": "¿Guardar {names} desde {server}?",
-  "7e072f3b5535dc99": "Salir de pantalla completa",
-  "efd6c11387619a64": "App {server}",
-  "cda76d56e346d417": [
-    "Se cerró la app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "dff97202cbdaec5b": "Mostrar app",
-  "705cf2b2ee4e0e42": [
-    "La app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " salió de su página y se detuvo"
-  ],
-  "5ef18e4d39b398bf": [
-    "No se puede cargar la app ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "0fd6b38d7839f885": "Sesión iniciada en {server}",
-  "54789628a737f557": "Iniciar sesión en {server}",
-  "8aecbd38f1facf71": "Aprueba el acceso en tu navegador. Después abrirá una página que puede no cargar: copia la dirección de esa página y pégala aquí.",
-  "2281dc87b05d4a4c": "Iniciando sesión…",
-  "f91296e641fed934": "Abrir la página de inicio de sesión",
   "2d951e0612bc14d6": "Copiar enlace",
-  "880d3e6e7ff86899": "Dirección de la página que abrió tu navegador",
-  "e52585cdfcf317cf": "Terminar de iniciar sesión",
   "9cc6288e83305ca3": "No se pudo renderizar el diagrama.",
   "74d986aed0381cb0": "No se pudo cargar el renderizador de diagramas.",
   "d694484d6fea351e": "Expandir diagrama",

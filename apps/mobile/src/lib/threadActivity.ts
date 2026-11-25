@@ -13,7 +13,6 @@ import {
 } from "@exodus/client-runtime/state/subagentRuntime";
 import { extractToolActivityPresentation } from "@exodus/client-runtime/work-log/tool-presentation";
 import {
-  turnItemDetailRevision,
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
 } from "@exodus/client-runtime/work-log/item-detail";
@@ -59,7 +58,6 @@ import type {
   OrchestrationV2UserMessageInputIntent,
   RunAttemptId,
   ScheduledTaskId,
-  TurnItemId,
 } from "@exodus/contracts";
 import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@exodus/contracts";
 import {
@@ -76,12 +74,10 @@ import { claudeResumeCompactionAge } from "@exodus/shared/claudeCompaction";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { truncate } from "@exodus/shared/String";
 import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
-import type { McpAppReference } from "@exodus/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
-  mcpAppFromToolItem,
 } from "@exodus/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react-native";
@@ -198,17 +194,6 @@ type RawThreadFeedEntry =
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
-    }
-  | {
-      readonly type: "mcp-app";
-      readonly id: string;
-      readonly createdAt: string;
-      readonly runId: RunId | null;
-      /** The thread and item that own the app; a fork's inherited app is its source's. */
-      readonly sourceThreadId: ThreadId;
-      readonly itemId: TurnItemId;
-      readonly revision: string;
-      readonly app: McpAppReference;
     };
 
 export type ThreadFeedEntry = ThreadFeedEntryContent & {
@@ -217,7 +202,7 @@ export type ThreadFeedEntry = ThreadFeedEntryContent & {
 };
 
 type ThreadFeedEntryContent =
-  | Extract<RawThreadFeedEntry, { type: "message" | "html-render" | "sent-message" | "mcp-app" }>
+  | Extract<RawThreadFeedEntry, { type: "message" | "html-render" | "sent-message" }>
   | {
       readonly type: "activity-group";
       readonly id: string;
@@ -1182,8 +1167,7 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
   }
   return entry.type === "activity-group" ||
     entry.type === "html-render" ||
-    entry.type === "sent-message" ||
-    entry.type === "mcp-app"
+    entry.type === "sent-message"
     ? (entry.runId ?? runlessKey)
     : null;
 }
@@ -1493,7 +1477,6 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
   return (
     entry.type === "html-render" ||
     entry.type === "sent-message" ||
-    entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
         (activity) =>
@@ -2731,20 +2714,6 @@ export function buildThreadFeed(
     const rowEntries: RawThreadFeedEntry[] = [
       { type: "activity", id: activity.id, createdAt, runId: item.runId, activity },
     ];
-    // The card follows its tool activity: a feed restart resumes after a row's last entry.
-    const app = item.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
-    if (app) {
-      rowEntries.push({
-        type: "mcp-app",
-        id: `mcp-app:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
-        createdAt,
-        runId: item.runId,
-        sourceThreadId: row.sourceThreadId,
-        itemId: row.sourceItemId,
-        revision: turnItemDetailRevision(item),
-        app,
-      });
-    }
     projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
     for (const entry of rowEntries) {
       entries.push(entry);

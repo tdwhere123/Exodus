@@ -10,28 +10,12 @@ import {
 } from "@exodus/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import { vi } from "vite-plus/test";
-
-import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
-import * as ProviderSessionManager from "../orchestration-v2/sessions/ProviderSessionManager.ts";
-import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 import {
   authorizeScopedEffect,
   hasCompatibleOrchestrationProtocol,
-  makeLazyMcpAppRequests,
   readSettingsClient,
   withVisibleWebhookUrls,
 } from "./rpcSessionSetup.ts";
-
-const mcpRequestsBuilt = vi.hoisted(() => vi.fn());
-vi.mock(import("../mcpApps/McpAppRequests.ts"), async (importOriginal) => {
-  const original = await importOriginal();
-  return {
-    ...original,
-    layer: original.layer.pipe(Layer.tap(() => Effect.sync(mcpRequestsBuilt))),
-  };
-});
 
 it.effect("protocol and capability helpers parse URL handshake parameters", () =>
   Effect.sync(() => {
@@ -94,26 +78,4 @@ it.effect("authorizeScopedEffect runs authorized effects and rejects missing sco
     );
     assert.equal(denied._tag, "EnvironmentAuthorizationError");
   }),
-);
-
-it.effect("makeLazyMcpAppRequests defers layer build until first use and caches per scope", () =>
-  Effect.gen(function* () {
-    mcpRequestsBuilt.mockClear();
-    const lazy = yield* makeLazyMcpAppRequests();
-    assert.equal(mcpRequestsBuilt.mock.calls.length, 0);
-
-    const first = yield* lazy;
-    const second = yield* lazy;
-    assert.equal(first, second);
-    assert.equal(mcpRequestsBuilt.mock.calls.length, 1);
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({}),
-        Layer.mock(ThreadManagementService.ThreadManagementService)({}),
-        Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
-      ),
-    ),
-    Effect.scoped,
-  ),
 );

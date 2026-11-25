@@ -9,13 +9,10 @@ import {
   type EnvironmentAuthorizationError,
   type ScheduledTaskListResult,
 } from "@exodus/contracts";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import { RpcGroup } from "effect/rpc";
 
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
-import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 
 // Middleware added later wraps middleware added earlier, so instrumentation wraps authorization.
@@ -47,15 +44,6 @@ const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 export const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
 export const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 export const CoreWsRpcGroup = ServerWsRpcGroup;
-
-export const makeLazyMcpAppRequests = Effect.fn("ws.makeLazyMcpAppRequests")(function* () {
-  return yield* Effect.cached(
-    Layer.buildWithScope(McpAppRequests.layer, yield* Effect.scope).pipe(
-      Effect.provideContext(yield* Effect.context<Layer.Services<typeof McpAppRequests.layer>>()),
-      Effect.map(Context.get(McpAppRequests.McpAppRequests)),
-    ),
-  );
-});
 
 export function hasCompatibleOrchestrationProtocol(url: URL): boolean {
   return (

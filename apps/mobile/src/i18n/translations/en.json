@@ -4187,60 +4187,8 @@
   "0014ce0aaf1bd68a": "Read-only",
   "048b8a737af895ac": "Nothing in this thread yet.",
   "d148218513d9950a": "Join a network it is on, such as its Tailscale network, and try again. You can keep reading here.",
-  "6ebd73c7bfb58bb7": "App",
-  "7e072f3b5535dc99": "Exit full screen",
-  "d3a4862f72c90c1e": "This app cannot be shown.",
-  "ced684880c2e1961": "Allow {server} to run {tool}?",
-  "908efcecc448d693": "Allow",
-  "6fe313bc90c0e6bc": "Open a link from {server}?",
-  "f9a66fb70d32aa76": "Open",
-  "b66fa23b5647b62d": "Send this message from {server}?",
   "989b48012c170fe4": "Send",
-  "63ede6be18fd872a": "Save a file from {server}?",
   "fbed4c323b9102f9": "Save",
-  "0f59c589287aaa6e": "Show app",
-  "efd6c11387619a64": "{server} app",
-  "af84976f700979bd": [
-    "The ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app is open full screen"
-  ],
-  "cda76d56e346d417": [
-    "The ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app was closed"
-  ],
-  "705cf2b2ee4e0e42": [
-    "The ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app left its page and was stopped"
-  ],
-  "5ef18e4d39b398bf": [
-    "Unable to load the ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " app"
-  ],
-  "15f32e12fd49533f": "The sign-in couldn't continue. Try again.",
-  "54789628a737f557": "Sign in to {server}",
-  "f8fde2e549c61546": "Address of the page your browser opened",
-  "d9f6244b252d11f6": "Finish sign-in",
-  "8aecbd38f1facf71": "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
   "12ba9fa1445f92a2": "Subagent work",
   "eaa6c91a05d95ce7": "Refresh",
   "4740c38b2edd194d": "Read only. These subagents cannot take messages.",
@@ -4819,16 +4767,12 @@
   "d5365c5e28a18442": "{summary}: {message}",
   "bff5692f10fc10b0": "Long press to copy.",
   "a1984c617f973156": "{preview}, tool call failed",
-  "38574c0d1e49b278": "{preview}, signed in",
   "fd0d04d5a6627f70": "Opens this agent's thread. Long press to copy.",
-  "6e5bcc452add4f9b": "Opens the sign-in. Long press to copy.",
   "7ba47e54094ba298": "Double tap to hide full details. Long press to copy.",
   "1862ffb47bf6736c": "Double tap to show full details. Long press to copy.",
   "b2bb42d5ad881fd8": "{count, plural, one {Double tap to hide {count} tool call.} other {Double tap to hide {count} tool calls.}}",
   "f2338bdac15becc2": "{count, plural, one {Double tap to show {count} tool call.} other {Double tap to show {count} tool calls.}}",
   "e7588632064e0364": "Copied",
-  "83be7aade7ff6360": "Signed in",
-  "ec21b232e0eacd4a": "Sign in",
   "2b1ed298db8e25c9": "Show less",
   "ad6717b82320da35": "Show full script",
   "24eea689f67a94a3": "Workflow started",

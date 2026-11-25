@@ -9,12 +9,6 @@ import {
   readHtmlRenderReference,
   type HtmlRenderReference,
 } from "../../content/htmlRender.ts";
-import {
-  claudeMcpToolName,
-  MCP_APP_OUTPUT_KEY,
-  readMcpAppReference,
-  type McpAppReference,
-} from "./mcpApp.ts";
 import { resolveExodusMcpToolId } from "./exodusMcpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
@@ -51,7 +45,6 @@ interface CompactToolOutput {
   scheduledTaskId?: string;
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
-  [MCP_APP_OUTPUT_KEY]?: McpAppReference;
   thread?: { threadId: string };
   threads?: Array<{ threadId?: string; status?: "rolled_back" }>;
   linkedCount?: number;
@@ -155,8 +148,6 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     }
     const htmlRender = readHtmlRenderReference(data.htmlRender);
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
-    const mcpApp = readMcpAppReference(data[MCP_APP_OUTPUT_KEY]);
-    if (mcpApp !== undefined) output[MCP_APP_OUTPUT_KEY] = mcpApp;
     const nestedThreadId = Predicate.isObject(data.thread)
       ? boundedId(data.thread.threadId)
       : undefined;
@@ -197,12 +188,6 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
     delete output.threadId;
     delete output.status;
   }
-  const app = output[MCP_APP_OUTPUT_KEY];
-  if (app?.csp !== undefined && oversized()) {
-    const { csp: _csp, ...rest } = app;
-    output[MCP_APP_OUTPUT_KEY] = rest;
-  }
-  if (oversized()) delete output[MCP_APP_OUTPUT_KEY];
   return Object.keys(output).length === 0 ? undefined : output;
 }
 
@@ -251,19 +236,6 @@ export function previewRecordingIdFromToolItem(item: {
   };
   const result = readResult(item.output, budget);
   return result.failed || budget.exceeded ? undefined : boundedId(result.data?.id);
-}
-
-/** Accept app references only when server and tool match the item, so tools cannot impersonate another app source. */
-export function mcpAppFromToolItem(item: {
-  readonly toolName: string | null | undefined;
-  readonly output?: unknown;
-}): McpAppReference | undefined {
-  const app = compactDynamicToolOutput(item.output)?.[MCP_APP_OUTPUT_KEY];
-  return app !== undefined &&
-    (item.toolName === `${app.server}.${app.tool}` ||
-      item.toolName === claudeMcpToolName(app.server, app.tool))
-    ? app
-    : undefined;
 }
 
 // A superset of every needle below, so most outputs are rejected by this single scan.
@@ -340,21 +312,6 @@ export function toolOutputImageBlocks(value: unknown): ReadonlyArray<unknown> {
 /** Order defines the shared tool-output-image asset index. */
 export function toolOutputImages(value: unknown): ReadonlyArray<ToolOutputImage> {
   return toolOutputImageBlocks(value).flatMap((block) => readToolOutputImage(block) ?? []);
-}
-
-export function mcpToolResultOutput(result: {
-  readonly content?: unknown;
-  readonly structuredContent?: unknown;
-}): unknown {
-  const structuredContent =
-    (Array.isArray(result.structuredContent) || Predicate.isObject(result.structuredContent)) &&
-    Object.keys(result.structuredContent).length === 0
-      ? undefined
-      : result.structuredContent;
-  if (structuredContent != null && toolOutputImages(result.content).length > 0) {
-    return { content: result.content, structuredContent };
-  }
-  return structuredContent ?? result.content;
 }
 
 export function omitToolOutputImageData(value: unknown): unknown {

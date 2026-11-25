@@ -45,7 +45,6 @@ import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import { projectThreadAwarenessV2 } from "@exodus/shared/agentAwareness";
-import { MCP_APP_OUTPUT_KEY } from "@exodus/shared/mcpApp";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 
@@ -4918,7 +4917,6 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         { toolName: "mcp__exodus__delegate_task" },
         { toolName: "mcp__docs__search", output: { next: "Delegate-Task" } },
         { toolName: "view_image", viewedImagePath: "/repo/screenshot.png" },
-        { toolName: "mcp__docs__chart", output: { [MCP_APP_OUTPUT_KEY]: { uri: "ui://chart" } } },
         { toolName: "mcp__exodus__send_to_user" },
         // OpenCode Code Mode reports a nested send_to_user call as one `execute` item.
         { toolName: "execute", output: JSON.stringify({ sentMessage: "Draft" }) },

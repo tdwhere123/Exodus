@@ -12,7 +12,6 @@ import {
   TurnItemId,
 } from "@exodus/contracts";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@exodus/shared/projectFavicon";
-import { MCP_APP_MAX_HTML_BYTES } from "@exodus/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -35,7 +34,7 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as ExodusProjectFileLoader from "../project/ExodusProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse } from "../http/http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import { ASSET_ROUTE_PREFIX, issueAssetUrl, readPreviewHtml, resolveAsset } from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
@@ -130,17 +129,17 @@ const layerTest = Layer.mergeAll(
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("AssetAccess", () => {
-  describe("readMcpAppHtml", () => {
+  describe("readPreviewHtml", () => {
     it.effect("accepts snapshots at the stored HTML byte limit", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-html-" });
         const file = path.join(directory, "app.html");
-        const limit = MCP_APP_MAX_HTML_BYTES + 128 * 1024;
+        const limit = 5 * 1024 * 1024 + 128 * 1024;
         yield* fileSystem.writeFile(file, new Uint8Array(limit).fill(120));
 
-        const bytes = yield* readMcpAppHtml(file);
+        const bytes = yield* readPreviewHtml(file);
         expect(bytes?.byteLength).toBe(limit);
         expect(bytes?.every((byte) => byte === 120)).toBe(true);
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -152,10 +151,10 @@ describe("AssetAccess", () => {
         const path = yield* Path.Path;
         const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-html-" });
         const file = path.join(directory, "app.html");
-        const limit = MCP_APP_MAX_HTML_BYTES + 128 * 1024;
+        const limit = 5 * 1024 * 1024 + 128 * 1024;
         for (const size of [limit + 1, limit * 2]) {
           yield* fileSystem.writeFile(file, new Uint8Array(size).fill(120));
-          expect(yield* readMcpAppHtml(file)).toBeNull();
+          expect(yield* readPreviewHtml(file)).toBeNull();
         }
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     );
@@ -169,7 +168,7 @@ describe("AssetAccess", () => {
         for (const html of ["", "<body>" + "☃".repeat(100_000) + "</body>"]) {
           const expected = new TextEncoder().encode(html);
           yield* fileSystem.writeFile(file, expected);
-          const bytes = yield* readMcpAppHtml(file);
+          const bytes = yield* readPreviewHtml(file);
           expect(bytes?.byteLength).toBe(expected.byteLength);
           expect(bytes && new TextDecoder().decode(bytes)).toBe(html);
         }
@@ -182,7 +181,9 @@ describe("AssetAccess", () => {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-html-" });
-        const error = yield* readMcpAppHtml(path.join(directory, "missing.html")).pipe(Effect.flip);
+        const error = yield* readPreviewHtml(path.join(directory, "missing.html")).pipe(
+          Effect.flip,
+        );
         expect(error._tag).toBe("PlatformError");
         expect(error.reason._tag).toBe("NotFound");
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -1552,48 +1553,6 @@ describe("AssetAccess", () => {
         workspaceRoot: root,
       }).pipe(Effect.flip);
       expect(error).toBeInstanceOf(AssetPreviewTypeValidationError);
-    }).pipe(Effect.provide(layerTest)),
-  );
-
-  it.effect("signs MCP render intent only for inline HTML attachments", () =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
-      for (const extension of ["html", "pdf"]) {
-        const attachmentId = `thread-1-00000000-0000-4000-8000-000000000031-${extension}`;
-        yield* fs.writeFileString(
-          path.join(config.attachmentsDir, `${attachmentId}.${extension}`),
-          "capture",
-        );
-        for (const disposition of ["inline", "attachment"] as const) {
-          const result = yield* issueAssetUrl({
-            resource: {
-              _tag: "attachment",
-              attachmentId,
-              disposition,
-              renderIntent: "mcp-app",
-            },
-          });
-          const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-          const separator = suffix.indexOf("/");
-          const asset = yield* resolveAsset(
-            suffix.slice(0, separator),
-            suffix.slice(separator + 1),
-          );
-          if (asset?.kind !== "file") throw new Error("Expected attachment file");
-          expect("renderIntent" in asset ? asset.renderIntent : undefined).toBe(
-            extension === "html" && disposition === "inline" ? "mcp-app" : undefined,
-          );
-          const token = suffix.slice(0, separator);
-          const [payload, signature] = token.split(".");
-          const claims = JSON.parse(Buffer.from(payload!, "base64url").toString("utf8"));
-          claims.renderIntent = claims.renderIntent ? undefined : "mcp-app";
-          const tampered = `${Buffer.from(JSON.stringify(claims)).toString("base64url")}.${signature}`;
-          expect(yield* resolveAsset(tampered, suffix.slice(separator + 1))).toBeNull();
-        }
-      }
     }).pipe(Effect.provide(layerTest)),
   );
 
