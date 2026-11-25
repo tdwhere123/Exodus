@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type {
   ExecutionSnapshotId,
+  HandoffId,
   AuthorizationDenyReason,
   PersonaVersionRefs,
   SourceRevisionRef,
@@ -32,10 +33,13 @@ export interface StableSectionStatus {
 export type SelectedSource = SourceRevisionRef & {
   readonly category: DynamicSection;
   readonly charCount: number;
+  readonly handoffId?: HandoffId;
 };
 
 export type ExcludedMaterial = (SourceRevisionRef | { readonly materialKey: string }) & {
   readonly category: DynamicSection;
+  readonly mixedSummary?: true;
+  readonly handoffId?: HandoffId;
   readonly reason:
     | "duplicate_source"
     | "budget_exceeded"

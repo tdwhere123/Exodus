@@ -2,15 +2,114 @@ import type {
   OrchestrationV2ContextHandoff,
   OrchestrationV2ProviderThread,
 } from "@exodus/contracts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ExecutionSnapshot } from "@exodus/contracts/exodus";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@exodus/provider-core/server/failure";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import {
   historyCost,
   renderHistory,
   selectHistory,
 } from "@exodus/provider-core/server/handoffBudget";
+
+import type { ContextReferenceMaterial } from "../../exodus/context/contextMaterial.ts";
+import { ExodusTurnPrepareError } from "../../exodus/context/turnContext.ts";
+import {
+  bindExodusTurnSession,
+  type getExodusTurnServices,
+} from "../../exodus/context/turnSession.ts";
+import {
+  reserveHandoffDelivery,
+  settleHandoffDelivery,
+  type PreparedHandoff,
+} from "../../exodus/handoff/handoffEvidence.ts";
+import { prepareSegmentHandoffDelivery } from "../../exodus/handoff/handoffService.ts";
+
+export function protectedSegmentDelivery(
+  services: Effect.Success<ReturnType<typeof getExodusTurnServices>>,
+  snapshot: ExecutionSnapshot | undefined,
+  { threadId, runId }: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "threadId" | "runId">,
+) {
+  type Session = ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  const bind = (
+    session: Session,
+    delivery: { readonly protectedReferences: ReadonlyArray<ContextReferenceMaterial> },
+    excludedHistory: boolean,
+  ) =>
+    bindExodusTurnSession(session, {
+      services,
+      snapshot,
+      threadId,
+      references: excludedHistory
+        ? [
+            ...delivery.protectedReferences,
+            { category: "handoff_summary", author: { kind: "system" }, text: "" },
+          ]
+        : delivery.protectedReferences,
+    });
+  const { authorization, sql } = services;
+  if (snapshot === undefined || authorization === undefined || sql === undefined) {
+    return { options: {}, bind, accepted: Effect.void };
+  }
+  let handoffs: ReadonlyArray<PreparedHandoff> = [];
+  const references = Effect.gen(function* () {
+    const caller = yield* authorization.readLiveCallerByThread(threadId);
+    if (caller?.bindingId !== snapshot.bindingId || caller.kind !== "bot_main") return [];
+    const prepared = yield* prepareSegmentHandoffDelivery(caller, runId, snapshot).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    handoffs = prepared.handoffs;
+    return prepared.references;
+  });
+  const guardSession = (session: Session) => {
+    const guard = (start: typeof session.startTurn) =>
+      Effect.fn("SegmentHandoff.guardReplay")(function* (turn: Parameters<typeof start>[0]) {
+        if (turn.assembledContext !== undefined) {
+          const startError = (cause: unknown) =>
+            new ProviderAdapter.ProviderAdapterTurnStartError({
+              driver: session.driver,
+              threadId,
+              providerThreadId: turn.providerThread.id,
+              runId,
+              cause,
+            });
+          const permitted = yield* reserveHandoffDelivery(
+            snapshot.bindingId,
+            runId,
+            turn.assembledContext.assemblyId,
+            handoffs,
+          ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(startError));
+          if (!permitted) {
+            return yield* startError(
+              new ExodusTurnPrepareError({ reason: "unsafe_handoff_replay" }),
+            );
+          }
+        }
+        return yield* start(turn);
+      });
+    return {
+      ...session,
+      startTurn: guard(session.startTurn),
+      ...(session.compactThread === undefined
+        ? {}
+        : { compactThread: guard(session.compactThread) }),
+    };
+  };
+  const accepted = Effect.suspend(() => settleHandoffDelivery(runId, handoffs)).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to record accepted Exodus handoff delivery", { runId, cause }),
+    ),
+  );
+  return {
+    options: { prepareProtectedReferences: references },
+    bind: (session: Session, ...args: [Parameters<typeof bind>[1], boolean]) =>
+      bind(guardSession(session), ...args),
+    accepted,
+  };
+}
 
 // A first word with a second slash is a path, not a command.
 const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
@@ -31,22 +130,29 @@ const emptyDelivery = {
   unsent: Effect.void,
   inlineHandoffs: [],
   excludedUnverifiedHistory: false,
+  protectedReferences: [] as ReadonlyArray<ContextReferenceMaterial>,
 };
+
+interface HandoffDeliveryInput<InjectError, PersistError, BudgetError, AuthorizationError> {
+  readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly budget: number | Effect.Effect<number, BudgetError>;
+  readonly deferInline?: boolean;
+  readonly requireSourceAuthorization?: boolean;
+  readonly prepareProtectedReferences?: Effect.Effect<
+    ReadonlyArray<ContextReferenceMaterial>,
+    AuthorizationError
+  >;
+  readonly alreadyDeliveredItemIds: ReadonlySet<string>;
+  readonly inject?: (
+    history: ProviderAdapter.ProviderAdapterV2HistoricalContext,
+  ) => Effect.Effect<boolean, InjectError>;
+  readonly persist: (handoff: OrchestrationV2ContextHandoff) => Effect.Effect<void, PersistError>;
+}
 
 /** Persist around injection; ambiguous delivery requires a fresh native thread. Call unsent if refused before prompt consumption. */
 export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextHandoffs")(
-  function* <InjectError = never, PersistError = never, BudgetError = never>(input: {
-    readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
-    readonly providerThread: OrchestrationV2ProviderThread;
-    readonly budget: number | Effect.Effect<number, BudgetError>;
-    readonly deferInline?: boolean;
-    readonly requireSourceAuthorization?: boolean;
-    readonly alreadyDeliveredItemIds: ReadonlySet<string>;
-    readonly inject?: (
-      history: ProviderAdapter.ProviderAdapterV2HistoricalContext,
-    ) => Effect.Effect<boolean, InjectError>;
-    readonly persist: (handoff: OrchestrationV2ContextHandoff) => Effect.Effect<void, PersistError>;
-  }) {
+  function* <I = never, P = never, B = never, A = never>(input: HandoffDeliveryInput<I, P, B, A>) {
     const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId ?? undefined;
     const pending = input.handoffs.filter(
       (handoff) =>
@@ -55,7 +161,14 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         handoff.delivery.status === "pending",
     );
     if (input.requireSourceAuthorization) {
-      return { ...emptyDelivery, excludedUnverifiedHistory: pending.length > 0 };
+      const protectedReferences = input.deferInline
+        ? []
+        : yield* input.prepareProtectedReferences ?? Effect.succeed([]);
+      return {
+        ...emptyDelivery,
+        protectedReferences,
+        excludedUnverifiedHistory: pending.length > 0,
+      };
     }
     if (pending.length === 0 || (input.deferInline && input.inject === undefined))
       return emptyDelivery;
@@ -164,6 +277,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       unsent: Effect.forEach(pending, input.persist, { discard: true }),
       inlineHandoffs: pending,
       excludedUnverifiedHistory: false,
+      protectedReferences: emptyDelivery.protectedReferences,
     };
   },
 );

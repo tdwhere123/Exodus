@@ -1,6 +1,14 @@
-import type { SourceId, SourceRevisionRef } from "@exodus/contracts/exodus";
+import type { ProjectId } from "@exodus/contracts";
+import type {
+  BindingId,
+  HandoffId,
+  SourceId,
+  SourceRef,
+  SourceRevisionRef,
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 
 import type * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
@@ -14,12 +22,14 @@ import type {
   ContextAssemblyInput,
   ContextBody,
   ContextReferenceMaterial,
+  PinnedSourceRevision,
 } from "./contextMaterial.ts";
 import { renderSection } from "./stableContext.ts";
 
 const referencePriority = {
   handoff_summary: 0,
   room_history: 1,
+  handoff_exchange: 1,
   explicit_reference: 2,
 } satisfies Record<ContextReferenceMaterial["category"], number>;
 
@@ -41,7 +51,65 @@ interface Candidate<Category extends DynamicSection = DynamicSection> {
   readonly material: ContextBody;
   readonly index: number;
   readonly category: Category;
+  readonly constituentSources?: ReadonlyArray<PinnedSourceRevision>;
+  readonly handoffId?: HandoffId;
 }
+
+type Authorization = Pick<
+  SourceAuthorization.SourceAuthorization["Service"],
+  "authorizeSourceRead" | "authorizeProjectAccess"
+>;
+
+export const authorizePinnedSource = Effect.fn("ContextAssembler.authorizePinnedSource")(function* (
+  caller: ContextAssemblyInput["caller"],
+  authorization: Authorization,
+  source: SourceRevisionRef & Partial<Pick<SourceRef, "digest">>,
+  protectOrigin = false,
+) {
+  const lookup = yield* Effect.result(lookupFormalSource(source.sourceId));
+  if (Result.isFailure(lookup)) return "internal_fault" as const;
+  const live = lookup.success;
+  if (live === undefined) return "source_unavailable" as const;
+  if (live.deletedAt !== null) return "deleted" as const;
+  if (live.revision !== source.revision) return "revision_mismatch" as const;
+  if (source.digest !== undefined && live.digest !== source.digest)
+    return "digest_mismatch" as const;
+  const result = yield* Effect.result(authorization.authorizeSourceRead(caller, live));
+  if (Result.isFailure(result)) return "internal_fault" as const;
+  if (result.success.decision === "deny") return result.success.reason;
+  if (protectOrigin && live.locator.kind === "thread_message") {
+    const sql = yield* SqlClient.SqlClient;
+    const origin = yield* Effect.result(sql<{
+      readonly bindingId: BindingId;
+      readonly projectId: ProjectId | null;
+      readonly status: string;
+    }>`
+        SELECT binding_id AS bindingId, project_id AS projectId, status FROM exodus_execution_bindings
+        WHERE thread_id = ${live.locator.threadId}
+      `);
+    if (Result.isFailure(origin)) return "internal_fault" as const;
+    const binding = origin.success[0];
+    const projects = new Set<ProjectId>();
+    if (binding?.projectId != null) projects.add(binding.projectId);
+    if (live.author.kind === "bot" && binding !== undefined) {
+      if (binding.status === "invalidated") return "binding_invalidated" as const;
+      // A reply can carry work derived from another project's context.
+      const dependencies = yield* Effect.result(sql<{ readonly projectId: ProjectId }>`
+        SELECT project_id AS projectId FROM exodus_binding_source_dependencies
+        WHERE binding_id = ${binding.bindingId} ORDER BY project_id
+      `);
+      if (Result.isFailure(dependencies)) return "internal_fault" as const;
+      for (const { projectId } of dependencies.success) projects.add(projectId);
+    }
+    if (live.owner.kind === "project") projects.delete(live.owner.projectId);
+    for (const projectId of projects) {
+      const scope = yield* Effect.result(authorization.authorizeProjectAccess(caller, projectId));
+      if (Result.isFailure(scope)) return "internal_fault" as const;
+      if (scope.success.decision === "deny") return scope.success.reason;
+    }
+  }
+  return live;
+});
 
 export function renderCurrent(category: CurrentSection, material: ContextBody) {
   if (material.source?.author.kind === "user") {
@@ -59,14 +127,14 @@ export function renderCurrent(category: CurrentSection, material: ContextBody) {
 }
 
 function exclude(
-  { material, category, index }: Candidate,
+  { material, category, index, handoffId }: Candidate,
   reason: ExcludedMaterial["reason"],
 ): ExcludedMaterial {
   const identity =
     material.source === undefined
       ? { materialKey: `${category}:${index}` }
       : sourceIdentity(material.source);
-  return { ...identity, category, reason };
+  return { ...identity, category, reason, ...(handoffId === undefined ? {} : { handoffId }) };
 }
 
 export function selectedSource(
@@ -77,28 +145,79 @@ export function selectedSource(
   return source === undefined ? [] : [{ ...sourceIdentity(source), category, charCount }];
 }
 
+const checkConstituents = Effect.fn("ContextAssembler.authorizeSummaryConstituents")(function* (
+  caller: ContextAssemblyInput["caller"],
+  authorization: Authorization,
+  candidate: Candidate,
+  constituents: ReadonlyArray<PinnedSourceRevision>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        const failures: Array<ExcludedMaterial> = [];
+        for (const constituent of constituents) {
+          const live = yield* authorizePinnedSource(caller, authorization, constituent, true);
+          if (typeof live === "string") {
+            failures.push({
+              ...sourceIdentity(constituent),
+              category: candidate.category,
+              reason: live,
+              mixedSummary: true,
+              ...(candidate.handoffId === undefined ? {} : { handoffId: candidate.handoffId }),
+            });
+          }
+        }
+        // A summary that cannot be disclosed must not leave partial replay dependencies.
+        if (failures.length > 0)
+          return yield* Effect.fail({ _tag: "summary_denied", failures } as const);
+        return failures;
+      }),
+    )
+    .pipe(
+      Effect.catchTags({
+        summary_denied: ({ failures }) => Effect.succeed(failures),
+        SqlError: () =>
+          Effect.succeed([
+            { ...exclude(candidate, "internal_fault"), mixedSummary: true } as const,
+          ]),
+      }),
+    );
+});
+
 const checkMaterial = Effect.fn("ContextAssembler.authorizeMaterial")(function* <
   Category extends DynamicSection,
 >(
   caller: ContextAssemblyInput["caller"],
-  authorizeSourceRead: SourceAuthorization.SourceAuthorization["Service"]["authorizeSourceRead"],
+  authorization: Authorization,
   candidate: Candidate<Category>,
 ) {
   const { source } = candidate.material;
+  if (candidate.constituentSources !== undefined) {
+    if (candidate.constituentSources.length === 0) {
+      return { ...exclude(candidate, "unverified_handoff_source"), mixedSummary: true } as const;
+    }
+    const failures = yield* checkConstituents(
+      caller,
+      authorization,
+      candidate,
+      candidate.constituentSources,
+    );
+    if (failures.length > 0) return { failures } as const;
+  }
   if (source === undefined && candidate.category === "handoff_summary") {
-    return exclude(candidate, "unverified_handoff_source");
+    return candidate.constituentSources === undefined
+      ? exclude(candidate, "unverified_handoff_source")
+      : ({ kind: "authorized", candidate } as const);
   }
   if (source === undefined) return { kind: "authorized", candidate } as const;
-  const lookup = yield* Effect.result(lookupFormalSource(source.sourceId));
-  if (Result.isFailure(lookup)) return exclude(candidate, "internal_fault");
-  const live = lookup.success;
-  if (live === undefined) return exclude(candidate, "source_unavailable");
-  if (live.deletedAt !== null) return exclude(candidate, "deleted");
-  if (live.revision !== source.revision) return exclude(candidate, "revision_mismatch");
-  if (live.digest !== source.digest) return exclude(candidate, "digest_mismatch");
-  const result = yield* Effect.result(authorizeSourceRead(caller, live));
-  if (Result.isFailure(result)) return exclude(candidate, "internal_fault");
-  if (result.success.decision === "deny") return exclude(candidate, result.success.reason);
+  const live = yield* authorizePinnedSource(
+    caller,
+    authorization,
+    source,
+    candidate.handoffId !== undefined,
+  );
+  if (typeof live === "string") return exclude(candidate, live);
   return {
     kind: "authorized",
     candidate: { ...candidate, material: { text: candidate.material.text, source: live } },
@@ -111,31 +230,44 @@ export const authorizeDynamicContext = Effect.fn("ContextAssembler.authorizeDyna
   function* (
     input: ContextAssemblyInput,
     currentCategory: CurrentSection,
-    authorizeSourceRead: SourceAuthorization.SourceAuthorization["Service"]["authorizeSourceRead"],
+    authorization: Authorization,
     excluded: Array<ExcludedMaterial>,
   ) {
-    const current = yield* checkMaterial(input.caller, authorizeSourceRead, {
+    const current = yield* checkMaterial(input.caller, authorization, {
       material: input.current,
       category: currentCategory,
       index: 0,
     });
     if (!("candidate" in current)) {
-      excluded.push(current);
+      const failures = "failures" in current ? current.failures : [current];
+      excluded.push(...failures);
       return {
-        kind:
-          current.reason === "internal_fault" ? "authorization_fault" : "current_material_denied",
+        kind: failures.some(({ reason }) => reason === "internal_fault")
+          ? "authorization_fault"
+          : "current_material_denied",
       } as const;
     }
 
     const authorized: Array<ReferenceCandidate> = [];
     for (const [index, material] of (input.references ?? []).entries()) {
-      const candidate = { material, category: material.category, index };
-      const denial = yield* checkMaterial(input.caller, authorizeSourceRead, candidate);
+      const candidate = {
+        material,
+        category: material.category,
+        index,
+        ...(material.handoffId === undefined ? {} : { handoffId: material.handoffId }),
+        ...(material.category === "handoff_summary" && material.constituentSources !== undefined
+          ? { constituentSources: material.constituentSources }
+          : {}),
+      };
+      const denial = yield* checkMaterial(input.caller, authorization, candidate);
       if ("candidate" in denial) {
         authorized.push(denial.candidate);
       } else {
-        excluded.push(denial);
-        if (denial.reason === "internal_fault") return { kind: "authorization_fault" } as const;
+        const failures = "failures" in denial ? denial.failures : [denial];
+        excluded.push(...failures);
+        if (failures.some(({ reason }) => reason === "internal_fault")) {
+          return { kind: "authorization_fault" } as const;
+        }
       }
     }
     return { kind: "authorized", authorized, current: current.candidate.material } as const;
@@ -187,14 +319,30 @@ export function selectDynamicContext(
     if (used <= budget) break;
     used -= text.length;
     trimmed.add(candidate.index);
-    excluded.push(exclude(candidate, "budget_exceeded"));
+    const omission = exclude(candidate, "budget_exceeded");
+    if (candidate.constituentSources === undefined) {
+      excluded.push(omission);
+    } else {
+      for (const source of candidate.constituentSources) {
+        excluded.push({ ...omission, ...sourceIdentity(source) });
+      }
+    }
   }
 
   const selected = rendered.filter(({ candidate }) => !trimmed.has(candidate.index));
   return {
     text: selected.map(({ text }) => text).join(""),
-    sources: selected.flatMap(({ candidate, text }) =>
-      selectedSource(candidate.material, candidate.category, text.length),
-    ),
+    sources: selected.flatMap(({ candidate, text }) => {
+      const sources =
+        candidate.constituentSources?.map((source) => ({
+          ...sourceIdentity(source),
+          category: candidate.category,
+          charCount: text.length,
+        })) ?? selectedSource(candidate.material, candidate.category, text.length);
+      const { handoffId } = candidate;
+      return handoffId === undefined
+        ? sources
+        : sources.map((source) => ({ ...source, handoffId }));
+    }),
   };
 }

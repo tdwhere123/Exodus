@@ -1,0 +1,335 @@
+import { ThreadId, type ProjectId, type PositiveInt } from "@exodus/contracts";
+import {
+  BindingId,
+  type CommandEnvelope,
+  type DomainProjectionChange,
+  type HandoffId,
+  type HandoffReason,
+  RestartSummaryConfirmationCardL1,
+  SegmentCommand,
+  SegmentSwitchResult,
+  type SegmentSwitchAction,
+  type SegmentSwitchSuccess,
+} from "@exodus/contracts/exodus";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import { readBotById } from "../bots/botStore.ts";
+import { recordProjectSwitchAnchorInTx } from "../chapters/chapterService.ts";
+import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
+import { selectSegmentHandoffInTx } from "../handoff/handoffService.ts";
+import {
+  hasActiveProjectGrantInTx,
+  insertMainBindingInTx,
+  type MainBindingRow,
+  nextMainGenerationInTx,
+  readCurrentMainBindingInTx,
+  readMainConversationInTx,
+  readMainSegmentInTx,
+  switchMainPointerInTx,
+} from "../main/mainStore.ts";
+import { hasRestartConfirmationInTx, readSegmentProjectInTx } from "./segmentStore.ts";
+
+const invalid = { _tag: "target_invalidated" } as const;
+const unavailable = { _tag: "configuration_unavailable" } as const;
+const internalFault = { _tag: "internal_fault" } as const;
+const decodeSegment = Schema.decodeUnknownEffect(SegmentCommand);
+const encodeResult = Schema.encodeEffect(
+  Schema.Union([SegmentSwitchResult, RestartSummaryConfirmationCardL1]),
+);
+const segmentOutcome = Effect.fn("SegmentCommands.outcome")(function* (
+  result: SegmentSwitchResult | RestartSummaryConfirmationCardL1,
+  changes: ReadonlyArray<DomainProjectionChange> = [],
+) {
+  const value = yield* encodeResult(result).pipe(Effect.mapError(() => internalFault));
+  return { value, changes, effects: [] };
+});
+
+export const inspectSegmentCommand = Effect.fn("SegmentCommands.inspect")(function* (
+  envelope: CommandEnvelope,
+) {
+  const command = yield* decodeSegment(envelope).pipe(Effect.mapError(() => invalid));
+  const { botId } = command.payload;
+  const bot = yield* readBotById(botId);
+  const conversation = yield* readMainConversationInTx(botId);
+  if (bot?.lifecycle !== "active" || conversation === undefined) return yield* Effect.fail(invalid);
+  const { conversationId } = conversation;
+  const current = yield* readCurrentMainBindingInTx(conversationId);
+  const actualVersion = current?.pointerVersion ?? null;
+  if (command.expectedVersion !== actualVersion) {
+    if (envelope.expectedVersion === null || actualVersion === null)
+      return yield* Effect.fail(invalid);
+    return yield* Effect.fail({
+      _tag: "version_conflict",
+      expectedVersion: envelope.expectedVersion,
+      actualVersion: actualVersion as typeof PositiveInt.Type,
+    } as const);
+  }
+  const projectCommand =
+    command.command === "segment.switchProject" || command.command === "segment.openNew"
+      ? command
+      : undefined;
+  const restored =
+    command.command === "segment.restore"
+      ? yield* readMainSegmentInTx(conversationId, botId, command.payload)
+      : undefined;
+  if (command.command === "segment.restore" && restored === undefined)
+    return yield* Effect.fail(invalid);
+  if (projectCommand === undefined && restored === undefined && current === undefined) {
+    return yield* Effect.fail(invalid);
+  }
+  const projectId =
+    projectCommand !== undefined
+      ? projectCommand.payload.projectId
+      : restored !== undefined
+        ? restored.projectId
+        : current!.projectId;
+  const grant = projectId === null || (yield* hasActiveProjectGrantInTx(botId, projectId));
+  const project =
+    projectId === null || !grant ? undefined : yield* readSegmentProjectInTx(projectId);
+  if (grant && projectId !== null && project === undefined) return yield* Effect.fail(unavailable);
+  const existing =
+    restored ??
+    (command.command === "segment.switchProject" && command.payload.createNew !== true && grant
+      ? yield* readMainSegmentInTx(conversationId, botId, { projectId })
+      : undefined);
+  return { command, current, conversationId, botId, projectId, grant, project, existing };
+});
+
+type SegmentDecision = Effect.Success<ReturnType<typeof inspectSegmentCommand>>;
+
+export interface SegmentWorkspace {
+  readonly projectId: ProjectId | null;
+  readonly cwd: string;
+  readonly threadId: ThreadId;
+}
+
+export const freshSegmentThreadId = () => ThreadId.make(`thread-${uuidV4Unsafe()}`);
+
+type RestartInspection = SegmentDecision & {
+  readonly current: NonNullable<SegmentDecision["current"]>;
+};
+
+const summarizeRestart = Effect.fn("SegmentCommands.summarizeRestart")(function* (
+  { current, botId, conversationId, projectId }: RestartInspection,
+  authorization: SourceAuthorization["Service"],
+) {
+  const selected = yield* selectSegmentHandoffInTx({
+    caller: current,
+    source: current,
+    authorization,
+    includeRecent: true,
+  });
+  return {
+    kind: "restart_summary_confirmation",
+    conversationId,
+    botId,
+    sourceBindingId: current.bindingId,
+    sourceThreadId: current.threadId,
+    projectId,
+    compactionId: selected.compaction?.compactionId ?? null,
+    compactionSummaryPreview: selected.compaction?.summaryText.slice(0, 2_000) ?? null,
+    constituentSources: selected.plan.constituentSources,
+    recentTurnCount: selected.recentTurnCount,
+    explicitSources: [],
+    hasBlockedSources: selected.summaryDroppedReason !== null || selected.excluded.length > 0,
+    blockedReason: selected.summaryDroppedReason ?? selected.excluded[0]?.reason ?? null,
+    defaultMode: "clean",
+  } satisfies RestartSummaryConfirmationCardL1;
+});
+
+function switched(input: {
+  readonly target: MainBindingRow;
+  readonly previous: MainBindingRow | undefined;
+  readonly pointerVersion: MainBindingRow["version"];
+  readonly action: SegmentSwitchAction;
+  readonly handoffId: HandoffId | null;
+}): SegmentSwitchSuccess {
+  const { target, previous, pointerVersion, action, handoffId } = input;
+  return {
+    kind: "switched",
+    botId: target.botId,
+    conversationId: target.conversationId,
+    binding: { ...target, version: pointerVersion },
+    previousBindingId: previous?.bindingId ?? null,
+    action,
+    handoffPrepared: handoffId !== null,
+    handoffId,
+  };
+}
+
+const segmentHandoff = Effect.fn("SegmentCommands.prepareHandoff")(function* (
+  decision: SegmentDecision,
+  target: MainBindingRow,
+  authorization: SourceAuthorization["Service"],
+  now: string,
+) {
+  const { command, current, existing, conversationId } = decision;
+  if (current === undefined) return null;
+  const confirmation =
+    command.command === "segment.confirmRestartSummary" ? command.payload : undefined;
+  const switching =
+    command.command === "segment.switchProject" || command.command === "segment.restore";
+  if (confirmation === undefined && !switching) return null;
+  const reason: HandoffReason =
+    confirmation === undefined ? "project_switch_resume" : "restart_with_summary";
+  const selection = yield* selectSegmentHandoffInTx({
+    caller: target,
+    source: current,
+    authorization,
+    includeRecent: confirmation?.includeRecentHistory ?? true,
+    ...(switching && existing !== undefined ? { after: existing.updatedAt } : {}),
+    ...(confirmation === undefined
+      ? {}
+      : {
+          compactionId: confirmation.compactionId,
+          ...(confirmation.explicitSources === undefined
+            ? {}
+            : { explicitSources: confirmation.explicitSources }),
+        }),
+  });
+  return yield* persistHandoffIntentInTx({
+    targetBindingId: target.bindingId,
+    sourceBindingId: selection.compaction?.bindingId ?? current.bindingId,
+    conversationId,
+    reason,
+    now,
+    selection,
+  });
+});
+
+const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
+  decision: SegmentDecision,
+  workspace: SegmentWorkspace | undefined,
+  authorization: SourceAuthorization["Service"] | undefined,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { command, current, conversationId, botId, projectId, project, existing } = decision;
+  if (existing !== undefined && existing.bindingId === current?.bindingId) {
+    return yield* segmentOutcome(
+      switched({
+        target: current,
+        previous: current,
+        pointerVersion: current.pointerVersion,
+        action: "already_current",
+        handoffId: null,
+      }),
+    );
+  }
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const changes: DomainProjectionChange[] = [];
+  let target = existing;
+  if (target === undefined) {
+    if (
+      workspace === undefined ||
+      workspace.projectId !== projectId ||
+      (project !== undefined && workspace.cwd !== project.cwd)
+    )
+      return yield* Effect.fail(unavailable);
+    const inserted = yield* insertMainBindingInTx({
+      bindingId: BindingId.make(`bot-main-${uuidV4Unsafe()}`),
+      generation: yield* nextMainGenerationInTx(conversationId),
+      conversationId,
+      botId,
+      projectId,
+      threadId: workspace.threadId,
+      cwd: workspace.cwd,
+      now,
+    });
+    changes.push(...inserted.changes);
+    target = inserted.binding;
+  } else if (workspace?.cwd !== target.cwd) {
+    return yield* Effect.fail(unavailable);
+  }
+  const pointer = yield* switchMainPointerInTx(target, current, now);
+  changes.push(pointer);
+  if (
+    (command.command === "segment.switchProject" ||
+      command.command === "segment.openNew" ||
+      command.command === "segment.restore") &&
+    (current === undefined || projectId !== current.projectId)
+  ) {
+    const anchor = yield* recordProjectSwitchAnchorInTx(sql, {
+      conversationId,
+      bindingId: target.bindingId,
+      projectId,
+      previousProjectId: current?.projectId ?? null,
+      ...(project === undefined ? {} : { projectName: project.name }),
+      anchoredAt: now,
+      pointerTransition: true,
+    }).pipe(Effect.mapError(() => internalFault));
+    changes.push(...anchor.changes);
+  }
+  const needsHandoff =
+    current !== undefined &&
+    (command.command === "segment.confirmRestartSummary" ||
+      command.command === "segment.switchProject" ||
+      command.command === "segment.restore");
+  if (needsHandoff && authorization === undefined) return yield* Effect.fail(unavailable);
+  const handoffId =
+    needsHandoff && authorization !== undefined
+      ? yield* segmentHandoff(decision, target, authorization, now).pipe(
+          Effect.mapError(() => internalFault),
+        )
+      : null;
+  const action =
+    command.command === "segment.restart" || command.command === "segment.confirmRestartSummary"
+      ? "restarted"
+      : command.command === "segment.restore"
+        ? "restored"
+        : existing === undefined
+          ? "created"
+          : "resumed";
+  return yield* segmentOutcome(
+    switched({
+      target,
+      previous: current,
+      pointerVersion: pointer.entity.value.version,
+      action,
+      handoffId,
+    }),
+    changes,
+  );
+});
+
+export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(function* (
+  envelope: CommandEnvelope,
+  workspace: SegmentWorkspace | undefined,
+  authorization: SourceAuthorization["Service"] | undefined,
+) {
+  const decision = yield* inspectSegmentCommand(envelope);
+  const { command, current, botId, projectId, grant } = decision;
+  if (!grant && projectId !== null) {
+    return yield* segmentOutcome({
+      kind: "project_grant_required",
+      botId,
+      projectId,
+      currentBindingId: current?.bindingId ?? null,
+    });
+  }
+  if (command.command === "segment.restart" && command.payload.mode === "with_summary") {
+    if (current === undefined || current.status !== "valid") return yield* Effect.fail(invalid);
+    if (authorization === undefined) return yield* Effect.fail(unavailable);
+    const card = yield* summarizeRestart({ ...decision, current }, authorization).pipe(
+      Effect.mapError(() => internalFault),
+    );
+    return yield* segmentOutcome(card);
+  }
+  if (
+    command.command === "segment.confirmRestartSummary" &&
+    (current === undefined ||
+      current.bindingId !== command.payload.sourceBindingId ||
+      !(yield* hasRestartConfirmationInTx(
+        envelope,
+        botId,
+        current.bindingId,
+        command.payload.compactionId,
+      )))
+  )
+    return yield* Effect.fail(invalid);
+  return yield* advanceSegment(decision, workspace, authorization);
+});

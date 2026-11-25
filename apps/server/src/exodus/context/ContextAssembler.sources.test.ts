@@ -369,3 +369,63 @@ it.effect(
       assert.equal(deleted.evidence.excludedMaterials[0]?.reason, "deleted");
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("drops the whole summary on constituent deletion or digest drift", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("grant-summary");
+    const sql = yield* SqlClient.SqlClient;
+    const { assemble } = yield* ContextAssembler;
+    const safe = projectSource("safe-constituent");
+    const changed = projectSource("changed-constituent");
+    yield* persistProjectSource(safe);
+    yield* persistProjectSource(changed);
+    const request = {
+      ...input,
+      references: [
+        {
+          category: "handoff_summary",
+          text: "Both constituent bodies were summarized.",
+          author: { kind: "system" },
+          constituentSources: [safe, changed],
+        },
+        {
+          category: "explicit_reference",
+          source: safe,
+          text: "Authorized quoted source",
+        },
+      ] satisfies ReadonlyArray<ContextReferenceMaterial>,
+    };
+    const initially = yield* assemble(request);
+    assert(initially.kind === "prepared");
+    assert.include(initially.dynamicContext, request.references[0]!.text);
+    const drifted = yield* assemble({
+      ...request,
+      references: [
+        {
+          ...request.references[0]!,
+          category: "handoff_summary",
+          constituentSources: [safe, { ...changed, digest: "drift" }],
+        },
+        request.references[1]!,
+      ],
+    });
+    assert(drifted.kind === "prepared");
+    assert.notInclude(drifted.dynamicContext, request.references[0]!.text);
+    assert.include(drifted.dynamicContext, request.references[1]!.text);
+    assert.deepEqual(drifted.evidence.excludedMaterials, [
+      {
+        sourceId: changed.sourceId,
+        revision: changed.revision,
+        category: "handoff_summary",
+        reason: "digest_mismatch",
+        mixedSummary: true,
+      },
+    ]);
+    yield* sql`UPDATE exodus_source_refs SET deleted_at = created_at WHERE source_id = ${changed.sourceId}`;
+    const deleted = yield* assemble(request);
+    assert(deleted.kind === "prepared");
+    assert.notInclude(deleted.dynamicContext, request.references[0]!.text);
+    assert.equal(deleted.evidence.excludedMaterials[0]?.reason, "deleted");
+  }).pipe(Effect.provide(layer)),
+);

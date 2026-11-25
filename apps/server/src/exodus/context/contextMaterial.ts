@@ -1,10 +1,12 @@
 import type {
   BotId,
   ExecutionCallerContext,
+  HandoffId,
   InternalFault,
   PersonaVersionRefs,
   SourceAuthor,
   SourceRef,
+  SourceRevisionRef,
   ToolId,
 } from "@exodus/contracts/exodus";
 import type * as Effect from "effect/Effect";
@@ -28,16 +30,22 @@ type SourceMaterial = {
   readonly source: SourceRef;
 };
 
+export type PinnedSourceRevision = SourceRevisionRef & Pick<SourceRef, "digest">;
+
 // Source-less references are recorded as exclusions before rendering.
 export type ContextBody =
   | SourceMaterial
   | { readonly text: string; readonly source?: never; readonly author: SourceAuthor };
 
-export type ContextReferenceMaterial =
-  | ({ readonly category: "handoff_summary" } & ContextBody)
+export type ContextReferenceMaterial = (
   | ({
-      readonly category: "room_history" | "explicit_reference";
-    } & SourceMaterial);
+      readonly category: "handoff_summary";
+      readonly constituentSources?: ReadonlyArray<PinnedSourceRevision>;
+    } & ContextBody)
+  | ({
+      readonly category: "room_history" | "handoff_exchange" | "explicit_reference";
+    } & SourceMaterial)
+) & { readonly handoffId?: HandoffId };
 
 // All budgets count UTF-16 code units. The output reserve uses the same unit.
 export interface ContextBudget {

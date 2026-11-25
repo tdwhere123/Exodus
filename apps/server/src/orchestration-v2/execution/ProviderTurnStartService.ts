@@ -33,7 +33,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
-import { bindExodusTurnSession, getExodusTurnServices } from "../../exodus/context/turnSession.ts";
+import { getExodusTurnServices } from "../../exodus/context/turnSession.ts";
 import { readExecutionSnapshot } from "../../exodus/runtime/executionSnapshots.ts";
 import {
   executionDispatchSelection,
@@ -73,6 +73,7 @@ import {
 import {
   deliverContextHandoffs,
   isSlashCommandMessage,
+  protectedSegmentDelivery,
   withInlineContext,
 } from "../continuity/ContextHandoffDelivery.ts";
 import { isProviderCommand, outputInstructions } from "../policy/messages/runOutput.ts";
@@ -161,6 +162,8 @@ const PROMPT_REFUSAL_TAGS = ["ExodusTurnPrepareError"] as const;
 const refusedBeforePrompt = (error: unknown): boolean =>
   PROMPT_REFUSAL_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
   (Predicate.hasProperty(error, "cause") && refusedBeforePrompt(error.cause));
+
+const isAdapterTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
 
 /**
  * Whether a non-truncating provider's native session lost the conversation kept before `run`.
@@ -2137,10 +2140,12 @@ export const layer: Layer.Layer<
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const protectedExecution = snapshot !== undefined;
+          const segment = protectedSegmentDelivery(exodusTurnServices, snapshot, turnInput);
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
             deferInline: compact || slashCommand,
             requireSourceAuthorization: protectedExecution,
+            ...segment.options,
             providerThread: runningProviderThread,
             budget,
             alreadyDeliveredItemIds: deliveredItemIds,
@@ -2198,14 +2203,7 @@ export const layer: Layer.Layer<
               (sideChatHandoff !== undefined ||
                 restartNote !== "" ||
                 retryHandoff.attachments.length > 0));
-          const boundSession = bindExodusTurnSession(session, {
-            services: exodusTurnServices,
-            snapshot,
-            threadId: projection.thread.id,
-            references: excludedHistory
-              ? [{ category: "handoff_summary", author: { kind: "system" }, text: "" }]
-              : [],
-          });
+          const boundSession = segment.bind(session, delivery, excludedHistory);
           const start = compact ? boundSession.compactThread! : boundSession.startTurn;
           const operation =
             turnInput.resume && !prompted
@@ -2249,6 +2247,7 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = runningProviderThread.nativeThreadRef?.nativeId;
+              yield* segment.accepted;
               yield* Effect.forEach(
                 [
                   delivery.delivered,
@@ -2279,7 +2278,7 @@ export const layer: Layer.Layer<
           );
         },
         Effect.mapError((cause) =>
-          cause._tag === "ProviderAdapterTurnStartError"
+          isAdapterTurnStartError(cause)
             ? cause
             : new ProviderAdapter.ProviderAdapterTurnStartError({
                 driver: session.driver,

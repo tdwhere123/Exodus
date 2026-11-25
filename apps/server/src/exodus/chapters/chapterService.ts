@@ -306,71 +306,75 @@ const deleteUserMarkInTx = Effect.fn("ExodusChapterService.deleteUserMarkInTx")(
   };
 });
 
-const recordProjectSwitchMarkerInTx = Effect.fn("ExodusChapterService.recordProjectSwitchInTx")(
-  function* (
-    sql: SqlClient.SqlClient,
-    input: {
-      readonly conversationId: ConversationId;
-      readonly bindingId: BindingId;
-      readonly projectId: ProjectId | null;
-      readonly previousProjectId?: ProjectId | null;
-      readonly projectName?: string | null;
-      readonly turnItemId?: TurnItemId | null;
-      readonly anchoredAt?: string;
-    },
-  ): Effect.fn.Return<ChapterMutationResult, ChapterServiceError | SqlError | Schema.SchemaError> {
+export const recordProjectSwitchAnchorInTx = Effect.fn(
+  "ExodusChapterService.recordProjectSwitchInTx",
+)(function* (
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly conversationId: ConversationId;
+    readonly bindingId: BindingId;
+    readonly projectId: ProjectId | null;
+    readonly previousProjectId?: ProjectId | null;
+    readonly projectName?: string | null;
+    readonly turnItemId?: TurnItemId | null;
+    readonly anchoredAt?: string;
+    readonly pointerTransition?: true;
+  },
+): Effect.fn.Return<ChapterMutationResult, ChapterServiceError | SqlError | Schema.SchemaError> {
+  if (!input.pointerTransition) {
     const existing = yield* readActiveProjectSwitchInTx(
       sql,
       input.conversationId,
       input.bindingId,
       input.projectId,
     );
-    if (existing !== undefined) {
-      return { created: false, anchor: existing, changes: [] };
-    }
-    const { timeline, binding } = yield* resolveAnchorTargetBindingInTx(
-      sql,
-      input.conversationId,
-      input.bindingId,
-    );
-    const now = DateTime.formatIso(yield* DateTime.now);
-    const targetTurnItemId = input.turnItemId ?? null;
-    const coordinate = resolveBindingCoordinate(
-      timeline.entries,
-      binding.bindingId,
-      targetTurnItemId,
-      input.anchoredAt ?? now,
-    );
-    if (coordinate === null) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-    const anchor: ChapterAnchor = {
-      anchorId: AnchorId.make(`anchor-${uuidV4Unsafe()}`),
-      conversationId: input.conversationId,
-      bindingId: binding.bindingId,
-      threadId: binding.threadId,
-      turnItemId: targetTurnItemId,
-      kind: "project_switch",
-      title: formatProjectSwitchTitle({
-        projectId: input.projectId,
-        ...(input.projectName === undefined ? {} : { projectName: input.projectName }),
-      }),
+    if (existing !== undefined) return { created: false, anchor: existing, changes: [] };
+  }
+  const { timeline, binding } = yield* resolveAnchorTargetBindingInTx(
+    sql,
+    input.conversationId,
+    input.bindingId,
+  );
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const targetTurnItemId = input.turnItemId ?? null;
+  const coordinate =
+    input.pointerTransition && targetTurnItemId === null
+      ? { displayOrder: timeline.entries.length, anchoredAt: input.anchoredAt ?? now }
+      : resolveBindingCoordinate(
+          timeline.entries,
+          binding.bindingId,
+          targetTurnItemId,
+          input.anchoredAt ?? now,
+        );
+  if (coordinate === null) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  const anchor: ChapterAnchor = {
+    anchorId: AnchorId.make(`anchor-${uuidV4Unsafe()}`),
+    conversationId: input.conversationId,
+    bindingId: binding.bindingId,
+    threadId: binding.threadId,
+    turnItemId: targetTurnItemId,
+    kind: "project_switch",
+    title: formatProjectSwitchTitle({
       projectId: input.projectId,
-      displayOrder: coordinate.displayOrder,
-      anchoredAt: input.anchoredAt ?? coordinate.anchoredAt,
-      metadata:
-        input.previousProjectId === undefined ? {} : { previousProjectId: input.previousProjectId },
-      deletedAt: null,
-      version: EntityVersion.make(1),
-      createdAt: now,
-      updatedAt: now,
-    };
-    yield* insertChapterAnchorInTx(sql, anchor);
-    return {
-      created: true,
-      anchor,
-      changes: [{ kind: "upsert", entity: { entity: "chapter_anchor", value: anchor } }],
-    };
-  },
-);
+      ...(input.projectName === undefined ? {} : { projectName: input.projectName }),
+    }),
+    projectId: input.projectId,
+    displayOrder: coordinate.displayOrder,
+    anchoredAt: input.anchoredAt ?? coordinate.anchoredAt,
+    metadata:
+      input.previousProjectId === undefined ? {} : { previousProjectId: input.previousProjectId },
+    deletedAt: null,
+    version: EntityVersion.make(1),
+    createdAt: now,
+    updatedAt: now,
+  };
+  yield* insertChapterAnchorInTx(sql, anchor);
+  return {
+    created: true,
+    anchor,
+    changes: [{ kind: "upsert", entity: { entity: "chapter_anchor", value: anchor } }],
+  };
+});
 
 const recordDateBoundaryMarkerIfNeededInTx = Effect.fn(
   "ExodusChapterService.recordDateBoundaryInTx",
@@ -696,7 +700,7 @@ const make = Effect.gen(function* () {
       return yield* withDomainEvents(input.requestId, deleteUserMarkInTx(sql, input));
     }),
     recordProjectSwitch: Effect.fn("ChapterService.recordProjectSwitch")(function* (input) {
-      return yield* withDomainEvents(input.requestId, recordProjectSwitchMarkerInTx(sql, input));
+      return yield* withDomainEvents(input.requestId, recordProjectSwitchAnchorInTx(sql, input));
     }),
     recordDateBoundaryIfNeeded: Effect.fn("ChapterService.recordDateBoundaryIfNeeded")(
       function* (input) {
