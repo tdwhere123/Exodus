@@ -92,10 +92,6 @@ const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
 );
 
-const scanReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
-  driver.usage?.kind === "scan" ? [{ driver, reader: driver.usage }] : [],
-);
-
 const providerRateModels = new Map(
   BUILT_IN_USAGE_DRIVERS.flatMap(({ usage }) =>
     usage?.rateModel === undefined ? [] : [[usage.provider, usage.rateModel] as const],
@@ -124,38 +120,12 @@ const encodeRatesCache = Schema.encodeEffect(Schema.fromJsonString(RatesCacheFil
 
 const ScanCacheJson = Schema.fromJsonString(Schema.Unknown);
 const decodeScanCacheFile = Schema.decodeUnknownEffect(ScanCacheJson);
-const encodeUsageRecordKey = Schema.encodeSync(ScanCacheJson);
 const CachedSource = Schema.Struct({ dir: Schema.String, volumeId: Schema.String });
 
 function isLaterRead(a: CachedFile, b: CachedFile): boolean {
   return a.mtimeMs > b.mtimeMs || (a.mtimeMs === b.mtimeMs && a.size > b.size);
 }
 
-const sharedSessionProviders: ReadonlySet<UsageProviderKind> = new Set(
-  transcriptReaders.flatMap(({ reader }) =>
-    reader.format.sharedSessionsAcrossFiles ? [reader.provider] : [],
-  ),
-);
-
-// Only shared sessions need cross-file dedupe; per-file occurrence counts make other keys unique.
-function sharedSessions(
-  files: readonly { readonly records: readonly UsageRecord[] }[],
-): ReadonlySet<string> {
-  const firstFile = new Map<string, number>();
-  const shared = new Set<string>();
-  for (const [index, file] of files.entries()) {
-    let previous = "";
-    for (const { provider, sessionId } of file.records) {
-      if (!sharedSessionProviders.has(provider) || sessionId === previous || sessionId.length === 0)
-        continue;
-      previous = sessionId;
-      const first = firstFile.get(sessionId);
-      if (first === undefined) firstFile.set(sessionId, index);
-      else if (first !== index) shared.add(sessionId);
-    }
-  }
-  return shared;
-}
 const decodeCachedSources = Schema.decodeUnknownOption(
   Schema.Struct({
     sources: Schema.Record(Schema.String, CachedSource),
@@ -200,11 +170,6 @@ const make = Effect.gen(function* () {
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
 
   const fileCache: ScanCache = new Map();
-  // Reads from concurrent windows can still hold the original record after it is corrected.
-  const resolvedRecords = new WeakMap<UsageRecord, UsageRecord>();
-  const correctedRecord = (record: UsageRecord) => resolvedRecords.get(record) ?? record;
-  const correctedBatch = (records: readonly UsageRecord[]) =>
-    records.some((record) => resolvedRecords.has(record)) ? records.map(correctedRecord) : records;
   const sourceCache = new Map<string, typeof CachedSource.Type>();
   // Earliest window start a complete scan read each transcript directory from.
   const coveredSince = new Map<string, number>();
@@ -602,56 +567,6 @@ const make = Effect.gen(function* () {
         failed: true,
       };
 
-    const identity = (record: UsageRecord) =>
-      encodeUsageRecordKey([
-        record.provider,
-        record.sessionId,
-        record.timestampMs,
-        record.model,
-        record.rateModel,
-        record.totals,
-        record.reportedCostUsd,
-        record.dedupeKey,
-      ]);
-    if (!parsed.resumed && cached !== undefined && cached.provider === provider) {
-      // A whole-file re-parse re-emits saved requests unresolved. Keep their saved tier
-      // corrections, since the history that resolved them may no longer be available.
-      // Equal requests keep their own corrections by matching occurrences in order.
-      const saved = new Map<string, UsageRecord[]>();
-      for (const previous of [...cached.records, ...cached.tailRecords]) {
-        const corrected = correctedRecord(previous);
-        const key = identity(corrected);
-        const occurrences = saved.get(key);
-        if (occurrences === undefined) saved.set(key, [corrected]);
-        else occurrences.push(corrected);
-      }
-      for (const record of [...parsed.records, ...parsed.tailRecords]) {
-        const corrected = saved.get(identity(record))?.shift();
-        if (
-          record.unresolvedServiceTierTurnId !== undefined &&
-          corrected !== undefined &&
-          corrected.unresolvedServiceTierTurnId === undefined
-        ) {
-          resolvedRecords.set(record, corrected);
-        }
-      }
-    }
-    if (parsed.resumed && cached !== undefined && cached.tailRecords.length > 0) {
-      // Completing a tentative line reparses it. Reuse its saved correction only when the
-      // same usage is emitted again, without putting inferred tiers in the parser state.
-      const reparsed = [...parsed.records, ...parsed.tailRecords];
-      for (const [index, previous] of cached.tailRecords.entries()) {
-        const record = reparsed[index];
-        const corrected = correctedRecord(previous);
-        if (
-          record?.unresolvedServiceTierTurnId !== undefined &&
-          corrected.unresolvedServiceTierTurnId === undefined &&
-          identity(record) === identity(corrected)
-        ) {
-          resolvedRecords.set(record, corrected);
-        }
-      }
-    }
     const base = parsed.resumed && cached !== undefined ? cached.records : [];
     const records = dedupeWithinFile([...base, ...parsed.records]);
     const tailRecords = parsed.tailRecords;
@@ -737,11 +652,7 @@ const make = Effect.gen(function* () {
         current === undefined ||
         isLaterRead(update.entry, current)
       ) {
-        fileCache.set(path, {
-          ...update.entry,
-          records: correctedBatch(update.entry.records),
-          tailRecords: correctedBatch(update.entry.tailRecords),
-        });
+        fileCache.set(path, update.entry);
         cacheDirty = true;
       }
       return { path, records, malformedRecords };
@@ -775,54 +686,12 @@ const make = Effect.gen(function* () {
   const collectDirs = Effect.fn("UsageService.collectDirs")(function* (
     { dirs, pending }: Effect.Success<ReturnType<typeof resolveTranscriptDirs>>,
     windowStartMs: number,
-    settings: ServerSettingsValue,
-    retentionCutoffMs: number,
-    awaitRefresh: boolean,
     fromMemory: boolean,
   ) {
-    const scans = Effect.forEach(
-      scanReaders,
-      ({ driver, reader }) =>
-        reader
-          .scan({
-            instances: usageInstances(driver, settings),
-            settings,
-            windowStartMs,
-            retentionCutoffMs,
-            awaitRefresh,
-          })
-          .pipe(
-            Effect.flatMap((sources) =>
-              Effect.forEach(sources, ({ volumeId, ...source }) =>
-                Effect.map(
-                  // A reader's own volumeId names a remote account, not a local directory.
-                  volumeId === undefined
-                    ? Effect.all([
-                        Effect.promise(() => readDirectoryVolumeId(source.dir)),
-                        physicalSourceId(source.dir),
-                      ])
-                    : Effect.succeed<[string, string | undefined]>([volumeId, undefined]),
-                  ([resolved, sourceId]): ScannedDir => ({
-                    ...source,
-                    files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
-                    provider: reader.provider,
-                    volumeId: resolved,
-                    ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
-                  }),
-                ),
-              ),
-            ),
-            Effect.provideContext(readerContext),
-          ),
-      { concurrency: "unbounded" },
+    const transcripts = yield* Effect.forEach(dirs, (dir) =>
+      scanTranscriptDir(dir, windowStartMs, fromMemory),
     );
-
-    // Scan independent sources together, directories sequentially to bound open files; keep order, since the first copy decides a duplicate's bucket.
-    const [transcripts, scanDirs] = yield* Effect.all(
-      [Effect.forEach(dirs, (dir) => scanTranscriptDir(dir, windowStartMs, fromMemory)), scans],
-      { concurrency: "unbounded" },
-    );
-    const scanned: readonly ScannedDir[] = [...transcripts, ...pending, ...scanDirs.flat()];
+    const scanned: readonly ScannedDir[] = [...transcripts, ...pending];
     return scanned;
   });
 
@@ -881,9 +750,6 @@ const make = Effect.gen(function* () {
         : Math.max(0, startedAtMs - settings.usageHistoryRetentionDays * 24 * 60 * 60 * 1000);
 
     const inWindow = usageTimestampFilter({ ...input, ...hourlyWindow });
-    const windowEndMs =
-      hourlyWindow?.untilTimeMs ??
-      Date.parse(`${input.untilDay}T00:00:00Z`) + 86400000 + MTIME_SLACK_MS;
 
     const awaitRefresh = input.awaitRefresh === true;
     const collect = Effect.gen(function* () {
@@ -902,14 +768,7 @@ const make = Effect.gen(function* () {
       const [, scanned] = yield* Effect.all(
         [
           fromMemory ? loadSavedRates : provisional ? ensureRates(false) : Effect.void,
-          collectDirs(
-            resolved,
-            windowStartMs,
-            settings,
-            retentionCutoffMs,
-            awaitRefresh,
-            fromMemory,
-          ),
+          collectDirs(resolved, windowStartMs, fromMemory),
         ],
         { concurrency: 2 },
       );
@@ -1027,48 +886,6 @@ const make = Effect.gen(function* () {
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
     });
 
-    let resolvedAny = false;
-    for (const { reader } of transcriptReaders) {
-      if (reader.resolveServiceTiers === undefined || fromMemory) continue;
-      const pending = new Set<UsageRecord>();
-      for (const [index, files] of filesByDir.entries()) {
-        if (scannedDirs[index]?.provider !== reader.provider) continue;
-        for (const file of files) {
-          for (const raw of file.records) {
-            const record = correctedRecord(raw);
-            if (
-              record.provider === reader.provider &&
-              record.unresolvedServiceTierTurnId !== undefined &&
-              record.timestampMs >= windowStartMs &&
-              record.timestampMs < windowEndMs
-            ) {
-              pending.add(record);
-            }
-          }
-        }
-      }
-      if (pending.size === 0) continue;
-      const resolved = yield* reader
-        .resolveServiceTiers([...pending])
-        .pipe(Effect.provideContext(readerContext));
-      for (const [record, speed] of resolved) {
-        const { unresolvedServiceTierTurnId: _turnId, ...rest } = record;
-        resolvedRecords.set(record, { ...rest, speed });
-        resolvedAny = true;
-      }
-    }
-    if (resolvedAny) {
-      for (const [filePath, entry] of fileCache) {
-        const records = correctedBatch(entry.records);
-        const tailRecords = correctedBatch(entry.tailRecords);
-        if (records === entry.records && tailRecords === entry.tailRecords) continue;
-        // Update the current entry by identity; a slow resolver cannot restore an older file.
-        fileCache.set(filePath, { ...entry, records, tailRecords });
-        cacheDirty = true;
-      }
-    }
-    const crossFileSessions = sharedSessions(filesByDir.flat());
-
     for (const [
       index,
       {
@@ -1098,27 +915,8 @@ const make = Effect.gen(function* () {
           continue;
         }
         scannedFiles += 1;
-        const eventOccurrences = new Map<string, number>();
-        for (const rawRecord of file.records) {
-          const record = correctedRecord(rawRecord);
-          let usageRecord = record;
-          if (
-            sharedSessionProviders.has(record.provider) &&
-            crossFileSessions.has(record.sessionId)
-          ) {
-            // Dedupe moved copies but retain repeated equal events within a file, including second-precision timestamps.
-            const key = encodeUsageRecordKey([
-              record.provider,
-              record.sessionId,
-              record.timestampMs,
-              record.model,
-              record.totals,
-            ]);
-            const occurrence = (eventOccurrences.get(key) ?? 0) + 1;
-            eventOccurrences.set(key, occurrence);
-            usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
-          }
-          if (aggregator.add(usageRecord, dir)) {
+        for (const record of file.records) {
+          if (aggregator.add(record, dir)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
           }
