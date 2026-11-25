@@ -128,24 +128,50 @@ const readTimelineSnapshotVersionInTx = Effect.fn("ExodusTimelineQuery.readSnaps
   },
 );
 
+function resolveAnchorEntryIndex(
+  entries: ReadonlyArray<ConversationTimelineEntry>,
+  anchor: Pick<ChapterAnchor, "bindingId" | "turnItemId" | "displayOrder" | "anchoredAt">,
+  indexByBindingAndItem?: ReadonlyMap<string, number>,
+): number | undefined {
+  if (anchor.turnItemId !== null) {
+    if (indexByBindingAndItem !== undefined) {
+      return indexByBindingAndItem.get(`${anchor.bindingId}:${anchor.turnItemId}`);
+    }
+    const exact = entries.findIndex(
+      (entry) => entry.bindingId === anchor.bindingId && entry.turnItemId === anchor.turnItemId,
+    );
+    return exact >= 0 ? exact : undefined;
+  }
+  const anchorMs = Date.parse(anchor.anchoredAt);
+  if (!Number.isNaN(anchorMs)) {
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index]!;
+      if (entry.bindingId !== anchor.bindingId) continue;
+      const entryMs = Date.parse(entry.createdAt);
+      if (!Number.isNaN(entryMs) && entryMs >= anchorMs) {
+        return index;
+      }
+    }
+  }
+  for (let index = Math.max(0, anchor.displayOrder); index < entries.length; index++) {
+    if (entries[index]!.bindingId === anchor.bindingId) {
+      return index;
+    }
+  }
+  return undefined;
+}
+
 function resolveLiveAnchors(
   entries: ReadonlyArray<ConversationTimelineEntry>,
   anchors: ReadonlyArray<ChapterAnchor>,
 ): ReadonlyArray<ChapterAnchor> {
   const indexByBindingAndItem = new Map<string, number>();
-  const firstIndexByBinding = new Map<string, number>();
   for (let index = 0; index < entries.length; index++) {
     const entry = entries[index]!;
-    if (!firstIndexByBinding.has(entry.bindingId)) {
-      firstIndexByBinding.set(entry.bindingId, index);
-    }
     indexByBindingAndItem.set(`${entry.bindingId}:${entry.turnItemId}`, index);
   }
   return anchors.map((anchor) => {
-    const matchedOrder =
-      anchor.turnItemId !== null
-        ? indexByBindingAndItem.get(`${anchor.bindingId}:${anchor.turnItemId}`)
-        : firstIndexByBinding.get(anchor.bindingId);
+    const matchedOrder = resolveAnchorEntryIndex(entries, anchor, indexByBindingAndItem);
     if (matchedOrder === undefined) return anchor;
     return matchedOrder === anchor.displayOrder
       ? anchor
@@ -185,14 +211,7 @@ const sliceWindowByAnchorInTx = Effect.fn("ExodusTimelineQuery.sliceByAnchor")(f
     anchor = stored;
   }
   let targetIndex =
-    anchor.turnItemId !== null
-      ? entries.findIndex(
-          (entry) => entry.bindingId === anchor.bindingId && entry.turnItemId === anchor.turnItemId,
-        )
-      : entries.findIndex((entry) => entry.bindingId === anchor.bindingId);
-  if (targetIndex < 0) {
-    targetIndex = findNearestEntryIndex(entries, anchor.displayOrder);
-  }
+    resolveAnchorEntryIndex(entries, anchor) ?? findNearestEntryIndex(entries, anchor.displayOrder);
   const before = request.beforeCount ?? DEFAULT_BEFORE_COUNT;
   const after = request.afterCount ?? DEFAULT_AFTER_COUNT;
   return {

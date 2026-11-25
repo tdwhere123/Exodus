@@ -685,4 +685,88 @@ describe("Exodus cross-binding timeline queries", () => {
         void fixture;
       }).pipe(Effect.provide(baseLayers)),
   );
+
+  it.effect(
+    "resolves resumed turnless project_switch anchors to the resumed position rather than snapping to the binding's first historical entry",
+    () =>
+      Effect.gen(function* () {
+        yield* seedMultiSegmentFixture;
+        const sql = yield* SqlClient.SqlClient;
+        const query = yield* TimelineQuery.TimelineQuery;
+
+        // Resuming BIND_1 after BIND_3 with turns already present at displayOrder 30..34 (isoAt(30..34)).
+        const resumedWithTurns = yield* ChapterService.recordProjectSwitchAnchorInTx(sql, {
+          conversationId: CONV_MAIN,
+          bindingId: BIND_1,
+          projectId: null,
+          previousProjectId: PROJ_BETA,
+          anchoredAt: isoAt(30),
+          pointerTransition: true,
+        });
+        expect(resumedWithTurns.anchor.turnItemId).toBeNull();
+
+        // Resuming BIND_2 again at the very end with NO new turns on BIND_2 after isoAt(40).
+        const resumedAtTail = yield* ChapterService.recordProjectSwitchAnchorInTx(sql, {
+          conversationId: CONV_MAIN,
+          bindingId: BIND_2,
+          projectId: PROJ_ALPHA,
+          previousProjectId: null,
+          projectName: "Alpha",
+          anchoredAt: isoAt(40),
+          pointerTransition: true,
+        });
+        expect(resumedAtTail.anchor.turnItemId).toBeNull();
+        expect(resumedAtTail.anchor.displayOrder).toBe(35);
+
+        const ruler = yield* query.readRuler({ conversationId: CONV_MAIN, bucketCount: 7 });
+        const rulerResumedWithTurns = ruler.anchors.find(
+          (a) => a.anchorId === resumedWithTurns.anchor.anchorId,
+        );
+        const rulerResumedAtTail = ruler.anchors.find(
+          (a) => a.anchorId === resumedAtTail.anchor.anchorId,
+        );
+        expect(rulerResumedWithTurns?.displayOrder).toBe(30);
+        expect(rulerResumedAtTail?.displayOrder).toBe(35);
+
+        const jumpWithTurns = yield* query.windowAround({
+          conversationId: CONV_MAIN,
+          anchorId: resumedWithTurns.anchor.anchorId,
+          beforeCount: 1,
+          afterCount: 1,
+        });
+        expect(jumpWithTurns.targetDisplayOrder).toBe(30);
+        expect(jumpWithTurns.items.map((item) => item.turnItemId)).toEqual([
+          "item-s3-9",
+          "item-s1-ret-0",
+          "item-s1-ret-1",
+        ]);
+
+        const jumpAtTail = yield* query.windowAround({
+          conversationId: CONV_MAIN,
+          anchorId: resumedAtTail.anchor.anchorId,
+          beforeCount: 1,
+          afterCount: 0,
+        });
+        expect(jumpAtTail.targetDisplayOrder).toBe(34);
+        expect(jumpAtTail.items.map((item) => item.turnItemId)).toEqual([
+          "item-s1-ret-3",
+          "item-s1-ret-4",
+        ]);
+
+        // Even after a rollback shifts displayOrder, timestamp resolution keeps the resumed anchor accurate.
+        yield* sql`
+          UPDATE orchestration_v2_projection_runs
+          SET status = 'rolled_back'
+          WHERE run_id = 'run-s2-0'
+        `;
+        const jumpAfterRollback = yield* query.windowAround({
+          conversationId: CONV_MAIN,
+          anchorId: resumedWithTurns.anchor.anchorId,
+          beforeCount: 0,
+          afterCount: 0,
+        });
+        expect(jumpAfterRollback.targetDisplayOrder).toBe(29);
+        expect(jumpAfterRollback.items.map((item) => item.turnItemId)).toEqual(["item-s1-ret-0"]);
+      }).pipe(Effect.provide(baseLayers)),
+  );
 });
