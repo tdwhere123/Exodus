@@ -22,6 +22,7 @@ import ExodusForks from "./Migrations/008_ExodusForks.ts";
 import ExodusSourceExtensions from "./Migrations/009_ExodusSourceExtensions.ts";
 import ExodusObservation from "./Migrations/010_ExodusObservation.ts";
 import ExodusRichContent from "./Migrations/011_ExodusRichContent.ts";
+import ExodusLifecycleAndCleanup from "./Migrations/012_ExodusLifecycleAndCleanup.ts";
 
 const migrationEntries = [
   [1, "EngineBaseline", EngineBaseline],
@@ -35,6 +36,7 @@ const migrationEntries = [
   [9, "ExodusSourceExtensions", ExodusSourceExtensions],
   [10, "ExodusObservation", ExodusObservation],
   [11, "ExodusRichContent", ExodusRichContent],
+  [12, "ExodusLifecycleAndCleanup", ExodusLifecycleAndCleanup],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

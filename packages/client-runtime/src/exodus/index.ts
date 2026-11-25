@@ -24,6 +24,33 @@ export {
   type BotBatchCreateCardView,
 } from "./bots/selectors.ts";
 export {
+  makeArchiveBotEnvelope,
+  makePermanentDeleteBotEnvelope,
+  makeRestoreBotEnvelope,
+  makeResumeDeletionCleanupEnvelope,
+} from "./lifecycle/envelopes.ts";
+export {
+  applyBotArchiveImpact,
+  applyBotDeletionProgress,
+  buildBotLifecycleProjectionState,
+  emptyBotLifecycleProjectionState,
+  isBotRestorable,
+  isOnboardingRequired,
+  selectArchivedBots,
+  selectBotArchiveImpact,
+  selectBotArchiveImpactView,
+  selectDeletedBots,
+  selectDeletingBots,
+  selectDeletionJobProgress,
+  selectDeletionJobProgressFromState,
+  selectIncompleteDeletionJobs,
+  selectIsOnboardingRequired,
+  selectRestorableBots,
+  type BotArchiveImpactView,
+  type BotDeletionJobProgressView,
+  type BotLifecycleProjectionState,
+} from "./lifecycle/selectors.ts";
+export {
   createMainDispatchCommand,
   makeMainCancelQueuedItemEnvelope,
   makeMainEditQueuedItemEnvelope,
