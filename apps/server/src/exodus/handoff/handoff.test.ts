@@ -31,6 +31,7 @@ import {
   projectSource,
 } from "../context/ContextAssembler.testkit.ts";
 import { persistContextEvidence } from "../context/contextEvidence.ts";
+import { mainMessageDigest } from "../sources/mainMessageSources.ts";
 import {
   hasUnsafeHandoffReplay,
   persistHandoffIntentInTx,
@@ -219,6 +220,16 @@ it.effect(
 
       const userPromptId = SourceId.make("personal-user-prompt");
       const userMessageId = MessageId.make("personal-user-msg");
+      const userText = "Personal message on a binding that depends on Project B.";
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES (
+          ${userMessageId}, ${originBinding.threadId}, 'user', 0,
+          '2026-11-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z',
+          ${JSON.stringify({ text: userText })}
+        )
+      `;
       yield* sql`
         INSERT INTO exodus_source_refs (
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id, author_kind,
@@ -226,7 +237,7 @@ it.effect(
         ) VALUES (
           ${userPromptId}, 'bot_private', ${mainCaller.botId}, 'thread_message',
           ${originBinding.threadId}, ${userMessageId}, 'user', NULL, 1,
-          'personal-user-digest', 'committed', '2026-11-20T00:00:00.000Z'
+          ${mainMessageDigest(userText)}, 'committed', '2026-11-20T00:00:00.000Z'
         )
       `;
       const recordedOriginAccess = yield* authorization.authorizeProjectAccess(
@@ -287,6 +298,7 @@ it.effect(
       const admission = {
         snapshotId: ExecutionSnapshotId.make("snapshot-dep"),
         createdAt: "2026-11-20T00:00:03.000Z",
+        explicitSources: [{ sourceId: userPromptId, revision: Revision.make(1) }],
       };
       yield* sql`
         INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
@@ -298,6 +310,12 @@ it.effect(
         })})
       `;
       const prepared = yield* prepareSegmentHandoffDelivery(caller, runId, admission);
+      const explicit = prepared.references.find(
+        ({ category }) => category === "explicit_reference",
+      );
+      assert(explicit !== undefined);
+      assert.equal(explicit.text, userText);
+      assert.isUndefined(explicit.handoffId);
       const assembled = yield* assemble({
         ...input,
         caller,
@@ -336,6 +354,21 @@ it.effect(
       yield* insertBinding(freshTarget);
       const freshCaller = yield* authorization.readLiveCallerByThread(freshTarget.threadId);
       assert(freshCaller !== undefined);
+      const lateAssembly = yield* assemble({
+        ...input,
+        caller: freshCaller,
+        references: [explicit],
+      });
+      assert(lateAssembly.kind === "prepared");
+      assert.isEmpty(lateAssembly.dynamicContext);
+      assert.deepInclude(lateAssembly.evidence.excludedMaterials, {
+        sourceId: userPromptId,
+        revision: Revision.make(1),
+        category: "explicit_reference",
+        reason: "project_grant_revoked",
+      });
+      const lateDelivery = yield* prepareSegmentHandoffDelivery(freshCaller, runId, admission);
+      assert.isEmpty(lateDelivery.references[0]?.text);
       const blocked = yield* selectSegmentHandoffInTx({
         caller: freshCaller,
         source: originCaller,

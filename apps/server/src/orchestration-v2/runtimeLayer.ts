@@ -429,7 +429,9 @@ const layerExodusMain = MainService.layer.pipe(
       ),
     ),
   ),
-  Layer.provide(Layer.mergeAll(layerCommandAdmission, layerCommandHandlers, layerWorkService)),
+  Layer.provide(
+    Layer.mergeAll(layerCommandAdmission, layerCommandHandlers, layerWorkService, layerForkService),
+  ),
 );
 
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
