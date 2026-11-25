@@ -909,6 +909,15 @@ it.live("one-click approves only access the browser session holds the scopes for
   ),
 );
 
+it("advertises Exodus as the protected MCP resource name", () => {
+  expect(
+    McpOAuth.protectedResourceMetadata({
+      issuer: "https://example.test",
+      resource: "https://example.test/mcp",
+    }).resource_name,
+  ).toBe("Exodus");
+});
+
 it("matches loopback redirects on everything but the port, and https redirects exactly", () => {
   const matches = McpOAuth.redirectMatches;
   expect(matches("http://localhost/callback", "http://localhost:9/callback")).toBe(true);

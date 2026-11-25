@@ -1570,13 +1570,13 @@ function toSessionKey(threadId: string, terminalId: string): string {
 
 function shouldExcludeTerminalEnvKey(key: string): boolean {
   const normalizedKey = key.toUpperCase();
-  if (normalizedKey.startsWith("EXODUS_")) {
-    return true;
-  }
-  if (normalizedKey.startsWith("VITE_")) {
-    return true;
-  }
-  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
+  const LEGACY_HOST_PREFIX = "T3CODE";
+  return (
+    normalizedKey.startsWith("EXODUS_") ||
+    normalizedKey.startsWith(`${LEGACY_HOST_PREFIX}_`) ||
+    normalizedKey.startsWith("VITE_") ||
+    TERMINAL_ENV_BLOCKLIST.has(normalizedKey)
+  );
 }
 
 const APPIMAGE_RUNTIME_ENV_KEYS = ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] as const;

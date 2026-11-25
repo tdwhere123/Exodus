@@ -289,6 +289,14 @@ const evaluateRootFileAllowlists = (graph, policy) => {
   return findings;
 };
 
+const lineNumberFromOffset = (text, index) => {
+  let line = 1;
+  for (let i = 0; i < index; i += 1) {
+    if (text.charCodeAt(i) === 10) line += 1;
+  }
+  return line;
+};
+
 const evaluateForbiddenIds = (graph, policy) => {
   const rule = policy.forbiddenIds;
   if (!rule) return [];
@@ -297,6 +305,7 @@ const evaluateForbiddenIds = (graph, policy) => {
   const extensions = new Set(
     rule.includeExtensions ?? [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
   );
+  const rootFiles = new Set(rule.rootFiles ?? []);
   const compiled = (rule.rules ?? []).map((entry) => ({
     id: entry.id,
     description: entry.description ?? entry.id,
@@ -305,9 +314,12 @@ const evaluateForbiddenIds = (graph, policy) => {
     ignoreLineRegexes: (entry.ignoreLinePatterns ?? []).map((p) => new RegExp(p)),
   }));
   for (const relPath of graph.allFiles) {
+    const ext = NodePath.posix.extname(relPath);
+    const isRootFile = rootFiles.has(relPath);
+    const isAgentsMarkdown = ext === ".md" && relPath.startsWith(".agents/");
     if (
-      !matchesRootSet(relPath, rule.roots) ||
-      !extensions.has(NodePath.posix.extname(relPath)) ||
+      (!isRootFile && !matchesRootSet(relPath, rule.roots)) ||
+      (!isRootFile && !isAgentsMarkdown && !extensions.has(ext)) ||
       matchesAnyGlob(relPath, rule.excludePaths)
     )
       continue;
@@ -327,24 +339,26 @@ const evaluateForbiddenIds = (graph, policy) => {
         );
       }
     }
-    const lines = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8").split(/\r?\n/);
-    for (let i = 0; i < lines.length; i += 1) {
-      const lineText = lines[i];
-      for (const item of compiled) {
-        if (
-          matchesAnyGlob(relPath, item.excludePaths) ||
-          item.ignoreLineRegexes.some((re) => re.test(lineText))
-        )
+    const text = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8");
+    const lines = text.split(/\r?\n/);
+    for (const item of compiled) {
+      if (matchesAnyGlob(relPath, item.excludePaths)) continue;
+      item.regex.lastIndex = 0;
+      let match;
+      while ((match = item.regex.exec(text)) !== null) {
+        if (match[0].length === 0) {
+          item.regex.lastIndex += 1;
           continue;
-        item.regex.lastIndex = 0;
-        const match = item.regex.exec(lineText);
-        if (match) {
-          add("error", relPath, `Forbidden identifier "${match[0]}" (${item.description})`, {
-            ruleId: item.id,
-            line: i + 1,
-            details: { token: match[0] },
-          });
         }
+        const line = lineNumberFromOffset(text, match.index);
+        const lineText = lines[line - 1] ?? "";
+        if (item.ignoreLineRegexes.some((re) => re.test(lineText))) continue;
+        add("error", relPath, `Forbidden identifier "${match[0]}" (${item.description})`, {
+          ruleId: item.id,
+          line,
+          details: { token: match[0] },
+        });
+        if (!item.regex.global) break;
       }
     }
   }

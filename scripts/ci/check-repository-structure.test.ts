@@ -793,6 +793,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       forbiddenIds: { rules: Array<{ id: string }> };
     };
     const namingRuleIds = [
+      "legacy-t3tools-scope",
       "legacy-mcp-t3-code-prefix",
       "legacy-t3-code-prompt-tag",
       "legacy-t3-env-prefix",
@@ -847,6 +848,87 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         "legacy-t3-metric-name",
       ].sort(),
     );
+  });
+
+  it("rejects @t3tools imports, closing prompt tags, T3_ACP env, multiline metrics, and regressions outside apps/packages/scripts", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      forbiddenIds: { rules: Array<{ id: string }> };
+    };
+    const t3toolsShared = ["@", "t3tools", "/", "shared"].join("");
+    const closingTag = ["</", "t3_code_", "instructions>"].join("");
+    const t3acpEnv = ["T3", "_ACP", "_MCP_NODE"].join("");
+    const multilineMetric = ["Metric.", "counter(", "\n  ", '"', "t3_", 'example_total"'].join("");
+
+    using fixture = createFixture({
+      "apps/server/src/legacy-import.ts": `import { x } from "${t3toolsShared}";\n`,
+      "apps/server/src/legacy-import.test.ts": `import { x } from "${t3toolsShared}";\n`,
+      "apps/server/src/multiline-metric.ts": `export const metric = ${multilineMetric};\n`,
+      "apps/server/src/prompt-and-env.ts": [
+        `export const tag = "${closingTag}";`,
+        `export const envName = "${t3acpEnv}";`,
+      ].join("\n"),
+      ".github/workflows/legacy.yml": `env:\n  TOOL: ${t3toolsShared}\n`,
+      ".agents/skills/demo/scripts/legacy.sh": `echo "${t3acpEnv}"\n`,
+      "evals/legacy.ts": `export const tag = "${closingTag}";\n`,
+      "package.json": JSON.stringify({ dependencies: { [t3toolsShared]: "1.0.0" } }, null, 2),
+    });
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    const namingFindings = report.findings.filter((f) => f.rule === "forbidden-ids");
+    expect(
+      namingFindings.some(
+        (f) => f.file === "apps/server/src/legacy-import.ts" && f.ruleId === "legacy-t3tools-scope",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/legacy-import.test.ts" && f.ruleId === "legacy-t3tools-scope",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/multiline-metric.ts" && f.ruleId === "legacy-t3-metric-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/prompt-and-env.ts" &&
+          f.ruleId === "legacy-t3-code-prompt-tag",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/prompt-and-env.ts" && f.ruleId === "legacy-t3-env-prefix",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === ".github/workflows/legacy.yml" && f.ruleId === "legacy-t3tools-scope",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".agents/skills/demo/scripts/legacy.sh" && f.ruleId === "legacy-t3-env-prefix",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === "evals/legacy.ts" && f.ruleId === "legacy-t3-code-prompt-tag",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some((f) => f.file === "package.json" && f.ruleId === "legacy-t3tools-scope"),
+    ).toBe(true);
   });
 });
 

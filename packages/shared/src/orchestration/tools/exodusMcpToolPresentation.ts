@@ -220,12 +220,12 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
-  create_threads: tool(["Create", "Creating", "Created", "T3 threads"], "thread-create"),
-  exodus_thread_start: tool(["Start", "Starting", "Started", "a T3 thread"], "thread-create"),
-  exodus_thread_list: tool(["List", "Listing", "Listed", "T3 threads"], "thread-list"),
-  exodus_thread_read: tool(["Read", "Reading", "Read", "a T3 thread"], "thread-read"),
-  exodus_thread_send: tool(["Send", "Sending", "Sent", "to a T3 thread"], "thread-send"),
-  exodus_thread_wait: tool(["Wait", "Waiting", "Waited", "for a T3 thread"], "thread-wait"),
+  create_threads: tool(["Create", "Creating", "Created", "Exodus threads"], "thread-create"),
+  exodus_thread_start: tool(["Start", "Starting", "Started", "an Exodus thread"], "thread-create"),
+  exodus_thread_list: tool(["List", "Listing", "Listed", "Exodus threads"], "thread-list"),
+  exodus_thread_read: tool(["Read", "Reading", "Read", "an Exodus thread"], "thread-read"),
+  exodus_thread_send: tool(["Send", "Sending", "Sent", "to an Exodus thread"], "thread-send"),
+  exodus_thread_wait: tool(["Wait", "Waiting", "Waited", "for an Exodus thread"], "thread-wait"),
   exodus_workflow_stop: tool(
     ["Stop", "Stopping", "Requested a stop for", "a workflow"],
     "workflow-stop",
@@ -235,7 +235,7 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     "background-wait",
   ),
   exodus_thread_interrupt: tool(
-    ["Interrupt", "Interrupting", "Requested an interrupt of", "a T3 thread"],
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "an Exodus thread"],
     "thread-interrupt",
   ),
   exodus_worktree_handoff: tool(
@@ -415,7 +415,7 @@ const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
     "thread-organize",
   ),
   exodus_thread_update: tool(
-    ["Update", "Updating", "Updated", "T3 thread metadata"],
+    ["Update", "Updating", "Updated", "Exodus thread metadata"],
     "thread-update",
   ),
   exodus_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),

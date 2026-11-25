@@ -122,7 +122,7 @@ export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution 
     if (reserved !== undefined) {
       return {
         ok: false,
-        message: `Pi launch argument '${reserved}' is controlled by T3 Code and cannot be overridden.`,
+        message: `Pi launch argument '${reserved}' is controlled by Exodus and cannot be overridden.`,
       };
     }
     if (arg === "--") {
@@ -156,7 +156,7 @@ export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution 
       continue;
     }
     if (arg.startsWith("-")) {
-      return { ok: false, message: `Pi launch argument '${arg}' is not supported by T3 Code.` };
+      return { ok: false, message: `Pi launch argument '${arg}' is not supported by Exodus.` };
     }
     return {
       ok: false,
@@ -238,6 +238,16 @@ function withoutSkillArgs(args: ReadonlyArray<string>): ReadonlyArray<string> {
     else if (!arg.startsWith("--skill=")) filtered.push(arg);
   }
   return filtered;
+}
+
+const LEGACY_RESERVED_PREFIXES = ["T3_MCP", "T3_PI"] as const;
+
+function isReservedInheritedPiRpcEnvKey(key: string): boolean {
+  const upper = key.toUpperCase();
+  if (upper.startsWith("EXODUS_MCP_") || upper.startsWith("EXODUS_PI_")) {
+    return true;
+  }
+  return LEGACY_RESERVED_PREFIXES.some((prefix) => upper.startsWith(`${prefix}_`));
 }
 
 function piT3McpExtensionDestPath(cacheDir: string): string {
@@ -358,7 +368,7 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
   const environment = { ...input.environment };
   // The launch owns all Pi and MCP settings for this session.
   for (const key of Object.keys(environment)) {
-    if (key.startsWith("EXODUS_MCP_") || key.startsWith("EXODUS_PI_")) {
+    if (isReservedInheritedPiRpcEnvKey(key)) {
       delete environment[key];
     }
   }

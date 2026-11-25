@@ -112,31 +112,32 @@ const EMPTY_CONFIG: ThirdPartyLicensesConfig = {
 };
 
 const NOTICE_FILE_PATTERN = /^(?:licen[cs]e|copying|notice)(?:[._-].*)?$/i;
-const NOTICE_TEXT_EXTENSIONS = new Set([
-  "",
-  ".0bsd",
-  ".agpl",
-  ".apache2",
-  ".bsd",
-  ".gpl",
-  ".isc",
-  ".lgpl",
-  ".markdown",
-  ".md",
-  ".mit",
-  ".mpl",
-  ".mpl2",
-  ".rst",
-  ".txt",
-  ".unlicense",
-]);
-const FIRST_PARTY_PACKAGE_PREFIX = "@exodus/";
+const NOTICE_TEXT_EXTENSIONS = new Set(
+  ",.0bsd,.agpl,.apache2,.bsd,.gpl,.isc,.lgpl,.markdown,.md,.mit,.mpl,.mpl2,.rst,.txt,.unlicense".split(
+    ",",
+  ),
+);
+let workspacePackageNames: Promise<Set<string>> | undefined;
+
+async function isFirstPartyPackage(_packageRoot: string, name: string): Promise<boolean> {
+  workspacePackageNames ??= (async () => {
+    const names = new Set<string>(),
+      repo = NodePath.resolve(import.meta.dirname, "../..");
+    for await (const rel of NodeFSP.glob(
+      "{package.json,evals/package.json,scripts/package.json,oxlint-plugin-exodus/package.json,apps/*/package.json,packages/*/package.json,infra/*/package.json,apps/*/modules/*/package.json}",
+      { cwd: repo },
+    )) {
+      const pkg = await readPackageJson(NodePath.join(repo, rel)).catch(() => null);
+      if (pkg && typeof pkg.name === "string" && pkg.name.length > 0) names.add(pkg.name);
+    }
+    return names;
+  })();
+  return (await workspacePackageNames).has(name);
+}
 
 function isNoticeTextFile(fileName: string): boolean {
-  return (
-    NOTICE_FILE_PATTERN.test(fileName) &&
-    NOTICE_TEXT_EXTENSIONS.has(NodePath.extname(fileName).toLowerCase())
-  );
+  const ext = NodePath.extname(fileName).toLowerCase();
+  return NOTICE_FILE_PATTERN.test(fileName) && NOTICE_TEXT_EXTENSIONS.has(ext);
 }
 
 function asPath(value: string | URL): string {
@@ -149,9 +150,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function readRequiredString(value: Record<string, unknown>, key: string, context: string): string {
   const field = value[key];
-  if (typeof field !== "string" || field.trim().length === 0) {
+  if (typeof field !== "string" || field.trim().length === 0)
     throw new Error(`${context} must define a non-empty "${key}" string.`);
-  }
   return field.trim();
 }
 
@@ -601,7 +601,7 @@ async function collectProductionDependencyPackages(
         typeof resolved.packageJson.name === "string" ? resolved.packageJson.name : dependencyName;
       // Type-only packages ship nothing, but what they depend on may, so the walk goes on below.
       if (
-        !name.startsWith(FIRST_PARTY_PACKAGE_PREFIX) &&
+        !(await isFirstPartyPackage(resolved.packageRoot, name)) &&
         !(await isTypeOnlyPackage(resolved.packageJson, resolved.packageRoot))
       ) {
         const identity = packageIdentity(resolved.packageJson, resolved.packageRoot);
@@ -659,7 +659,7 @@ async function addBundledModulePackages(
       throw error;
     }
     if (!found || typeof found.packageJson.name !== "string") continue;
-    if (found.packageJson.name.startsWith(FIRST_PARTY_PACKAGE_PREFIX)) continue;
+    if (await isFirstPartyPackage(found.packageRoot, found.packageJson.name)) continue;
     const identity = packageIdentity(found.packageJson, found.packageRoot);
     const existing = collection.byIdentity.get(identity);
     if (existing) {

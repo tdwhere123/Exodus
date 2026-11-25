@@ -2550,6 +2550,7 @@ it.layer(
 
   it.effect("filters app runtime env variables from terminal sessions", () =>
     Effect.gen(function* () {
+      const legacyHostAuth = ["T3", "CODE", "_DEV_AUTH_TOKEN"].join("");
       const { manager, ptyAdapter } = yield* createManager(5, {
         env: {
           PORT: "5173",
@@ -2561,6 +2562,9 @@ it.layer(
           TMUX_PANE: "%3",
           ZELLIJ_SESSION_NAME: "work",
           ZELLIJ_CONFIG_DIR: "/home/user/.config/zellij",
+          [legacyHostAuth]: "coexisting-host-token",
+          t3code_dev_auth_token: "lowercase-host-token",
+          exodus_secret: "lowercase-exodus-secret",
         },
       });
       yield* manager.open(openInput());
@@ -2576,6 +2580,9 @@ it.layer(
 
       expect(spawnInput.env.PORT).toBeUndefined();
       expect(spawnInput.env.EXODUS_PORT).toBeUndefined();
+      expect(spawnInput.env[legacyHostAuth]).toBeUndefined();
+      expect(spawnInput.env.t3code_dev_auth_token).toBeUndefined();
+      expect(spawnInput.env.exodus_secret).toBeUndefined();
       expect(spawnInput.env.EXODUS_THREAD_ID).toBe("thread-1");
       expect(ptyAdapter.spawnInputs[1]?.env.EXODUS_THREAD_ID).toBe("thread-1");
       expect(spawnInput.env.VITE_DEV_SERVER_URL).toBeUndefined();

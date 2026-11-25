@@ -94,50 +94,50 @@ const EXODUS_TOOL_SENTENCES: ReadonlyMap<string, ExodusToolSentence> = new Map<
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nExodus threads",
     {
       detail: msg(
-        "{status, select, inProgress {Creating T3 threads} completed {Created T3 threads} failed {Failed to create T3 threads} declined {Declined to create T3 threads} stopped {Stopped creating T3 threads} other {Creating T3 threads}}",
+        "{status, select, inProgress {Creating Exodus threads} completed {Created Exodus threads} failed {Failed to create Exodus threads} declined {Declined to create Exodus threads} stopped {Stopped creating Exodus threads} other {Creating Exodus threads}}",
       ),
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\nan Exodus thread",
     {
       detail: msg(
-        "{status, select, inProgress {Starting a T3 thread} completed {Started a T3 thread} failed {Failed to start a T3 thread} declined {Declined to start a T3 thread} stopped {Stopped starting a T3 thread} other {Starting a T3 thread}}",
+        "{status, select, inProgress {Starting an Exodus thread} completed {Started an Exodus thread} failed {Failed to start an Exodus thread} declined {Declined to start an Exodus thread} stopped {Stopped starting an Exodus thread} other {Starting an Exodus thread}}",
       ),
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nExodus threads",
     {
       detail: msg(
-        "{status, select, inProgress {Listing T3 threads} completed {Listed T3 threads} failed {Failed to list T3 threads} declined {Declined to list T3 threads} stopped {Stopped listing T3 threads} other {Listing T3 threads}}",
+        "{status, select, inProgress {Listing Exodus threads} completed {Listed Exodus threads} failed {Failed to list Exodus threads} declined {Declined to list Exodus threads} stopped {Stopped listing Exodus threads} other {Listing Exodus threads}}",
       ),
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\nan Exodus thread",
     {
       detail: msg(
-        "{status, select, inProgress {Reading a T3 thread} completed {Read a T3 thread} failed {Failed to read a T3 thread} declined {Declined to read a T3 thread} stopped {Stopped reading a T3 thread} other {Reading a T3 thread}}",
+        "{status, select, inProgress {Reading an Exodus thread} completed {Read an Exodus thread} failed {Failed to read an Exodus thread} declined {Declined to read an Exodus thread} stopped {Stopped reading an Exodus thread} other {Reading an Exodus thread}}",
       ),
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto an Exodus thread",
     {
       detail: msg(
-        "{status, select, inProgress {Sending to a T3 thread} completed {Sent to a T3 thread} failed {Failed to send to a T3 thread} declined {Declined to send to a T3 thread} stopped {Stopped sending to a T3 thread} other {Sending to a T3 thread}}",
+        "{status, select, inProgress {Sending to an Exodus thread} completed {Sent to an Exodus thread} failed {Failed to send to an Exodus thread} declined {Declined to send to an Exodus thread} stopped {Stopped sending to an Exodus thread} other {Sending to an Exodus thread}}",
       ),
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor an Exodus thread",
     {
       detail: msg(
-        "{status, select, inProgress {Waiting for a T3 thread} completed {Waited for a T3 thread} failed {Failed to wait for a T3 thread} declined {Declined to wait for a T3 thread} stopped {Stopped waiting for a T3 thread} other {Waiting for a T3 thread}}",
+        "{status, select, inProgress {Waiting for an Exodus thread} completed {Waited for an Exodus thread} failed {Failed to wait for an Exodus thread} declined {Declined to wait for an Exodus thread} stopped {Stopped waiting for an Exodus thread} other {Waiting for an Exodus thread}}",
       ),
     },
   ],
@@ -158,10 +158,10 @@ const EXODUS_TOOL_SENTENCES: ReadonlyMap<string, ExodusToolSentence> = new Map<
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\nan Exodus thread",
     {
       detail: msg(
-        "{status, select, inProgress {Interrupting a T3 thread} completed {Requested an interrupt of a T3 thread} failed {Failed to interrupt a T3 thread} declined {Declined to interrupt a T3 thread} stopped {Stopped interrupting a T3 thread} other {Interrupting a T3 thread}}",
+        "{status, select, inProgress {Interrupting an Exodus thread} completed {Requested an interrupt of an Exodus thread} failed {Failed to interrupt an Exodus thread} declined {Declined to interrupt an Exodus thread} stopped {Stopped interrupting an Exodus thread} other {Interrupting an Exodus thread}}",
       ),
     },
   ],
@@ -534,10 +534,10 @@ const EXODUS_TOOL_SENTENCES: ReadonlyMap<string, ExodusToolSentence> = new Map<
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nExodus thread metadata",
     {
       detail: msg(
-        "{status, select, inProgress {Updating T3 thread metadata} completed {Updated T3 thread metadata} failed {Failed to update T3 thread metadata} declined {Declined to update T3 thread metadata} stopped {Stopped updating T3 thread metadata} other {Updating T3 thread metadata}}",
+        "{status, select, inProgress {Updating Exodus thread metadata} completed {Updated Exodus thread metadata} failed {Failed to update Exodus thread metadata} declined {Declined to update Exodus thread metadata} stopped {Stopped updating Exodus thread metadata} other {Updating Exodus thread metadata}}",
       ),
     },
   ],

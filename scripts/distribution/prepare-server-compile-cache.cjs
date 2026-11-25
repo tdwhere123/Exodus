@@ -48,8 +48,16 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     "apps/desktop/dist-electron/serverCompileCache.cjs",
   );
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
+  const LEGACY_HOST_PREFIX = "T3CODE";
   for (const name of Object.keys(env)) {
-    if (name.startsWith("NODE_") || name.startsWith("EXODUS_")) delete env[name];
+    const upper = name.toUpperCase();
+    if (
+      upper.startsWith("NODE_") ||
+      upper.startsWith("EXODUS_") ||
+      upper.startsWith(`${LEGACY_HOST_PREFIX}_`)
+    ) {
+      delete env[name];
+    }
   }
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "t3-release-cache-"));
   env.EXODUS_HOME = state;

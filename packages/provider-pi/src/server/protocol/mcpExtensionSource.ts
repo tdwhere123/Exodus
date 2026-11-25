@@ -8,7 +8,7 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/
 import { canonicalizeToolId, makeIsToolAllowed } from "../execution/toolCeiling.ts";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 
-export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
+export const PI_T3_MCP_EXTENSION_FILENAME = "pi-exodus-mcp-extension.ts";
 
 export const EXODUS_MCP_URL_ENV = "EXODUS_MCP_URL";
 export const EXODUS_MCP_BEARER_ENV = "EXODUS_MCP_BEARER_TOKEN";
@@ -18,7 +18,7 @@ export const EXODUS_PI_TOOL_CEILING_ENV = "EXODUS_PI_TOOL_CEILING";
 export const EXODUS_PI_REQUIRE_MCP_ENV = "EXODUS_PI_REQUIRE_MCP";
 export const EXODUS_PI_REQUIRE_GUARD_ENV = "EXODUS_PI_REQUIRE_GUARD";
 export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
-export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
+export const PI_T3_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 const PERSONA_SELF_WRITE_TOOL_IDS = [
   "mcp__exodus__update_self_agreement",
@@ -249,7 +249,7 @@ function createMcpClient(endpoint: string, token: string) {
         {
           protocolVersion: PROTOCOL,
           capabilities: {},
-          clientInfo: { name: "t3-pi-mcp", version: "1.0.0" },
+          clientInfo: { name: "exodus-pi-mcp", version: "1.0.0" },
         },
         signal,
       );
@@ -306,7 +306,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     projectTrustChecked = true;
     if (ctx.isProjectTrusted() || process.argv.some((arg) => arg === "--no-approve" || arg === "-na")) return;
     ctx.ui.notify(
-      \`Pi did not load project settings, extensions, skills, prompts, MCP servers or system prompt files for \${ctx.cwd} because the folder is not trusted. To load them, run the configured Pi binary there with the same PI_CODING_AGENT_DIR (if set), trust the folder or its parent with /trust, then start a new thread in that same worktree. To trust every project, add --approve to Pi's launch arguments in T3 Code settings; to keep them off without this notice, add --no-approve.\`,
+      \`Pi did not load project settings, extensions, skills, prompts, MCP servers or system prompt files for \${ctx.cwd} because the folder is not trusted. To load them, run the configured Pi binary there with the same PI_CODING_AGENT_DIR (if set), trust the folder or its parent with /trust, then start a new thread in that same worktree. To trust every project, add --approve to Pi's launch arguments in Exodus settings; to keep them off without this notice, add --no-approve.\`,
       "warning",
     );
   });
@@ -353,7 +353,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Only a tier the active model advertises is sent; Standard sends none.
   let serviceTier: string | undefined;
   pi.registerCommand(SERVICE_TIER_COMMAND, {
-    description: "Set the service tier T3 Code sends with provider requests",
+    description: "Set the service tier Exodus sends with provider requests",
     handler: async (args) => {
       serviceTier = args.trim() || undefined;
     },
@@ -434,7 +434,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       { signal: ctx.signal },
     );
     if (!approved) {
-      return { block: true, reason: \`\${event.toolName} was declined in T3 Code.\` };
+      return { block: true, reason: \`\${event.toolName} was declined in Exodus.\` };
     }
   });
 

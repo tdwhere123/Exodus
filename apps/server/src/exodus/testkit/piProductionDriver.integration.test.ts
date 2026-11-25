@@ -168,7 +168,7 @@ function expectLinkedSteer(body: unknown) {
         content: expect.arrayContaining([
           expect.objectContaining({
             text: expect.stringContaining(
-              String.raw`agent in T3 thread \"steer-thread\" on linked environment \"steer-environment\" sent this message, not the user.]\n\n$deploy held steer`,
+              String.raw`agent in Exodus thread \"steer-thread\" on linked environment \"steer-environment\" sent this message, not the user.]\n\n$deploy held steer`,
             ),
           }),
         ]),

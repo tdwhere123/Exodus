@@ -22,8 +22,16 @@ import { Readable, pipeline } from "node:stream";
 
 const localRequest = http.request;
 
-const context = JSON.parse(process.env.${PI_EXECUTION_GUARD_ENV} ?? "null");
-delete process.env.${PI_EXECUTION_GUARD_ENV};
+function takeProcessEnv(name) {
+  let value;
+  for (const key of Object.keys(process.env)) {
+    if (key.toUpperCase() !== name) continue;
+    if (value === undefined) value = process.env[key];
+    delete process.env[key];
+  }
+  return value;
+}
+const context = JSON.parse(takeProcessEnv("${PI_EXECUTION_GUARD_ENV}") ?? "null");
 if (!context?.runId || !context.bindingId || !Number.isSafeInteger(context.bindingGeneration) ||
     context.bindingGeneration < 1 || !context.token || !context.mcpToken || !context.model ||
     !["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(context.effort)) {
@@ -386,7 +394,7 @@ guardNodeTransport(http);
 guardNodeTransport(https);
 syncBuiltinESMExports();
 Object.defineProperty(globalThis, "__exodusTransportGuard", { value: guard });
-delete process.env.${EXODUS_MCP_BEARER_ENV};
+takeProcessEnv("${EXODUS_MCP_BEARER_ENV}");
 
 function replaceOnce(source, before, after) {
   const index = source.indexOf(before);

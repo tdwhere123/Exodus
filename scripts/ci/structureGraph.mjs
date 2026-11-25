@@ -668,8 +668,29 @@ const walkDirectoryTree = (rootDir, startRel, ignoreDirs, outFiles, outDirs) => 
   }
 };
 
+const DEFAULT_SOURCE_ROOTS = [
+  "apps",
+  "packages",
+  "scripts",
+  "evals",
+  "infra",
+  "oxlint-plugin-exodus",
+  ".github",
+  ".agents",
+  ".devcontainer",
+];
+
+const DEFAULT_ROOT_FILES = [
+  "package.json",
+  "pnpm-workspace.yaml",
+  "vite.config.ts",
+  "knip.jsonc",
+  "exodus.json",
+];
+
 export const collectRepositoryGraph = (rootDir, options = {}) => {
-  const sourceRoots = options.sourceRoots ?? ["apps", "packages", "scripts"];
+  const sourceRoots = options.sourceRoots ?? DEFAULT_SOURCE_ROOTS;
+  const rootFiles = options.rootFiles ?? DEFAULT_ROOT_FILES;
   const ignoreDirs = new Set([...DEFAULT_IGNORE_DIRS, ...(options.ignoreDirectories ?? [])]);
   const workspaces = discoverWorkspaces(rootDir);
   const aliases = discoverTsconfigAliases(rootDir, workspaces);
@@ -678,6 +699,12 @@ export const collectRepositoryGraph = (rootDir, options = {}) => {
   const allDirs = [];
   for (const root of sourceRoots)
     walkDirectoryTree(rootDir, toPosix(root), ignoreDirs, allFiles, allDirs);
+  for (const file of rootFiles) {
+    const rel = toPosix(file);
+    if (allFiles.includes(rel)) continue;
+    const abs = NodePath.join(rootDir, file);
+    if (NodeFS.existsSync(abs) && NodeFS.statSync(abs).isFile()) allFiles.push(rel);
+  }
 
   const packageEntryFiles = collectPackageEntryFiles(rootDir, workspaces, allFiles);
   const files = new Map();

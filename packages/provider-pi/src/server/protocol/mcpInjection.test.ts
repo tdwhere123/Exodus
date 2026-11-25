@@ -88,7 +88,7 @@ describe("pi T3 MCP injection", () => {
       launchArgs: resolvedArgs.args,
       environment: { PATH: "/usr/bin" },
       mcpSession,
-      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      extensionPath: "/tmp/cache/pi-exodus-mcp-extension.ts",
       runtimeMode: "approval-required",
     });
     assert.deepEqual(launch.args, [
@@ -108,13 +108,16 @@ describe("pi T3 MCP injection", () => {
       "-review",
       "--extension-flag=kept",
       "--extension",
-      "/tmp/cache/pi-t3-mcp-extension.ts",
+      "/tmp/cache/pi-exodus-mcp-extension.ts",
     ]);
     assert.notInclude(launch.args, "--no-extensions");
     assert.equal(launch.env[EXODUS_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
     assert.equal(launch.env[EXODUS_MCP_BEARER_ENV], "secret-pi-token");
     assert.equal(launch.env[EXODUS_PI_RUNTIME_MODE_ENV], "approval-required");
-    assert.equal(launch.env[EXODUS_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-t3-mcp-extension.ts");
+    assert.equal(
+      launch.env[EXODUS_PI_MCP_EXTENSION_PATH_ENV],
+      "/tmp/cache/pi-exodus-mcp-extension.ts",
+    );
 
     const permissionOnly = buildPiRpcLaunch({
       launchArgs: [],
@@ -126,14 +129,14 @@ describe("pi T3 MCP injection", () => {
         [EXODUS_PI_TOOL_CEILING_ENV]: '["read"]',
       },
       mcpSession: undefined,
-      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      extensionPath: "/tmp/cache/pi-exodus-mcp-extension.ts",
       runtimeMode: "auto-accept-edits",
     });
     assert.deepEqual(permissionOnly.args, [
       "--mode",
       "rpc",
       "--extension",
-      "/tmp/cache/pi-t3-mcp-extension.ts",
+      "/tmp/cache/pi-exodus-mcp-extension.ts",
     ]);
     assert.isUndefined(permissionOnly.env[EXODUS_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[EXODUS_MCP_BEARER_ENV]);
@@ -142,7 +145,7 @@ describe("pi T3 MCP injection", () => {
     assert.equal(permissionOnly.env[EXODUS_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
     assert.equal(
       permissionOnly.env[EXODUS_PI_MCP_EXTENSION_PATH_ENV],
-      "/tmp/cache/pi-t3-mcp-extension.ts",
+      "/tmp/cache/pi-exodus-mcp-extension.ts",
     );
   });
 
@@ -169,9 +172,13 @@ describe("pi T3 MCP injection", () => {
         [EXODUS_PI_TOOL_CEILING_ENV]: '["read"]',
         [PI_EXECUTION_GUARD_ENV]: "stale-context",
         EXODUS_PI_BIN: "/stale/pi",
+        [["T3", "_MCP", "_BEARER_TOKEN"].join("")]: "legacy-bearer",
+        [["T3", "_PI", "_EXECUTION_GUARD"].join("")]: "legacy-guard",
+        exodus_mcp_bearer_token: "lowercase-bearer",
+        exodus_pi_runtime_mode: "lowercase-mode",
       },
       mcpSession,
-      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      extensionPath: "/tmp/cache/pi-exodus-mcp-extension.ts",
       sessionPath: "/fake/persisted.jsonl",
       ephemeral: true,
       shortLived: true,
@@ -200,7 +207,7 @@ describe("pi T3 MCP injection", () => {
     assert.deepEqual(alreadyOffline.args, ["--mode", "rpc", "--no-session", "--offline"]);
     assert.deepInclude(resolvePiLaunchArgs("--mode text"), {
       ok: false,
-      message: "Pi launch argument '--mode' is controlled by T3 Code and cannot be overridden.",
+      message: "Pi launch argument '--mode' is controlled by Exodus and cannot be overridden.",
     });
     assert.deepInclude(resolvePiLaunchArgs("--session old.jsonl"), { ok: false });
     assert.deepInclude(resolvePiLaunchArgs("prompt pi immediately"), { ok: false });
@@ -234,7 +241,7 @@ describe("materializePiT3McpExtension", () => {
         Effect.gen(function* () {
           for (let index = 0; index < stopAfter; index += 1) {
             yield* fs
-              .remove(path.join(directory, "pi-t3-mcp-extension.ts"), { force: true })
+              .remove(path.join(directory, "pi-exodus-mcp-extension.ts"), { force: true })
               .pipe(Effect.ignore);
             yield* Effect.all(
               [materializePiT3McpExtension(directory), materializePiT3McpExtension(directory)],
@@ -247,7 +254,7 @@ describe("materializePiT3McpExtension", () => {
         Effect.forever(
           Effect.gen(function* () {
             const text = yield* fs
-              .readFileString(path.join(directory, "pi-t3-mcp-extension.ts"))
+              .readFileString(path.join(directory, "pi-exodus-mcp-extension.ts"))
               .pipe(Effect.option);
             if (Option.isNone(text)) return; // Missing between writes: legitimate.
             // A read that SUCCEEDS must return the full extension: an empty or

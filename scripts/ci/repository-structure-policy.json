@@ -1,6 +1,23 @@
 {
   "scan": {
-    "sourceRoots": ["apps", "packages", "scripts"]
+    "sourceRoots": [
+      "apps",
+      "packages",
+      "scripts",
+      "evals",
+      "infra",
+      "oxlint-plugin-exodus",
+      ".github",
+      ".agents",
+      ".devcontainer"
+    ],
+    "rootFiles": [
+      "package.json",
+      "pnpm-workspace.yaml",
+      "vite.config.ts",
+      "knip.jsonc",
+      "exodus.json"
+    ]
   },
   "cycles": [
     {
@@ -1140,11 +1157,46 @@
     }
   ],
   "forbiddenIds": {
-    "roots": ["apps", "packages", "scripts"],
-    "includeExtensions": [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+    "roots": [
+      "apps",
+      "packages",
+      "scripts",
+      "evals",
+      "infra",
+      "oxlint-plugin-exodus",
+      ".github",
+      ".agents",
+      ".devcontainer"
+    ],
+    "rootFiles": [
+      "package.json",
+      "pnpm-workspace.yaml",
+      "vite.config.ts",
+      "knip.jsonc",
+      "exodus.json"
+    ],
+    "includeExtensions": [
+      ".ts",
+      ".tsx",
+      ".mts",
+      ".cts",
+      ".js",
+      ".jsx",
+      ".mjs",
+      ".cjs",
+      ".json",
+      ".jsonc",
+      ".yml",
+      ".yaml",
+      ".sh",
+      ".ps1"
+    ],
     "excludePaths": [
       "scripts/ci/repository-structure-policy.json",
-      "scripts/ci/check-repository-structure.test.ts"
+      "scripts/ci/check-repository-structure.test.ts",
+      "docs/handbook/fork-baseline.md",
+      ".do-it/**",
+      "pnpm-lock.yaml"
     ],
     "rules": [
       {
@@ -1162,7 +1214,8 @@
           "request\\(\"B1\",",
           "r=\"B[12]\"",
           "topLeftCell=\"B[12]\"",
-          "cell or range, such as \"B2\""
+          "cell or range, such as \"B2\"",
+          "[A-F0-9]{2}:[A-F0-9]{2}:"
         ]
       },
       {
@@ -1182,6 +1235,11 @@
         "flags": "gi"
       },
       {
+        "id": "legacy-t3tools-scope",
+        "description": "Workspace packages must use @exodus/, not the retired @t3tools/ scope",
+        "pattern": "@t3tools/"
+      },
+      {
         "id": "legacy-mcp-t3-code-prefix",
         "description": "MCP tool names must use the Exodus MCP prefix, not the retired T3 Code MCP prefixes",
         "pattern": "mcp__t3[-_]code__"
@@ -1189,12 +1247,12 @@
       {
         "id": "legacy-t3-code-prompt-tag",
         "description": "Prompt instruction tags must use the Exodus instruction tag family",
-        "pattern": "<t3_code_"
+        "pattern": "</?t3_code_"
       },
       {
         "id": "legacy-t3-env-prefix",
-        "description": "Runtime env vars must use EXODUS_*, not T3CODE_ / T3_MCP_ / T3_PI_",
-        "pattern": "\\b(T3CODE|T3_MCP|T3_PI)_[A-Z0-9_]+\\b"
+        "description": "Runtime env vars must use EXODUS_*, not T3CODE_ / T3_MCP_ / T3_PI_ / T3_ACP_",
+        "pattern": "\\b(T3CODE|T3_MCP|T3_PI|T3_ACP)_[A-Z0-9_]+\\b"
       },
       {
         "id": "legacy-t3-metric-name",
