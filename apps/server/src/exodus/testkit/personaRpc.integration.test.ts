@@ -7,6 +7,7 @@ import {
 import {
   EditAboutMeCommand,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
   RequestId,
@@ -52,6 +53,9 @@ const clients = Effect.fn("PersonaRpc.clients")(function* () {
     [EXODUS_WS_METHODS.queryEvidence]: unavailable,
     [EXODUS_PERSONA_QUERY_METHODS.current]: query.current,
     [EXODUS_PERSONA_QUERY_METHODS.history]: query.history,
+    [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
+    [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
+    [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
   });
   const readOnly = yield* RpcTest.makeClient(group).pipe(
     Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),

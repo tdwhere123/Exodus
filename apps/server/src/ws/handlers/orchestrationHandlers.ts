@@ -11,7 +11,11 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@exodus/contracts";
-import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/exodus";
+import {
+  EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -26,6 +30,7 @@ import { makeEvidenceQuery } from "../../exodus/evidence/EvidenceQuery.ts";
 import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../exodus/persona/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../../exodus/projections/ProjectionStream.ts";
+import * as TimelineQuery from "../../exodus/timeline/timelineQuery.ts";
 import * as CommandOutputHub from "../../orchestration-v2/sessions/CommandOutputHub.ts";
 import * as NativeChildWorkQuery from "../../orchestration-v2/execution/NativeChildWorkQuery.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
@@ -61,6 +66,21 @@ type OrchestrationRpcTag = Extract<
   `exodus.${string}` | `orchestration.${string}` | typeof WS_METHODS.secretsAnswerRequest
 >;
 
+const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
+  const timelineQuery = Option.getOrUndefined(
+    yield* Effect.serviceOption(TimelineQuery.TimelineQuery),
+  );
+  if (timelineQuery !== undefined) {
+    return TimelineQuery.makeTimelineRpcHandlers(timelineQuery);
+  }
+  const unavailable = () => Effect.fail({ _tag: "internal_fault" as const });
+  return {
+    [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
+    [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
+    [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
+  };
+});
+
 export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
   const subscribeExodusProjection = yield* makeProjectionSubscription();
   const dispatchExodusCommand = yield* makeCommandDispatch();
@@ -73,6 +93,7 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
           history: () => Effect.fail({ _tag: "internal_fault" as const }),
         }
       : yield* makePersonaQuery(personaDocuments);
+  const timelineHandlers = yield* resolveTimelineHandlers();
 
   const sql = yield* SqlClient.SqlClient;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -146,6 +167,7 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
     [EXODUS_WS_METHODS.queryEvidence]: evidenceQuery,
     [EXODUS_PERSONA_QUERY_METHODS.current]: personaQuery.current,
     [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
+    ...timelineHandlers,
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
       Effect.annotateCurrentSpan({
         "orchestration_v2.command_id": command.commandId,

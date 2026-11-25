@@ -6,10 +6,12 @@ import {
   type ThreadId,
 } from "@exodus/contracts";
 import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { forkParked } from "../../host/startup/serverActivation.ts";
@@ -30,6 +32,13 @@ export interface IdleCompactionRecord extends Omit<
   readonly coveredRunOrdinalFrom: number | null;
   readonly coveredRunOrdinalTo: number | null;
 }
+
+export class IdleCompactionSink extends Context.Service<
+  IdleCompactionSink,
+  {
+    readonly persistCompleted: (record: IdleCompactionRecord) => Effect.Effect<void>;
+  }
+>()("@exodus/server/orchestration-v2/reactions/IdleCompactionService/IdleCompactionSink") {}
 
 const readCompactionRecord = Effect.fn("IdleCompactionService.readCompactionRecord")(function* (
   projections: ProjectionStore.ProjectionStoreV2["Service"],
@@ -52,9 +61,9 @@ const readCompactionRecord = Effect.fn("IdleCompactionService.readCompactionReco
         : [],
     ),
   );
-  const coveredRuns = history.runs.filter(
-    (run) => run.rootNodeId !== null && coveredNodes.has(run.rootNodeId),
-  );
+  const coveredRuns = history.runs
+    .filter((run) => run.rootNodeId !== null && coveredNodes.has(run.rootNodeId))
+    .toSorted((left, right) => left.ordinal - right.ordinal);
   return {
     ...summary,
     threadId,
@@ -73,6 +82,9 @@ export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
   const settings = yield* ServerSettings.ServerSettingsService;
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const ambientSink = Option.getOrUndefined(yield* Effect.serviceOption(IdleCompactionSink));
+  const persistCompleted =
+    onCompleted ?? (ambientSink === undefined ? undefined : ambientSink.persistCompleted);
 
   const readCandidate = Effect.fn("IdleCompactionService.readCandidate")(function* (
     threadId: ThreadId,
@@ -152,8 +164,8 @@ export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
             }
             return;
           }
-          if (onCompleted === undefined) return;
-          yield* onCompleted(
+          if (persistCompleted === undefined) return;
+          yield* persistCompleted(
             yield* readCompactionRecord(projections, threadId, runId, providerThread.id, outcome),
           );
         }),

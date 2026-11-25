@@ -7,10 +7,12 @@ import * as Option from "effect/Option";
 
 import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
 import { makeBotCommandHandlers } from "../bots/botCommands.ts";
+import { chapterCommandHandlers } from "../chapters/chapterService.ts";
 import { mainCommandHandlers } from "../main/mainCommands.ts";
 import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { ExodusRuntimeAdapter, MAIN_RUNTIME_COMMANDS } from "../runtime/ExodusRuntimeAdapter.ts";
+import { isSegmentCommand, makeSegmentDispatch } from "../segments/segmentService.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
 import { WorkService } from "../work/workService.ts";
 
@@ -34,6 +36,7 @@ export const layerCommandHandlers = Layer.effect(
       ...makePersonaCommandHandlers(documents),
       ...makeBotCommandHandlers(documents),
       ...mainCommandHandlers,
+      ...chapterCommandHandlers,
     ]);
   }),
 );
@@ -43,10 +46,14 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const admission = yield* CommandAdmission;
   const adapter = Option.getOrUndefined(yield* Effect.serviceOption(ExodusRuntimeAdapter));
   const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkService));
+  const dispatchSegment = yield* makeSegmentDispatch();
 
   return Effect.fn("ExodusCommandDispatch.dispatch")(function* (envelope: CommandEnvelope) {
     if (work !== undefined && workCommands.has(envelope.command)) {
       return yield* work.dispatch(envelope);
+    }
+    if (isSegmentCommand(envelope.command)) {
+      return yield* dispatchSegment(envelope);
     }
     const handler = handlers.get(envelope.command);
     if (handler !== undefined) {
