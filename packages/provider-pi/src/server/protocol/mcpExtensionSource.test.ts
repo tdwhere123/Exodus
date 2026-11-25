@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests exercise their native filesystem boundary.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
@@ -255,7 +256,7 @@ describe("Pi MCP tool exposure", () => {
     assert.equal(bridge.requests.at(-1)?.method, "tools/call");
   });
 
-  it("restores gateway declarations after model switches and older tree loadouts without excluded tools", async () => {
+  it("keeps deferred tools hidden from openai-completions gateways and restores only direct tools across model switches and tree loadouts", async () => {
     const bridge = await loadMcpBridge({
       modern: true,
       toolSearchAvailable: true,
@@ -265,6 +266,7 @@ describe("Pi MCP tool exposure", () => {
     const event = { systemPrompt: "" };
     await bridge.handlers.get("session_start")!(event, discoveryContext);
     assert.notInclude(bridge.getActiveTools(), "mcp__exodus__delegate_task");
+    assert.notInclude(bridge.getActiveTools(), "mcp__exodus__preview_snapshot");
     const gatewayContext = { model: { api: "openai-completions" }, ui: { notify: assert.fail } };
     await bridge.handlers.get("model_select")!(event, gatewayContext);
     bridge.restoreActiveTools(["read", "mcp__exodus__task_status"]);
@@ -274,14 +276,13 @@ describe("Pi MCP tool exposure", () => {
       "mcp__exodus__task_status",
       "tool_search",
       "mcp__exodus__orchestrator_capabilities",
-      "mcp__exodus__preview_snapshot",
     ]);
     await bridge.handlers.get("model_select")!(event, discoveryContext);
     assert.equal(
       bridge.tools.find((tool) => tool.name === "mcp__exodus__preview_snapshot")?.exposure,
       "deferred",
     );
-    assert.include(bridge.getActiveTools(), "mcp__exodus__preview_snapshot");
+    assert.notInclude(bridge.getActiveTools(), "mcp__exodus__preview_snapshot");
   });
 
   it("registers Pi's canonical mcp__exodus__* names once and follows active loadout", async () => {
@@ -317,26 +318,32 @@ describe("Pi MCP tool exposure", () => {
   });
 
   it.each(["legacy Pi", "disabled tool search"])(
-    "keeps tool execution available with %s",
+    "exposes only direct tools when discovery is disabled with %s",
     async (mode) => {
       const bridge = await loadMcpBridge({
         modern: mode !== "legacy Pi",
         toolSearchAvailable: mode === "disabled tool search",
         toolSearchDisabled: mode === "disabled tool search",
+        activatesOnRegistration: true,
       });
       if (mode !== "legacy Pi") {
         const start = bridge.handlers.get("session_start");
         await start!({ systemPrompt: "Pi system prompt" }, discoveryContext);
       }
-      const publicTools = bridge.tools.filter((tool) => tool.name.startsWith("mcp__exodus__"));
-      assert.equal(publicTools.length, 4);
-      assert.isTrue(
-        publicTools.every((tool) => tool.exposure === undefined || tool.exposure === "direct"),
-      );
-      const tool = bridge.tools.find((tool) => tool.name === "mcp__exodus__preview_snapshot");
-      assert.isDefined(tool);
+      assert.deepEqual(bridge.declaredTools(), [
+        "mcp__exodus__orchestrator_capabilities",
+        "mcp__exodus__delegate_task",
+        "mcp__exodus__task_status",
+      ]);
+      assert.deepEqual(bridge.callableTools(), [
+        "mcp__exodus__orchestrator_capabilities",
+        "mcp__exodus__delegate_task",
+        "mcp__exodus__task_status",
+      ]);
       const controller = new AbortController();
-      const result = await tool!.execute("call-1", { depth: 2 }, controller.signal);
+      const delegateTool = bridge.tools.find((tool) => tool.name === "mcp__exodus__delegate_task");
+      assert.isDefined(delegateTool);
+      const result = await delegateTool!.execute("call-1", { depth: 2 }, controller.signal);
       assert.equal(result.content[0]?.text, "browser snapshot");
       assert.strictEqual(bridge.transports.at(-1)?.signal, controller.signal);
       assert.equal(bridge.transports.at(-1)?.url, "http://fixture.invalid/mcp");
@@ -345,10 +352,21 @@ describe("Pi MCP tool exposure", () => {
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "preview_snapshot", arguments: { depth: 2 } },
+        params: { name: "delegate_task", arguments: { depth: 2 } },
       });
-      assert.isUndefined(tool?.promptSnippet);
-      assert.isUndefined(tool?.promptGuidelines);
+      assert.isUndefined(delegateTool?.promptSnippet);
+      assert.isUndefined(delegateTool?.promptGuidelines);
+      if (mode === "disabled tool search") {
+        const hook = bridge.handlers.get("tool_call") as unknown as (
+          event: { toolName: string; input: unknown },
+          ctx: { ui: { confirm: () => Promise<boolean> } },
+        ) => Promise<{ block: true; reason: string } | undefined>;
+        const blocked = await hook(
+          { toolName: "mcp__exodus__preview_snapshot", input: {} },
+          { ui: { confirm: async () => true } },
+        );
+        assert.equal(blocked?.block, true);
+      }
     },
   );
 });
@@ -701,6 +719,269 @@ describe("Pi skill references", () => {
       assert.include(notices[0] ?? "", "Could not load skill missing");
     } finally {
       await NodeFSP.rm(directory, { recursive: true });
+    }
+  });
+});
+
+describe("Pi server-driven progressive exposure sync", () => {
+  it("synchronizes direct vs deferred classifications from server response headers and honors search-off", async () => {
+    for (const searchEnabled of [true, false]) {
+      const registered: Array<{ name: string; exposure?: string }> = [];
+      let activeTools = ["read"];
+      const listHeaders: Array<Record<string, string>> = [];
+      const handlers = new Map<string, (...args: any[]) => unknown>();
+      const source = NodeModule.stripTypeScriptTypes(
+        PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+          "export default async function",
+          "async function",
+        ),
+      );
+      await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+        process: {
+          env: {
+            EXODUS_MCP_URL: "http://fixture.invalid/mcp",
+            EXODUS_MCP_BEARER_TOKEN: "fixture-token",
+            EXODUS_PI_MCP_EXTENSION_PATH: "/fixture/pi-exodus-mcp-extension.ts",
+            EXODUS_PI_TOOL_CEILING: JSON.stringify([
+              ...(searchEnabled ? ["tool_search"] : []),
+              "mcp__exodus__update_self_agreement",
+              "mcp__exodus__exodus_create_bots",
+              "mcp__exodus__pull_request_list",
+            ]),
+          },
+        },
+        AbortSignal,
+        NodeCrypto,
+        NodePath,
+        Type: {
+          Unsafe: (schema: unknown) => schema,
+          Object: () => ({ type: "object", properties: {} }),
+        },
+        fetch: async (_url: string, init: { body: string; headers: Record<string, string> }) => {
+          const req = JSON.parse(init.body) as { id?: number; method: string };
+          if (req.method === "tools/list") {
+            listHeaders.push(init.headers);
+          }
+          const tools = [
+            {
+              name: "update_self_agreement",
+              description: "Update self-agreement.",
+              inputSchema: { type: "object", properties: {} },
+            },
+            {
+              name: "exodus_create_bots",
+              description: "Create bots.",
+              inputSchema: { type: "object", properties: {} },
+            },
+            ...(init.headers["t3-tool-exposure"] === "direct"
+              ? []
+              : [
+                  {
+                    name: "pull_request_list",
+                    description: "List PRs.",
+                    inputSchema: { type: "object", properties: {} },
+                  },
+                ]),
+          ];
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: req.id,
+              result: req.method === "tools/list" ? { tools } : {},
+            }),
+            {
+              headers: {
+                "content-type": "application/json",
+                ...(req.method === "tools/list"
+                  ? { "x-exodus-direct-tools": "update_self_agreement,exodus_create_bots" }
+                  : {}),
+              },
+            },
+          );
+        },
+        pi: {
+          on: (name: string, fn: (...args: any[]) => unknown) => handlers.set(name, fn),
+          registerCommand: () => {},
+          registerMcpServer: () => {},
+          registerTool: (tool: { name: string; exposure?: string }) => {
+            const idx = registered.findIndex((t) => t.name === tool.name);
+            if (idx === -1) registered.push(tool);
+            else registered[idx] = tool;
+          },
+          getActiveTools: () => activeTools,
+          setActiveTools: (names: string[]) => {
+            activeTools = names;
+          },
+          getAllTools: () => [
+            ...registered.map((tool) => ({
+              name: tool.name,
+              sourceInfo: { path: "/fixture/pi-exodus-mcp-extension.ts" },
+            })),
+            ...(searchEnabled
+              ? [{ name: "tool_search", sourceInfo: { path: "builtin:tool-search" } }]
+              : []),
+          ],
+        },
+      });
+      await handlers.get("session_start")!(
+        { systemPrompt: "" },
+        { model: { api: "openai-completions" }, ui: { notify: () => {} } },
+      );
+      assert.equal(listHeaders[0]?.["t3-tool-exposure"], searchEnabled ? "catalog" : "direct");
+      assert.deepEqual(
+        registered.map((t) => [t.name, t.exposure]),
+        searchEnabled
+          ? [
+              ["mcp__exodus__update_self_agreement", "direct"],
+              ["mcp__exodus__exodus_create_bots", "direct"],
+              ["mcp__exodus__pull_request_list", "deferred"],
+            ]
+          : [
+              ["mcp__exodus__update_self_agreement", "direct"],
+              ["mcp__exodus__exodus_create_bots", "direct"],
+            ],
+      );
+      assert.sameMembers(activeTools, [
+        "read",
+        ...(searchEnabled ? ["tool_search"] : []),
+        "mcp__exodus__update_self_agreement",
+        "mcp__exodus__exodus_create_bots",
+      ]);
+    }
+  });
+
+  it("registers guarded bridge tool_search under --no-extensions, scrubs initial deferred tools, and activates searched tools", async () => {
+    for (const searchEnabled of [true, false]) {
+      const registered: Array<{
+        name: string;
+        exposure?: string;
+        execute?: (
+          id: string,
+          params: Record<string, unknown>,
+        ) => Promise<{
+          content: Array<{ type: string; text?: string }>;
+          details: { tools: string[] };
+        }>;
+      }> = [];
+      let activeTools = [
+        "read",
+        "mcp__exodus__update_self_agreement",
+        "mcp__exodus__pull_request_list",
+      ];
+      const handlers = new Map<string, (...args: any[]) => unknown>();
+      const source = NodeModule.stripTypeScriptTypes(
+        PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+          "export default async function",
+          "async function",
+        ),
+      );
+      await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+        process: {
+          argv: ["node", "pi", "--no-extensions"],
+          env: {
+            EXODUS_MCP_URL: "http://fixture.invalid/mcp",
+            EXODUS_MCP_BEARER_TOKEN: "fixture-token",
+            EXODUS_PI_MCP_EXTENSION_PATH: "/fixture/pi-exodus-mcp-extension.ts",
+            EXODUS_PI_TOOL_CEILING: JSON.stringify([
+              ...(searchEnabled ? ["tool_search"] : []),
+              "mcp__exodus__update_self_agreement",
+              "mcp__exodus__pull_request_list",
+            ]),
+          },
+        },
+        AbortSignal,
+        NodeCrypto,
+        NodePath,
+        Type: {
+          Unsafe: (schema: unknown) => schema,
+          Object: () => ({ type: "object", properties: {} }),
+        },
+        fetch: async (_url: string, init: { body: string; headers: Record<string, string> }) => {
+          const req = JSON.parse(init.body) as { id?: number; method: string };
+          const tools = [
+            {
+              name: "update_self_agreement",
+              description: "Update self-agreement.",
+              inputSchema: { type: "object", properties: {} },
+            },
+            ...(init.headers["t3-tool-exposure"] === "direct"
+              ? []
+              : [
+                  {
+                    name: "pull_request_list",
+                    description: "List pull requests.",
+                    inputSchema: { type: "object", properties: {} },
+                  },
+                ]),
+          ];
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: req.id,
+              result: req.method === "tools/list" ? { tools } : {},
+            }),
+            {
+              headers: {
+                "content-type": "application/json",
+                ...(req.method === "tools/list"
+                  ? { "x-exodus-direct-tools": "update_self_agreement" }
+                  : {}),
+              },
+            },
+          );
+        },
+        pi: {
+          on: (name: string, fn: (...args: any[]) => unknown) => handlers.set(name, fn),
+          registerCommand: () => {},
+          registerMcpServer: () => {},
+          registerTool: (tool: (typeof registered)[number]) => {
+            const idx = registered.findIndex((t) => t.name === tool.name);
+            if (idx === -1) registered.push(tool);
+            else registered[idx] = tool;
+          },
+          getActiveTools: () => activeTools,
+          setActiveTools: (names: string[]) => {
+            activeTools = names;
+          },
+          getAllTools: () =>
+            registered.map((tool) => ({
+              name: tool.name,
+              sourceInfo: { path: "/fixture/pi-exodus-mcp-extension.ts" },
+            })),
+        },
+      });
+
+      await handlers.get("session_start")!(
+        { systemPrompt: "" },
+        { model: { api: "anthropic-messages" }, ui: { notify: () => {} } },
+      );
+
+      assert.sameMembers(activeTools, [
+        "read",
+        ...(searchEnabled ? ["tool_search"] : []),
+        "mcp__exodus__update_self_agreement",
+      ]);
+
+      const bridgeSearch = registered.find((tool) => tool.name === "tool_search");
+      if (!searchEnabled) {
+        assert.isUndefined(bridgeSearch);
+        continue;
+      }
+
+      assert.equal(bridgeSearch?.exposure, "model-only");
+      const found = await bridgeSearch!.execute!("call-1", { query: "pull_request_list" });
+      assert.deepEqual(found.details.tools, ["mcp__exodus__pull_request_list"]);
+      assert.include(activeTools, "mcp__exodus__pull_request_list");
+
+      await handlers.get("model_select")!(
+        {},
+        { model: { api: "openai-completions" }, ui: { notify: () => {} } },
+      );
+      assert.include(activeTools, "mcp__exodus__pull_request_list");
+
+      const missed = await bridgeSearch!.execute!("call-2", { query: "update_self_agreement" });
+      assert.deepEqual(missed.details.tools, []);
+      assert.equal(missed.content[0]?.text, "No matching tools found");
     }
   });
 });

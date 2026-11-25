@@ -1,15 +1,24 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@exodus/contracts/exodus";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
-import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
 import { ExodusToolkit, layerExodusHandlers } from "../exodus/mcp/index.ts";
+import {
+  EXODUS_DIRECT_TOOLS_HEADER,
+  isExodusExecutionKind,
+  isToolCallableByPolicy,
+  isToolListedByPolicy,
+  listDirectToolNamesForSession,
+  parseMcpToolExposureMode,
+  type ToolExposureSessionContext,
+} from "../exodus/tool-policy/toolExposurePolicy.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import { MCP_HTTP_PATH } from "../http/httpCors.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
@@ -239,13 +248,10 @@ const layerExecutionToolCeiling = McpServer.visibility(
     const scope = Option.getOrUndefined(
       yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
     );
-    if (isPersonaSelfWriteToolName(target) && !isPersonaBearingBindingKind(scope?.executionKind)) {
-      return false;
-    }
-    if (scope?.thread?.execution === undefined) return true;
-    return (
-      scope.executionToolIds !== undefined && isExodusMcpToolAllowed(scope.executionToolIds, target)
-    );
+    const session = yield* McpToolExposure.resolveInvocationPolicySession(scope, {
+      deferredToolSearchEnabled: true,
+    });
+    return isToolCallableByPolicy(session, target);
   }),
   { global: true },
 );
@@ -300,23 +306,64 @@ const layerToolExposure = Layer.effect(
   }),
 );
 
+const attachDirectToolsHeaderIfHttp = (
+  server: McpServer.McpServer["Service"],
+  taggedRequests: WeakSet<object>,
+  session: ToolExposureSessionContext,
+) =>
+  Effect.sync(() => {
+    const fiber = Fiber.getCurrent();
+    if (fiber === undefined) return;
+    const request = Context.getOrUndefined(fiber.context, HttpServerRequest.HttpServerRequest);
+    if (request === undefined || taggedRequests.has(request)) return;
+    taggedRequests.add(request);
+    const eligibleNames = server.tools
+      .filter(({ annotations }) => {
+        const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
+        return enabledWhen === undefined || enabledWhen({ protocolVersion: "", capabilities: {} });
+      })
+      .map(({ tool }) => tool.name);
+    const directNames = listDirectToolNamesForSession(session, eligibleNames);
+    HttpEffect.appendPreResponseHandlerUnsafe(fiber.context, (_req, response) =>
+      Effect.succeed(
+        HttpServerResponse.setHeader(response, EXODUS_DIRECT_TOOLS_HEADER, directNames.join(",")),
+      ),
+    );
+  });
+
 /**
- * A provider session that sends `MCP_TOOL_EXPOSURE_HEADER: deferred` lists
- * the direct tools and what its `tool_search` calls loaded. Other clients
- * list the eligible catalog without `tool_search`.
+ * Applies session-scoped progressive disclosure across deferred HTTP clients,
+ * Pi bridge catalog negotiation, and search-off direct-only listing.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
     const exposure = yield* McpToolExposure.McpToolExposure;
+    const taggedDirectHeaderRequests = new WeakSet<object>();
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
-      const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
-      const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
-      if (headers[MCP_TOOL_EXPOSURE_HEADER] !== "deferred" || providerSessionId === undefined) {
+      const scope = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+      );
+      const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
+      const session = yield* McpToolExposure.resolveInvocationPolicySession(scope, {
+        deferredToolSearchEnabled: mode === "deferred" || mode === "catalog",
+      });
+      if (mode === "catalog" || mode === "direct") {
+        yield* attachDirectToolsHeaderIfHttp(server, taggedDirectHeaderRequests, session);
+      }
+      const providerSessionId = scope?.thread?.providerSessionId;
+      if (
+        mode === "deferred" &&
+        providerSessionId === undefined &&
+        !isExodusExecutionKind(session.kind)
+      ) {
         return target !== McpToolExposure.TOOL_SEARCH;
       }
-      return exposure.isListed(providerSessionId, target);
+      const isDeferredLoaded =
+        providerSessionId !== undefined && exposure.isLoaded(providerSessionId, target);
+      return isToolListedByPolicy(session, target, { mode, isDeferredLoaded });
     });
   }),
   { global: true },
