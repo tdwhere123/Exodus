@@ -21,6 +21,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../bots/botModelReadiness.ts";
+import { readForkSnapshotBatchInTx } from "../fork/forkStore.ts";
 
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
 type SnapshotRows = Partial<
@@ -480,6 +481,21 @@ interface RecipientDeliverySnapshotRow {
   readonly updatedAt: string;
 }
 
+const readForkSnapshotPages = Effect.fn("ExodusProjection.readForkPages")(function* (
+  sql: SqlClient.SqlClient,
+  pageSize: number,
+  stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+) {
+  let afterForkConversationId: string | undefined;
+  while (true) {
+    const forks = yield* readForkSnapshotBatchInTx(sql, afterForkConversationId, pageSize);
+    if (forks.length === 0) return;
+    yield* stage({ forks });
+    if (forks.length < pageSize) return;
+    afterForkConversationId = forks.at(-1)?.forkConversationId;
+  }
+});
+
 const readRoomEntityPages = Effect.fn("ExodusProjection.readRoomEntityPages")(function* (
   sql: SqlClient.SqlClient,
   pageSize: number,
@@ -645,6 +661,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     workAttempts: [],
     workDeliveries: [],
     chapterAnchors: [],
+    forks: [],
   };
   let page = 0;
   let pending: DomainProjectionSnapshot | undefined;
@@ -684,5 +701,6 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   yield* readRoomMessageAndDeliveryPages(sql, pageSize, stage);
   yield* readWorkSnapshotPages(sql, pageSize, stage);
   yield* readChapterAnchorSnapshotPages(sql, pageSize, stage);
+  yield* readForkSnapshotPages(sql, pageSize, stage);
   return { kind: "snapshot", page, last: true, snapshot: pending ?? empty } satisfies SnapshotItem;
 });

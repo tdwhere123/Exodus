@@ -19,8 +19,11 @@ import {
   encodeTimelineWindowCursor,
   EntityVersion,
   EXODUS_TIMELINE_QUERY_METHODS,
+  ForkAnchorL1,
   ProjectionCursor,
   type TimelineRulerResponse,
+  type TimelineWindowAroundResponse,
+  WorkerDispatchAnchorL1,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -43,9 +46,12 @@ import {
   makeTimelineWindowAroundTurnItemRequest,
   makeTimelineWindowPageRequest,
   selectActiveChapterAnchorForDisplayOrder,
+  selectAnchorsForWindow,
   selectChapterAnchorsForConversation,
   selectChapterHeadingsOnly,
+  selectForkCutPointAnchors,
   selectRulerBucketAtOffset,
+  selectWorkerDispatchAnchors,
   type TimelineQueryRpcFailure,
 } from "../index.ts";
 
@@ -53,6 +59,8 @@ const timestamp = "2026-11-26T00:00:00.000Z";
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeAnchor = Schema.decodeUnknownSync(ChapterAnchor);
+const decodeForkAnchor = Schema.decodeSync(ForkAnchorL1);
+const decodeWorkerAnchor = Schema.decodeSync(WorkerDispatchAnchorL1);
 
 const CONV_1 = ConversationId.make("conv-1");
 const CONV_2 = ConversationId.make("conv-2");
@@ -293,5 +301,63 @@ describe("Exodus client-runtime timeline", () => {
     expect(selectRulerBucketAtOffset(ruler, 0.25)?.bucketIndex).toBe(0);
     expect(selectRulerBucketAtOffset(ruler, 0.75)?.bucketIndex).toBe(1);
     expect(selectRulerBucketAtOffset(ruler, 2)?.bucketIndex).toBe(1);
+
+    const forkAnchor = decodeForkAnchor({
+      anchorId: "fork-cut:conv-fork-1",
+      conversationId: CONV_1,
+      bindingId: BIND_1,
+      threadId: THREAD_1,
+      turnItemId: "item-5",
+      kind: "fork_cut_point",
+      title: "Branch exploration",
+      projectId: null,
+      displayOrder: 5,
+      anchoredAt: timestamp,
+      forkConversationId: "conv-fork-1",
+      forkBindingId: "bind-fork-1",
+      forkThreadId: "thread-fork-1",
+      botId: "bot-1",
+      forkProjectId: null,
+      originCutRunId: "run-5",
+      mode: "native_fork",
+      status: "active",
+    });
+    const workerAnchor = decodeWorkerAnchor({
+      anchorId: "worker-dispatch:work-1",
+      conversationId: CONV_1,
+      bindingId: BIND_1,
+      threadId: THREAD_1,
+      turnItemId: "item-8",
+      kind: "worker_dispatch",
+      title: "Background audit",
+      projectId: "proj-alpha",
+      displayOrder: 8,
+      anchoredAt: timestamp,
+      workItemId: "work-1",
+      responsibleBotId: "bot-1",
+      workStatus: "running",
+      waitingReason: null,
+    });
+    const windowResponse: TimelineWindowAroundResponse = {
+      conversationId: CONV_1,
+      snapshotVersion: 4,
+      totalVisibleTurns: 20,
+      anchor: forkAnchor,
+      targetDisplayOrder: 5,
+      items: [],
+      anchorsInWindow: [...anchors, forkAnchor, workerAnchor],
+      olderCursor: null,
+      newerCursor: null,
+      hasOlder: false,
+      hasNewer: false,
+    };
+    const windowAnchors = selectAnchorsForWindow(windowResponse);
+    expect(selectForkCutPointAnchors(windowAnchors).map((a) => a.forkConversationId)).toEqual([
+      "conv-fork-1",
+    ]);
+    expect(selectWorkerDispatchAnchors(windowAnchors).map((a) => a.workItemId)).toEqual(["work-1"]);
+    expect(selectActiveChapterAnchorForDisplayOrder(windowAnchors, 12)?.anchorId).toBe(
+      "anchor-switch",
+    );
   });
 });

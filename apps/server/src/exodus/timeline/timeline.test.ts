@@ -558,4 +558,131 @@ describe("Exodus cross-binding timeline queries", () => {
         expect(rpcJump.targetDisplayOrder).toBe(10);
       }).pipe(Effect.provide(baseLayers)),
   );
+
+  it.effect(
+    "projects fork cut-point and worker dispatch L1 anchors into ruler and windowAround without changing current bindings",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const query = yield* TimelineQuery.TimelineQuery;
+        const fixture = yield* seedMultiSegmentFixture;
+
+        const forkConvId = ConversationId.make("conv-timeline-fork-1");
+        const forkBindId = BindingId.make("bind-timeline-fork-1");
+        const forkThreadId = ThreadId.make("thread-timeline-fork-1");
+        yield* sql`
+          INSERT INTO exodus_conversations (
+            conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+          ) VALUES (${forkConvId}, 'fork', ${BOT_ID}, NULL, 1, ${isoAt(18)}, ${isoAt(18)})
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_bindings (
+            binding_id, conversation_id, bot_id, kind, generation, project_id,
+            cwd, thread_id, status, version, created_at, updated_at
+          ) VALUES (
+            ${forkBindId}, ${forkConvId}, ${BOT_ID}, 'bot_fork', 1, ${PROJ_ALPHA},
+            '/tmp/proj-alpha', ${forkThreadId}, 'valid', 1, ${isoAt(18)}, ${isoAt(18)}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_forks (
+            fork_conversation_id, bot_id, origin_conversation_id, origin_binding_id,
+            origin_thread_id, origin_cut_run_id, origin_turn_item_id, origin_display_order,
+            mode, project_id, binding_id, title, status, failure_reason, version,
+            created_at, updated_at
+          ) VALUES (
+            ${forkConvId}, ${BOT_ID}, ${CONV_MAIN}, ${BIND_2},
+            ${THREAD_2}, 'run-s2-2', 'item-s2-2', 12,
+            'native_fork', ${PROJ_ALPHA}, ${forkBindId}, 'Fork Parser Hypothesis', 'active', NULL, 1,
+            ${isoAt(18)}, ${isoAt(18)}
+          )
+        `;
+        yield* sql`
+          INSERT INTO exodus_work_items (
+            work_item_id, title, goal, completion_condition,
+            origin_conversation_id, origin_binding_id, origin_message_id,
+            origin_initiator_kind, origin_initiator_bot_id, origin_audience_json,
+            responsible_bot_id, project_id, status, waiting_reason, current_attempt_id,
+            result_source_id, result_source_revision, artifacts_json, version,
+            created_at, updated_at
+          ) VALUES (
+            'work-timeline-1', 'Audit schema indexes', 'Verify migration triggers', 'All checks pass',
+            ${CONV_MAIN}, ${BIND_3}, 'msg-item-s3-4',
+            'bot', ${BOT_ID}, '{"kind":"bot_private","botId":"bot-timeline"}',
+            ${BOT_ID}, ${PROJ_BETA}, 'waiting', 'user_decision', NULL,
+            NULL, NULL, '[]', 2, ${isoAt(29)}, ${isoAt(29)}
+          )
+        `;
+
+        const beforeBindings = yield* sql`
+          SELECT binding_id, conversation_id, version
+          FROM exodus_current_bindings
+          ORDER BY conversation_id, binding_kind
+        `;
+
+        const { queries, trace } = traceSqlRouting();
+        const ruler = yield* query
+          .readRuler({ conversationId: CONV_MAIN, bucketCount: 6 })
+          .pipe(trace);
+        expect(queries.length).toBeGreaterThan(0);
+        expect(queries.every((entry) => entry.connection === "reader")).toBe(true);
+
+        const forkAnchor = ruler.anchors.find((anchor) => anchor.kind === "fork_cut_point");
+        expect(forkAnchor).toMatchObject({
+          anchorId: "fork-cut:conv-timeline-fork-1",
+          kind: "fork_cut_point",
+          forkConversationId: forkConvId,
+          forkBindingId: forkBindId,
+          originCutRunId: "run-s2-2",
+          displayOrder: 12,
+          title: "Fork Parser Hypothesis",
+        });
+
+        const workerAnchor = ruler.anchors.find((anchor) => anchor.kind === "worker_dispatch");
+        expect(workerAnchor).toMatchObject({
+          anchorId: "worker-dispatch:work-timeline-1",
+          kind: "worker_dispatch",
+          workItemId: "work-timeline-1",
+          workStatus: "waiting",
+          waitingReason: "user_decision",
+          turnItemId: "item-s3-4",
+          displayOrder: 24,
+          title: "Audit schema indexes",
+        });
+
+        const jumpedFork = yield* query.windowAround({
+          conversationId: CONV_MAIN,
+          anchorId: AnchorId.make("fork-cut:conv-timeline-fork-1"),
+          beforeCount: 1,
+          afterCount: 1,
+        });
+        expect(jumpedFork.anchor?.kind).toBe("fork_cut_point");
+        expect(jumpedFork.targetDisplayOrder).toBe(12);
+        expect(
+          jumpedFork.anchorsInWindow.some((a) => a.anchorId === "fork-cut:conv-timeline-fork-1"),
+        ).toBe(true);
+
+        const jumpedWorker = yield* query.windowAround({
+          conversationId: CONV_MAIN,
+          anchorId: AnchorId.make("worker-dispatch:work-timeline-1"),
+          beforeCount: 1,
+          afterCount: 1,
+        });
+        expect(jumpedWorker.anchor?.kind).toBe("worker_dispatch");
+        expect(jumpedWorker.targetDisplayOrder).toBe(24);
+        expect(
+          jumpedWorker.anchorsInWindow.some(
+            (a) => a.anchorId === "worker-dispatch:work-timeline-1",
+          ),
+        ).toBe(true);
+
+        const afterBindings = yield* sql`
+          SELECT binding_id, conversation_id, version
+          FROM exodus_current_bindings
+          ORDER BY conversation_id, binding_kind
+        `;
+        expect(afterBindings).toEqual(beforeBindings);
+        void fixture;
+      }).pipe(Effect.provide(baseLayers)),
+  );
 });

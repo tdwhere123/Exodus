@@ -136,7 +136,19 @@ export {
   isChapterAnchorDeletable,
   isChapterAnchorRenamable,
   selectActiveChapterAnchorForDisplayOrder,
+  selectAnchorsForWindow,
   selectChapterAnchorsForConversation,
   selectChapterHeadingsOnly,
+  selectForkCutPointAnchors,
   selectRulerBucketAtOffset,
+  selectWorkerDispatchAnchors,
 } from "./timeline/selectors.ts";
+export {
+  createForkDispatchCommand,
+  makeBringBackForkConclusionEnvelope,
+  makeCreateNativeForkEnvelope,
+  makeCreateSummaryContinuationEnvelope,
+  makeSendForkMessageEnvelope,
+  makeUpdateForkModelOverrideEnvelope,
+} from "./fork/envelopes.ts";
+export { selectForkById, selectForkEffectiveModel, selectForksByOrigin } from "./fork/selectors.ts";

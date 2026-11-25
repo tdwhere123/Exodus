@@ -11,6 +11,7 @@ import {
   CurrentExecutionBinding,
   DomainProjectionStreamItem,
   ExecutionBindingProjection,
+  ForkProjection,
   ProjectionCursor,
   RecipientDelivery,
   Room,
@@ -46,6 +47,7 @@ const decodeWorkItem = Schema.decodeUnknownSync(WorkItemProjection);
 const decodeWorkAttempt = Schema.decodeUnknownSync(WorkAttemptProjection);
 const decodeWorkDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection);
 const decodeChapterAnchor = Schema.decodeUnknownSync(ChapterAnchorProjection);
+const decodeFork = Schema.decodeUnknownSync(ForkProjection);
 const decodeRoom = Schema.decodeUnknownSync(Room);
 const decodeRoomMember = Schema.decodeUnknownSync(RoomMember);
 const decodeRoomMessage = Schema.decodeUnknownSync(RoomMessage);
@@ -135,6 +137,7 @@ const snapshot = (
     readonly workAttempts?: ReadonlyArray<WorkAttemptProjection>;
     readonly workDeliveries?: ReadonlyArray<WorkDeliveryProjection>;
     readonly chapterAnchors?: ReadonlyArray<ChapterAnchorProjection>;
+    readonly forks?: ReadonlyArray<ForkProjection>;
     readonly rooms?: ReadonlyArray<Room>;
     readonly roomMembers?: ReadonlyArray<RoomMember>;
     readonly roomMessages?: ReadonlyArray<RoomMessage>;
@@ -158,6 +161,7 @@ const snapshot = (
       ...(entities.workAttempts === undefined ? {} : { workAttempts: entities.workAttempts }),
       ...(entities.workDeliveries === undefined ? {} : { workDeliveries: entities.workDeliveries }),
       ...(entities.chapterAnchors === undefined ? {} : { chapterAnchors: entities.chapterAnchors }),
+      ...(entities.forks === undefined ? {} : { forks: entities.forks }),
       ...(entities.rooms === undefined ? {} : { rooms: entities.rooms }),
       ...(entities.roomMembers === undefined ? {} : { roomMembers: entities.roomMembers }),
       ...(entities.roomMessages === undefined ? {} : { roomMessages: entities.roomMessages }),
@@ -793,4 +797,39 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
   expect(state.recipientDeliveries["del-versioned"]?.status).toBe("accepted");
   expect(state.recipientDeliveries["del-versioned"]?.retryCount).toBe(1);
   expect(state.recipientDeliveries["del-unversioned"]?.status).toBe("native_accepted");
+});
+
+it("hydrates forks from snapshots and applies versioned upserts monotonically", () => {
+  const makeFork = (version: number, model: string | null) =>
+    decodeFork({
+      forkConversationId: "conv-fork-1",
+      botId: "bot-1",
+      originConversationId: "conversation-1",
+      originBindingId: "binding-1",
+      originThreadId: "thread-1",
+      originCutRunId: "run-4",
+      originTurnItemId: "item-4",
+      originDisplayOrder: 3,
+      mode: "native_fork",
+      projectId: null,
+      bindingId: "binding-fork-1",
+      threadId: "thread-fork-1",
+      modelOverride: model === null ? null : { instanceId: "pi-1", model, effort: null },
+      handoffId: null,
+      title: "Branch A",
+      status: "active",
+      failureReason: null,
+      version,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+  const state = foldDomainProjectionStream([
+    snapshot(1, { forks: [makeFork(2, "anthropic/sonnet-4")] }),
+    delta(2, { kind: "upsert", entity: { entity: "fork", value: makeFork(1, "stale-model") } }),
+    delta(3, { kind: "upsert", entity: { entity: "fork", value: makeFork(3, "openai/gpt-5") } }),
+  ]);
+
+  expect(state.forks["conv-fork-1"]?.version).toBe(3);
+  expect(state.forks["conv-fork-1"]?.modelOverride?.model).toBe("openai/gpt-5");
 });

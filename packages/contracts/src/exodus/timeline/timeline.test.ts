@@ -14,6 +14,8 @@ import {
   DomainProjectionStreamItem,
   EXODUS_TIMELINE_QUERY_METHODS,
   ExodusTimelineRpcGroup,
+  TimelineAnchorKind,
+  TimelineAnchorL1,
   TimelineQueryError,
   TimelineRulerBucket,
   TimelineRulerRequest,
@@ -22,12 +24,14 @@ import {
   TimelineSearchResponse,
   TimelineWindowAroundRequest,
   TimelineWindowAroundResponse,
+  WorkerDispatchAnchorL1,
   decodeTimelineWindowCursor,
   encodeTimelineWindowCursor,
 } from "@exodus/contracts/exodus";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const decodeRulerBucket = Schema.decodeSync(TimelineRulerBucket);
+const decodeTimelineAnchorKind = Schema.decodeSync(TimelineAnchorKind);
 
 function expectRoundTrip<S extends Schema.Constraint>(
   schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
@@ -272,5 +276,56 @@ describe("Exodus timeline and chapter contracts", () => {
       true,
     );
     expect(ExodusTimelineRpcGroup.requests.has(EXODUS_TIMELINE_QUERY_METHODS.search)).toBe(true);
+
+    expect(decodeTimelineAnchorKind("fork_cut_point")).toBe("fork_cut_point");
+    expect(decodeTimelineAnchorKind("worker_dispatch")).toBe("worker_dispatch");
+
+    const workerAnchor = {
+      anchorId: "worker-dispatch:work-1",
+      conversationId: "conv-main",
+      bindingId: "bind-1",
+      threadId: "thread-1",
+      turnItemId: "item-5",
+      kind: "worker_dispatch" as const,
+      title: "Audit dependencies",
+      projectId: "proj-1",
+      displayOrder: 5,
+      anchoredAt: timestamp,
+      workItemId: "work-1",
+      responsibleBotId: "bot-1",
+      workStatus: "running" as const,
+      waitingReason: null,
+    };
+    expectRoundTrip(WorkerDispatchAnchorL1, workerAnchor);
+    expectRoundTrip(TimelineAnchorL1, workerAnchor);
+    expectRoundTrip(TimelineRulerResponse, {
+      conversationId: "conv-main",
+      snapshotVersion: 43,
+      totalVisibleTurns: 10,
+      buckets: [],
+      anchors: [
+        workerAnchor,
+        {
+          anchorId: "fork-cut:conv-fork-1",
+          conversationId: "conv-main",
+          bindingId: "bind-1",
+          threadId: "thread-1",
+          turnItemId: "item-6",
+          kind: "fork_cut_point",
+          title: "Explore branch",
+          projectId: null,
+          displayOrder: 6,
+          anchoredAt: timestamp,
+          forkConversationId: "conv-fork-1",
+          forkBindingId: "bind-fork-1",
+          forkThreadId: "thread-fork-1",
+          botId: "bot-1",
+          forkProjectId: null,
+          originCutRunId: "run-3",
+          mode: "native_fork",
+          status: "active",
+        },
+      ],
+    });
   });
 });

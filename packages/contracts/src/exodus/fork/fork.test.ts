@@ -1,0 +1,220 @@
+import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  CrossProjectForkGuidance,
+  DomainProjectionChange,
+  ForkAnchorL1,
+  ForkBringBackConclusionCommand,
+  ForkBringBackConclusionResult,
+  ForkBringBackRecord,
+  ForkCommand,
+  ForkCreateNativeCommand,
+  ForkCreateResult,
+  ForkCreateSummaryContinuationCommand,
+  ForkProjection,
+  ForkProjectGrantRequired,
+  ForkSendMessageCommand,
+  ForkSendMessageResult,
+  ForkUpdateModelOverrideCommand,
+  ForkUpdateModelOverrideResult,
+  ForkUserCommands,
+  RoomForkNotSupportedError,
+} from "@exodus/contracts/exodus";
+
+const timestamp = "2026-11-26T00:00:00.000Z";
+
+function expectRoundTrip<S extends Schema.Constraint>(
+  schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
+  encoded: S["Encoded"],
+) {
+  expect(Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema)(encoded))).toEqual(encoded);
+}
+
+describe("Exodus fork contracts", () => {
+  it("validates fork commands, projections, L1 anchors, and guidance results", () => {
+    expect(ForkUserCommands).toEqual([
+      ForkCreateNativeCommand,
+      ForkCreateSummaryContinuationCommand,
+      ForkUpdateModelOverrideCommand,
+      ForkSendMessageCommand,
+      ForkBringBackConclusionCommand,
+    ]);
+
+    expectRoundTrip(ForkCommand, {
+      command: ForkCreateNativeCommand,
+      expectedVersion: null,
+      payload: {
+        originConversationId: "conv-main-1",
+        originBindingId: "bind-main-1",
+        originCutRunId: "run-9",
+        targetProjectId: "proj-1",
+        title: "Explore parser branch",
+      },
+    });
+    expectRoundTrip(ForkCommand, {
+      command: ForkCreateSummaryContinuationCommand,
+      expectedVersion: null,
+      payload: {
+        originConversationId: "conv-main-1",
+        originBindingId: "bind-main-1",
+        targetProjectId: "proj-2",
+        title: "Cross-project continuation",
+        modelOverride: { instanceId: "pi-1", model: "anthropic/sonnet-4", effort: "high" },
+        explicitSources: [{ sourceId: "src-1", revision: 1 }],
+        confirmedCompactionId: null,
+      },
+    });
+    expectRoundTrip(ForkCommand, {
+      command: ForkUpdateModelOverrideCommand,
+      expectedVersion: 1,
+      payload: {
+        forkConversationId: "conv-fork-1",
+        modelOverride: null,
+        expectedVersion: 1,
+      },
+    });
+    expectRoundTrip(ForkCommand, {
+      command: ForkSendMessageCommand,
+      expectedVersion: null,
+      payload: {
+        forkConversationId: "conv-fork-1",
+        text: "Check the AST transform",
+      },
+    });
+    expectRoundTrip(ForkCommand, {
+      command: ForkBringBackConclusionCommand,
+      expectedVersion: null,
+      payload: {
+        forkConversationId: "conv-fork-1",
+        citedSource: { sourceId: "src-fork-2", revision: 1 },
+        note: "AST transform verified clean.",
+      },
+    });
+
+    const fork = {
+      forkConversationId: "conv-fork-1",
+      botId: "bot-1",
+      originConversationId: "conv-main-1",
+      originBindingId: "bind-main-1",
+      originThreadId: "thread-main-1",
+      originCutRunId: "run-9",
+      originTurnItemId: "item-12",
+      originDisplayOrder: 11,
+      mode: "native_fork" as const,
+      projectId: "proj-1",
+      bindingId: "bind-fork-1",
+      threadId: "thread-fork-1",
+      modelOverride: { instanceId: "pi-1", model: "anthropic/opus-4", effort: "medium" },
+      handoffId: null,
+      title: "Explore parser branch",
+      status: "active" as const,
+      failureReason: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    expectRoundTrip(ForkProjection, fork);
+    expectRoundTrip(DomainProjectionChange, {
+      kind: "upsert",
+      entity: { entity: "fork", value: fork },
+    });
+
+    expectRoundTrip(ForkAnchorL1, {
+      anchorId: "fork-cut:conv-fork-1",
+      conversationId: "conv-main-1",
+      bindingId: "bind-main-1",
+      threadId: "thread-main-1",
+      turnItemId: "item-12",
+      kind: "fork_cut_point",
+      title: "Explore parser branch",
+      projectId: "proj-1",
+      displayOrder: 11,
+      anchoredAt: timestamp,
+      forkConversationId: "conv-fork-1",
+      forkBindingId: "bind-fork-1",
+      forkThreadId: "thread-fork-1",
+      botId: "bot-1",
+      forkProjectId: "proj-1",
+      originCutRunId: "run-9",
+      mode: "native_fork",
+      status: "active",
+    });
+
+    expectRoundTrip(RoomForkNotSupportedError, {
+      kind: "room_fork_not_supported",
+      conversationId: "conv-room-1",
+      message: "Room conversations cannot be forked.",
+    });
+    expectRoundTrip(CrossProjectForkGuidance, {
+      kind: "cross_project_requires_summary_continuation",
+      originConversationId: "conv-main-1",
+      originBindingId: "bind-main-1",
+      originProjectId: "proj-1",
+      targetProjectId: "proj-2",
+      suggestedCommand: ForkCreateSummaryContinuationCommand,
+      message: "Cross-project forks require explicit summary continuation.",
+    });
+    expectRoundTrip(ForkProjectGrantRequired, {
+      kind: "project_grant_required",
+      botId: "bot-1",
+      projectId: "proj-2",
+      message: "Bot requires an active project grant before continuing in this project.",
+    });
+
+    expectRoundTrip(ForkCreateResult, {
+      kind: "created",
+      fork,
+      binding: {
+        bindingId: "bind-fork-1",
+        conversationId: "conv-fork-1",
+        botId: "bot-1",
+        kind: "bot_fork",
+        generation: 1,
+        projectId: "proj-1",
+        threadId: "thread-fork-1",
+        status: "valid",
+        invalidationReason: null,
+        version: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      handoffId: null,
+      droppedMixedSummary: false,
+      summaryDroppedReason: null,
+    });
+    expectRoundTrip(ForkUpdateModelOverrideResult, {
+      kind: "updated",
+      fork,
+    });
+    expectRoundTrip(ForkSendMessageResult, {
+      kind: "accepted",
+      forkConversationId: "conv-fork-1",
+      bindingId: "bind-fork-1",
+      threadId: "thread-fork-1",
+      messageId: "msg-1",
+      snapshotId: "snap-1",
+      modelSelection: { instanceId: "pi-1", model: "anthropic/opus-4", effort: "medium" },
+      allowedSkillIds: ["skill-1"],
+      allowedToolIds: ["read"],
+      handoffId: null,
+    });
+
+    const bringBack = {
+      bringBackId: "bb-1",
+      forkConversationId: "conv-fork-1",
+      targetConversationId: "conv-main-1",
+      targetBindingId: "bind-main-1",
+      citedSource: { sourceId: "src-fork-2", revision: 1 },
+      summaryText: "Verified AST fix cleanly.",
+      createdSourceId: "src-bringback-1",
+      createdAt: timestamp,
+    };
+    expectRoundTrip(ForkBringBackRecord, bringBack);
+    expectRoundTrip(ForkBringBackConclusionResult, {
+      kind: "brought_back",
+      record: bringBack,
+      zeroWake: true,
+    });
+  });
+});

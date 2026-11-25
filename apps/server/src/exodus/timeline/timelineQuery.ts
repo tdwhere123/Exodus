@@ -6,6 +6,7 @@ import {
   type ChapterAnchor,
   type ConversationId,
   type InternalFault,
+  type TimelineAnchorL1,
   type TimelineQueryError,
   type TimelineRulerRequest,
   type TimelineRulerResponse,
@@ -31,6 +32,10 @@ import {
   readConversationTimelineEntriesInTx,
   type ConversationTimelineEntry,
 } from "../chapters/chapterStore.ts";
+import {
+  readForkAnchorsForConversationInTx,
+  readWorkerDispatchAnchorsForConversationInTx,
+} from "../fork/forkStore.ts";
 import { searchConversationHistoryInTx, summarizeTurnItemPreview } from "./earlyHistorySearch.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
 
@@ -50,10 +55,12 @@ interface SnapshotVersionRow {
   readonly thread_seq: number;
   readonly binding_versions: number;
   readonly anchor_versions: number;
+  readonly fork_versions: number;
+  readonly work_versions: number;
 }
 
 interface ResolvedWindowSlice {
-  readonly anchor: ChapterAnchor | null;
+  readonly anchor: TimelineAnchorL1 | null;
   readonly targetIndex: number;
   readonly startIndex: number;
   readonly endIndex: number;
@@ -99,10 +106,25 @@ const readTimelineSnapshotVersionInTx = Effect.fn("ExodusTimelineQuery.readSnaps
       COALESCE((
         SELECT SUM(version) FROM exodus_chapter_anchors
         WHERE conversation_id = ${conversationId}
-      ), 0) AS anchor_versions
+      ), 0) AS anchor_versions,
+      COALESCE((
+        SELECT SUM(version) FROM exodus_forks
+        WHERE origin_conversation_id = ${conversationId}
+      ), 0) AS fork_versions,
+      COALESCE((
+        SELECT SUM(version) FROM exodus_work_items
+        WHERE origin_conversation_id = ${conversationId}
+      ), 0) AS work_versions
   `;
     if (row === undefined) return 0;
-    return row.exodus_seq + row.thread_seq + row.binding_versions + row.anchor_versions;
+    return (
+      row.exodus_seq +
+      row.thread_seq +
+      row.binding_versions +
+      row.anchor_versions +
+      row.fork_versions +
+      row.work_versions
+    );
   },
 );
 
@@ -144,21 +166,24 @@ const sliceWindowByAnchorInTx = Effect.fn("ExodusTimelineQuery.sliceByAnchor")(f
   sql: SqlClient.SqlClient,
   request: Extract<TimelineWindowAroundRequest, { readonly anchorId: unknown }>,
   entries: ReadonlyArray<ConversationTimelineEntry>,
-  resolvedAnchors: ReadonlyArray<ChapterAnchor>,
+  resolvedAnchors: ReadonlyArray<TimelineAnchorL1>,
 ): Effect.fn.Return<ResolvedWindowSlice, TimelineQueryError | SqlError | Schema.SchemaError> {
-  const stored = yield* readChapterAnchorByIdInTx(sql, request.anchorId);
-  if (
-    stored === undefined ||
-    stored.conversationId !== request.conversationId ||
-    stored.deletedAt !== null
-  ) {
-    return yield* Effect.fail({
-      _tag: "anchor_not_found",
-      conversationId: request.conversationId,
-      anchorId: request.anchorId,
-    } as const);
+  let anchor = resolvedAnchors.find((item) => item.anchorId === request.anchorId);
+  if (anchor === undefined) {
+    const stored = yield* readChapterAnchorByIdInTx(sql, request.anchorId);
+    if (
+      stored === undefined ||
+      stored.conversationId !== request.conversationId ||
+      stored.deletedAt !== null
+    ) {
+      return yield* Effect.fail({
+        _tag: "anchor_not_found",
+        conversationId: request.conversationId,
+        anchorId: request.anchorId,
+      } as const);
+    }
+    anchor = stored;
   }
-  const anchor = resolvedAnchors.find((item) => item.anchorId === stored.anchorId) ?? stored;
   let targetIndex =
     anchor.turnItemId !== null
       ? entries.findIndex(
@@ -250,7 +275,7 @@ const resolveWindowSliceInTx = Effect.fn("ExodusTimelineQuery.resolveWindowSlice
   sql: SqlClient.SqlClient,
   request: TimelineWindowAroundRequest,
   entries: ReadonlyArray<ConversationTimelineEntry>,
-  resolvedAnchors: ReadonlyArray<ChapterAnchor>,
+  resolvedAnchors: ReadonlyArray<TimelineAnchorL1>,
 ) {
   if ("anchorId" in request) {
     return yield* sliceWindowByAnchorInTx(sql, request, entries, resolvedAnchors);
@@ -304,7 +329,7 @@ function buildWindowResponse(input: {
   readonly conversationId: ConversationId;
   readonly snapshotVersion: number;
   readonly entries: ReadonlyArray<ConversationTimelineEntry>;
-  readonly resolvedAnchors: ReadonlyArray<ChapterAnchor>;
+  readonly resolvedAnchors: ReadonlyArray<TimelineAnchorL1>;
   readonly slice: ResolvedWindowSlice;
   readonly items: ReadonlyArray<TimelineWindowItem>;
 }): TimelineWindowAroundResponse {
@@ -369,13 +394,34 @@ const loadTimelineReadContextInTx = Effect.fn("ExodusTimelineQuery.loadContextIn
     } as const);
   }
   const storedAnchors = yield* readConversationAnchorsInTx(sql, conversationId);
-  const resolvedAnchors = resolveLiveAnchors(timeline.entries, storedAnchors);
+  const resolvedChapterAnchors = resolveLiveAnchors(timeline.entries, storedAnchors);
+  const forkAnchors = yield* readForkAnchorsForConversationInTx(
+    sql,
+    conversationId,
+    timeline.entries,
+  );
+  const workerAnchors = yield* readWorkerDispatchAnchorsForConversationInTx(
+    sql,
+    conversationId,
+    timeline.entries,
+    timeline.bindings,
+  );
+  const resolvedAnchors: ReadonlyArray<TimelineAnchorL1> = [
+    ...resolvedChapterAnchors,
+    ...forkAnchors,
+    ...workerAnchors,
+  ].toSorted(
+    (left, right) =>
+      left.displayOrder - right.displayOrder ||
+      left.anchoredAt.localeCompare(right.anchoredAt) ||
+      left.anchorId.localeCompare(right.anchorId),
+  );
   const snapshotVersion = yield* readTimelineSnapshotVersionInTx(
     sql,
     conversationId,
     timeline.bindings.map((binding) => binding.threadId),
   );
-  return { timeline, resolvedAnchors, snapshotVersion };
+  return { timeline, resolvedChapterAnchors, resolvedAnchors, snapshotVersion };
 });
 
 export class TimelineQuery extends Context.Service<
@@ -403,11 +449,11 @@ const make = Effect.gen(function* () {
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const { timeline, resolvedAnchors, snapshotVersion } =
+            const { timeline, resolvedChapterAnchors, resolvedAnchors, snapshotVersion } =
               yield* loadTimelineReadContextInTx(sql, request.conversationId);
             const buckets = computeRulerBuckets({
               entries: timeline.entries,
-              anchors: resolvedAnchors,
+              anchors: resolvedChapterAnchors,
               bucketCount: request.bucketCount ?? DEFAULT_RULER_BUCKETS,
             });
             return {
@@ -477,13 +523,13 @@ const make = Effect.gen(function* () {
                 conversationId: request.conversationId,
               } as const);
             }
-            const { timeline, resolvedAnchors, snapshotVersion } =
+            const { timeline, resolvedChapterAnchors, snapshotVersion } =
               yield* loadTimelineReadContextInTx(sql, request.conversationId);
             return yield* searchConversationHistoryInTx(sql, {
               conversationId: request.conversationId,
               snapshotVersion,
               entries: timeline.entries,
-              anchors: resolvedAnchors,
+              anchors: resolvedChapterAnchors,
               query: request.query,
               limit: request.limit ?? DEFAULT_SEARCH_LIMIT,
               order: request.order ?? "chronological",

@@ -2,11 +2,19 @@ import type {
   ChapterAnchor,
   ChapterAnchorProjection,
   ConversationId,
+  ForkAnchorL1,
+  TimelineAnchorL1,
   TimelineRulerBucket,
   TimelineRulerResponse,
+  TimelineWindowAroundResponse,
+  WorkerDispatchAnchorL1,
 } from "@exodus/contracts/exodus";
 
 import { type DomainProjectionState } from "../projectionReducer.ts";
+
+function isChapterAnchor(anchor: TimelineAnchorL1): anchor is ChapterAnchor {
+  return anchor.kind !== "fork_cut_point" && anchor.kind !== "worker_dispatch";
+}
 
 export function selectChapterAnchorsForConversation(
   state: DomainProjectionState,
@@ -32,16 +40,37 @@ export function selectChapterHeadingsOnly(
 }
 
 export function selectActiveChapterAnchorForDisplayOrder(
-  anchors: ReadonlyArray<ChapterAnchor>,
+  anchors: ReadonlyArray<TimelineAnchorL1>,
   displayOrder: number,
 ): ChapterAnchor | null {
   let active: ChapterAnchor | null = null;
   for (const anchor of anchors) {
+    if (!isChapterAnchor(anchor)) continue;
     if (anchor.deletedAt !== null) continue;
     if (anchor.displayOrder > displayOrder) break;
     active = anchor;
   }
   return active;
+}
+
+export function selectForkCutPointAnchors(
+  anchors: ReadonlyArray<TimelineAnchorL1>,
+): ReadonlyArray<ForkAnchorL1> {
+  return anchors.filter((anchor): anchor is ForkAnchorL1 => anchor.kind === "fork_cut_point");
+}
+
+export function selectWorkerDispatchAnchors(
+  anchors: ReadonlyArray<TimelineAnchorL1>,
+): ReadonlyArray<WorkerDispatchAnchorL1> {
+  return anchors.filter(
+    (anchor): anchor is WorkerDispatchAnchorL1 => anchor.kind === "worker_dispatch",
+  );
+}
+
+export function selectAnchorsForWindow(
+  window: TimelineWindowAroundResponse,
+): ReadonlyArray<TimelineAnchorL1> {
+  return window.anchorsInWindow;
 }
 
 export function selectRulerBucketAtOffset(
