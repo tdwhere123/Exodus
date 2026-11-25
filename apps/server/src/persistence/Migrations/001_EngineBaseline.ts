@@ -38,19 +38,6 @@ export default Effect.gen(function* () {
     )
   `;
   yield* sql`
-    CREATE TABLE provider_session_runtime (
-      thread_id TEXT PRIMARY KEY,
-      provider_name TEXT NOT NULL,
-      adapter_key TEXT NOT NULL,
-      runtime_mode TEXT NOT NULL DEFAULT 'full-access',
-      status TEXT NOT NULL,
-      last_seen_at TEXT NOT NULL,
-      resume_cursor_json TEXT,
-      runtime_payload_json TEXT,
-      provider_instance_id TEXT
-    )
-  `;
-  yield* sql`
     CREATE TABLE orchestration_v2_events (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT,
       event_id TEXT NOT NULL UNIQUE,

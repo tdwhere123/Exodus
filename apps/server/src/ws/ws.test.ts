@@ -42,7 +42,6 @@ import {
   type ServerProvider,
 } from "@exodus/contracts";
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@exodus/shared/socketFrameParts";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -167,7 +166,6 @@ import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementS
 import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
-import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/commit/ThreadCommandExecutor.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "../orchestration-v2/streams/ShellStream.ts";
@@ -177,7 +175,6 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
 import {
   layerWsRpc,
   resolveOpenDiscoveryForConfig,
@@ -911,140 +908,6 @@ const layerConfigSources = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-const layerAgentSessionDependencies = Layer.mergeAll(
-  Layer.mock(EventSink.EventSinkV2)({}),
-  IdAllocator.layer,
-  Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
-  ThreadCommandExecutor.layer,
-);
-
-const wsRpcsWithoutAgentSessions = WsRpcGroup.omit(
-  WS_METHODS.agentSessionsScan,
-  WS_METHODS.agentSessionsImport,
-);
-
-const agentSessionLifecycle = vi.hoisted(() => ({
-  scannerLoaded: vi.fn(),
-  scannerBuilt: vi.fn(),
-  importerLoaded: vi.fn(),
-  importerBuilt: vi.fn(),
-}));
-vi.mock(import("../project/AgentSessionScanner.ts"), async (importOriginal) => {
-  agentSessionLifecycle.scannerLoaded();
-  const scanner = await importOriginal();
-  return {
-    ...scanner,
-    layer: scanner.layer.pipe(Layer.tap(() => Effect.sync(agentSessionLifecycle.scannerBuilt))),
-  };
-});
-vi.mock(import("../project/AgentSessionImporter.ts"), async (importOriginal) => {
-  agentSessionLifecycle.importerLoaded();
-  const importer = await importOriginal();
-  return {
-    ...importer,
-    layer: importer.layer.pipe(Layer.tap(() => Effect.sync(agentSessionLifecycle.importerBuilt))),
-  };
-});
-
-it.live("loads session services only for authorized scan and import RPCs", () =>
-  Effect.gen(function* () {
-    const files = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const serverConfig = yield* ServerConfigModule.ServerConfig;
-    const root = yield* files.makeTempDirectoryScoped({ prefix: "t3-session-rpc-test-" });
-    const sessions = path.join(serverConfig.baseDir, "pi", "agent", "sessions");
-    const candidateRoot = path.join(root, "candidate");
-    const workspaceRoot = path.join(root, "project");
-    yield* files.makeDirectory(sessions, { recursive: true });
-    yield* files.makeDirectory(candidateRoot);
-    yield* files.makeDirectory(workspaceRoot);
-    yield* files.writeFileString(
-      path.join(sessions, "candidate.jsonl"),
-      JSON.stringify({ type: "session", version: 3, id: "candidate", cwd: candidateRoot }) + "\n",
-    );
-
-    const projectId = ProjectId.make("project");
-    const now = DateTime.formatIso(yield* DateTime.now);
-    const handlers = yield* Layer.build(
-      Ws.layerAgentSessionRpcs.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            layerAgentSessionDependencies,
-            Layer.mock(Orchestrator.OrchestratorV2)({}),
-            Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
-            Layer.mock(ProjectService.ProjectService)({
-              getById: (id) =>
-                id === projectId
-                  ? Effect.succeedSome({
-                      id,
-                      title: "Project",
-                      workspaceRoot,
-                      defaultModelSelection: null,
-                      scripts: [],
-                      createdAt: now,
-                      updatedAt: now,
-                      deletedAt: null,
-                    })
-                  : Effect.succeedNone,
-            }),
-            Layer.succeed(HostProcess.HomeDirectory, root),
-            Layer.succeed(HostProcess.Environment, {}),
-          ),
-        ),
-      ),
-    );
-    const connect = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
-      RpcTest.makeClient(Ws.AgentSessionWsRpcGroup).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.succeedContext(handlers),
-            RpcAuthorization.layer(scopes),
-            rpcInstrumentationLayer,
-          ),
-        ),
-      );
-    const denied = yield* connect([]);
-    assert.equal(
-      (yield* denied[WS_METHODS.agentSessionsScan]({}).pipe(Effect.flip))._tag,
-      "EnvironmentAuthorizationError",
-    );
-    assert.equal(
-      (yield* denied[WS_METHODS.agentSessionsImport]({ projectId }).pipe(Effect.flip))._tag,
-      "EnvironmentAuthorizationError",
-    );
-    assert.deepEqual(
-      Object.values(agentSessionLifecycle).map((spy) => spy.mock.calls.length),
-      [0, 0, 0, 0],
-    );
-
-    const reader = yield* connect([AuthOrchestrationReadScope]);
-    const scan = yield* reader[WS_METHODS.agentSessionsScan]({});
-    assert.deepEqual(
-      scan.candidates.map((candidate) => candidate.path),
-      [candidateRoot],
-    );
-    assert.equal(agentSessionLifecycle.scannerLoaded.mock.calls.length, 1);
-    assert.equal(agentSessionLifecycle.scannerBuilt.mock.calls.length, 1);
-    assert.equal(agentSessionLifecycle.importerLoaded.mock.calls.length, 0);
-    assert.equal(agentSessionLifecycle.importerBuilt.mock.calls.length, 0);
-
-    const operator = yield* connect([AuthOrchestrationOperateScope]);
-    assert.equal(
-      (yield* operator[WS_METHODS.agentSessionsImport]({
-        projectId: ProjectId.make("missing"),
-      }).pipe(Effect.flip))._tag,
-      "AgentSessionImportProjectNotFoundError",
-    );
-    assert.deepEqual(yield* operator[WS_METHODS.agentSessionsImport]({ projectId }), {
-      importedCount: 0,
-      skippedCount: 0,
-    });
-    assert.equal(agentSessionLifecycle.scannerBuilt.mock.calls.length, 1);
-    assert.equal(agentSessionLifecycle.importerLoaded.mock.calls.length, 1);
-    assert.equal(agentSessionLifecycle.importerBuilt.mock.calls.length, 1);
-  }).pipe(Effect.provide(layerConfigSources), Effect.scoped),
-);
-
 const mcpAppRequestsBuilt = vi.hoisted(() => vi.fn());
 vi.mock(import("../mcpApps/McpAppRequests.ts"), async (importOriginal) => {
   const requests = await importOriginal();
@@ -1220,7 +1083,6 @@ it.live.each([
             ),
         }),
         ProviderInstallationGate.layer,
-        layerAgentSessionDependencies,
         FetchHttpClient.layer,
       );
       const context = yield* Layer.build(
@@ -1529,7 +1391,7 @@ it.effect("access changes made while the snapshot loads reach the client after i
       );
     const revokedElsewhere = AuthSessionId.make("revoked-elsewhere");
     const responses = yield* Queue.unbounded<AuthAccessStreamEvent>();
-    const server = yield* RpcServer.makeNoSerialization(wsRpcsWithoutAgentSessions, {
+    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Chunk"
@@ -2181,7 +2043,7 @@ it.effect("a git action that fails partway still refreshes the repository status
       Layer.mock(ServerEnvironment.ServerEnvironment)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     );
-    const server = yield* RpcServer.makeNoSerialization(wsRpcsWithoutAgentSessions, {
+    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Exit" ? Queue.offer(exits, response.exit) : Effect.void,
@@ -2259,7 +2121,7 @@ it.effect("a publish whose push fails still refreshes the new remote", () =>
       Layer.mock(ServerEnvironment.ServerEnvironment)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     );
-    const server = yield* RpcServer.makeNoSerialization(wsRpcsWithoutAgentSessions, {
+    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Exit" ? Queue.offer(exits, response.exit._tag) : Effect.void,
@@ -2823,7 +2685,6 @@ it.live("Ws.layer composes PullRequestMutationCoordinator and routes PR RPCs thr
           ),
       }),
       ProviderInstallationGate.layer,
-      layerAgentSessionDependencies,
       FetchHttpClient.layer,
     );
     const context = yield* Layer.build(

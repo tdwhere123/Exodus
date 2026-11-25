@@ -53,7 +53,6 @@ export * from "./projects/editor.ts";
 export * from "./projects/project.ts";
 export * from "./projects/workspaceFolders.ts";
 export * from "./projects/filesystem.ts";
-export * from "./orchestration/agentSessions.ts";
 export * from "./content/assets.ts";
 export * from "./source-control/review.ts";
 export * from "./content/mcpApps.ts";

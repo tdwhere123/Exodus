@@ -19,6 +19,7 @@ const retiredTables = [
   "projection_thread_pull_requests",
   "projection_thread_sessions",
   "projection_threads",
+  "provider_session_runtime",
 ];
 
 interface SchemaEntry {

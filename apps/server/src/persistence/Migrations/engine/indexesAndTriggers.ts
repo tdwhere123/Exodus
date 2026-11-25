@@ -9,9 +9,6 @@ export const createOrchestrationIndexesAndTriggers = Effect.gen(function* () {
   yield* sql`CREATE INDEX idx_orch_events_command_id ON orchestration_events(command_id)`;
   yield* sql`CREATE INDEX idx_orch_command_receipts_aggregate ON orchestration_command_receipts(aggregate_kind, aggregate_id)`;
   yield* sql`CREATE INDEX idx_orch_command_receipts_sequence ON orchestration_command_receipts(result_sequence)`;
-  yield* sql`CREATE INDEX idx_provider_session_runtime_status ON provider_session_runtime(status)`;
-  yield* sql`CREATE INDEX idx_provider_session_runtime_provider ON provider_session_runtime(provider_name)`;
-  yield* sql`CREATE INDEX idx_provider_session_runtime_instance ON provider_session_runtime(provider_instance_id)`;
   yield* sql`CREATE INDEX orchestration_v2_events_command_idx ON orchestration_v2_events(command_id, sequence)`;
   yield* sql`CREATE INDEX orchestration_v2_events_thread_sequence_idx ON orchestration_v2_events(thread_id, sequence)`;
   yield* sql`CREATE INDEX orchestration_v2_events_thread_type_sequence_idx ON orchestration_v2_events(thread_id, event_type, sequence)`;
