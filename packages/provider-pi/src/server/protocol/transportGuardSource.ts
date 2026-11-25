@@ -4,10 +4,10 @@ import {
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
 } from "@exodus/provider-core/server/mcpSession";
-import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { EXODUS_MCP_BEARER_ENV, PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 import { PI_TRANSPORT_MODEL_ROUTE_SOURCE } from "./transportModelRouteSource.ts";
 
-export const PI_EXECUTION_GUARD_ENV = "T3_PI_EXECUTION_GUARD";
+export const PI_EXECUTION_GUARD_ENV = "EXODUS_PI_EXECUTION_GUARD";
 
 export const PI_TRANSPORT_GUARD_SOURCE = String.raw`
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -22,8 +22,8 @@ import { Readable, pipeline } from "node:stream";
 
 const localRequest = http.request;
 
-const context = JSON.parse(process.env.T3_PI_EXECUTION_GUARD ?? "null");
-delete process.env.T3_PI_EXECUTION_GUARD;
+const context = JSON.parse(process.env.${PI_EXECUTION_GUARD_ENV} ?? "null");
+delete process.env.${PI_EXECUTION_GUARD_ENV};
 if (!context?.runId || !context.bindingId || !Number.isSafeInteger(context.bindingGeneration) ||
     context.bindingGeneration < 1 || !context.token || !context.mcpToken || !context.model ||
     !["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(context.effort)) {
@@ -386,7 +386,7 @@ guardNodeTransport(http);
 guardNodeTransport(https);
 syncBuiltinESMExports();
 Object.defineProperty(globalThis, "__exodusTransportGuard", { value: guard });
-delete process.env.T3_MCP_BEARER_TOKEN;
+delete process.env.${EXODUS_MCP_BEARER_ENV};
 
 function replaceOnce(source, before, after) {
   const index = source.indexOf(before);

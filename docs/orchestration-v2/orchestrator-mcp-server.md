@@ -133,8 +133,8 @@ extension into the server cache and spawns
 `pi --mode rpc --extension <cache>/pi-t3-mcp-extension.ts` with:
 
 ```text
-T3_MCP_URL=http://127.0.0.1:<port>/mcp
-T3_MCP_BEARER_TOKEN=<provider-session-token>
+EXODUS_MCP_URL=http://127.0.0.1:<port>/mcp
+EXODUS_MCP_BEARER_TOKEN=<provider-session-token>
 ```
 
 The extension registers canonical tool names under `mcp__exodus__` matching Pi's

@@ -8,12 +8,12 @@ import { assert, describe, expect, it } from "@effect/vitest";
 
 import {
   PI_T3_MCP_EXTENSION_SOURCE,
-  T3_MCP_BEARER_ENV,
-  T3_MCP_URL_ENV,
-  T3_PI_MCP_EXTENSION_PATH_ENV,
-  T3_PI_REQUIRE_GUARD_ENV,
-  T3_PI_RUNTIME_MODE_ENV,
-  T3_PI_TOOL_CEILING_ENV,
+  EXODUS_MCP_BEARER_ENV,
+  EXODUS_MCP_URL_ENV,
+  EXODUS_PI_MCP_EXTENSION_PATH_ENV,
+  EXODUS_PI_REQUIRE_GUARD_ENV,
+  EXODUS_PI_RUNTIME_MODE_ENV,
+  EXODUS_PI_TOOL_CEILING_ENV,
 } from "./mcpExtensionSource.ts";
 
 type CommandHandler = (args: string) => Promise<void>;
@@ -54,8 +54,8 @@ async function loadExtension(
   );
   const processEnv = options.mcp
     ? {
-        [T3_MCP_URL_ENV]: "http://fixture.invalid/mcp",
-        [T3_MCP_BEARER_ENV]: "fixture-token",
+        [EXODUS_MCP_URL_ENV]: "http://fixture.invalid/mcp",
+        [EXODUS_MCP_BEARER_ENV]: "fixture-token",
         ...env,
       }
     : env;
@@ -116,7 +116,7 @@ describe("Pi Run context", () => {
     const sections: Record<string, string> = {};
     const calls: string[] = [];
     const { handlers, commands } = await loadExtension(
-      { [T3_PI_REQUIRE_GUARD_ENV]: "1" },
+      { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1" },
       {
         mcp: true,
         context: (route, body) => {
@@ -145,7 +145,7 @@ describe("Pi Run context", () => {
   it("throws on an unsuccessful fetch without acknowledging it", async () => {
     const calls: string[] = [];
     const { handlers } = await loadExtension(
-      { [T3_PI_REQUIRE_GUARD_ENV]: "1" },
+      { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1" },
       {
         mcp: true,
         context: (route) => {
@@ -173,8 +173,8 @@ describe("Pi Run context", () => {
 describe("Pi persona self-write permission", () => {
   it("blocks persona writes outside the ceiling before full-access", async () => {
     const { handlers } = await loadExtension({
-      [T3_PI_RUNTIME_MODE_ENV]: "full-access",
-      [T3_PI_TOOL_CEILING_ENV]: "[]",
+      [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+      [EXODUS_PI_TOOL_CEILING_ENV]: "[]",
     });
     const hook = handlers.get("tool_call") as ToolCallHook;
     for (const toolName of [
@@ -190,9 +190,9 @@ describe("Pi persona self-write permission", () => {
 
   it("exempts only registered persona tools with canonical bridge provenance", async () => {
     const env = {
-      [T3_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
-      [T3_PI_RUNTIME_MODE_ENV]: "approval-required",
-      [T3_PI_TOOL_CEILING_ENV]: JSON.stringify([
+      [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+      [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
+      [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([
         "mcp__exodus__update_self_agreement",
         "mcp__exodus__update_self_habits",
         "bash",

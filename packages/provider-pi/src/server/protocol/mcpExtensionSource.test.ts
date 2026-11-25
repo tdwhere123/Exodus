@@ -9,10 +9,10 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/
 
 import {
   PI_T3_MCP_EXTENSION_SOURCE,
-  T3_PI_ALLOWED_SKILLS_ENV,
+  EXODUS_PI_ALLOWED_SKILLS_ENV,
   PI_T3_SERVICE_TIER_COMMAND,
-  T3_PI_RUNTIME_MODE_ENV,
-  T3_PI_TOOL_CEILING_ENV,
+  EXODUS_PI_RUNTIME_MODE_ENV,
+  EXODUS_PI_TOOL_CEILING_ENV,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "../mcpBridge.testkit.ts";
 
@@ -65,8 +65,8 @@ describe("Pi runtime tool ceiling", () => {
     "denies nested calls before applying %s approvals",
     async (mode) => {
       const handlers = await loadHooks([], [], {
-        [T3_PI_RUNTIME_MODE_ENV]: mode,
-        [T3_PI_TOOL_CEILING_ENV]: '["read","mcp__exodus__delegate_task"]',
+        [EXODUS_PI_RUNTIME_MODE_ENV]: mode,
+        [EXODUS_PI_TOOL_CEILING_ENV]: '["read","mcp__exodus__delegate_task"]',
       });
       const hook = handlers.get("tool_call") as (
         event: { toolName: string; parentToolCallId?: string; input: object },
@@ -445,7 +445,7 @@ describe("Pi tool discovery permissions", () => {
       ),
     );
     await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
-      process: { env: { T3_PI_RUNTIME_MODE: "approval-required" } },
+      process: { env: { EXODUS_PI_RUNTIME_MODE: "approval-required" } },
       pi: {
         on: (name: string, handler: ToolCallHook) => {
           if (name === "tool_call") toolCall = handler;
@@ -599,7 +599,7 @@ async function loadInputHook(commands: ReadonlyArray<SkillCommand>) {
 
 describe("Pi skill references", () => {
   it("refuses a disabled native skill command followed by a newline", async () => {
-    const handlers = await loadHooks([], [], { [T3_PI_ALLOWED_SKILLS_ENV]: "[]" });
+    const handlers = await loadHooks([], [], { [EXODUS_PI_ALLOWED_SKILLS_ENV]: "[]" });
     const hook = handlers.get("input") as InputHook;
     const notices: string[] = [];
     const result = await hook(

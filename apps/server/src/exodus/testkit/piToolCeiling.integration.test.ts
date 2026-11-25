@@ -16,8 +16,8 @@ import pins from "../../../../../pins.json" with { type: "json" };
 import {
   buildPiRpcLaunch,
   materializePiT3McpExtension,
-  T3_MCP_BEARER_ENV,
-  T3_MCP_URL_ENV,
+  EXODUS_MCP_BEARER_ENV,
+  EXODUS_MCP_URL_ENV,
   makePiRpcConnection,
   piRecordString,
   type PiRpcConnection,
@@ -349,7 +349,7 @@ describe("Pinned Pi tool ceiling", () => {
     ),
   );
 
-  it.live.each([T3_MCP_URL_ENV, T3_MCP_BEARER_ENV])(
+  it.live.each([EXODUS_MCP_URL_ENV, EXODUS_MCP_BEARER_ENV])(
     "stops an authorized child missing %s",
     (missing) =>
       scoped(

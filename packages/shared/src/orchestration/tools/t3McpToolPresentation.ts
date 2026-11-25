@@ -107,9 +107,9 @@ function tool(
 }
 
 // Direct-mode MCP entries keep tools out of Code Mode under "exodus-direct".
-const T3_MCP_SERVER_ALIASES = new Set(["exodus", "exodus-direct", "exodus_direct"]);
+const EXODUS_MCP_SERVER_ALIASES = new Set(["exodus", "exodus-direct", "exodus_direct"]);
 
-const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
+const EXODUS_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -473,7 +473,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
 };
 
-export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));
+export const EXODUS_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(EXODUS_MCP_TOOLS));
 
 function normalizeT3McpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
@@ -499,14 +499,14 @@ function resolveT3McpToolName(value: string): string | null {
 function parseT3McpToolName(value: string): string | null {
   const label = normalizeT3McpToolLabel(value);
   // Check bare registered names (such as `exodus_queue`) before stripping an `exodus_` server prefix.
-  if (Object.hasOwn(T3_MCP_TOOLS, label)) return label;
+  if (Object.hasOwn(EXODUS_MCP_TOOLS, label)) return label;
 
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;
     return server !== undefined &&
       tool !== undefined &&
-      T3_MCP_SERVER_ALIASES.has(server.toLowerCase())
+      EXODUS_MCP_SERVER_ALIASES.has(server.toLowerCase())
       ? tool
       : null;
   }
@@ -525,15 +525,15 @@ function parseT3McpToolName(value: string): string | null {
 
   const prefixed = /^exodus(?:__|[-.:/ ])(?<tool>.+)$/i.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
-  if (Object.hasOwn(T3_MCP_TOOLS, candidate)) return candidate;
+  if (Object.hasOwn(EXODUS_MCP_TOOLS, candidate)) return candidate;
   if (label.toLowerCase().startsWith("exodus_")) {
     const underscoreTool = label.slice("exodus_".length);
-    if (Object.hasOwn(T3_MCP_TOOLS, underscoreTool)) return underscoreTool;
+    if (Object.hasOwn(EXODUS_MCP_TOOLS, underscoreTool)) return underscoreTool;
   }
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
   if (!/^exodus-/i.test(label)) return null;
   let longest: string | null = null;
-  for (const tool of Object.keys(T3_MCP_TOOLS)) {
+  for (const tool of Object.keys(EXODUS_MCP_TOOLS)) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
@@ -541,7 +541,7 @@ function parseT3McpToolName(value: string): string | null {
 
 export function resolveT3McpToolId(toolName: string | null | undefined): string | null {
   const name = toolName == null ? null : resolveT3McpToolName(toolName);
-  return name !== null && Object.hasOwn(T3_MCP_TOOLS, name) ? name : null;
+  return name !== null && Object.hasOwn(EXODUS_MCP_TOOLS, name) ? name : null;
 }
 
 type SummaryInput = Readonly<Record<string, unknown>>;
@@ -568,12 +568,12 @@ export function resolveT3McpToolDefinition(
   input?: unknown,
 ): T3McpToolDefinition | null {
   const name = toolName == null ? null : resolveT3McpToolName(toolName);
-  if (name === null || !Object.hasOwn(T3_MCP_TOOLS, name)) return null;
+  if (name === null || !Object.hasOwn(EXODUS_MCP_TOOLS, name)) return null;
   const action = asSummaryInput(input)?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
-  return actionTool !== undefined && Object.hasOwn(T3_MCP_TOOLS, actionTool)
-    ? T3_MCP_TOOLS[actionTool]!
-    : T3_MCP_TOOLS[name]!;
+  return actionTool !== undefined && Object.hasOwn(EXODUS_MCP_TOOLS, actionTool)
+    ? EXODUS_MCP_TOOLS[actionTool]!
+    : EXODUS_MCP_TOOLS[name]!;
 }
 
 /** Tools whose summary depends on which fields a call sets. */

@@ -2,12 +2,14 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
 
 import {
-  T3_MCP_BEARER_ENV,
-  T3_MCP_URL_ENV,
-  T3_PI_RUNTIME_MODE_ENV,
-  T3_PI_MCP_EXTENSION_PATH_ENV,
-  T3_PI_REQUIRE_MCP_ENV,
-  T3_PI_TOOL_CEILING_ENV,
+  EXODUS_MCP_BEARER_ENV,
+  EXODUS_MCP_URL_ENV,
+  EXODUS_PI_RUNTIME_MODE_ENV,
+  EXODUS_PI_MCP_EXTENSION_PATH_ENV,
+  EXODUS_PI_ALLOWED_SKILLS_ENV,
+  EXODUS_PI_REQUIRE_GUARD_ENV,
+  EXODUS_PI_REQUIRE_MCP_ENV,
+  EXODUS_PI_TOOL_CEILING_ENV,
 } from "./mcpExtensionSource.ts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -21,6 +23,7 @@ import {
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import { PI_EXECUTION_GUARD_ENV } from "./transportGuardSource.ts";
 
 const threadId = ThreadId.make("thread-pi-t3-mcp");
 
@@ -38,7 +41,7 @@ describe("pi T3 MCP injection", () => {
   it("replaces user tool selectors and passes the same frozen IDs to the bridge", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: ["--tools", "bash", "-xt=read", "-nt", "--offline"],
-      environment: { [T3_PI_TOOL_CEILING_ENV]: '["bash"]' },
+      environment: { [EXODUS_PI_TOOL_CEILING_ENV]: '["bash"]' },
       mcpSession,
       extensionPath: "/tmp/bridge.ts",
       toolCeiling: {
@@ -55,8 +58,8 @@ describe("pi T3 MCP injection", () => {
       "--extension",
       "/tmp/bridge.ts",
     ]);
-    expect(launch.env[T3_PI_TOOL_CEILING_ENV]).toBe('["read","mcp__exodus__delegate_task"]');
-    expect(launch.env[T3_PI_REQUIRE_MCP_ENV]).toBe("1");
+    expect(launch.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe('["read","mcp__exodus__delegate_task"]');
+    expect(launch.env[EXODUS_PI_REQUIRE_MCP_ENV]).toBe("1");
   });
 
   it.each([
@@ -67,7 +70,7 @@ describe("pi T3 MCP injection", () => {
     expect(() =>
       buildPiRpcLaunch({
         launchArgs: [],
-        environment: { [T3_MCP_URL_ENV]: "stale", [T3_MCP_BEARER_ENV]: "stale" },
+        environment: { [EXODUS_MCP_URL_ENV]: "stale", [EXODUS_MCP_BEARER_ENV]: "stale" },
         mcpSession: credentials,
         extensionPath: "/tmp/bridge.ts",
         requireAuthorizedContext: true,
@@ -108,19 +111,19 @@ describe("pi T3 MCP injection", () => {
       "/tmp/cache/pi-t3-mcp-extension.ts",
     ]);
     assert.notInclude(launch.args, "--no-extensions");
-    assert.equal(launch.env[T3_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
-    assert.equal(launch.env[T3_MCP_BEARER_ENV], "secret-pi-token");
-    assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
-    assert.equal(launch.env[T3_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-t3-mcp-extension.ts");
+    assert.equal(launch.env[EXODUS_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
+    assert.equal(launch.env[EXODUS_MCP_BEARER_ENV], "secret-pi-token");
+    assert.equal(launch.env[EXODUS_PI_RUNTIME_MODE_ENV], "approval-required");
+    assert.equal(launch.env[EXODUS_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-t3-mcp-extension.ts");
 
     const permissionOnly = buildPiRpcLaunch({
       launchArgs: [],
       environment: {
-        [T3_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
-        [T3_MCP_BEARER_ENV]: "stale-token",
-        [T3_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
-        [T3_PI_REQUIRE_MCP_ENV]: "1",
-        [T3_PI_TOOL_CEILING_ENV]: '["read"]',
+        [EXODUS_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
+        [EXODUS_MCP_BEARER_ENV]: "stale-token",
+        [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
+        [EXODUS_PI_REQUIRE_MCP_ENV]: "1",
+        [EXODUS_PI_TOOL_CEILING_ENV]: '["read"]',
       },
       mcpSession: undefined,
       extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
@@ -132,13 +135,13 @@ describe("pi T3 MCP injection", () => {
       "--extension",
       "/tmp/cache/pi-t3-mcp-extension.ts",
     ]);
-    assert.isUndefined(permissionOnly.env[T3_MCP_URL_ENV]);
-    assert.isUndefined(permissionOnly.env[T3_MCP_BEARER_ENV]);
-    assert.isUndefined(permissionOnly.env[T3_PI_REQUIRE_MCP_ENV]);
-    assert.isUndefined(permissionOnly.env[T3_PI_TOOL_CEILING_ENV]);
-    assert.equal(permissionOnly.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
+    assert.isUndefined(permissionOnly.env[EXODUS_MCP_URL_ENV]);
+    assert.isUndefined(permissionOnly.env[EXODUS_MCP_BEARER_ENV]);
+    assert.isUndefined(permissionOnly.env[EXODUS_PI_REQUIRE_MCP_ENV]);
+    assert.isUndefined(permissionOnly.env[EXODUS_PI_TOOL_CEILING_ENV]);
+    assert.equal(permissionOnly.env[EXODUS_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
     assert.equal(
-      permissionOnly.env[T3_PI_MCP_EXTENSION_PATH_ENV],
+      permissionOnly.env[EXODUS_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-t3-mcp-extension.ts",
     );
   });
@@ -154,7 +157,19 @@ describe("pi T3 MCP injection", () => {
         "--provider",
         "anthropic",
       ],
-      environment: {},
+      environment: {
+        PATH: "/usr/bin",
+        [EXODUS_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
+        [EXODUS_MCP_BEARER_ENV]: "stale-token",
+        [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+        [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
+        [EXODUS_PI_ALLOWED_SKILLS_ENV]: "[]",
+        [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+        [EXODUS_PI_REQUIRE_MCP_ENV]: "1",
+        [EXODUS_PI_TOOL_CEILING_ENV]: '["read"]',
+        [PI_EXECUTION_GUARD_ENV]: "stale-context",
+        EXODUS_PI_BIN: "/stale/pi",
+      },
       mcpSession,
       extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
       sessionPath: "/fake/persisted.jsonl",
@@ -173,6 +188,7 @@ describe("pi T3 MCP injection", () => {
       "--no-extensions",
       "--no-tools",
     ]);
+    assert.deepEqual(launch.env, { PATH: "/usr/bin" });
     const alreadyOffline = buildPiRpcLaunch({
       launchArgs: ["--offline"],
       environment: {},
