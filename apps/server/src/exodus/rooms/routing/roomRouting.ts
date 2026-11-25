@@ -1,0 +1,24 @@
+import { type BotId, type RoomMention, extractMentionedBotIds } from "@exodus/contracts/exodus";
+import * as Result from "effect/Result";
+
+export type RoomRoutingError =
+  | { readonly _tag: "room_coordinator_unavailable"; readonly botId: BotId }
+  | { readonly _tag: "room_recipient_unavailable"; readonly botId: BotId };
+
+export function routeRoomMessage(input: {
+  readonly coordinatorBotId: BotId;
+  readonly activeBotIds: ReadonlySet<BotId>;
+  readonly mentions: ReadonlyArray<RoomMention>;
+}): Result.Result<ReadonlyArray<BotId>, RoomRoutingError> {
+  const { coordinatorBotId, activeBotIds, mentions } = input;
+  const mentioned = extractMentionedBotIds(mentions);
+  if (mentioned.length === 0) {
+    return activeBotIds.has(coordinatorBotId)
+      ? Result.succeed([coordinatorBotId])
+      : Result.fail({ _tag: "room_coordinator_unavailable", botId: coordinatorBotId });
+  }
+  const unavailable = mentioned.find((botId) => !activeBotIds.has(botId));
+  return unavailable === undefined
+    ? Result.succeed(mentioned)
+    : Result.fail({ _tag: "room_recipient_unavailable", botId: unavailable });
+}
