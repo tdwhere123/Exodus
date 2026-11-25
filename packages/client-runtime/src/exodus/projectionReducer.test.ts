@@ -6,6 +6,7 @@ import {
   BotModelReadiness,
   BotProjectGrant,
   BotSkillConfig,
+  ChapterAnchorProjection,
   Conversation,
   CurrentExecutionBinding,
   DomainProjectionStreamItem,
@@ -39,6 +40,7 @@ const decodeReadiness = Schema.decodeUnknownSync(BotModelReadiness);
 const decodeWorkItem = Schema.decodeUnknownSync(WorkItemProjection);
 const decodeWorkAttempt = Schema.decodeUnknownSync(WorkAttemptProjection);
 const decodeWorkDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection);
+const decodeChapterAnchor = Schema.decodeUnknownSync(ChapterAnchorProjection);
 
 const cursor = (sequence: number, streamId = "stream-1") => decodeCursor({ streamId, sequence });
 
@@ -123,6 +125,7 @@ const snapshot = (
     readonly workItems?: ReadonlyArray<WorkItemProjection>;
     readonly workAttempts?: ReadonlyArray<WorkAttemptProjection>;
     readonly workDeliveries?: ReadonlyArray<WorkDeliveryProjection>;
+    readonly chapterAnchors?: ReadonlyArray<ChapterAnchorProjection>;
   } = {},
 ) =>
   decodeItem({
@@ -141,6 +144,7 @@ const snapshot = (
       ...(entities.workItems === undefined ? {} : { workItems: entities.workItems }),
       ...(entities.workAttempts === undefined ? {} : { workAttempts: entities.workAttempts }),
       ...(entities.workDeliveries === undefined ? {} : { workDeliveries: entities.workDeliveries }),
+      ...(entities.chapterAnchors === undefined ? {} : { chapterAnchors: entities.chapterAnchors }),
     },
   });
 
@@ -506,4 +510,52 @@ it("indexes work items, attempts, and deliveries across snapshots and versioned 
   expect(state.workDeliveries["delivery-1"]?.uiDeliveredAt).toBe(timestamp);
   expect(state.workDeliveries["delivery-1"]?.observedByRunId).toBeNull();
   expect(state.workAttempts["attempt-1"]).toBeUndefined();
+});
+
+it("hydrates chapterAnchors from snapshots and respects watermarks across upserts and removals", () => {
+  const anchor = (anchorId: string, version: number, title: string, displayOrder = 2) =>
+    decodeChapterAnchor({
+      anchorId,
+      conversationId: "conversation-1",
+      bindingId: "binding-1",
+      threadId: "thread-1",
+      turnItemId: "item-2",
+      kind: "user_mark",
+      title,
+      projectId: null,
+      displayOrder,
+      anchoredAt: timestamp,
+      metadata: {},
+      deletedAt: null,
+      version,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+  const state = foldDomainProjectionStream([
+    snapshot(1, {
+      chapterAnchors: [anchor("anchor-1", 2, "Current title"), anchor("anchor-2", 1, "Later")],
+    }),
+    // Stale upsert is ignored.
+    delta(2, {
+      kind: "upsert",
+      entity: { entity: "chapter_anchor", value: anchor("anchor-1", 1, "Stale title") },
+    }),
+    // Newer upsert advances title and version.
+    delta(3, {
+      kind: "upsert",
+      entity: { entity: "chapter_anchor", value: anchor("anchor-1", 3, "Updated title") },
+    }),
+    // Removal clears target anchor.
+    delta(4, {
+      kind: "remove",
+      key: { entity: "chapter_anchor", anchorId: "anchor-2" },
+      version: 2,
+    }),
+  ]);
+
+  expect(state.chapterAnchors["anchor-1"]?.title).toBe("Updated title");
+  expect(state.chapterAnchors["anchor-1"]?.version).toBe(3);
+  expect(state.chapterAnchors["anchor-2"]).toBeUndefined();
+  expect(state.watermarks["chapter_anchor:anchor-2"]).toBe(2);
 });

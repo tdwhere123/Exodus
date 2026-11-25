@@ -359,6 +359,19 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
               'result_published', 'source:work:1', 1, ${now}, ${now},
               NULL, NULL, NULL, 2)
     `;
+    yield* sql`
+      INSERT INTO exodus_chapter_anchors
+        (anchor_id, conversation_id, binding_id, thread_id, turn_item_id,
+         kind, title, project_id, display_order, anchored_at, metadata_json,
+         deleted_at, version, created_at, updated_at)
+      VALUES
+        ('anchor:1', 'main:1', 'binding:main', 'thread:main', 'item:1',
+         'user_mark', 'Architecture Pivot', NULL, 4, ${now}, '{}',
+         NULL, 2, ${now}, ${now}),
+        ('anchor:deleted', 'main:1', 'binding:main', 'thread:main', 'item:2',
+         'user_mark', 'Removed Mark', NULL, 8, ${now}, '{}',
+         ${now}, 3, ${now}, ${now})
+    `;
     const obsolete = ProjectionCursor.make({ streamId: "obsolete-stream", sequence: 0 });
     assert.deepEqual(yield* subscribe({ after: obsolete }).pipe(Stream.runCollect), [
       { kind: "snapshot_required", reason: "stream_changed" },
@@ -493,6 +506,25 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
         observedByRunId: null,
         observedAt: null,
         version: 2,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.chapterAnchors ?? [])).toEqual([
+      {
+        anchorId: "anchor:1",
+        conversationId: "main:1",
+        bindingId: "binding:main",
+        threadId: "thread:main",
+        turnItemId: "item:1",
+        kind: "user_mark",
+        title: "Architecture Pivot",
+        projectId: null,
+        displayOrder: 4,
+        anchoredAt: now,
+        metadata: {},
+        deletedAt: null,
+        version: 2,
+        createdAt: now,
+        updatedAt: now,
       },
     ]);
     const readiness = pages.flatMap(({ snapshot }) => snapshot.botReadiness ?? []);

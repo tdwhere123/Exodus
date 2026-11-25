@@ -74,3 +74,43 @@ export {
   type DomainProjectionState,
 } from "./projectionReducer.ts";
 export { followDomainProjection, subscribeDomainProjection } from "./projectionSubscription.ts";
+export {
+  createSegmentDispatchCommand,
+  makeSegmentConfirmRestartSummaryEnvelope,
+  makeSegmentOpenNewEnvelope,
+  makeSegmentRestartEnvelope,
+  makeSegmentRestoreEnvelope,
+  makeSegmentSwitchProjectEnvelope,
+} from "./segments/envelopes.ts";
+export {
+  formatRestartSummaryConfirmationPreview,
+  selectCurrentSegmentBindingForBot,
+  selectProjectSwitchTargetState,
+  selectRestorableSegmentsForBot,
+  selectSegmentBindingsForConversation,
+  type CurrentSegmentBindingView,
+  type ProjectSwitchTargetState,
+  type RestartSummaryConfirmationView,
+} from "./segments/selectors.ts";
+export {
+  createChapterDispatchCommand,
+  createTimelineQueryInvoker,
+  makeChapterCreateMarkEnvelope,
+  makeChapterDeleteMarkEnvelope,
+  makeChapterRenameMarkEnvelope,
+  makeTimelineRulerRequest,
+  makeTimelineSearchRequest,
+  makeTimelineWindowAroundAnchorRequest,
+  makeTimelineWindowAroundTurnItemRequest,
+  makeTimelineWindowPageRequest,
+  type TimelineQueryRpcFailure,
+  type TimelineQueryTransport,
+} from "./timeline/envelopes.ts";
+export {
+  isChapterAnchorDeletable,
+  isChapterAnchorRenamable,
+  selectActiveChapterAnchorForDisplayOrder,
+  selectChapterAnchorsForConversation,
+  selectChapterHeadingsOnly,
+  selectRulerBucketAtOffset,
+} from "./timeline/selectors.ts";

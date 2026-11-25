@@ -1,9 +1,21 @@
 export * from "./ids.ts";
-export * from "./domain.ts";
+export {
+  Bot,
+  BotProjectGrant,
+  Conversation,
+  ConversationTimelineRef,
+  CurrentBindingScope,
+  CurrentExecutionBinding,
+  ExecutionBinding,
+  ExecutionBindingProjection,
+  PiModelSelection,
+} from "./domain.ts";
 export * from "./bots/bots.ts";
 export * from "./states.ts";
 export * from "./room.ts";
 export * from "./work.ts";
+export * from "./segments.ts";
+export * from "./timeline.ts";
 export * from "./command.ts";
 export * from "./projection.ts";
 export * from "./evidence.ts";

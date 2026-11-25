@@ -1,6 +1,8 @@
 import { ProviderInstanceId } from "@exodus/contracts";
 import {
   BotId,
+  ChapterAnchorKind,
+  ChapterAnchorMetadata,
   DomainProjectionSnapshot,
   SourceOwner,
   SourceRevisionRef,
@@ -118,6 +120,10 @@ const decodeAudienceJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Sour
 const decodeArtifactsJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
 );
+const decodeAnchorMetadataJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ChapterAnchorMetadata),
+);
+const decodeAnchorKind = Schema.decodeUnknownEffect(ChapterAnchorKind);
 
 const readPages = Effect.fn("ExodusProjection.readSnapshotTable")(function* <Row>(
   read: (after: Row | undefined) => Effect.Effect<ReadonlyArray<Row>, SqlError>,
@@ -356,6 +362,57 @@ const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(functi
   );
 });
 
+interface ChapterAnchorSnapshotRow {
+  readonly anchorId: string;
+  readonly conversationId: string;
+  readonly bindingId: string;
+  readonly threadId: string;
+  readonly turnItemId: string | null;
+  readonly kind: string;
+  readonly title: string;
+  readonly projectId: string | null;
+  readonly displayOrder: number;
+  readonly anchoredAt: string;
+  readonly metadataJson: string;
+  readonly deletedAt: string | null;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+const readChapterAnchorSnapshotPages = Effect.fn("ExodusProjection.readChapterAnchorPages")(
+  function* (
+    sql: SqlClient.SqlClient,
+    pageSize: number,
+    stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+  ) {
+    yield* readPages<ChapterAnchorSnapshotRow>(
+      (after) => sql<ChapterAnchorSnapshotRow>`
+        SELECT anchor_id AS anchorId, conversation_id AS conversationId,
+               binding_id AS bindingId, thread_id AS threadId,
+               turn_item_id AS turnItemId, kind, title, project_id AS projectId,
+               display_order AS displayOrder, anchored_at AS anchoredAt,
+               metadata_json AS metadataJson, deleted_at AS deletedAt,
+               version, created_at AS createdAt, updated_at AS updatedAt
+        FROM exodus_chapter_anchors
+        WHERE deleted_at IS NULL
+          ${after === undefined ? sql`` : sql`AND anchor_id > ${after.anchorId}`}
+        ORDER BY anchor_id LIMIT ${pageSize}
+      `,
+      pageSize,
+      Effect.fn("ExodusProjection.stageChapterAnchors")(function* (rows) {
+        const chapterAnchors = yield* Effect.forEach(rows, ({ metadataJson, kind, ...row }) =>
+          Effect.all({
+            metadata: decodeAnchorMetadataJson(metadataJson),
+            kind: decodeAnchorKind(kind),
+          }).pipe(Effect.map((decoded) => ({ ...row, ...decoded }))),
+        );
+        yield* stage({ chapterAnchors });
+      }),
+    );
+  },
+);
+
 export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")(function* (
   sql: SqlClient.SqlClient,
   cursor: ProjectionCursor,
@@ -378,6 +435,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     workItems: [],
     workAttempts: [],
     workDeliveries: [],
+    chapterAnchors: [],
   };
   let page = 0;
   let pending: DomainProjectionSnapshot | undefined;
@@ -414,5 +472,6 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
   );
   yield* readBindingAndSkillSnapshotPages(sql, pageSize, stage);
   yield* readWorkSnapshotPages(sql, pageSize, stage);
+  yield* readChapterAnchorSnapshotPages(sql, pageSize, stage);
   return { kind: "snapshot", page, last: true, snapshot: pending ?? empty } satisfies SnapshotItem;
 });

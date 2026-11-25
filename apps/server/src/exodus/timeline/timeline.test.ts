@@ -1,0 +1,561 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  AuthOrchestrationReadScope,
+  ProjectId,
+  RpcScopeAuthorization,
+  ThreadId,
+  TurnItemId,
+  type AuthEnvironmentScope,
+} from "@exodus/contracts";
+import {
+  AnchorId,
+  BindingId,
+  BotId,
+  CompactionId,
+  ConversationId,
+  EXODUS_TIMELINE_QUERY_METHODS,
+  ExodusTimelineRpcGroup,
+  Revision,
+  SourceId,
+} from "@exodus/contracts/exodus";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { layerReaderDatabase, traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
+import * as ChapterService from "../chapters/chapterService.ts";
+import * as ChapterStore from "../chapters/chapterStore.ts";
+import * as TimelineQuery from "./timelineQuery.ts";
+
+const BOT_ID = BotId.make("bot-timeline");
+const CONV_MAIN = ConversationId.make("conv-timeline-main");
+const CONV_OTHER = ConversationId.make("conv-timeline-other");
+const BIND_1 = BindingId.make("bind-seg-1");
+const BIND_2 = BindingId.make("bind-seg-2");
+const BIND_3 = BindingId.make("bind-seg-3");
+const BIND_WORKER = BindingId.make("bind-worker");
+const BIND_OTHER = BindingId.make("bind-other");
+const THREAD_1 = ThreadId.make("thread-seg-1");
+const THREAD_2 = ThreadId.make("thread-seg-2");
+const THREAD_3 = ThreadId.make("thread-seg-3");
+const THREAD_WORKER = ThreadId.make("thread-worker");
+const THREAD_OTHER = ThreadId.make("thread-other");
+const PROJ_ALPHA = ProjectId.make("proj-alpha");
+const PROJ_BETA = ProjectId.make("proj-beta");
+
+const baseLayers = Layer.mergeAll(TimelineQuery.layer, ChapterService.layer).pipe(
+  Layer.provideMerge(layerReaderDatabase),
+);
+
+const BASE_AT = DateTime.makeUnsafe("2026-11-20T10:00:00.000Z");
+
+function isoAt(minuteOffset: number): string {
+  return DateTime.formatIso(DateTime.add(BASE_AT, { minutes: minuteOffset }));
+}
+
+function seedTurnItem(
+  sql: SqlClient.SqlClient,
+  input: {
+    readonly threadId: ThreadId;
+    readonly runId: string;
+    readonly runStatus?: string;
+    readonly turnItemId: string;
+    readonly ordinal: number;
+    readonly text: string;
+    readonly minuteOffset: number;
+    readonly role?: "user" | "assistant";
+  },
+) {
+  const timestamp = isoAt(input.minuteOffset);
+  const itemType = input.role === "assistant" ? "assistant_message" : "user_message";
+  const payload = JSON.stringify(
+    itemType === "assistant_message"
+      ? {
+          id: input.turnItemId,
+          threadId: input.threadId,
+          runId: input.runId,
+          nodeId: null,
+          providerThreadId: "pi-thr",
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          type: "assistant_message",
+          status: "completed",
+          title: null,
+          ordinal: input.ordinal,
+          startedAt: timestamp,
+          completedAt: timestamp,
+          updatedAt: timestamp,
+          messageId: `msg-${input.turnItemId}`,
+          text: input.text,
+          streaming: false,
+        }
+      : {
+          id: input.turnItemId,
+          threadId: input.threadId,
+          runId: input.runId,
+          nodeId: null,
+          providerThreadId: "pi-thr",
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          type: "user_message",
+          createdBy: "user",
+          creationSource: "web",
+          inputIntent: "turn_start",
+          status: "completed",
+          title: null,
+          ordinal: input.ordinal,
+          startedAt: timestamp,
+          completedAt: timestamp,
+          updatedAt: timestamp,
+          messageId: `msg-${input.turnItemId}`,
+          text: input.text,
+          attachments: [],
+        },
+  );
+  return Effect.gen(function* () {
+    yield* sql`
+      INSERT OR IGNORE INTO orchestration_v2_projection_runs (
+        run_id, thread_id, ordinal, provider, provider_thread_id, status,
+        requested_at, completed_at, payload_json, provider_instance_id
+      ) VALUES (
+        ${input.runId}, ${input.threadId}, ${input.ordinal}, 'pi', 'pi-thr',
+        ${input.runStatus ?? "completed"}, ${timestamp}, ${timestamp}, '{}', 'pi-default'
+      )
+    `;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_turn_items (
+        turn_item_id, thread_id, run_id, node_id, provider_thread_id, provider_turn_id,
+        parent_item_id, ordinal, type, status, updated_at, payload_json, inline_work_output
+      ) VALUES (
+        ${input.turnItemId}, ${input.threadId}, ${input.runId}, NULL, 'pi-thr', NULL,
+        NULL, ${input.ordinal}, ${itemType}, 'completed', ${timestamp}, ${payload}, 0
+      )
+    `;
+  });
+}
+
+const seedMultiSegmentFixture = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const chapters = yield* ChapterService.ChapterService;
+
+  yield* sql`
+    INSERT INTO exodus_bots (
+      bot_id, name, identity_color, lifecycle, is_main, version, created_at, updated_at
+    ) VALUES (${BOT_ID}, 'SageBot', 'forest', 'active', 1, 1, ${isoAt(0)}, ${isoAt(0)})
+  `;
+  yield* sql`
+    INSERT INTO exodus_conversations (
+      conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+    ) VALUES
+      (${CONV_MAIN}, 'main', ${BOT_ID}, NULL, 1, ${isoAt(0)}, ${isoAt(0)}),
+      (${CONV_OTHER}, 'fork', ${BOT_ID}, NULL, 1, ${isoAt(0)}, ${isoAt(0)})
+  `;
+  yield* sql`
+    INSERT INTO exodus_execution_bindings (
+      binding_id, conversation_id, bot_id, kind, generation, project_id,
+      cwd, thread_id, status, version, created_at, updated_at
+    ) VALUES
+      (${BIND_1}, ${CONV_MAIN}, ${BOT_ID}, 'bot_main', 1, NULL, '/scratch', ${THREAD_1}, 'valid', 1, ${isoAt(0)}, ${isoAt(0)}),
+      (${BIND_2}, ${CONV_MAIN}, ${BOT_ID}, 'bot_main', 2, ${PROJ_ALPHA}, '/alpha', ${THREAD_2}, 'valid', 1, ${isoAt(10)}, ${isoAt(10)}),
+      (${BIND_3}, ${CONV_MAIN}, ${BOT_ID}, 'bot_main', 3, ${PROJ_BETA}, '/beta', ${THREAD_3}, 'valid', 1, ${isoAt(20)}, ${isoAt(20)}),
+      (${BIND_WORKER}, ${CONV_MAIN}, ${BOT_ID}, 'ephemeral_worker', 1, NULL, '/scratch', ${THREAD_WORKER}, 'valid', 1, ${isoAt(15)}, ${isoAt(15)}),
+      (${BIND_OTHER}, ${CONV_OTHER}, ${BOT_ID}, 'bot_fork', 1, NULL, '/scratch', ${THREAD_OTHER}, 'valid', 1, ${isoAt(5)}, ${isoAt(5)})
+  `;
+  yield* sql`
+    INSERT INTO exodus_current_bindings (
+      binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at
+    ) VALUES (${BIND_3}, ${CONV_MAIN}, ${BOT_ID}, 'bot_main', NULL, 5, ${isoAt(20)})
+  `;
+
+  // Segment 1 (projectless, 10 turns at minutes 0..9 + 1 hidden rolled-back turn).
+  for (let index = 0; index < 10; index++) {
+    yield* seedTurnItem(sql, {
+      threadId: THREAD_1,
+      runId: `run-s1-${index}`,
+      turnItemId: `item-s1-${index}`,
+      ordinal: index + 1,
+      text:
+        index === 2
+          ? "Early obsidian monolith design clue discussed before any workspace"
+          : `Segment one turn ${index}`,
+      minuteOffset: index,
+      role: index % 2 === 0 ? "user" : "assistant",
+    });
+  }
+  yield* seedTurnItem(sql, {
+    threadId: THREAD_1,
+    runId: "run-s1-rb",
+    runStatus: "rolled_back",
+    turnItemId: "item-s1-rolled-back",
+    ordinal: 99,
+    text: "obsidian monolith hidden rolled back entry",
+    minuteOffset: 9,
+  });
+
+  // Ephemeral worker item referencing conv-main thread must never enter Main timeline.
+  yield* seedTurnItem(sql, {
+    threadId: THREAD_WORKER,
+    runId: "run-worker-1",
+    turnItemId: "item-worker-1",
+    ordinal: 1,
+    text: "obsidian monolith inside worker isolation",
+    minuteOffset: 15,
+  });
+
+  // Segment 2 (proj-alpha, 10 turns at minutes 10..19).
+  for (let index = 0; index < 10; index++) {
+    yield* seedTurnItem(sql, {
+      threadId: THREAD_2,
+      runId: `run-s2-${index}`,
+      turnItemId: `item-s2-${index}`,
+      ordinal: index + 1,
+      text: `Segment two alpha work ${index}`,
+      minuteOffset: 10 + index,
+      role: index % 2 === 0 ? "user" : "assistant",
+    });
+  }
+
+  // Segment 3 (proj-beta, 10 turns at minutes 20..29).
+  for (let index = 0; index < 10; index++) {
+    yield* seedTurnItem(sql, {
+      threadId: THREAD_3,
+      runId: `run-s3-${index}`,
+      turnItemId: `item-s3-${index}`,
+      ordinal: index + 1,
+      text:
+        index === 5
+          ? "Comparing recent implementation against the obsidian monolith sketch"
+          : `Segment three beta work ${index}`,
+      minuteOffset: 20 + index,
+      role: index % 2 === 0 ? "user" : "assistant",
+    });
+  }
+
+  // Return to segment 1 (projectless binding reused at minutes 30..34, 5 more turns -> 35 total).
+  for (let index = 0; index < 5; index++) {
+    yield* seedTurnItem(sql, {
+      threadId: THREAD_1,
+      runId: `run-s1-ret-${index}`,
+      turnItemId: `item-s1-ret-${index}`,
+      ordinal: 200 + index,
+      text: `Returned to personal space turn ${index}`,
+      minuteOffset: 30 + index,
+      role: index % 2 === 0 ? "user" : "assistant",
+    });
+  }
+
+  // Another conversation's turn and anchor to test isolation.
+  yield* seedTurnItem(sql, {
+    threadId: THREAD_OTHER,
+    runId: "run-other-1",
+    turnItemId: "item-other-1",
+    ordinal: 1,
+    text: "Other conversation private text",
+    minuteOffset: 5,
+  });
+
+  const markEarly = yield* chapters.createUserMark({
+    conversationId: CONV_MAIN,
+    bindingId: BIND_1,
+    turnItemId: TurnItemId.make("item-s1-2"),
+    title: "Obsidian checkpoint",
+  });
+  const markSwitchAlpha = yield* chapters.recordProjectSwitch({
+    conversationId: CONV_MAIN,
+    bindingId: BIND_2,
+    projectId: PROJ_ALPHA,
+    previousProjectId: null,
+    projectName: "Alpha",
+    turnItemId: TurnItemId.make("item-s2-0"),
+  });
+  const markDeleted = yield* chapters.createUserMark({
+    conversationId: CONV_MAIN,
+    bindingId: BIND_2,
+    turnItemId: TurnItemId.make("item-s2-3"),
+    title: "Temporary note",
+  });
+  yield* chapters.deleteUserMark({
+    anchorId: markDeleted.anchor.anchorId,
+    expectedVersion: markDeleted.anchor.version,
+  });
+  yield* ChapterStore.insertCompactionRecordInTx(sql, {
+    compactionId: CompactionId.make("compact-s2"),
+    conversationId: CONV_MAIN,
+    bindingId: BIND_2,
+    threadId: THREAD_2,
+    settledRunId: null,
+    providerThreadId: "pi-thr" as never,
+    sessionFile: null,
+    piEntryId: "entry-15",
+    firstKeptEntryId: null,
+    summaryText: "Alpha summary",
+    coveredRunOrdinalFrom: 1,
+    coveredRunOrdinalTo: 10,
+    constituentSources: [
+      {
+        sourceId: SourceId.make("src-1"),
+        revision: Revision.make(1),
+      },
+    ],
+    beforeTokenCount: 5000,
+    afterTokenCount: 1200,
+    createdAt: isoAt(15),
+  });
+  yield* chapters.recordCompactionHint({
+    conversationId: CONV_MAIN,
+    compactionId: CompactionId.make("compact-s2"),
+    turnItemId: TurnItemId.make("item-s2-5"),
+  });
+  const markOtherConv = yield* chapters.createUserMark({
+    conversationId: CONV_OTHER,
+    bindingId: BIND_OTHER,
+    turnItemId: TurnItemId.make("item-other-1"),
+    title: "Other conversation mark",
+  });
+
+  return {
+    sql,
+    earlyAnchorId: markEarly.anchor.anchorId,
+    switchAlphaAnchorId: markSwitchAlpha.anchor.anchorId,
+    deletedAnchorId: markDeleted.anchor.anchorId,
+    otherConvAnchorId: markOtherConv.anchor.anchorId,
+  };
+});
+
+function scopeLayerForTest(scopes: ReadonlyArray<AuthEnvironmentScope>) {
+  return Layer.succeed(RpcScopeAuthorization)((effect, { rpc }) => {
+    const required = Object.values(EXODUS_TIMELINE_QUERY_METHODS).includes(
+      rpc._tag as (typeof EXODUS_TIMELINE_QUERY_METHODS)[keyof typeof EXODUS_TIMELINE_QUERY_METHODS],
+    )
+      ? AuthOrchestrationReadScope
+      : null;
+    if (required !== null && !scopes.includes(required)) {
+      return Effect.fail({
+        _tag: "EnvironmentAuthorizationError",
+        message: "Missing required orchestration.read scope",
+        requiredScope: required,
+      } as never);
+    }
+    return effect;
+  });
+}
+
+describe("Exodus cross-binding timeline queries", () => {
+  it.effect(
+    "builds proportional ruler buckets, jumps & pages across 3+ bindings in chronological order on a single read-only tx without mutating active bindings",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* seedMultiSegmentFixture;
+        const query = yield* TimelineQuery.TimelineQuery;
+        const { queries, trace } = traceSqlRouting();
+
+        // 1. Read proportional ruler over ALL 35 visible turns across all segments.
+        const ruler = yield* query
+          .readRuler({ conversationId: CONV_MAIN, bucketCount: 7 })
+          .pipe(trace);
+        expect(ruler.totalVisibleTurns).toBe(35);
+        expect(ruler.buckets).toHaveLength(7);
+        expect(ruler.buckets.reduce((sum, bucket) => sum + bucket.turnCount, 0)).toBe(35);
+        expect(ruler.buckets[0]?.startOffset).toBe(0);
+        expect(ruler.buckets[6]?.endOffset).toBe(1);
+        expect(ruler.anchors.some((anchor) => anchor.anchorId === fixture.earlyAnchorId)).toBe(
+          true,
+        );
+        expect(ruler.anchors.some((anchor) => anchor.anchorId === fixture.deletedAnchorId)).toBe(
+          false,
+        );
+        expect(ruler.buckets.some((bucket) => bucket.projectIds.includes(PROJ_ALPHA))).toBe(true);
+        expect(ruler.buckets.some((bucket) => bucket.projectIds.includes(PROJ_BETA))).toBe(true);
+
+        // 2. Load recent tail window, then jump directly to early segment 1 anchor in one tx.
+        const tailWindow = yield* query
+          .windowAround({
+            conversationId: CONV_MAIN,
+            bindingId: BIND_1,
+            turnItemId: TurnItemId.make("item-s1-ret-4"),
+            beforeCount: 9,
+            afterCount: 0,
+          })
+          .pipe(trace);
+        expect(tailWindow.items).toHaveLength(10);
+        expect(tailWindow.items[0]?.turnItemId).toBe("item-s3-5");
+        expect(tailWindow.items[0]?.bindingId).toBe(BIND_3);
+        expect(tailWindow.items[9]?.turnItemId).toBe("item-s1-ret-4");
+        expect(tailWindow.items[9]?.bindingId).toBe(BIND_1);
+        expect(tailWindow.hasOlder).toBe(true);
+        expect(tailWindow.hasNewer).toBe(false);
+
+        const earlyJump = yield* query
+          .windowAround({
+            conversationId: CONV_MAIN,
+            anchorId: fixture.earlyAnchorId,
+            beforeCount: 2,
+            afterCount: 4,
+          })
+          .pipe(trace);
+        expect(earlyJump.anchor?.anchorId).toBe(fixture.earlyAnchorId);
+        expect(earlyJump.targetDisplayOrder).toBe(2);
+        expect(earlyJump.items.map((item) => item.turnItemId)).toEqual([
+          "item-s1-0",
+          "item-s1-1",
+          "item-s1-2",
+          "item-s1-3",
+          "item-s1-4",
+          "item-s1-5",
+          "item-s1-6",
+        ]);
+        expect(earlyJump.hasOlder).toBe(false);
+        expect(earlyJump.hasNewer).toBe(true);
+        expect(earlyJump.newerCursor).not.toBeNull();
+
+        // 3. Page forward across ALL segment boundaries and verify full 35-turn chronological traversal.
+        const collected: Array<string> = earlyJump.items.map((item) => item.turnItemId);
+        let nextCursor = earlyJump.newerCursor;
+        while (nextCursor !== null) {
+          const page = yield* query
+            .windowAround({
+              conversationId: CONV_MAIN,
+              cursor: nextCursor,
+              direction: "newer",
+              limit: 8,
+            })
+            .pipe(trace);
+          collected.push(...page.items.map((item) => item.turnItemId));
+          nextCursor = page.newerCursor;
+        }
+        expect(collected).toHaveLength(35);
+        expect(collected[0]).toBe("item-s1-0");
+        expect(collected[10]).toBe("item-s2-0");
+        expect(collected[20]).toBe("item-s3-0");
+        expect(collected[30]).toBe("item-s1-ret-0");
+        expect(collected[34]).toBe("item-s1-ret-4");
+
+        // Page older from returned segment 1 back into segment 3 seamlessly.
+        const pageBack = yield* query
+          .windowAround({
+            conversationId: CONV_MAIN,
+            cursor: tailWindow.olderCursor!,
+            direction: "older",
+            limit: 6,
+          })
+          .pipe(trace);
+        expect(pageBack.items[pageBack.items.length - 1]?.turnItemId).toBe("item-s3-4");
+
+        // 4. Verify reader connection routing and zero mutation of exodus_current_bindings.
+        expect(queries.length).toBeGreaterThan(0);
+        for (const q of queries) {
+          const upper = q.query.trim().toUpperCase();
+          expect(/\b(INSERT|UPDATE|DELETE)\b/.test(upper)).toBe(false);
+          if (upper.startsWith("SELECT")) {
+            expect(q.connection).toBe("reader");
+          }
+        }
+        const [currentBinding] = yield* fixture.sql<{
+          readonly binding_id: string;
+          readonly version: number;
+        }>`
+          SELECT binding_id, version FROM exodus_current_bindings
+          WHERE conversation_id = ${CONV_MAIN}
+        `;
+        expect(currentBinding).toEqual({ binding_id: BIND_3, version: 5 });
+      }).pipe(Effect.provide(baseLayers)),
+  );
+
+  it.effect(
+    "performs deterministic zero-LLM early history search and enforces cross-conversation, tombstone, and RPC scope isolation",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* seedMultiSegmentFixture;
+        const query = yield* TimelineQuery.TimelineQuery;
+
+        // Zero-LLM search hits segment 1 and segment 3 while excluding rolled-back runs and worker bindings.
+        const page1 = yield* query.searchHistory({
+          conversationId: CONV_MAIN,
+          query: "obsidian monolith",
+          limit: 1,
+          order: "chronological",
+        });
+        expect(page1.totalHits).toBe(2);
+        expect(page1.hasMore).toBe(true);
+        expect(page1.hits[0]?.turnItemId).toBe("item-s1-2");
+        expect(page1.hits[0]?.anchorId).toBe(fixture.earlyAnchorId);
+
+        const matchCursor = yield* query.windowAround({
+          conversationId: CONV_MAIN,
+          bindingId: page1.hits[0]!.bindingId,
+          turnItemId: page1.hits[0]!.turnItemId,
+          beforeCount: 0,
+          afterCount: 1,
+        });
+        const page2 = yield* query.searchHistory({
+          conversationId: CONV_MAIN,
+          query: "obsidian monolith",
+          limit: 5,
+          cursor: matchCursor.olderCursor,
+        });
+        expect(page2.hits.some((hit) => hit.turnItemId === "item-s3-5")).toBe(true);
+        expect(page2.hits.some((hit) => hit.turnItemId === "item-s1-rolled-back")).toBe(false);
+        expect(page2.hits.some((hit) => hit.turnItemId === "item-worker-1")).toBe(false);
+
+        // Cross-conversation anchor rejection.
+        const crossAnchorErr = yield* Effect.flip(
+          query.windowAround({
+            conversationId: CONV_MAIN,
+            anchorId: fixture.otherConvAnchorId,
+          }),
+        );
+        expect(crossAnchorErr).toEqual({
+          _tag: "anchor_not_found",
+          conversationId: CONV_MAIN,
+          anchorId: fixture.otherConvAnchorId,
+        });
+
+        // Soft-deleted anchor rejection.
+        const deletedErr = yield* Effect.flip(
+          query.windowAround({
+            conversationId: CONV_MAIN,
+            anchorId: fixture.deletedAnchorId,
+          }),
+        );
+        expect(deletedErr).toEqual({
+          _tag: "anchor_not_found",
+          conversationId: CONV_MAIN,
+          anchorId: fixture.deletedAnchorId,
+        });
+
+        // RPC authorization and schema round-trip over ExodusTimelineRpcGroup.
+        const rpcGroup = ExodusTimelineRpcGroup.middleware(RpcScopeAuthorization);
+        const rpcHandlersLayer = rpcGroup.toLayer(TimelineQuery.makeTimelineRpcHandlers(query));
+        const deniedClient = yield* RpcTest.makeClient(rpcGroup).pipe(
+          Effect.provide(Layer.merge(rpcHandlersLayer, scopeLayerForTest([]))),
+        );
+        const deniedErr = yield* Effect.flip(
+          deniedClient[EXODUS_TIMELINE_QUERY_METHODS.ruler]({ conversationId: CONV_MAIN }),
+        );
+        expect(deniedErr._tag).toBe("EnvironmentAuthorizationError");
+
+        const authorizedClient = yield* RpcTest.makeClient(rpcGroup).pipe(
+          Effect.provide(
+            Layer.merge(rpcHandlersLayer, scopeLayerForTest([AuthOrchestrationReadScope])),
+          ),
+        );
+        const rpcRuler = yield* authorizedClient[EXODUS_TIMELINE_QUERY_METHODS.ruler]({
+          conversationId: CONV_MAIN,
+          bucketCount: 5,
+        });
+        expect(rpcRuler.totalVisibleTurns).toBe(35);
+
+        const rpcJump = yield* authorizedClient[EXODUS_TIMELINE_QUERY_METHODS.windowAround]({
+          conversationId: CONV_MAIN,
+          anchorId: AnchorId.make(fixture.switchAlphaAnchorId),
+          beforeCount: 1,
+          afterCount: 1,
+        });
+        expect(rpcJump.targetDisplayOrder).toBe(10);
+      }).pipe(Effect.provide(baseLayers)),
+  );
+});
