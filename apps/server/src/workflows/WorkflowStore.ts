@@ -83,10 +83,10 @@ export type SignalAddress =
   | { readonly runId: string; readonly wait: string }
   | { readonly workflow: string; readonly channel: string };
 
-/** The run that invoked another, and the wait in it that hears how the other ended. */
+/** The run that started another, with a wait only for an invocation. */
 export interface RunParent {
   readonly runId: string;
-  readonly wait: string;
+  readonly wait: string | null;
 }
 
 export interface RunRow {
@@ -813,7 +813,7 @@ export const make = Effect.gen(function* () {
     orphans: sql<RunRow>`
       SELECT c.* FROM workflow_runs c
       JOIN workflow_runs p ON p.run_id = c.parent_run_id
-      WHERE c.ended_at IS NULL AND p.status = 'cancelled'
+      WHERE c.ended_at IS NULL AND c.parent_wait IS NOT NULL AND p.status = 'cancelled'
     `.pipe(Effect.orDie),
     unfinished: sql<{ workflow: string; version: number | bigint }>`
       SELECT workflow, version FROM workflow_runs WHERE ended_at IS NULL
@@ -837,7 +837,8 @@ export const make = Effect.gen(function* () {
       return Number(rows[0]?.count ?? 1);
     }, Effect.orDie),
     children: Effect.fn("WorkflowStore.children")(function* (runId) {
-      return yield* sql<RunRow>`SELECT * FROM workflow_runs WHERE parent_run_id = ${runId} AND ended_at IS NULL`;
+      return yield* sql<RunRow>`SELECT * FROM workflow_runs WHERE parent_run_id = ${runId}
+        AND parent_wait IS NOT NULL AND ended_at IS NULL`;
     }, Effect.orDie),
     stepsCancelled: Effect.fn("WorkflowStore.stepsCancelled")(function* (runId, except) {
       const at = yield* now;

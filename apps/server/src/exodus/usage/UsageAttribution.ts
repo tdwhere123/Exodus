@@ -47,7 +47,7 @@ export interface AttributedUsageFilter {
 }
 
 export interface AttributedUsageCounts {
-  readonly knownTotals: AttributedTokenTotals;
+  readonly knownTotals: AttributedTokenTotals | null;
   readonly knownRunCount: number;
   readonly partialRunCount: number;
   readonly unknownRunCount: number;
@@ -183,12 +183,13 @@ const summarize = (entries: ReadonlyArray<AttributedUsageEntry>): AttributedUsag
     if (entry.usageStatus === "partial") partialRunCount += 1;
     knownTotals = addKnownTotals(knownTotals, entry.tokens);
   }
+  const completeness = completenessOf(knownRunCount, partialRunCount, unknownRunCount);
   return {
-    knownTotals,
+    knownTotals: completeness === "unknown" ? null : knownTotals,
     knownRunCount,
     partialRunCount,
     unknownRunCount,
-    completeness: completenessOf(knownRunCount, partialRunCount, unknownRunCount),
+    completeness,
   };
 };
 

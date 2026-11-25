@@ -10,6 +10,7 @@ import {
   type WebhookRequest,
 } from "../../scheduledTasks/webhookTemplate.ts";
 import { queueObservationExecutionInTx } from "./observationExecution.ts";
+import type { scheduledOccurrenceCoverage } from "./scheduledObservation.ts";
 import {
   createSubscriptionInTx,
   readCursorInTx,
@@ -104,15 +105,17 @@ export const recordScheduledObservationInTx = Effect.fn("ScheduledObservation.re
     readonly offlineBatch?: string | undefined;
     readonly expiresAt?: number | undefined;
     readonly defaultWindowMs?: number | undefined;
+    readonly coverage?: ReturnType<typeof scheduledOccurrenceCoverage> | undefined;
   }) {
     const { subscription, now, offlineBatch } = input;
     const cursor = yield* readCursorInTx(subscription.subscriptionId);
-    const cursorGap =
-      subscription.sourceKind === "webhook"
+    const coverage = input.coverage;
+    const gapReason =
+      coverage?.gapReason ??
+      cursor?.gapReason ??
+      (subscription.sourceKind === "webhook"
         ? "Webhook delivery does not establish continuous history"
-        : offlineBatch !== undefined
-          ? "Scheduled execution was recovered after downtime"
-          : (cursor?.gapReason ?? null);
+        : null);
     const fact = yield* recordObservationFactInTx({
       subscriptionId: subscription.subscriptionId,
       expectedSubscriptionVersion: subscription.version,
@@ -125,11 +128,17 @@ export const recordScheduledObservationInTx = Effect.fn("ScheduledObservation.re
       createdAt: now,
       cursor: {
         expectedVersion: cursor?.version ?? null,
-        cursorValue: null,
-        coverageMode: cursorGap === null ? "latest_snapshot" : "history_gap",
-        coveredFromAt: null,
-        coveredThroughAt: null,
-        gapReason: cursorGap,
+        cursorValue: coverage?.cursorValue ?? cursor?.cursorValue ?? null,
+        coverageMode:
+          gapReason !== null
+            ? "history_gap"
+            : (coverage?.coverageMode ?? cursor?.coverageMode ?? "latest_snapshot"),
+        coveredFromAt:
+          coverage?.gapReason != null
+            ? coverage.coveredFromAt
+            : (cursor?.coveredFromAt ?? coverage?.coveredFromAt ?? null),
+        coveredThroughAt: coverage?.coveredThroughAt ?? cursor?.coveredThroughAt ?? null,
+        gapReason,
         lastSyncAt: now,
       },
       notificationView: true,

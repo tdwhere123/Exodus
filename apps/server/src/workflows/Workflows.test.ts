@@ -2566,6 +2566,16 @@ const firstTriggerId = (def: WorkflowDefinition) => {
   return `${def.name}/${trigger.id}`;
 };
 
+it("reports a gap when a full forge page ends exactly at the inclusive watermark", () => {
+  const since = "2026-11-26T00:00:00.000Z";
+  const page = Array.from({ length: 100 }, () => ({ createdAt: since }));
+  const { coverageFor } = Workflows.analyzeOpenedPoll(page, since, Date.parse(since), since, 100);
+  assert.include(coverageFor(since), {
+    coverageMode: "history_gap",
+    gapReason: "poll_page_saturated",
+  });
+});
+
 it.effect(
   "records 3-state trigger cursor coverage for issues.opened and pullRequests.opened including history_gap when >100 items saturate a poll page",
   () =>

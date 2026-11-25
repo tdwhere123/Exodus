@@ -14,16 +14,11 @@ import {
 } from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as AuthorizationFixture from "../../../exodus/authorization/Authorization.testkit.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
-import {
-  PullRequestSharedObservation,
-  makePullRequestSharedObservation,
-} from "../../../pullRequest/observation/PullRequestSharedObservation.ts";
 import {
   currentPullRequestWatchWake,
   isStalePullRequestWatchStamp,
@@ -288,11 +283,10 @@ describe("commands/pullRequestLinks", () => {
   });
 
   it.effect(
-    "commits Phase A watch baseline while suppressing Phase B wake dispatches for revoked or invalidated Exodus bindings",
+    "requires formal admission for watch wakes on live or invalidated Exodus bindings",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const observation = yield* PullRequestSharedObservation;
         yield* AuthorizationFixture.seedMainBot();
         yield* AuthorizationFixture.grantProject("req-links-grant-1", {
           botId: AuthorizationFixture.botId,
@@ -328,7 +322,7 @@ describe("commands/pullRequestLinks", () => {
             Effect.sync(() => void dispatchedMessages.push(String(msg.messageId))),
         });
 
-        const dispatchCommand = (id: ThreadId, commandSuffix: string) =>
+        const dispatchCommand = (id: ThreadId, commandSuffix: string, withWake = true) =>
           Effect.gen(function* () {
             const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
             const effects = yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]);
@@ -342,37 +336,42 @@ describe("commands/pullRequestLinks", () => {
                 number: 12,
                 startedAt: baseWatch.startedAt,
                 watch: { ...baseWatch, failedChecks: ["ci"] },
-                wake: {
-                  messageId: MessageId.make(`msg:${commandSuffix}`),
-                  text: "PR #12 checks failed",
-                  notification: {
-                    source: { kind: "monitor" },
-                    outcome: "failed",
-                    summary: "PR #12 checks failed",
-                  },
-                },
+                ...(withWake
+                  ? {
+                      wake: {
+                        messageId: MessageId.make(`msg:${commandSuffix}`),
+                        text: "PR #12 checks failed",
+                        notification: {
+                          source: { kind: "monitor" },
+                          outcome: "failed",
+                          summary: "PR #12 checks failed",
+                        },
+                      },
+                    }
+                  : {}),
               },
               events,
               effects,
             );
           });
 
-        // 1. Authorized Exodus thread dispatches both Phase A mutation and Phase B wake.
-        yield* dispatchCommand(AuthorizationFixture.threadId, "allowed");
-        assert.deepStrictEqual(baselineMutations, ["cmd:watch:allowed"]);
-        assert.deepStrictEqual(dispatchedMessages, ["msg:allowed"]);
+        const expectAdmissionRequired = (suffix: string) =>
+          dispatchCommand(AuthorizationFixture.threadId, suffix).pipe(
+            Effect.flip,
+            Effect.tap((error) =>
+              Effect.sync(() => assert.include(String(error.cause), "requires formal admission")),
+            ),
+          );
+        yield* expectAdmissionRequired("live");
+        yield* dispatchCommand(AuthorizationFixture.threadId, "baseline", false);
 
-        // 2. Revoked grant commits Phase A baseline mutation but suppresses Phase B wake!
         yield* AuthorizationFixture.revokeProject("req-links-revoke-1", {
           botId: AuthorizationFixture.botId,
           projectId: AuthorizationFixture.projectA,
           expectedVersion: 1,
         });
-        yield* dispatchCommand(AuthorizationFixture.threadId, "revoked");
-        assert.deepStrictEqual(baselineMutations, ["cmd:watch:allowed", "cmd:watch:revoked"]);
-        assert.deepStrictEqual(dispatchedMessages, ["msg:allowed"]);
+        yield* expectAdmissionRequired("revoked");
 
-        // 3. Invalidated binding commits Phase A baseline mutation but suppresses Phase B wake!
         yield* AuthorizationFixture.grantProject("req-links-grant-2", {
           botId: AuthorizationFixture.botId,
           projectId: AuthorizationFixture.projectA,
@@ -383,27 +382,13 @@ describe("commands/pullRequestLinks", () => {
           SET status = 'invalidated', invalidation_reason = 'test_invalidation'
           WHERE thread_id = ${AuthorizationFixture.threadId}
         `;
-        yield* dispatchCommand(AuthorizationFixture.threadId, "invalidated");
-        assert.deepStrictEqual(baselineMutations, [
-          "cmd:watch:allowed",
-          "cmd:watch:revoked",
-          "cmd:watch:invalidated",
-        ]);
-        assert.deepStrictEqual(dispatchedMessages, ["msg:allowed"]);
+        yield* expectAdmissionRequired("invalidated");
+        assert.deepStrictEqual(baselineMutations, ["cmd:watch:baseline"]);
+        assert.deepStrictEqual(dispatchedMessages, []);
 
-        // 4. Native thread stays allowed across both Phase A and Phase B.
         yield* dispatchCommand(nativeThreadId, "native");
-        assert.deepStrictEqual(dispatchedMessages, ["msg:allowed", "msg:native"]);
-
-        const suppressions = yield* observation.wakeSuppressions();
-        assert.strictEqual(suppressions.length, 2);
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            AuthorizationFixture.layer,
-            Layer.effect(PullRequestSharedObservation, makePullRequestSharedObservation()),
-          ),
-        ),
-      ),
+        assert.deepStrictEqual(baselineMutations, ["cmd:watch:baseline", "cmd:watch:native"]);
+        assert.deepStrictEqual(dispatchedMessages, ["msg:native"]);
+      }).pipe(Effect.provide(AuthorizationFixture.layer)),
   );
 });

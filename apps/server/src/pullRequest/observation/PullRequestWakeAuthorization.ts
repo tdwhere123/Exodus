@@ -1,4 +1,5 @@
 import type { ProjectId, ThreadId } from "@exodus/contracts";
+import type { BindingId, BotId, ConversationId } from "@exodus/contracts/exodus";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -20,31 +21,43 @@ export type PullRequestWakeAuthorization =
   | { readonly allowed: true; readonly subject: "native" | "exodus" }
   | { readonly allowed: false; readonly reason: string };
 
-const checkSqlBindingStatus = Effect.fn("PullRequestWakeAuthorization.checkSqlBindingStatus")(
-  function* (sql: SqlClient.SqlClient, threadId: ThreadId, projectId: ProjectId) {
+export const readPullRequestWatchBinding = Effect.fn("PullRequestWakeAuthorization.readBinding")(
+  function* (sql: SqlClient.SqlClient, threadId: ThreadId) {
     const hasTable = yield* sql<{ readonly present: number }>`
       SELECT 1 AS present
       FROM sqlite_master
       WHERE type = 'table' AND name = 'exodus_execution_bindings'
       LIMIT 1
     `.pipe(NodeSqliteClient.readOnly);
-    if (hasTable.length === 0) return { allowed: true, subject: "native" } as const;
+    if (hasTable.length === 0) return;
     const [binding] = yield* sql<{
+      readonly bindingId: BindingId;
+      readonly conversationId: ConversationId;
       readonly status: string;
-      readonly projectId: string | null;
-      readonly botId: string;
+      readonly projectId: ProjectId | null;
+      readonly botId: BotId;
       readonly lifecycle: string | null;
+      readonly deletionBarrierAt: string | null;
     }>`
-      SELECT b.status, b.project_id AS projectId, b.bot_id AS botId, bot.lifecycle
+      SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.status,
+        b.project_id AS projectId, b.bot_id AS botId, bot.lifecycle,
+        bot.deletion_barrier_at AS deletionBarrierAt
       FROM exodus_execution_bindings AS b
       LEFT JOIN exodus_bots AS bot ON bot.bot_id = b.bot_id
       WHERE b.thread_id = ${threadId}
       LIMIT 1
     `.pipe(NodeSqliteClient.readOnly);
+    return binding;
+  },
+);
+
+const checkSqlBindingStatus = Effect.fn("PullRequestWakeAuthorization.checkSqlBindingStatus")(
+  function* (sql: SqlClient.SqlClient, threadId: ThreadId, projectId: ProjectId) {
+    const binding = yield* readPullRequestWatchBinding(sql, threadId);
     if (binding === undefined) return { allowed: true, subject: "native" } as const;
     if (binding.status !== "valid")
       return { allowed: false, reason: "binding_invalidated" } as const;
-    if (binding.lifecycle !== "active")
+    if (binding.lifecycle !== "active" || binding.deletionBarrierAt !== null)
       return { allowed: false, reason: "bot_not_active" } as const;
     if (binding.projectId !== null) {
       if (binding.projectId !== projectId)
@@ -172,14 +185,14 @@ export const verifyAndRecordWakeAuthorization = Effect.fn(
   readonly authorization: SourceAuthorization.SourceAuthorization["Service"] | undefined;
   readonly sql: SqlClient.SqlClient | undefined;
   readonly onSuppressed?: (suppression: PullRequestWakeSuppression) => Effect.Effect<void>;
-}): Effect.fn.Return<boolean> {
+}): Effect.fn.Return<PullRequestWakeAuthorization> {
   const decision = yield* authorizePullRequestWake({
     threadId: input.threadId,
     projectId: input.projectId,
     authorization: input.authorization,
     sql: input.sql,
   });
-  if (decision.allowed) return true;
+  if (decision.allowed) return decision;
   const suppressedAt = DateTime.formatIso(yield* DateTime.now);
   yield* Effect.logWarning("pull request watch wake suppressed", {
     threadId: input.threadId,
@@ -196,5 +209,5 @@ export const verifyAndRecordWakeAuthorization = Effect.fn(
       suppressedAt,
     });
   }
-  return false;
+  return decision;
 });

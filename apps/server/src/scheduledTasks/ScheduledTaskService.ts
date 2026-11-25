@@ -68,6 +68,7 @@ import {
 import {
   makeScheduledObservation,
   planScheduledOccurrences,
+  scheduledOccurrenceCoverage,
 } from "../exodus/observation/scheduledObservation.ts";
 import {
   bindScheduledTaskOwnerInTx,
@@ -1119,11 +1120,17 @@ export const layer = Layer.effect(
               },
               group: "schedule",
               offlineBatch,
+              coverage:
+                plan === undefined ? undefined : scheduledOccurrenceCoverage(plan, occurredAt),
             });
           if (plan !== undefined) {
             for (const due of plan.due) {
               const occurrence = iso(due);
-              yield* record(occurrence, occurrence, occurrence < startedAt ? startedAt : undefined);
+              yield* record(
+                occurrence,
+                occurrence,
+                occurrence < startedAt ? `offline:${startedAt}` : undefined,
+              );
             }
             return;
           }
@@ -2284,6 +2291,7 @@ export const layer = Layer.effect(
               Option.getOrElse(DateTime.make(request.receivedAt), () => now),
               now,
             );
+      const receivedAtIso = iso(receivedAt);
       const observe = (outcome: WebhookDeliveryOutcome) =>
         observeDelivery(request, outcome, receivedAt, now);
       const deliveryId = ScheduledTaskWebhookDeliveryId.make(
@@ -2452,7 +2460,8 @@ export const layer = Layer.effect(
                       request,
                       deliveryId,
                       now: iso(now),
-                      relayReceivedAt: request.receivedAt === undefined ? null : iso(receivedAt),
+                      relayReceivedAt: request.receivedAt === undefined ? null : receivedAtIso,
+                      offlineBatch: receivedAtIso < startedAt ? `offline:${startedAt}` : undefined,
                       expiresAt:
                         maxAgeMinutes === null
                           ? undefined

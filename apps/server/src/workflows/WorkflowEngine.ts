@@ -212,16 +212,19 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     const [definition, engine] = found;
     // A key is one run of the workflow: the engine's own id also counts the version, so a
     // start after a new version would otherwise begin the same work again.
-    const other = Effect.fnUntraced(function* (earlier: WorkflowStore.RunRow) {
+    const checkParent = Effect.fnUntraced(function* (earlier: WorkflowStore.RunRow) {
       if (
         options.parent !== undefined &&
         (earlier.parent_run_id !== options.parent.runId ||
           earlier.parent_wait !== options.parent.wait)
       ) {
         return yield* new WorkflowInputError({
-          problem: `Run ${earlier.run_id} of ${name} was started by something else under this key, so it cannot be invoked. Give the invoke a key of its own.`,
+          problem: `Run ${earlier.run_id} of ${name} was started by something else under this key. Give this child run a key of its own.`,
         });
       }
+    });
+    const other = Effect.fnUntraced(function* (earlier: WorkflowStore.RunRow) {
+      yield* checkParent(earlier);
       if (admit !== undefined) yield* admitting(admit(earlier.run_id));
       // A start cut off between its row and the engine left a run nothing executes. Executing
       // one the engine has is a no-op.
@@ -279,16 +282,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       }),
     );
     if (holder !== undefined && holder.run_id !== runId) return yield* other(holder);
+    if (holder !== undefined) yield* checkParent(holder);
     yield* withEngine(engine.execute(payload, { discard: true }));
-    if (options.parent !== undefined) {
-      // The key named a run that someone else started: it would never tell this parent.
-      const row = yield* store.run(runId);
-      if (row?.parent_run_id !== options.parent.runId || row.parent_wait !== options.parent.wait) {
-        return yield* new WorkflowInputError({
-          problem: `Run ${runId} of ${name} was started by something else under this key, so it cannot be invoked. Give the invoke a key of its own.`,
-        });
-      }
-    }
     return { runId };
   });
 
@@ -561,12 +556,21 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       const idempotencyKey = `hook:${hook.hookId}:${key}`;
       const now = DateTime.formatIso(yield* DateTime.now);
       const event = yield* observations
-        .record(hook.workflow, hook.trigger, initialOpenedCursorCoverage(now), {
-          key: idempotencyKey,
-          occurredAt: now,
-          title: `Workflow webhook: ${hook.name}`,
-          payload: { method: delivery.request.method, body: delivery.request.body },
-        })
+        .record(
+          hook.workflow,
+          hook.trigger,
+          {
+            ...initialOpenedCursorCoverage(now),
+            coverageMode: "history_gap",
+            gapReason: "Webhook delivery does not establish continuous history",
+          },
+          {
+            key: idempotencyKey,
+            occurredAt: now,
+            title: `Workflow webhook: ${hook.name}`,
+            payload: { method: delivery.request.method, body: delivery.request.body },
+          },
+        )
         .pipe(Effect.mapError(observationError));
       return Option.some(
         yield* start(

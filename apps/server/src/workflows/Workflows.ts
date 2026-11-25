@@ -76,7 +76,7 @@ export class Workflows extends Context.Service<
       input: unknown,
       options: {
         readonly idempotencyKey: string;
-        /** The run that waits for this one. A run started with a key has one parent or none. */
+        /** The run that started this one and the optional wait that hears how it ends. */
         readonly parent?: WorkflowStore.RunParent;
         /** The version to run, when the caller holds a definition. Without it, the newest. */
         readonly version?: number;
@@ -343,7 +343,7 @@ export const analyzeOpenedPoll = <Entry extends { readonly createdAt: string }>(
     .filter((item) => item.created >= sinceMillis)
     .toSorted((a, b) => a.created - b.created);
   const saturated =
-    entries.length >= pageLimit && (oldestCreated === undefined || oldestCreated > sinceMillis);
+    entries.length >= pageLimit && (oldestCreated === undefined || oldestCreated >= sinceMillis);
   const oldestIso =
     oldestCreated === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(oldestCreated));
   const coveredFromAt = saturated ? oldestIso : since;
