@@ -8,6 +8,7 @@ import {
   withMessageSenderNote,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
+  type OrchestrationV2ContextTransfer,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -59,6 +60,7 @@ import type * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as ContextHandoffService from "../continuity/ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "../policy/CommandPolicy.ts";
+import * as ThreadForkService from "../continuity/ThreadForkService.ts";
 import { contextBoundaryOrdinal, isScheduledFreshRun } from "../policy/messages/contextBoundary.ts";
 import {
   DEFAULT_HANDOFF_TOKEN_CAP,
@@ -464,6 +466,7 @@ export const layer: Layer.Layer<
               "type" | "title" | "input" | "output" | "exitCode"
             >;
         readonly providerThreadUpdate?: OrchestrationV2ProviderThread;
+        readonly failedFork?: OrchestrationV2ContextTransfer;
       }) {
         const { run, rootNode, attempt, turnItems, now, status } = input;
         const runId = run.id;
@@ -507,6 +510,9 @@ export const layer: Layer.Layer<
                   payload: input.providerThreadUpdate,
                 },
               ]),
+          ...(input.failedFork === undefined
+            ? []
+            : [{ type: "context-transfer.updated" as const, payload: input.failedFork }]),
         ] as const;
         const events = yield* Effect.forEach(eventPayloads, (event) =>
           Effect.gen(function* () {
@@ -654,14 +660,10 @@ export const layer: Layer.Layer<
           isPendingForRun(handoff, true),
       );
       const sideChatHandoff = run.freshContext === true ? undefined : carriedSideChatHandoffs[0];
-      const nativeForkTransfer = projection.contextTransfers.find(
-        (transfer) =>
-          transfer.type === "fork" &&
-          transfer.targetThreadId === input.threadId &&
-          transfer.targetRunId === run.id &&
-          transfer.status === "pending" &&
-          transfer.resolution === null,
+      const incomingFork = projection.contextTransfers.find(
+        (transfer) => transfer.type === "fork" && transfer.targetThreadId === input.threadId,
       );
+      const nativeForkTransfer = ThreadForkService.pendingNativeForkForRun(incomingFork, run.id);
       if (
         rootNode === undefined ||
         attempt === undefined ||
@@ -716,7 +718,9 @@ export const layer: Layer.Layer<
           readonly title: string;
           readonly error: Error;
           readonly message?: string;
+          readonly forkTransfer?: OrchestrationV2ContextTransfer;
         }) {
+          const now = yield* DateTime.now;
           yield* settleRunBeforeStart({
             run,
             rootNode,
@@ -724,7 +728,7 @@ export const layer: Layer.Layer<
             turnItems: projection.turnItems,
             signal: failed.signal,
             status: "failed",
-            now: yield* DateTime.now,
+            now,
             providerInstanceId: run.providerInstanceId,
             itemProviderThreadId: providerThread.id,
             item: {
@@ -736,6 +740,17 @@ export const layer: Layer.Layer<
                 class: "provider_error",
               }),
             },
+            ...(failed.forkTransfer === undefined
+              ? {}
+              : {
+                  failedFork: {
+                    ...failed.forkTransfer,
+                    status: "failed" as const,
+                    resolution: null,
+                    error: failed.error.message,
+                    updatedAt: now,
+                  },
+                }),
           });
         },
       );
@@ -1442,6 +1457,35 @@ export const layer: Layer.Layer<
       let portableForkFallback: OrchestrationV2ContextHandoff | undefined;
       let recoveryTurnItem: OrchestrationV2TurnItem | undefined;
       const loadedProviderThread = yield* Effect.gen(function* () {
+        const strict =
+          incomingFork === undefined
+            ? null
+            : yield* ThreadForkService.startStrictForkIfRequired({
+                transfer: incomingFork,
+                thread: projection.thread,
+                run,
+                session,
+                projectionStore,
+                sql,
+                runtimePolicy: resolvedRuntimePolicy,
+              });
+        if (strict !== null) {
+          if (strict._tag === "Success") {
+            return strict.success;
+          }
+          const failedTransfer =
+            incomingFork?.targetRunId === run.id && incomingFork.status !== "failed"
+              ? incomingFork
+              : undefined;
+          yield* settleStartFailure({
+            signal: "strict-native-fork-failed",
+            title: "Strict native Fork failed",
+            error: strict.failure,
+            message: strict.failure.message,
+            ...(failedTransfer === undefined ? {} : { forkTransfer: failedTransfer }),
+          });
+          return undefined;
+        }
         if (nativeForkTransfer !== undefined) {
           let sourceProjection = yield* projectionStore.getThreadRecords(
             nativeForkTransfer.sourceThreadId,
@@ -1480,32 +1524,17 @@ export const layer: Layer.Layer<
                 sourceProviderTurn?.nativeTurnRef != null,
               ))
           ) {
-            // Rolled-back turns are no longer in the source conversation, so they cannot bound a fork.
-            const rolledBackAttemptIds = new Set(
-              sourceProjection.attempts
-                .filter((attempt) =>
-                  sourceProjection.runs.some(
-                    (candidate) =>
-                      candidate.id === attempt.runId && candidate.status === "rolled_back",
-                  ),
-                )
-                .map((attempt) => attempt.id),
-            );
-            const forked = yield* Effect.result(
-              session.forkThread({
-                sourceProviderThread,
-                sourceProviderTurns: sourceProjection.providerTurns.filter(
-                  (turn) =>
-                    turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId),
-                ),
-                targetThreadId: projection.thread.id,
-                modelSelection: run.modelSelection,
-                runtimePolicy: resolvedRuntimePolicy,
-                ...(sourceProviderTurn === undefined
-                  ? {}
-                  : { providerTurnId: sourceProviderTurn.id }),
-              }),
-            );
+            const forkInput = {
+              sourceProviderThread,
+              sourceProviderTurns: ThreadForkService.forkProviderTurns(sourceProjection),
+              targetThreadId: projection.thread.id,
+              modelSelection: run.modelSelection,
+              runtimePolicy: resolvedRuntimePolicy,
+              ...(sourceProviderTurn === undefined
+                ? {}
+                : { providerTurnId: sourceProviderTurn.id }),
+            };
+            const forked = yield* Effect.result(session.forkThread(forkInput));
             if (forked._tag === "Success") return forked.success;
             if (input.willRetry === true) return yield* forked.failure;
             if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
@@ -1531,28 +1560,15 @@ export const layer: Layer.Layer<
             };
           }
           const nativeForkFailed = nativeForkFailure !== undefined;
-          const sourceItems = yield* ContextHandoffService.readForkHistoryItems(
+          const { handoff, createdAt } = yield* ThreadForkService.prepareLegacyForkHandoff({
+            contextHandoffService,
             projectionStore,
+            transfer: nativeForkTransfer,
             sourceProjection,
             sourceRun,
-          );
-          const createdAt = yield* DateTime.now;
-          const handoff = yield* contextHandoffService.prepareProviderHandoff({
-            threadId: projection.thread.id,
-            targetRunId: run.id,
-            transferId: nativeForkTransfer.id,
-            fromProviderThreadIds: [sourceProviderThread.id],
-            toProviderThreadId: providerThread.id,
-            fromProviderInstanceId: sourceRun.providerInstanceId,
-            toProviderInstanceId: run.providerInstanceId,
-            coveredRunOrdinals: ContextHandoffService.visibleDeltaRunOrdinals(
-              sourceProjection,
-              sourceItems,
-            ),
-            strategy: "full_thread_summary",
-            items: sourceItems,
-            runs: sourceProjection.runs,
-            createdAt,
+            sourceProviderThread,
+            providerThread,
+            run,
           });
           const loaded = yield* loadFromProvider(
             session.ensureThread({
@@ -1608,33 +1624,18 @@ export const layer: Layer.Layer<
                       runId: run.id,
                       providerInstanceId: run.providerInstanceId,
                       occurredAt: createdAt,
-                      payload: {
+                      payload: ThreadForkService.legacyForkFallbackNotice({
                         id: idAllocator.derive.runSignalTurnItem({
                           runId,
                           signal: "native-fork-fallback",
                         }),
-                        threadId: projection.thread.id,
-                        runId,
-                        nodeId: rootNode.id,
-                        providerThreadId: providerThread.id,
-                        providerTurnId: null,
-                        nativeItemRef: null,
-                        parentItemId: null,
-                        ordinal:
-                          Math.max(
-                            0,
-                            ...projection.turnItems
-                              .filter((item) => item.runId === runId)
-                              .map((item) => item.ordinal),
-                          ) + 1,
-                        status: "completed" as const,
-                        title: "Native fork failed",
-                        startedAt: createdAt,
-                        completedAt: createdAt,
-                        updatedAt: createdAt,
-                        type: "system_notice" as const,
-                        message: `Could not fork the source conversation natively (${nativeForkFailure}). Started a fresh session with its history.`,
-                      },
+                        run,
+                        rootNode,
+                        providerThread,
+                        createdAt,
+                        turnItems: projection.turnItems,
+                        nativeForkFailure,
+                      }),
                     },
                   ]),
             ],

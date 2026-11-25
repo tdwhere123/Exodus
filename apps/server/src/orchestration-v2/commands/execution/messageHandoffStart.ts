@@ -8,7 +8,6 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-  latestProviderTurnForAttempt,
   type ProviderInstanceId,
   type ProviderSessionId,
   type RunId,
@@ -38,7 +37,9 @@ import {
 } from "../errors.ts";
 import {
   contextSourcePointForRun,
+  forkSourceForTransfer,
   isHandoffSourceRun,
+  isStrictForkDispatch,
   lastDeliveredRunForProviderThread,
   providerThreadForRun,
   rootProviderThreadsForProvider,
@@ -66,7 +67,7 @@ export function makeMessageHandoffStart({
   readonly runtimePolicy: Pick<RuntimePolicyV2["Service"], "resolve">;
   readonly commandPolicy: Pick<
     CommandPolicyV2["Service"],
-    "ensureContextHandoff" | "decideForkExecution" | "ensureNativeFork"
+    "ensureContextHandoff" | "decideForkExecution" | "ensureNativeFork" | "readForkBindings"
   >;
   readonly readInheritedItems: (
     thread: OrchestrationV2AppThread,
@@ -134,26 +135,19 @@ export function makeMessageHandoffStart({
   }) {
     const sourceProjection =
       pendingForkTransfer === undefined ? null : yield* readTransferSource(pendingForkTransfer);
-    const sourceRun =
-      pendingForkTransfer?.sourcePoint.runId === undefined || sourceProjection === null
-        ? null
-        : (sourceProjection.runs.find(
-            (candidate) => candidate.id === pendingForkTransfer.sourcePoint.runId,
-          ) ?? null);
-    const sourceProviderThread =
-      sourceProjection === null || sourceRun === null
-        ? undefined
-        : providerThreadForRun(sourceProjection, sourceRun);
-    const sourceProviderTurnId =
-      sourceProjection === null || sourceRun === null || sourceRun.activeAttemptId === null
-        ? undefined
-        : (latestProviderTurnForAttempt(sourceProjection.providerTurns, sourceRun.activeAttemptId)
-            ?.id ??
-          sourceProjection.attempts.find((candidate) => candidate.id === sourceRun.activeAttemptId)
-            ?.providerTurnId ??
-          undefined);
+    const { sourceRun, sourceProviderThread, sourceProviderTurn, sourceProviderTurnId } =
+      forkSourceForTransfer(sourceProjection, pendingForkTransfer);
+    const strict = yield* isStrictForkDispatch(
+      command,
+      projection.thread,
+      pendingForkTransfer,
+      sourceProjection,
+      sourceRun,
+      sourceProviderThread,
+      commandPolicy,
+    );
     const sideChatFork =
-      pendingForkTransfer !== undefined && projection.thread.lineage.sideChat === true;
+      !strict && pendingForkTransfer !== undefined && projection.thread.lineage.sideChat === true;
     // Opened during the parent's first turn: the digest is the whole context.
     const sideChatWithoutSource =
       sideChatFork && pendingForkTransfer.sourcePoint.runId === undefined;
@@ -183,8 +177,9 @@ export function makeMessageHandoffStart({
         }),
     );
     const adapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(mapAdapterError);
-    const targetProviderThread =
-      isProviderSwitch && !canResumeAcrossInstances
+    const targetProviderThread = strict
+      ? undefined
+      : isProviderSwitch && !canResumeAcrossInstances
         ? rootProviderThreadsForProvider(projection, modelSelection.instanceId)[0]
         : activeProviderThread;
     const providerSessionId =
@@ -222,12 +217,13 @@ export function makeMessageHandoffStart({
               sameProvider:
                 pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
               hasStrongNativeSource: sourceProviderThread?.nativeThreadRef?.strength === "strong",
-              hasNativeTurnBoundary:
-                sourceProjection?.providerTurns.find((turn) => turn.id === sourceProviderTurnId)
-                  ?.nativeTurnRef != null,
+              hasNativeTurnBoundary: strict
+                ? sourceProviderTurn?.nativeTurnRef?.strength === "strong"
+                : sourceProviderTurn?.nativeTurnRef != null,
               sourceRunStatus: sourceRun.status,
               fromSpecificTurn: sourceRun !== null,
               sourceBusy: sourceRunsAfterFork.some(isActiveRun),
+              strictNativeFork: strict,
             }),
           );
     const canResolveForkNatively = forkExecution === "native_fork";
@@ -565,7 +561,7 @@ export function makeMessageHandoffStart({
             : [mergeBackSourceRun]
           : providerSwitchCoveredRuns;
     const nativeForkResolution: OrchestrationV2ContextTransferResolution | null =
-      !canResolveForkNatively || providerThread.nativeThreadRef === null
+      strict || !canResolveForkNatively || providerThread.nativeThreadRef === null
         ? null
         : {
             strategy: "native_fork",

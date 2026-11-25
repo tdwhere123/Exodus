@@ -15,7 +15,9 @@ import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 export const SteeringExecutionPolicyV2 = Schema.Literals(["active_steering", "interrupt_restart"]);
 export type SteeringExecutionPolicyV2 = typeof SteeringExecutionPolicyV2.Type;
@@ -52,8 +54,72 @@ export class CommandPolicyCapabilityUnsupportedError extends Schema.TaggedError<
   }
 }
 
+export class StrictNativeForkUnavailableError extends Schema.TaggedError<
+  StrictNativeForkUnavailableError,
+  { readonly brand: unique symbol }
+>()("StrictNativeForkUnavailableError", {
+  reason: Schema.Literals([
+    "unclosed_cut_point",
+    "unprovable_session_boundary",
+    "missing_native_session",
+    "cross_project_requires_summary_continuation",
+    "provider_mismatch",
+    "unsupported_source",
+    "source_binding_invalidated",
+    "missing_target_binding",
+    "native_fork_failed",
+  ]),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `Strict native Fork unavailable (${this.reason}). Use a separate summary continuation if needed.`;
+  }
+}
+
 export const CommandPolicyV2Error = Schema.Union([CommandPolicyCapabilityUnsupportedError]);
 export type CommandPolicyV2Error = typeof CommandPolicyV2Error.Type;
+
+export const readForkBindings = Effect.fn("CommandPolicy.readForkBindings")(function* (
+  sql: SqlClient.SqlClient | undefined,
+  sourceThreadId: ThreadId,
+  targetThreadId: ThreadId,
+) {
+  if (sql === undefined) return [];
+  const tables = yield* sql`SELECT 1 FROM sqlite_master
+    WHERE type = 'table' AND name = 'exodus_execution_bindings'`;
+  if (tables.length === 0) return [];
+  return yield* sql<{
+    readonly threadId: string;
+    readonly projectId: string | null;
+    readonly botId: string;
+    readonly kind: string;
+    readonly status: string;
+  }>`SELECT thread_id AS threadId, project_id AS projectId, bot_id AS botId, kind, status
+    FROM exodus_execution_bindings WHERE thread_id IN (${sourceThreadId}, ${targetThreadId})`;
+});
+
+export function forkBindingMismatch(
+  bindings: Effect.Success<ReturnType<typeof readForkBindings>>,
+  sourceThreadId: ThreadId,
+  targetThreadId: ThreadId,
+  requireTargetBinding = false,
+): StrictNativeForkUnavailableError["reason"] | undefined {
+  const source = bindings.find((binding) => binding.threadId === sourceThreadId);
+  const target = bindings.find((binding) => binding.threadId === targetThreadId);
+  if (source !== undefined && source.status !== "valid") return "source_binding_invalidated";
+  if (requireTargetBinding && source !== undefined && target?.status !== "valid") {
+    return "missing_target_binding";
+  }
+  if (
+    (source !== undefined && source.kind !== "bot_main" && source.kind !== "bot_fork") ||
+    (target !== undefined && (target.kind !== "bot_fork" || source?.botId !== target.botId))
+  ) {
+    return "unsupported_source";
+  }
+  if (target !== undefined && target.projectId !== source?.projectId) {
+    return "cross_project_requires_summary_continuation";
+  }
+}
 
 type MessageDispatchMode = Extract<
   OrchestrationV2Command,
@@ -274,8 +340,16 @@ export interface CommandPolicyV2Shape {
       readonly fromSpecificTurn: boolean;
       /** Later source runs are still active. */
       readonly sourceBusy: boolean;
+      readonly strictNativeFork?: boolean;
     },
-  ) => Effect.Effect<ForkExecutionPolicyV2, CommandPolicyV2Error>;
+  ) => Effect.Effect<
+    ForkExecutionPolicyV2,
+    CommandPolicyV2Error | StrictNativeForkUnavailableError
+  >;
+  readonly readForkBindings: (
+    sourceThreadId: ThreadId,
+    targetThreadId: ThreadId,
+  ) => ReturnType<typeof readForkBindings>;
   readonly ensureRollback: (
     input: CapabilityCheckInput,
   ) => Effect.Effect<void, CommandPolicyV2Error>;
@@ -434,6 +508,27 @@ const ensureContextHandoff: CommandPolicyV2Shape["ensureContextHandoff"] = (inpu
 };
 
 const decideForkExecution: CommandPolicyV2Shape["decideForkExecution"] = (input) => {
+  if (input.strictNativeFork === true) {
+    const reason =
+      input.sourceRunStatus !== "completed"
+        ? "unclosed_cut_point"
+        : !input.sameProvider
+          ? "provider_mismatch"
+          : !input.hasStrongNativeSource
+            ? "missing_native_session"
+            : !input.hasNativeTurnBoundary ||
+                !input.fromSpecificTurn ||
+                (input.sourceBusy &&
+                  !canForkBusySourceNatively(input.capabilities, input.hasNativeTurnBoundary)) ||
+                !input.capabilities.threads.canForkThread ||
+                !input.capabilities.threads.canForkFromTurn ||
+                input.capabilities.identity.nativeThreadIds !== "strong"
+              ? "unprovable_session_boundary"
+              : undefined;
+    return reason === undefined
+      ? Effect.succeed("native_fork")
+      : Effect.fail(new StrictNativeForkUnavailableError({ reason }));
+  }
   // Unsuccessful runs may lack native cursors; fork bounded transcripts to exclude later turns.
   const canForkNatively =
     (input.sourceRunStatus === "completed" || input.sourceRunStatus === "waiting") &&
@@ -458,12 +553,22 @@ const decideForkExecution: CommandPolicyV2Shape["decideForkExecution"] = (input)
   }).pipe(Effect.as("portable_context"));
 };
 
-export const layer: Layer.Layer<CommandPolicyV2> = Layer.succeed(CommandPolicyV2, {
-  ensureQueuedMessages,
-  decideSteeringExecution,
-  ensureInterrupt,
-  ensureNativeFork,
-  decideForkExecution,
-  ensureRollback,
-  ensureContextHandoff,
-});
+export const layer: Layer.Layer<CommandPolicyV2> = Layer.effect(
+  CommandPolicyV2,
+  Effect.gen(function* () {
+    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    return {
+      ensureQueuedMessages,
+      decideSteeringExecution,
+      ensureInterrupt,
+      ensureNativeFork,
+      decideForkExecution,
+      readForkBindings: Effect.fn("CommandPolicy.readBindingsForFork")(
+        (sourceThreadId: ThreadId, targetThreadId: ThreadId) =>
+          readForkBindings(sql, sourceThreadId, targetThreadId),
+      ),
+      ensureRollback,
+      ensureContextHandoff,
+    };
+  }),
+);

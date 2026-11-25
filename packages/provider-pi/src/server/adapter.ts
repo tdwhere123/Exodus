@@ -72,8 +72,10 @@ import {
   INITIAL_PI_SESSION_TREE_CURSOR,
   piForkBoundary,
   piForkEntry,
+  provePiStrictForkCut,
   piSessionTreeCursor,
-  type PiForkBoundary,
+  preparePiForkSource,
+  type PiForkThreadInput,
   type PiTurnTreeRefs,
 } from "./session/sessionTree.ts";
 import {
@@ -2628,39 +2630,27 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ),
         ),
         forkThread: Effect.fn("PiAdapter.forkThread")(
-          function* (forkInput) {
+          function* (forkInput: PiForkThreadInput) {
             if (threadState?.activeTurn != null) {
               return yield* protocolError("Cannot fork while a Pi turn is active");
             }
             const source = forkInput.sourceProviderThread;
-            const currentFile = source.nativeThreadRef?.nativeId;
-            if (currentFile == null)
-              return yield* protocolError("Pi fork source has no session file");
-            const sourceTurns = (forkInput.sourceProviderTurns ?? []).filter(
-              (turn) => turn.providerThreadId === source.id,
-            );
-            const target = sourceTurns.find((turn) => turn.id === forkInput.providerTurnId);
-            if (forkInput.providerTurnId !== undefined && target === undefined) {
-              return yield* protocolError("Pi fork target turn is missing");
-            }
-            const targetFile = target?.nativeThreadRef?.nativeId ?? undefined;
-            const boundary: PiForkBoundary =
-              target === undefined
-                ? { type: "nothing" }
-                : piForkBoundary({
-                    target: { type: "provider_turn", providerTurn: target },
-                    providerThreadTurns: sourceTurns,
-                    sessionFile: targetFile,
-                  });
-            const boundaryFile =
-              boundary.type === "nothing" ? undefined : boundary.turn.nativeThreadRef?.nativeId;
-            const sourceFile = targetFile ?? boundaryFile ?? currentFile;
-            const nativeId = yield* forkSessionIntoCwd(sourceFile, boundary, source.createdAt).pipe(
+            const strictNativeFork = forkInput.strictNativeFork === true;
+            const { sessionFile, currentFile, boundary, allowHistoricalSearch } =
+              yield* preparePiForkSource(forkInput).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+              );
+            const nativeId = yield* forkSessionIntoCwd(
+              sessionFile,
+              boundary,
+              source.createdAt,
+              strictNativeFork,
+            ).pipe(
               Effect.catchTags({
                 PiRpcError: (error) => {
                   if (
+                    !allowHistoricalSearch ||
                     boundary.type !== "entry" ||
-                    boundaryFile != null ||
                     error.operation !== "fork" ||
                     error.detail !== "Invalid entry ID for forking"
                   ) {
@@ -2679,7 +2669,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               }),
             );
             const now = yield* DateTime.now;
-            return yield* registerThread(
+            const child = yield* registerThread(
               {
                 threadId: forkInput.targetThreadId,
                 modelSelection: forkInput.modelSelection ?? input.modelSelection,
@@ -2712,6 +2702,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               },
               false,
             );
+            if (strictNativeFork && child.nativeThreadRef?.nativeId !== nativeId) {
+              return yield* protocolError("Pi did not attach the distinct forked session");
+            }
+            return child;
           },
           (effect, forkInput) =>
             effect.pipe(
@@ -2739,8 +2733,9 @@ export type PiAdapterV2DriverEnv =
   | McpProviderSessions.McpProviderSessions
   | ProviderHost.ProviderHost;
 
-export const PiAdapterV2Driver: ProviderAdapterDriver<PiSettings, PiAdapterV2DriverEnv> = {
+export const PiAdapterV2Driver = {
   driverKind: PI_DRIVER_KIND,
+  proveStrictForkCut: provePiStrictForkCut,
   configSchema: PiSettings,
   defaultConfig: (): PiSettings => DEFAULT_PI_SETTINGS,
   create: Effect.fn("PiAdapterV2Driver.create")(
@@ -2772,4 +2767,6 @@ export const PiAdapterV2Driver: ProviderAdapterDriver<PiSettings, PiAdapterV2Dri
         ),
       ),
   ),
+} satisfies ProviderAdapterDriver<PiSettings, PiAdapterV2DriverEnv> & {
+  readonly proveStrictForkCut: typeof provePiStrictForkCut;
 };

@@ -19,13 +19,28 @@ import {
 } from "@exodus/contracts";
 import { monitorUpdateRunIds } from "@exodus/provider-core/server/subagentProjection";
 import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
 } from "../../policy/messages/contextBoundary.ts";
 import type { ProjectionRecords } from "../../projection/ProjectionStore.ts";
+
+import { strictForkCutForTransfer } from "../../continuity/ThreadForkService.ts";
+import {
+  type CommandPolicyV2,
+  forkBindingMismatch,
+  StrictNativeForkUnavailableError,
+} from "../../policy/CommandPolicy.ts";
+import { mapDispatchError } from "../errors.ts";
+
+export class StrictNativeForkRequested extends Context.Reference<boolean>(
+  "@exodus/server/orchestration-v2/StrictNativeForkRequested",
+  { defaultValue: () => false },
+) {}
 
 export function latestStableRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs">,
@@ -152,6 +167,82 @@ export function pendingForkTransferForThread(
       transfer.targetThreadId === projection.thread.id &&
       transfer.status === "pending",
   );
+}
+
+export const isStrictForkDispatch = Effect.fn("Orchestrator.isStrictForkDispatch")(function* (
+  command: Pick<
+    Extract<OrchestrationV2Command, { type: "message.dispatch" }>,
+    "commandId" | "type" | "threadId"
+  >,
+  thread: OrchestrationV2AppThread,
+  pendingForkTransfer: OrchestrationV2ContextTransfer | undefined,
+  sourceProjection: Pick<OrchestrationV2ThreadProjection, "thread"> | null,
+  sourceRun: OrchestrationV2Run | null,
+  sourceProviderThread: OrchestrationV2ProviderThread | undefined,
+  commandPolicy: Pick<CommandPolicyV2["Service"], "readForkBindings">,
+) {
+  const bindings =
+    pendingForkTransfer === undefined
+      ? []
+      : yield* commandPolicy
+          .readForkBindings(pendingForkTransfer.sourceThreadId, command.threadId)
+          .pipe(mapDispatchError(command));
+  const strict =
+    pendingForkTransfer !== undefined &&
+    (pendingForkTransfer.basePoint !== null || bindings.length > 0);
+  if (strict) {
+    const mismatch = forkBindingMismatch(
+      bindings,
+      pendingForkTransfer.sourceThreadId,
+      command.threadId,
+      true,
+    );
+    const reason =
+      mismatch ??
+      (sourceProjection?.thread.projectId !== thread.projectId
+        ? "cross_project_requires_summary_continuation"
+        : sourceRun?.status !== "completed" || sourceRun.completedAt === null
+          ? "unclosed_cut_point"
+          : sourceProviderThread === undefined ||
+              pendingForkTransfer.sourceProviderInstanceId === null
+            ? "missing_native_session"
+            : strictForkCutForTransfer(pendingForkTransfer) === undefined
+              ? "unprovable_session_boundary"
+              : undefined);
+    if (reason !== undefined) {
+      return yield* mapDispatchError(command)(
+        Effect.fail(new StrictNativeForkUnavailableError({ reason })),
+      );
+    }
+  }
+  return strict;
+});
+
+export function forkSourceForTransfer(
+  source: Pick<
+    OrchestrationV2ThreadProjection,
+    "runs" | "attempts" | "providerTurns" | "providerThreads"
+  > | null,
+  transfer: OrchestrationV2ContextTransfer | undefined,
+) {
+  const runId = transfer?.sourcePoint.runId;
+  const sourceRun =
+    runId === undefined ? null : (source?.runs.find(({ id }) => id === runId) ?? null);
+  if (source === null || sourceRun === null) {
+    return {
+      sourceRun,
+      sourceProviderThread: undefined,
+      sourceProviderTurn: undefined,
+      sourceProviderTurnId: undefined,
+    };
+  }
+  const sourceProviderThread = providerThreadForRun(source, sourceRun);
+  const sourceProviderTurn = providerTurnForRun(source, sourceRun);
+  const sourceProviderTurnId =
+    sourceProviderTurn?.id ??
+    source.attempts.find(({ id }) => id === sourceRun.activeAttemptId)?.providerTurnId ??
+    undefined;
+  return { sourceRun, sourceProviderThread, sourceProviderTurn, sourceProviderTurnId };
 }
 
 /** A fork transfer still pending when a fresh run starts would bring the parent's context back. */

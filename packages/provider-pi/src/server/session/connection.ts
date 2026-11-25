@@ -30,7 +30,13 @@ import {
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
 import { preparePiTransportGuard, resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
-import { piForkEntry, piSessionHeaderNamesCwd, type PiForkBoundary } from "./sessionTree.ts";
+import {
+  piForkEntry,
+  piSessionHeaderNamesCwd,
+  piSessionListing,
+  provesPiForkCut,
+  type PiForkBoundary,
+} from "./sessionTree.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 
@@ -75,6 +81,68 @@ const mapOpenSessionCacheFs =
           }),
       ),
     );
+
+const forkInPiRpc = Effect.fn("PiSessionConnection.forkInRpc")(function* (
+  forkConnection: Effect.Success<ReturnType<typeof makePiRpcConnection>>,
+  {
+    sourceFile,
+    boundary,
+    providerThreadCreatedAt,
+    strictNativeFork,
+    path,
+    cwd,
+    protocolError,
+  }: Pick<PiSessionConnectionOptions, "path" | "cwd" | "protocolError"> & {
+    readonly sourceFile: string;
+    readonly boundary: PiForkBoundary;
+    readonly providerThreadCreatedAt: DateTime.Utc;
+    readonly strictNativeFork: boolean;
+  },
+) {
+  const readEntries = forkConnection.request({ type: "get_entries" });
+  let sourceSessionId: string | undefined;
+  if (strictNativeFork) {
+    const sourceState = yield* forkConnection.request({ type: "get_state" });
+    const openedFile = recordString(sourceState, "sessionFile");
+    sourceSessionId = recordString(sourceState, "sessionId");
+    if (
+      sourceSessionId === undefined ||
+      openedFile === undefined ||
+      path.resolve(cwd, openedFile) !== path.resolve(cwd, sourceFile) ||
+      boundary.type !== "entry" ||
+      !provesPiForkCut(piSessionListing(yield* readEntries), boundary)
+    ) {
+      return yield* protocolError("Pi did not load the proven native fork boundary");
+    }
+  }
+  const beforeEntry =
+    boundary.type === "nothing"
+      ? null
+      : yield* piForkEntry(boundary, providerThreadCreatedAt, readEntries);
+  if (beforeEntry !== null) {
+    const result = yield* forkConnection.request({
+      type: "fork",
+      entryId: beforeEntry,
+    });
+    if (recordField(result, "cancelled") === true) {
+      return yield* protocolError("A Pi extension cancelled the session fork");
+    }
+    if (strictNativeFork && recordField(result, "cancelled") !== false) {
+      return yield* protocolError("Pi did not confirm the native fork");
+    }
+  }
+  const state = yield* forkConnection.request({ type: "get_state" });
+  const file = recordString(state, "sessionFile");
+  const childSessionId = recordString(state, "sessionId");
+  if (
+    file === undefined ||
+    path.resolve(cwd, file) === path.resolve(cwd, sourceFile) ||
+    (strictNativeFork && (childSessionId === undefined || childSessionId === sourceSessionId))
+  ) {
+    return yield* protocolError("Pi fork did not create a distinct session file");
+  }
+  return file;
+});
 
 // Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
 export const preparePiSessionConnection = Effect.fnUntraced(function* ({
@@ -207,7 +275,11 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
     sourceFile: string,
     boundary: PiForkBoundary,
     providerThreadCreatedAt: DateTime.Utc,
+    strictNativeFork = false,
   ) {
+    if (strictNativeFork && boundary.type !== "entry") {
+      return yield* protocolError("Pi fork requires a proven native cut point");
+    }
     const forkLaunch = buildPiRpcLaunch({
       launchArgs: resolvedLaunchArgs.args,
       environment,
@@ -220,7 +292,11 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const forkConnection = yield* makePiRpcConnection({
-          ...(yield* resolvePiLaunchCommand(binary, [...forkLaunch.args, "--fork", sourceFile])),
+          ...(yield* resolvePiLaunchCommand(binary, [
+            ...forkLaunch.args,
+            strictNativeFork ? "--session" : "--fork",
+            sourceFile,
+          ])),
           cwd,
           env: forkLaunch.env,
         });
@@ -229,29 +305,15 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
           Effect.ignore,
           Effect.forkScoped,
         );
-        const beforeEntry =
-          boundary.type === "nothing"
-            ? null
-            : yield* piForkEntry(
-                boundary,
-                providerThreadCreatedAt,
-                forkConnection.request({ type: "get_entries" }),
-              );
-        if (beforeEntry !== null) {
-          const result = yield* forkConnection.request({
-            type: "fork",
-            entryId: beforeEntry,
-          });
-          if (recordField(result, "cancelled") === true) {
-            return yield* protocolError("A Pi extension cancelled the session fork");
-          }
-        }
-        const state = yield* forkConnection.request({ type: "get_state" });
-        const file = recordString(state, "sessionFile");
-        if (file === undefined || file === sourceFile) {
-          return yield* protocolError("Pi fork did not create a distinct session file");
-        }
-        return file;
+        return yield* forkInPiRpc(forkConnection, {
+          sourceFile,
+          boundary,
+          providerThreadCreatedAt,
+          strictNativeFork,
+          path,
+          cwd,
+          protocolError,
+        });
       }),
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
   });
