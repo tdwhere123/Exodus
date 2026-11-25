@@ -353,17 +353,20 @@ it.effect("scopes a Room source to that Room and denies sources for unknown work
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("scopes Worker sources to the frozen origin conversation and attempts of that work", () =>
+it.effect("revokes cross-project Worker results and dependent bindings", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
     yield* seedOtherBot();
     yield* seedRoomMember();
     yield* seedWorker();
     yield* grantProject("grant-origin-project");
+    yield* grantProject("grant-target-project", { projectId: projectB });
     yield* grantProject("grant-unrelated-bot-project", { botId: otherCaller.botId });
     const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_execution_bindings SET project_id = ${projectB} WHERE binding_id = ${workerCaller.bindingId}`;
     const retry = {
       ...workerCaller,
+      projectId: projectB,
       bindingId: BindingId.make("binding:retry"),
       threadId: ThreadId.make("thread:retry"),
     };
@@ -379,7 +382,7 @@ it.effect("scopes Worker sources to the frozen origin conversation and attempts 
         audience: { kind: "bot_private", botId },
       },
       responsibleBotId: botId,
-      projectId: projectA,
+      projectId: projectB,
       bindingId: workerCaller.bindingId,
       childThreadId: workerCaller.threadId,
       launchMode: "idle_standalone",
@@ -448,6 +451,13 @@ it.effect("scopes Worker sources to the frozen origin conversation and attempts 
     assert.equal((yield* retryReader.read(request)).kind, "page");
     assert.equal((yield* otherReader.read(request)).kind, "unauthorized");
     assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, result), allowed);
+    assert.deepEqual(
+      yield* sql`
+      SELECT project_id AS projectId FROM exodus_binding_source_dependencies
+      WHERE binding_id = ${mainCaller.bindingId}
+    `,
+      [{ projectId: projectB }],
+    );
     assert.deepEqual(yield* authorization.authorizeSourceRead(retry, result), allowed);
     assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, result), denied);
     assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, result), denied);
@@ -461,11 +471,14 @@ it.effect("scopes Worker sources to the frozen origin conversation and attempts 
 
     yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'test' WHERE binding_id = ${retry.bindingId}`;
     assert.deepEqual(yield* authorization.authorizeSourceRead(retry, result), denied);
-    yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
+    yield* revokeProject("revoke-target-project", { projectId: projectB });
     assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, result), denied);
-    yield* sql`UPDATE exodus_bot_project_grants SET status = 'active' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
-    yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${botId}`;
-    assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, result), denied);
+    assert.deepEqual(
+      yield* sql`
+      SELECT status FROM exodus_execution_bindings WHERE binding_id = ${mainCaller.bindingId}
+    `,
+      [{ status: "invalidated" }],
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -520,7 +533,12 @@ it.effect("keeps a Room Worker result with live members of its origin Room", () 
     assert.deepEqual(yield* authorization.authorizeSourceRead(member, result), allowed);
     assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, result), denied);
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'test' WHERE binding_id = ${member.bindingId}`;
+    yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${roomCaller.bindingId}`;
+    assert.deepEqual(
+      yield* authorization.authorizeSourceRead({ ...roomCaller, projectId: null }, result),
+      denied,
+    );
+    yield* revokeProject("revoke-room-peer-project", { botId: member.botId });
     assert.deepEqual(yield* authorization.authorizeSourceRead(member, result), denied);
   }).pipe(Effect.provide(layer)),
 );

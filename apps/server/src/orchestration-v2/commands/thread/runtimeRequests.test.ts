@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   MessageId,
   NodeId,
   ProjectId,
@@ -29,6 +30,10 @@ import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
+import { OrchestratorV2 } from "../Orchestrator.ts";
+import { EventSinkV2 } from "../../commit/EventSink.ts";
+import { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import { layerWithRegistry } from "../../testkit/ProviderReplayHarness.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import { makeRuntimeRequestCommands, RuntimeRequestActor } from "./runtimeRequests.ts";
@@ -89,6 +94,74 @@ function makeIdAllocator() {
 }
 
 describe("commands/runtimeRequests", () => {
+  it.effect(
+    "accepts an identical resolved answer through native dispatch and rejects a changed answer",
+    () =>
+      Effect.gen(function* () {
+        const orchestration = yield* OrchestratorV2;
+        const sink = yield* EventSinkV2;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("native-answer-thread"),
+              type: "thread.created",
+              threadId,
+              occurredAt: now,
+              payload: baseThread,
+            },
+            {
+              id: EventId.make("native-answer-request"),
+              type: "runtime-request.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: requestId,
+                nodeId,
+                kind: "command",
+                status: "pending",
+                providerTurnId: null,
+                nativeRequestRef: null,
+                responseCapability: { type: "message" },
+                createdAt: now,
+                resolvedAt: null,
+              },
+            },
+          ],
+        });
+        const answer = {
+          type: "runtime-request.respond",
+          commandId,
+          threadId,
+          requestId,
+          decision: "decline",
+        } as const;
+        const accepted = yield* orchestration.dispatch(answer);
+        assert.lengthOf(accepted.storedEvents, 1);
+        const replay = { ...answer, commandId: CommandId.make("native-answer-replay") };
+        assert.lengthOf((yield* orchestration.dispatch(replay)).storedEvents, 0);
+        assert.isTrue((yield* orchestration.dispatch(replay)).replayed);
+        const rejected = yield* orchestration
+          .dispatch({
+            ...answer,
+            commandId: CommandId.make("native-answer-conflict"),
+            decision: "cancel",
+          })
+          .pipe(Effect.flip);
+        assert.equal(rejected._tag, "OrchestratorDispatchError");
+        if (rejected._tag === "OrchestratorDispatchError")
+          assert.include(String(rejected.cause), "resolved");
+        assert.equal(yield* sink.latestSequence({ threadId }), accepted.sequence);
+      }).pipe(
+        Effect.provide(
+          layerWithRegistry(
+            { name: "native-runtime-answer" },
+            Layer.mock(ProviderAdapterRegistryV2)({}),
+            { runEffectWorker: false },
+          ),
+        ),
+      ),
+  );
+
   it.effect(
     "responds to live approval with feedback, unsnoozes live user input, and records delivery failures",
     () =>

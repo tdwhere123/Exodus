@@ -26,6 +26,7 @@ import {
   admissionEffectCommandId,
   nativeCommandReferences,
   type ExodusDispatchEffect,
+  type ExodusWorkerAnswerEffect,
   type NativeCommandReference,
 } from "../effects/DispatchEffect.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
@@ -39,11 +40,18 @@ type AdmissionWrite = {
   readonly value: Schema.Json;
   readonly attemptId?: WorkAttemptId | null;
   readonly changes: ReadonlyArray<DomainProjectionChange>;
-  readonly effects: ReadonlyArray<{
-    readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
-    readonly request: Omit<ExodusDispatchEffect, "snapshotId">;
-    readonly snapshot?: ExecutionSnapshotAdmission;
-  }>;
+  readonly effects: ReadonlyArray<
+    | {
+        readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
+        readonly request: Omit<ExodusDispatchEffect, "snapshotId">;
+        readonly snapshot?: ExecutionSnapshotAdmission;
+      }
+    | {
+        readonly threadId: EffectOutbox.PendingOrchestrationEffectV2["threadId"];
+        readonly request: ExodusWorkerAnswerEffect;
+        readonly snapshot?: never;
+      }
+  >;
 };
 
 type PreconditionError = Extract<
@@ -63,34 +71,33 @@ type PreconditionError = Extract<
 const freezeAdmissionEffects = Effect.fn("ExodusCommandAdmission.freezeEffects")(function* (
   write: AdmissionWrite,
 ) {
-  const effects = yield* Effect.forEach(
-    write.effects,
-    ({ threadId, request: { type, create, message }, snapshot }) =>
-      Effect.gen(function* () {
-        const request = { type, create, message };
-        if (snapshot === undefined) return { threadId, request };
-        if (
-          snapshot.t3ThreadId !== threadId ||
-          !(yield* freezeExecutionSnapshot(snapshot).pipe(
-            Effect.mapError((error) =>
-              error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
-            ),
-          ))
-        ) {
-          return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-        }
-        return {
-          threadId,
-          request: {
-            ...request,
-            snapshotId: snapshot.snapshotId,
-            message: {
-              ...request.message,
-              modelSelection: executionDispatchSelection(snapshot.modelSelection),
-            },
+  const effects = yield* Effect.forEach(write.effects, ({ threadId, request, snapshot }) =>
+    Effect.gen(function* () {
+      if (request.type === "exodus.worker.answer") return { threadId, request };
+      const { type, create, message } = request;
+      if (snapshot === undefined) return { threadId, request: { type, create, message } };
+      if (
+        snapshot.t3ThreadId !== threadId ||
+        !(yield* freezeExecutionSnapshot(snapshot).pipe(
+          Effect.mapError((error) =>
+            error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
+          ),
+        ))
+      ) {
+        return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+      }
+      return {
+        threadId,
+        request: {
+          ...request,
+          snapshotId: snapshot.snapshotId,
+          message: {
+            ...request.message,
+            modelSelection: executionDispatchSelection(snapshot.modelSelection),
           },
-        };
-      }),
+        },
+      };
+    }),
   );
   return { ...write, effects };
 });

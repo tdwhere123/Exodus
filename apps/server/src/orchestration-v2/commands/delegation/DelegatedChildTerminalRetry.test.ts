@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
@@ -22,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../effects/EffectWorker.ts";
+import * as EventSink from "../../commit/EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../sessions/ProviderAdapterRegistry.ts";
@@ -225,12 +227,28 @@ const runDelegation = (input: {
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
-        completionWake: input.completionWake ?? "always",
+        completionWake: "always",
         createdBy: "agent",
         creationSource: "mcp",
       });
       const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
       const childThreadId = task.childThreadId!;
+      if (input.completionWake === "never") {
+        const sink = yield* EventSink.EventSinkV2;
+        const occurredAt = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("non-waking-child-start-fixture"),
+              type: "subagent.updated",
+              threadId: parentThreadId,
+              runId: parentRun.id,
+              occurredAt,
+              payload: { ...task, completionWake: "never", completionDelivery: undefined },
+            },
+          ],
+        });
+      }
 
       const endParentTurn = Effect.gen(function* () {
         const parentTurn = (yield* orchestrator.getThreadProjection(parentThreadId))

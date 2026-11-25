@@ -263,6 +263,125 @@ describe("workState pure state machine", () => {
 });
 
 describe("workStore SQLite persistence", () => {
+  it.effect("moves a failed retry to waiting after its last superseded Run settles", () =>
+    Effect.gen(function* () {
+      const sql = yield* setupDatabase;
+      const first = yield* sql.withTransaction(
+        createWorkItemWithInitialAttemptInTx({
+          goal: "Produce a result",
+          completionCondition: "Result available",
+          origin,
+          responsibleBotId: botId,
+          projectId,
+          bindingId: workerBinding1,
+          childThreadId: workerThread1,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          now: t1,
+        }),
+      );
+      const workItemId = first.workItem.workItemId;
+      yield* sql.withTransaction(
+        markAttemptDispatchUnknownInTx({ attemptId: first.attempt.attemptId, wait: true }),
+      );
+      const second = yield* sql.withTransaction(
+        appendRetryAttemptInTx({
+          workItemId,
+          expectedVersion: null,
+          bindingId: workerBinding2,
+          childThreadId: workerThread2,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+        }),
+      );
+      yield* sql.withTransaction(
+        attachAttemptRunIdInTx({
+          attemptId: first.attempt.attemptId,
+          runId: RunId.make("late-run"),
+        }),
+      );
+      yield* sql.withTransaction(
+        attachAttemptRunIdInTx({
+          attemptId: second.attempt.attemptId,
+          runId: RunId.make("retry-run"),
+        }),
+      );
+      const failed = yield* sql.withTransaction(
+        recordAttemptTerminalInTx({
+          attemptId: second.attempt.attemptId,
+          outcome: "failed",
+          result: null,
+          failureReason: "Retry failed",
+        }),
+      );
+      expect(failed.workItem.status).toBe("running");
+      const archived = yield* sql.withTransaction(
+        recordAttemptTerminalInTx({
+          attemptId: first.attempt.attemptId,
+          outcome: "failed",
+          result: null,
+          failureReason: "Superseded failure",
+        }),
+      );
+      expect(archived.attempt.isArchivedLateResult).toBe(true);
+      expect(yield* readWorkItemInTx(workItemId)).toMatchObject({
+        status: "waiting",
+        waitingReason: "failed",
+        currentAttemptId: second.attempt.attemptId,
+        result: null,
+      });
+      expect(yield* readWorkAttemptInTx(second.attempt.attemptId)).toEqual(failed.attempt);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("commits cancellation for every unstarted Attempt", () =>
+    Effect.gen(function* () {
+      const sql = yield* setupDatabase;
+      const first = yield* sql.withTransaction(
+        createWorkItemWithInitialAttemptInTx({
+          goal: "Produce a result",
+          completionCondition: "Result available",
+          origin,
+          responsibleBotId: botId,
+          projectId,
+          bindingId: workerBinding1,
+          childThreadId: workerThread1,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          now: t1,
+        }),
+      );
+      const workItemId = first.workItem.workItemId;
+      yield* sql.withTransaction(
+        markAttemptDispatchUnknownInTx({ attemptId: first.attempt.attemptId, wait: true }),
+      );
+      const second = yield* sql.withTransaction(
+        appendRetryAttemptInTx({
+          workItemId,
+          expectedVersion: null,
+          bindingId: workerBinding2,
+          childThreadId: workerThread2,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+        }),
+      );
+      yield* sql.withTransaction(
+        cancelWorkItemInTx({ workItemId, expectedVersion: second.workItem.version }),
+      );
+      const attempts = yield* listWorkAttemptsForItemInTx(workItemId);
+      expect(
+        attempts.map(({ phase, terminalOutcome, runId }) => ({ phase, terminalOutcome, runId })),
+      ).toEqual([
+        { phase: "result_committed", terminalOutcome: "cancelled", runId: null },
+        { phase: "result_committed", terminalOutcome: "cancelled", runId: null },
+      ]);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
   it.effect(
     "persists creation, run attachment, unknown/failed waiting, retry, late archiving, and delivery receipts",
     () =>

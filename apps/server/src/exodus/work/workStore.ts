@@ -4,7 +4,7 @@ import {
   type BotId,
   DeliveryId,
   type DomainProjectionChange,
-  type EntityVersion,
+  EntityVersion,
   type ExecutionSnapshotId,
   SourceOwner,
   SourceRevisionRef,
@@ -122,7 +122,7 @@ const workItemChange = (value: WorkItem): DomainProjectionChange => ({
   entity: { entity: "work_item", value },
 });
 
-const workAttemptChange = (value: WorkAttempt): DomainProjectionChange => ({
+export const workAttemptChange = (value: WorkAttempt): DomainProjectionChange => ({
   kind: "upsert",
   entity: { entity: "work_attempt", value },
 });
@@ -548,6 +548,34 @@ export const markWorkItemWaitingUserDecisionInTx = Effect.fn("ExodusWorkStore.wa
   },
 );
 
+export const settleUnstartedCancellationInTx = Effect.fn(
+  "ExodusWorkStore.settleUnstartedCancellation",
+)(function* (attemptId: WorkAttemptId, now: IsoDateTime) {
+  const { attempt, workItem } = yield* requireAttemptAndItem(attemptId);
+  if (
+    workItem.status !== "cancelled" ||
+    attempt.runId !== null ||
+    attempt.phase === "result_committed"
+  ) {
+    return null;
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [started] = yield* sql`
+    SELECT 1 FROM exodus_execution_snapshots
+    WHERE snapshot_id = ${attempt.executionSnapshotId} AND run_id IS NOT NULL
+  `;
+  if (started !== undefined) return null;
+  const settled: WorkAttempt = {
+    ...attempt,
+    phase: "result_committed",
+    terminalOutcome: "cancelled",
+    version: EntityVersion.make(attempt.version + 1),
+    updatedAt: now,
+  };
+  yield* updateWorkAttemptRow(settled, attempt.version);
+  return settled;
+});
+
 export const cancelWorkItemInTx = Effect.fn("ExodusWorkStore.cancelWorkItem")(function* (input: {
   readonly workItemId: WorkItemId;
   readonly expectedVersion: EntityVersion | null;
@@ -576,12 +604,26 @@ export const cancelWorkItemInTx = Effect.fn("ExodusWorkStore.cancelWorkItem")(fu
   });
 
   yield* updateWorkItemRow(cancelled.workItem, existing.version);
+  const attempts = yield* listWorkAttemptsForItemInTx(existing.workItemId);
+  const stopped = yield* Effect.forEach(
+    attempts.filter((attempt) => attempt.runId === null && attempt.phase !== "result_committed"),
+    (attempt) => settleUnstartedCancellationInTx(attempt.attemptId, now),
+  );
+  const unstartedAttempts = stopped.filter((attempt) => attempt !== null);
   if (cancelled.delivery !== null) yield* insertWorkDeliveryRow(cancelled.delivery);
   const changes: ReadonlyArray<DomainProjectionChange> = [
     workItemChange(cancelled.workItem),
+    ...unstartedAttempts.map(workAttemptChange),
     ...(cancelled.delivery === null ? [] : [workDeliveryChange(cancelled.delivery)]),
   ];
-  return { ...cancelled, changes };
+  return {
+    ...cancelled,
+    cancelledAttempt:
+      unstartedAttempts.find((attempt) => attempt.attemptId === existing.currentAttemptId) ??
+      cancelled.cancelledAttempt,
+    unstartedAttempts,
+    changes,
+  };
 });
 
 export const appendRetryAttemptInTx = Effect.fn("ExodusWorkStore.appendRetryAttempt")(

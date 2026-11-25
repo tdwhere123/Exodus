@@ -24,7 +24,11 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { RuntimeRequestActor } from "../../orchestration-v2/commands/thread/runtimeRequests.ts";
+import { isIdenticalResolvedReplay } from "../../orchestration-v2/commands/thread/runtimeRequests.ts";
+import {
+  decodeRuntimeRequestPayload,
+  decodeTurnItemPayload,
+} from "../../orchestration-v2/projection/codecs.ts";
 import { ThreadManagementService } from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { requireExpectedVersion } from "../admission/CommandPreconditions.ts";
@@ -165,44 +169,80 @@ const make = Effect.gen(function* () {
     envelope: CommandEnvelope,
   ) {
     const payload = yield* decode(AnswerWorkRuntimeRequestPayload, envelope);
-    const attempt = yield* readWorkAttemptInTx(payload.attemptId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.mapError(() => internalFault),
-    );
-    if (
-      attempt?.workItemId !== payload.workItemId ||
-      attempt.childThreadId !== payload.childThreadId
-    ) {
-      return yield* Effect.fail(invalidated);
-    }
-    const commandId = CommandId.make(
-      `server:exodus:worker-answer:${payload.childThreadId}:${payload.runtimeRequestId}:${fingerprintRequest(envelope).payloadHash}`,
-    );
-    const { kind: _kind, ...fields } = payload.response;
-    const result = yield* threads
-      .dispatch({
-        type: "runtime-request.respond",
-        commandId,
-        threadId: payload.childThreadId,
-        requestId: payload.runtimeRequestId,
-        ...fields,
-      })
-      .pipe(
-        Effect.provideService(RuntimeRequestActor, "user"),
-        Effect.mapError(() => invalidated),
-      );
     return yield* admission.admit(
       envelope,
-      Effect.succeed({
-        value: {
-          workItemId: payload.workItemId,
-          attemptId: payload.attemptId,
-          childThreadId: payload.childThreadId,
-          runtimeRequestId: payload.runtimeRequestId,
-          alreadyResolved: result.replayed === true || result.storedEvents.length === 0,
-        },
-        changes: [],
-        effects: [],
+      Effect.gen(function* () {
+        const tx = yield* SqlClient.SqlClient;
+        const [request] = yield* tx<{
+          readonly status: string;
+          readonly payload: string;
+          readonly nodeId: string;
+        }>`
+          SELECT request.status, request.payload_json AS payload, request.node_id AS nodeId
+          FROM orchestration_v2_projection_runtime_requests AS request
+          JOIN exodus_work_attempts AS attempt ON attempt.child_thread_id = request.thread_id
+          JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
+          JOIN exodus_execution_bindings AS binding ON binding.binding_id = attempt.binding_id
+          WHERE request.runtime_request_id = ${payload.runtimeRequestId}
+            AND request.thread_id = ${payload.childThreadId}
+            AND attempt.attempt_id = ${payload.attemptId}
+            AND attempt.work_item_id = ${payload.workItemId}
+            AND (request.status = 'resolved' OR (
+              request.status = 'pending' AND work.current_attempt_id = attempt.attempt_id
+              AND attempt.phase <> 'result_committed'
+              AND work.status IN ('open', 'running', 'waiting') AND binding.status = 'valid'
+            ))
+            AND ${
+              payload.response.kind === "user_input"
+                ? tx`request.kind = 'user_input'`
+                : tx`request.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh')`
+            }
+        `;
+        if (request === undefined) return yield* Effect.fail(invalidated);
+        const alreadyResolved = request.status === "resolved";
+        if (alreadyResolved) {
+          const resolved = yield* decodeRuntimeRequestPayload(request.payload).pipe(
+            Effect.mapError(() => internalFault),
+          );
+          const [row] = yield* tx<{ readonly payload: string }>`
+            SELECT payload_json AS payload FROM orchestration_v2_projection_turn_items
+            WHERE thread_id = ${payload.childThreadId} AND node_id = ${request.nodeId}
+              AND type = 'user_input_request'
+              AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}
+            ORDER BY ordinal LIMIT 1
+          `;
+          const item =
+            row === undefined
+              ? undefined
+              : yield* decodeTurnItemPayload(row.payload).pipe(
+                  Effect.mapError(() => internalFault),
+                );
+          const { kind: _kind, ...response } = payload.response;
+          if (!(yield* isIdenticalResolvedReplay(resolved, item, response)))
+            return yield* Effect.fail(invalidated);
+        }
+        return {
+          value: {
+            workItemId: payload.workItemId,
+            attemptId: payload.attemptId,
+            childThreadId: payload.childThreadId,
+            runtimeRequestId: payload.runtimeRequestId,
+            alreadyResolved,
+          },
+          changes: [],
+          effects: alreadyResolved
+            ? []
+            : [
+                {
+                  threadId: payload.childThreadId,
+                  request: {
+                    type: "exodus.worker.answer" as const,
+                    requestId: payload.runtimeRequestId,
+                    response: payload.response,
+                  },
+                },
+              ],
+        };
       }),
     );
   });
@@ -218,12 +258,11 @@ const make = Effect.gen(function* () {
             envelope,
             Effect.gen(function* () {
               const result = yield* cancelWorkItemInTx(payload);
-              const { changes, ...value } = result;
-              const bindings =
-                value.cancelledAttempt === null
-                  ? []
-                  : yield* invalidateWorkerBindingInTx(value.cancelledAttempt.bindingId);
-              return { value, changes: [...changes, ...bindings], effects: [] };
+              const { changes, unstartedAttempts, ...value } = result;
+              const bindingIds = new Set(unstartedAttempts.map((attempt) => attempt.bindingId));
+              if (value.cancelledAttempt !== null) bindingIds.add(value.cancelledAttempt.bindingId);
+              const bindings = yield* Effect.forEach(bindingIds, invalidateWorkerBindingInTx);
+              return { value, changes: [...changes, ...bindings.flat()], effects: [] };
             }),
           );
           if (receipt.outcome.kind === "success") {
@@ -318,10 +357,8 @@ const make = Effect.gen(function* () {
             ),
           );
         }
-        case WorkAnswerRuntimeRequestCommand: {
-          const receipt = yield* resolveReceipt(envelope);
-          return receipt ?? (yield* answer(envelope));
-        }
+        case WorkAnswerRuntimeRequestCommand:
+          return yield* answer(envelope);
         default:
           return yield* Effect.fail(unavailable);
       }

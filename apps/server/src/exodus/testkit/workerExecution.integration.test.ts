@@ -1,7 +1,18 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned fixture before registering tests.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import { CommandId, MessageId, PositiveInt, ProjectId, ThreadId } from "@exodus/contracts";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  NodeId,
+  PositiveInt,
+  ProjectId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts";
 import {
   BindingId,
   deriveBotSkillId,
@@ -19,18 +30,30 @@ import {
   type CommandEnvelope,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
+import { EventSinkV2 } from "../../orchestration-v2/commit/EventSink.ts";
+import { ProviderRuntimeRecoveryService } from "../../orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
+import {
+  EffectOutboxV2,
+  layer as effectOutboxLayer,
+} from "../../orchestration-v2/journal/EffectOutbox.ts";
 import { McpSessionRegistry } from "../../mcp/McpSessionRegistry.ts";
 import { RuntimeRequestActor } from "../../orchestration-v2/commands/thread/runtimeRequests.ts";
-import { runDaemonWithOptions } from "../../orchestration-v2/effects/EffectWorker.ts";
+import {
+  OrchestrationEffectWorkerV2,
+  runDaemonWithOptions,
+} from "../../orchestration-v2/effects/EffectWorker.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
@@ -112,6 +135,7 @@ it.live("runs protected Workers in a granted target project from active and idle
             return releaseCancelled.promise;
           },
         },
+        { chunks: [{ text: "Recovered Worker result." }] },
       ],
     });
     yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
@@ -136,7 +160,6 @@ it.live("runs protected Workers in a granted target project from active and idle
     yield* pi.instance.snapshot.refresh;
 
     yield* Effect.gen(function* () {
-      yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
       const main = yield* MainService;
       const bots = yield* BotService;
       const auth = yield* SourceAuthorization;
@@ -206,6 +229,56 @@ it.live("runs protected Workers in a granted target project from active and idle
         createdBy: "user",
         creationSource: "web",
       });
+      const unlaunched = yield* main.dispatch({
+        command: WorkStartWorkerCommand,
+        requestId: RequestId.make("cancel-before-launch"),
+        expectedVersion: null,
+        payload: {
+          origin: {
+            bindingId,
+            conversationId: mainConversation.conversationId,
+            messageId: null,
+            initiator: { kind: "user" },
+            audience: { kind: "bot_private", botId: bot.botId },
+          },
+          responsibleBotId: bot.botId,
+          projectId: originProjectId,
+          goal: "Cancelled before dispatch",
+          completionCondition: "Produce a result",
+          prompt: "Cancelled before dispatch",
+        },
+      });
+      if (unlaunched.outcome.kind !== "success")
+        return yield* Effect.die(JSON.stringify(unlaunched.outcome));
+      const prelaunch = readAccepted(unlaunched.outcome.value);
+      const earlyCancel = yield* main.dispatch({
+        command: WorkCancelCommand,
+        requestId: RequestId.make("cancel-before-launch-confirm"),
+        expectedVersion: prelaunch.workItem.version,
+        payload: {
+          workItemId: prelaunch.workItem.workItemId,
+          expectedVersion: prelaunch.workItem.version,
+        },
+      });
+      expect(earlyCancel.outcome.kind).toBe("success");
+      const worker = yield* OrchestrationEffectWorkerV2;
+      yield* worker.drain();
+      expect(yield* readWorkAttemptByChildThreadInTx(prelaunch.childThreadId)).toMatchObject({
+        phase: "result_committed",
+        terminalOutcome: "cancelled",
+        runId: null,
+      });
+      expect(yield* readWorkItemInTx(prelaunch.workItem.workItemId)).toMatchObject({
+        status: "cancelled",
+      });
+      expect(
+        yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE thread_id = ${prelaunch.childThreadId}`,
+      ).toEqual([]);
+      expect(
+        yield* sql`SELECT status FROM orchestration_v2_effect_outbox WHERE thread_id = ${prelaunch.childThreadId}`,
+      ).toEqual([{ status: "succeeded" }]);
+      expect(pi.endpoint.requests).toHaveLength(0);
+      const daemon = yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
       const admission = yield* CommandAdmission;
       const first = yield* admission.admit(
         {
@@ -346,7 +419,9 @@ it.live("runs protected Workers in a granted target project from active and idle
         botId: bot.botId,
         projectId,
       });
-      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toEqual([]);
+      expect(
+        yield* sql`SELECT work_item_id FROM exodus_work_items WHERE status <> 'cancelled'`,
+      ).toEqual([]);
       expect(
         yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}`,
       ).toEqual([]);
@@ -399,8 +474,19 @@ it.live("runs protected Workers in a granted target project from active and idle
           response: { kind: "approval", decision: "accept" },
         },
       } satisfies CommandEnvelope;
-      const answered = yield* main.dispatch(humanAnswer);
+      const [answered, repeated] = yield* Effect.all(
+        [main.dispatch(humanAnswer), main.dispatch(humanAnswer)],
+        { concurrency: "unbounded" },
+      );
       expect(answered.outcome.kind).toBe("success");
+      expect(repeated).toEqual(answered);
+      const conflict = yield* main
+        .dispatch({
+          ...humanAnswer,
+          payload: { ...humanAnswer.payload, response: { kind: "approval", decision: "decline" } },
+        })
+        .pipe(Effect.flip);
+      expect(conflict).toEqual({ _tag: "request_conflict", requestId: humanAnswer.requestId });
       expect(yield* main.dispatch(humanAnswer)).toEqual(answered);
       const terminal = yield* waitForWork(delegated.childThreadId);
       expect(terminal).toMatchObject({ terminalOutcome: "completed", parentRunId: run.id });
@@ -512,6 +598,36 @@ it.live("runs protected Workers in a granted target project from active and idle
         );
 
       yield* revokeProject("revoke-before-human-confirm", { botId: bot.botId, projectId });
+      expect(yield* auth.authorizeSourceRead(caller, workerResult!)).toMatchObject({
+        decision: "deny",
+      });
+      const idleThreadId = ThreadId.make("worker-idle-main");
+      const idleBindingId = BindingId.make("worker-idle-binding");
+      yield* insertBinding({
+        ...caller,
+        threadId: idleThreadId,
+        bindingId: idleBindingId,
+        generation: caller.generation + 1,
+      });
+      yield* orchestration.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-idle-worker-origin"),
+        threadId: idleThreadId,
+        projectId: originProjectId,
+        title: "Idle Main",
+        modelSelection: initial.thread.modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const idleOrigin = {
+        ...base.payload.origin,
+        bindingId: idleBindingId,
+        initiator: { kind: "user" },
+      } as const;
       const idle = yield* main.dispatch({
         ...base,
         requestId: RequestId.make("standalone-worker"),
@@ -519,7 +635,7 @@ it.live("runs protected Workers in a granted target project from active and idle
           ...base.payload,
           parentRunId: null,
           grantProjectAccessOnConfirm: true,
-          origin: { ...base.payload.origin, initiator: { kind: "user" } },
+          origin: idleOrigin,
         },
       });
       if (idle.outcome.kind !== "success") return yield* Effect.die(JSON.stringify(idle.outcome));
@@ -547,7 +663,7 @@ it.live("runs protected Workers in a granted target project from active and idle
           requestId: RequestId.make(key),
           payload: {
             ...base.payload,
-            origin: { ...base.payload.origin, initiator: { kind: "user" } },
+            origin: idleOrigin,
           },
         });
         if (receipt.outcome.kind !== "success")
@@ -591,6 +707,207 @@ it.live("runs protected Workers in a granted target project from active and idle
         status: "cancelled",
         result: null,
       });
+
+      yield* Fiber.interrupt(daemon);
+      yield* worker.drain();
+      const recovered = yield* startIdle("worker-with-recoverable-question");
+      expect(yield* worker.drain(1)).toBe(1);
+      const childThreadId = recovered.childThreadId;
+      const projection = yield* orchestration.getThreadProjection(childThreadId);
+      const original = projection.runs[0]!;
+      const originalSnapshot = yield* readExecutionSnapshot({ runId: original.id });
+      expect(originalSnapshot?.snapshotId).toBe(recovered.attempt.executionSnapshotId);
+      yield* Effect.flatMap(EffectOutboxV2, (outbox) =>
+        outbox.cancelUnsettled({
+          threadId: childThreadId,
+          effectTypes: ["provider-turn.start"],
+          reason: "The original provider process is absent in this restart fixture.",
+        }),
+      ).pipe(Effect.provide(effectOutboxLayer));
+
+      const now = yield* DateTime.now;
+      const requestId = RuntimeRequestId.make("worker-restart-question");
+      const nodeId = NodeId.make("worker-restart-question-node");
+      const itemId = TurnItemId.make("worker-restart-question-item");
+      const eventSink = yield* EventSinkV2;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("worker-recovery-run-waiting"),
+            type: "run.updated",
+            threadId: childThreadId,
+            runId: original.id,
+            occurredAt: now,
+            payload: { ...original, status: "waiting", startedAt: now },
+          },
+          {
+            id: EventId.make("worker-recovery-node"),
+            type: "node.updated",
+            threadId: childThreadId,
+            runId: original.id,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              id: nodeId,
+              threadId: childThreadId,
+              runId: original.id,
+              rootNodeId: original.rootNodeId!,
+              parentNodeId: original.rootNodeId,
+              kind: "user_input_request",
+              status: "pending",
+              countsForRun: true,
+              providerThreadId: original.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              runtimeRequestId: requestId,
+              checkpointScopeId: null,
+              startedAt: now,
+              completedAt: null,
+            },
+          },
+          {
+            id: EventId.make("worker-recovery-request"),
+            type: "runtime-request.updated",
+            threadId: childThreadId,
+            runId: original.id,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              id: requestId,
+              nodeId,
+              kind: "user_input",
+              status: "pending",
+              providerTurnId: null,
+              nativeRequestRef: null,
+              createdAt: now,
+              resolvedAt: null,
+              responseCapability: {
+                type: "live",
+                providerSessionId: ProviderSessionId.make("lost-worker-session"),
+              },
+            },
+          },
+          {
+            id: EventId.make("worker-recovery-item"),
+            type: "turn-item.updated",
+            threadId: childThreadId,
+            runId: original.id,
+            nodeId,
+            occurredAt: now,
+            payload: {
+              id: itemId,
+              threadId: childThreadId,
+              runId: original.id,
+              nodeId,
+              providerThreadId: original.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: projection.turnItems.length + 1,
+              type: "user_input_request",
+              requestId,
+              status: "pending",
+              title: null,
+              questions: [
+                {
+                  id: "choice",
+                  question: "Which color?",
+                  header: "Color",
+                  multiSelect: false,
+                  required: true,
+                  options: [
+                    { label: "Green", description: "Green" },
+                    { label: "Blue", description: "Blue" },
+                  ],
+                },
+              ],
+              startedAt: now,
+              completedAt: null,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      const recovery = yield* ProviderRuntimeRecoveryService;
+      yield* recovery.recover;
+      const afterRestart = yield* orchestration.getThreadProjection(childThreadId);
+      expect(afterRestart.runs.find(({ id }) => id === original.id)?.status).toBe("cancelled");
+      expect(afterRestart.runtimeRequests.find(({ id }) => id === requestId)).toMatchObject({
+        status: "pending",
+        responseCapability: { type: "message" },
+      });
+
+      const answerId = RequestId.make("recovered-worker-answer");
+      const colors = ["Green", "Blue"];
+      const answers = yield* Effect.forEach(
+        colors,
+        (color) =>
+          Effect.result(
+            main.dispatch({
+              command: WorkAnswerRuntimeRequestCommand,
+              requestId: answerId,
+              expectedVersion: null,
+              payload: {
+                workItemId: recovered.workItem.workItemId,
+                attemptId: recovered.attempt.attemptId,
+                childThreadId,
+                runtimeRequestId: requestId,
+                actor: "user",
+                response: { kind: "user_input", answers: { choice: color } },
+              },
+            }),
+          ),
+        { concurrency: "unbounded" },
+      );
+      expect(answers.filter(Result.isSuccess)).toHaveLength(1);
+      expect(answers.find(Result.isFailure)?.failure).toEqual({
+        _tag: "request_conflict",
+        requestId: answerId,
+      });
+      const winner = colors[answers.findIndex(Result.isSuccess)];
+      yield* worker.drain();
+      const effects = yield* sql`
+        SELECT effect_type AS type, status, last_error AS error
+        FROM orchestration_v2_effect_outbox WHERE thread_id = ${childThreadId}
+      `;
+      expect(effects).toContainEqual({
+        type: "exodus.worker.answer",
+        status: "succeeded",
+        error: null,
+      });
+      yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const resumed = yield* waitForWork(childThreadId);
+      expect(resumed).toMatchObject({
+        terminalOutcome: "completed",
+        attemptId: recovered.attempt.attemptId,
+        runId: original.id,
+      });
+      const native = yield* orchestration.getThreadProjection(childThreadId);
+      const successorRun = native.runs.find(({ id }) => id !== original.id)!;
+      expect(successorRun.status).toBe("completed");
+      const successor = yield* readExecutionSnapshot({ runId: successorRun.id });
+      expect(successor?.snapshotId).not.toBe(originalSnapshot!.snapshotId);
+      expect(successor).toEqual({ ...originalSnapshot, snapshotId: successor!.snapshotId });
+      const published = yield* lookupFormalSource(resumed.result!.sourceId);
+      const resultMessage = native.messages.find(
+        (message) => message.runId === successorRun.id && message.role === "assistant",
+      );
+      expect(published?.locator).toMatchObject({
+        kind: "thread_message",
+        messageId: resultMessage!.id,
+      });
+      expect(yield* readWorkItemInTx(recovered.workItem.workItemId)).toMatchObject({
+        status: "completed",
+      });
+      expect(
+        yield* sql`
+        SELECT status FROM orchestration_v2_effect_outbox
+        WHERE thread_id = ${childThreadId} AND effect_type = 'exodus.worker.answer'
+      `,
+      ).toEqual([{ status: "succeeded" }]);
+      expect(
+        native.messages.filter(({ id }) => id === MessageId.make(`async-answer:${requestId}`)),
+      ).toMatchObject([{ text: `Which color?\n${winner}` }]);
     }).pipe(Effect.provide(productionPiLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),
 );

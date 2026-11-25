@@ -1,8 +1,15 @@
-import { CommandId, MessageId, OrchestrationV2Command, type ThreadId } from "@exodus/contracts";
+import {
+  CommandId,
+  MessageId,
+  OrchestrationV2Command,
+  RuntimeRequestId,
+  type ThreadId,
+} from "@exodus/contracts";
 import {
   ExecutionSnapshotId,
   WorkAttemptId,
   WorkLaunchMode,
+  WorkRuntimeRequestResponse,
   type ReceiptId,
 } from "@exodus/contracts/exodus";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
@@ -49,6 +56,13 @@ export const ExodusDispatchEffect = Schema.Struct({
 });
 export type ExodusDispatchEffect = typeof ExodusDispatchEffect.Type;
 
+export const ExodusWorkerAnswerEffect = Schema.Struct({
+  type: Schema.Literal("exodus.worker.answer"),
+  requestId: RuntimeRequestId,
+  response: WorkRuntimeRequestResponse,
+});
+export type ExodusWorkerAnswerEffect = typeof ExodusWorkerAnswerEffect.Type;
+
 type NativeDispatchCommand = Extract<
   OrchestrationV2Command,
   { readonly type: "thread.create" | "message.dispatch" }
@@ -73,8 +87,11 @@ export type NativeCommandReference = typeof NativeCommandReference.Type;
 export function nativeCommandReferences(effect: {
   readonly id: string;
   readonly threadId: ThreadId;
-  readonly request: ExodusDispatchEffect;
+  readonly request: ExodusDispatchEffect | ExodusWorkerAnswerEffect;
 }): ReadonlyArray<NativeCommandReference> {
+  if (effect.request.type === "exodus.worker.answer") {
+    return [{ commandId: nativeDispatchCommandId(effect.id), messageId: null }];
+  }
   const { snapshotId, message } = effect.request;
   if (snapshotId !== undefined && message.worker?.launchMode === "parent_run_delegation") {
     const commandId = workerDelegationCommandId(snapshotId);
@@ -87,6 +104,21 @@ export function nativeCommandReferences(effect: {
   return effect.request.create === null
     ? [dispatch]
     : [{ commandId: nativeCreateCommandId(effect.threadId), messageId: null }, dispatch];
+}
+
+export function workerAnswerCommand(effect: {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly request: ExodusWorkerAnswerEffect;
+}): Extract<OrchestrationV2Command, { type: "runtime-request.respond" }> {
+  const { kind: _kind, ...response } = effect.request.response;
+  return {
+    ...response,
+    type: "runtime-request.respond",
+    commandId: nativeDispatchCommandId(effect.id),
+    threadId: effect.threadId,
+    requestId: effect.request.requestId,
+  };
 }
 
 export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(function* <E, R>(

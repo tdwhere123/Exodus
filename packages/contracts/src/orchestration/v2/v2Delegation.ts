@@ -261,8 +261,6 @@ const DelegatedTaskRequestFields = {
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
-  // Defaults to settled_only; never is fixed at creation.
-  completionWake: Schema.optional(OrchestrationV2DelegatedCompletionWake),
   createdAt: Schema.optional(Schema.DateTimeUtc),
 };
 
@@ -274,7 +272,16 @@ export const OrchestrationV2DelegationCommandMembers = [
     runId: RunId,
     subagentId: NodeId,
   }),
-  Schema.Struct(DelegatedTaskRequestFields),
+  Schema.Struct({
+    ...DelegatedTaskRequestFields,
+    completionWake: Schema.optional(
+      OrchestrationV2DelegatedCompletionWake.check(
+        Schema.makeFilter(
+          (wake) => wake !== "never" || "Non-waking delegation is reserved for admitted Workers.",
+        ),
+      ),
+    ),
+  }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.wake-policy"),
     commandId: CommandId,
@@ -308,7 +315,11 @@ export const OrchestrationV2DelegationCommandMembers = [
 
 export const OrchestrationV2DelegationInternalCommandMembers = [
   // An explicitly selected project comes from server-side admission.
-  Schema.Struct({ ...DelegatedTaskRequestFields, projectId: ProjectId }),
+  Schema.Struct({
+    ...DelegatedTaskRequestFields,
+    projectId: ProjectId,
+    completionWake: Schema.Literal("never"),
+  }),
   /**
    * Records a delegated task that runs in a linked environment: the task, its
    * node and its turn item on the parent, as `delegated_task.request` does,

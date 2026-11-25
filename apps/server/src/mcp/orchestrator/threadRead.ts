@@ -17,6 +17,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import * as ExodusMcpAccess from "../../exodus/authorization/McpAccess.ts";
+import {
+  hasEphemeralWorkerExecutionBinding,
+  isNonWakingWorkerSubagent,
+} from "../../orchestration-v2/commands/thread/runtimeRequests.ts";
 import { inheritedRunFork } from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import { isSnoozed } from "../../orchestration-v2/reactions/ThreadSettlementService.ts";
@@ -41,6 +45,7 @@ import {
   threadRun,
   threadSettlement,
   timelineItemsWithinBudget,
+  isHumanRuntimeRequestItem,
 } from "./threadTimeline.ts";
 
 type ThreadReadManagement = Pick<
@@ -75,6 +80,38 @@ interface ThreadReadDependencies {
     readonly readPastEnd: boolean;
   }) => Effect.Effect<void, OrchestratorMcpFailure>;
 }
+
+const workerRequestSources = Effect.fn("OrchestratorMcpService.workerRequestSources")(function* (
+  threads: ThreadReadManagement,
+  target: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  rows: OrchestrationV2ThreadProjection["visibleTurnItems"],
+) {
+  const sources = new Set(
+    rows
+      .filter(({ item }) => isHumanRuntimeRequestItem(item))
+      .map(({ sourceThreadId }) => sourceThreadId),
+  );
+  return new Set(
+    yield* Effect.filter(sources, (sourceId) =>
+      Effect.gen(function* () {
+        if (yield* hasEphemeralWorkerExecutionBinding(sourceId)) return true;
+        const source =
+          sourceId === target.thread.id
+            ? target
+            : yield* threads.getThreadRecords(sourceId, ["runs"]);
+        const parentId = source.thread.lineage.parentThreadId;
+        if (parentId === null) return false;
+        const { subagents } = yield* threads.getThreadRecords(parentId, ["subagents"]);
+        return isNonWakingWorkerSubagent({
+          childThreadId: sourceId,
+          forkedFrom: source.thread.forkedFrom,
+          parentSubagents: subagents,
+          taskIds: source.runs.flatMap((run) => run.delegatedTaskId ?? []),
+        });
+      }).pipe(Effect.mapError(unavailable)),
+    ),
+  );
+});
 
 export const makeThreadRead = ({
   threadManagement,
@@ -367,8 +404,6 @@ export const makeThreadRead = ({
       input.threadId,
       runLimit,
     );
-    const view = input.view ?? "messages";
-    const limit = input.limit ?? DEFAULT_THREAD_READ_LIMIT;
     const maxChars = input.maxCharsPerItem ?? DEFAULT_THREAD_ITEM_MAX_CHARS;
     // Client callers (the CLI) page forward from a cursorless read.
     const newestFirst =
@@ -385,8 +420,8 @@ export const makeThreadRead = ({
         ...(newestFirst
           ? { beforePosition: input.beforePosition ?? Number.POSITIVE_INFINITY }
           : {}),
-        limit,
-        view,
+        limit: input.limit ?? DEFAULT_THREAD_READ_LIMIT,
+        view: input.view ?? "messages",
         ...(sourceProjects === undefined ? {} : { sourceProjects }),
         ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
       })
@@ -396,6 +431,7 @@ export const makeThreadRead = ({
       timeline.items,
       sourceProjects,
     );
+    const workerSourceIds = yield* workerRequestSources(threadManagement, target, timeline.items);
     const detail = threadDetail(
       scope,
       target,
@@ -420,6 +456,7 @@ export const makeThreadRead = ({
         row,
         maxChars,
         messagesByThreadId,
+        redactRuntimeRequest: workerSourceIds.has(row.sourceThreadId),
         ...(input.itemId === undefined ? {} : { textOffset: input.textOffset ?? 0 }),
       })),
       newestFirst,

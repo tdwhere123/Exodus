@@ -13,6 +13,7 @@ import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { runtimeResponseMessageId } from "../../exodus/runtime/executionDispatch.ts";
 import type { CommandReceiptV2 } from "../journal/CommandReceiptStore.ts";
 import type {
   OrchestrationEffectRequestV2,
@@ -42,6 +43,7 @@ export interface CancelUnsettledEffectsSpec {
 export interface CommandDispatchPlan {
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
   readonly effects: ReadonlyArray<PendingOrchestrationEffectV2>;
+  readonly idempotentNoop?: true;
   readonly cancelUnsettledEffects?: CancelUnsettledEffectsSpec;
   readonly updateDelegatedCompletionOnlyRunId?: RunId;
 }
@@ -352,7 +354,11 @@ export function validateDispatchPlan(
       }),
     );
   }
-  if (plan.events.length === 0 && !allowsEmptyCommandEvents(command)) {
+  const verifiedNoop =
+    command.type === "runtime-request.respond" &&
+    plan.idempotentNoop === true &&
+    plan.effects.length === 0;
+  if (plan.events.length === 0 && !verifiedNoop && !allowsEmptyCommandEvents(command)) {
     return Effect.fail(
       new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -434,7 +440,9 @@ export function resolveExecutionRunAttachment(
             threadId: derive.delegatedTaskThread(command),
             messageId: derive.delegatedTaskMessage(command),
           }
-        : undefined;
+        : command.type === "runtime-request.respond"
+          ? { threadId: command.threadId, messageId: runtimeResponseMessageId(command.requestId) }
+          : undefined;
   const executionRun = events.find(
     (event): event is Extract<OrchestrationV2DomainEvent, { readonly type: "run.created" }> =>
       event.type === "run.created" &&

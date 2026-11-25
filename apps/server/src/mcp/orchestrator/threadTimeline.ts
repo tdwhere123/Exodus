@@ -337,16 +337,27 @@ interface TimelineItemInput {
   readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
   readonly textOffset?: number;
+  readonly redactRuntimeRequest?: boolean;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
 }
 
+export function isHumanRuntimeRequestItem(item: OrchestrationV2TurnItem): boolean {
+  return (
+    item.type === "user_input_request" ||
+    item.type === "approval_request" ||
+    (item.type === "user_message" && item.messageId.startsWith("async-answer:"))
+  );
+}
+
 function timelineItem(input: TimelineItemInput): OrchestratorMcpThreadTimelineItem {
-  const text = turnItemText(input.row.item);
+  const redacted = input.redactRuntimeRequest && isHumanRuntimeRequestItem(input.row.item);
+  const text = redacted ? null : turnItemText(input.row.item);
   const offset = input.textOffset ?? 0;
   const end = textPageEnd(text, offset, input.maxChars);
   const textTruncated = text !== null && text.length > end;
   const messageId =
-    input.row.item.type === "user_message" || input.row.item.type === "assistant_message"
+    !redacted &&
+    (input.row.item.type === "user_message" || input.row.item.type === "assistant_message")
       ? input.row.item.messageId
       : null;
   const message =
@@ -369,7 +380,7 @@ function timelineItem(input: TimelineItemInput): OrchestratorMcpThreadTimelineIt
     ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
     type: input.row.item.type,
     status: input.row.item.status,
-    title: input.row.item.title,
+    title: redacted ? null : input.row.item.title,
     text: text === null ? null : text.slice(offset, end),
     textTruncated,
     nextTextOffset: textTruncated ? end : null,
@@ -398,13 +409,14 @@ function longestFitting(low: number, high: number, fits: (length: number) => boo
 function timelineItemWithin(
   input: TimelineItemInput,
   maxBytes: number,
+  visibleTitle: string | null,
 ): OrchestratorMcpThreadTimelineItem {
   const longestText = (title: string | null) => {
     const withText = (maxChars: number) => ({ ...timelineItem({ ...input, maxChars }), title });
     const chars = longestFitting(2, input.maxChars - 1, (n) => jsonBytes(withText(n)) <= maxBytes);
     return withText(Math.max(chars, 1));
   };
-  const item = longestText(input.row.item.title);
+  const item = longestText(visibleTitle);
   const title = item.title;
   if (title === null || jsonBytes(item) <= maxBytes) return item;
   // Half the budget for the title keeps `textOffset` pages of the text useful.
@@ -441,7 +453,7 @@ export function timelineItemsWithinBudget(
       items.push(item);
       continue;
     }
-    if (items.length === 0) items.push(timelineItemWithin(input, budget));
+    if (items.length === 0) items.push(timelineItemWithin(input, budget, item.title));
     break;
   }
   return newestFirst

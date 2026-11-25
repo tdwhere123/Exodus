@@ -25,6 +25,7 @@ import {
   type ExodusDispatchEffect,
 } from "../effects/DispatchEffect.ts";
 import { DispatchExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import { workerContinuationSnapshotPrefix } from "../runtime/executionDispatch.ts";
 import { mainMessageDigest } from "../sources/mainMessageSources.ts";
 import { hasWorkerGrant, readWorkerOrigin } from "./workAdmission.ts";
 import { workerStopCommand } from "./workService.ts";
@@ -38,6 +39,8 @@ import {
   readWorkItemInTx,
   recordAttemptTerminalInTx,
   recordDeliveryObservedByRunInTx,
+  settleUnstartedCancellationInTx,
+  workAttemptChange,
 } from "./workStore.ts";
 
 type WorkerEffect = {
@@ -112,22 +115,31 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const settle = Effect.fn("WorkReconciler.settle")(function* (threadId: ThreadId, runId: RunId) {
+  const settle = Effect.fn("WorkReconciler.settle")(function* (threadId: ThreadId) {
     const outcome = yield* commit(
       Effect.gen(function* () {
         const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
         if (attempt?.executionSnapshotId == null || attempt.phase === "result_committed") {
           return { value: undefined, changes: [] };
         }
-        const [run] = yield* sql<{ readonly status: OrchestrationV2Run["status"] }>`
-        SELECT run.status FROM orchestration_v2_projection_runs run
+        const prefix = workerContinuationSnapshotPrefix(attempt.executionSnapshotId);
+        const [run] = yield* sql<
+          Pick<OrchestrationV2Run, "id" | "status"> & {
+            readonly confirmedRunId: RunId;
+          }
+        >`
+        SELECT run.run_id AS id, run.status, frozen.run_id AS confirmedRunId
+        FROM orchestration_v2_projection_runs run
         JOIN exodus_execution_snapshots snapshot ON snapshot.run_id = run.run_id
-        WHERE run.run_id = ${runId} AND run.thread_id = ${threadId}
-          AND snapshot.snapshot_id = ${attempt.executionSnapshotId}
+        JOIN exodus_execution_snapshots frozen ON frozen.snapshot_id = ${attempt.executionSnapshotId}
+          AND frozen.run_id IS NOT NULL
+        WHERE run.thread_id = ${threadId} AND snapshot.thread_id = ${threadId}
+          AND snapshot.binding_id = ${attempt.bindingId}
+          AND (snapshot.snapshot_id = ${attempt.executionSnapshotId} OR instr(snapshot.snapshot_id, ${prefix}) = 1)
+        ORDER BY run.ordinal DESC LIMIT 1
       `;
-        if (run === undefined || (attempt.runId !== null && attempt.runId !== runId)) {
-          return { value: undefined, changes: [] };
-        }
+        if (run === undefined) return { value: undefined, changes: [] };
+        const runId = run.id;
         const delegatedTaskId =
           attempt.parentRunId === null
             ? undefined
@@ -145,7 +157,8 @@ const make = Effect.gen(function* () {
         }
         const attached = yield* attachAttemptRunIdInTx({
           attemptId: attempt.attemptId,
-          runId,
+          // The admission Run ID is immutable. The latest bound snapshot supplies the outcome.
+          runId: run.confirmedRunId,
           ...(delegatedTaskId === undefined ? {} : { delegatedTaskId }),
         });
         const terminal =
@@ -153,20 +166,24 @@ const make = Effect.gen(function* () {
           run.status === "failed" ||
           run.status === "interrupted" ||
           run.status === "cancelled";
-        if (!terminal) {
-          const active =
-            attached.workItem.currentAttemptId === attempt.attemptId &&
-            (attached.workItem.status === "running" || attached.workItem.status === "waiting");
-          const [pending] = active
-            ? yield* sql`
+        const active =
+          attached.workItem.currentAttemptId === attempt.attemptId &&
+          (attached.workItem.status === "running" || attached.workItem.status === "waiting");
+        const [pending] = active
+          ? yield* sql`
             SELECT 1 FROM orchestration_v2_projection_runtime_requests request
             JOIN orchestration_v2_projection_nodes node ON node.node_id = request.node_id
             WHERE request.thread_id = ${threadId} AND node.run_id = ${runId}
               AND request.status = 'pending'
               AND request.kind <> 'dynamic_tool_call' AND request.kind <> 'auth_refresh'
+              AND (${terminal ? 1 : 0} = 0 OR (
+                request.kind = 'user_input'
+                AND json_extract(request.payload_json, '$.responseCapability.type') = 'message'
+              ))
             LIMIT 1
           `
-            : [];
+          : [];
+        if (!terminal || pending !== undefined) {
           const requestChanges = active
             ? (yield* markWorkItemWaitingUserDecisionInTx({
                 workItemId: attempt.workItemId,
@@ -221,7 +238,7 @@ const make = Effect.gen(function* () {
       SELECT run_id AS runId FROM exodus_execution_snapshots WHERE snapshot_id = ${attempt.executionSnapshotId}
     `;
     if (snapshot?.runId == null) return false;
-    yield* settle(attempt.childThreadId, snapshot.runId);
+    yield* settle(attempt.childThreadId);
     return true;
   });
 
@@ -238,9 +255,15 @@ const make = Effect.gen(function* () {
             return { value: undefined, changes: [] };
           }
           const attempt = yield* readWorkAttemptByDelegatedTaskInTx(taskId);
-          if (attempt?.runId !== resultRunId || attempt.result === null) {
-            return { value: undefined, changes: [] };
-          }
+          if (attempt?.result == null) return { value: undefined, changes: [] };
+          const [published] = yield* sql`
+            SELECT 1 FROM exodus_source_refs AS source
+            JOIN orchestration_v2_projection_messages AS message
+              ON message.message_id = source.native_id AND message.thread_id = source.native_scope_id
+            WHERE source.source_id = ${attempt.result.sourceId} AND source.revision = ${attempt.result.revision}
+              AND source.native_kind = 'thread_message' AND message.run_id = ${resultRunId}
+          `;
+          if (published === undefined) return { value: undefined, changes: [] };
           const deliveries = yield* listWorkDeliveriesForItemInTx(attempt.workItemId);
           const delivery = deliveries.find(
             (delivery) =>
@@ -307,12 +330,21 @@ const make = Effect.gen(function* () {
     const work = yield* readWorkItemInTx(attempt.workItemId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
-    if (
-      work === undefined ||
-      work.status === "cancelled" ||
-      work.currentAttemptId !== attempt.attemptId
-    )
-      return;
+    if (work?.status === "cancelled") {
+      return yield* commit(
+        Effect.gen(function* () {
+          const cancelled = yield* settleUnstartedCancellationInTx(
+            attempt.attemptId,
+            DateTime.formatIso(yield* DateTime.now),
+          );
+          return {
+            value: undefined,
+            changes: cancelled === null ? [] : [workAttemptChange(cancelled)],
+          };
+        }),
+      );
+    }
+    if (work === undefined || work.currentAttemptId !== attempt.attemptId) return;
     const [binding] = yield* sql`
       SELECT 1 FROM exodus_execution_bindings binding
       JOIN exodus_bots bot ON bot.bot_id = binding.bot_id
@@ -397,14 +429,13 @@ const make = Effect.gen(function* () {
   const afterSequence = yield* events.latestApplicationSequence.pipe(Effect.orDie);
   yield* Effect.forkScoped(
     Effect.gen(function* () {
-      const unresolved = yield* sql<{ readonly threadId: string; readonly runId: string }>`
-      SELECT snapshot.thread_id AS threadId, snapshot.run_id AS runId
+      const unresolved = yield* sql<{ readonly threadId: ThreadId }>`
+      SELECT snapshot.thread_id AS threadId
       FROM exodus_work_attempts attempt
       JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
       WHERE attempt.phase <> 'result_committed' AND snapshot.run_id IS NOT NULL
     `;
-      for (const row of unresolved)
-        yield* settle(ThreadId.make(row.threadId), RunId.make(row.runId));
+      for (const row of unresolved) yield* settle(row.threadId);
     }).pipe(Effect.retry(Schedule.spaced("1 second"))),
   );
   yield* events.streamApplicationEvents({ afterSequence }).pipe(
@@ -413,7 +444,7 @@ const make = Effect.gen(function* () {
       const event = stored.event;
       const reconcile =
         event.type === "run.updated" || event.type === "run.created"
-          ? settle(event.threadId, event.payload.id)
+          ? settle(event.threadId)
           : event.type === "runtime-request.updated" ||
               (event.type === "subagent.updated" && event.payload.completionWake === "never")
             ? Effect.gen(function* () {

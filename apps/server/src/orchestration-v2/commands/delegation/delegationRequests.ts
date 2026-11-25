@@ -380,6 +380,9 @@ export function makeDelegationRequestCommands({
         nodes: [parentNode],
       } = parentProjection;
       const workerSnapshot = yield* DispatchExecutionSnapshot;
+      if (command.completionWake === "never" && workerSnapshot === undefined) {
+        return yield* reject(command, "Non-waking delegation requires an admitted Worker.");
+      }
       if (
         parentRun === undefined ||
         !(
