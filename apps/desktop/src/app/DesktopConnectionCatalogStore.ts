@@ -1,16 +1,4 @@
-import {
-  BearerConnectionCredential,
-  BearerConnectionProfile,
-  BearerConnectionTarget,
-  RelayConnectionTarget,
-  SshConnectionProfile,
-  SshConnectionTarget,
-} from "@exodus/client-runtime/connection";
-import {
-  ConnectionCatalogDocument as RuntimeConnectionCatalogDocument,
-  type ConnectionCatalogDocument as RuntimeConnectionCatalogDocumentType,
-} from "@exodus/client-runtime/platform";
-import type { PersistedSavedEnvironmentRecord } from "@exodus/contracts";
+import { ConnectionCatalogDocument as RuntimeConnectionCatalogDocument } from "@exodus/client-runtime/platform";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -24,7 +12,6 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
-import * as DesktopSavedEnvironments from "../settings/DesktopSavedEnvironments.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 
 const EncryptedConnectionCatalogDocument = Schema.Struct({
@@ -43,9 +30,6 @@ const encodeEncryptedConnectionCatalogDocumentJson = Schema.encodeEffect(
 const RuntimeConnectionCatalogDocumentJson = Schema.fromJsonString(
   RuntimeConnectionCatalogDocument,
 );
-const encodeRuntimeConnectionCatalogDocumentJson = Schema.encodeEffect(
-  RuntimeConnectionCatalogDocumentJson,
-);
 const decodeRuntimeConnectionCatalogDocumentJson = Schema.decodeEffect(
   RuntimeConnectionCatalogDocumentJson,
 );
@@ -57,13 +41,6 @@ const DesktopConnectionCatalogStoreWriteOperation = Schema.Literals([
   "write-temporary-file",
   "replace-catalog-file",
   "keep-unreadable-catalog",
-]);
-
-const DesktopConnectionCatalogStoreMigrationOperation = Schema.Literals([
-  "read-legacy-registry",
-  "read-legacy-secret",
-  "encode-catalog",
-  "persist-catalog",
 ]);
 
 const DesktopConnectionCatalogStoreProtectionOperation = Schema.Literals([
@@ -122,22 +99,6 @@ export class DesktopConnectionCatalogStoreDocumentDecodeError extends Schema.Tag
   }
 }
 
-export class DesktopConnectionCatalogStoreMigrationError extends Schema.TaggedError<DesktopConnectionCatalogStoreMigrationError>()(
-  "DesktopConnectionCatalogStoreMigrationError",
-  {
-    operation: DesktopConnectionCatalogStoreMigrationOperation,
-    catalogPath: Schema.String,
-    environmentId: Schema.optionalKey(Schema.String),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    const environment =
-      this.environmentId === undefined ? "" : ` for environment ${this.environmentId}`;
-    return `Legacy desktop saved-environment migration failed during ${this.operation}${environment} into ${this.catalogPath}.`;
-  }
-}
-
 export class DesktopConnectionCatalogStoreProtectionError extends Schema.TaggedError<DesktopConnectionCatalogStoreProtectionError>()(
   "DesktopConnectionCatalogStoreProtectionError",
   {
@@ -159,7 +120,6 @@ export class DesktopConnectionCatalogStore extends Context.Service<
       | DesktopConnectionCatalogStoreReadError
       | DesktopConnectionCatalogStoreDocumentDecodeError
       | DesktopConnectionCatalogStoreDecodeError
-      | DesktopConnectionCatalogStoreMigrationError
       | DesktopConnectionCatalogStoreProtectionError
     >;
     readonly set: (
@@ -285,101 +245,6 @@ const writeDocument = Effect.fn("desktop.connectionCatalogStore.writeDocument")(
   );
 });
 
-function connectionId(prefix: "bearer" | "ssh", environmentId: string): string {
-  return `${prefix}:${environmentId}`;
-}
-
-const migrateSavedEnvironmentRecords = Effect.fn(
-  "desktop.connectionCatalogStore.migrateSavedEnvironmentRecords",
-)(function* (
-  records: readonly PersistedSavedEnvironmentRecord[],
-  savedEnvironments: DesktopSavedEnvironments.DesktopSavedEnvironments["Service"],
-  catalogPath: string,
-): Effect.fn.Return<
-  RuntimeConnectionCatalogDocumentType,
-  DesktopConnectionCatalogStoreMigrationError
-> {
-  const targets: Array<RuntimeConnectionCatalogDocumentType["targets"][number]> = [];
-  const profiles: Array<RuntimeConnectionCatalogDocumentType["profiles"][number]> = [];
-  const credentials: Array<RuntimeConnectionCatalogDocumentType["credentials"][number]> = [];
-
-  for (const record of records) {
-    if (record.relayManaged !== undefined) {
-      targets.push(
-        new RelayConnectionTarget({
-          environmentId: record.environmentId,
-          label: record.label,
-        }),
-      );
-      continue;
-    }
-
-    if (record.desktopSsh !== undefined) {
-      const id = connectionId("ssh", record.environmentId);
-      targets.push(
-        new SshConnectionTarget({
-          environmentId: record.environmentId,
-          label: record.label,
-          connectionId: id,
-        }),
-      );
-      profiles.push(
-        new SshConnectionProfile({
-          connectionId: id,
-          environmentId: record.environmentId,
-          label: record.label,
-          target: record.desktopSsh,
-        }),
-      );
-      continue;
-    }
-
-    const id = connectionId("bearer", record.environmentId);
-    targets.push(
-      new BearerConnectionTarget({
-        environmentId: record.environmentId,
-        label: record.label,
-        connectionId: id,
-      }),
-    );
-    profiles.push(
-      new BearerConnectionProfile({
-        connectionId: id,
-        environmentId: record.environmentId,
-        label: record.label,
-        httpBaseUrl: record.httpBaseUrl,
-        wsBaseUrl: record.wsBaseUrl,
-      }),
-    );
-    const token = yield* savedEnvironments.getSecret(record.environmentId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new DesktopConnectionCatalogStoreMigrationError({
-            operation: "read-legacy-secret",
-            catalogPath,
-            environmentId: record.environmentId,
-            cause,
-          }),
-      ),
-    );
-    if (Option.isSome(token)) {
-      credentials.push({
-        connectionId: id,
-        credential: new BearerConnectionCredential({ token: token.value }),
-      });
-    }
-  }
-
-  return {
-    schemaVersion: 1,
-    targets,
-    profiles,
-    credentials,
-    remoteDpopTokens: [],
-    disabledEnvironmentIds: [],
-  };
-});
-
 /** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -387,7 +252,6 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const random = yield* SecureRandom.SecureRandom;
-  const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
   const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
   const encryptionAvailable = safeStorage.isEncryptionAvailable.pipe(
     Effect.mapError(
@@ -476,52 +340,11 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const migrateLegacyCatalog = Effect.gen(function* () {
-    if (!(yield* encryptionAvailable)) {
-      return Option.none<string>();
-    }
-    const records = yield* savedEnvironments.getRegistry.pipe(
-      Effect.mapError(
-        (cause) =>
-          new DesktopConnectionCatalogStoreMigrationError({
-            operation: "read-legacy-registry",
-            catalogPath,
-            cause,
-          }),
-      ),
-    );
-    if (records.length === 0) {
-      return Option.none<string>();
-    }
-    const catalog = yield* migrateSavedEnvironmentRecords(records, savedEnvironments, catalogPath);
-    const encoded = yield* encodeRuntimeConnectionCatalogDocumentJson(catalog).pipe(
-      Effect.mapError(
-        (cause) =>
-          new DesktopConnectionCatalogStoreMigrationError({
-            operation: "encode-catalog",
-            catalogPath,
-            cause,
-          }),
-      ),
-    );
-    yield* writeCatalog(encoded).pipe(
-      Effect.mapError(
-        (cause) =>
-          new DesktopConnectionCatalogStoreMigrationError({
-            operation: "persist-catalog",
-            catalogPath,
-            cause,
-          }),
-      ),
-    );
-    return Option.some(encoded);
-  });
-
   return DesktopConnectionCatalogStore.of({
     get: Effect.gen(function* () {
       const document = yield* readDocument(fileSystem, catalogPath);
       if (Option.isNone(document)) {
-        return yield* migrateLegacyCatalog;
+        return Option.none();
       }
       if (!(yield* encryptionAvailable)) {
         return Option.none<string>();

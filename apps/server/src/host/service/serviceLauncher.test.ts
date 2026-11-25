@@ -631,39 +631,6 @@ setInterval(() => {}, 1_000);
     }),
   );
 
-  it.effect("adopts a legacy install record without rewriting it", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-launcher-migrate-" });
-      const statePath = path.join(root, "runtime", "service-state.json");
-      const activeVersion = "0.0.43-nightly.20260919.1962+build.1";
-      const versionDir = path.join(root, "runtime", "versions", activeVersion);
-      yield* writeFakeRuntime(
-        fs,
-        path,
-        versionDir,
-        `
-import { writeFileSync } from "node:fs";
-writeFileSync(new URL("./started", import.meta.url), "");
-process.exit(0);
-`,
-      );
-      const legacyContents = `{ "protocol": 2, "activeVersion": "${activeVersion}" }`;
-      yield* fs.writeFileString(statePath, legacyContents);
-      const restartPending = path.join(root, "runtime", ".restart-pending");
-      yield* fs.writeFileString(restartPending, `${activeVersion}\n`);
-
-      yield* Effect.promise(() =>
-        expect(runLauncher(root)).rejects.toThrow("Active child exited unexpectedly (0)."),
-      );
-
-      assert.isTrue(yield* fs.exists(path.join(versionDir, "started")));
-      assert.isFalse(yield* fs.exists(restartPending));
-      assert.equal(yield* fs.readFileString(statePath), legacyContents);
-    }),
-  );
-
   it.effect("starts the runtime in a T3 home whose name ends in a space", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -709,6 +676,7 @@ process.exit(0);
       const legacy = { protocol: 2, activeVersion: "1.0.0" };
       const childCount = spawnedChildren.length;
       for (const contents of [
+        JSON.stringify(legacy),
         JSON.stringify({
           ...legacy,
           update: {
@@ -733,27 +701,6 @@ process.exit(0);
         assert.equal(yield* fs.readFileString(statePath), contents);
         assert.equal(spawnedChildren.length, childCount);
       }
-    }),
-  );
-
-  it.effect("refuses a legacy state whose runtime is missing without rewriting or spawning", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-launcher-layout-" });
-      const statePath = path.join(root, "runtime", "service-state.json");
-      const contents = '{ "protocol": 2, "activeVersion": "1.0.0" }';
-      yield* fs.makeDirectory(path.dirname(statePath), { recursive: true });
-      yield* fs.writeFileString(statePath, contents);
-      const childCount = spawnedChildren.length;
-
-      yield* Effect.promise(() =>
-        expect(runLauncher(root)).rejects.toThrow(
-          "Selected t3@1.0.0 runtime is missing or incomplete.",
-        ),
-      );
-      assert.equal(yield* fs.readFileString(statePath), contents);
-      assert.equal(spawnedChildren.length, childCount);
     }),
   );
 
@@ -929,7 +876,7 @@ process.exit(0);
       yield* Effect.acquireRelease(
         Effect.sync(() =>
           vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-            if (String(chunk).includes("owns this T3 home")) refused.resolve();
+            if (String(chunk).includes("owns this Exodus home")) refused.resolve();
             return true;
           }),
         ),
@@ -1020,7 +967,7 @@ process.exit(0);
         yield* Effect.acquireRelease(
           Effect.sync(() =>
             vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-              if (String(chunk).includes("owns this T3 home")) refused.resolve();
+              if (String(chunk).includes("owns this Exodus home")) refused.resolve();
               return true;
             }),
           ),
@@ -1095,7 +1042,7 @@ process.exit(0);
       yield* Effect.acquireRelease(
         Effect.sync(() =>
           vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-            if (String(chunk).includes("owns this T3 home")) refused.resolve();
+            if (String(chunk).includes("owns this Exodus home")) refused.resolve();
             return true;
           }),
         ),
@@ -1122,13 +1069,12 @@ process.exit(0);
     }),
   );
 
-  it.effect("treats the T3 home as owned while the lock or a pre-lock server holds it", () =>
+  it.effect("treats the Exodus home as owned while the lock is held", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-owned-" });
       const stateDir = path.join(root, "userdata");
-      const recordPath = path.join(stateDir, "server-runtime.json");
       yield* fs.makeDirectory(stateDir, { recursive: true });
       assert.isFalse(yield* Effect.promise(() => stateDirOwned(root)));
 
@@ -1137,18 +1083,6 @@ process.exit(0);
       assert.isTrue(yield* Effect.promise(() => stateDirOwned(root)));
       owner.close();
 
-      const record = { version: 1, pid: process.pid, port: 1, origin: "", startedAt: "" };
-      yield* fs.writeFileString(recordPath, JSON.stringify(record));
-      assert.isTrue(yield* Effect.promise(() => stateDirOwned(root)));
-      yield* fs.writeFileString(recordPath, JSON.stringify({ ...record, ownerId: "lock-aware" }));
-      assert.isFalse(yield* Effect.promise(() => stateDirOwned(root)));
-      // This process started after 1970, so its PID was reused since that record.
-      yield* fs.writeFileString(
-        recordPath,
-        JSON.stringify({ ...record, startedAt: "1970-01-01T00:00:00Z" }),
-      );
-      assert.isFalse(yield* Effect.promise(() => stateDirOwned(root)));
-      yield* fs.writeFileString(recordPath, JSON.stringify({ ...record, pid: 2 ** 22 + 1 }));
       assert.isFalse(yield* Effect.promise(() => stateDirOwned(root)));
     }),
   );

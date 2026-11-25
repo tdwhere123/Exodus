@@ -43,38 +43,6 @@ function restrictClerkTokenFile(path: string): void {
   NodeFS.chmodSync(path, CLERK_TOKEN_FILE_MODE);
 }
 
-function migrateLegacyClerkTokenFile(stateDir: string, directory: string): void {
-  const legacyPath = NodePath.join(stateDir, CLERK_TOKEN_FILE_NAME);
-  const tokenPath = NodePath.join(directory, CLERK_TOKEN_FILE_NAME);
-  const legacy = lstatIfExists(legacyPath);
-  if (legacy !== undefined) {
-    assertRegularFile(legacyPath, legacy);
-    NodeFS.chmodSync(legacyPath, CLERK_TOKEN_FILE_MODE);
-  }
-
-  const destination = lstatIfExists(tokenPath);
-  if (destination === undefined) {
-    if (legacy === undefined) return;
-    try {
-      NodeFS.copyFileSync(legacyPath, tokenPath, NodeFS.constants.COPYFILE_EXCL);
-      NodeFS.chmodSync(tokenPath, CLERK_TOKEN_FILE_MODE);
-      NodeFS.unlinkSync(legacyPath);
-    } catch (error) {
-      if (!isErrno(error, "ENOENT")) throw error;
-    }
-    return;
-  }
-
-  assertRegularFile(tokenPath, destination);
-  NodeFS.chmodSync(tokenPath, CLERK_TOKEN_FILE_MODE);
-  if (legacy === undefined) return;
-  try {
-    NodeFS.unlinkSync(legacyPath);
-  } catch (error) {
-    if (!isErrno(error, "ENOENT")) throw error;
-  }
-}
-
 function restrictAfter<T>(run: () => Awaitable<T>, tighten: () => void): Awaitable<T> {
   let result: Awaitable<T>;
   try {
@@ -92,7 +60,6 @@ function restrictAfter<T>(run: () => Awaitable<T>, tighten: () => void): Awaitab
 export function openClerkTokenStorage(
   stateDir: string,
   createStorage: (directory: string) => ClerkTokenStorage,
-  userDataPath = ".",
 ): ClerkTokenStorage {
   const absoluteStateDir = NodePath.resolve(stateDir);
   const directory = NodePath.join(absoluteStateDir, CLERK_TOKEN_DIRECTORY_NAME);
@@ -102,8 +69,6 @@ export function openClerkTokenStorage(
     throw new Error(`Clerk token directory "${directory}" must be a real directory.`);
   }
   NodeFS.chmodSync(directory, CLERK_TOKEN_DIRECTORY_MODE);
-  // electron-store rebases relative paths under Electron userData, not the working directory.
-  migrateLegacyClerkTokenFile(NodePath.resolve(userDataPath, stateDir), directory);
   const tokenPath = NodePath.join(directory, CLERK_TOKEN_FILE_NAME);
   restrictClerkTokenFile(tokenPath);
 

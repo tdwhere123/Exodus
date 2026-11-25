@@ -87,34 +87,6 @@ it.effect("authenticates each release page until the requested channel is found"
 );
 
 it.layer(NodeServices.layer)("exodus update launcher", (it) => {
-  it.effect("replaces a legacy symlink with a script that execs the new version", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-      const oldExe = path.join(root, "runtime/versions/1.0.0/t3");
-      const newExe = path.join(root, "runtime/versions/2.0.0/t3");
-      const launcher = path.join(root, "bin/exodus");
-      for (const file of [oldExe, newExe]) {
-        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-        yield* fs.writeFileString(file, "");
-      }
-      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
-      yield* fs.symlink(oldExe, launcher);
-
-      const repointed = yield* repointLauncher({
-        launchedAs: launcher,
-        baseDir: root,
-        targetEntryPath: newExe,
-      });
-
-      assert.deepStrictEqual(Option.getOrUndefined(repointed), launcher);
-      assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(newExe));
-      // Replaced, not written through.
-      assert.equal(yield* fs.readFileString(oldExe), "");
-    }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
-  );
-
   it.effect("repoints a recorded Windows launcher outside PATH", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -306,7 +278,11 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       }
       // A launcher in the Exodus home itself, which neither PATH nor the default bin dir reaches.
       const launcher = path.join(root, "exodus");
-      yield* fs.symlink(path.join(root, "runtime/versions/1.0.0/t3"), launcher);
+      yield* fs.writeFileString(
+        launcher,
+        posixLauncherScript(path.join(root, "runtime/versions/1.0.0/t3")),
+        { mode: 0o755 },
+      );
 
       const launchersFile = path.join(root, "runtime/launchers");
       yield* repointLauncher({
@@ -350,12 +326,12 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
     const oldExe = path.join(root, "runtime/versions/1.0.0/t3");
     const newExe = path.join(root, "runtime/versions/2.0.0/t3");
-    const launcher = path.join(root, "t3");
+    const launcher = path.join(root, "exodus");
     for (const file of [oldExe, newExe]) {
       yield* fs.makeDirectory(path.dirname(file), { recursive: true });
       yield* fs.writeFileString(file, "");
     }
-    yield* fs.symlink(oldExe, launcher);
+    yield* fs.writeFileString(launcher, posixLauncherScript(oldExe), { mode: 0o755 });
     return { root, oldExe, newExe, launcher, launchersFile: path.join(root, "runtime/launchers") };
   });
 
@@ -389,12 +365,12 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       }).pipe(Effect.exit);
 
       assert.isTrue(Exit.isFailure(result));
-      assert.equal(yield* fs.readLink(launcher), oldExe);
+      assert.equal(yield* fs.readFileString(launcher), posixLauncherScript(oldExe));
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect.each(["recording", "repointing"] as const)(
-    "never leaves a repointed launcher unrecorded when t3 update dies while %s",
+    "never leaves a repointed launcher unrecorded when exodus update dies while %s",
     (step) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -409,11 +385,11 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
             ...fs,
             writeFileString: (path, data, options) =>
               step === "recording" && path === launchersFile
-                ? Effect.die("t3 update was killed")
+                ? Effect.die("exodus update was killed")
                 : fs.writeFileString(path, data, options),
             rename: (from, to) =>
               step === "repointing" && to === launcher
-                ? Effect.die("t3 update was killed")
+                ? Effect.die("exodus update was killed")
                 : fs.rename(from, to),
           }),
           Effect.exit,

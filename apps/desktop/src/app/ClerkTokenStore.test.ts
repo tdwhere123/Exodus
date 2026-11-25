@@ -36,11 +36,10 @@ describePosix("ClerkTokenStore", () => {
     await withStateDir(async (stateDir) => {
       NodeFS.chmodSync(stateDir, 0o755);
       const directory = NodePath.join(stateDir, "clerk");
-      const legacyPath = NodePath.join(stateDir, "clerk-tokens.json");
       const tokenPath = NodePath.join(directory, "clerk-tokens.json");
       NodeFS.mkdirSync(directory, { mode: 0o755 });
       NodeFS.chmodSync(directory, 0o755);
-      writeLoose(legacyPath, '{"__clerk_client_jwt":"enc:existing"}\n');
+      writeLoose(tokenPath, '{"__clerk_client_jwt":"enc:existing"}\n');
 
       const opened: string[] = [];
       const storage = openClerkTokenStorage(stateDir, (cwd) => {
@@ -63,7 +62,6 @@ describePosix("ClerkTokenStore", () => {
       assert.equal(modeOf(stateDir), 0o755);
       assert.equal(modeOf(directory), 0o700);
       assert.equal(modeOf(tokenPath), 0o600);
-      assert.equal(NodeFS.existsSync(legacyPath), false);
       assert.equal(
         NodeFS.readFileSync(tokenPath, "utf8"),
         '{"__clerk_client_jwt":"enc:existing"}\n',
@@ -78,12 +76,10 @@ describePosix("ClerkTokenStore", () => {
       assert.equal(NodeFS.existsSync(tokenPath), false);
 
       writeLoose(tokenPath, "kept");
-      writeLoose(legacyPath, "stale");
       NodeFS.chmodSync(directory, 0o755);
       openClerkTokenStorage(stateDir, () => idleStorage());
       assert.equal(modeOf(directory), 0o700);
       assert.equal(modeOf(tokenPath), 0o600);
-      assert.equal(NodeFS.existsSync(legacyPath), false);
       assert.equal(NodeFS.readFileSync(tokenPath, "utf8"), "kept");
     });
   });
@@ -104,31 +100,6 @@ describePosix("ClerkTokenStore", () => {
     });
   });
 
-  it("migrates relative state paths from Electron userData, not the working directory", async () => {
-    await withStateDir((stateDir) => {
-      const relativeStateDir = NodePath.relative(process.cwd(), stateDir);
-      const userData = NodePath.join(
-        stateDir,
-        "electron",
-        ...relativeStateDir.split(NodePath.sep).map(() => "profile"),
-      );
-      const legacyStateDir = NodePath.join(userData, relativeStateDir);
-      const legacyPath = NodePath.join(legacyStateDir, "clerk-tokens.json");
-      NodeFS.mkdirSync(legacyStateDir, { recursive: true });
-      writeLoose(legacyPath, "existing-session");
-      const unrelatedPath = NodePath.join(stateDir, "clerk-tokens.json");
-      writeLoose(unrelatedPath, "not-the-electron-session");
-
-      openClerkTokenStorage(relativeStateDir, idleStorage, userData);
-
-      const tokenPath = NodePath.join(stateDir, "clerk", "clerk-tokens.json");
-      assert.equal(NodeFS.readFileSync(tokenPath, "utf8"), "existing-session");
-      assert.equal(modeOf(tokenPath), 0o600);
-      assert.equal(NodeFS.existsSync(legacyPath), false);
-      assert.equal(NodeFS.readFileSync(unrelatedPath, "utf8"), "not-the-electron-session");
-    });
-  });
-
   it("does not follow a symlinked clerk directory or token file", async () => {
     await withStateDir(async (stateDir) => {
       const outsideDirectory = NodePath.join(stateDir, "outside-dir");
@@ -143,7 +114,8 @@ describePosix("ClerkTokenStore", () => {
       const outsideFile = NodePath.join(stateDir, "outside.json");
       NodeFS.writeFileSync(outsideFile, "secret", { mode: 0o644 });
       NodeFS.chmodSync(outsideFile, 0o644);
-      NodeFS.symlinkSync(outsideFile, NodePath.join(stateDir, "clerk-tokens.json"));
+      NodeFS.mkdirSync(NodePath.join(stateDir, "clerk"), { mode: 0o700 });
+      NodeFS.symlinkSync(outsideFile, NodePath.join(stateDir, "clerk", "clerk-tokens.json"));
       assert.throws(() => openClerkTokenStorage(stateDir, idleStorage), /must be a regular file/);
       assert.equal(modeOf(outsideFile), 0o644);
     });

@@ -72,7 +72,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
         yield* fs.writeFileString(file, "");
       }
       yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
-      yield* fs.symlink(exe("1.0.0"), installed);
+      yield* fs.writeFileString(installed, posixLauncherScript(exe("1.0.0")), { mode: 0o755 });
 
       const pending = {
         id: "update-1",
@@ -89,7 +89,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       });
       yield* Effect.yieldNow;
       expect(host.sent).toEqual([{ type: "prepared", updateId: "update-1" }]);
-      assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
+      assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("1.0.0")));
 
       const committed = {
         id: pending.id,
@@ -102,8 +102,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("1.1.0")));
 
       // A later start replays the stored outcome; user pins made since then stay put.
-      yield* fs.remove(installed);
-      yield* fs.symlink(exe("1.0.0"), installed);
+      yield* fs.writeFileString(installed, posixLauncherScript(exe("1.0.0")), { mode: 0o755 });
       const restarted = new FakeLauncherProcess({
         protocol,
         childVersion: "1.1.0",
@@ -112,7 +111,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       restarted.env["HOME"] = root;
       const restartedClient = yield* makeClient(restarted, "1.1.0");
       expect(yield* restartedClient.prepareTrial({ baseDir })).toEqual(committed);
-      assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
+      assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("1.0.0")));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -228,7 +227,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
         yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
         yield* fs.writeFileString(installed, posixLauncherScript(exe("1.5.0")), { mode: 0o755 });
         yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
-        yield* fs.symlink(exe("1.0.0"), onPath);
+        yield* fs.writeFileString(onPath, posixLauncherScript(exe("1.0.0")), { mode: 0o755 });
         yield* fs.symlink(exe("1.0.0"), upstreamLauncher);
 
         yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
@@ -239,7 +238,6 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
           }),
         );
 
-        // The script is rewritten and the legacy symlink becomes one.
         assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("2.0.0")));
         assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
         assert.equal(yield* fs.readLink(upstreamLauncher), exe("1.0.0"));
@@ -259,9 +257,9 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
         yield* fs.writeFileString(file, "");
       }
-      for (const link of [installed, onPath]) {
-        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-        yield* fs.symlink(exe("1.0.0"), link);
+      for (const launcher of [installed, onPath]) {
+        yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
+        yield* fs.writeFileString(launcher, posixLauncherScript(exe("1.0.0")), { mode: 0o755 });
       }
       const warnings: unknown[] = [];
       const logger = Logger.make(({ logLevel, message }) => {
@@ -295,7 +293,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
 
       assert.lengthOf(warnings, 1);
       assert.include(JSON.stringify(warnings), installed);
-      assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
+      assert.equal(yield* fs.readFileString(installed), posixLauncherScript(exe("1.0.0")));
       assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );

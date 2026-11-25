@@ -185,19 +185,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
     for (const launchedAs of candidates) {
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const linkTarget = yield* fs.readLink(launchedAs).pipe(
-            Effect.asSome,
-            Effect.catchIf(
-              (error) =>
-                error.reason._tag === "NotFound" ||
-                (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "EINVAL",
-              () => Effect.succeedNone,
-            ),
-          );
-          // A legacy symlink, or the script install.sh and `exodus update` write.
-          const current = Option.isSome(linkTarget)
-            ? path.resolve(path.dirname(launchedAs), linkTarget.value)
-            : yield* readPosixLauncherTarget(launchedAs);
+          const current = yield* readPosixLauncherTarget(launchedAs);
           if (current === undefined) return;
           const relative = path.relative(versionsDir, current);
           if (
@@ -217,7 +205,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)
             ? Effect.interrupt
-            : Effect.logWarning("Could not move the t3 command to the updated version", {
+            : Effect.logWarning("Could not move the exodus command to the updated version", {
                 launchedAs,
                 cause,
               }),

@@ -56,17 +56,20 @@ it.layer(NodeServices.layer)("exodus install", (it) => {
 
       const older = path.join(runtimeDir, "versions/0.0.1/t3");
       yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-      yield* fs.symlink(older, link);
+      yield* fs.writeFileString(link, posixLauncherScript(older), { mode: 0o755 });
       const installed = yield* provide(installCli());
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
       assert.isFalse(installed.onPath);
       assert.include(installed.pathCommand, "$HOME/bin");
 
-      // A link written through a symlinked T3 home is still ours.
+      // A script that execs through a symlinked Exodus home is still ours.
       const alias = path.join(root, "alias");
       yield* fs.symlink(path.join(root, ".t3"), alias);
-      yield* fs.remove(link);
-      yield* fs.symlink(path.join(alias, "runtime/versions", VERSION, "t3"), link);
+      yield* fs.writeFileString(
+        link,
+        posixLauncherScript(path.join(alias, "runtime/versions", VERSION, "t3")),
+        { mode: 0o755 },
+      );
       const onPath = yield* provide(installCli(), { PATH: `/usr/bin:${path.join(root, "bin")}/` });
       assert.isTrue(onPath.onPath);
       // Another exodus earlier on PATH still runs first, so `exodus` would not run this one.
@@ -102,7 +105,9 @@ it.layer(NodeServices.layer)("exodus install", (it) => {
       assert.include(sibling.message, "Another exodus is already at");
       // This home's desktop launcher is replaced, as install.sh does.
       yield* fs.remove(link);
-      yield* fs.symlink(path.join(root, ".t3/bin/exodus"), link);
+      yield* fs.writeFileString(link, posixLauncherScript(path.join(root, ".t3/bin/exodus")), {
+        mode: 0o755,
+      });
       yield* provide(installCli());
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
 

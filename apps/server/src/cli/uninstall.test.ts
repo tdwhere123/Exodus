@@ -139,7 +139,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("t3 uninstall com
   );
 });
 
-it.layer(NodeServices.layer)("t3 uninstall launcher", (it) => {
+it.layer(NodeServices.layer)("exodus uninstall launcher", (it) => {
   it.effect("claims only a launcher that points into this home's runtime tree", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -160,8 +160,8 @@ it.layer(NodeServices.layer)("t3 uninstall launcher", (it) => {
       const theirs = path.join(root, "other/bin/exodus");
       yield* fs.makeDirectory(path.dirname(ours), { recursive: true });
       yield* fs.makeDirectory(path.dirname(theirs), { recursive: true });
-      yield* fs.symlink(exe, ours);
-      yield* fs.symlink(otherExe, theirs);
+      yield* fs.writeFileString(ours, posixLauncherScript(exe), { mode: 0o755 });
+      yield* fs.writeFileString(theirs, posixLauncherScript(otherExe), { mode: 0o755 });
 
       assert.equal(yield* findOwnedLauncher({ launchedAs: ours, versionsDir }), ours);
       assert.isUndefined(yield* findOwnedLauncher({ launchedAs: theirs, versionsDir }));
@@ -198,14 +198,26 @@ it.layer(NodeServices.layer)("t3 uninstall launcher", (it) => {
 
       // npx can run another version than the installed one, so uninstall also reads the
       // recorded launchers: through a symlinked home, and dangling after a prune.
-      const throughAlias = path.join(root, "bin/t3-alias");
-      const pruned = path.join(root, "bin/t3-pruned");
+      const throughAlias = path.join(root, "bin/exodus-alias");
+      const pruned = path.join(root, "bin/exodus-pruned");
       yield* fs.symlink(root, path.join(root, "alias"));
-      yield* fs.symlink(path.join(root, "alias/runtime/versions/1.0.0/t3"), throughAlias);
-      yield* fs.symlink(path.join(versionsDir, "0.9.0/t3"), pruned);
+      yield* fs.writeFileString(
+        throughAlias,
+        posixLauncherScript(path.join(root, "alias/runtime/versions/1.0.0/t3")),
+        { mode: 0o755 },
+      );
+      yield* fs.writeFileString(pruned, posixLauncherScript(path.join(versionsDir, "0.9.0/t3")), {
+        mode: 0o755,
+      });
       // Another program inside a version is not a launcher.
-      const sibling = path.join(root, "bin/t3-sibling");
-      yield* fs.symlink(path.join(versionsDir, "1.0.0/node"), sibling);
+      const sibling = path.join(root, "bin/exodus-sibling");
+      yield* fs.writeFileString(
+        sibling,
+        posixLauncherScript(path.join(versionsDir, "1.0.0/node")),
+        {
+          mode: 0o755,
+        },
+      );
       yield* fs.writeFileString(
         path.join(root, "runtime/launchers"),
         [
