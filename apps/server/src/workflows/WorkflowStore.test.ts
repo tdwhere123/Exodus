@@ -422,3 +422,62 @@ it.effect("tells the milestone hub of each run and question transition once", ()
     }),
   ),
 );
+
+it.effect("persists and queries trigger cursor coverage states and stored prefix entries", () =>
+  withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      // Legacy plain timestamp entries remain readable as latest_snapshot coverage.
+      yield* store.triggerSet("legacy/t1", "2026-01-01T00:00:00.000Z");
+      assert.equal(yield* store.triggerNext("legacy/t1"), "2026-01-01T00:00:00.000Z");
+      assert.deepStrictEqual(yield* store.triggerCursorCoverage("legacy/t1"), [
+        {
+          triggerId: "legacy/t1",
+          watermarkAt: "2026-01-01T00:00:00.000Z",
+          coverageMode: "latest_snapshot",
+          gapReason: null,
+          coveredFromAt: "2026-01-01T00:00:00.000Z",
+          coveredToAt: "2026-01-01T00:00:00.000Z",
+          gapFromAt: null,
+          gapToAt: null,
+          observedCount: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ]);
+
+      yield* store.triggerSet("triage/issues", "2026-01-02T01:00:00.000Z", {
+        watermarkAt: "2026-01-02T01:00:00.000Z",
+        coverageMode: "history_gap",
+        gapReason: "poll_page_saturated",
+        coveredFromAt: "2026-01-02T00:30:00.000Z",
+        coveredToAt: "2026-01-02T01:00:00.000Z",
+        gapFromAt: "2026-01-02T00:00:00.000Z",
+        gapToAt: "2026-01-02T00:30:00.000Z",
+        observedCount: 100,
+        updatedAt: "2026-01-02T01:00:05.000Z",
+      });
+      assert.equal(yield* store.triggerNext("triage/issues"), "2026-01-02T01:00:00.000Z");
+      assert.deepStrictEqual(yield* store.triggerCursorCoverage("triage/issues"), [
+        {
+          triggerId: "triage/issues",
+          watermarkAt: "2026-01-02T01:00:00.000Z",
+          coverageMode: "history_gap",
+          gapReason: "poll_page_saturated",
+          coveredFromAt: "2026-01-02T00:30:00.000Z",
+          coveredToAt: "2026-01-02T01:00:00.000Z",
+          gapFromAt: "2026-01-02T00:00:00.000Z",
+          gapToAt: "2026-01-02T00:30:00.000Z",
+          observedCount: 100,
+          updatedAt: "2026-01-02T01:00:05.000Z",
+        },
+      ]);
+
+      yield* store.triggersKeep(["triage/issues"]);
+      assert.deepStrictEqual(
+        (yield* store.triggerCursorCoverage()).map((entry) => entry.triggerId),
+        ["triage/issues"],
+      );
+      assert.deepStrictEqual(yield* store.stored(""), []);
+    }),
+  ),
+);
