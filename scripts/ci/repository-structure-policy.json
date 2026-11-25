@@ -1190,19 +1190,44 @@
       "LICENSE",
       "NOTICE",
       ".env",
-      ".do-it/plans/**"
+      ".do-it/plans/backend/B14-exodus-naming-unification.md"
     ],
     "ignoreMarkdownSections": {
-      "docs/handbook/fork-baseline.md": [
-        "### B0",
-        "### B1",
-        "### B2",
-        "### B3",
-        "### B4",
-        "### B4R1",
-        "### B4R2",
-        "### B4R3"
-      ]
+      ".do-it/plans/backend/B1-pi-only-runtime.md": ["## 完成记录"],
+      ".do-it/plans/backend/B2-domain-skeleton-and-admission.md": ["## 完成记录"],
+      ".do-it/plans/backend/B3-execution-boundary.md": ["## 完成记录"],
+      ".do-it/plans/backend/B4-persona.md": ["## 完成记录"],
+      ".do-it/plans/backend/B4R1-dead-module-and-legacy-purge.md": ["## 完成记录"],
+      ".do-it/plans/backend/B4R2-core-decomposition-and-layout.md": ["## 完成记录"],
+      ".do-it/plans/backend/B4R3-monorepo-packages-and-root-cleanup.md": ["## 完成记录"]
+    },
+    "ignoreMarkdownSectionLinePatterns": {
+      "docs/handbook/fork-baseline.md": {
+        "headings": [
+          "### B0",
+          "### B1",
+          "### B2",
+          "### B3",
+          "### B4",
+          "### B4R1",
+          "### B4R2",
+          "### B4R3"
+        ],
+        "patterns": [
+          "^\\|.*\\|$",
+          "`[0-9a-f]{40}`",
+          "pingdotgg/t3code@[0-9a-f]{40}",
+          "^`T3CODE_HOME`\\); env `EXODUS_HOME` preferred over `T3CODE_HOME`; production$",
+          "^Removed 10 standalone non-Pi packages .*`@t3tools/shared/claudeCompaction`",
+          "^`--seed` / `T3CODE_DEV_SEED` remain as flags and are ignored\\.$"
+        ]
+      }
+    },
+    "ignoreFileLinePatterns": {
+      ".do-it/plans/README.md": [
+        "^\\s*-\\s+\\*\\*静默窗口 Exodus 品牌与命名统一（`B14`，前置立基线）\\*\\*："
+      ],
+      ".do-it/plans/acceptance.md": ["^\\| S35\\s+\\| Exodus 命名统一与安全边界回归\\s+\\|"]
     },
     "rules": [
       {
@@ -1263,7 +1288,26 @@
       {
         "id": "legacy-t3-env-prefix",
         "description": "Runtime env vars must use the Exodus environment variable names",
-        "pattern": "\\b(?:(?:VITE_)?(?:T3CODE|T3_MCP|T3_PI|T3_ACP|T3_WORKTREE|T3_SCENARIO|T3_SERVICE_LAUNCHER|T3_BOOT_SERVICE|T3_MOBILE_TEST|T3_SHOWCASE_CAPTURE|T3_NATIVE_CLIENT)_[A-Z0-9_]+|T3_PROJECT_ROOT)\\b"
+        "pattern": "\\b(?:(?:VITE_)?(?:T3CODE|T3_MCP|T3_PI|T3_ACP|T3_WORKTREE|T3_SCENARIO|T3_SERVICE_LAUNCHER|T3_BOOT_SERVICE|T3_MOBILE_TEST|T3_SHOWCASE_CAPTURE|T3_NATIVE_CLIENT|T3_EVAL|T3_E2E)_[A-Z0-9_]+|T3_PROJECT_ROOT|T3_SSH_AUTH_SECRET|T3_UNINSTALL_RUNTIME|T3_SET|T3_PATH)\\b",
+        "excludePaths": [
+          "packages/shared/src/host/process/subprocessEnvironment.ts",
+          "packages/shared/src/testing/subprocessEnvironment.ts",
+          "packages/shared/src/host/process/subprocessEnvironment.test.ts"
+        ]
+      },
+      {
+        "id": "legacy-t3-code-mcp-server-name",
+        "description": "MCP server names and registries must use exodus, not bare \"t3-code\"",
+        "pattern": "[\"']t3-code[\"']",
+        "paths": [
+          "apps/server/src/mcp/**",
+          "apps/server/src/orchestration-v2/**",
+          "packages/provider-pi/**",
+          "packages/provider-core/**",
+          "packages/contracts/**",
+          "packages/client-runtime/**",
+          "evals/**"
+        ]
       },
       {
         "id": "legacy-t3-mcp-tool-name",

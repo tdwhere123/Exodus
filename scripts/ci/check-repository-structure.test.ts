@@ -868,6 +868,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const serviceUnit = ["T3", "BOOT_SERVICE_UNIT"].join("_");
     const scenario = ["T3", "SCENARIO_APP_DIR"].join("_");
     const context = ["<", "t3", "_context>"].join("");
+    const mcpToolName = ["t3", "thread", "read"].join("_");
     using fixture = createFixture({
       ".env.example": `${serviceContext}=example\n`,
       ".pnpmfile.cjs": `module.exports = { retired: "${packageName}" };\n`,
@@ -880,13 +881,15 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         `See ${packageName}.`,
         "## Change ledger",
         "### B0 — local isolation",
-        `Used ${packageName}.`,
+        `| \`a.ts\` | ${packageName} | x | y |`,
+        `Closed on (\`0123456789abcdef0123456789abcdef01234567\`) mentioning ${packageName}.`,
+        `Ordinary non-SHA prose under B0 calling ${mcpToolName}.`,
         "```md",
         "## Example heading inside the historical section",
-        `Used ${serviceUnit}.`,
+        `| \`b.ts\` | ${serviceUnit} | x | y |`,
         "```",
         "### B14 — naming unification",
-        `Used ${packageName}.`,
+        `| \`c.ts\` | ${packageName} | x | y |`,
         "## Current behavior",
         `Use ${context}.`,
       ].join("\n"),
@@ -907,9 +910,11 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       [
         [".env.example", 1],
         [".pnpmfile.cjs", 1],
-        ["docs/handbook/fork-baseline.md", 11],
+        ["docs/handbook/fork-baseline.md", 10],
         ["docs/handbook/fork-baseline.md", 13],
+        ["docs/handbook/fork-baseline.md", 15],
         ["docs/handbook/fork-baseline.md", 2],
+        ["docs/handbook/fork-baseline.md", 7],
         ["docs/user/install.md", 1],
         ["pnpm-lock.yaml", 2],
         ["root-guide.txt", 1],
@@ -918,7 +923,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     );
   });
 
-  it("scans ndjson fixtures, VITE_T3CODE env, retired MCP tool names, specs, and later ledger sections", async () => {
+  it("scans ndjson fixtures, VITE_T3CODE env, retired MCP tool names, specs, active plans, and excludes completion/gitignore files", async () => {
     const { cli } = await loadModules();
     const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
       scan: unknown;
@@ -927,11 +932,34 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const viteT3codeEnv = ["VITE", "T3CODE", "RELAY_URL"].join("_");
     const mcpToolName = ["t3", "thread", "read"].join("_");
     const cardId = "B14";
+    const t3SshSecret = ["T3", "SSH", "AUTH", "SECRET"].join("_");
+    const t3EvalEnv = ["T3", "EVAL", "PORT"].join("_");
+    const t3E2eEnv = ["T3", "E2E", "MODE"].join("_");
+    const t3UninstallEnv = ["T3", "UNINSTALL", "RUNTIME"].join("_");
+    const t3SetEnv = ["T3", "SET"].join("_");
+    const t3PathEnv = ["T3", "PATH"].join("_");
+    const bareMcpName = ["'", "t3", "-code", "'"].join("");
     using fixture = createFixture({
+      ".gitignore": "*.ignored.md\n.do-it/worklog/\n",
       "apps/server/src/replay.ndjson": `{"tool":"${mcpToolName}"}\n`,
+      "apps/server/src/mcp/server.ts": `export const name = ${bareMcpName};\n`,
+      "packages/shared/src/appearance/themePalettes.ts": `export const id = ${bareMcpName};\n`,
+      "packages/shared/src/host/process/subprocessEnvironment.ts": `export const stripped = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
+      "apps/server/src/env-leak.ts": `export const leaked = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
       ".do-it/specs/architecture.md": `Set ${viteT3codeEnv} here.\nCall ${mcpToolName}.\nCard ${cardId} stays in specs.\n`,
-      ".do-it/plans/B14.md": `Audit ${viteT3codeEnv} and ${mcpToolName} here.\n`,
+      ".do-it/plans/backend/B5-active.md": `Active plan must not use ${viteT3codeEnv} or ${mcpToolName}.\n`,
+      ".do-it/plans/backend/B1-pi-only-runtime.md": [
+        "# B1",
+        "Active spec line.",
+        "## 完成记录",
+        `- Historical completion ledger ${viteT3codeEnv}.`,
+      ].join("\n"),
+      ".do-it/plans/backend/B14-exodus-naming-unification.md": `B14 mapping mentions ${viteT3codeEnv} and ${mcpToolName}.\n`,
+      ".do-it/worklog/notes.md": `Worklog mentions ${mcpToolName}.\n`,
+      "docs/scratch.ignored.md": `Ignored doc mentions ${mcpToolName}.\n`,
     });
+    runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
+    runGitInFixture(fixture.root, ["add", ".gitignore", "apps/server/src/replay.ndjson"]);
     const policy = fixture.writePolicy({
       scan: livePolicy.scan,
       ratchetOwners: {},
@@ -953,6 +981,28 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     expect(
       namingFindings.some(
         (f) =>
+          f.file === "apps/server/src/mcp/server.ts" &&
+          f.ruleId === "legacy-t3-code-mcp-server-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some((f) => f.file === "packages/shared/src/appearance/themePalettes.ts"),
+    ).toBe(false);
+    expect(
+      namingFindings.some(
+        (f) => f.file === "packages/shared/src/host/process/subprocessEnvironment.ts",
+      ),
+    ).toBe(false);
+    expect(
+      namingFindings
+        .filter(
+          (f) => f.file === "apps/server/src/env-leak.ts" && f.ruleId === "legacy-t3-env-prefix",
+        )
+        .map((f) => f.details?.token),
+    ).toEqual([t3SshSecret, t3EvalEnv, t3E2eEnv, t3UninstallEnv, t3SetEnv, t3PathEnv]);
+    expect(
+      namingFindings.some(
+        (f) =>
           f.file === ".do-it/specs/architecture.md" &&
           f.ruleId === "legacy-t3-env-prefix" &&
           f.details?.token === viteT3codeEnv,
@@ -968,7 +1018,27 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         (f) => f.file === ".do-it/specs/architecture.md" && f.ruleId === "backend-card-id",
       ),
     ).toBe(false);
-    expect(namingFindings.some((f) => f.file.startsWith(".do-it/plans/"))).toBe(false);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".do-it/plans/backend/B5-active.md" && f.ruleId === "legacy-t3-env-prefix",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".do-it/plans/backend/B5-active.md" && f.ruleId === "legacy-t3-mcp-tool-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".do-it/plans/backend/B1-pi-only-runtime.md" ||
+          f.file === ".do-it/plans/backend/B14-exodus-naming-unification.md" ||
+          f.file === ".do-it/worklog/notes.md" ||
+          f.file === "docs/scratch.ignored.md",
+      ),
+    ).toBe(false);
   });
 
   it("rejects @t3tools imports, closing prompt tags, T3_ACP env, multiline metrics, and regressions outside apps/packages/scripts", async () => {

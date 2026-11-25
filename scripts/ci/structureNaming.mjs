@@ -11,16 +11,23 @@ const lineNumberFromOffset = (text, index) => {
   return line;
 };
 
-const markdownSectionLines = (lines, headings) => {
+const markdownSectionLines = (lines, headings, options = {}) => {
   const ignored = new Set();
   if (!headings?.length) return ignored;
+  const patternRegexes = (options.patterns ?? []).map((p) => new RegExp(p));
   let sectionLevel = 0;
   let fence = "";
   for (const [index, line] of lines.entries()) {
+    let isFenceMarker = false;
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (marker) {
-      if (!fence) fence = marker[1];
-      else if (marker[1].startsWith(fence) && marker[2].trim() === "") fence = "";
+      if (!fence) {
+        fence = marker[1];
+        isFenceMarker = true;
+      } else if (marker[1].startsWith(fence) && marker[2].trim() === "") {
+        fence = "";
+        isFenceMarker = true;
+      }
     } else if (!fence) {
       const heading = /^ {0,3}(#{1,6})\s+/.exec(line);
       if (heading) {
@@ -32,7 +39,23 @@ const markdownSectionLines = (lines, headings) => {
         }
       }
     }
-    if (sectionLevel) ignored.add(index + 1);
+    if (sectionLevel) {
+      if (patternRegexes.length === 0) {
+        ignored.add(index + 1);
+      } else if (!fence && !isFenceMarker && patternRegexes.some((re) => re.test(line))) {
+        ignored.add(index + 1);
+      }
+    }
+  }
+  return ignored;
+};
+
+const matchingLineNumbers = (lines, patterns) => {
+  const ignored = new Set();
+  if (!patterns?.length) return ignored;
+  const regexes = patterns.map((p) => new RegExp(p));
+  for (const [index, line] of lines.entries()) {
+    if (regexes.some((re) => re.test(line))) ignored.add(index + 1);
   }
   return ignored;
 };
@@ -51,6 +74,7 @@ export const evaluateForbiddenIds = (graph, policy) => {
     description: entry.description ?? entry.id,
     regex: new RegExp(entry.pattern, entry.flags ?? "g"),
     codeOnly: entry.codeOnly ?? false,
+    paths: entry.paths ?? [],
     excludePaths: entry.excludePaths ?? [],
     ignoreLineRegexes: (entry.ignoreLinePatterns ?? []).map((p) => new RegExp(p)),
   }));
@@ -70,7 +94,10 @@ export const evaluateForbiddenIds = (graph, policy) => {
       relPath.startsWith(".do-it/") ||
       (isRootFile && (ext === ".md" || relPath === "pnpm-lock.yaml"));
     const applicable = compiled.filter(
-      (item) => !(namingOnly && item.codeOnly) && !matchesAnyGlob(relPath, item.excludePaths),
+      (item) =>
+        !(namingOnly && item.codeOnly) &&
+        (item.paths.length === 0 || matchesAnyGlob(relPath, item.paths)) &&
+        !matchesAnyGlob(relPath, item.excludePaths),
     );
     for (const item of applicable) {
       item.regex.lastIndex = 0;
@@ -89,7 +116,14 @@ export const evaluateForbiddenIds = (graph, policy) => {
     }
     const text = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8");
     const lines = text.split(/\r?\n/);
-    const ignoredLines = markdownSectionLines(lines, rule.ignoreMarkdownSections?.[relPath]);
+    const sectionRule = rule.ignoreMarkdownSectionLinePatterns?.[relPath];
+    const ignoredLines = new Set([
+      ...markdownSectionLines(lines, rule.ignoreMarkdownSections?.[relPath]),
+      ...markdownSectionLines(lines, sectionRule?.headings, {
+        patterns: sectionRule?.patterns ?? [],
+      }),
+      ...matchingLineNumbers(lines, rule.ignoreFileLinePatterns?.[relPath]),
+    ]);
     for (const item of applicable) {
       item.regex.lastIndex = 0;
       let match;

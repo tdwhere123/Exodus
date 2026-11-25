@@ -1,12 +1,12 @@
-# Install T3 Code
+# Install Exodus
 
-T3 Code runs coding agents on your computer and lets you control them from its
+Exodus runs coding agents on your computer and lets you control them from its
 desktop, web, or mobile app. Set up the machine where the agents will work first.
 
 ## Requirements
 
 You need an installed, authenticated provider before starting a thread. You can
-launch T3 Code and configure providers afterwards.
+launch Exodus and configure providers afterwards.
 
 ## Command line
 
@@ -59,88 +59,53 @@ the nightly train, run your installed `exodus` (for example `exodus connect`), n
 
 ### Intel Macs
 
-There is no `t3` executable for Intel Macs (the desktop app is available). To
-run a server there, build it from source with `vp`, which provides the Node version it needs
-([Install vp](../operations/development.md#first-checkout)):
+There is no `exodus` CLI release archive for Intel Macs (build from source instead).
+To run a server there, build it from a checkout of this repository with `vp`, which
+provides the Node version it needs ([Install vp](../operations/development.md#first-checkout)):
 
 ```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
+vp i && vp run build:desktop
 node apps/server/dist/bin.mjs
 ```
 
-`t3 update` and the background service do not apply to a server run this way;
-update it with `git pull` and a rebuild.
+`exodus update` and the background service do not apply to a server run this way;
+update it from your local checkout and rebuild.
 
 ## Desktop app
 
-Download a release from [GitHub Releases](https://github.com/pingdotgg/t3code/releases),
-or use a package manager:
-
-| Platform        | Install                                                      |
-| --------------- | ------------------------------------------------------------ |
-| Windows         | `winget install T3Tools.T3Code`                              |
-| Windows (Scoop) | `scoop install extras/t3code`                                |
-| macOS           | `brew install --cask t3-code`                                |
-| Debian, Ubuntu  | `sudo apt install ./T3-Code-*.deb`                           |
-| Nix             | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code` |
+Build a desktop artifact locally from this repository or install from your internal
+release mirror.
 
 ### Linux
 
-AppImage and `.deb` downloads are available for x86_64 and ARM64. Check your
+AppImage and `.deb` artifacts are supported for x86_64 and ARM64. Check your
 architecture with `uname -m`: for `x86_64`, choose a file ending in
 `x86_64.AppImage` or `amd64.deb`; for `aarch64`, choose `arm64.AppImage` or
 `arm64.deb`.
 
 To launch an AppImage, open a terminal in its download folder. Replace
-`T3-Code.AppImage` below with the exact filename you downloaded:
+`Exodus.AppImage` below with the exact filename you built:
 
 ```bash
-chmod +x ./T3-Code.AppImage
-./T3-Code.AppImage
+chmod +x ./Exodus.AppImage
+./Exodus.AppImage
 ```
 
-The `.deb` updates itself like the other desktop builds. It asks for your
-password to install each update. If your desktop has no password prompt, the
-update fails. Download the new `.deb` and install it the same way.
+### The `exodus` command
 
-### Nix (nixpkgs)
-
-T3 Code is maintained in [nixpkgs](https://github.com/NixOS/nixpkgs/tree/nixos-unstable/pkgs/by-name/t3/t3code).
-The command above installs from `nixos-unstable` and requires Nix 2.30 or later with
-`nix-command` and `flakes` enabled. Launch the desktop app with `t3code-desktop`;
-the package also includes the `t3` command.
-
-On NixOS, you can instead add the package to your system configuration, using
-a nixpkgs revision that includes `t3code`:
-
-```nix
-environment.systemPackages = [ pkgs.t3code ];
-```
-
-Apply the change with `sudo nixos-rebuild switch`. For Home Manager, add
-`pkgs.t3code` to `home.packages` and run `home-manager switch`.
-
-Update a profile installation with `nix profile upgrade t3code`. For NixOS or
-Home Manager, update your configuration's nixpkgs input or channel and rebuild.
-Nix manages both the desktop app and the bundled
-`t3` command; use Nix to update them instead of the in-app updater or `t3 update`.
-
-### The `t3` command
-
-The desktop app includes the `t3` command-line tool. A new install sets it up
+The desktop app includes the `exodus` command-line tool. A new install sets it up
 on first launch; after an update, or any time, choose **Install** next to
-**t3 command** in **Settings → About**. On macOS and Linux it adds a `t3` link
-in `~/.local/bin` (or `~/bin`); on Windows it adds the app's command folder to
+**exodus command** in **Settings → About**. On macOS and Linux it adds an `exodus`
+link in `~/.local/bin` (or `~/bin`); on Windows it adds the app's command folder to
 your `PATH`. Open a new terminal afterwards. If the folder is not on your
 `PATH`, **Add to PATH** on the Welcome page or in **Settings → About** adds one
 line to your shell's startup file. **Remove** takes it off, and the app does not
-add it again. If you already have another `t3`, it stays as it is.
+add it again. If you already have another `exodus`, it stays as it is.
 
 ### Windows Subsystem for Linux
 
 Choose a WSL distro in **Settings → Sharing & access** to run agents and projects
-there. Install Pi inside that distro. T3 Code installs its own
+there. Install Pi inside that distro. Exodus installs its own
 server runtime there automatically; the first launch after an app update can
 take longer.
 
@@ -149,41 +114,30 @@ take longer.
 With the desktop app already running on the same machine:
 
 ```bash
-t3 app
+exodus app
 ```
 
 This opens a new thread for the current directory, adding the project if needed.
-Pass a path, such as `t3 app ../my-project`, to open another directory. It requires
+Pass a path, such as `exodus app ../my-project`, to open another directory. It requires
 the desktop app, so a standalone server or an SSH session is not enough. If the
 command cannot reach the app, start or update the desktop app and try again.
 
 ### Drop a folder on the sidebar
 
 Drag one or more folders from Finder, Explorer, or your file manager onto the
-sidebar. Each one opens as a project on this computer, the same as `t3 app`.
+sidebar. Each one opens as a project on this computer, the same as `exodus app`.
 Files dropped on a thread still attach to that thread. Browsers do not share
 folder paths, so in the web app use **Add project** instead.
 
 ## Mobile app
 
-Install T3 Code from the
-[App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or
-[Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code).
-The phone connects to a server on another machine. Follow
+The mobile client connects to a server on another machine. Follow
 [remote access](./remote-access.md) to link it through T3 Connect or a pairing URL.
-
-Store links and QR codes are also available in **Settings → About → Mobile app**
-on web and desktop. The store apps work with both stable and Nightly servers. Test builds are optional:
-
-- **iPhone and iPad:** TestFlight is invite-only.
-- **Android:** download an APK from the
-  [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
 
 If the app crashes during launch, open Settings → Diagnostics on the next launch
 that succeeds. It lists startup crashes from the last 7 days with the error and
-component stack that store crash reports leave out. Copy the report and paste it
-into a GitHub issue. Error messages can quote values from the app, so read it over
-before sharing.
+component stack that store crash reports leave out. Copy the report and review
+it carefully before sharing, because error messages can quote values from the app.
 
 ## Providers
 
@@ -195,10 +149,10 @@ environment's machine, even when you connect from a phone or another computer.
 | -------- | -------------------------------------------------------------------------------------------------- |
 | Pi       | Install [Pi](./providers-pi.md#set-up-pi) with Node.js 22.19 or newer, then run `pi` and `/login`. |
 
-Pi must be on the server's `PATH`. If T3 Code cannot find it, set its **Binary
+Pi must be on the server's `PATH`. If Exodus cannot find it, set its **Binary
 path** in provider settings, especially when using a version manager.
 
-T3 Code warns when a provider version has known compatibility problems with your
+Exodus warns when a provider version has known compatibility problems with your
 release. Check **Settings → Providers** on that environment for the recommended
 version or range. When its package manager supports installing a specific version,
 you can install the recommendation there. Otherwise use Pi's installer on the
@@ -206,8 +160,8 @@ environment's machine. An unlisted version is unverified.
 
 When Pi is behind its latest release, its provider card shows the available
 version. **Update now** runs the installer that owns the CLI (Homebrew, mise, or
-a global npm, pnpm, Yarn, Bun, Volta, or Vite+ install), or `pi update` when T3
-Code cannot tell. T3 Code runs `mise upgrade` only for a tool your mise config
+a global npm, pnpm, Yarn, Bun, Volta, or Vite+ install), or `pi update` when Exodus
+cannot tell. Exodus runs `mise upgrade` only for a tool your mise config
 requests as `latest` when the provider's binary path is a mise shim or under the
 tool's `installs/<tool>/latest` link; update a pinned version, or a path into
 one version's directory, through mise yourself. Update a CLI installed with Nix
@@ -216,22 +170,22 @@ package manager offers, which can trail the npm release.
 
 Add another provider instance for a separate account or configuration. Each
 instance can have its own environment variables, such as API keys or a custom
-base URL. Mark secret values as sensitive; after saving, T3 Code does not display
+base URL. Mark secret values as sensitive; after saving, Exodus does not display
 their original values.
 
 For provider-specific setup and accounts, see [Pi](./providers-pi.md).
 
 ### Provider check timeouts
 
-If Pi works in its CLI but T3 Code reports a timeout while checking it, allow
-more time in the T3 server's environment. For example, give Pi readiness checks
+If Pi works in its CLI but Exodus reports a timeout while checking it, allow
+more time in the Exodus server's environment. For example, give Pi readiness checks
 60 seconds:
 
 ```bash
-EXODUS_PI_PROBE_TIMEOUT_MS=60000 t3 serve
+EXODUS_PI_PROBE_TIMEOUT_MS=60000 exodus serve
 ```
 
-For a remote environment, set this on the machine running the T3 server. Keep it
+For a remote environment, set this on the machine running the Exodus server. Keep it
 in your launcher or service configuration to retain it across updates, then
 restart the server. For systemd, add
 `Environment=EXODUS_PI_PROBE_TIMEOUT_MS=60000` under `[Service]` in a service
@@ -258,4 +212,4 @@ shutdown limits keep their existing behavior.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
 - [Running in the background](./background-service.md): keep a host available.
-- [Updating T3 Code](./updating.md): update the app and connected servers.
+- [Updating Exodus](./updating.md): update the app and connected servers.

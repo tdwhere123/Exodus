@@ -1,7 +1,7 @@
 # Installs the T3 Code CLI from a GitHub Release archive on Windows. Needs
 # only PowerShell 5.1+; no Node, npm, or compiler.
 #
-#   irm https://t3.codes/install.ps1 | iex
+#   EXODUS_RELEASE_BASE_URL=<mirror-url> .\scripts\distribution\install.ps1
 #
 # Environment:
 #   EXODUS_CHANNEL           release train to follow: stable, nightly, or preview
@@ -12,7 +12,7 @@
 #   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
 #
 # The archive is unpacked into $EXODUS_HOME\runtime\versions\<version>, the
-# same layout `t3 service install` uses, so the service reuses this download.
+# same layout `exodus service install` uses, so the service reuses this download.
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -182,7 +182,7 @@ if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
     } catch {
       $status = $_.Exception.Response.StatusCode.value__
       if ($status -eq 404) {
-        Fail "t3 $version has no release archive for win32-$arch; releases before the self-contained CLI can only be installed with 'npm install -g t3@$version'"
+        Fail "exodus $version has no release archive for win32-$arch; try installing with 'npm install -g @exodus/cli@$version'"
       }
       throw
     }

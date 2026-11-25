@@ -1,3 +1,4 @@
+import { PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE } from "@exodus/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createPreviewStreamClient, type PreviewStreamControl } from "./serverBrowserStream.ts";
@@ -189,5 +190,32 @@ describe("preview stream agent pointer", () => {
       y: 50,
       sequence: 2,
     });
+  });
+});
+
+describe("preview stream host setup close fallback", () => {
+  beforeEach(() => vi.stubGlobal("WebSocket", FakeSocket));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("falls back to the Exodus CLI setup command when close reason is unparseable", () => {
+    const onHostSetup = vi.fn();
+    const client = createPreviewStreamClient(target, {
+      onFrame: vi.fn(),
+      onHostSetup,
+      onViewport: vi.fn(),
+      onConnectedChange: vi.fn(),
+      onUnauthorized: vi.fn(),
+    });
+    FakeSocket.current.dispatchEvent(
+      Object.assign(new Event("close"), {
+        code: PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+        reason: "not-json",
+      }),
+    );
+    expect(onHostSetup).toHaveBeenCalledExactlyOnceWith({
+      need: "sandbox",
+      command: "sudo npx @exodus/cli browser setup",
+    });
+    client.stop();
   });
 });

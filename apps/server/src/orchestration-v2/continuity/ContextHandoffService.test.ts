@@ -94,6 +94,10 @@ it.layer(layerTest)("ContextHandoffService legacy import", (it) => {
 
       assert.equal(handoff.strategy, "manual_context");
       assert.deepStrictEqual(handoff.fromProviderThreadIds, []);
+      assert.include(
+        handoff.summaryText,
+        "Imported conversation history from the previous Exodus orchestrator.",
+      );
       assert.include(handoff.summaryText, "What did we decide?");
       assert.include(handoff.summaryText, "keep the migration lightweight");
     }),
