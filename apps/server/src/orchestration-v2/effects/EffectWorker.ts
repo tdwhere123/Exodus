@@ -20,6 +20,7 @@ import {
   orchestrationEffectQueueWait,
 } from "../../observability/Metrics.ts";
 import * as RunFinalizationService from "../execution/RunFinalizationService.ts";
+import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ResourceCleanupService from "../reactions/ResourceCleanupService.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
@@ -33,6 +34,7 @@ import * as ThreadManagementService from "../threads/ThreadManagementService.ts"
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import { continueRestartedRun } from "../reactions/RestartContinuation.ts";
 import { dispatchNative } from "../../exodus/effects/DispatchEffect.ts";
+import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
@@ -90,23 +92,11 @@ export class OrchestrationEffectExecutorV2 extends Context.Service<
   OrchestrationEffectExecutorV2Shape
 >()("@exodus/server/orchestration-v2/effects/EffectWorker/OrchestrationEffectExecutorV2") {}
 
-export const layerExecutor: Layer.Layer<
-  OrchestrationEffectExecutorV2,
-  never,
-  | ProviderSessionManager.ProviderSessionManagerV2
-  | RunFinalizationService.RunFinalizationService
-  | CheckpointRollbackService.CheckpointRollbackServiceV2
-  | ProviderTurnControlService.ProviderTurnControlServiceV2
-  | ProviderTurnStartService.ProviderTurnStartServiceV2
-  | RuntimeRequestService.RuntimeRequestServiceV2
-  | ThreadTitleRegenerationService.ThreadTitleRegenerationService
-  | ThreadManagementService.ThreadManagementService
-  | ProjectionStore.ProjectionStoreV2
-  | ServerSettings.ServerSettingsService
-> = Layer.effect(
+export const layerExecutor = Layer.effect(
   OrchestrationEffectExecutorV2,
   Effect.gen(function* () {
     const runFinalization = yield* RunFinalizationService.RunFinalizationService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const resourceCleanup = yield* ResourceCleanupService.ResourceCleanupService;
     const checkpointRollback = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -117,6 +107,11 @@ export const layerExecutor: Layer.Layer<
       yield* ThreadTitleRegenerationService.ThreadTitleRegenerationService;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const reconcileSteers = reconcileInterruptedSteers.bind(
+      undefined,
+      orchestrator,
+      projectionStore,
+    );
     const settings = yield* ServerSettings.ServerSettingsService;
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
@@ -256,6 +251,7 @@ export const layerExecutor: Layer.Layer<
                 providerSessionId: request.providerSessionId,
                 providerThreadId: request.providerThreadId,
                 providerTurnId: request.providerTurnId,
+                interruptCommandId: effect.commandId,
                 ...(request.subagent === undefined
                   ? {}
                   : {
@@ -290,6 +286,13 @@ export const layerExecutor: Layer.Layer<
                     ),
                   () => Effect.succeed({ unresponsive: false, outcome: undefined } as const),
                 ),
+                Effect.tap(({ outcome }) =>
+                  reconcileSteers(
+                    effect,
+                    request,
+                    outcome && "unreadMessageIds" in outcome ? outcome : undefined,
+                  ),
+                ),
                 Effect.andThen(({ unresponsive, outcome }) =>
                   unresponsive
                     ? threads.dispatch({
@@ -299,12 +302,14 @@ export const layerExecutor: Layer.Layer<
                         providerThreadId: request.providerThreadId,
                         providerTurnId: request.providerTurnId,
                       })
-                    : request.subagent !== undefined && outcome === undefined
+                    : request.subagent !== undefined && (!outcome || !("completedAt" in outcome))
                       ? Effect.void
                       : threads.dispatch({
                           type: "thread.background-work.settle",
                           commandId: CommandId.make(`${effect.id}:background-work-settled`),
-                          ...(request.subagent === undefined || outcome === undefined
+                          ...(request.subagent === undefined ||
+                          !outcome ||
+                          !("completedAt" in outcome)
                             ? {}
                             : {
                                 subagent: {

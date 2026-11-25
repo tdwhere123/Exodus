@@ -1,4 +1,4 @@
-import type { OrchestrationV2HistoricalMessage } from "@exodus/contracts";
+import type { CommandId, OrchestrationV2HistoricalMessage } from "@exodus/contracts";
 import {
   ChatAttachment,
   CheckpointId,
@@ -650,7 +650,12 @@ export interface ProviderAdapterV2InterruptInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly providerTurnId: ProviderTurnId;
   readonly requestRuntimeRestart?: boolean;
+  readonly interruptCommandId?: CommandId;
 }
+
+export type ProviderAdapterV2SteerClear =
+  | { readonly status: "cleared"; readonly unreadMessageIds: ReadonlyArray<MessageId> }
+  | { readonly status: "unknown" };
 
 export interface ProviderAdapterV2RuntimeRequestResponseInput {
   readonly requestId: RuntimeRequestId;
@@ -735,11 +740,7 @@ export interface ProviderAdapterV2SessionRuntime {
     providerThread: OrchestrationV2ProviderThread,
     options?: { readonly includeSubagents?: boolean },
   ) => Effect.Effect<boolean>;
-  /**
-   * Set only if all session background tasks and tool calls end with its process. Releasing the
-   * session then clears its task roster and interrupts its open tool calls; otherwise threads
-   * must keep Waiting.
-   */
+  /** Process release clears the task roster and interrupts open tool calls when all work ends with it. */
   readonly backgroundTasksEndWithProcess?: true;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
@@ -800,10 +801,7 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly taskId: string;
   }) => Effect.Effect<void, ProviderAdapterV2Error>;
-  /**
-   * Marks or unmarks background tasks the agent will resume from, using the ids the agent saw.
-   * Ids not running on this provider thread come back unmatched and change nothing.
-   */
+  /** Updates tasks the agent will resume from. IDs absent from this thread come back unmatched. */
   readonly awaitBackgroundTasks?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly taskIds: ReadonlyArray<string>;
@@ -811,7 +809,7 @@ export interface ProviderAdapterV2SessionRuntime {
   }) => Effect.Effect<{ readonly matched: ReadonlyArray<string> }, ProviderAdapterV2Error>;
   readonly interruptTurn: (
     input: ProviderAdapterV2InterruptInput,
-  ) => Effect.Effect<void, ProviderAdapterV2Error>;
+  ) => Effect.Effect<void | ProviderAdapterV2SteerClear, ProviderAdapterV2Error>;
   readonly stopSubagent?: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly nativeTaskId: string;

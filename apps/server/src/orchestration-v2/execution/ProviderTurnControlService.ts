@@ -3,6 +3,7 @@ import { readExecutionSnapshot } from "../../exodus/runtime/executionSnapshots.t
 import * as SqlClient from "effect/sql/SqlClient";
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 import {
+  type CommandId,
   MessageId,
   type ModelSelection,
   type NodeId,
@@ -64,8 +65,11 @@ export interface ProviderTurnControlServiceV2Shape {
     readonly providerSessionId: ProviderSessionId;
     readonly providerThreadId: ProviderThreadId;
     readonly providerTurnId: ProviderTurnId;
+    readonly interruptCommandId?: CommandId;
   }) => Effect.Effect<
-    void | ProviderAdapter.ProviderAdapterV2SubagentOutcome,
+    | void
+    | ProviderAdapter.ProviderAdapterV2SubagentOutcome
+    | ProviderAdapter.ProviderAdapterV2SteerClear,
     ProviderTurnControlError
   >;
   readonly steer: (input: {
@@ -313,11 +317,14 @@ export const layer: Layer.Layer<
             });
           }
           // Settled turns still reach adapters, which alone know whether background work remains.
-          yield* session.value
+          const clear = yield* session.value
             .interruptTurn({
               providerThread: loaded.providerThread,
               providerTurnId: loaded.providerTurn.id,
               requestRuntimeRestart: true,
+              ...(input.interruptCommandId === undefined
+                ? {}
+                : { interruptCommandId: input.interruptCommandId }),
             })
             .pipe(
               Effect.catchTags({
@@ -342,6 +349,7 @@ export const layer: Layer.Layer<
               ...(runAttemptId === null ? {} : { attemptId: runAttemptId }),
             }).pipe(Effect.timeoutOption("2 seconds"));
           }
+          return clear;
         },
         (effect, input) =>
           effect.pipe(

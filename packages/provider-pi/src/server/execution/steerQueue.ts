@@ -1,0 +1,159 @@
+import type { MessageId } from "@exodus/contracts";
+import type { ProviderAdapterV2SteerClear } from "@exodus/provider-core/server/ProviderAdapter";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import {
+  piRecordField,
+  piRecordString,
+  type PiRpcConnection,
+  type PiRpcRecord,
+} from "../protocol/rpc.ts";
+
+const lanes = ["steering", "followUp"] as const;
+type Lane = (typeof lanes)[number];
+type NativeQueues = Record<Lane, ReadonlyArray<string>>;
+type Steer = { readonly messageId: MessageId; readonly text: string; readonly hasImages: boolean };
+const unknown = { status: "unknown" } as const;
+
+function texts(value: unknown): value is ReadonlyArray<string> {
+  return Array.isArray(value) && value.every((text) => typeof text === "string");
+}
+
+function readQueues(value: unknown): NativeQueues | undefined {
+  const steering = piRecordField(value, "steering");
+  const followUp = piRecordField(value, "followUp");
+  if (texts(steering) && texts(followUp)) return { steering, followUp };
+}
+
+export class PiSteerQueue {
+  private native: NativeQueues = { steering: [], followUp: [] };
+  private readonly additions = { steering: 0, followUp: 0 };
+  private readonly acknowledgments = { steering: 0, followUp: 0 };
+  private readonly unread: Record<Lane, Array<Steer>> = { steering: [], followUp: [] };
+  private readonly acknowledgedIds = new Set<MessageId>();
+  private removed: { readonly lane: Lane; readonly text: string } | undefined;
+  private uncertain = false;
+  private clearing:
+    | { readonly id: string; readonly reply: Deferred.Deferred<ProviderAdapterV2SteerClear> }
+    | undefined;
+
+  observe(event: PiRpcRecord) {
+    const queues = readQueues(event);
+    if (queues === undefined) return;
+    for (const lane of lanes) {
+      const before = this.native[lane];
+      const after = queues[lane];
+      this.additions[lane] += Math.max(0, after.length - before.length);
+      // Pi removes one entry before each user message_start, before normalizing images.
+      const head = before[0];
+      if (
+        head !== undefined &&
+        before.length === after.length + 1 &&
+        after.every((text, index) => text === before[index + 1])
+      ) {
+        this.removed = { lane, text: head };
+      }
+    }
+    this.native = queues;
+  }
+
+  acknowledge(messageId: MessageId, prompt: PiRpcRecord, response: PiRpcRecord) {
+    if (typeof response["id"] !== "string") {
+      this.uncertain = true;
+      return false;
+    }
+    if (response["success"] === false) return false;
+    const disposition = piRecordString(response["data"], "disposition");
+    if (response["success"] === true && (disposition === "started" || disposition === "handled"))
+      return false;
+    const lane = prompt["streamingBehavior"] === "followUp" ? "followUp" : "steering";
+    const text = prompt["message"];
+    if (response["success"] !== true || disposition !== "queued" || typeof text !== "string") {
+      this.uncertain = true;
+      return false;
+    }
+    if (this.acknowledgedIds.has(messageId)) {
+      this.uncertain = true;
+      return false;
+    }
+    this.acknowledgedIds.add(messageId);
+    this.acknowledgments[lane]++;
+    this.unread[lane].push({ messageId, text, hasImages: Array.isArray(prompt["images"]) });
+    return true;
+  }
+
+  consume(message: unknown): MessageId | undefined {
+    const removed = this.removed;
+    this.removed = undefined;
+    if (removed === undefined) return;
+    const { lane, text } = removed;
+    const head = this.unread[lane][0];
+    const content = piRecordField(message, "content");
+    const deliveredText =
+      typeof content === "string"
+        ? content
+        : Array.isArray(content)
+          ? piRecordString(content[0], "text")
+          : undefined;
+    if (
+      this.additions[lane] === this.acknowledgments[lane] &&
+      head?.text === text &&
+      (deliveredText === text || (head.hasImages && deliveredText?.startsWith(`${text}\n\n`)))
+    ) {
+      return this.unread[lane].shift()?.messageId;
+    }
+  }
+
+  remaining(): ReadonlyArray<MessageId> {
+    return lanes.flatMap((lane) => this.unread[lane].map(({ messageId }) => messageId));
+  }
+
+  // Keep the reply in Pi's event stream so earlier queue changes and prompt acks are applied first.
+  clear = Effect.fn("PiAdapter.clearNativeQueue")(function* (
+    this: PiSteerQueue,
+    connection: PiRpcConnection,
+    id: string,
+  ) {
+    if (this.clearing !== undefined) return unknown;
+    const reply = yield* Deferred.make<ProviderAdapterV2SteerClear>();
+    this.clearing = { id: `clear-queue:${id}`, reply };
+    return yield* connection.send({ type: "clear_queue", id: this.clearing.id }).pipe(
+      Effect.andThen(Deferred.await(reply)),
+      Effect.timeoutOption("2 seconds"),
+      Effect.map((result) => Option.getOrUndefined(result) ?? unknown),
+      Effect.orElseSucceed(() => unknown),
+    );
+  });
+
+  acceptClearReply(event: PiRpcRecord, hasPendingPrompt: () => boolean) {
+    const clear = this.clearing;
+    if (clear === undefined || event["id"] !== clear.id) return;
+    const queues =
+      event["command"] === "clear_queue" && event["success"] === true
+        ? readQueues(event["data"])
+        : undefined;
+    const unreadMessageIds = this.remaining();
+    const proven =
+      queues !== undefined &&
+      !this.uncertain &&
+      !hasPendingPrompt() &&
+      lanes.every((lane) => {
+        // A native-only lane carries no application identities. Mixed ownership in an
+        // application lane is ambiguous even when native and application text is identical.
+        if (this.acknowledgments[lane] === 0) return true;
+        const queued = this.unread[lane];
+        return (
+          this.additions[lane] === this.acknowledgments[lane] &&
+          queued.length === queues[lane].length &&
+          queued.every(({ text }, index) => text === queues[lane][index])
+        );
+      });
+    this.removed = undefined;
+    const outcome: ProviderAdapterV2SteerClear = proven
+      ? { status: "cleared", unreadMessageIds }
+      : unknown;
+    return Deferred.succeed(clear.reply, outcome);
+  }
+}

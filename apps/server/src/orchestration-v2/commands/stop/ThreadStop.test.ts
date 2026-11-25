@@ -1979,7 +1979,10 @@ it.effect.each([
                   });
                 }),
               steerTurn: () => Effect.die("unused"),
-              interruptTurn: (interrupt) => Effect.sync(() => interrupted.push(interrupt)),
+              interruptTurn: (interrupt) =>
+                Effect.sync(() => {
+                  interrupted.push(interrupt);
+                }),
               respondToRuntimeRequest: () => Effect.die("unused"),
               readThreadSnapshot: () => Effect.die("unused"),
               rollbackThread: () => Effect.die("unused"),

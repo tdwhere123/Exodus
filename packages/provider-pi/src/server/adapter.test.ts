@@ -4,6 +4,7 @@ import {
   CheckpointId,
   ChatAttachmentId,
   EnvironmentId,
+  MessageId,
   NodeId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -194,11 +195,12 @@ interface FakePi {
   /** Pi before 0.99 acknowledges prompts without a disposition. */
   readonly omitPromptDisposition: () => void;
   readonly queueStats: (data: unknown) => void;
-  /** Pi before 0.84.4 answers clear_queue as an unknown command. */
   readonly setClearQueue: (
     result:
       | { readonly steering: ReadonlyArray<string>; readonly followUp: ReadonlyArray<string> }
-      | "unknown_command",
+      | "failed"
+      | "lost"
+      | "malformed",
   ) => void;
   readonly closeStdout: Effect.Effect<void>;
   readonly lastSpawn: () => {
@@ -365,9 +367,9 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
         serviceTier = null;
         return { ...base, data: { text: "Hello pi", cancelled: false } };
       case "clear_queue":
-        return clearQueue === "unknown_command"
-          ? { ...base, success: false, error: "Unknown command: clear_queue" }
-          : { ...base, data: clearQueue };
+        if (clearQueue === "lost") return null;
+        if (clearQueue === "failed") return { ...base, success: false, error: "Queue unavailable" };
+        return { ...base, data: clearQueue === "malformed" ? { steering: [] } : clearQueue };
       default:
         return base;
     }
@@ -6366,59 +6368,132 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect.each([
-    {
-      pi: "clears its native queue",
-      clearQueue: { steering: ["Use the other file", ""], followUp: ["Then summarize"] },
-      notices: [
-        "Stop cleared 3 queued messages Pi had not read:\n\nUse the other file\n\nThen summarize",
-      ],
-    },
-    { pi: "predates clear_queue", clearQueue: "unknown_command", notices: [] },
-  ] as const)("Stop aborts and retires Pi when it $pi", ({ clearQueue, notices }) =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      fake.setClearQueue(clearQueue);
-      const { runtime, takeEvent } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      yield* startTurn(runtime, providerThread);
-      yield* fake.takeRequest("prompt");
-      yield* fake.emit({ type: "agent_start" });
-      const runningTurn = yield* takeEvent(
-        (event) =>
-          event.type === "provider_turn.updated" && event.providerTurn.status === "running",
-      );
-      const providerTurnId =
-        runningTurn.type === "provider_turn.updated" ? runningTurn.providerTurn.id : undefined;
-      assert.isDefined(providerTurnId);
-
-      yield* runtime.interruptTurn({
-        providerThread,
-        providerTurnId: providerTurnId!,
-        requestRuntimeRestart: true,
-      });
-      yield* fake.takeRequest("abort");
-      assert.deepEqual(
-        fake
-          .allRequests()
-          .map((request) => request["type"])
-          .filter((type) => type === "clear_queue" || type === "abort"),
-        ["clear_queue", "abort"],
-      );
-      const emitted: Array<string> = [];
-      yield* takeEvent((event) => {
-        if (event.type === "turn_item.updated" && event.turnItem.type === "system_notice")
-          emitted.push(event.turnItem.message);
-        return (
-          event.type === "provider_session.updated" && event.providerSession.status === "stopped"
+  it.live.each(["queued", "consumed", "failed", "lost", "malformed", "mismatch"] as const)(
+    "reports exact unread steer IDs on Stop when clear evidence is %s",
+    (scenario) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const runningTurn = yield* takeEvent(
+          (event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.status === "running",
         );
-      });
-      assert.deepEqual<ReadonlyArray<string>>(emitted, notices);
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+        const providerTurnId =
+          runningTurn.type === "provider_turn.updated"
+            ? runningTurn.providerTurn.id
+            : assert.fail();
+        const host = yield* ProviderHost.ProviderHost;
+        const fs = yield* FileSystem.FileSystem;
+        const image: ChatAttachment = {
+          id: ChatAttachmentId.make("steered-image"),
+          type: "image",
+          name: "image.png",
+          mimeType: "image/png",
+          sizeBytes: 3,
+        };
+        yield* fs.writeFile(host.resolveAttachmentPath(image)!, new Uint8Array([1, 2, 3]));
+        const messages = [
+          { messageId: MessageId.make("same-first"), text: "Same", attachments: [] },
+          { messageId: MessageId.make("same-second"), text: "Same", attachments: [] },
+          { messageId: MessageId.make("plain"), text: "Check this too", attachments: [] },
+          { messageId: MessageId.make("image-only"), text: "", attachments: [image] },
+        ];
+        const steering: string[] = [];
+        const followUp = ["Same", ""];
+        yield* fake.emit({ type: "queue_update", steering, followUp });
+        for (const message of messages) {
+          fake.deferNextLifecycle("prompt");
+          yield* runtime.steerTurn({
+            threadId: THREAD_ID,
+            runId: RunId.make("run:thread-pi-test:1"),
+            providerThread,
+            providerTurnId,
+            message: { ...message, createdBy: "user", creationSource: "web" },
+          });
+          const prompt = yield* fake.takeRequest("prompt");
+          assert.isString(prompt["message"]);
+          steering.push(String(prompt["message"]));
+          if (message.text === "") {
+            assert.deepEqual(prompt["images"], [
+              { type: "image", data: "AQID", mimeType: "image/png" },
+            ]);
+          }
+          yield* fake.emit({ type: "queue_update", steering, followUp });
+          yield* fake.emit({
+            type: "response",
+            command: "prompt",
+            id: prompt["id"],
+            success: true,
+            data: { disposition: "queued" },
+          });
+          assert.deepInclude(yield* takeEvent((event) => event.type === "steer.updated"), {
+            messageId: message.messageId,
+            status: "pending",
+          });
+        }
+
+        if (scenario === "consumed") {
+          const consumed = steering.shift();
+          yield* fake.emit({ type: "queue_update", steering, followUp });
+          yield* fake.emit({ type: "message_start", message: { role: "user", content: consumed } });
+          assert.deepInclude(yield* takeEvent((event) => event.type === "steer.updated"), {
+            messageId: messages[0]!.messageId,
+            status: "completed",
+          });
+        }
+        const proven = scenario === "queued" || scenario === "consumed";
+        fake.setClearQueue(
+          proven
+            ? { steering, followUp }
+            : scenario === "mismatch"
+              ? { steering: steering.slice(1), followUp }
+              : scenario,
+        );
+        const result = yield* runtime.interruptTurn({
+          providerThread,
+          providerTurnId,
+          requestRuntimeRestart: true,
+        });
+        assert.deepEqual(
+          result,
+          proven
+            ? {
+                status: "cleared",
+                unreadMessageIds: messages
+                  .slice(scenario === "consumed" ? 1 : 0)
+                  .map(({ messageId }) => messageId),
+              }
+            : { status: "unknown" },
+        );
+        yield* fake.takeRequest("abort");
+        assert.deepEqual(
+          fake
+            .allRequests()
+            .map((request) => request["type"])
+            .filter((type) => type === "clear_queue" || type === "abort"),
+          ["clear_queue", "abort"],
+        );
+        const emitted: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+        yield* takeEvent((event) => {
+          if (
+            event.type === "steer.updated" ||
+            (event.type === "turn_item.updated" && event.turnItem.type === "system_notice")
+          )
+            emitted.push(event);
+          return (
+            event.type === "provider_session.updated" && event.providerSession.status === "stopped"
+          );
+        });
+        assert.deepEqual(emitted, []);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("stops active retry progress when the turn is interrupted", () =>
@@ -6898,62 +6973,6 @@ describe("PiAdapterV2", () => {
       yield* fake.closeStdout;
       const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
       assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "interrupted");
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
-  it.effect.each([
-    { outcome: "Pi reads it", status: "completed" },
-    { outcome: "Stop clears it unread", status: "cancelled" },
-  ] as const)("reports a queued steer unread until $outcome", ({ status }) =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      fake.setClearQueue({ steering: ["Steer behind a command"], followUp: [] });
-      fake.setStreaming(false);
-      const { runtime, takeEvent } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      yield* startTurn(runtime, providerThread);
-      yield* fake.takeRequest("prompt");
-      const running = yield* takeEvent(
-        (event) =>
-          event.type === "provider_turn.updated" && event.providerTurn.status === "running",
-      );
-      const providerTurnId =
-        running.type === "provider_turn.updated" ? running.providerTurn.id : undefined;
-      assert.isDefined(providerTurnId);
-      fake.setStreaming(true);
-      yield* fake.emit({ type: "agent_start" });
-
-      const messageId = "message:thread-pi-test:queued-steer" as never;
-      yield* runtime.steerTurn({
-        threadId: THREAD_ID,
-        runId: RunId.make("run:thread-pi-test:1"),
-        providerThread,
-        providerTurnId: providerTurnId!,
-        message: {
-          messageId,
-          text: "Steer behind a command",
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-        },
-      });
-      const queued = yield* takeEvent((event) => event.type === "steer.updated");
-      assert.deepInclude(queued, { messageId, status: "pending" });
-
-      if (status === "completed") {
-        yield* fake.emit({ type: "message_start", message: { role: "user" } });
-      } else {
-        yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurnId! });
-        yield* fake.takeRequest("abort");
-        fake.setStreaming(false);
-        yield* fake.emit({ type: "agent_settled", aborted: true });
-      }
-      const settled = yield* takeEvent((event) => event.type === "steer.updated");
-      assert.deepInclude(settled, { messageId, status });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

@@ -15,6 +15,7 @@ import * as CheckpointCapture from "../checkpoints/CheckpointCaptureService.ts";
 import * as CheckpointRollback from "../checkpoints/CheckpointRollbackService.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as EffectWorker from "../effects/EffectWorker.ts";
+import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderSessions from "../sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControl from "./ProviderTurnControlService.ts";
@@ -89,6 +90,7 @@ it.effect.each([
     Layer.provide(
       Layer.mergeAll(
         finalization,
+        Layer.mock(Orchestrator.OrchestratorV2)({}),
         Layer.mock(ProviderSessions.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControl.ProviderTurnControlServiceV2)({}),
         Layer.mock(CheckpointRollback.CheckpointRollbackServiceV2)({}),

@@ -79,7 +79,7 @@ export function emitSteerStatus(
   emit: PiTurnProjectionContext["emit"],
   turn: PiTurnProjectionTarget,
   messageId: MessageId,
-  status: "pending" | "completed" | "cancelled",
+  status: "pending" | "completed",
 ) {
   return emit({
     type: "steer.updated",

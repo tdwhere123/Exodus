@@ -35,6 +35,7 @@ import * as CheckpointService from "../checkpoints/CheckpointService.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
+import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as RunFinalizationService from "../execution/RunFinalizationService.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "../execution/ProviderTurnControlService.ts";
@@ -174,6 +175,7 @@ function layerExecutorFor(input: {
     Layer.provide(
       Layer.mergeAll(
         layerDependencies,
+        Layer.mock(Orchestrator.OrchestratorV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(input.threads ?? {}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         ServerSettings.layerTest(
@@ -188,27 +190,39 @@ it.effect.each([
   {
     name: "settles a stopped run when its adapter has already lost the native turn",
     unresponsive: false,
+    unknownClear: false,
     dispatched: ["thread.background-work.settle"],
   },
   {
     name: "leaves the run running and flags the Stop when the provider never confirms it",
     unresponsive: true,
+    unknownClear: false,
     dispatched: ["thread.interrupt.unresponsive"],
   },
-])("$name", ({ unresponsive, dispatched }) =>
+  {
+    name: "settles the Stop without reconciling an unknown native clear",
+    unresponsive: false,
+    unknownClear: true,
+    dispatched: ["thread.background-work.settle"],
+  },
+])("$name", ({ unresponsive, unknownClear, dispatched }) =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
+    const effect = restartEffect(now, { type: "detach" });
     const events = yield* Ref.make<ReadonlyArray<string>>([]);
     const layer = layerExecutorFor({
       events,
-      interrupt: () =>
-        new ProviderTurnControlService.ProviderTurnControlError({
+      interrupt: ({ interruptCommandId }) => {
+        assert.equal(interruptCommandId, effect.commandId);
+        if (unknownClear) return Effect.succeed({ status: "unknown" as const });
+        return new ProviderTurnControlService.ProviderTurnControlError({
           threadId,
           operation: "interrupt",
           providerTurnId,
           ...(unresponsive ? { unresponsive } : {}),
           cause: unresponsive ? "Timed out." : "Provider turn is not active.",
-        }),
+        });
+      },
       threads: {
         dispatch: (command) =>
           Ref.update(events, (current) => [...current, command.type]).pipe(
@@ -219,7 +233,7 @@ it.effect.each([
     yield* Effect.gen(function* () {
       const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
       yield* executor.execute({
-        ...restartEffect(now, { type: "detach" }),
+        ...effect,
         request: {
           type: "provider-turn.interrupt",
           providerSessionId: oldSessionId,

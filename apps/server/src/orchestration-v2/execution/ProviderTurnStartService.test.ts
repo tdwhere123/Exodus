@@ -80,6 +80,7 @@ import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegener
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
+import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ProviderTurnStart from "./ProviderTurnStartService.ts";
@@ -1451,6 +1452,7 @@ function layerStartEffectWorker(
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
+        Layer.mock(Orchestrator.OrchestratorV2)({}),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)(control),
         Layer.mock(RunFinalizationService.RunFinalizationService)({}),

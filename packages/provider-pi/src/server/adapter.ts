@@ -31,6 +31,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { parsePiCompactCommand } from "./protocol/commands.ts";
+import { PiSteerQueue } from "./execution/steerQueue.ts";
 import { resolvePiInstanceEnvironment } from "./execution/usage.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
@@ -269,8 +270,7 @@ interface ActivePiTurn {
   activeProviderRetry: PiProviderRetryState | null;
   failure: ReturnType<typeof makeProviderFailure> | null;
   rejectedPromptFailure: ReturnType<typeof makeProviderFailure> | null;
-  /** Steers Pi queued in send order; it reads them at a step boundary, after running tools return. */
-  readonly unreadSteers: Array<MessageId>;
+  readonly steerQueue: PiSteerQueue;
   stopTreeRefs?: PiTurnTreeRefs | null;
   /** The provider/model Pi reported on its latest assistant message. */
   reportedModel?: string;
@@ -408,6 +408,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       // Pi can settle immediately after dialog response; serialize so terminal cannot overtake request resolution.
       const sessionEventPermit = yield* Semaphore.make(1);
       let threadState: PiThreadState | null = null;
+      let clearingTurn: ActivePiTurn | null = null;
       let registrationAttempted = initialSessionPath !== undefined;
       let registrationInProgress = false;
       let lastNativeThreadId: string | null = initialSessionPath ?? null;
@@ -769,39 +770,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         });
       });
 
-      // Abort leaves queued steers and follow-ups for Pi's next prompt, and Pi before 0.86 starts them
-      // as soon as abort lands, so Stop clears them first. Pi before 0.84.4 rejects clear_queue.
-      const clearNativeQueue = Effect.fnUntraced(function* (turn: ActivePiTurn) {
-        const cleared = yield* request({ type: "clear_queue" }, 2_000).pipe(
-          Effect.map((data) =>
-            ["steering", "followUp"].flatMap((key) => {
-              const texts = recordField(data, key);
-              return Array.isArray(texts)
-                ? texts.filter((text): text is string => typeof text === "string")
-                : [];
-            }),
-          ),
-          Effect.orElseSucceed((): ReadonlyArray<string> => []),
-        );
-        if (cleared.length === 0) return;
-        yield* sessionEventPermit.withPermits(1)(
-          threadState?.activeTurn === turn
-            ? emitSystemNotice(
-                projectionCtx,
-                turn,
-                `queue-cleared:${turn.providerTurn.id}`,
-                [
-                  `Stop cleared ${cleared.length} queued ${cleared.length === 1 ? "message" : "messages"} Pi had not read:`,
-                  // Image-only messages come back as empty text.
-                  ...cleared.filter((text) => text.length > 0),
-                ]
-                  .join("\n\n")
-                  .slice(0, 2_000),
-              )
-            : Effect.void,
-        );
-      });
-
       const handleExtensionUiRequest = Effect.fnUntraced(function* (event: PiRpcRecord) {
         const method = recordString(event, "method");
         const nativeRequestId = recordString(event, "id");
@@ -1005,10 +973,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           }
         }
         yield* cancelPendingPrompts(completedAt);
-        // Stop clears Pi's queue, so an unread steer was dropped; otherwise Pi read it before settling.
-        for (const messageId of turn.unreadSteers.splice(0)) {
-          yield* emitSteerStatus(emit, turn, messageId, interrupted ? "cancelled" : "completed");
-        }
+        if (!interrupted)
+          for (const messageId of turn.steerQueue.remaining())
+            yield* emitSteerStatus(emit, turn, messageId, "completed");
         const treeRefs =
           turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs();
         const tokenUsage = readUsage ? yield* readTokenUsage(turn, completedAt) : undefined;
@@ -1165,6 +1132,26 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         yield* connection.terminate;
       });
 
+      const takePromptResponse = Effect.fn("PiAdapter.takePromptResponse")(function* (
+        responseId: string | undefined,
+      ) {
+        const index =
+          responseId === undefined
+            ? 0
+            : pendingPromptResponses.findIndex((pending) => pending.id === responseId);
+        if (index < 0) return;
+        const prompt = pendingPromptResponses.splice(index, 1)[0];
+        if (
+          prompt !== undefined &&
+          pendingPromptResponses.length === 0 &&
+          pendingPromptResponsesDrained !== null
+        ) {
+          yield* Deferred.succeed(pendingPromptResponsesDrained, undefined);
+          pendingPromptResponsesDrained = null;
+        }
+        return prompt;
+      });
+
       const handleSessionEvent = Effect.fnUntraced(function* (event: PiRpcRecord) {
         if (event["type"] === "t3.extension_status_reset") {
           const reset = extensionStatusReset;
@@ -1247,13 +1234,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             turn.settleProbeGeneration += 1;
             return;
           }
+          case "queue_update":
+            turn?.steerQueue.observe(event);
+            return;
           case "message_start": {
             const role = recordString(event["message"], "role");
             if (turn !== null && role === "assistant") {
               turn.sawAgentActivity = true;
               turn.messageOrdinal += 1;
             }
-            const readSteer = role === "user" ? turn?.unreadSteers.shift() : undefined;
+            const readSteer =
+              role === "user" ? turn?.steerQueue.consume(event["message"]) : undefined;
             if (turn !== null && readSteer !== undefined) {
               yield* emitSteerStatus(emit, turn, readSteer, "completed");
             }
@@ -1480,23 +1471,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               }
               return;
             }
-            const responseId = recordString(event, "id");
-            const promptIndex =
-              command !== "prompt"
-                ? -1
-                : responseId === undefined
-                  ? 0
-                  : pendingPromptResponses.findIndex((pending) => pending.id === responseId);
             const pendingPrompt =
-              promptIndex < 0 ? undefined : pendingPromptResponses.splice(promptIndex, 1)[0];
-            if (
-              pendingPrompt !== undefined &&
-              pendingPromptResponses.length === 0 &&
-              pendingPromptResponsesDrained !== null
-            ) {
-              yield* Deferred.succeed(pendingPromptResponsesDrained, undefined);
-              pendingPromptResponsesDrained = null;
-            }
+              command === "prompt"
+                ? yield* takePromptResponse(recordString(event, "id"))
+                : undefined;
             const responseTurn =
               pendingPrompt?.providerTurnId === turn?.providerTurn.id ? turn : null;
             if (
@@ -1524,15 +1502,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               !pendingPromptResponses.some(
                 (pending) => pending.providerTurnId === responseTurn.providerTurn.id,
               );
+            if (
+              pendingPrompt?.messageId !== undefined &&
+              responseTurn !== null &&
+              responseTurn.steerQueue.acknowledge(
+                pendingPrompt.messageId,
+                pendingPrompt.record,
+                event,
+              )
+            ) {
+              yield* emitSteerStatus(emit, responseTurn, pendingPrompt.messageId, "pending");
+            }
             if (event["success"] === true) {
-              if (
-                pendingPrompt?.messageId !== undefined &&
-                responseTurn !== null &&
-                recordString(recordField(event, "data"), "disposition") === "queued"
-              ) {
-                responseTurn.unreadSteers.push(pendingPrompt.messageId);
-                yield* emitSteerStatus(emit, responseTurn, pendingPrompt.messageId, "pending");
-              }
               // Consumed input may emit no agent_settled; probe idle behind preceding native events.
               if (
                 responseTurn !== null &&
@@ -1698,6 +1679,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   yield* sendPrompt(held);
                   releasedPromptTurnId = held.providerTurnId;
                 }
+              }
+              const clearing = clearingTurn;
+              if (clearing !== null && event["type"] === "response") {
+                const reply = clearing.steerQueue.acceptClearReply(
+                  event,
+                  () =>
+                    threadState?.activeTurn !== clearing ||
+                    pendingPromptResponses.some(
+                      (prompt) => prompt.providerTurnId === clearing.providerTurn.id,
+                    ),
+                );
+                if (reply !== undefined) return yield* Effect.asVoid(reply);
               }
               yield* handleSessionEvent(event).pipe(
                 Effect.ensuring(Effect.sync(() => (releasedPromptTurnId = null))),
@@ -2145,7 +2138,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               activeProviderRetry: null,
               failure: null,
               rejectedPromptFailure: null,
-              unreadSteers: [],
+              steerQueue: new PiSteerQueue(),
             };
             // Lock only install/send/start events; correlated setup must leave the pump free for dialogs.
             while (true) {
@@ -2269,7 +2262,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             // /compact uses its RPC, which aborts the agent first.
             yield* sessionEventPermit.withPermits(1)(
               Effect.gen(function* () {
-                if (threadState?.activeTurn !== turn) {
+                if (threadState?.activeTurn !== turn || turn.interrupted) {
                   return yield* protocolError(`Pi turn ${steerInput.providerTurnId} is not active`);
                 }
                 yield* registerExodusSteer(steerInput.assembledContext);
@@ -2316,12 +2309,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (turn === null && interruptInput.requestRuntimeRestart === true) {
               if (pendingWake !== null)
                 yield* sessionEventPermit.withPermits(1)(stopPendingWake(pendingWake));
-              return;
+              return { status: "unknown" } as const;
             }
             if (turn === null || turn.providerTurn.id !== interruptInput.providerTurnId) {
               return yield* protocolError(`Pi turn ${interruptInput.providerTurnId} is not active`);
             }
+            if (clearingTurn !== null) return { status: "unknown" } as const;
             turn.interrupted = true;
+            clearingTurn = turn;
+            const clear = yield* turn.steerQueue
+              .clear(connection, interruptInput.interruptCommandId ?? turn.providerTurn.id)
+              .pipe(Effect.ensuring(Effect.sync(() => (clearingTurn = null))));
             if (
               interruptInput.requestRuntimeRestart === true ||
               turn.settleWhenIdle ||
@@ -2332,7 +2330,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               // Generic abort misses manual compaction; terminate so Stop covers /compact and recovery.
               stopRequested = true;
               if (interruptInput.requestRuntimeRestart === true && !turn.settleWhenIdle) {
-                yield* clearNativeQueue(turn);
                 yield* request({ type: "abort" }, 2_000).pipe(Effect.ignore);
               }
               // Capture session identity and rollback refs while Pi can still answer; serialize with settlement.
@@ -2353,12 +2350,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   yield* connection.terminate;
                 }),
               );
-              return;
+              return clear;
             }
-            yield* clearNativeQueue(turn);
             yield* request({ type: "abort" }).pipe(
               Effect.tapError(() => Effect.sync(() => (turn.interrupted = false))),
             );
+            return clear;
           },
           (effect, interruptInput) =>
             effect.pipe(
