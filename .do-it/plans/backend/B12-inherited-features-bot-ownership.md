@@ -1,8 +1,8 @@
 # B12 — 环境观察解耦、继承能力收口与工具渐进披露
 
-| 状态    | 依赖                                       | 实现                                                                     | 评审                                  |
-| ------- | ------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------- |
-| planned | B5, B7, B8（`B12a/b/e` 依赖 `B10a1` 来源） | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh + Grok 4.6 xhigh（短片） | 单评审一轮（Astra 或 Neon，红线快检） |
+| 状态 | 依赖                                       | 实现                                              | 评审                            |
+| ---- | ------------------------------------------ | ------------------------------------------------- | ------------------------------- |
+| done | B5, B7, B8（`B12a/b/e` 依赖 `B10a1` 来源） | Sol + AGY1 Hydrogen + Grok（九片 + 4 项红线修复） | Neon 单评审一轮 + 4 P1 实测收口 |
 
 **规范**：[product §1, §4–§6](../../specs/product.md#1-产品定位)、[architecture §4](../../specs/architecture.md#4-状态域与环境观察六分离)、[architecture §9–§12](../../specs/architecture.md#9-工具上限能力解耦渐进披露与发送屏障)；产品决定 D24–D28。登记表见 [backlog §1](../backlog.md#1-继承与外围模块分级登记表)。
 
@@ -59,4 +59,13 @@
 
 ## 完成记录
 
-（待填写）
+- **合流与收口提交**：`c193c3f1`（含 `B12d` `246221d6`、`B12c` `036a9c4d`、`B12a1` `04d93973`、`B12b3` `eb9181a7`、`B12a2-a4` `79080ece`、`B12b4+b5` `128fcb6a`、`B12b1+b2` `c955ea0d`、`B12e1` `e5748afd`、`B12e2` `dd14a790` 及 Neon 单评审一轮红线快检全部 4 项 P1 + 3 项 P2 实测收口）。
+- **核心落地**：
+  - `010_ExodusObservation.ts`、`packages/contracts/src/exodus/observation/`、`apps/server/src/exodus/observation/`、`apps/server/src/scheduledTasks/`、`packages/client-runtime/src/exodus/observation/`：六分离环境观察表与索引分页到期扫描、无 Bot 定时/Webhook 持续采集零模型请求、中继离线延迟（`receivedAt < startedAt`）与本地超期批默认 `suppressed_offline`（0 唤醒）、显式离线补做与窗口合并折叠为至多 1 次 `ThinObservationWakeHeader`（仅含 `sourceId` 索引头、零原始正文推塞）、配额熔断只抑唤醒不断观察、固定 `responsibleBotId` 不随换主 Bot/Coordinator 改派、定时超 64 次缺口与中继缺口如实落 `history_gap`、全定时 MCP（含 `run_scheduled_task_now`）归属隔离、`ruleLifecycle.ts`（供 `B11` 调用）及 `exodus_observation_correlations` 非授权隔离。
+  - `apps/server/src/pullRequest/observation/`、`PullRequest{Sync,Watch}Reactor.ts`、`pullRequestLinks.ts`、`apps/server/src/workflows/`：同 `(target, credentialOrProjectScope, filter)` 共享宿主读取与有界 LRU/TTL 缓存（异凭据绝不混读）、Phase A 事实提交与 Phase B 授权唤醒分离（Exodus 绑定 PR watch 经正式 `MainService` 接纳生成冻结快照并仅发薄 `sourceId` 唤醒、拒裸 `dispatchMessage`）；`WorkflowRuntime` 空载休眠（历史只读直查 `WorkflowStore`，停用最后定义时允许在途 run 收尾）、`LOOK_AT_MOST` 含同秒边界 `history_gap`、`WorkflowForge` 跨子工作流继承项目限制与 `checkWorkflowBot` 实时 Bot/准入重验、`WorkflowAgents` 本地正式接纳与远端失权零派发。
+  - `apps/server/src/usage/`、`apps/server/src/exodus/usage/UsageAttribution.ts`、`packages/client-runtime/src/exodus/usage/`、`packages/provider-pi/src/server/{adapter,execution/streamProjection}.ts`、`apps/server/src/exodus/notifications/milestoneDeepLink.ts`：清理非 Pi 用量死分支，落地真实 Pi 每回合 `turnTokenUsage` 与四维 `(botId, runId, attemptId, providerInstanceId)` 归因（未知严格保留 `null` 不为 `0`，无 Bot 观察零虚构 Bot 用量），配对单人类不生新 Bot，里程碑深链实时重验且零模型唤醒。
+  - `apps/server/src/exodus/tool-policy/toolExposurePolicy.ts`、`McpToolExposure.ts`、`McpHttpServer.ts`、`packages/provider-pi/src/server/protocol/mcpExtensionSource.ts`：跨服务端与 Pi 注入侧一致的无项目精简工具与有项目 `tool_search` 渐进披露（策略表已记入 `docs/handbook/fork-baseline.md`）。
+- **协调者分层快门禁验证（`c193c3f1`，空 `HOME` 隔离 + 固定 Pi `1.6.0`）**：
+  - 全部 33 个观察/定时/Workflow/PR/用量/通知/工具披露/MCP/Pi 用量测试文件 **351/351** 通过（含真实 Pi `observationEndToEnd.integration.test.ts`、`observationExecution.integration.test.ts`、`progressiveToolExposure.integration.test.ts`、`executionMcp.integration.test.ts` 与原始 HTTP 请求体核对）。
+  - `pnpm typecheck` **28/28** 通过；`pnpm lint` **0 errors**（6,972 文件）；`pnpm check:structure` **PASS**（6,981 文件 / 28 包，`errors=0 staleRatchets=0`）；`pnpm run knip:check` **3/3**（0 issues）。
+  - 关闭 **S32**（跨重启 5 步启动屏障与生命周期联动由 `B11` 闭合 **S29、S30**）。
