@@ -22,7 +22,8 @@ import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 
 import * as ServerConfig from "../config.ts";
 
-import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
+import { assetFileResponse } from "./http.ts";
+import { assetResponseHeaders, downloadContentDisposition } from "./assetResponseHeaders.ts";
 import * as ServerHttp from "./http.ts";
 
 describe("workspace page preview responses", () => {
@@ -788,10 +789,15 @@ describe("assetResponseHeaders", () => {
       "Content-Type": "application/pdf",
     });
     expect(
-      assetResponseHeaders("/attachments/upload.bin", { mimeType: "text/html" }),
+      assetResponseHeaders("/attachments/upload.bin", { mimeType: "text/html", attachment: true }),
     ).toMatchObject({
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+      "Content-Disposition": "inline",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy":
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; sandbox allow-scripts",
     });
   });
 

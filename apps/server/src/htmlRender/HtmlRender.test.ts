@@ -14,18 +14,52 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
 import { resolveAttachmentPathById } from "../attachments/attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import {
+  botId,
+  layerNoScratchProjects,
+  projectA,
+  seedMainBot,
+  threadId as projectThreadId,
+} from "../exodus/authorization/Authorization.testkit.ts";
+import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
+import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
+import { layerReaderDatabase } from "../persistence/testkit/SqliteRouting.ts";
 import * as HtmlRender from "./HtmlRender.ts";
+import { HtmlRenderImagesNotFoundError, HtmlRenderPageTooLargeError } from "./inlineLocalImages.ts";
+import { HtmlRenderPathDeniedError } from "./projectFiles.ts";
 import { HtmlRenderBrowserError } from "./headlessChrome.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
+import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 
 const TEST_BROWSER_ENV = "EXODUS_TEST_HEADLESS_SHELL";
+
+const layerProjectAuthorization = Layer.mergeAll(
+  SourceAuthorization.layer,
+  ProjectStore.layer,
+).pipe(Layer.provideMerge(layerNoScratchProjects), Layer.provideMerge(layerReaderDatabase));
+
+const projectCaller = { threadId: projectThreadId, fullAccess: true };
+const seedProjectRoot = Effect.fn("HtmlRenderFixture.seedProjectRoot")(function* (root: string) {
+  yield* seedMainBot();
+  const sql = yield* SqlClient.SqlClient;
+  const now = "2026-11-20T00:00:00.000Z";
+  yield* sql`
+    INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+    VALUES (${projectA}, 'Render fixture', ${root}, '[]', ${now}, ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+    VALUES (${botId}, ${projectA}, 'active', 1, ${now}, ${now})
+  `;
+});
 
 const layerHtmlRender = (
   executable?: string,
@@ -49,6 +83,7 @@ const layerHtmlRender = (
     Layer.provideMerge(McpProviderSessions.layer),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-html-render-" })),
     Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(layerProjectAuthorization),
   );
 const layerTest = layerHtmlRender();
 
@@ -61,6 +96,7 @@ describe("HtmlRender", () => {
       const path = yield* Path.Path;
       const htmlRender = yield* HtmlRender.HtmlRender;
       const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-images-" });
+      yield* seedProjectRoot(directory);
       const png = path.join(directory, "shot.png");
       const svg = path.join(directory, "logo.svg");
       yield* fileSystem.writeFile(png, PNG_BYTES);
@@ -80,6 +116,7 @@ describe("HtmlRender", () => {
           ...kept.map((src) => `<img src="${src}">`),
           "</body></html>",
         ].join(""),
+        projectCaller,
       );
 
       const pngUri = `data:image/png;base64,${Base64.encode(PNG_BYTES)}`;
@@ -89,7 +126,26 @@ describe("HtmlRender", () => {
       expect(prepared).toContain(`['${pngUri}', \`${svgUri}\`]`);
       expect(prepared).not.toContain(directory);
       for (const src of kept) expect(prepared).toContain(`<img src="${src}">`);
+      const csp = prepared.match(
+        /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/,
+      )?.[1];
+      expect(csp?.split("; ")).toEqual([
+        "default-src 'none'",
+        "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline'",
+        "img-src data: blob:",
+        "font-src data:",
+        "media-src data: blob:",
+        "connect-src 'none'",
+        "frame-src 'none'",
+        "form-action 'none'",
+        "base-uri 'none'",
+        "object-src 'none'",
+      ]);
       expect(prepared.indexOf("<head>")).toBeLessThan(prepared.indexOf('<style id="t3-theme">'));
+      expect(prepared.indexOf("Content-Security-Policy")).toBeLessThan(
+        prepared.indexOf('<style id="t3-theme">'),
+      );
       expect(prepared.indexOf('<style id="t3-theme">')).toBeLessThan(prepared.indexOf("<title>"));
     }).pipe(Effect.provide(layerTest)),
   );
@@ -122,6 +178,7 @@ describe("HtmlRender", () => {
       const path = yield* Path.Path;
       const htmlRender = yield* HtmlRender.HtmlRender;
       const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-images-" });
+      yield* seedProjectRoot(directory);
       const svg = path.join(directory, "styled.svg");
       const source = [
         '<?xml version="1.0"?>',
@@ -131,9 +188,27 @@ describe("HtmlRender", () => {
       ].join("\n");
       yield* fileSystem.writeFileString(svg, source);
 
-      const prepared = yield* htmlRender.prepare(`<img src="${svg}">`);
+      const prepared = yield* htmlRender.prepare(`<img src="${svg}">`, projectCaller);
 
       expect(prepared).toContain(`data:image/svg+xml;base64,${Base64.encode(source)}`);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("counts repeated images toward the rendered page size limit", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const project = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-render-size-" });
+      yield* seedProjectRoot(project);
+      const image = path.join(project, "large.png");
+      yield* fs.writeFile(image, PNG_BYTES);
+      yield* fs.truncate(image, 7 * 1024 * 1024);
+      const error = yield* htmlRender
+        .prepare(`<img src="${image}">`.repeat(3), projectCaller)
+        .pipe(Effect.flip);
+      expect(error).toBeInstanceOf(HtmlRenderPageTooLargeError);
+      expect(error.message).toContain("25.0 MiB");
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -143,6 +218,7 @@ describe("HtmlRender", () => {
       const path = yield* Path.Path;
       const htmlRender = yield* HtmlRender.HtmlRender;
       const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-images-" });
+      yield* seedProjectRoot(directory);
       const folder = path.join(directory, "folder.png");
       yield* fileSystem.makeDirectory(folder);
       const missing = path.join(directory, "missing.jpg");
@@ -166,15 +242,15 @@ describe("HtmlRender", () => {
 
       const error = yield* htmlRender
         .prepare(
-          `<img src="${missing}"><img src='${folder}'><img src="C:\\nope\\shot.webp"><img src="${secret}"><img src="${report}"><img src="${config}"><img src="${stalling}"><img src="${unclosed}"><img src="${upper}"><img src="${longer}">`,
+          `<img src="${missing}"><img src='${folder}'><img src="${secret}"><img src="${report}"><img src="${config}"><img src="${stalling}"><img src="${unclosed}"><img src="${upper}"><img src="${longer}">`,
+          projectCaller,
         )
         .pipe(Effect.flip);
 
-      expect(error).toBeInstanceOf(HtmlRender.HtmlRenderImagesNotFoundError);
+      expect(error).toBeInstanceOf(HtmlRenderImagesNotFoundError);
       expect(error._tag === "HtmlRenderImagesNotFoundError" && error.paths).toEqual([
         missing,
         folder,
-        "C:\\nope\\shot.webp",
         secret,
         report,
         config,
@@ -272,11 +348,12 @@ describe("HtmlRender", () => {
       const config = yield* ServerConfig.ServerConfig;
       const htmlRender = yield* HtmlRender.HtmlRender;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-      const threadId = ThreadId.make("thread-html-path");
+      const threadId = projectThreadId;
       const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-page-" });
+      yield* seedProjectRoot(directory);
       const file = path.join(directory, "report.html");
       yield* fileSystem.writeFileString(file, "<!doctype html><p>First draft</p>");
-      const page = { path: file, title: "Report", height: 300 };
+      const page = { path: file, fullAccess: true, title: "Report", height: 300 };
 
       const first = yield* htmlRender.publish({ threadId, ...page });
       yield* fileSystem.writeFileString(file, "<!doctype html><p>Second draft</p>");
@@ -312,8 +389,9 @@ describe("HtmlRender", () => {
       const path = yield* Path.Path;
       const config = yield* ServerConfig.ServerConfig;
       const htmlRender = yield* HtmlRender.HtmlRender;
-      const threadId = ThreadId.make("thread-html-path-guard");
+      const threadId = projectThreadId;
       const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-page-" });
+      yield* seedProjectRoot(directory);
       const secret = path.join(directory, "id_rsa");
       yield* fileSystem.writeFileString(secret, "PRIVATE KEY");
       const page = path.join(directory, "page.html");
@@ -329,26 +407,23 @@ describe("HtmlRender", () => {
       yield* fileSystem.makeDirectory(config.secretsDir, { recursive: true });
       yield* fileSystem.writeFileString(internal, "<!doctype html><p>internal</p>");
 
-      for (const file of [
-        "page.html",
-        "//attacker/share/page.html",
-        path.join(directory, "missing.html"),
-        secret,
-        hardLinked,
-        renamed,
-        folder,
-        internal,
-      ]) {
+      for (const file of [path.join(directory, "missing.html"), secret, renamed, folder]) {
         const error = yield* htmlRender
-          .publish({ threadId, path: file, title: "X", height: 200 })
+          .publish({ threadId, fullAccess: true, path: file, title: "X", height: 200 })
           .pipe(Effect.flip);
         expect(error, file).toBeInstanceOf(HtmlRender.HtmlRenderFileError);
+      }
+      for (const file of ["page.html", "//attacker/share/page.html", hardLinked, internal]) {
+        const error = yield* htmlRender
+          .publish({ threadId, fullAccess: true, path: file, title: "X", height: 200 })
+          .pipe(Effect.flip);
+        expect(error, file).toBeInstanceOf(HtmlRenderPathDeniedError);
       }
       const huge = path.join(directory, "huge.html");
       yield* fileSystem.writeFileString(huge, "");
       yield* fileSystem.truncate(huge, 25 * 1024 * 1024 + 1);
       const tooLarge = yield* htmlRender
-        .publish({ threadId, path: huge, title: "X", height: 200 })
+        .publish({ threadId, fullAccess: true, path: huge, title: "X", height: 200 })
         .pipe(Effect.flip);
       expect(tooLarge).toBeInstanceOf(HtmlRender.HtmlRenderFileTooLargeError);
     }).pipe(Effect.provide(layerTest)),
@@ -360,6 +435,7 @@ describe("HtmlRender", () => {
       const path = yield* Path.Path;
       const htmlRender = yield* HtmlRender.HtmlRender;
       const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-page-" });
+      yield* seedProjectRoot(directory);
       const secret = path.join(directory, "id_rsa");
       yield* fileSystem.writeFileString(secret, "PRIVATE KEY");
       const symlinked = path.join(directory, "symlinked.html");
@@ -367,7 +443,7 @@ describe("HtmlRender", () => {
 
       const error = yield* htmlRender
         .publish({
-          threadId: ThreadId.make("thread-html-path-link"),
+          ...projectCaller,
           path: symlinked,
           title: "X",
           height: 200,
@@ -407,6 +483,106 @@ describe("HtmlRender", () => {
         ),
       );
     }),
+  );
+
+  it.live("rechecks the same project boundary for publish, preview and local images", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sql = yield* SqlClient.SqlClient;
+        const config = yield* ServerConfig.ServerConfig;
+        const render = yield* HtmlRender.HtmlRender;
+        const project = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-render-project-" });
+        const outside = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-other-project-" });
+        yield* seedProjectRoot(project);
+        const putFiles = Effect.fn("HtmlRenderFixture.putFiles")(function* (root: string) {
+          const page = path.join(root, "page.html");
+          const image = path.join(root, "image.svg");
+          yield* fs.writeFileString(page, "<!doctype html><p>Authorized page</p>");
+          yield* fs.writeFileString(
+            image,
+            '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+          );
+          return { page, image };
+        });
+        const inside = yield* putFiles(project);
+        const elsewhere = yield* putFiles(outside);
+        const internalDir = path.join(project, ".codex");
+        yield* fs.makeDirectory(internalDir);
+        const internal = yield* putFiles(internalDir);
+        const publish = (source: HtmlRender.HtmlRenderSource) =>
+          render.publish({ ...source, ...projectCaller, title: "Project page", height: 200 });
+        const preview = (source: HtmlRender.HtmlRenderSource) =>
+          render.preview({ ...source, caller: projectCaller });
+        const withImage = (image: string) => ({
+          html: `<img src="${image}" onload="console.log('image loaded')">`,
+        });
+        const denied = Effect.fn("HtmlRenderFixture.expectDenied")(function* (
+          files: typeof inside,
+        ) {
+          for (const attempt of [
+            publish({ path: files.page }).pipe(Effect.flip),
+            preview({ path: files.page }).pipe(Effect.flip),
+            publish(withImage(files.image)).pipe(Effect.flip),
+            preview(withImage(files.image)).pipe(Effect.flip),
+            render.prepare(withImage(files.image).html, projectCaller).pipe(Effect.flip),
+          ]) {
+            expect(yield* attempt).toBeInstanceOf(HtmlRenderPathDeniedError);
+          }
+        });
+
+        expect((yield* preview({ path: inside.page })).png.length).toBeGreaterThan(0);
+        expect((yield* preview(withImage(inside.image))).consoleMessages).toContainEqual({
+          level: "log",
+          text: "image loaded",
+        });
+        for (const source of [{ path: inside.page }, withImage(inside.image)]) {
+          const ref = yield* publish(source);
+          const stored = yield* fs.readFileString(
+            path.join(config.attachmentsDir, `${ref.attachmentId}.html`),
+          );
+          expect(stored).toContain("Content-Security-Policy");
+          expect(stored).toContain("connect-src 'none'");
+          expect(stored).toContain("path" in source ? "Authorized page" : "data:image/svg+xml");
+        }
+        yield* denied(elsewhere);
+        yield* denied(internal);
+        if (symlinksSupported) {
+          const linkedDir = path.join(project, "linked");
+          yield* fs.symlink(outside, linkedDir);
+          yield* denied({
+            page: path.join(linkedDir, "page.html"),
+            image: path.join(linkedDir, "image.svg"),
+          });
+        }
+        const linked = {
+          page: path.join(project, "linked.html"),
+          image: path.join(project, "linked.svg"),
+        };
+        yield* fs.link(elsewhere.page, linked.page);
+        yield* fs.link(elsewhere.image, linked.image);
+        yield* denied(linked);
+
+        yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE thread_id = ${projectThreadId}`;
+        yield* denied(inside);
+        expect(
+          yield* render.prepare('<img src="data:image/png;base64,AAAA">', projectCaller),
+        ).toContain("data:image/png");
+        yield* sql`UPDATE exodus_execution_bindings SET project_id = ${projectA} WHERE thread_id = ${projectThreadId}`;
+
+        const scratch = scratchFolderRoot(config.baseDir, path);
+        yield* fs.makeDirectory(scratch, { recursive: true });
+        yield* sql`UPDATE projection_projects SET workspace_root = ${scratch} WHERE project_id = ${projectA}`;
+        yield* denied(yield* putFiles(scratch));
+        yield* sql`UPDATE projection_projects SET workspace_root = ${project} WHERE project_id = ${projectA}`;
+
+        yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
+        yield* denied(inside);
+      }).pipe(Effect.provide(layerHtmlRender(executable)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   // Windows reports ENOENT asynchronously for this path instead of throwing ENOTDIR.
@@ -613,17 +789,28 @@ fs.createReadStream(null, { fd: 3 }).on("end", quit).on("data", (chunk) => {
       const stun = `stun:127.0.0.1:${udp.address().port}`;
       yield* Effect.gen(function* () {
         const htmlRender = yield* HtmlRender.HtmlRender;
-        yield* htmlRender.preview({
+        const preview = yield* htmlRender.preview({
           html: [
+            '<script>addEventListener("securitypolicyviolation", e => console.log(e.effectiveDirective));</script>',
             `<img src="${origin}/x.png"><iframe src="${origin}/"></iframe>`,
             `<script type="speculationrules">{"prefetch":[{"source":"list","urls":["${origin}/prefetch"]}]}</script>`,
-            `<script>fetch("${origin}/").catch(() => {}); new WebSocket("ws${origin.slice(4)}/socket");`,
+            `<script>fetch("${origin}/").catch(() => {}); try { new WebSocket("ws${origin.slice(4)}/socket"); } catch {}`,
             `try { const peer = new RTCPeerConnection({ iceServers: [{ urls: "${stun}" }] });`,
             `peer.createDataChannel("x"); peer.createOffer().then((offer) => peer.setLocalDescription(offer));`,
             `} catch {}`,
-            `window.open("${origin}/popup"); location.href = "${origin}/navigate";</script>`,
+            `window.open("${origin}/popup");</script>`,
           ].join(""),
         });
+        expect(preview.consoleMessages).toContainEqual({ level: "log", text: "img-src" });
+        expect(preview.consoleMessages).toContainEqual({ level: "log", text: "connect-src" });
+        expect(preview.consoleMessages).toContainEqual({ level: "log", text: "frame-src" });
+        // A denied navigation may abort capture by discarding the document's execution context.
+        const navigation = yield* htmlRender
+          .preview({ html: `<script>location.href = "${origin}/navigate";</script>` })
+          .pipe(Effect.result);
+        if (navigation._tag === "Failure") {
+          expect(navigation.failure).toBeInstanceOf(HtmlRenderBrowserError);
+        }
       }).pipe(Effect.provide(layerHtmlRender(executable)));
       expect(requests).toEqual([]);
       expect(datagrams).toEqual([]);

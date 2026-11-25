@@ -51,9 +51,10 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import {
-  parseAttachmentFileExtension,
-  resolveAttachmentPathById,
-} from "../attachments/attachmentStore.ts";
+  inspectManagedAttachment,
+  openManagedAttachment,
+} from "../attachments/managedAttachment.ts";
+import { canReadThreadAsset } from "../attachments/threadAssetAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../settings/environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
@@ -81,18 +82,6 @@ const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
 const PROJECT_FAVICON_ICNS_MIN_SIZE = 96;
-const INLINE_VIDEO_MIME_TYPE_PATTERN = /^video\/[\w!#$&^.+-]+$/i;
-// Use server-assigned attachment extensions, never client MIME types.
-const INLINE_PREVIEW_MIME_TYPES: Record<string, string> = {
-  svg: "image/svg+xml",
-  pdf: "application/pdf",
-  html: "text/html",
-  htm: "text/html",
-};
-const inlinePreviewMimeTypeForExtension = (extension: string) =>
-  INLINE_PREVIEW_MIME_TYPES[extension] ??
-  hostPreviewMimeTypeFromExtension(`.${extension}`) ??
-  undefined;
 const PREVIEW_ASSET_EXTENSIONS = new Set([
   ...WORKSPACE_BROWSER_PREVIEW_EXTENSIONS,
   // Keep HTML dependency grants independent of newly supported file viewers.
@@ -133,28 +122,31 @@ const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
 
 const AssetClaimsSchema = Schema.Union([
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: Schema.Literal(2),
     kind: Schema.Literal("workspace-file"),
     workspaceRoot: Schema.String,
     baseRelativePath: Schema.String,
     /** The opened page, which the files it requests are tracked under; absent on older URLs. */
     entryFileName: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(ThreadId),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: Schema.Literal(2),
     kind: Schema.Literal("workspace-file-exact"),
     workspaceRoot: Schema.String,
     relativePath: Schema.String,
+    threadId: Schema.optionalKey(ThreadId),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
-    version: Schema.Literal(1),
+    version: Schema.Literal(2),
     kind: Schema.Literal("media-file-exact"),
     filePath: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    threadId: Schema.optionalKey(ThreadId),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -224,11 +216,14 @@ export type ResolvedAsset =
       readonly mimeType?: string;
       readonly file?: OpenMediaFile;
       readonly renderIntent?: "file-preview";
+      readonly protected?: boolean;
+      readonly attachment?: boolean;
     }
   | {
       readonly kind: "bytes";
       readonly bytes: Uint8Array;
       readonly mimeType: string;
+      readonly protected?: boolean;
     }
   | {
       readonly kind: "source-control-media";
@@ -480,7 +475,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
     }
     return {
       claims: {
-        version: 1 as const,
+        version: 2 as const,
         kind: "media-file-exact" as const,
         filePath: canonicalFile,
         ...(download ? { download: true } : {}),
@@ -575,7 +570,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
     if (!/\.html?$/i.test(resolved.relativePath)) {
       return {
         claims: {
-          version: 1 as const,
+          version: 2 as const,
           kind: "workspace-file-exact" as const,
           workspaceRoot: canonicalWorkspaceRoot,
           relativePath: resolved.relativePath,
@@ -589,7 +584,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
     const revisions = yield* WorkspacePreviewRevisions.WorkspacePreviewRevisions;
     return {
       claims: {
-        version: 1 as const,
+        version: 2 as const,
         kind: "workspace-file" as const,
         workspaceRoot: canonicalWorkspaceRoot,
         baseRelativePath: path.dirname(resolved.relativePath),
@@ -622,6 +617,18 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   let sourcePath: string | undefined;
   let imageDimensions: ImageDimensions | null = null;
   let fileRevision: string | undefined;
+
+  const owner =
+    input.resource._tag === "attachment"
+      ? { attachmentId: input.resource.attachmentId }
+      : "threadId" in input.resource
+        ? { threadId: input.resource.threadId }
+        : undefined;
+  if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false)))) {
+    return yield* input.resource._tag === "attachment"
+      ? new AssetAttachmentNotFoundError({ resource: input.resource })
+      : new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+  }
 
   switch (input.resource._tag) {
     case "media-file": {
@@ -723,46 +730,17 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       break;
     }
     case "attachment": {
-      const config = yield* ServerConfig.ServerConfig;
-      const attachmentPath = resolveAttachmentPathById({
-        attachmentsDir: config.attachmentsDir,
-        attachmentId: input.resource.attachmentId,
-      });
-      if (!attachmentPath) {
-        return yield* new AssetAttachmentNotFoundError({
-          resource: input.resource,
-        });
-      }
-      const extension = parseAttachmentFileExtension(input.resource.attachmentId);
-      const isGenericFile = extension !== null;
-      const videoMimeType = input.resource.mimeType?.split(";", 1)[0]?.trim() ?? "";
-      const isVideo = INLINE_VIDEO_MIME_TYPE_PATTERN.test(videoMimeType);
-      const inlinePreviewMimeType =
-        input.resource.disposition === "inline" && extension !== null
-          ? inlinePreviewMimeTypeForExtension(extension)
-          : undefined;
-      if (!isGenericFile) {
-        imageDimensions = yield* fileSystem.realPath(attachmentPath).pipe(
-          Effect.flatMap(readImageDimensionsFromHeader),
-          Effect.orElseSucceed(() => null),
-        );
-      }
+      const attachment = yield* inspectManagedAttachment(input.resource);
+      if (!attachment) return yield* new AssetAttachmentNotFoundError({ resource: input.resource });
+      imageDimensions = attachment.dimensions;
       claims = {
         version: 1,
         kind: "attachment",
         attachmentId: input.resource.attachmentId,
-        ...(isGenericFile && !isVideo && inlinePreviewMimeType === undefined
-          ? { download: true }
-          : {}),
-        ...(input.resource.fileName !== undefined ? { fileName: input.resource.fileName } : {}),
-        ...(inlinePreviewMimeType !== undefined
-          ? { mimeType: inlinePreviewMimeType }
-          : input.resource.mimeType !== undefined
-            ? { mimeType: isVideo ? videoMimeType : input.resource.mimeType }
-            : {}),
+        ...attachment.delivery,
         expiresAt,
       };
-      fileName = input.resource.fileName ?? path.basename(attachmentPath);
+      fileName = attachment.suggestedName;
       break;
     }
     case "project-favicon": {
@@ -943,10 +921,18 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     claims = { ...claims, expiresAt };
   }
   if (claims.kind === "attachment" && claims.mimeType === "text/html") {
-    // Stable URLs let immutable HTML reloads hit the cache; image retries need fresh URLs.
+    // Stable URLs avoid resetting a mounted frame when the client renews its asset query.
     expiresAt =
       Math.ceil(expiresAt / HTML_ATTACHMENT_TOKEN_BUCKET_MS) * HTML_ATTACHMENT_TOKEN_BUCKET_MS;
     claims = { ...claims, expiresAt };
+  }
+  if (
+    "threadId" in input.resource &&
+    (claims.kind === "workspace-file" ||
+      claims.kind === "workspace-file-exact" ||
+      claims.kind === "media-file-exact")
+  ) {
+    claims = { ...claims, threadId: input.resource.threadId };
   }
   const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
   const signer = yield* AssetSigner.AssetSigner;
@@ -982,30 +968,23 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
 
+  const owner =
+    claims.kind === "attachment"
+      ? { attachmentId: claims.attachmentId }
+      : "threadId" in claims && claims.threadId !== undefined
+        ? { threadId: claims.threadId }
+        : undefined;
+  if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false))))
+    return null;
+
   if (claims.kind === "attachment") {
-    const config = yield* ServerConfig.ServerConfig;
-    const attachmentPath = resolveAttachmentPathById({
-      attachmentsDir: config.attachmentsDir,
-      attachmentId: claims.attachmentId,
-    });
-    if (!attachmentPath) return null;
-    const fileSystem = yield* FileSystem.FileSystem;
-    const info = yield* ProjectFaviconResolver.optionOnNotFound(
-      fileSystem.stat(attachmentPath),
-    ).pipe(
-      Effect.tapError((cause) =>
-        Effect.logError("Failed to inspect attachment asset.", {
-          attachmentId: claims.attachmentId,
-          path: attachmentPath,
-          cause,
-        }),
-      ),
-      Effect.orElseSucceed(() => Option.none()),
-    );
-    return Option.isSome(info) && info.value.type === "File"
+    const attachment = yield* openManagedAttachment(claims.attachmentId);
+    return attachment
       ? ({
           kind: "file",
-          path: attachmentPath,
+          ...attachment,
+          attachment: true,
+          protected: true,
           ...(claims.download ? { download: true } : {}),
           ...(claims.fileName !== undefined ? { fileName: claims.fileName } : {}),
           ...(claims.mimeType !== undefined ? { mimeType: claims.mimeType } : {}),
@@ -1051,7 +1030,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ),
       Effect.orElseSucceed(() => null),
     );
-    return image ? ({ kind: "bytes", ...image } satisfies ResolvedAsset) : null;
+    return image ? ({ kind: "bytes", ...image, protected: true } satisfies ResolvedAsset) : null;
   }
 
   if (claims.kind === "environment-theme-background") {
@@ -1109,6 +1088,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
           path: canonicalFile,
           mimeType,
           file,
+          ...(owner ? { protected: true } : {}),
           ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
         } satisfies ResolvedAsset)
       : null;
@@ -1121,7 +1101,11 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     });
     // Checked again here: a link can be repointed after its URL was issued.
     return exactWorkspaceFile && isWorkspacePreviewEntryPath(exactWorkspaceFile)
-      ? ({ kind: "file", path: exactWorkspaceFile } satisfies ResolvedAsset)
+      ? ({
+          kind: "file",
+          path: exactWorkspaceFile,
+          ...(owner ? { protected: true } : {}),
+        } satisfies ResolvedAsset)
       : null;
   }
   if (!isPreviewDependencyPath(decodedPath, path)) return null;
@@ -1144,6 +1128,11 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     previewBaseRelativePath: claims.baseRelativePath,
   });
   return workspaceFile
-    ? ({ kind: "file", path: workspaceFile, renderIntent: "file-preview" } satisfies ResolvedAsset)
+    ? ({
+        kind: "file",
+        path: workspaceFile,
+        renderIntent: "file-preview",
+        ...(owner ? { protected: true } : {}),
+      } satisfies ResolvedAsset)
     : null;
 });

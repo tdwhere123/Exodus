@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClientRequest, HttpClientResponse, HttpServerResponse } from "effect/http";
 import { vi } from "vite-plus/test";
@@ -43,6 +44,18 @@ import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { sourceControlMediaResponse } from "./sourceControlMediaResponse.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import {
+  botId,
+  otherBotId,
+  projectA,
+  roomCaller,
+  roomId,
+  seedMainBot,
+  seedOtherBot,
+  seedRoomMember,
+} from "../exodus/authorization/Authorization.testkit.ts";
+import { layerReaderDatabase } from "../persistence/testkit/SqliteRouting.ts";
+import { createAttachmentId } from "../attachments/attachmentStore.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
@@ -104,6 +117,7 @@ const oversizedScreenshotItem = {
 };
 
 const layerTest = Layer.mergeAll(
+  layerReaderDatabase,
   NodeHttpPlatform.layer,
   Layer.mock(Orchestrator.OrchestratorV2)({
     getTurnItem: ({ itemId }) =>
@@ -206,6 +220,7 @@ describe("AssetAccess", () => {
         kind: "bytes",
         mimeType: "image/png",
         bytes: Buffer.from(screenshotPng),
+        protected: true,
       });
       const missing = yield* issueAssetUrl({ resource: { ...resource, index: 1 } }).pipe(
         Effect.flip,
@@ -1156,6 +1171,7 @@ describe("AssetAccess", () => {
               kind: "file",
               path: yield* fs.realPath(target),
               renderIntent: "file-preview",
+              protected: true,
             });
           } else {
             expect(resolved).toBeNull();
@@ -1195,11 +1211,13 @@ describe("AssetAccess", () => {
         kind: "file",
         path: canonicalHtmlPath,
         renderIntent: "file-preview",
+        protected: true,
       });
       expect(yield* resolveAsset(token, "report.css")).toEqual({
         kind: "file",
         path: canonicalCssPath,
         renderIntent: "file-preview",
+        protected: true,
       });
       yield* fileSystem.makeDirectory(path.join(root, "clips"));
       for (const mediaName of ["clips/clip.mp4", "clips/clip.webm", "clips/clip.mp3"]) {
@@ -1225,6 +1243,7 @@ describe("AssetAccess", () => {
             kind: "file",
             path: canonicalFontPath,
             renderIntent: "file-preview",
+            ...(resource._tag === "workspace-file" ? { protected: true } : {}),
           });
         }
       }
@@ -1253,11 +1272,13 @@ describe("AssetAccess", () => {
         kind: "file",
         path: yield* fileSystem.realPath(dotHtmlPath),
         renderIntent: "file-preview",
+        protected: true,
       });
       expect(yield* resolveAsset(dotToken, "report.css")).toEqual({
         kind: "file",
         path: yield* fileSystem.realPath(dotCssPath),
         renderIntent: "file-preview",
+        protected: true,
       });
       expect(yield* resolveAsset(dotToken, ".cache/hidden.css")).toBeNull();
       for (const extension of [
@@ -1484,7 +1505,11 @@ describe("AssetAccess", () => {
           const result = yield* issueAssetUrl({ resource, workspaceRoot: root });
           const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
           const token = suffix.slice(0, suffix.indexOf("/"));
-          expect(yield* resolveAsset(token, name)).toEqual({ kind: "file", path: canonicalPath });
+          expect(yield* resolveAsset(token, name)).toEqual({
+            kind: "file",
+            path: canonicalPath,
+            ...(resource._tag === "workspace-file" ? { protected: true } : {}),
+          });
           expect(yield* resolveAsset(token, siblingName)).toBeNull();
           expect(yield* resolveAsset(token, "private.docx")).toBeNull();
           expect(yield* resolveAsset(token, `../${name}`)).toBeNull();
@@ -1536,7 +1561,11 @@ describe("AssetAccess", () => {
         const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
         const token = suffix.slice(0, suffix.indexOf("/"));
 
-        expect(yield* resolveAsset(token, name)).toEqual({ kind: "file", path: canonicalFile });
+        expect(yield* resolveAsset(token, name)).toEqual({
+          kind: "file",
+          path: canonicalFile,
+          protected: true,
+        });
         if (name.endsWith(".png")) {
           expect(yield* resolveAsset(token, "other.png")).toBeNull();
         }
@@ -1583,6 +1612,74 @@ describe("AssetAccess", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "rechecks Room membership, binding status, Bot lifecycle and project grants on the same signed URL",
+    () =>
+      Effect.gen(function* () {
+        yield* seedMainBot();
+        yield* seedOtherBot();
+        yield* seedRoomMember();
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const now = "2026-11-20T00:00:00.000Z";
+        yield* sql`
+        INSERT INTO exodus_rooms (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
+        VALUES (${roomId}, ${roomCaller.conversationId}, 'Asset Room', ${otherBotId}, ${projectA}, 1, ${now}, ${now})
+      `;
+        yield* sql`
+        INSERT INTO exodus_room_members (room_id, bot_id, status, revision, joined_at, updated_at)
+        VALUES (${roomId}, ${botId}, 'active', 1, ${now}, ${now}),
+               (${roomId}, ${otherBotId}, 'active', 1, ${now}, ${now})
+      `;
+        yield* sql`
+        INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+        VALUES (${botId}, ${projectA}, 'active', 1, ${now}, ${now})
+      `;
+        const attachmentId = createAttachmentId(roomCaller.threadId, "html")!;
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        const page = "<!doctype html><p>Room attachment</p>";
+        yield* fs.writeFileString(path.join(config.attachmentsDir, `${attachmentId}.html`), page);
+        const resource = { _tag: "attachment", attachmentId, disposition: "inline" } as const;
+        const signed = yield* issueAssetUrl({ resource });
+        const [, , , token, name] = signed.relativeUrl.split("/");
+        const redeem = resolveAsset(token!, name!).pipe(Effect.scoped);
+        const loaded = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const asset = yield* resolveAsset(token!, name!);
+            if (asset?.kind !== "file") throw new Error("Expected a Room attachment");
+            const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset));
+            expect(response.headers.get("cache-control")).toBe("private, no-store");
+            expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+            expect(response.headers.get("content-disposition")).toBe("inline");
+            expect(response.headers.get("content-security-policy")).toContain("connect-src 'none'");
+            return yield* Effect.promise(() => response.text());
+          }),
+        );
+        expect(loaded).toEqual(page);
+
+        yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${now} WHERE room_id = ${roomId} AND bot_id = ${botId}`;
+        expect(yield* redeem).toBeNull();
+        expect((yield* issueAssetUrl({ resource }).pipe(Effect.flip))._tag).toBe(
+          "AssetAttachmentNotFoundError",
+        );
+        yield* sql`UPDATE exodus_room_members SET status = 'active', removed_at = NULL WHERE room_id = ${roomId} AND bot_id = ${botId}`;
+        expect(yield* redeem).toMatchObject({ attachment: true, protected: true });
+
+        yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
+        expect(yield* redeem).toBeNull();
+        yield* sql`UPDATE exodus_bot_project_grants SET status = 'active' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
+        expect(yield* redeem).toMatchObject({ attachment: true, protected: true });
+        yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${botId}`;
+        expect(yield* redeem).toBeNull();
+        yield* sql`UPDATE exodus_bots SET lifecycle = 'active' WHERE bot_id = ${botId}`;
+        expect(yield* redeem).toMatchObject({ attachment: true, protected: true });
+        yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'member_removed' WHERE binding_id = ${roomCaller.bindingId}`;
+        expect(yield* redeem).toBeNull();
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("serves document attachments inline when a viewer requests it", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
@@ -1625,7 +1722,7 @@ describe("AssetAccess", () => {
 
         expect(
           yield* resolveAsset(suffix.slice(0, separatorIndex), suffix.slice(separatorIndex + 1)),
-        ).toEqual({
+        ).toMatchObject({
           kind: "file",
           path: attachmentPath,
           fileName: `report.${extension}`,

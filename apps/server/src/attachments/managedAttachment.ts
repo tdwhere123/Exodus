@@ -1,0 +1,114 @@
+import type { AssetResource, ThreadId } from "@exodus/contracts";
+import { hostPreviewMimeTypeFromExtension } from "@exodus/shared/filePreview";
+import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@exodus/shared/imageDimensions";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+
+import { openMediaFile, readMediaFileHeader } from "../assets/MediaFile.ts";
+import * as ServerConfig from "../config.ts";
+import { resolveAttachmentRelativePath } from "./attachmentPaths.ts";
+import {
+  parseThreadSegmentFromAttachmentId,
+  parseAttachmentFileExtension,
+  resolveAttachmentPathById,
+  toSafeThreadAttachmentSegment,
+} from "./attachmentStore.ts";
+
+export const openManagedAttachment = Effect.fn("AttachmentAccess.openManagedAttachment")(function* (
+  attachmentId: string,
+) {
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const candidate = resolveAttachmentPathById({
+    attachmentsDir: config.attachmentsDir,
+    attachmentId,
+  });
+  if (!candidate) return null;
+  const root = yield* fs.realPath(config.attachmentsDir).pipe(Effect.orElseSucceed(() => null));
+  if (root === null) return null;
+  const canonical = path.join(root, path.basename(candidate));
+  const file = yield* openMediaFile(canonical).pipe(Effect.orElseSucceed(() => null));
+  return file?.info.nlink === 1n ? { file, path: canonical } : null;
+});
+
+const INLINE_VIDEO = /^video\/[\w!#$&^.+-]+$/i;
+// Inline documents use the server-assigned extension.
+const INLINE_DOCUMENTS: Readonly<Record<string, string>> = {
+  svg: "image/svg+xml",
+  pdf: "application/pdf",
+  html: "text/html",
+  htm: "text/html",
+};
+
+export const inspectManagedAttachment = Effect.fn("AttachmentAccess.inspectManagedAttachment")(
+  function* (resource: Extract<AssetResource, { _tag: "attachment" }>) {
+    const attachment = yield* openManagedAttachment(resource.attachmentId);
+    if (attachment === null) return null;
+    const path = yield* Path.Path;
+    const extension = parseAttachmentFileExtension(resource.attachmentId);
+    const dimensions =
+      extension === null
+        ? yield* readMediaFileHeader(
+            attachment.path,
+            attachment.file,
+            IMAGE_DIMENSIONS_HEADER_BYTES,
+          ).pipe(
+            Effect.map(readImageDimensions),
+            Effect.orElseSucceed(() => null),
+          )
+        : null;
+    const declaredMime = resource.mimeType?.split(";", 1)[0]?.trim() ?? "";
+    const isVideo = INLINE_VIDEO.test(declaredMime);
+    const inlineMime =
+      resource.disposition === "inline" && extension !== null
+        ? (INLINE_DOCUMENTS[extension] ?? hostPreviewMimeTypeFromExtension(`.${extension}`))
+        : null;
+    const mimeType = inlineMime ?? (isVideo ? declaredMime : resource.mimeType);
+    const download =
+      resource.disposition === "attachment" ||
+      (extension !== null && !isVideo && inlineMime === null);
+    return {
+      suggestedName: resource.fileName ?? path.basename(attachment.path),
+      dimensions,
+      delivery: {
+        ...(download ? { download: true } : {}),
+        ...(resource.fileName !== undefined ? { fileName: resource.fileName } : {}),
+        ...(mimeType !== undefined ? { mimeType } : {}),
+      },
+    };
+  },
+  Effect.scoped,
+);
+
+/** @public Accept exact attachment IDs from the thread's persisted history. */
+export const deleteThreadAttachments = Effect.fn("AttachmentStore.deleteThreadAttachments")(
+  function* (threadId: ThreadId, attachmentIds: Iterable<string>) {
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const threadSegment = toSafeThreadAttachmentSegment(threadId);
+    if (threadSegment === null) return;
+    const ids = new Set(
+      Array.from(attachmentIds).filter(
+        (id) => parseThreadSegmentFromAttachmentId(id) === threadSegment,
+      ),
+    );
+    if (!ids.size) return;
+    const entries = yield* fs.readDirectory(config.attachmentsDir).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed([]),
+      ),
+    );
+    for (const entry of entries) {
+      const id = entry.split(".", 1)[0]!;
+      if (!ids.has(id)) continue;
+      const candidate = resolveAttachmentRelativePath({
+        attachmentsDir: config.attachmentsDir,
+        relativePath: entry,
+      });
+      if (candidate !== null) yield* fs.remove(candidate, { force: true });
+    }
+  },
+);
