@@ -617,13 +617,17 @@ describe("VcsProcess.run", () => {
       });
       expect(JSON.parse(result.stdout)).toEqual([]);
     }).pipe(
-      Effect.provideService(HostProcess.Environment, {
-        ...process.env,
-        ...foreignSubprocessEnvironment,
-        ...modelSubprocessEnvironment,
-      }),
-      Effect.provide(ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer))),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(HostProcess.Environment, {
+            ...process.env,
+            ...foreignSubprocessEnvironment,
+            ...modelSubprocessEnvironment,
+          }),
+          ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
+          NodeServices.layer,
+        ),
+      ),
     ),
   );
 });

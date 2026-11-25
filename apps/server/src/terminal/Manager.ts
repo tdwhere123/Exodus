@@ -1599,11 +1599,8 @@ function stripAppImageRuntimeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
       const kept = value
         .split(":")
         .filter((segment) => segment.length > 0 && !isPathSegmentUnderAppDir(segment, appDir));
-      if (kept.length > 0) {
-        scrubbed[key] = kept.join(":");
-      } else {
-        delete scrubbed[key];
-      }
+      if (kept.length > 0) scrubbed[key] = kept.join(":");
+      else delete scrubbed[key];
     }
   }
 
@@ -1619,16 +1616,14 @@ function createTerminalSpawnEnv(
 ): NodeJS.ProcessEnv {
   const spawnEnv: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(scrubSubprocessEnvironment(baseEnv))) {
-    if (value === undefined) continue;
-    if (shouldExcludeTerminalEnvKey(key)) continue;
+    if (value === undefined || shouldExcludeTerminalEnvKey(key)) continue;
     if (platform === "win32") {
       const normalizedKey = key.toUpperCase();
       if (normalizedKey === "TERM_PROGRAM" || normalizedKey === "TERM_PROGRAM_VERSION") continue;
     }
     spawnEnv[key] = value;
   }
-  // The server inherits its launcher's identity (e.g. Apple_Terminal); shells
-  // and tools inside the integrated terminal should see T3 Code instead.
+  // Override the inherited launcher identity (e.g. Apple_Terminal) for the integrated terminal.
   spawnEnv.TERM_PROGRAM = "t3code";
   spawnEnv.TERM_PROGRAM_VERSION = packageJson.version;
   if (runtimeEnv) {
