@@ -7,19 +7,27 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
+  type ProjectId,
   type PullRequestWatchUntil,
   ThreadLinkedPullRequest,
+  type ThreadId,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
 } from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import * as SourceAuthorization from "../../../exodus/authorization/SourceAuthorization.ts";
+import * as PullRequestSharedObservation from "../../../pullRequest/observation/PullRequestSharedObservation.ts";
+import { verifyAndRecordWakeAuthorization } from "../../../pullRequest/observation/PullRequestWakeAuthorization.ts";
 import {
   legacyThreadPullRequestKey,
   normalizeThreadPullRequestKey,
+  threadPullRequestKeyOf,
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
 } from "../../../sourceControl/threadPullRequests.ts";
@@ -265,6 +273,30 @@ export interface PullRequestLinkCommandDeps {
   ) => Effect.Effect<unknown, OrchestratorV2Error>;
 }
 
+const authorizePullRequestWakeDispatch = Effect.fn(
+  "orchestrationV2.dispatch.authorizePullRequestWatchWake",
+)(function* (input: {
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly pullRequestKey: string;
+}) {
+  const authorization = Option.getOrUndefined(
+    yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
+  );
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  const observation = Option.getOrUndefined(
+    yield* Effect.serviceOption(PullRequestSharedObservation.PullRequestSharedObservation),
+  );
+  return yield* verifyAndRecordWakeAuthorization({
+    threadId: input.threadId,
+    projectId: input.projectId,
+    pullRequestKey: input.pullRequestKey,
+    authorization,
+    sql,
+    ...(observation === undefined ? {} : { onSuppressed: observation.recordWakeSuppression }),
+  });
+});
+
 export function makePullRequestLinkCommands(deps: PullRequestLinkCommandDeps) {
   const { projectionStore, dispatchWatchSyncMutation, dispatchMessage } = deps;
 
@@ -331,6 +363,12 @@ export function makePullRequestLinkCommands(deps: PullRequestLinkCommandDeps) {
         yield* dispatchWatchSyncMutation(mutation, thread, events);
       }
       if (wake === undefined || outdated[0]) return;
+      const allowed = yield* authorizePullRequestWakeDispatch({
+        threadId: command.threadId,
+        projectId: thread.projectId,
+        pullRequestKey: entries.map(({ key }) => threadPullRequestKeyOf(key)).join(","),
+      });
+      if (!allowed) return;
       const { sections, ...wakeMessage } = wake;
       const stamps = entries.map(({ entry, key }, index) => ({
         ...key,

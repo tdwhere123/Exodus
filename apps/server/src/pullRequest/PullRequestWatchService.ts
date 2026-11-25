@@ -13,7 +13,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
+import { authorizePullRequestWake } from "./observation/PullRequestWakeAuthorization.ts";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "./PullRequestService.ts";
@@ -86,6 +89,10 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const random = yield* SecureRandom.SecureRandom;
+  const authorization = Option.getOrUndefined(
+    yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
+  );
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
 
   const requireThread = Effect.fn("PullRequestWatchService.requireThread")(function* (
     threadId: ThreadId,
@@ -119,6 +126,19 @@ const make = Effect.gen(function* () {
       );
     if (watching && thread.lineage.relationshipToParent === "subagent") {
       return yield* new PullRequestWatchFromSubagentError();
+    }
+    if (watching) {
+      const wakeDecision = yield* authorizePullRequestWake({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        authorization,
+        sql,
+      });
+      if (!wakeDecision.allowed) {
+        return yield* new PullRequestWatchFailedError({
+          cause: new Error(`Pull request watch denied: ${wakeDecision.reason}`),
+        });
+      }
     }
     const before = watchedLink(thread);
     const wasWatching = before?.watch !== undefined;

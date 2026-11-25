@@ -268,4 +268,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem ca
         assert.strictEqual(yield* cache.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
       }).pipe(Effect.provide(KeyValueStore.layerMemory)),
   );
+
+  it.effect("bounds persisted revision map entries on repeated invalidations", () =>
+    Effect.gen(function* () {
+      const store = yield* KeyValueStore.KeyValueStore;
+      const cache = yield* PullRequestReadCache.make;
+      for (let i = 0; i < 2_060; i++) {
+        yield* cache.invalidate(`owner/repo#${i}`);
+      }
+      const rawRevisions = yield* store.get("revisions");
+      assert.isDefined(rawRevisions);
+      const parsed = JSON.parse(rawRevisions!) as Record<string, unknown>;
+      assert.isAtMost(Object.keys(parsed).length, 2_048);
+    }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+  );
 });

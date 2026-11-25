@@ -6,7 +6,6 @@ import {
   type ThreadId,
   type ThreadPullRequestKey,
   type ThreadPullRequestLink,
-  type ThreadPullRequestSnapshot,
   type ThreadPullRequestStack,
 } from "@exodus/contracts";
 import { makeDrainableWorker } from "@exodus/shared/DrainableWorker";
@@ -28,15 +27,28 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as GitManager from "../../git/GitManager.ts";
-import { PullRequestProviderError } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
+import { pullRequestSharedReadKey } from "../../pullRequest/pullRequestSyncKey.ts";
+import * as PullRequestSharedObservation from "../../pullRequest/observation/PullRequestSharedObservation.ts";
+import {
+  addBoundedSet,
+  setBoundedMap,
+  type PullRequestSharedReadStats,
+} from "../../pullRequest/observation/PullRequestSharedReadCache.ts";
+import {
+  findStaleSiblingStackKeys,
+  snapshotFieldsEqual,
+  stacksEqual,
+  withKnownMergeability,
+  type SnapshotFields,
+} from "../../pullRequest/observation/PullRequestSnapshotEquality.ts";
 import { forkParked } from "../../host/startup/serverActivation.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
@@ -55,6 +67,11 @@ export const QUIET_SYNC_INTERVAL_MS = 5 * 60 * 1_000;
 const CLOSED_FINAL_AFTER_MS = 24 * 60 * 60 * 1_000;
 // A link whose host read failed waits a sweep, then twice as long after each further failure.
 const FAILED_READ_BACKOFF_MS = 60 * 1_000;
+const MAX_SYNC_GROUPS = 4_096;
+const MAX_PAUSED_SCOPES = 512;
+const MAX_PENDING_REQUESTS = 1_024;
+const MAX_CLOSE_COMMAND_THREADS = 1_024;
+const MAX_CLOSE_COMMANDS_PER_THREAD = 64;
 
 // Where a shell starts a command, past `NAME=value` assignments and wrappers like `timeout 60`.
 // A create command anywhere else, as in `echo "gh pr create"`, is text, not a command that runs.
@@ -184,9 +201,7 @@ function changeRequestsCreatedBy(input: string, output: string) {
   return created.size > creates ? [] : [...created.values()];
 }
 
-const isPullRequestProviderError = Schema.is(PullRequestProviderError);
-
-type SnapshotFields = Omit<ThreadPullRequestSnapshot, "syncedAt">;
+const snapshotFieldsOf = PullRequestSharedObservation.buildSummarySnapshotFields;
 
 interface LinkEntry {
   readonly thread: ProjectionStore.ProjectionThreadPullRequests;
@@ -220,126 +235,12 @@ function siblingChangeRequestUrl(url: string, number: number): string | null {
   });
 }
 
-function snapshotFieldsOf(summary: PullRequestSummary): SnapshotFields {
-  return {
-    state: summary.state,
-    title: summary.title,
-    headBranch: summary.headBranch,
-    baseBranch: summary.baseBranch,
-    isDraft: summary.isDraft ?? false,
-    updatedAt: summary.updatedAt,
-    closedAt: summary.closedAt ?? null,
-    mergedAt: summary.mergedAt ?? null,
-    ...(summary.author === undefined ? {} : { author: summary.author }),
-    ...(summary.additions === undefined ? {} : { additions: summary.additions }),
-    ...(summary.deletions === undefined ? {} : { deletions: summary.deletions }),
-    ...(summary.changedFiles === undefined ? {} : { changedFiles: summary.changedFiles }),
-    ...(summary.reviewDecision === undefined ? {} : { reviewDecision: summary.reviewDecision }),
-    ...(summary.checksState === undefined ? {} : { checksState: summary.checksState }),
-    ...(summary.mergeability === undefined ? {} : { mergeability: summary.mergeability }),
-    ...(summary.rebaseRequired === undefined ? {} : { rebaseRequired: summary.rebaseRequired }),
-  };
-}
-
-// GitHub briefly returns unknown after base pushes; other hosts may mean a lasting condition.
-function withKnownMergeability(
-  previous: ThreadPullRequestSnapshot | null,
-  fields: SnapshotFields,
-  provider: PullRequestSummary["provider"],
-): SnapshotFields {
-  if (
-    provider !== "github" ||
-    fields.state !== "open" ||
-    fields.mergeability !== "unknown" ||
-    previous?.updatedAt !== fields.updatedAt
-  )
-    return fields;
-  const known = previous?.state === "open" ? previous.mergeability : undefined;
-  return known === undefined || known === "unknown" ? fields : { ...fields, mergeability: known };
-}
-
-// Rotating ghe.com avatar tokens should not make otherwise identical snapshots differ.
-function avatarIdentity(avatarUrl: string | null | undefined): string | null {
-  if (avatarUrl === null || avatarUrl === undefined) return null;
-  const url = URL.parse(avatarUrl);
-  if (url === null || (url.hostname !== "ghe.com" && !url.hostname.endsWith(".ghe.com"))) {
-    return avatarUrl;
-  }
-  url.searchParams.delete("token");
-  return url.href;
-}
-
-function snapshotFieldsEqual(left: SnapshotFields, right: SnapshotFields): boolean {
-  return (
-    left.state === right.state &&
-    left.title === right.title &&
-    left.headBranch === right.headBranch &&
-    left.baseBranch === right.baseBranch &&
-    left.isDraft === right.isDraft &&
-    left.updatedAt === right.updatedAt &&
-    (left.closedAt ?? null) === (right.closedAt ?? null) &&
-    (left.mergedAt ?? null) === (right.mergedAt ?? null) &&
-    (left.author?.login ?? null) === (right.author?.login ?? null) &&
-    avatarIdentity(left.author?.avatarUrl) === avatarIdentity(right.author?.avatarUrl) &&
-    left.additions === right.additions &&
-    left.deletions === right.deletions &&
-    left.changedFiles === right.changedFiles &&
-    (left.reviewDecision ?? null) === (right.reviewDecision ?? null) &&
-    (left.checksState ?? null) === (right.checksState ?? null) &&
-    left.mergeability === right.mergeability &&
-    left.rebaseRequired === right.rebaseRequired
-  );
-}
-
-function stacksEqual(
-  left: ThreadPullRequestStack | null,
-  right: ThreadPullRequestStack | null,
-): boolean {
-  if (left === null || right === null) return left === right;
-  return (
-    left.kind === right.kind &&
-    left.id === right.id &&
-    left.number === right.number &&
-    left.url === right.url &&
-    left.base === right.base &&
-    left.layers.length === right.layers.length &&
-    left.layers.every((layer, index) => {
-      const other = right.layers[index]!;
-      return (
-        layer.number === other.number &&
-        layer.headBranch === other.headBranch &&
-        layer.state === other.state
-      );
-    })
-  );
-}
-
-/** Stack ids are unique only within a repository, e.g. GitHub's fallback to the stack number. */
-function nativeStackKeyOf(link: ThreadPullRequestLink, stack: ThreadPullRequestStack): string {
-  const key = normalizeThreadPullRequestKey(link);
-  return `${key.host}/${key.repository}#stack:${stack.id}`;
-}
-
-function sameLayerNumbers(left: ThreadPullRequestStack, right: ThreadPullRequestStack): boolean {
-  return (
-    left.layers.length === right.layers.length &&
-    left.layers.every((layer, index) => layer.number === right.layers[index]!.number)
-  );
-}
-
 function skipReason(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : String(error);
 }
 
-function rateLimitRetryAt(cause: Cause.Cause<unknown>): number | undefined {
-  let error: unknown = Cause.squash(cause);
-  while (error instanceof Error) {
-    if (isPullRequestProviderError(error) && error.reason === "rate-limited") return error.retryAt;
-    error = error.cause;
-  }
-  return undefined;
-}
+const rateLimitRetryAt = PullRequestSharedObservation.rateLimitRetryAtFromCause;
 
 function isUnsettled(thread: ProjectionStore.ProjectionThreadPullRequests): boolean {
   return thread.settledOverride !== "settled" && thread.settledAt === null;
@@ -352,6 +253,14 @@ export class PullRequestSyncReactor extends Context.Service<
     readonly drain: Effect.Effect<void>;
     /** Forces reread on the next sweep, including terminal snapshots; rate-limited hosts wait until the pause ends. */
     readonly requestSync: (key: ThreadPullRequestKey) => Effect.Effect<void>;
+    readonly registerObservationSubscriber: (
+      observer: PullRequestSharedObservation.PullRequestSummaryObserverInput,
+    ) => Effect.Effect<() => Effect.Effect<void>>;
+    readonly readSharedSummary: (
+      input: PullRequestSharedObservation.SharedSummaryReadRequest,
+    ) => Effect.Effect<PullRequestSummary, PullRequestService.PullRequestError>;
+    readonly streamObservationFacts: Stream.Stream<PullRequestSharedObservation.PullRequestObservationFact>;
+    readonly sharedCacheStats: () => Effect.Effect<PullRequestSharedReadStats>;
   }
 >()("@exodus/server/orchestration-v2/reactions/PullRequestSyncReactor") {}
 
@@ -362,6 +271,12 @@ export const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
   const random = yield* SecureRandom.SecureRandom;
+  const sharedObservationOption = yield* Effect.serviceOption(
+    PullRequestSharedObservation.PullRequestSharedObservation,
+  );
+  const observation = Option.isSome(sharedObservationOption)
+    ? sharedObservationOption.value
+    : yield* PullRequestSharedObservation.makePullRequestSharedObservation();
   const scopedThreads = yield* RuntimePolicy.scopedThreadReader(
     projections.getThreadsWithPullRequests,
   );
@@ -380,6 +295,65 @@ export const make = Effect.gen(function* () {
   const missing = new Set<string>();
   // Pause per project and host because credentials are project-specific; leave paused PRs due until reset.
   const pausedUntil = new Map<string, number>();
+
+  const recordPause = (pauseKey: string, retryAt: number) =>
+    setBoundedMap(
+      pausedUntil,
+      pauseKey,
+      Math.max(retryAt, pausedUntil.get(pauseKey) ?? 0),
+      MAX_PAUSED_SCOPES,
+    );
+
+  const recordReadFailure = (key: string, nowMs: number) => {
+    const previous = failedReads.get(key);
+    const backoffMs =
+      previous === undefined
+        ? FAILED_READ_BACKOFF_MS
+        : Math.min(previous.backoffMs * 2, SLOW_SYNC_INTERVAL_MS);
+    setBoundedMap(failedReads, key, { retryAtMs: nowMs + backoffMs, backoffMs }, MAX_SYNC_GROUPS);
+  };
+
+  const handleStackLookupCause = (
+    key: string,
+    cause: Cause.Cause<PullRequestService.PullRequestError>,
+  ) =>
+    rateLimitRetryAt(cause) !== undefined
+      ? Effect.sync(() => addBoundedSet(retryStacks, key, MAX_SYNC_GROUPS)).pipe(
+          Effect.andThen(Effect.failCause(cause)),
+        )
+      : Effect.logWarning("pull request stack lookup failed", { key }).pipe(Effect.as(null));
+
+  const recordMissingSummaryError = (
+    key: string,
+    nowMs: number,
+    error: PullRequestService.PullRequestError,
+  ) =>
+    error.reason === "not-found" || error._tag === "PullRequestUnavailableError"
+      ? Effect.sync(() => {
+          // Not-found, or a host this server cannot read, won't change by asking again
+          // next sweep: it consumes the refresh and starts the backoff.
+          addBoundedSet(missing, key, MAX_SYNC_GROUPS);
+          setBoundedMap(lastSyncedAt, key, nowMs, MAX_SYNC_GROUPS);
+          requested.delete(key);
+        })
+      : Effect.void;
+
+  const recordSkipFailure = Effect.fn("PullRequestSyncReactor.recordSkipFailure")(function* (
+    key: string,
+    pauseKey: string,
+    nowMs: number,
+    skips: Map<string, { count: number; readonly key: string }>,
+    cause: Cause.Cause<PullRequestService.PullRequestError | Orchestrator.OrchestratorV2Error>,
+  ) {
+    if (Cause.hasInterruptsOnly(cause)) return yield* Effect.failCause(cause);
+    const retryAt = rateLimitRetryAt(cause);
+    if (retryAt !== undefined) recordPause(pauseKey, retryAt);
+    else recordReadFailure(key, nowMs);
+    const reason = skipReason(cause);
+    const skip = skips.get(reason);
+    if (skip === undefined) skips.set(reason, { count: 1, key });
+    else skip.count += 1;
+  });
 
   const isDue = (key: string, entries: ReadonlyArray<LinkEntry>, nowMs: number): boolean => {
     if ((failedReads.get(key)?.retryAtMs ?? 0) > nowMs) return false;
@@ -430,13 +404,19 @@ export const make = Effect.gen(function* () {
       }
     }
 
+    for (const [pauseKey, retryAt] of pausedUntil) {
+      if (retryAt <= nowMs) pausedUntil.delete(pauseKey);
+    }
+    const pendingTargetKeys = new Set(pendingRequests);
     // A host-level refresh reaches every project, each retaining its own pending retry.
     for (const [key, entries] of groups) {
       if (!pendingRequests.has(threadPullRequestKeyOf(entries[0]!.link))) continue;
-      requested.add(key);
+      addBoundedSet(requested, key, MAX_SYNC_GROUPS);
       // A new request reads at once; a failure after it backs off further, not from the start.
       const failed = failedReads.get(key);
-      if (failed !== undefined) failedReads.set(key, { ...failed, retryAtMs: nowMs });
+      if (failed !== undefined) {
+        setBoundedMap(failedReads, key, { ...failed, retryAtMs: nowMs }, MAX_SYNC_GROUPS);
+      }
     }
     pendingRequests.clear();
 
@@ -444,6 +424,7 @@ export const make = Effect.gen(function* () {
       for (const key of cache.keys()) if (!groups.has(key)) cache.delete(key);
 
     const linkedThisSweep = new Set<string>();
+    const syncedSummaryKeys = new Set<string>();
     // Fresh stack reads by group, so a member flagged by a sibling is compared against what the
     // host answered this sweep, not the saved layers that sibling is about to replace.
     const stacksReadThisSweep = new Map<string, ThreadPullRequestStack | null>();
@@ -512,6 +493,11 @@ export const make = Effect.gen(function* () {
     const syncGroup = Effect.fnUntraced(function* (key: string, entries: ReadonlyArray<LinkEntry>) {
       const first = entries[0]!;
       const ref = referenceOf(first);
+      const summaryKey = pullRequestSharedReadKey({
+        target: ref,
+        scope: { projectId: first.thread.projectId },
+        filter: { operation: "summary" },
+      });
       const refreshRequested = requested.has(key);
       // A held merged summary is served without asking the host, so a snapshot still missing its
       // merge time has to drop it or the slow-cadence re-read would hand back the same gap.
@@ -521,20 +507,20 @@ export const make = Effect.gen(function* () {
       // A stack retry reads past the cache, or it could get back the layer list it is retrying.
       const invalidated = refreshRequested || missingMergedAt || retryStacks.has(key);
       if (invalidated) yield* pullRequests.invalidate({ reference: ref });
-      const summary = yield* pullRequests.summary(ref, { recoverTransientFailure: false }).pipe(
-        Effect.tapError((error) =>
-          error.reason === "not-found" || error._tag === "PullRequestUnavailableError"
-            ? Effect.sync(() => {
-                // Not-found, or a host this server cannot read, won't change by asking again
-                // next sweep: it consumes the refresh and starts the backoff.
-                missing.add(key);
-                lastSyncedAt.set(key, nowMs);
-                requested.delete(key);
-              })
-            : Effect.void,
-        ),
-      );
+      const previousSyncMs = lastSyncedAt.get(key);
+      const summary = yield* observation.readCache
+        .getOrFetch(summaryKey, pullRequests.summary(ref, { recoverTransientFailure: false }), {
+          bypassCache: invalidated,
+          staleBeforeMs: previousSyncMs,
+        })
+        .pipe(Effect.tapError((error) => recordMissingSummaryError(key, nowMs, error)));
       missing.delete(key);
+      syncedSummaryKeys.add(summaryKey.key);
+      yield* observation.commitSummaryFact({
+        sharedKey: summaryKey,
+        summary,
+        observedAtIso: nowIso,
+      });
       const fields = snapshotFieldsOf(summary);
       const needsStack =
         refreshRequested ||
@@ -552,62 +538,50 @@ export const make = Effect.gen(function* () {
       const knownUnstacked =
         summary.stack === null && entries.every((entry) => entry.link.stack === null);
       // A sibling can flag this group while its summary read is in flight.
-      if (!invalidated && retryStacks.has(key) && !knownUnstacked) {
-        yield* pullRequests.invalidate({ reference: ref });
-      }
+      const stackRetry = !invalidated && retryStacks.has(key) && !knownUnstacked;
+      if (stackRetry) yield* pullRequests.invalidate({ reference: ref });
       // The retry this read answers is consumed before the read, not after it: a sibling may
       // flag this group again while the read is in flight, and that flag must survive to the
       // next sweep because the answer below may predate the sibling's layers.
       if (needsStack) retryStacks.delete(key);
+      const stackKey = pullRequestSharedReadKey({
+        target: ref,
+        scope: { projectId: first.thread.projectId },
+        filter: { operation: "stack", includeDetails: false },
+      });
       const fetchedStack = !needsStack
         ? null
         : knownUnstacked
           ? { stack: null }
-          : yield* pullRequests.stack(ref, { includeDetails: false }).pipe(
-              Effect.map((stack) => ({
-                stack: stack === null ? null : ({ kind: "native", ...stack } as const),
-              })),
-              Effect.catchCauseIf(
-                (cause) => !Cause.hasInterruptsOnly(cause),
-                (cause) =>
-                  rateLimitRetryAt(cause) !== undefined
-                    ? Effect.sync(() => retryStacks.add(key)).pipe(
-                        Effect.andThen(Effect.failCause(cause)),
-                      )
-                    : Effect.logWarning("pull request stack lookup failed", {
-                        key,
-                      }).pipe(Effect.as(null)),
-              ),
-            );
+          : yield* observation.readCache
+              .getOrFetch(stackKey, pullRequests.stack(ref, { includeDetails: false }), {
+                bypassCache: invalidated || stackRetry,
+                staleBeforeMs: previousSyncMs,
+              })
+              .pipe(
+                Effect.map((stack) => ({
+                  stack: stack === null ? null : ({ kind: "native", ...stack } as const),
+                })),
+                Effect.catchCauseIf(
+                  (cause) => !Cause.hasInterruptsOnly(cause),
+                  (cause) => handleStackLookupCause(key, cause),
+                ),
+              );
       if (needsStack) {
         if (fetchedStack === null) {
-          retryStacks.add(key);
+          addBoundedSet(retryStacks, key, MAX_SYNC_GROUPS);
           return;
         }
         const fetched = fetchedStack.stack;
         stacksReadThisSweep.set(key, fetched);
         // New upper layers leave older members' fields unchanged; differing layer lists need a stack read.
         // Only flag siblings in the same project: different credentials can yield lists that never agree.
-        if (fetched !== null) {
-          const fetchedKey = nativeStackKeyOf(first.link, fetched);
-          for (const [siblingKey, siblingEntries] of groups) {
-            if (siblingKey === key) continue;
-            if (siblingEntries[0]!.thread.projectId !== first.thread.projectId) continue;
-            const readThisSweep = stacksReadThisSweep.get(siblingKey);
-            const stale = siblingEntries.some(({ link }) => {
-              const stack = readThisSweep === undefined ? link.stack : readThisSweep;
-              return (
-                stack !== null &&
-                nativeStackKeyOf(link, stack) === fetchedKey &&
-                !sameLayerNumbers(stack, fetched)
-              );
-            });
-            if (stale) retryStacks.add(siblingKey);
-          }
-        }
+        findStaleSiblingStackKeys(key, first, fetched, groups, stacksReadThisSweep).forEach((s) =>
+          addBoundedSet(retryStacks, s, MAX_SYNC_GROUPS),
+        );
       }
       // The host answered, so the cadence clock ticks even if a dispatch below is rejected.
-      lastSyncedAt.set(key, nowMs);
+      setBoundedMap(lastSyncedAt, key, nowMs, MAX_SYNC_GROUPS);
       failedReads.delete(key);
       requested.delete(key);
       yield* Effect.forEach(
@@ -616,7 +590,7 @@ export const make = Effect.gen(function* () {
           syncEntry(entry, fields, fetchedStack, summary.provider).pipe(
             persistence.withPermits(1),
             Effect.catchCause((cause) => {
-              if (!Cause.hasInterruptsOnly(cause)) retryStacks.add(key);
+              if (!Cause.hasInterruptsOnly(cause)) addBoundedSet(retryStacks, key, MAX_SYNC_GROUPS);
               return logSkipped("pull request sync skipped", { threadId: entry.thread.id, key })(
                 cause,
               );
@@ -629,25 +603,7 @@ export const make = Effect.gen(function* () {
     const skips = new Map<string, { count: number; readonly key: string }>();
     const readGroup = (key: string, entries: ReadonlyArray<LinkEntry>, pauseKey: string) =>
       syncGroup(key, entries).pipe(
-        Effect.catchCause((cause) => {
-          if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
-          const retryAt = rateLimitRetryAt(cause);
-          if (retryAt !== undefined) {
-            pausedUntil.set(pauseKey, Math.max(retryAt, pausedUntil.get(pauseKey) ?? 0));
-          } else {
-            const previous = failedReads.get(key);
-            const backoffMs =
-              previous === undefined
-                ? FAILED_READ_BACKOFF_MS
-                : Math.min(previous.backoffMs * 2, SLOW_SYNC_INTERVAL_MS);
-            failedReads.set(key, { retryAtMs: nowMs + backoffMs, backoffMs });
-          }
-          const reason = skipReason(cause);
-          const skip = skips.get(reason);
-          if (skip === undefined) skips.set(reason, { count: 1, key });
-          else skip.count += 1;
-          return Effect.void;
-        }),
+        Effect.catchCause((cause) => recordSkipFailure(key, pauseKey, nowMs, skips, cause)),
       );
     const pools = {
       // Wider than one summary batch, so reads that finish their cache checks at different
@@ -707,6 +663,17 @@ export const make = Effect.gen(function* () {
       },
       { concurrency: "unbounded", discard: true },
     );
+    yield* PullRequestSharedObservation.syncUnmatchedSummaryObservers({
+      observation,
+      syncedKeys: syncedSummaryKeys,
+      scope,
+      pendingTargetKeys,
+      readServiceSummary: (ref) => pullRequests.summary(ref, { recoverTransientFailure: false }),
+      nowMs,
+      nowIso,
+      isPaused,
+      onRateLimit: recordPause,
+    });
     for (const [reason, { count, key }] of skips) {
       yield* Effect.logWarning("pull request sync skipped", { count, key, reason });
     }
@@ -859,9 +826,9 @@ export const make = Effect.gen(function* () {
             const active = isOrchestrationV2WorkActive(item.status);
             if (isChangeRequestCloseCommand(item.input)) {
               const ended = closeCommands.get(event.threadId) ?? new Set<string>();
-              closeCommands.set(event.threadId, ended);
+              setBoundedMap(closeCommands, event.threadId, ended, MAX_CLOSE_COMMAND_THREADS);
               if (!active && !ended.has(item.id)) {
-                ended.add(item.id);
+                addBoundedSet(ended, item.id, MAX_CLOSE_COMMANDS_PER_THREAD);
                 reaction = Effect.andThen(reaction, refreshUnmergedLinks(event.threadId));
               }
             }
@@ -890,15 +857,36 @@ export const make = Effect.gen(function* () {
 
   const requestSync: PullRequestSyncReactor["Service"]["requestSync"] = (key) =>
     Effect.suspend(() => {
-      pendingRequests.add(threadPullRequestKeyOf(key));
-      if (!requestedSweepQueued) {
-        requestedSweepQueued = true;
-        return worker.enqueue("requested");
-      }
-      return Effect.void;
+      const targetKey = threadPullRequestKeyOf(key);
+      addBoundedSet(pendingRequests, targetKey, MAX_PENDING_REQUESTS);
+      return observation.readCache.invalidateTarget(targetKey).pipe(
+        Effect.andThen(
+          requestedSweepQueued
+            ? Effect.void
+            : Effect.suspend(() => {
+                requestedSweepQueued = true;
+                return worker.enqueue("requested");
+              }),
+        ),
+      );
     });
 
-  return { start, drain: worker.drain, requestSync } satisfies PullRequestSyncReactor["Service"];
+  const readSharedSummary: PullRequestSyncReactor["Service"]["readSharedSummary"] = (request) =>
+    PullRequestSharedObservation.readSharedSummaryWithObservation({
+      observation,
+      request,
+      readServiceSummary: (ref) => pullRequests.summary(ref, { recoverTransientFailure: false }),
+    });
+
+  return {
+    start,
+    drain: worker.drain,
+    requestSync,
+    registerObservationSubscriber: observation.registerSummaryObserver,
+    readSharedSummary,
+    streamObservationFacts: observation.streamFacts,
+    sharedCacheStats: observation.readCache.stats,
+  } satisfies PullRequestSyncReactor["Service"];
 });
 
 export const layer = Layer.effect(PullRequestSyncReactor, make);

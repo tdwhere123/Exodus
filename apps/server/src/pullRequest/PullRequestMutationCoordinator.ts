@@ -17,7 +17,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import { listLinkedPullRequestThreads } from "./linkedThreads.ts";
 import * as PullRequestReviewGuideService from "./PullRequestReviewGuideService.ts";
 import * as PullRequestService from "./PullRequestService.ts";
+import * as PullRequestSharedObservation from "./observation/PullRequestSharedObservation.ts";
 import { pullRequestSyncKey } from "./pullRequestSyncKey.ts";
+import { threadPullRequestKeyOf } from "../sourceControl/threadPullRequests.ts";
 
 type PullRequests = PullRequestService.PullRequestService["Service"];
 type ReviewGuides = PullRequestReviewGuideService.PullRequestReviewGuideService["Service"];
@@ -73,6 +75,9 @@ const make = Effect.gen(function* () {
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const projects = yield* ProjectService.ProjectService;
   const sql = yield* SqlClient.SqlClient;
+  const sharedObservationOption = yield* Effect.serviceOption(
+    PullRequestSharedObservation.PullRequestSharedObservation,
+  );
 
   const resolveSyncKey = Effect.fn("PullRequestMutationCoordinator.resolveSyncKey")(function* (
     reference: PullRequestRef,
@@ -155,6 +160,16 @@ const make = Effect.gen(function* () {
       input: PullRequestInvalidateInput,
     ) {
       yield* pullRequests.invalidate(input, { notifyReaders: true });
+      if (Option.isSome(sharedObservationOption) && input.filesViewedOnly !== true) {
+        const cache = sharedObservationOption.value.readCache;
+        if (input.reference === undefined) {
+          yield* cache.invalidateAll();
+        } else {
+          const syncKey = yield* resolveSyncKey(input.reference);
+          if (syncKey !== null) yield* cache.invalidateTarget(threadPullRequestKeyOf(syncKey));
+          else yield* cache.invalidateAll();
+        }
+      }
       if (input.reference !== undefined && input.filesViewedOnly !== true) {
         yield* requestSync(input.reference);
       }

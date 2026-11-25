@@ -26,6 +26,8 @@ import { detachStackFrame } from "../git/detachStackFrame.ts";
 import { forkParked } from "../host/startup/serverActivation.ts";
 
 const CONCURRENT_READS = 512;
+const MAX_REVISION_SCOPES = 2_048;
+const REVISION_TTL_MS = 60_000;
 /** Invalidation excludes only reads whose scopes share its stripe, not every PR read. */
 const SCOPE_STRIPES = 64;
 // Entry filenames are the URI-encoded `<storeId>:<key>`; the scope revisions file has
@@ -123,7 +125,7 @@ export const make = Effect.gen(function* () {
       request.lookup.pipe(
         Effect.map((payload) => ({
           payload,
-          expiresAt: clock.currentTimeMillisUnsafe() + 60_000,
+          expiresAt: clock.currentTimeMillisUnsafe() + REVISION_TTL_MS,
           revision: request.revision,
         })),
       ),
@@ -182,10 +184,15 @@ export const make = Effect.gen(function* () {
       function* (scope) {
         const now = clock.currentTimeMillisUnsafe();
         const current = yield* Cache.get(revisions, undefined);
-        const next = Object.fromEntries(
-          Object.entries(current).filter(([, value]) => value.expiresAt > now),
+        const active = Object.entries(current).filter(
+          ([key, value]) => key !== scope && value.expiresAt > now,
         );
-        next[scope] = { revision: yield* random.uuidV4(), expiresAt: now + 60_000 };
+        if (active.length >= MAX_REVISION_SCOPES) {
+          active.sort((left, right) => right[1].expiresAt - left[1].expiresAt);
+          active.length = MAX_REVISION_SCOPES - 1;
+        }
+        const next = Object.fromEntries(active);
+        next[scope] = { revision: yield* random.uuidV4(), expiresAt: now + REVISION_TTL_MS };
         const encoded = yield* Schema.encodeEffect(revisionCodec)(next);
         yield* backing.set("revisions", encoded);
         yield* Cache.set(revisions, undefined, next);
