@@ -5,21 +5,21 @@
 #   curl -fsSL https://t3.codes/install.sh | sh
 #
 # Environment:
-#   T3CODE_CHANNEL           release train to follow: stable, nightly, or preview
+#   EXODUS_CHANNEL           release train to follow: stable, nightly, or preview
 #                            (default: stable; preview is a maintainers' test train)
-#   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
-#   EXODUS_HOME / T3CODE_HOME  Exodus home directory (default: ~/.exodus)
-#   T3CODE_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~/.local/bin)
-#   T3CODE_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
+#   EXODUS_VERSION           exact version to install (overrides EXODUS_CHANNEL)
+#   EXODUS_HOME               Exodus home directory (default: ~/.exodus)
+#   EXODUS_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~/.local/bin)
+#   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
 #
-# The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the
+# The archive is unpacked into $EXODUS_HOME/runtime/versions/<version>, the
 # same layout `t3 service install` uses, so the service reuses this download
 # instead of fetching the release again.
 set -eu
 
 repo="pingdotgg/t3code"
-base_url="${T3CODE_RELEASE_BASE_URL:-}"
-t3_home="${EXODUS_HOME:-${T3CODE_HOME:-$HOME/.exodus}}"
+base_url="${EXODUS_RELEASE_BASE_URL:-}"
+t3_home="${EXODUS_HOME:-$HOME/.exodus}"
 case "$t3_home" in
   /*) ;;
   *)
@@ -28,7 +28,7 @@ case "$t3_home" in
     t3_home="${t3_cwd%??}/$t3_home"
     ;;
 esac
-bin_dir="${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
+bin_dir="${EXODUS_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 # Trailing slashes would put `//` in the paths the t3 command guard compares.
 while [ "${t3_home%/}" != "$t3_home" ] && [ "$t3_home" != / ]; do t3_home="${t3_home%/}"; done
 while [ "${bin_dir%/}" != "$bin_dir" ] && [ "$bin_dir" != / ]; do bin_dir="${bin_dir%/}"; done
@@ -40,7 +40,7 @@ fail() {
   exit 1
 }
 
-[ -n "$base_url" ] || fail "T3CODE_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases."
+[ -n "$base_url" ] || fail "EXODUS_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases."
 
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
 interactive=false
@@ -184,21 +184,21 @@ else
   fail "sha256sum or shasum is required"
 fi
 
-channel="${T3CODE_CHANNEL:-stable}"
+channel="${EXODUS_CHANNEL:-stable}"
 case "$channel" in
   stable | nightly | preview) ;;
-  *) fail "T3CODE_CHANNEL must be stable, nightly, or preview" ;;
+  *) fail "EXODUS_CHANNEL must be stable, nightly, or preview" ;;
 esac
-version="${T3CODE_VERSION:-}"
-[ -n "$version" ] || fail "T3CODE_VERSION is not set; Exodus does not query T3 Code GitHub releases."
+version="${EXODUS_VERSION:-}"
+[ -n "$version" ] || fail "EXODUS_VERSION is not set; Exodus does not query T3 Code GitHub releases."
 case "$version" in
   *-preview.*)
     printf '%s\n' \
       "t3 ${version} is a preview build." \
       "  Preview builds are cut by maintainers from unreleased branches to exercise the release" \
       "  pipeline. They can be broken, receive no fixes, and are never offered as updates." \
-      "  Set T3CODE_CHANNEL=stable (the default) for a supported build." >&2
-    if [ "$channel" != "preview" ] && [ -z "${T3CODE_VERSION:-}" ]; then
+      "  Set EXODUS_CHANNEL=stable (the default) for a supported build." >&2
+    if [ "$channel" != "preview" ] && [ -z "${EXODUS_VERSION:-}" ]; then
       fail "refusing a preview build that was not explicitly requested"
     fi
     ;;

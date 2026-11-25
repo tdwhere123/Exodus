@@ -76,11 +76,11 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
 ) {
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* HostProcess.Environment;
-  const repository = environment.T3CODE_RELEASE_REPOSITORY?.trim();
+  const repository = environment.EXODUS_RELEASE_REPOSITORY?.trim();
   if (!repository) {
     return yield* new CliUpdateError({
       reason:
-        "No Exodus release index is configured. Set T3CODE_RELEASE_REPOSITORY to enable updates.",
+        "No Exodus release index is configured. Set EXODUS_RELEASE_REPOSITORY to enable updates.",
     });
   }
   const githubToken = environment.GH_TOKEN?.trim() || environment.GITHUB_TOKEN?.trim() || undefined;
@@ -89,7 +89,7 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
     if (indexUrl === undefined) {
       return yield* new CliUpdateError({
         reason:
-          "No Exodus release index is configured. Set T3CODE_RELEASE_REPOSITORY to enable updates.",
+          "No Exodus release index is configured. Set EXODUS_RELEASE_REPOSITORY to enable updates.",
       });
     }
     const request = HttpClientRequest.get(indexUrl).pipe(
@@ -185,7 +185,7 @@ export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(functio
   const path = yield* Path.Path;
   const environment = yield* HostProcess.Environment;
   const candidates = [
-    ...(environment["T3CODE_INSTALL_BIN_DIR"] ? [environment["T3CODE_INSTALL_BIN_DIR"]] : []),
+    ...(environment["EXODUS_INSTALL_BIN_DIR"] ? [environment["EXODUS_INSTALL_BIN_DIR"]] : []),
     ...(environment["PATH"] ?? environment["Path"] ?? "").split(";"),
   ]
     .filter((entry) => entry.trim().length > 0)

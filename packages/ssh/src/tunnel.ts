@@ -544,7 +544,7 @@ if ! t3_runtime_ready; then
   fi
   # Empty after isolation: there is no default GitHub host, so do not GET "".
   if [ -z "$T3_RELEASE_BASE_URL" ]; then
-    printf 'No t3 release download URL is configured. Set T3CODE_RELEASE_BASE_URL to a mirror, or install t3 %s on the remote host.\\n' "$T3_ARCHIVE_VERSION" >&2
+    printf 'No t3 release download URL is configured. Set EXODUS_RELEASE_BASE_URL to a mirror, or install t3 %s on the remote host.\\n' "$T3_ARCHIVE_VERSION" >&2
     exit 1
   fi
   T3_STAGING="$(mktemp -d "$HOME/.t3/runtime/versions/.staging-XXXXXX")"
@@ -554,7 +554,7 @@ if ! t3_runtime_ready; then
     elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 "$1" -O "$2"
     else printf 'Remote host needs curl or wget to download %s.\\n' "$T3_ARCHIVE" >&2; exit 1
     fi || {
-      printf 'Could not download t3 %s from %s. If this host cannot reach it, install t3 %s on it and set T3CODE_RELEASE_BASE_URL to a reachable mirror (T3CODE_VERSION=%s).\\n' "$T3_ARCHIVE_VERSION" "$1" "$T3_ARCHIVE_VERSION" "$T3_ARCHIVE_VERSION" >&2
+      printf 'Could not download t3 %s from %s. If this host cannot reach it, install t3 %s on it and set EXODUS_RELEASE_BASE_URL to a reachable mirror (EXODUS_VERSION=%s).\\n' "$T3_ARCHIVE_VERSION" "$1" "$T3_ARCHIVE_VERSION" "$T3_ARCHIVE_VERSION" >&2
       exit 1
     }
   }
@@ -1019,7 +1019,7 @@ if [ -z "$REMOTE_PORT" ]; then
   # Start this launch's log empty. Unlink rather than truncate: a process from an
   # earlier launch can still hold the old log open and keep writing to it.
   rm -f "$LOG_FILE"
-  nohup env T3CODE_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
+  nohup env EXODUS_NO_BROWSER=1 "$RUNNER_FILE" serve --host 127.0.0.1 --port "$REMOTE_PORT" --base-dir "$DEFAULT_SERVER_HOME" >>"$LOG_FILE" 2>&1 < /dev/null &
   REMOTE_PID="$!"
   printf '%s\\n' "$REMOTE_PID" >"$PID_FILE"
   printf '%s\\n' "$REMOTE_PORT" >"$PORT_FILE"

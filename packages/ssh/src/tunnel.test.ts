@@ -479,7 +479,7 @@ describe("ssh tunnel scripts", () => {
       assert.notEqual(result.status, 0);
       assert.notInclude(result.stderr, "download attempt");
       assert.include(result.stderr, ARCHIVE.archiveVersion);
-      assert.include(result.stderr, "T3CODE_RELEASE_BASE_URL");
+      assert.include(result.stderr, "EXODUS_RELEASE_BASE_URL");
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
     }

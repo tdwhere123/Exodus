@@ -25,7 +25,7 @@ import {
 } from "../installation/providerCompatibility.ts";
 import * as ModelCatalog from "@exodus/provider-core/server/ModelCatalog";
 
-const modelManifestUrlConfig = Config.String("T3CODE_MODEL_MANIFEST_URL").pipe(
+const modelManifestUrlConfig = Config.String("EXODUS_MODEL_MANIFEST_URL").pipe(
   Config.withDefault(""),
   Config.map((value) => value.trim()),
 );

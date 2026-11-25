@@ -786,6 +786,68 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       ].sort(),
     );
   });
+
+  it("rejects reintroduction of retired T3 MCP prefixes, prompt tags, env vars, and metric names", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      forbiddenIds: { rules: Array<{ id: string }> };
+    };
+    const namingRuleIds = [
+      "legacy-mcp-t3-code-prefix",
+      "legacy-t3-code-prompt-tag",
+      "legacy-t3-env-prefix",
+      "legacy-t3-metric-name",
+    ];
+    expect(livePolicy.forbiddenIds.rules.map((rule) => rule.id)).toEqual(
+      expect.arrayContaining(namingRuleIds),
+    );
+
+    const mcpHyphen = ["mcp__", "t3-code", "__"].join("");
+    const mcpUnderscore = ["mcp__", "t3_code", "__"].join("");
+    const promptTag = ["<", "t3_code_", "instructions>"].join("");
+    const t3codeEnv = ["T3", "CODE", "_HOME"].join("");
+    const t3mcpEnv = ["T3", "_MCP", "_TOKEN"].join("");
+    const t3piEnv = ["T3", "_PI", "_HOME"].join("");
+    const metricCall = ["Metric.", "counter(", '"', "t3_", 'rpc_requests_total"'].join("");
+
+    using fixture = createFixture({
+      "apps/server/src/clean.ts": [
+        "export const home = process.env.EXODUS_HOME;",
+        'export const tool = "mcp__exodus__delegate_task";',
+        'export const tag = "<exodus_instructions>";',
+        'export const metric = Metric.counter("exodus_rpc_requests_total");',
+      ].join("\n"),
+      "apps/server/src/dirty.ts": [
+        `export const hyphen = "${mcpHyphen}";`,
+        `export const underscore = "${mcpUnderscore}";`,
+        `export const tag = "${promptTag}";`,
+        `export const t3code = "${t3codeEnv}";`,
+        `export const t3mcp = "${t3mcpEnv}";`,
+        `export const t3pi = "${t3piEnv}";`,
+        `export const metric = ${metricCall};`,
+      ].join("\n"),
+    });
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    const namingFindings = report.findings.filter((f) => f.rule === "forbidden-ids");
+    expect(namingFindings.every((f) => f.file === "apps/server/src/dirty.ts")).toBe(true);
+    expect(namingFindings.some((f) => f.file === "apps/server/src/clean.ts")).toBe(false);
+    expect(namingFindings.map((f) => f.ruleId).sort()).toEqual(
+      [
+        "legacy-mcp-t3-code-prefix",
+        "legacy-mcp-t3-code-prefix",
+        "legacy-t3-code-prompt-tag",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-metric-name",
+      ].sort(),
+    );
+  });
 });
 
 describe("New structural gates: cross-package cycles, ImportTypeNode, verbatimModuleSyntax, testkit basename, externalImports, privateBarrels, functionBudgets", () => {

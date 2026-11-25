@@ -73,7 +73,7 @@ export async function findEnvironmentUpdate(
   currentVersion: string,
   signal: AbortSignal,
 ): Promise<EnvironmentReleaseLookup> {
-  const releasePage = process.env.EXPO_PUBLIC_T3CODE_RELEASES_PAGE_URL?.trim().replace(/\/+$/, "");
+  const releasePage = process.env.EXPO_PUBLIC_EXODUS_RELEASES_PAGE_URL?.trim().replace(/\/+$/, "");
   if (!releasePage) {
     return { status: "unconfigured", targetVersion: null };
   }
@@ -99,7 +99,7 @@ export async function findEnvironmentUpdate(
   for (let page = 1; version === undefined; page++) {
     const indexUrl = cliReleaseIndexPageUrl(
       page,
-      process.env.EXPO_PUBLIC_T3CODE_RELEASE_REPOSITORY,
+      process.env.EXPO_PUBLIC_EXODUS_RELEASE_REPOSITORY,
     );
     if (indexUrl === undefined) break;
     const response = await fetchReleases(indexUrl, "application/vnd.github+json", signal);

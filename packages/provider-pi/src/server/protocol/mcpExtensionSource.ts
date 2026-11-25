@@ -585,7 +585,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const sections = event.systemPromptOptions?.sections;
     const useSections = sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined;
     const assembled = useSections ? undefined : { systemPrompt: event.systemPrompt + "\\n\\n" + extra };
-    if (useSections) sections.t3_code_orchestration = extra;
+    if (useSections) sections.exodus_orchestration = extra;
     if (deliveryId !== undefined) {
       const response = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, deliveryId);
       if (response.status !== 204) throw new Error("Exodus Run context acknowledgement failed.");

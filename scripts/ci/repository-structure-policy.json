@@ -806,7 +806,7 @@
       "packages/shared/src/appearance/themePalettes.ts": 927,
       "scripts/distribution/build-desktop-artifact.ts": 4268,
       "scripts/dev/dev-runner.ts": 1053,
-      "scripts/mobile/mobile-native-client.ts": 1271
+      "scripts/mobile/mobile-native-client.ts": 951
     }
   },
   "siblingBudgets": {
@@ -1182,6 +1182,26 @@
         "description": "Wave identifiers must stay out of code and tests",
         "pattern": "\\bWave\\s*[1-9]\\b",
         "flags": "gi"
+      },
+      {
+        "id": "legacy-mcp-t3-code-prefix",
+        "description": "MCP tool names must use the Exodus MCP prefix, not the retired T3 Code MCP prefixes",
+        "pattern": "mcp__t3[-_]code__"
+      },
+      {
+        "id": "legacy-t3-code-prompt-tag",
+        "description": "Prompt instruction tags must use the Exodus instruction tag family",
+        "pattern": "<t3_code_"
+      },
+      {
+        "id": "legacy-t3-env-prefix",
+        "description": "Runtime env vars must use EXODUS_*, not T3CODE_ / T3_MCP_ / T3_PI_",
+        "pattern": "\\b(T3CODE|T3_MCP|T3_PI)_[A-Z0-9_]+\\b"
+      },
+      {
+        "id": "legacy-t3-metric-name",
+        "description": "Local Metric names must use exodus_*, not t3_*",
+        "pattern": "Metric\\.[a-zA-Z]+\\(\\s*[\"']t3_"
       }
     ]
   },

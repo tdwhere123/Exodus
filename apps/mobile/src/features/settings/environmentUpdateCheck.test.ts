@@ -31,7 +31,7 @@ function makeRegistry() {
 
 describe("environmentReleaseCheckAtom", () => {
   beforeEach(() => {
-    vi.stubEnv("EXPO_PUBLIC_T3CODE_RELEASES_PAGE_URL", "https://releases.example.test/releases");
+    vi.stubEnv("EXPO_PUBLIC_EXODUS_RELEASES_PAGE_URL", "https://releases.example.test/releases");
   });
 
   afterEach(() => vi.unstubAllEnvs());

@@ -268,7 +268,7 @@ describe("installRelayTelemetryEnabled", () => {
 
   it.effect("reads the desktop host opt-out before returning the renderer policy", () =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "false" }), {
+      assert.deepEqual(yield* relayTelemetryEnabled({ EXODUS_TELEMETRY_ENABLED: "false" }), {
         beforeDiscovery: false,
         afterDiscovery: false,
       });
@@ -277,7 +277,7 @@ describe("installRelayTelemetryEnabled", () => {
         beforeDiscovery: null,
         afterDiscovery: true,
       });
-      assert.deepEqual(yield* relayTelemetryEnabled({}, { T3CODE_TELEMETRY_ENABLED: "false" }), {
+      assert.deepEqual(yield* relayTelemetryEnabled({}, { EXODUS_TELEMETRY_ENABLED: "false" }), {
         beforeDiscovery: null,
         afterDiscovery: false,
       });

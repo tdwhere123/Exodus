@@ -48,14 +48,14 @@ afterEach(() => vi.restoreAllMocks());
 it.effect("fails closed when no Exodus release repository is configured", () =>
   Effect.gen(function* () {
     const httpClient = HttpClient.make(() =>
-      Effect.die("release index must not be fetched without T3CODE_RELEASE_REPOSITORY"),
+      Effect.die("release index must not be fetched without EXODUS_RELEASE_REPOSITORY"),
     );
     const error = yield* resolveNewestVersion("stable").pipe(
       Effect.provideService(HostProcess.Environment, {}),
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.flip,
     );
-    assert.match(error.message, /T3CODE_RELEASE_REPOSITORY/);
+    assert.match(error.message, /EXODUS_RELEASE_REPOSITORY/);
   }),
 );
 
@@ -76,7 +76,7 @@ it.effect("authenticates each release page until the requested channel is found"
     const version = yield* resolveNewestVersion("stable").pipe(
       Effect.provideService(HostProcess.Environment, {
         GH_TOKEN: "gh-token",
-        T3CODE_RELEASE_REPOSITORY: "pingdotgg/t3code",
+        EXODUS_RELEASE_REPOSITORY: "pingdotgg/t3code",
       }),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );

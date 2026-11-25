@@ -25,8 +25,8 @@ This installs the `t3` command to `~/.local/bin`. If that folder is not on your
 a command to add it. On Windows, `t3` works in the same PowerShell window right
 away; add the folder to your `PATH` for new windows. If a `t3` that the
 installer or the desktop app did not create is already there, it leaves that
-one alone and stops. Set `T3CODE_CHANNEL=nightly` to install the nightly train, or
-`T3CODE_VERSION` to pin an exact version.
+one alone and stops. Set `EXODUS_CHANNEL=nightly` to install the nightly train, or
+`EXODUS_VERSION` to pin an exact version.
 
 | Task                                  | Command                                                                 |
 | ------------------------------------- | ----------------------------------------------------------------------- |
@@ -225,13 +225,13 @@ more time in the T3 server's environment. For example, give Pi readiness checks
 60 seconds:
 
 ```bash
-T3CODE_PI_PROBE_TIMEOUT_MS=60000 t3 serve
+EXODUS_PI_PROBE_TIMEOUT_MS=60000 t3 serve
 ```
 
 For a remote environment, set this on the machine running the T3 server. Keep it
 in your launcher or service configuration to retain it across updates, then
 restart the server. For systemd, add
-`Environment=T3CODE_PI_PROBE_TIMEOUT_MS=60000` under `[Service]` in a service
+`Environment=EXODUS_PI_PROBE_TIMEOUT_MS=60000` under `[Service]` in a service
 override, reload systemd, and restart the service. Provider instances can also
 set their own overrides in Settings → Providers.
 
@@ -242,7 +242,7 @@ greater than 2147483647; unset or invalid values keep the defaults.
 
 | Provider | Environment variable         |
 | -------- | ---------------------------- |
-| Pi       | `T3CODE_PI_PROBE_TIMEOUT_MS` |
+| Pi       | `EXODUS_PI_PROBE_TIMEOUT_MS` |
 
 Longer deadlines also take longer to report a stalled check. These overrides
 cover readiness and discovery. Usage and config enrichment retain their own

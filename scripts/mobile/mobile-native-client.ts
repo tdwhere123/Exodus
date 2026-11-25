@@ -12,11 +12,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Argument, Command, Flag } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export type NativePlatform = "ios" | "android";
@@ -215,7 +213,7 @@ const command = Effect.fn("nativeClient.command")(function* (
         ...(sdk ? { ANDROID_HOME: sdk } : {}),
         APP_VARIANT: "development",
         MOBILE_VERSION_POLICY: "appVersion",
-        T3CODE_IOS_PERSONAL_TEAM: "0",
+        EXODUS_IOS_PERSONAL_TEAM: "0",
         CI: "1",
         EXPO_NO_GIT_STATUS: "1",
         // macOS tar otherwise adds AppleDouble entries that change the extracted bundle.
@@ -432,88 +430,11 @@ export const prebuildAndroid = Effect.fn("nativeClient.prebuildAndroid")(functio
 });
 
 const artifactNames = { ios: "T3CodeDev.app", android: "app-debug.apk" } as const;
-// R2 requires equal-sized parts and Workers cap request bodies at 100 MB.
-const partSize = 64 * 1024 * 1024;
-const RemoteCredentials = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.Struct({ name: Schema.String, token: Schema.String })),
-);
-const decodeCredentials = Schema.decodeUnknownEffect(RemoteCredentials);
-const decodeEndpoint = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ endpoint: Schema.String })),
-);
-const decodeUpload = Schema.decodeUnknownEffect(
-  Schema.Union([
-    Schema.Struct({ exists: Schema.Literal(true) }),
-    Schema.Struct({ uploadId: Schema.String }),
-  ]),
-);
-const decodePart = Schema.decodeUnknownEffect(Schema.Struct({ etag: Schema.String }));
 const decodeEasBuilds = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Array(Schema.Struct({ artifacts: Schema.Struct({ buildUrl: Schema.String }) })),
   ),
 );
-
-interface RemoteCache {
-  readonly url: string;
-  readonly telemetry: string;
-  readonly name: string;
-  readonly token: string;
-}
-
-/** The shared task-cache login (infra/task-cache/install.sh) also authorizes native clients. */
-const remoteCache = Effect.fn("nativeClient.remoteCache")(
-  function* (home: string) {
-    const environment = yield* HostProcess.Environment;
-    if (environment.T3_NATIVE_CLIENT_CACHE === "off") return null;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const { endpoint } = yield* decodeEndpoint(
-      yield* fs.readFileString(path.join((yield* roots).repo, ".task-cache.json")),
-    );
-    const credentials = yield* decodeCredentials(
-      yield* fs.readFileString(path.join(home, ".config/t3-task-cache/credentials.json")),
-    );
-    const login = credentials[endpoint];
-    if (!login) return null;
-    const base = endpoint.replace(/\/$/, "");
-    return {
-      url: `${base}/native-clients`,
-      telemetry: `${base}/telemetry`,
-      ...login,
-    } satisfies RemoteCache;
-  },
-  Effect.orElseSucceed(() => null),
-);
-
-const ReaderLogin = Schema.fromJsonString(
-  Schema.Struct({ name: Schema.String, token: Schema.String }),
-);
-
-/**
- * A URL another machine can download `key` from. The header goes to that machine, so only a
- * read-only login (`ci-reader`) is ever handed out, never a developer's writer token.
- */
-const sharedSource = Effect.fn("nativeClient.sharedSource")(
-  function* (home: string, key: string) {
-    const remote = yield* remoteCache(home);
-    if (!remote) return null;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const reader =
-      remote.name === "ci-reader"
-        ? remote
-        : yield* fs
-            .readFileString(path.join(home, ".config/t3-task-cache/ci-reader.json"))
-            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ReaderLogin)));
-    const basic = Buffer.from(`${reader.name}:${reader.token}`).toString("base64");
-    return { url: `${remote.url}/${key}`, header: `authorization:Basic ${basic}` };
-  },
-  Effect.orElseSucceed(() => null),
-);
-
-const authorized = (remote: RemoteCache, request: HttpClientRequest.HttpClientRequest) =>
-  request.pipe(HttpClientRequest.basicAuth(remote.name, remote.token));
 
 // Build duration lives beside the artifact so hits can report the time they saved.
 const sidecar = (directory: string) => `${directory}.json`;
@@ -532,120 +453,6 @@ const writeBuildMs = (directory: string, buildMs: number) =>
     Effect.flatMap((fs) => fs.writeFileString(sidecar(directory), JSON.stringify({ buildMs }))),
     Effect.ignore,
   );
-
-/** Download into a sibling staging directory and publish only after the digest matches. */
-const download = Effect.fn("nativeClient.download")(function* (
-  remote: RemoteCache,
-  platform: NativePlatform,
-  key: string,
-  target: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const client = yield* HttpClient.HttpClient;
-  const response = yield* client.execute(
-    authorized(remote, HttpClientRequest.get(`${remote.url}/${key}`)),
-  );
-  if (response.status === 404) return false;
-  yield* HttpClientResponse.filterStatusOk(response);
-  const expected = response.headers["x-t3-digest"] ?? "";
-  if (!/^[a-f0-9]{64}$/.test(expected))
-    return yield* new NativeClientError({ message: "Cached native client has no digest." });
-  yield* Console.error(`Downloading native client ${key} from the shared cache...`);
-  const staging = yield* fs.makeTempDirectory({
-    directory: path.dirname(target),
-    prefix: ".download-",
-  });
-  return yield* Effect.gen(function* () {
-    if (platform === "ios") {
-      const archive = `${staging}.tgz`;
-      yield* response.stream.pipe(
-        Stream.run(fs.sink(archive)),
-        Effect.andThen(command("tar", ["-xzf", archive, "-C", staging])),
-        Effect.ensuring(fs.remove(archive, { force: true }).pipe(Effect.ignore)),
-      );
-    } else {
-      yield* response.stream.pipe(Stream.run(fs.sink(path.join(staging, artifactNames.android))));
-    }
-    if ((yield* hashBundle(staging)) !== expected)
-      return yield* new NativeClientError({ message: "Cached native client failed verification." });
-    yield* publish(staging, target);
-    const buildMs = Number(response.headers["x-t3-build-ms"] ?? 0);
-    yield* writeBuildMs(target, Number.isSafeInteger(buildMs) ? buildMs : 0);
-    return true;
-  }).pipe(
-    Effect.ensuring(fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore)),
-  );
-});
-
-/** Upload in fixed-size parts; any failure aborts the upload and leaves the cache unchanged. */
-const upload = Effect.fn("nativeClient.upload")(function* (
-  remote: RemoteCache,
-  platform: NativePlatform,
-  key: string,
-  artifact: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
-  const created = yield* client
-    .execute(
-      authorized(remote, HttpClientRequest.post(`${remote.url}/${key}/uploads`)).pipe(
-        HttpClientRequest.setHeader("x-t3-digest", yield* hashBundle(artifact)),
-        HttpClientRequest.setHeader("x-t3-build-ms", String(yield* readBuildMs(artifact))),
-      ),
-    )
-    .pipe(
-      Effect.flatMap((response) => response.json),
-      Effect.flatMap(decodeUpload),
-    );
-  if ("exists" in created) return;
-  const uploadUrl = `${remote.url}/${key}/uploads/${encodeURIComponent(created.uploadId)}`;
-  yield* Console.error(`Uploading native client ${key} to the shared cache...`);
-  yield* Effect.gen(function* () {
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-native-upload-" });
-    const file =
-      platform === "ios"
-        ? path.join(directory, "client.tgz")
-        : path.join(artifact, artifactNames.android);
-    if (platform === "ios")
-      yield* command("tar", ["-czf", file, "-C", artifact, artifactNames.ios]);
-    const handle = yield* fs.open(file);
-    const parts: Array<{ partNumber: number; etag: string }> = [];
-    for (let partNumber = 1; ; partNumber++) {
-      const buffer = new Uint8Array(partSize);
-      let filled = 0;
-      while (filled < partSize) {
-        const read = Number(yield* handle.read(buffer.subarray(filled)));
-        if (read === 0) break;
-        filled += read;
-      }
-      if (filled === 0) break;
-      const { etag } = yield* client
-        .execute(
-          authorized(remote, HttpClientRequest.put(`${uploadUrl}/${partNumber}`)).pipe(
-            HttpClientRequest.bodyUint8Array(buffer.subarray(0, filled)),
-          ),
-        )
-        .pipe(
-          Effect.flatMap((response) => response.json),
-          Effect.flatMap(decodePart),
-        );
-      parts.push({ partNumber, etag });
-      if (filled < partSize) break;
-    }
-    yield* client.execute(
-      authorized(remote, HttpClientRequest.post(`${uploadUrl}/complete`)).pipe(
-        HttpClientRequest.bodyJsonUnsafe({ parts }),
-      ),
-    );
-  }).pipe(
-    Effect.scoped,
-    Effect.onError(() =>
-      client.execute(authorized(remote, HttpClientRequest.delete(uploadUrl))).pipe(Effect.ignore),
-    ),
-  );
-});
 
 const publish = Effect.fn("nativeClient.publish")(function* (staging: string, target: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -820,7 +627,7 @@ const prune = Effect.fn("nativeClient.prune")(
   (effect) => Effect.ignore(effect),
 );
 
-/** Local artifact, then the shared cache, then a build here that is shared back when credentials allow. */
+/** Local artifact, then a build here. */
 export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(function* (
   home: string,
   platform: NativePlatform,
@@ -840,52 +647,16 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
     return { ...artifact, source: "local" as const, buildMs: yield* readBuildMs(directory) };
   }
   yield* fs.makeDirectory(path.dirname(directory), { recursive: true });
-  const remote = yield* remoteCache(home);
-  if (remote) {
-    const downloaded = yield* download(remote, platform, key, directory).pipe(
-      Effect.catch((error) =>
-        Console.error(`Shared native client cache unavailable (${describe(error)}).`).pipe(
-          Effect.as(false),
-        ),
-      ),
-    );
-    if (downloaded) {
-      yield* prune(path.dirname(directory), fingerprint);
-      return { ...artifact, source: "remote" as const, buildMs: yield* readBuildMs(directory) };
-    }
-  }
   const log = yield* BuildLog;
   yield* Console.error(
-    `No cached client for ${key}. Building it here once for every machine (5-15 min)${log ? `. Log: ${log}` : ""}`,
+    `No cached client for ${key}. Building it here once (5-15 min)${log ? `. Log: ${log}` : ""}`,
   );
   const started = yield* Clock.currentTimeMillis;
   yield* build(platform, abi, directory, fingerprint);
   yield* writeBuildMs(directory, (yield* Clock.currentTimeMillis) - started);
   yield* prune(path.dirname(directory), fingerprint);
-  if (remote && (yield* HostProcess.Environment).T3_NATIVE_CLIENT_CACHE !== "read") {
-    const required = (yield* HostProcess.Environment).T3_NATIVE_CLIENT_SHARE === "required";
-    yield* upload(remote, platform, key, directory).pipe(
-      Effect.catch((error) =>
-        required
-          ? Effect.fail(
-              new NativeClientError({
-                message: `Native client was not shared (${describe(error)}).`,
-              }),
-            )
-          : Console.error(`Native client was not shared (${describe(error)}).`),
-      ),
-    );
-  }
   return { ...artifact, source: "build" as const, buildMs: 0 };
 });
-
-const describe = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  "message" in error &&
-  typeof error.message === "string"
-    ? error.message
-    : String(error);
 
 const install = Effect.fn("nativeClient.install")(function* (
   platform: NativePlatform,
@@ -912,48 +683,6 @@ const install = Effect.fn("nativeClient.install")(function* (
   if ((yield* command("adb", ["-s", device, "shell", "getprop", "ro.kernel.qemu"])) !== "1")
     yield* command("adb", ["-s", device, "reverse", "tcp:8081", "tcp:8081"]).pipe(Effect.ignore);
 });
-
-const reportTelemetry = Effect.fn("nativeClient.reportTelemetry")(
-  function* (
-    home: string,
-    task: string,
-    source: "local" | "remote" | "executed" | "failed",
-    savedMs: number,
-  ) {
-    const remote = yield* remoteCache(home);
-    if (!remote) return;
-    const environment = yield* HostProcess.Environment;
-    const recordedAt = yield* Clock.currentTimeMillis;
-    // Same machine label as Vite task reports (infra/task-cache/src/telemetry.ts).
-    const fs = yield* FileSystem.FileSystem;
-    const machine = yield* fs.readFileString(`${home}/.agents/MACHINE`).pipe(
-      Effect.map((value) => value.trim()),
-      Effect.orElseSucceed(() => ""),
-    );
-    const host =
-      environment.T3_TASK_CACHE_HOST ||
-      machine ||
-      (environment.GITHUB_ACTIONS === "true"
-        ? `${environment.RUNNER_ENVIRONMENT || "github"}/${environment.RUNNER_OS}/${environment.RUNNER_ARCH}`
-        : yield* HostProcess.Hostname);
-    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
-    yield* client.execute(
-      authorized(remote, HttpClientRequest.post(remote.telemetry)).pipe(
-        HttpClientRequest.bodyJsonUnsafe({
-          id: yield* digest(`${host}:${task}:${recordedAt}:${yield* Random.nextInt}`),
-          recordedAt,
-          host,
-          platform: yield* HostProcess.Platform,
-          arch: yield* HostProcess.Architecture,
-          ci: environment.CI === "true" || environment.CI === "1",
-          runId: environment.GITHUB_RUN_ID ?? "",
-          tasks: [{ package: "@exodus/mobile", task, source, savedMs: Math.round(savedMs) }],
-        }),
-      ),
-    );
-  },
-  (effect) => effect.pipe(Effect.timeout("5 seconds"), Effect.ignore),
-);
 
 /**
  * Install into an agent-device session the caller already opened (a device pool, a cloud
@@ -985,47 +714,16 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
     ? ["AGENT_DEVICE_DAEMON_BASE_URL", "AGENT_DEVICE_DAEMON_AUTH_TOKEN", "AGENT_DEVICE_CONFIG"]
     : [];
   const deviceAbi = platform === "android" ? abi : null;
-  const task = deviceAbi ? `native-client:android-${deviceAbi}` : `native-client:${platform}`;
   const current = yield* fingerprint(platform);
-  const key = `${platform}/${deviceAbi ? `development-${deviceAbi}` : "development"}/${current}`;
-  const source = yield* sharedSource(home, key);
-  // The session's host downloads the client itself; uploading a 166 MB APK through a
-  // gateway from here takes minutes and can outlast the remote install timeout.
-  const downloadOnDevice = source
-    ? command(
-        node,
-        [agentDevice, "install-from-source", source.url, "--header", source.header, ...target],
-        true,
-        workspace,
-        agentDeviceEnvironment,
-      ).pipe(
-        Effect.as(true),
-        Effect.catch((error) =>
-          Console.error(`The device could not download ${key} (${describe(error)}).`).pipe(
-            Effect.as(false),
-          ),
-        ),
-      )
-    : Effect.succeed(false);
-  const fetched = yield* downloadOnDevice;
-  const artifact = fetched
-    ? { source: "remote" as const, buildMs: 0 }
-    : yield* Effect.gen(function* () {
-        const local = yield* resolveArtifact(home, platform, deviceAbi, current).pipe(
-          Effect.tapError(() => reportTelemetry(home, task, "failed", 0)),
-        );
-        // A build just shared the client, so the device can fetch it now too.
-        if (local.source === "build" && (yield* downloadOnDevice)) return local;
-        yield* Console.error(`Installing into agent-device session ${session}...`);
-        yield* command(
-          node,
-          [agentDevice, "install", bundleId, local.file, ...target],
-          true,
-          workspace,
-          agentDeviceEnvironment,
-        );
-        return local;
-      });
+  const local = yield* resolveArtifact(home, platform, deviceAbi, current);
+  yield* Console.error(`Installing into agent-device session ${session}...`);
+  yield* command(
+    node,
+    [agentDevice, "install", bundleId, local.file, ...target],
+    true,
+    workspace,
+    agentDeviceEnvironment,
+  );
   if (metro) {
     const url = encodeURIComponent(metro);
     yield* command(
@@ -1042,20 +740,14 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
       agentDeviceEnvironment,
     );
   }
-  yield* reportTelemetry(
-    home,
-    task,
-    artifact.source === "build" ? "executed" : artifact.source,
-    artifact.buildMs,
-  );
   const seconds = Math.round(((yield* Clock.currentTimeMillis) - started) / 1000);
   yield* Console.error(
-    `Installed into session ${session} in ${seconds}s (${artifact.source}).${metro ? "" : " Open it with Metro: --metro http://<this-machine>:8081."}`,
+    `Installed into session ${session} in ${seconds}s (${local.source}).${metro ? "" : " Open it with Metro: --metro http://<this-machine>:8081."}`,
   );
   yield* Console.log(
     yield* encodeOutput({
       status: "installed",
-      source: artifact.source,
+      source: local.source,
       fingerprint: current,
       session,
       seconds,
@@ -1181,8 +873,6 @@ const main = Command.make(
         return yield* new NativeClientError({ message: `Unsupported Android ABI ${value}.` });
       return value;
     });
-    let task = `native-client:${platform}`;
-    let savedMs = 0;
     const operations = {
       fingerprint: fingerprint(platform),
       installedBinary: installedBinary(platform, device),
@@ -1196,9 +886,7 @@ const main = Command.make(
       ),
       install: Effect.fn(function* (fingerprint: string) {
         const deviceAbi = yield* abi;
-        if (deviceAbi) task = `native-client:android-${deviceAbi}`;
         const artifact = yield* resolveArtifact(home, platform, deviceAbi, fingerprint);
-        savedMs = artifact.buildMs;
         yield* Console.error(`Installing on ${target.label}...`);
         yield* install(platform, device, artifact.file);
         return artifact.source;
@@ -1236,15 +924,7 @@ const main = Command.make(
     const log = path.join(logs, `${stamp}-${platform}.log`);
     const result = yield* ensureClient(operations).pipe(
       Effect.provideService(BuildLog, environment.T3_NATIVE_CLIENT_VERBOSE === "1" ? null : log),
-      Effect.tapError(() => reportTelemetry(home, task, "failed", 0)),
     );
-    if (result.installed && result.source)
-      yield* reportTelemetry(
-        home,
-        task,
-        result.source === "build" ? "executed" : result.source,
-        result.source === "build" ? 0 : savedMs,
-      );
     const seconds = Math.round(((yield* Clock.currentTimeMillis) - started) / 1000);
     yield* Console.error(
       result.installed
@@ -1265,7 +945,7 @@ if (import.meta.main) {
         ),
     }),
     Effect.scoped,
-    Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer]),
+    Effect.provide([NodeServices.layer, NodeCrypto.layer]),
     NodeRuntime.runMain,
   );
 }

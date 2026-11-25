@@ -763,7 +763,7 @@ it.effect(
               return { location: response.headers.get("location")!, query: query.toString() };
             }),
           { ...notLinked, linked: true, cloudUserId: "user_1", tunnelHostname },
-          { T3CODE_HOSTED_APP_URL: "https://app.t3.codes" },
+          { EXODUS_HOSTED_APP_URL: "https://app.t3.codes" },
         );
 
       const onTunnel = yield* handoff("box.example.ts.net");

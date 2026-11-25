@@ -169,7 +169,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
         ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({
-            T3CODE_RELEASE_BASE_URL: "https://cdn.example",
+            EXODUS_RELEASE_BASE_URL: "https://cdn.example",
           }),
         ),
       ),

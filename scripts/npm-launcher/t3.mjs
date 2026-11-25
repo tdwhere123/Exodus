@@ -15,7 +15,7 @@ const SUPPORTED = ["darwin-arm64", "linux-arm64", "linux-x64", "win32-arm64", "w
 const TERMINATE_GRACE_MS = 5_000;
 
 function t3Home() {
-  const raw = (process.env.EXODUS_HOME || process.env.T3CODE_HOME || "").trim();
+  const raw = (process.env.EXODUS_HOME || "").trim();
   if (raw === "") return path.join(os.homedir(), ".exodus");
   if (raw === "~") return os.homedir();
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
@@ -77,10 +77,10 @@ async function download(url, file) {
 
 async function install(dir, key) {
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
-  const base = (process.env.T3CODE_RELEASE_BASE_URL || "").replace(/\/+$/, "");
+  const base = (process.env.EXODUS_RELEASE_BASE_URL || "").replace(/\/+$/, "");
   if (!base) {
     throw new Error(
-      "T3CODE_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases.",
+      "EXODUS_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases.",
     );
   }
   const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
@@ -182,7 +182,7 @@ async function main() {
   if (!SUPPORTED.includes(key)) {
     throw new Error(
       `no T3 Code CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
-        "Exodus does not download T3 Code GitHub releases; set T3CODE_RELEASE_BASE_URL to install a CLI archive.",
+        "Exodus does not download T3 Code GitHub releases; set EXODUS_RELEASE_BASE_URL to install a CLI archive.",
     );
   }
   const dir = path.join(t3Home(), "runtime", "versions", version);
@@ -196,7 +196,7 @@ async function main() {
     {
       stdio: ipc ? ["inherit", "inherit", "inherit", "ipc"] : "inherit",
       // The executable lives in the T3 home, so this is how it knows npm launched it.
-      env: { ...process.env, T3CODE_NPM_LAUNCHER_PATH: import.meta.filename },
+      env: { ...process.env, EXODUS_NPM_LAUNCHER_PATH: import.meta.filename },
     },
   );
   if (ipc) {

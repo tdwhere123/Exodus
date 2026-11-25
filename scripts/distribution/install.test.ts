@@ -35,10 +35,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
           env: {
             ...process.env,
             HOME: root,
-            T3CODE_HOME: homeName,
-            T3CODE_VERSION: version,
-            T3CODE_INSTALL_BIN_DIR: NodePath.dirname(launcher),
-            T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:1",
+            EXODUS_HOME: homeName,
+            EXODUS_VERSION: version,
+            EXODUS_INSTALL_BIN_DIR: NodePath.dirname(launcher),
+            EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:1",
           },
           encoding: "utf8",
         });
@@ -64,7 +64,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer channel lookup", () => {
-  it("refuses to query GitHub when T3CODE_VERSION is unset", async () => {
+  it("refuses to query GitHub when EXODUS_VERSION is unset", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-index-"));
     try {
       const { code, output } = await new Promise<{ code: number | null; output: string }>(
@@ -75,11 +75,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
             {
               env: {
                 ...process.env,
-                T3CODE_VERSION: "",
-                T3CODE_CHANNEL: "stable",
-                T3CODE_HOME: NodePath.join(root, "home"),
-                T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:9",
+                EXODUS_VERSION: "",
+                EXODUS_CHANNEL: "stable",
+                EXODUS_HOME: NodePath.join(root, "home"),
+                EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+                EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:9",
               },
               stdio: ["ignore", "pipe", "pipe"],
             },
@@ -92,7 +92,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
         },
       );
       expect(code, output).not.toBe(0);
-      expect(output).toContain("T3CODE_VERSION is not set");
+      expect(output).toContain("EXODUS_VERSION is not set");
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
@@ -124,11 +124,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
               {
                 env: {
                   ...process.env,
-                  T3CODE_CHANNEL: "",
-                  T3CODE_VERSION: "1.2.3",
-                  T3CODE_HOME: NodePath.join(root, "home"),
-                  T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                  T3CODE_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
+                  EXODUS_CHANNEL: "",
+                  EXODUS_VERSION: "1.2.3",
+                  EXODUS_HOME: NodePath.join(root, "home"),
+                  EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+                  EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
                 },
                 stdio: ["ignore", "pipe", "pipe"],
               },
@@ -172,11 +172,11 @@ async function installOver(input: {
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     env: {
       ...process.env,
-      T3CODE_CHANNEL: "",
-      T3CODE_VERSION: "1.2.3",
-      T3CODE_HOME: input.home,
-      T3CODE_INSTALL_BIN_DIR: input.binDir,
-      T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:9",
+      EXODUS_CHANNEL: "",
+      EXODUS_VERSION: "1.2.3",
+      EXODUS_HOME: input.home,
+      EXODUS_INSTALL_BIN_DIR: input.binDir,
+      EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:9",
       ...input.env,
     },
   });
@@ -316,7 +316,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
       expect(await NodeFSP.readFile(shim, "utf8")).toBe(desktopShim);
 
       // A hand-edited wrapper may set its own environment; replacing it would drop that.
-      const edited = `@echo off\r\nset "T3CODE_HOME=D:\\other"\r\n"${NodePath.join(home, "runtime", "versions", "1.0.0", "t3.exe")}" %*`;
+      const edited = `@echo off\r\nset "EXODUS_HOME=D:\\other"\r\n"${NodePath.join(home, "runtime", "versions", "1.0.0", "t3.exe")}" %*`;
       await NodeFSP.writeFile(shim, edited, "utf8");
       const wrapper = await installOver({ script: "install.ps1", home, binDir });
       expect(wrapper.code).not.toBe(0);
@@ -457,10 +457,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
                   env: {
                     ...process.env,
                     PATH: tools,
-                    T3CODE_VERSION: version,
-                    T3CODE_HOME: home,
-                    T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                    T3CODE_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
+                    EXODUS_VERSION: version,
+                    EXODUS_HOME: home,
+                    EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+                    EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
                   },
                   stdio: ["ignore", "pipe", "pipe"],
                 },
@@ -565,10 +565,10 @@ if (process.env.T3_TEST_INSTALLER === 'first') await fetch(process.env.T3_TEST_O
               env: {
                 ...process.env,
                 PATH: `${tools}:${process.env.PATH}`,
-                T3CODE_VERSION: version,
-                T3CODE_HOME: NodePath.join(root, "home"),
-                T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin", id),
-                T3CODE_RELEASE_BASE_URL: origin,
+                EXODUS_VERSION: version,
+                EXODUS_HOME: NodePath.join(root, "home"),
+                EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin", id),
+                EXODUS_RELEASE_BASE_URL: origin,
                 T3_TEST_ORIGIN: origin,
                 T3_TEST_INSTALLER: id,
               },

@@ -85,7 +85,7 @@ const disabledDefaultSlots = (
     ]),
   );
 
-process.env.T3CODE_CURSOR_ENABLED = "1";
+process.env.EXODUS_CURSOR_ENABLED = "1";
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
 const withBundledCompatibility = (snapshot: ServerProvider) =>

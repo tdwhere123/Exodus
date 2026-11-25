@@ -124,7 +124,7 @@ describe("Pi Run context", () => {
           if (route === "/mcp/execution-context") {
             return Response.json({ stablePrefix: "persona prefix", deliveryId: "delivery-id" });
           }
-          assert.include(sections.t3_code_orchestration, "persona prefix");
+          assert.include(sections.exodus_orchestration, "persona prefix");
           assert.deepEqual(JSON.parse(body!), { deliveryId: "delivery-id" });
           return new Response(null, { status: 204 });
         },
