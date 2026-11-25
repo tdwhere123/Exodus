@@ -33,7 +33,8 @@ import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegener
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import { continueRestartedRun } from "../reactions/RestartContinuation.ts";
-import { dispatchNative } from "../../exodus/effects/DispatchEffect.ts";
+import { dispatchExodusEffect } from "../../exodus/effects/DispatchEffect.ts";
+import { WorkReconciler } from "../../exodus/work/workReconciler.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
@@ -48,6 +49,12 @@ export class OrchestrationEffectExecutionError extends Schema.TaggedError<Orches
 ) {}
 
 const isOrchestrationEffectExecutionError = Schema.is(OrchestrationEffectExecutionError);
+const mapEffectFailure = (effect: EffectOutbox.OrchestrationEffectV2) => (cause: unknown) =>
+  new OrchestrationEffectExecutionError({
+    effectId: effect.id,
+    effectType: effect.request.type,
+    cause,
+  });
 
 /**
  * Do not apply this to `provider-turn.restart`: that compound effect also runs
@@ -113,6 +120,7 @@ export const layerExecutor = Layer.effect(
       projectionStore,
     );
     const settings = yield* ServerSettings.ServerSettingsService;
+    const worker = Option.getOrUndefined(yield* Effect.serviceOption(WorkReconciler));
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -692,16 +700,12 @@ export const layerExecutor = Layer.effect(
                 ),
               );
           case "exodus.native.dispatch":
-            return dispatchNative(threads.dispatch, { ...effect, request: effect.request }).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
-            );
+            return dispatchExodusEffect(
+              { ...effect, request: effect.request },
+              threads.dispatch,
+              worker?.dispatch,
+              willRetry,
+            ).pipe(Effect.mapError(mapEffectFailure(effect)));
           case "delegated-tasks.stop":
             return threads
               .stopDelegatedTasks({
@@ -709,16 +713,7 @@ export const layerExecutor = Layer.effect(
                 commandId: effect.commandId,
                 reason: effect.request.reason,
               })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
-              );
+              .pipe(Effect.mapError(mapEffectFailure(effect)));
         }
       }),
     });

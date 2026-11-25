@@ -20,6 +20,8 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { SourceAuthorization } from "../../exodus/authorization/SourceAuthorization.ts";
+import { WorkReconciler } from "../../exodus/work/workReconciler.ts";
 import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
@@ -138,6 +140,58 @@ const formatTaskNotFoundMessage = (
       : `Open delegated tasks on this thread: ${listed}${more}.`)
   );
 };
+
+const readPublishedTaskResult = Effect.fn("OrchestratorMcpService.readPublishedTaskResult")(
+  function* (
+    threadManagement: DelegationStatusDependencies["threadManagement"],
+    input: {
+      readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
+      readonly target: Pick<
+        OrchestrationV2ThreadProjection,
+        "thread" | "runs" | "providerTurns" | "contextTransfers"
+      >;
+      readonly items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>;
+    },
+    task: OrchestrationV2Subagent,
+  ) {
+    const transfer = taskResultTransfer(input.parent.thread.id, input.target, task);
+    const resultRunId = transfer?.sourcePoint.runId ?? delegatedTaskRun(input.target, task)?.id;
+    const resultRunIds = resultRunId === undefined ? [] : [resultRunId];
+    const resultRecords = yield* threadManagement
+      .getThreadRecords(input.target.thread.id, ["messages", "turnItems"], {
+        messageRoles: ["assistant"],
+        messageRunIds: resultRunIds,
+        turnItemRunIds: resultRunIds,
+        turnItemTypes: SUBAGENT_RESULT_TURN_ITEM_TYPES,
+      })
+      .pipe(Effect.mapError(threadManagementFailure));
+    if (
+      pageIncludesTerminalTaskResult({
+        parentThreadId: input.parent.thread.id,
+        items: input.items,
+        task,
+        target: { ...input.target, ...resultRecords },
+      })
+    )
+      return { resultRunId };
+  },
+);
+
+const recordWorkerObservation = Effect.fn("OrchestratorMcpService.recordWorkerObservation")(
+  function* (scope: McpThreadInvocationScope, taskId: NodeId, resultRunId: RunId) {
+    const work = yield* Effect.serviceOption(WorkReconciler);
+    const authorization = yield* Effect.serviceOption(SourceAuthorization);
+    if (Option.isSome(work) && Option.isSome(authorization)) {
+      yield* work.value
+        .observe({ taskId: taskId, resultRunId, credential: scope.thread }, authorization.value)
+        .pipe(
+          Effect.mapError(() =>
+            failure("orchestration_error", "Unable to record Worker result observation."),
+          ),
+        );
+    }
+  },
+);
 
 export const makeDelegationStatus = ({
   threadManagement,
@@ -509,27 +563,15 @@ export const makeDelegationStatus = ({
     );
     if (tasks.length === 0 || input.readPastEnd) return;
     for (const task of tasks) {
-      if (task.completionWake === "never") continue;
-      const transfer = taskResultTransfer(input.parent.thread.id, input.target, task);
-      const resultRunId = transfer?.sourcePoint.runId ?? delegatedTaskRun(input.target, task)?.id;
-      const resultRunIds = resultRunId === undefined ? [] : [resultRunId];
-      const resultRecords = yield* threadManagement
-        .getThreadRecords(input.target.thread.id, ["messages", "turnItems"], {
-          messageRoles: ["assistant"],
-          messageRunIds: resultRunIds,
-          turnItemRunIds: resultRunIds,
-          turnItemTypes: SUBAGENT_RESULT_TURN_ITEM_TYPES,
-        })
-        .pipe(Effect.mapError(threadManagementFailure));
-      if (
-        pageIncludesTerminalTaskResult({
-          parentThreadId: input.parent.thread.id,
-          items: input.items,
-          task,
-          target: { ...input.target, ...resultRecords },
-        })
-      ) {
-        yield* readTask(input.scope, task.id, false, true, "thread-read-acknowledge");
+      if (task.completionWake === "never" && input.scope.thread.execution === undefined) continue;
+      const page = yield* readPublishedTaskResult(threadManagement, input, task);
+      if (page !== undefined) {
+        if (task.completionWake === "never") {
+          if (page.resultRunId !== undefined)
+            yield* recordWorkerObservation(input.scope, task.id, page.resultRunId);
+        } else {
+          yield* readTask(input.scope, task.id, false, true, "thread-read-acknowledge");
+        }
       }
     }
   });

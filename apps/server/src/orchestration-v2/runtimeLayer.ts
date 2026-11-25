@@ -1,6 +1,8 @@
 import * as WorktreeBranchSync from "./threads/WorktreeBranchSync.ts";
 import * as CommandAdmission from "../exodus/admission/CommandAdmission.ts";
 import * as CommandDispatch from "../exodus/admission/CommandDispatch.ts";
+import * as WorkerReconciler from "../exodus/work/workReconciler.ts";
+import * as WorkerService from "../exodus/work/workService.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as BotService from "../exodus/bots/BotService.ts";
 import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
@@ -345,6 +347,9 @@ const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.laye
     ),
   ),
 );
+const layerWorkerReconciler = WorkerReconciler.layer.pipe(
+  Layer.provide(Layer.merge(layerThreadManagementProvided, layerEventInfrastructure)),
+);
 const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -357,6 +362,7 @@ const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
       layerRuntimeRequestServiceProvided,
       layerThreadTitleRegenerationProvided,
       layerThreadManagementProvided,
+      layerWorkerReconciler,
       ProjectionStore.layer,
     ),
   ),
@@ -394,6 +400,16 @@ const layerCommandAdmission = CommandAdmission.layer.pipe(
 const layerCommandHandlers = CommandDispatch.layerCommandHandlers.pipe(
   Layer.provide(layerPersonaDocuments),
 );
+const layerWorkService = WorkerService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerCommandAdmission,
+      layerThreadManagementProvided,
+      layerRuntimePolicyProvided,
+      ProjectStore.layer,
+    ),
+  ),
+);
 const layerExodusMain = MainService.layer.pipe(
   Layer.provideMerge(
     ExodusRuntimeAdapter.layer.pipe(
@@ -407,13 +423,15 @@ const layerExodusMain = MainService.layer.pipe(
       ),
     ),
   ),
-  Layer.provide(Layer.merge(layerCommandAdmission, layerCommandHandlers)),
+  Layer.provide(Layer.mergeAll(layerCommandAdmission, layerCommandHandlers, layerWorkService)),
 );
 
 export const layerProduction = Layer.mergeAll(
   layerCommandAdmission,
   layerPersonaDocuments,
   layerCommandHandlers,
+  layerWorkService,
+  layerWorkerReconciler,
   layerExodusMain,
   BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
   WorktreeBranchSync.layer.pipe(

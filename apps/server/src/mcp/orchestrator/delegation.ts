@@ -95,9 +95,23 @@ interface DelegationDependencies {
   }) => Effect.Effect<ResolvedTarget, OrchestratorMcpFailure>;
 }
 
+const requireNativeDelegation = Effect.fn("OrchestratorMcpService.requireNativeDelegation")(
+  function* (scope: McpInvocationScope) {
+    const thread = scope.thread;
+    if (thread === undefined) return;
+    if (
+      thread.execution !== undefined ||
+      (yield* ExodusMcpAccess.authorizeTarget(scope, { threadId: thread.threadId }))?.subject ===
+        "exodus"
+    ) {
+      return yield* failure("capability_denied", "Start Workers through exodus_start_worker.");
+    }
+  },
+);
+
 export const makeDelegation = ({
   threadManagement,
-  callerContext: { requireCapability, loadCaller, loadThreadCaller, loadThreadRecords },
+  callerContext: { requireCapability, loadThreadCaller, loadThreadRecords },
   remoteDelegation,
   threadLaunch,
   gitDriver,
@@ -134,6 +148,7 @@ export const makeDelegation = ({
     callerScope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    yield* requireNativeDelegation(callerScope);
     const environmentId =
       input.target === undefined
         ? undefined
@@ -141,12 +156,6 @@ export const makeDelegation = ({
     if (input.target !== undefined && environmentId !== undefined) {
       yield* requireCapability(callerScope);
       const scope = yield* requireThreadScope(callerScope, "delegate_task");
-      const { parent: remoteParent } = yield* loadCaller(callerScope, []);
-      if (remoteParent !== undefined) {
-        yield* ExodusMcpAccess.authorizeTarget(callerScope, {
-          projectId: remoteParent.thread.projectId,
-        });
-      }
       // The task's child runs as an ordinary thread there; this thread keeps the task.
       const { taskId } = yield* remoteDelegation.delegate(scope, {
         ...input,
@@ -157,7 +166,6 @@ export const makeDelegation = ({
         : readTask(scope, taskId, false, true);
     }
     const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-    yield* ExodusMcpAccess.authorizeTarget(scope, { projectId: parent.thread.projectId });
     if (
       input.target?.projectId !== undefined &&
       input.target.projectId !== parent.thread.projectId

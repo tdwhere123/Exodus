@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts";
+import { OrchestratorMcpFailure, ProjectId } from "@exodus/contracts";
 import {
   BatchCreateBotsPayload,
   BotBatchCreateResultCard,
@@ -7,6 +7,11 @@ import {
   PersonaDocumentWriteResult,
   Revision,
   SourceId,
+  SourceRevisionRef,
+  StartWorkerPayload,
+  StartWorkerResult,
+  BotId,
+  RequestId,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/exodus";
@@ -97,8 +102,56 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
     }),
   );
 
+export const StartWorkerToolName = "exodus_start_worker";
+export const WorkerGrantRequired = Schema.Struct({
+  kind: Schema.Literal("project_grant_required"),
+  botId: BotId,
+  projectId: ProjectId,
+});
+
+const StartWorkerTool = Tool.make(StartWorkerToolName, {
+  description:
+    "Start a background Worker in a granted local project or managed scratch. Completion and questions do not wake this Run.",
+  parameters: Schema.Struct({
+    requestId: RequestId,
+    projectId: StartWorkerPayload.fields.projectId,
+    goal: StartWorkerPayload.fields.goal,
+    completionCondition: StartWorkerPayload.fields.completionCondition,
+    prompt: StartWorkerPayload.fields.prompt,
+    title: StartWorkerPayload.fields.title,
+    modelSelection: StartWorkerPayload.fields.modelSelection,
+    explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
+    allowedSkillIds: StartWorkerPayload.fields.allowedSkillIds,
+  }),
+  success: Schema.Union([StartWorkerResult, WorkerGrantRequired]),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SourceAuthorization.SourceAuthorization,
+  ],
+})
+  .annotate(Tool.Title, "Start Worker")
+  .annotate(Tool.Strict, true)
+  .annotate(
+    McpSchema.EnabledWhen,
+    McpToolAccess.onlyFromCallingThreadWhen(() => {
+      const fiber = Fiber.getCurrent();
+      const scope =
+        fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+      return (
+        scope?.thread?.execution !== undefined &&
+        scope.executionKind !== "ephemeral_worker" &&
+        scope.executionToolIds !== undefined &&
+        isExodusMcpToolAllowed(scope.executionToolIds, StartWorkerToolName)
+      );
+    }),
+  );
+
 export const ExodusToolkit = Toolkit.make(
   UpdateSelfAgreementTool,
   UpdateSelfHabitsTool,
   CreateBotsTool,
+  StartWorkerTool,
 );

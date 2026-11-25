@@ -1,4 +1,5 @@
 import type { CommandEnvelope } from "@exodus/contracts/exodus";
+import { WorkUserCommands } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -11,6 +12,9 @@ import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { ExodusRuntimeAdapter, MAIN_RUNTIME_COMMANDS } from "../runtime/ExodusRuntimeAdapter.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
+import { WorkService } from "../work/workService.ts";
+
+const workCommands = new Set<string>(WorkUserCommands);
 
 type CommandHandler = (
   envelope: CommandEnvelope,
@@ -38,8 +42,12 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
   const handlers = yield* CommandHandlers;
   const admission = yield* CommandAdmission;
   const adapter = Option.getOrUndefined(yield* Effect.serviceOption(ExodusRuntimeAdapter));
+  const work = Option.getOrUndefined(yield* Effect.serviceOption(WorkService));
 
   return Effect.fn("ExodusCommandDispatch.dispatch")(function* (envelope: CommandEnvelope) {
+    if (work !== undefined && workCommands.has(envelope.command)) {
+      return yield* work.dispatch(envelope);
+    }
     const handler = handlers.get(envelope.command);
     if (handler !== undefined) {
       return yield* admission.admit(
