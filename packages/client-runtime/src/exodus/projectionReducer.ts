@@ -13,6 +13,9 @@ import type {
   DomainProjectionSubscribeRequest,
   ExecutionBindingProjection,
   ProjectionCursor,
+  WorkAttemptProjection,
+  WorkDeliveryProjection,
+  WorkItemProjection,
 } from "@exodus/contracts/exodus";
 
 type DomainProjectionUpsert = Extract<DomainProjectionChange, { kind: "upsert" }>["entity"];
@@ -35,6 +38,9 @@ export interface DomainProjectionState {
   readonly bindings: Readonly<Record<string, ExecutionBindingProjection>>;
   readonly currentBindings: Readonly<Record<string, CurrentExecutionBinding>>;
   readonly skillConfigs: Readonly<Record<string, BotSkillConfig>>;
+  readonly workItems: Readonly<Record<string, WorkItemProjection>>;
+  readonly workAttempts: Readonly<Record<string, WorkAttemptProjection>>;
+  readonly workDeliveries: Readonly<Record<string, WorkDeliveryProjection>>;
   /** Highest applied entity version or tombstone, so a later stale event cannot regress state. */
   readonly watermarks: Readonly<Record<string, number>>;
 }
@@ -50,6 +56,9 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   bindings: {},
   currentBindings: {},
   skillConfigs: {},
+  workItems: {},
+  workAttempts: {},
+  workDeliveries: {},
   watermarks: {},
 };
 
@@ -145,6 +154,9 @@ function applySnapshotPage(
     currentBindings: pages.flatMap((snapshot) => snapshot.currentBindings),
     skillConfigs: pages.flatMap((snapshot) => snapshot.skillConfigs ?? []),
     botReadiness: pages.flatMap((snapshot) => snapshot.botReadiness ?? []),
+    workItems: pages.flatMap((snapshot) => snapshot.workItems ?? []),
+    workAttempts: pages.flatMap((snapshot) => snapshot.workAttempts ?? []),
+    workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
   });
 }
 
@@ -173,6 +185,17 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     (config) => skillConfigKey(config.botId, config.skillId),
     versionOf,
   );
+  const workItems = indexBy(snapshot.workItems ?? [], (item) => item.workItemId, versionOf);
+  const workAttempts = indexBy(
+    snapshot.workAttempts ?? [],
+    (attempt) => attempt.attemptId,
+    versionOf,
+  );
+  const workDeliveries = indexBy(
+    snapshot.workDeliveries ?? [],
+    (delivery) => delivery.deliveryId,
+    versionOf,
+  );
   return {
     cursor: snapshot.cursor,
     pendingSnapshot: null,
@@ -184,6 +207,9 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     bindings,
     currentBindings,
     skillConfigs,
+    workItems,
+    workAttempts,
+    workDeliveries,
     watermarks: {
       ...watermarkMap("bot", bots, versionOf),
       ...watermarkMap("grant", grants, (grant) => grant.revision),
@@ -191,6 +217,9 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
       ...watermarkMap("binding", bindings, versionOf),
       ...watermarkMap("current_binding", currentBindings, versionOf),
       ...watermarkMap("skill_config", skillConfigs, versionOf),
+      ...watermarkMap("work_item", workItems, versionOf),
+      ...watermarkMap("work_attempt", workAttempts, versionOf),
+      ...watermarkMap("work_delivery", workDeliveries, versionOf),
     },
   };
 }
@@ -286,6 +315,9 @@ const projectionTables = {
   binding: "bindings",
   current_binding: "currentBindings",
   skill_config: "skillConfigs",
+  work_item: "workItems",
+  work_attempt: "workAttempts",
+  work_delivery: "workDeliveries",
 } as const;
 
 function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
@@ -306,6 +338,12 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       const { botId, skillId } = "value" in entity ? entity.value : entity;
       return skillConfigKey(botId, skillId);
     }
+    case "work_item":
+      return ("value" in entity ? entity.value : entity).workItemId;
+    case "work_attempt":
+      return ("value" in entity ? entity.value : entity).attemptId;
+    case "work_delivery":
+      return ("value" in entity ? entity.value : entity).deliveryId;
   }
 }
 

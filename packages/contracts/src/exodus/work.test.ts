@@ -1,0 +1,321 @@
+import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  AnswerWorkRuntimeRequestPayload,
+  DomainProjectionStreamItem,
+  StartWorkerPayload,
+  WorkAnswerRuntimeRequestCommand,
+  WorkAttempt,
+  WorkCancelCommand,
+  WorkCommand,
+  WorkDelegationRowL1,
+  WorkDeliveryProjection,
+  WorkItem,
+  WorkMarkUiDeliveredCommand,
+  WorkMarkUserViewedCommand,
+  WorkRetryCommand,
+  WorkStartWorkerCommand,
+  WorkUserCommands,
+  deriveWorkDelegationRowL1,
+} from "@exodus/contracts/exodus";
+
+const timestamp = "2026-11-26T00:00:00.000Z";
+
+const decodeWorkItem = Schema.decodeUnknownSync(WorkItem);
+const decodeWorkItemSync = Schema.decodeSync(WorkItem);
+const decodeAttempt = Schema.decodeUnknownSync(WorkAttempt);
+const decodeAttemptSync = Schema.decodeSync(WorkAttempt);
+const decodeDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection);
+const decodeDeliverySync = Schema.decodeSync(WorkDeliveryProjection);
+const decodeAnswer = Schema.decodeUnknownSync(AnswerWorkRuntimeRequestPayload);
+
+function expectRoundTrip<S extends Schema.Constraint>(
+  schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
+  encoded: S["Encoded"],
+) {
+  expect(Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema)(encoded))).toEqual(encoded);
+}
+
+const baseWorkItem = {
+  workItemId: "work-1",
+  title: "Analyze failing build",
+  goal: "Find root cause of test failure",
+  completionCondition: "Root cause identified with reproducible fix",
+  origin: {
+    conversationId: "conv-main",
+    bindingId: "bind-main",
+    messageId: null,
+    initiator: { kind: "user" },
+    audience: { kind: "bot_private", botId: "bot-1" },
+  },
+  responsibleBotId: "bot-1",
+  projectId: "proj-1",
+  currentAttemptId: "attempt-1",
+  result: null,
+  artifacts: [],
+  version: 1,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+} as const;
+
+const baseAttempt = {
+  attemptId: "attempt-1",
+  workItemId: "work-1",
+  attemptOrdinal: 1,
+  bindingId: "bind-worker-1",
+  childThreadId: "thread-worker-1",
+  launchMode: "idle_standalone",
+  parentRunId: null,
+  delegatedTaskId: null,
+  runId: null,
+  executionSnapshotId: null,
+  phase: "accepted",
+  terminalOutcome: null,
+  result: null,
+  failureReason: null,
+  isArchivedLateResult: false,
+  version: 1,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+} as const;
+
+const baseDelivery = {
+  deliveryId: "delivery-1",
+  workItemId: "work-1",
+  attemptId: "attempt-1",
+  targetConversationId: "conv-main",
+  targetBindingId: "bind-main",
+  kind: "result_published",
+  result: { sourceId: "source-1", revision: 1 },
+  publishedAt: timestamp,
+  uiDeliveredAt: null,
+  userViewedAt: null,
+  observedByRunId: null,
+  observedAt: null,
+  version: 1,
+} as const;
+
+describe("Exodus Work contracts", () => {
+  it("validates WorkItem waitingReason discrimination and WorkAttempt invariants", () => {
+    expectRoundTrip(WorkItem, { ...baseWorkItem, status: "open" });
+    expectRoundTrip(WorkItem, {
+      ...baseWorkItem,
+      status: "waiting",
+      waitingReason: "unknown_outcome",
+    });
+
+    expect(() => decodeWorkItem({ ...baseWorkItem, status: "waiting" })).toThrow();
+    const strippedRunning = decodeWorkItem({
+      ...baseWorkItem,
+      status: "running",
+      waitingReason: "failed",
+    });
+    expect("waitingReason" in strippedRunning).toBe(false);
+
+    expectRoundTrip(WorkAttempt, baseAttempt);
+    expectRoundTrip(WorkAttempt, {
+      ...baseAttempt,
+      launchMode: "parent_run_delegation",
+      parentRunId: "run-parent",
+      delegatedTaskId: "node-1",
+      runId: "run-child",
+      phase: "result_committed",
+      terminalOutcome: "completed",
+      result: { sourceId: "source-1", revision: 1 },
+      version: 2,
+    });
+
+    expect(() =>
+      decodeAttempt({
+        ...baseAttempt,
+        launchMode: "parent_run_delegation",
+        parentRunId: null,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeAttempt({
+        ...baseAttempt,
+        launchMode: "idle_standalone",
+        delegatedTaskId: "node-1",
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeAttempt({
+        ...baseAttempt,
+        phase: "result_committed",
+        terminalOutcome: null,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeAttempt({
+        ...baseAttempt,
+        phase: "result_pending",
+        isArchivedLateResult: true,
+      }),
+    ).toThrow();
+  });
+
+  it("keeps delivery publication, UI delivery, user view, and parent Run observation strictly separate", () => {
+    expectRoundTrip(WorkDeliveryProjection, baseDelivery);
+    expectRoundTrip(WorkDeliveryProjection, {
+      ...baseDelivery,
+      uiDeliveredAt: timestamp,
+      userViewedAt: null,
+      observedByRunId: null,
+      observedAt: null,
+      version: 2,
+    });
+    expectRoundTrip(WorkDeliveryProjection, {
+      ...baseDelivery,
+      uiDeliveredAt: timestamp,
+      userViewedAt: timestamp,
+      observedByRunId: "run-parent-2",
+      observedAt: timestamp,
+      version: 4,
+    });
+
+    expect(() =>
+      decodeDelivery({
+        ...baseDelivery,
+        observedByRunId: null,
+        observedAt: timestamp,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeDelivery({
+        ...baseDelivery,
+        observedByRunId: "run-parent",
+        observedAt: null,
+      }),
+    ).toThrow();
+  });
+
+  it("enforces human-user-only runtime request answers and decodes all WorkCommand variants", () => {
+    const validAnswer = {
+      workItemId: "work-1",
+      attemptId: "attempt-1",
+      childThreadId: "thread-worker-1",
+      runtimeRequestId: "req-runtime-1",
+      response: { kind: "approval", decision: "accept" },
+      actor: "user",
+    } as const;
+    expectRoundTrip(AnswerWorkRuntimeRequestPayload, validAnswer);
+    expect(() => decodeAnswer({ ...validAnswer, actor: "bot" })).toThrow();
+    expect(() => decodeAnswer({ ...validAnswer, actor: "model" })).toThrow();
+    expect(() => decodeAnswer({ ...validAnswer, actor: "system" })).toThrow();
+
+    expectRoundTrip(StartWorkerPayload, {
+      origin: baseWorkItem.origin,
+      responsibleBotId: "bot-1",
+      projectId: "proj-1",
+      goal: baseWorkItem.goal,
+      completionCondition: baseWorkItem.completionCondition,
+      prompt: "Investigate the failure logs.",
+      grantProjectAccessOnConfirm: true,
+    });
+
+    expectRoundTrip(WorkCommand, {
+      command: WorkStartWorkerCommand,
+      expectedVersion: null,
+      payload: {
+        origin: baseWorkItem.origin,
+        responsibleBotId: "bot-1",
+        projectId: null,
+        goal: baseWorkItem.goal,
+        completionCondition: baseWorkItem.completionCondition,
+        prompt: "Check personal notes.",
+      },
+    });
+    expectRoundTrip(WorkCommand, {
+      command: WorkCancelCommand,
+      expectedVersion: 1,
+      payload: { workItemId: "work-1", expectedVersion: 1 },
+    });
+    expectRoundTrip(WorkCommand, {
+      command: WorkRetryCommand,
+      expectedVersion: 2,
+      payload: { workItemId: "work-1", expectedVersion: 2, prompt: "Retry with verbose logs" },
+    });
+    expectRoundTrip(WorkCommand, {
+      command: WorkMarkUiDeliveredCommand,
+      expectedVersion: 1,
+      payload: { deliveryId: "delivery-1", expectedVersion: 1 },
+    });
+    expectRoundTrip(WorkCommand, {
+      command: WorkMarkUserViewedCommand,
+      expectedVersion: 2,
+      payload: { deliveryId: "delivery-1", expectedVersion: 2 },
+    });
+    expectRoundTrip(WorkCommand, {
+      command: WorkAnswerRuntimeRequestCommand,
+      expectedVersion: null,
+      payload: validAnswer,
+    });
+    expect(WorkUserCommands).toEqual([
+      WorkStartWorkerCommand,
+      WorkCancelCommand,
+      WorkRetryCommand,
+      WorkMarkUiDeliveredCommand,
+      WorkMarkUserViewedCommand,
+      WorkAnswerRuntimeRequestCommand,
+    ]);
+  });
+
+  it("derives WorkDelegationRowL1 and round-trips work entities in DomainProjectionStreamItem", () => {
+    const workItem = decodeWorkItemSync({
+      ...baseWorkItem,
+      title: null,
+      status: "completed",
+      result: { sourceId: "source-1", revision: 1 },
+    });
+    const delivery = decodeDeliverySync({
+      ...baseDelivery,
+      uiDeliveredAt: timestamp,
+    });
+    const row = deriveWorkDelegationRowL1({
+      workItem,
+      latestDelivery: delivery,
+      hasPendingHumanRequest: true,
+    });
+    expectRoundTrip(WorkDelegationRowL1, row);
+    expect(row.title).toBe(workItem.goal);
+    expect(row.uiDeliveredAt).toBe(timestamp);
+    expect(row.userViewedAt).toBeNull();
+    expect(row.hasPendingHumanRequest).toBe(true);
+
+    const attempt = decodeAttemptSync(baseAttempt);
+    const cursor = { streamId: "stream-1", sequence: 5 } as const;
+    expectRoundTrip(DomainProjectionStreamItem, {
+      kind: "snapshot",
+      page: 0,
+      last: true,
+      snapshot: {
+        cursor,
+        bots: [],
+        grants: [],
+        conversations: [],
+        bindings: [],
+        currentBindings: [],
+        workItems: [workItem],
+        workAttempts: [attempt],
+        workDeliveries: [delivery],
+      },
+    });
+    expectRoundTrip(DomainProjectionStreamItem, {
+      kind: "delta",
+      delta: {
+        cursor,
+        event: {
+          eventId: "event-work-1",
+          requestId: "req-1",
+          occurredAt: timestamp,
+          change: {
+            kind: "upsert",
+            entity: { entity: "work_delivery", value: delivery },
+          },
+        },
+      },
+    });
+  });
+});

@@ -1,29 +1,120 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, RunId, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
-import { BindingId, BotId, ConversationId, MessageId, WorkAttemptId, WorkItemId } from "./ids.ts";
+import {
+  IsoDateTime,
+  NodeId,
+  PositiveInt,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "../identity/baseSchemas.ts";
+import {
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+  UserInputAttachments,
+} from "../providers/providerPolicy.ts";
+import { PiModelSelection } from "./domain.ts";
+import { ExecutionSnapshotId, SkillId, ToolId } from "./execution.ts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  DeliveryId,
+  EntityVersion,
+  MessageId,
+  WorkAttemptId,
+  WorkItemId,
+} from "./ids.ts";
 import { SourceOwner, SourceRevisionRef } from "./sources.ts";
+
+export const WorkStartWorkerCommand = "work.startWorker";
+export const WorkCancelCommand = "work.cancel";
+export const WorkRetryCommand = "work.retry";
+export const WorkMarkUiDeliveredCommand = "work.markUiDelivered";
+export const WorkMarkUserViewedCommand = "work.markUserViewed";
+export const WorkAnswerRuntimeRequestCommand = "work.answerRuntimeRequest";
+
+export const WorkUserCommands = [
+  WorkStartWorkerCommand,
+  WorkCancelCommand,
+  WorkRetryCommand,
+  WorkMarkUiDeliveredCommand,
+  WorkMarkUserViewedCommand,
+  WorkAnswerRuntimeRequestCommand,
+] as const;
+
+export const WorkItemStatus = Schema.Literals([
+  "open",
+  "running",
+  "completed",
+  "cancelled",
+  "waiting",
+]);
+export type WorkItemStatus = typeof WorkItemStatus.Type;
+
+export const WorkWaitingReason = Schema.Literals(["failed", "user_decision", "unknown_outcome"]);
+export type WorkWaitingReason = typeof WorkWaitingReason.Type;
+
+export const WorkAttemptPhase = Schema.Literals([
+  "accepted",
+  "dispatch_unknown",
+  "result_pending",
+  "result_committed",
+]);
+export type WorkAttemptPhase = typeof WorkAttemptPhase.Type;
+
+export const WorkLaunchMode = Schema.Literals(["parent_run_delegation", "idle_standalone"]);
+export type WorkLaunchMode = typeof WorkLaunchMode.Type;
+
+export const WorkAttemptTerminalOutcome = Schema.Literals([
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+  "unknown",
+]);
+export type WorkAttemptTerminalOutcome = typeof WorkAttemptTerminalOutcome.Type;
+
+export const WorkDeliveryKind = Schema.Literals([
+  "result_published",
+  "archived_late_result",
+  "waiting_notice",
+  "cancelled_notice",
+]);
+export type WorkDeliveryKind = typeof WorkDeliveryKind.Type;
+
+export const WorkOriginInitiator = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("user") }),
+  Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
+]);
+export type WorkOriginInitiator = typeof WorkOriginInitiator.Type;
+
+export const WorkOrigin = Schema.Struct({
+  conversationId: ConversationId,
+  bindingId: BindingId,
+  // A task explicitly handed off from an idle conversation may lack an origin message.
+  messageId: Schema.NullOr(MessageId),
+  initiator: WorkOriginInitiator,
+  audience: SourceOwner,
+});
+export type WorkOrigin = typeof WorkOrigin.Type;
 
 const workItemFields = {
   workItemId: WorkItemId,
+  title: Schema.NullOr(TrimmedNonEmptyString),
   goal: TrimmedNonEmptyString,
   completionCondition: TrimmedNonEmptyString,
-  origin: Schema.Struct({
-    conversationId: ConversationId,
-    bindingId: BindingId,
-    // A task explicitly handed off from an idle conversation may lack an origin message.
-    messageId: Schema.NullOr(MessageId),
-    initiator: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal("user") }),
-      Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
-    ]),
-    audience: SourceOwner,
-  }),
+  origin: WorkOrigin,
   responsibleBotId: BotId,
   projectId: Schema.NullOr(ProjectId),
   currentAttemptId: Schema.NullOr(WorkAttemptId),
   result: Schema.NullOr(SourceRevisionRef),
   artifacts: Schema.Array(SourceRevisionRef),
+  version: EntityVersion,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
 };
 
 export const WorkItem = Schema.Union([
@@ -34,17 +125,273 @@ export const WorkItem = Schema.Union([
   Schema.Struct({
     ...workItemFields,
     status: Schema.Literal("waiting"),
-    waitingReason: Schema.Literals(["failed", "user_decision", "unknown_outcome"]),
+    waitingReason: WorkWaitingReason,
   }),
 ]);
 export type WorkItem = typeof WorkItem.Type;
+export const WorkItemProjection = WorkItem;
+export type WorkItemProjection = WorkItem;
 
 export const WorkAttempt = Schema.Struct({
   attemptId: WorkAttemptId,
   workItemId: WorkItemId,
+  attemptOrdinal: PositiveInt,
   bindingId: BindingId,
+  childThreadId: ThreadId,
+  launchMode: WorkLaunchMode,
+  parentRunId: Schema.NullOr(RunId),
+  delegatedTaskId: Schema.NullOr(NodeId),
   // The native Run owns execution state and terminal outcome. Null means no Run was confirmed.
   runId: Schema.NullOr(RunId),
-  phase: Schema.Literals(["accepted", "dispatch_unknown", "result_pending", "result_committed"]),
-});
+  executionSnapshotId: Schema.NullOr(ExecutionSnapshotId),
+  phase: WorkAttemptPhase,
+  terminalOutcome: Schema.NullOr(WorkAttemptTerminalOutcome),
+  result: Schema.NullOr(SourceRevisionRef),
+  failureReason: Schema.NullOr(TrimmedNonEmptyString),
+  isArchivedLateResult: Schema.Boolean,
+  version: EntityVersion,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+}).check(
+  Schema.makeFilter(
+    (attempt) =>
+      (attempt.parentRunId !== null) === (attempt.launchMode === "parent_run_delegation") &&
+      (attempt.delegatedTaskId === null || attempt.launchMode === "parent_run_delegation") &&
+      (attempt.terminalOutcome !== null) === (attempt.phase === "result_committed") &&
+      (!attempt.isArchivedLateResult || attempt.phase === "result_committed") &&
+      (attempt.result === null || attempt.phase === "result_committed") &&
+      (attempt.failureReason === null ||
+        (attempt.terminalOutcome !== null && attempt.terminalOutcome !== "completed")),
+    { expected: "a consistent WorkAttempt launch mode, phase, and outcome" },
+  ),
+);
 export type WorkAttempt = typeof WorkAttempt.Type;
+export const WorkAttemptProjection = WorkAttempt;
+export type WorkAttemptProjection = WorkAttempt;
+
+export const WorkDeliveryProjection = Schema.Struct({
+  deliveryId: DeliveryId,
+  workItemId: WorkItemId,
+  attemptId: WorkAttemptId,
+  targetConversationId: ConversationId,
+  targetBindingId: BindingId,
+  kind: WorkDeliveryKind,
+  result: Schema.NullOr(SourceRevisionRef),
+  publishedAt: IsoDateTime,
+  uiDeliveredAt: Schema.NullOr(IsoDateTime),
+  userViewedAt: Schema.NullOr(IsoDateTime),
+  // Strictly non-null only when an actual parent Run observed this delivery.
+  observedByRunId: Schema.NullOr(RunId),
+  observedAt: Schema.NullOr(IsoDateTime),
+  version: EntityVersion,
+}).check(
+  Schema.makeFilter(
+    (delivery) => (delivery.observedByRunId !== null) === (delivery.observedAt !== null),
+    { expected: "observedByRunId and observedAt to be paired non-null or both null" },
+  ),
+);
+export type WorkDeliveryProjection = typeof WorkDeliveryProjection.Type;
+export const WorkDelivery = WorkDeliveryProjection;
+export type WorkDelivery = WorkDeliveryProjection;
+
+export const WorkDelegationRowL1 = Schema.Struct({
+  kind: Schema.Literal("work_delegation"),
+  workItemId: WorkItemId,
+  currentAttemptId: Schema.NullOr(WorkAttemptId),
+  responsibleBotId: BotId,
+  originConversationId: ConversationId,
+  originBindingId: BindingId,
+  originMessageId: Schema.NullOr(MessageId),
+  title: TrimmedNonEmptyString,
+  goal: TrimmedNonEmptyString,
+  completionCondition: TrimmedNonEmptyString,
+  projectId: Schema.NullOr(ProjectId),
+  status: WorkItemStatus,
+  waitingReason: Schema.NullOr(WorkWaitingReason),
+  result: Schema.NullOr(SourceRevisionRef),
+  artifacts: Schema.Array(SourceRevisionRef),
+  latestDeliveryId: Schema.NullOr(DeliveryId),
+  publishedAt: Schema.NullOr(IsoDateTime),
+  uiDeliveredAt: Schema.NullOr(IsoDateTime),
+  userViewedAt: Schema.NullOr(IsoDateTime),
+  hasPendingHumanRequest: Schema.Boolean,
+  version: EntityVersion,
+}).check(
+  Schema.makeFilter((row) => (row.waitingReason !== null) === (row.status === "waiting"), {
+    expected: "waitingReason to be present iff status is waiting",
+  }),
+);
+export type WorkDelegationRowL1 = typeof WorkDelegationRowL1.Type;
+
+export const StartWorkerPayload = Schema.Struct({
+  origin: WorkOrigin,
+  responsibleBotId: BotId,
+  projectId: Schema.NullOr(ProjectId),
+  goal: TrimmedNonEmptyString,
+  completionCondition: TrimmedNonEmptyString,
+  prompt: TrimmedNonEmptyString,
+  title: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  modelSelection: Schema.optionalKey(PiModelSelection),
+  explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
+  allowedToolIds: Schema.optionalKey(Schema.Array(ToolId)),
+  allowedSkillIds: Schema.optionalKey(Schema.Array(SkillId)),
+  grantProjectAccessOnConfirm: Schema.optionalKey(Schema.Boolean),
+  parentRunId: Schema.optionalKey(Schema.NullOr(RunId)),
+});
+export type StartWorkerPayload = typeof StartWorkerPayload.Type;
+
+export const StartWorkerResult = Schema.Struct({
+  workItem: WorkItem,
+  attempt: WorkAttempt,
+  workerBindingId: BindingId,
+  childThreadId: ThreadId,
+  projectGrantGranted: Schema.Boolean,
+});
+export type StartWorkerResult = typeof StartWorkerResult.Type;
+
+export const CancelWorkPayload = Schema.Struct({
+  workItemId: WorkItemId,
+  expectedVersion: EntityVersion,
+});
+export type CancelWorkPayload = typeof CancelWorkPayload.Type;
+
+export const CancelWorkResult = Schema.Struct({
+  workItem: WorkItem,
+  cancelledAttempt: Schema.NullOr(WorkAttempt),
+  delivery: Schema.NullOr(WorkDeliveryProjection),
+});
+export type CancelWorkResult = typeof CancelWorkResult.Type;
+
+export const RetryWorkPayload = Schema.Struct({
+  workItemId: WorkItemId,
+  expectedVersion: EntityVersion,
+  prompt: Schema.optionalKey(TrimmedNonEmptyString),
+  modelSelection: Schema.optionalKey(PiModelSelection),
+});
+export type RetryWorkPayload = typeof RetryWorkPayload.Type;
+
+export const RetryWorkResult = Schema.Struct({
+  workItem: WorkItem,
+  attempt: WorkAttempt,
+  workerBindingId: BindingId,
+  childThreadId: ThreadId,
+});
+export type RetryWorkResult = typeof RetryWorkResult.Type;
+
+export const MarkWorkDeliveryUiDeliveredPayload = Schema.Struct({
+  deliveryId: DeliveryId,
+  expectedVersion: Schema.optionalKey(EntityVersion),
+  deliveredAt: Schema.optionalKey(IsoDateTime),
+});
+export type MarkWorkDeliveryUiDeliveredPayload = typeof MarkWorkDeliveryUiDeliveredPayload.Type;
+
+export const MarkWorkDeliveryUserViewedPayload = Schema.Struct({
+  deliveryId: DeliveryId,
+  expectedVersion: Schema.optionalKey(EntityVersion),
+  viewedAt: Schema.optionalKey(IsoDateTime),
+});
+export type MarkWorkDeliveryUserViewedPayload = typeof MarkWorkDeliveryUserViewedPayload.Type;
+
+export const MarkWorkDeliveryReceiptResult = Schema.Struct({
+  delivery: WorkDeliveryProjection,
+});
+export type MarkWorkDeliveryReceiptResult = typeof MarkWorkDeliveryReceiptResult.Type;
+
+export const WorkRuntimeRequestResponse = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("approval"),
+    decision: ProviderApprovalDecision,
+    feedback: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("user_input"),
+    answers: ProviderUserInputAnswers,
+    attachmentsByQuestionId: Schema.optionalKey(UserInputAttachments),
+  }),
+]);
+export type WorkRuntimeRequestResponse = typeof WorkRuntimeRequestResponse.Type;
+
+export const AnswerWorkRuntimeRequestPayload = Schema.Struct({
+  workItemId: WorkItemId,
+  attemptId: WorkAttemptId,
+  childThreadId: ThreadId,
+  runtimeRequestId: RuntimeRequestId,
+  response: WorkRuntimeRequestResponse,
+  // Only the human user may answer pending Worker approvals and questions.
+  actor: Schema.Literal("user"),
+});
+export type AnswerWorkRuntimeRequestPayload = typeof AnswerWorkRuntimeRequestPayload.Type;
+
+export const AnswerWorkRuntimeRequestResult = Schema.Struct({
+  workItemId: WorkItemId,
+  attemptId: WorkAttemptId,
+  childThreadId: ThreadId,
+  runtimeRequestId: RuntimeRequestId,
+  alreadyResolved: Schema.Boolean,
+});
+export type AnswerWorkRuntimeRequestResult = typeof AnswerWorkRuntimeRequestResult.Type;
+
+export function deriveWorkDelegationRowL1(input: {
+  readonly workItem: WorkItem;
+  readonly latestDelivery: WorkDeliveryProjection | null;
+  readonly hasPendingHumanRequest: boolean;
+}): WorkDelegationRowL1 {
+  const { workItem, latestDelivery, hasPendingHumanRequest } = input;
+  return {
+    kind: "work_delegation",
+    workItemId: workItem.workItemId,
+    currentAttemptId: workItem.currentAttemptId,
+    responsibleBotId: workItem.responsibleBotId,
+    originConversationId: workItem.origin.conversationId,
+    originBindingId: workItem.origin.bindingId,
+    originMessageId: workItem.origin.messageId,
+    title: workItem.title ?? workItem.goal,
+    goal: workItem.goal,
+    completionCondition: workItem.completionCondition,
+    projectId: workItem.projectId,
+    status: workItem.status,
+    waitingReason: workItem.status === "waiting" ? workItem.waitingReason : null,
+    result: workItem.result,
+    artifacts: workItem.artifacts,
+    latestDeliveryId: latestDelivery?.deliveryId ?? null,
+    publishedAt: latestDelivery?.publishedAt ?? null,
+    uiDeliveredAt: latestDelivery?.uiDeliveredAt ?? null,
+    userViewedAt: latestDelivery?.userViewedAt ?? null,
+    hasPendingHumanRequest,
+    version: workItem.version,
+  };
+}
+
+export const WorkCommand = Schema.Union([
+  Schema.Struct({
+    command: Schema.Literal(WorkStartWorkerCommand),
+    expectedVersion: Schema.Null,
+    payload: StartWorkerPayload,
+  }),
+  Schema.Struct({
+    command: Schema.Literal(WorkCancelCommand),
+    expectedVersion: Schema.NullOr(EntityVersion),
+    payload: CancelWorkPayload,
+  }),
+  Schema.Struct({
+    command: Schema.Literal(WorkRetryCommand),
+    expectedVersion: Schema.NullOr(EntityVersion),
+    payload: RetryWorkPayload,
+  }),
+  Schema.Struct({
+    command: Schema.Literal(WorkMarkUiDeliveredCommand),
+    expectedVersion: Schema.NullOr(EntityVersion),
+    payload: MarkWorkDeliveryUiDeliveredPayload,
+  }),
+  Schema.Struct({
+    command: Schema.Literal(WorkMarkUserViewedCommand),
+    expectedVersion: Schema.NullOr(EntityVersion),
+    payload: MarkWorkDeliveryUserViewedPayload,
+  }),
+  Schema.Struct({
+    command: Schema.Literal(WorkAnswerRuntimeRequestCommand),
+    expectedVersion: Schema.NullOr(EntityVersion),
+    payload: AnswerWorkRuntimeRequestPayload,
+  }),
+]);
+export type WorkCommand = typeof WorkCommand.Type;

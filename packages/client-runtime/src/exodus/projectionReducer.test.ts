@@ -11,6 +11,9 @@ import {
   DomainProjectionStreamItem,
   ExecutionBindingProjection,
   ProjectionCursor,
+  WorkAttemptProjection,
+  WorkDeliveryProjection,
+  WorkItemProjection,
 } from "@exodus/contracts/exodus";
 
 import {
@@ -33,6 +36,9 @@ const decodeBinding = Schema.decodeUnknownSync(ExecutionBindingProjection);
 const decodeCurrent = Schema.decodeUnknownSync(CurrentExecutionBinding);
 const decodeSkillConfig = Schema.decodeUnknownSync(BotSkillConfig);
 const decodeReadiness = Schema.decodeUnknownSync(BotModelReadiness);
+const decodeWorkItem = Schema.decodeUnknownSync(WorkItemProjection);
+const decodeWorkAttempt = Schema.decodeUnknownSync(WorkAttemptProjection);
+const decodeWorkDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection);
 
 const cursor = (sequence: number, streamId = "stream-1") => decodeCursor({ streamId, sequence });
 
@@ -114,6 +120,9 @@ const snapshot = (
     readonly currentBindings?: ReadonlyArray<CurrentExecutionBinding>;
     readonly skillConfigs?: ReadonlyArray<BotSkillConfig>;
     readonly botReadiness?: ReadonlyArray<BotModelReadiness>;
+    readonly workItems?: ReadonlyArray<WorkItemProjection>;
+    readonly workAttempts?: ReadonlyArray<WorkAttemptProjection>;
+    readonly workDeliveries?: ReadonlyArray<WorkDeliveryProjection>;
   } = {},
 ) =>
   decodeItem({
@@ -129,6 +138,9 @@ const snapshot = (
       currentBindings: entities.currentBindings ?? [],
       ...(entities.skillConfigs === undefined ? {} : { skillConfigs: entities.skillConfigs }),
       ...(entities.botReadiness === undefined ? {} : { botReadiness: entities.botReadiness }),
+      ...(entities.workItems === undefined ? {} : { workItems: entities.workItems }),
+      ...(entities.workAttempts === undefined ? {} : { workAttempts: entities.workAttempts }),
+      ...(entities.workDeliveries === undefined ? {} : { workDeliveries: entities.workDeliveries }),
     },
   });
 
@@ -406,4 +418,92 @@ it("indexes skill configs and readiness and enforces skill config watermarks", (
     model: null,
     reason: "unconfigured",
   });
+});
+
+it("indexes work items, attempts, and deliveries across snapshots and versioned deltas", () => {
+  const workItem = (version: number, status: "open" | "completed" = "open") =>
+    decodeWorkItem({
+      workItemId: "work-1",
+      title: "Inspect issue",
+      goal: "Investigate test failure",
+      completionCondition: "Cause verified",
+      origin: {
+        conversationId: "conversation-1",
+        bindingId: "binding-1",
+        messageId: null,
+        initiator: { kind: "user" },
+        audience: { kind: "bot_private", botId: "bot-1" },
+      },
+      responsibleBotId: "bot-1",
+      projectId: "project-1",
+      currentAttemptId: "attempt-1",
+      result: status === "completed" ? { sourceId: "src-1", revision: 1 } : null,
+      artifacts: [],
+      status,
+      version,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+  const workAttempt = (version: number) =>
+    decodeWorkAttempt({
+      attemptId: "attempt-1",
+      workItemId: "work-1",
+      attemptOrdinal: 1,
+      bindingId: "binding-worker",
+      childThreadId: "thread-worker",
+      launchMode: "idle_standalone",
+      parentRunId: null,
+      delegatedTaskId: null,
+      runId: version > 1 ? "run-child-1" : null,
+      executionSnapshotId: null,
+      phase: version > 1 ? "result_pending" : "accepted",
+      terminalOutcome: null,
+      result: null,
+      failureReason: null,
+      isArchivedLateResult: false,
+      version,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+  const workDelivery = (version: number, uiDeliveredAt: string | null) =>
+    decodeWorkDelivery({
+      deliveryId: "delivery-1",
+      workItemId: "work-1",
+      attemptId: "attempt-1",
+      targetConversationId: "conversation-1",
+      targetBindingId: "binding-1",
+      kind: "result_published",
+      result: { sourceId: "src-1", revision: 1 },
+      publishedAt: timestamp,
+      uiDeliveredAt,
+      userViewedAt: null,
+      observedByRunId: null,
+      observedAt: null,
+      version,
+    });
+
+  const state = foldDomainProjectionStream([
+    snapshot(1, {
+      workItems: [workItem(2, "completed")],
+      workAttempts: [workAttempt(2)],
+      workDeliveries: [workDelivery(1, null)],
+    }),
+    // Stale version must be ignored.
+    delta(2, { kind: "upsert", entity: { entity: "work_item", value: workItem(1, "open") } }),
+    delta(3, {
+      kind: "upsert",
+      entity: { entity: "work_delivery", value: workDelivery(2, timestamp) },
+    }),
+    delta(4, {
+      kind: "remove",
+      key: { entity: "work_attempt", attemptId: "attempt-1" },
+      version: 3,
+    }),
+  ]);
+
+  expect(state.workItems["work-1"]?.status).toBe("completed");
+  expect(state.workItems["work-1"]?.version).toBe(2);
+  expect(state.workDeliveries["delivery-1"]?.uiDeliveredAt).toBe(timestamp);
+  expect(state.workDeliveries["delivery-1"]?.observedByRunId).toBeNull();
+  expect(state.workAttempts["attempt-1"]).toBeUndefined();
 });

@@ -1,0 +1,636 @@
+import {
+  type IsoDateTime,
+  type NodeId,
+  PositiveInt,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@exodus/contracts";
+import {
+  BindingId,
+  BotId,
+  type CommandError,
+  DeliveryId,
+  EntityVersion,
+  type ExecutionSnapshotId,
+  type SourceRevisionRef,
+  WorkAttemptId,
+  type WorkAttemptTerminalOutcome,
+  type WorkDeliveryKind,
+  type WorkDeliveryProjection,
+  type WorkItem,
+  type WorkItemId,
+  type WorkLaunchMode,
+  type WorkOrigin,
+  type WorkWaitingReason,
+} from "@exodus/contracts/exodus";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+export type WorkStateError = Extract<
+  CommandError,
+  {
+    readonly _tag:
+      | "configuration_unavailable"
+      | "target_invalidated"
+      | "version_conflict"
+      | "permission_denied"
+      | "internal_fault";
+  }
+>;
+
+export type WorkAttemptRecord = import("@exodus/contracts/exodus").WorkAttempt;
+
+const decodePositiveInt = Schema.decodeUnknownSync(PositiveInt);
+const INITIAL_VERSION = EntityVersion.make(1);
+const INITIAL_ORDINAL = decodePositiveInt(1);
+
+const nextVersion = (version: EntityVersion): EntityVersion => EntityVersion.make(version + 1);
+
+const failState = <E extends WorkStateError>(error: E) => Effect.fail(error);
+
+function isTerminalWorkItemStatus(status: WorkItem["status"]): boolean {
+  return status === "completed" || status === "cancelled";
+}
+
+function isActiveWorkAttemptPhase(phase: WorkAttemptRecord["phase"]): boolean {
+  return phase !== "result_committed";
+}
+
+function canTransitionWorkItemStatus(from: WorkItem["status"], to: WorkItem["status"]): boolean {
+  switch (from) {
+    case "open":
+      return to === "running" || to === "completed" || to === "waiting" || to === "cancelled";
+    case "running":
+      return to === "completed" || to === "waiting" || to === "cancelled";
+    case "waiting":
+      return to === "open" || to === "running" || to === "completed" || to === "cancelled";
+    case "completed":
+    case "cancelled":
+      return false;
+  }
+}
+
+function validateVersion(
+  expectedVersion: EntityVersion | null | undefined,
+  actualVersion: EntityVersion,
+): Effect.Effect<void, WorkStateError> {
+  if (
+    expectedVersion !== undefined &&
+    expectedVersion !== null &&
+    expectedVersion !== actualVersion
+  ) {
+    return failState({
+      _tag: "version_conflict",
+      expectedVersion,
+      actualVersion,
+    });
+  }
+  return Effect.void;
+}
+
+function validateLaunchParameters(input: {
+  readonly launchMode: WorkLaunchMode;
+  readonly parentRunId: RunId | null;
+  readonly delegatedTaskId: NodeId | null;
+}): Effect.Effect<void, WorkStateError> {
+  const isDelegated = input.launchMode === "parent_run_delegation";
+  if ((input.parentRunId !== null) !== isDelegated) {
+    return failState({ _tag: "configuration_unavailable" });
+  }
+  if (input.delegatedTaskId !== null && !isDelegated) {
+    return failState({ _tag: "configuration_unavailable" });
+  }
+  return Effect.void;
+}
+
+function mergeSourceRefs(
+  existing: ReadonlyArray<SourceRevisionRef>,
+  additions: ReadonlyArray<SourceRevisionRef>,
+): ReadonlyArray<SourceRevisionRef> {
+  if (additions.length === 0) return existing;
+  const seen = new Set(existing.map((ref) => `${ref.sourceId}:${ref.revision}`));
+  const merged = [...existing];
+  for (const ref of additions) {
+    const key = `${ref.sourceId}:${ref.revision}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(ref);
+    }
+  }
+  return merged;
+}
+
+function makeDeliveryRecord(input: {
+  readonly deliveryId: DeliveryId;
+  readonly workItem: WorkItem;
+  readonly attemptId: WorkAttemptId;
+  readonly kind: WorkDeliveryKind;
+  readonly result: SourceRevisionRef | null;
+  readonly publishedAt: IsoDateTime;
+}): WorkDeliveryProjection {
+  return {
+    deliveryId: input.deliveryId,
+    workItemId: input.workItem.workItemId,
+    attemptId: input.attemptId,
+    // Delivery target is always the immutable origin captured when the WorkItem was created.
+    targetConversationId: input.workItem.origin.conversationId,
+    targetBindingId: input.workItem.origin.bindingId,
+    kind: input.kind,
+    result: input.result,
+    publishedAt: input.publishedAt,
+    uiDeliveredAt: null,
+    userViewedAt: null,
+    observedByRunId: null,
+    observedAt: null,
+    version: INITIAL_VERSION,
+  };
+}
+
+function withWorkItemStatus(
+  item: WorkItem,
+  status: Exclude<WorkItem["status"], "waiting">,
+  updates: {
+    readonly currentAttemptId?: WorkAttemptId | null;
+    readonly result?: SourceRevisionRef | null;
+    readonly artifacts?: ReadonlyArray<SourceRevisionRef>;
+    readonly now: IsoDateTime;
+  },
+): WorkItem {
+  return {
+    workItemId: item.workItemId,
+    title: item.title,
+    goal: item.goal,
+    completionCondition: item.completionCondition,
+    origin: item.origin,
+    responsibleBotId: item.responsibleBotId,
+    projectId: item.projectId,
+    currentAttemptId:
+      updates.currentAttemptId === undefined ? item.currentAttemptId : updates.currentAttemptId,
+    result: updates.result === undefined ? item.result : updates.result,
+    artifacts: updates.artifacts ?? item.artifacts,
+    status,
+    version: nextVersion(item.version),
+    createdAt: item.createdAt,
+    updatedAt: updates.now,
+  };
+}
+
+function withWaitingWorkItemStatus(
+  item: WorkItem,
+  waitingReason: WorkWaitingReason,
+  now: IsoDateTime,
+): WorkItem {
+  return {
+    workItemId: item.workItemId,
+    title: item.title,
+    goal: item.goal,
+    completionCondition: item.completionCondition,
+    origin: item.origin,
+    responsibleBotId: item.responsibleBotId,
+    projectId: item.projectId,
+    currentAttemptId: item.currentAttemptId,
+    result: item.result,
+    artifacts: item.artifacts,
+    status: "waiting",
+    waitingReason,
+    version: nextVersion(item.version),
+    createdAt: item.createdAt,
+    updatedAt: now,
+  };
+}
+
+function resolveNonArchivedTerminalOutcome(input: {
+  readonly workItem: WorkItem;
+  readonly attemptId: WorkAttemptId;
+  readonly otherAttempts: ReadonlyArray<WorkAttemptRecord>;
+  readonly outcome: WorkAttemptTerminalOutcome;
+  readonly result: SourceRevisionRef | null;
+  readonly artifacts: ReadonlyArray<SourceRevisionRef>;
+  readonly deliveryId: DeliveryId;
+  readonly now: IsoDateTime;
+}) {
+  const { workItem, attemptId, outcome, now } = input;
+  if (outcome === "completed") {
+    const nextWorkItem = withWorkItemStatus(workItem, "completed", {
+      result: input.result ?? workItem.result,
+      artifacts: mergeSourceRefs(workItem.artifacts, input.artifacts),
+      now,
+    });
+    const delivery = makeDeliveryRecord({
+      deliveryId: input.deliveryId,
+      workItem: nextWorkItem,
+      attemptId,
+      kind: "result_published",
+      result: input.result,
+      publishedAt: now,
+    });
+    return { workItem: nextWorkItem, workItemChanged: true, delivery };
+  }
+
+  const hasOtherActiveAttempt = input.otherAttempts.some(
+    (candidate) =>
+      candidate.workItemId === workItem.workItemId &&
+      candidate.attemptId !== attemptId &&
+      isActiveWorkAttemptPhase(candidate.phase),
+  );
+  if (hasOtherActiveAttempt) {
+    return { workItem, workItemChanged: false, delivery: null };
+  }
+
+  const waitingReason: WorkWaitingReason = outcome === "unknown" ? "unknown_outcome" : "failed";
+  const nextWorkItem = withWaitingWorkItemStatus(workItem, waitingReason, now);
+  const delivery = makeDeliveryRecord({
+    deliveryId: input.deliveryId,
+    workItem: nextWorkItem,
+    attemptId,
+    kind: "waiting_notice",
+    result: null,
+    publishedAt: now,
+  });
+  return { workItem: nextWorkItem, workItemChanged: true, delivery };
+}
+
+export const createInitialWorkState = Effect.fn("ExodusWorkState.createInitial")(function* (input: {
+  readonly workItemId: WorkItemId;
+  readonly title?: string | null;
+  readonly goal: string;
+  readonly completionCondition: string;
+  readonly origin: WorkOrigin;
+  readonly responsibleBotId: BotId;
+  readonly projectId: ProjectId | null;
+  readonly attemptId: WorkAttemptId;
+  readonly bindingId: BindingId;
+  readonly childThreadId: ThreadId;
+  readonly launchMode: WorkLaunchMode;
+  readonly parentRunId: RunId | null;
+  readonly delegatedTaskId: NodeId | null;
+  readonly executionSnapshotId?: ExecutionSnapshotId | null;
+  readonly now: IsoDateTime;
+}) {
+  yield* validateLaunchParameters({
+    launchMode: input.launchMode,
+    parentRunId: input.parentRunId,
+    delegatedTaskId: input.delegatedTaskId,
+  });
+  const trimmedTitle = input.title?.trim();
+  const title = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : null;
+  const workItem: WorkItem = {
+    workItemId: input.workItemId,
+    title,
+    goal: input.goal.trim(),
+    completionCondition: input.completionCondition.trim(),
+    origin: input.origin,
+    responsibleBotId: input.responsibleBotId,
+    projectId: input.projectId,
+    status: "open",
+    currentAttemptId: input.attemptId,
+    result: null,
+    artifacts: [],
+    version: INITIAL_VERSION,
+    createdAt: input.now,
+    updatedAt: input.now,
+  };
+  const attempt: WorkAttemptRecord = {
+    attemptId: input.attemptId,
+    workItemId: input.workItemId,
+    attemptOrdinal: INITIAL_ORDINAL,
+    bindingId: input.bindingId,
+    childThreadId: input.childThreadId,
+    launchMode: input.launchMode,
+    parentRunId: input.parentRunId,
+    delegatedTaskId: input.delegatedTaskId,
+    runId: null,
+    executionSnapshotId: input.executionSnapshotId ?? null,
+    phase: "accepted",
+    terminalOutcome: null,
+    result: null,
+    failureReason: null,
+    isArchivedLateResult: false,
+    version: INITIAL_VERSION,
+    createdAt: input.now,
+    updatedAt: input.now,
+  };
+  return { workItem, attempt };
+});
+
+export const markAttemptDispatchUnknown = Effect.fn("ExodusWorkState.markDispatchUnknown")(
+  function* (attempt: WorkAttemptRecord, now: IsoDateTime) {
+    if (attempt.phase === "result_committed" || attempt.phase === "result_pending") {
+      return yield* failState({ _tag: "target_invalidated" });
+    }
+    if (attempt.phase === "dispatch_unknown") {
+      return { attempt, changed: false };
+    }
+    return {
+      attempt: {
+        ...attempt,
+        phase: "dispatch_unknown" as const,
+        version: nextVersion(attempt.version),
+        updatedAt: now,
+      },
+      changed: true,
+    };
+  },
+);
+
+export const attachAttemptRunId = Effect.fn("ExodusWorkState.attachRunId")(function* (input: {
+  readonly workItem: WorkItem;
+  readonly attempt: WorkAttemptRecord;
+  readonly runId: RunId;
+  readonly executionSnapshotId?: ExecutionSnapshotId | null;
+  readonly now: IsoDateTime;
+}) {
+  const { workItem, attempt, runId, now } = input;
+  if (attempt.workItemId !== workItem.workItemId) {
+    return yield* failState({ _tag: "target_invalidated" });
+  }
+  if (attempt.runId === runId) {
+    return { workItem, attempt, workItemChanged: false, attemptChanged: false };
+  }
+  if (attempt.runId !== null || attempt.phase === "result_committed") {
+    return yield* failState({ _tag: "target_invalidated" });
+  }
+  const nextAttempt: WorkAttemptRecord = {
+    ...attempt,
+    runId,
+    executionSnapshotId: input.executionSnapshotId ?? attempt.executionSnapshotId,
+    phase: "result_pending",
+    version: nextVersion(attempt.version),
+    updatedAt: now,
+  };
+  const shouldActivate =
+    workItem.currentAttemptId === attempt.attemptId &&
+    !isTerminalWorkItemStatus(workItem.status) &&
+    workItem.status !== "running" &&
+    canTransitionWorkItemStatus(workItem.status, "running");
+  const nextWorkItem = shouldActivate ? withWorkItemStatus(workItem, "running", { now }) : workItem;
+  return {
+    workItem: nextWorkItem,
+    attempt: nextAttempt,
+    workItemChanged: shouldActivate,
+    attemptChanged: true,
+  };
+});
+
+export const commitAttemptTerminalOutcome = Effect.fn("ExodusWorkState.commitTerminal")(
+  function* (input: {
+    readonly workItem: WorkItem;
+    readonly attempt: WorkAttemptRecord;
+    readonly otherAttempts: ReadonlyArray<WorkAttemptRecord>;
+    readonly outcome: WorkAttemptTerminalOutcome;
+    readonly result: SourceRevisionRef | null;
+    readonly artifacts?: ReadonlyArray<SourceRevisionRef>;
+    readonly failureReason?: string | null;
+    readonly deliveryId: DeliveryId;
+    readonly now: IsoDateTime;
+  }) {
+    const { workItem, attempt, otherAttempts, outcome, now } = input;
+    if (attempt.workItemId !== workItem.workItemId || attempt.phase === "result_committed") {
+      return yield* failState({ _tag: "target_invalidated" });
+    }
+    const trimmedReason = input.failureReason?.trim();
+    const failureReason =
+      outcome === "completed"
+        ? null
+        : trimmedReason && trimmedReason.length > 0
+          ? trimmedReason
+          : null;
+    const isSupersededOrTerminal =
+      attempt.attemptId !== workItem.currentAttemptId || isTerminalWorkItemStatus(workItem.status);
+
+    const nextAttempt: WorkAttemptRecord = {
+      ...attempt,
+      phase: "result_committed",
+      terminalOutcome: outcome,
+      result: input.result,
+      failureReason,
+      isArchivedLateResult: isSupersededOrTerminal,
+      version: nextVersion(attempt.version),
+      updatedAt: now,
+    };
+
+    if (isSupersededOrTerminal) {
+      const delivery = makeDeliveryRecord({
+        deliveryId: input.deliveryId,
+        workItem,
+        attemptId: attempt.attemptId,
+        kind: "archived_late_result",
+        result: input.result,
+        publishedAt: now,
+      });
+      return {
+        workItem,
+        workItemChanged: false,
+        attempt: nextAttempt,
+        delivery,
+      };
+    }
+
+    const resolved = resolveNonArchivedTerminalOutcome({
+      workItem,
+      attemptId: attempt.attemptId,
+      otherAttempts,
+      outcome,
+      result: input.result,
+      artifacts: input.artifacts ?? [],
+      deliveryId: input.deliveryId,
+      now,
+    });
+    return {
+      ...resolved,
+      attempt: nextAttempt,
+    };
+  },
+);
+
+export const markWorkItemWaitingUserDecision = Effect.fn("ExodusWorkState.waitUserDecision")(
+  function* (input: {
+    readonly workItem: WorkItem;
+    readonly expectedVersion?: EntityVersion | null;
+    readonly now: IsoDateTime;
+  }) {
+    const { workItem, now } = input;
+    yield* validateVersion(input.expectedVersion, workItem.version);
+    if (isTerminalWorkItemStatus(workItem.status)) {
+      return yield* failState({ _tag: "target_invalidated" });
+    }
+    if (workItem.status === "waiting" && workItem.waitingReason === "user_decision") {
+      return { workItem, changed: false };
+    }
+    return { workItem: withWaitingWorkItemStatus(workItem, "user_decision", now), changed: true };
+  },
+);
+
+export const cancelWorkItem = Effect.fn("ExodusWorkState.cancelWorkItem")(function* (input: {
+  readonly workItem: WorkItem;
+  readonly currentAttempt: WorkAttemptRecord | null;
+  readonly expectedVersion?: EntityVersion | null;
+  readonly deliveryId?: DeliveryId | null;
+  readonly now: IsoDateTime;
+}) {
+  const { workItem, currentAttempt, now } = input;
+  yield* validateVersion(input.expectedVersion, workItem.version);
+  if (
+    isTerminalWorkItemStatus(workItem.status) ||
+    !canTransitionWorkItemStatus(workItem.status, "cancelled")
+  ) {
+    return yield* failState({ _tag: "target_invalidated" });
+  }
+  const nextWorkItem = withWorkItemStatus(workItem, "cancelled", { now });
+  const delivery =
+    currentAttempt !== null && input.deliveryId !== undefined && input.deliveryId !== null
+      ? makeDeliveryRecord({
+          deliveryId: input.deliveryId,
+          workItem: nextWorkItem,
+          attemptId: currentAttempt.attemptId,
+          kind: "cancelled_notice",
+          result: null,
+          publishedAt: now,
+        })
+      : null;
+  return { workItem: nextWorkItem, cancelledAttempt: currentAttempt, delivery };
+});
+
+export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt")(
+  function* (input: {
+    readonly workItem: WorkItem;
+    readonly existingAttempts: ReadonlyArray<WorkAttemptRecord>;
+    readonly expectedVersion?: EntityVersion | null;
+    readonly attemptId: WorkAttemptId;
+    readonly bindingId: BindingId;
+    readonly childThreadId: ThreadId;
+    readonly launchMode: WorkLaunchMode;
+    readonly parentRunId: RunId | null;
+    readonly delegatedTaskId: NodeId | null;
+    readonly executionSnapshotId?: ExecutionSnapshotId | null;
+    readonly now: IsoDateTime;
+  }) {
+    const { workItem, existingAttempts, now } = input;
+    yield* validateVersion(input.expectedVersion, workItem.version);
+    if (
+      isTerminalWorkItemStatus(workItem.status) ||
+      !canTransitionWorkItemStatus(workItem.status, "open")
+    ) {
+      return yield* failState({ _tag: "target_invalidated" });
+    }
+    if (
+      existingAttempts.some(
+        (attempt) =>
+          attempt.workItemId === workItem.workItemId && isActiveWorkAttemptPhase(attempt.phase),
+      )
+    ) {
+      return yield* failState({ _tag: "target_invalidated" });
+    }
+    yield* validateLaunchParameters({
+      launchMode: input.launchMode,
+      parentRunId: input.parentRunId,
+      delegatedTaskId: input.delegatedTaskId,
+    });
+    const maxOrdinal = existingAttempts.reduce(
+      (highest, attempt) =>
+        attempt.workItemId === workItem.workItemId
+          ? Math.max(highest, attempt.attemptOrdinal)
+          : highest,
+      0,
+    );
+    const attempt: WorkAttemptRecord = {
+      attemptId: input.attemptId,
+      workItemId: workItem.workItemId,
+      attemptOrdinal: PositiveInt.make(maxOrdinal + 1),
+      bindingId: input.bindingId,
+      childThreadId: input.childThreadId,
+      launchMode: input.launchMode,
+      parentRunId: input.parentRunId,
+      delegatedTaskId: input.delegatedTaskId,
+      runId: null,
+      executionSnapshotId: input.executionSnapshotId ?? null,
+      phase: "accepted",
+      terminalOutcome: null,
+      result: null,
+      failureReason: null,
+      isArchivedLateResult: false,
+      version: INITIAL_VERSION,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const nextWorkItem = withWorkItemStatus(workItem, "open", {
+      currentAttemptId: input.attemptId,
+      now,
+    });
+    return { workItem: nextWorkItem, attempt };
+  },
+);
+
+export const markDeliveryUiDelivered = Effect.fn("ExodusWorkState.markUiDelivered")(function* (
+  delivery: WorkDeliveryProjection,
+  input: {
+    readonly expectedVersion?: EntityVersion | null;
+    readonly deliveredAt: IsoDateTime;
+  },
+) {
+  yield* validateVersion(input.expectedVersion, delivery.version);
+  if (delivery.uiDeliveredAt !== null) {
+    return { delivery, changed: false };
+  }
+  return {
+    delivery: {
+      ...delivery,
+      uiDeliveredAt: input.deliveredAt,
+      version: nextVersion(delivery.version),
+    },
+    changed: true,
+  };
+});
+
+export const markDeliveryUserViewed = Effect.fn("ExodusWorkState.markUserViewed")(function* (
+  delivery: WorkDeliveryProjection,
+  input: {
+    readonly expectedVersion?: EntityVersion | null;
+    readonly viewedAt: IsoDateTime;
+  },
+) {
+  yield* validateVersion(input.expectedVersion, delivery.version);
+  if (delivery.userViewedAt !== null) {
+    return { delivery, changed: false };
+  }
+  return {
+    delivery: {
+      ...delivery,
+      userViewedAt: input.viewedAt,
+      version: nextVersion(delivery.version),
+    },
+    changed: true,
+  };
+});
+
+export const recordDeliveryParentRunObservation = Effect.fn(
+  "ExodusWorkState.recordParentRunObservation",
+)(function* (
+  delivery: WorkDeliveryProjection,
+  input: {
+    readonly expectedVersion?: EntityVersion | null;
+    readonly runId: RunId;
+    readonly observedAt: IsoDateTime;
+  },
+) {
+  if (typeof input.runId !== "string" || input.runId.trim().length === 0) {
+    return yield* failState({ _tag: "configuration_unavailable" });
+  }
+  yield* validateVersion(input.expectedVersion, delivery.version);
+  if (delivery.observedByRunId === input.runId) {
+    return { delivery, changed: false };
+  }
+  if (delivery.observedByRunId !== null) {
+    return yield* failState({ _tag: "target_invalidated" });
+  }
+  return {
+    delivery: {
+      ...delivery,
+      observedByRunId: input.runId,
+      observedAt: input.observedAt,
+      version: nextVersion(delivery.version),
+    },
+    changed: true,
+  };
+});

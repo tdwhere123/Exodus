@@ -311,6 +311,54 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
       VALUES ('bot:001', 'pi_global:/skills/review/SKILL.md', 0, 1, ${now})
     `;
+    yield* sql`
+      INSERT INTO exodus_execution_bindings
+        (binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+         thread_id, status, version, created_at, updated_at)
+      VALUES ('binding:worker:1', 'main:1', 'bot:001', 'ephemeral_worker', 1, 'project:1',
+              '/project', 'thread:worker:1', 'valid', 1, ${now}, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_source_refs
+        (source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+         author_kind, author_bot_id, revision, digest, publication_status, created_at)
+      VALUES ('source:work:1', 'restricted_work', 'work:1', 'work_artifact', 'work:1', 'result.md',
+              'bot', 'bot:001', 1, 'digest-work-1', 'committed', ${now})
+    `;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
+          INSERT INTO exodus_work_items
+            (work_item_id, title, goal, completion_condition, origin_conversation_id, origin_binding_id,
+             origin_message_id, origin_initiator_kind, origin_initiator_bot_id, origin_audience_json,
+             responsible_bot_id, project_id, status, waiting_reason, current_attempt_id,
+             result_source_id, result_source_revision, artifacts_json, version, created_at, updated_at)
+          VALUES ('work:1', 'Inspect logs', 'Check build output', 'Cause found', 'main:1', 'binding:main',
+                  NULL, 'user', NULL, '{"kind":"bot_private","botId":"bot:001"}',
+                  'bot:001', 'project:1', 'completed', NULL, 'attempt:1',
+                  'source:work:1', 1, '[]', 2, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_work_attempts
+            (attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id, launch_mode,
+             parent_run_id, delegated_task_id, run_id, execution_snapshot_id, phase, terminal_outcome,
+             result_source_id, result_source_revision, failure_reason, is_archived_late_result,
+             version, created_at, updated_at)
+          VALUES ('attempt:1', 'work:1', 1, 'binding:worker:1', 'thread:worker:1', 'idle_standalone',
+                  NULL, NULL, 'run:worker:1', NULL, 'result_committed', 'completed',
+                  'source:work:1', 1, NULL, 0, 2, ${now}, ${now})
+        `;
+      }),
+    );
+    yield* sql`
+      INSERT INTO exodus_work_deliveries
+        (delivery_id, work_item_id, attempt_id, target_conversation_id, target_binding_id,
+         kind, result_source_id, result_source_revision, published_at, ui_delivered_at,
+         user_viewed_at, observed_by_run_id, observed_at, version)
+      VALUES ('delivery:1', 'work:1', 'attempt:1', 'main:1', 'binding:main',
+              'result_published', 'source:work:1', 1, ${now}, ${now},
+              NULL, NULL, NULL, 2)
+    `;
     const obsolete = ProjectionCursor.make({ streamId: "obsolete-stream", sequence: 0 });
     assert.deepEqual(yield* subscribe({ after: obsolete }).pipe(Stream.runCollect), [
       { kind: "snapshot_required", reason: "stream_changed" },
@@ -367,7 +415,7 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
     );
     assert.deepEqual(
       pages.flatMap(({ snapshot }) => snapshot.bindings).map(({ threadId }) => threadId),
-      ["thread:main", "thread:member"],
+      ["thread:main", "thread:member", "thread:worker:1"],
     );
     expect(
       pages.flatMap(({ snapshot }) => snapshot.currentBindings).map(({ scope }) => scope),
@@ -382,6 +430,69 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
         enabled: false,
         version: 1,
         updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.workItems ?? [])).toEqual([
+      {
+        workItemId: "work:1",
+        title: "Inspect logs",
+        goal: "Check build output",
+        completionCondition: "Cause found",
+        origin: {
+          conversationId: "main:1",
+          bindingId: "binding:main",
+          messageId: null,
+          initiator: { kind: "user" },
+          audience: { kind: "bot_private", botId: "bot:001" },
+        },
+        responsibleBotId: "bot:001",
+        projectId: "project:1",
+        status: "completed",
+        currentAttemptId: "attempt:1",
+        result: { sourceId: "source:work:1", revision: 1 },
+        artifacts: [],
+        version: 2,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.workAttempts ?? [])).toEqual([
+      {
+        attemptId: "attempt:1",
+        workItemId: "work:1",
+        attemptOrdinal: 1,
+        bindingId: "binding:worker:1",
+        childThreadId: "thread:worker:1",
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+        runId: "run:worker:1",
+        executionSnapshotId: null,
+        phase: "result_committed",
+        terminalOutcome: "completed",
+        result: { sourceId: "source:work:1", revision: 1 },
+        failureReason: null,
+        isArchivedLateResult: false,
+        version: 2,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.workDeliveries ?? [])).toEqual([
+      {
+        deliveryId: "delivery:1",
+        workItemId: "work:1",
+        attemptId: "attempt:1",
+        targetConversationId: "main:1",
+        targetBindingId: "binding:main",
+        kind: "result_published",
+        result: { sourceId: "source:work:1", revision: 1 },
+        publishedAt: now,
+        uiDeliveredAt: now,
+        userViewedAt: null,
+        observedByRunId: null,
+        observedAt: null,
+        version: 2,
       },
     ]);
     const readiness = pages.flatMap(({ snapshot }) => snapshot.botReadiness ?? []);
