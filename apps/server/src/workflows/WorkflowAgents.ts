@@ -3,7 +3,7 @@ import type {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProviderInteractionMode,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
@@ -27,7 +27,7 @@ export interface AgentModel {
   readonly options?: ModelSelection["options"];
 }
 
-/** How a new thread starts, as `t3_thread_launch` takes it. Unset fields follow the project. */
+/** How a new thread starts, as `exodus_thread_launch` takes it. Unset fields follow the project. */
 export interface AgentLaunch {
   /** Where its files are: the project's checkout by default, or a worktree of its own. */
   readonly workspace?: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
@@ -111,4 +111,4 @@ export class WorkflowAgents extends Context.Service<
       readonly turnId?: string | undefined;
     }) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
   }
->()("t3/workflows/WorkflowAgents") {}
+>()("@exodus/server/workflows/WorkflowAgents") {}

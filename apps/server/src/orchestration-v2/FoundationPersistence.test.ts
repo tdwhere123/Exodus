@@ -25,10 +25,10 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Queue from "effect/Queue";
 import * as Arr from "effect/Array";
@@ -67,7 +67,7 @@ import * as EffectWorker from "./effects/EffectWorker.ts";
 import * as EventSink from "./commit/EventSink.ts";
 import * as ThreadViewers from "./live/ThreadViewers.ts";
 import * as EventStore from "./journal/EventStore.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionMaintenance from "./projection/ProjectionMaintenance.ts";
 import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
 import * as ProjectionStore from "./projection/ProjectionStore.ts";
@@ -777,7 +777,7 @@ it.effect.each(
       Effect.withTracerEnabled(true),
       Effect.provideService(
         ConfigProvider.ConfigProvider,
-        ConfigProvider.fromUnknown({ T3CODE_PROVIDER_COMMIT_BATCHING: true }),
+        ConfigProvider.fromUnknown({ EXODUS_PROVIDER_COMMIT_BATCHING: true }),
       ),
     );
   },
@@ -1283,7 +1283,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       });
 
       let afterSequence = created[0]!.sequence;
-      // oxlint-disable-next-line t3code/no-polling-loop-in-tests -- Fixed-count writes exercise the catch-up/live handoff; each iteration awaits its event rather than polling.
+      // oxlint-disable-next-line exodus/no-polling-loop-in-tests -- Fixed-count writes exercise the catch-up/live handoff; each iteration awaits its event rather than polling.
       for (let index = 1; index <= 32; index += 1) {
         const nextEvent = {
           id: EventId.make(`event:foundation-stream-race:${index}`),

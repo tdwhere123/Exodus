@@ -1,14 +1,16 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { CommandAvailability, WindowsShellEnvironment } from "@t3tools/shared/shell";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { CommandAvailability, WindowsShellEnvironment } from "@exodus/shared/shell";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Observe the existing synchronous shell probe without launching the user's login shell.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
-import { assert, it, vi } from "vite-plus/test";
+import { assert, expect, it, vi } from "vite-plus/test";
 
-import { fixPath, hydratePosixHome, refreshWindowsPath } from "./os-jank.ts";
+import { fixPath, hydratePosixHome, refreshWindowsPath, resolveBaseDir } from "./os-jank.ts";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -45,7 +47,7 @@ effectIt.effect("hydrates PATH when the desktop handoff is absent", () =>
     Effect.sync(() =>
       vi
         .spyOn(NodeChildProcess, "execFileSync")
-        .mockReturnValue("__T3CODE_ENV_PATH_START__\n/opt/tools/bin\n__T3CODE_ENV_PATH_END__\n"),
+        .mockReturnValue("__EXODUS_ENV_PATH_START__\n/opt/tools/bin\n__EXODUS_ENV_PATH_END__\n"),
     ),
     (probe) =>
       Effect.gen(function* () {
@@ -73,7 +75,7 @@ effectIt.effect("waits longer for a login shell that times out at startup", () =
       vi.spyOn(NodeChildProcess, "execFileSync").mockImplementation((file, _args, options) => {
         // This profile takes 8 seconds while the machine is under load.
         if ((options?.timeout ?? 0) < 8_000) throw timedOut(String(file));
-        return "__T3CODE_ENV_PATH_START__\n/opt/tools/bin\n__T3CODE_ENV_PATH_END__\n";
+        return "__EXODUS_ENV_PATH_START__\n/opt/tools/bin\n__EXODUS_ENV_PATH_END__\n";
       }),
     ),
     () =>
@@ -124,12 +126,12 @@ effectIt.effect("keeps mise's PATH record with the login shell PATH", () =>
         .spyOn(NodeChildProcess, "execFileSync")
         .mockReturnValue(
           [
-            "__T3CODE_ENV_PATH_START__",
+            "__EXODUS_ENV_PATH_START__",
             "/home/me/.local/bin:/mise/installs/claude/latest:/mise/shims",
-            "__T3CODE_ENV_PATH_END__",
-            "__T3CODE_ENV___MISE_DIFF_START__",
+            "__EXODUS_ENV_PATH_END__",
+            "__EXODUS_ENV___MISE_DIFF_START__",
             "mise-diff",
-            "__T3CODE_ENV___MISE_DIFF_END__",
+            "__EXODUS_ENV___MISE_DIFF_END__",
           ].join("\n"),
         ),
     ),
@@ -158,15 +160,15 @@ effectIt.effect(
           .spyOn(NodeChildProcess, "execFileSync")
           .mockReturnValue(
             [
-              "__T3CODE_ENV_PATH_START__",
+              "__EXODUS_ENV_PATH_START__",
               "/opt/homebrew/bin",
-              "__T3CODE_ENV_PATH_END__",
-              "__T3CODE_ENV_JAVA_HOME_START__",
+              "__EXODUS_ENV_PATH_END__",
+              "__EXODUS_ENV_JAVA_HOME_START__",
               "/opt/homebrew/opt/openjdk@17",
-              "__T3CODE_ENV_JAVA_HOME_END__",
-              "__T3CODE_ENV_T3CODE_FEATURE_FLAGS_START__",
+              "__EXODUS_ENV_JAVA_HOME_END__",
+              "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_START__",
               "tanstack_source",
-              "__T3CODE_ENV_T3CODE_FEATURE_FLAGS_END__",
+              "__EXODUS_ENV_EXODUS_FEATURE_FLAGS_END__",
             ].join("\n"),
           ),
       ),
@@ -177,7 +179,7 @@ effectIt.effect(
             SHELL: "/bin/zsh",
             PATH: "/usr/bin",
             JAVA_HOME: "/custom/jdk",
-            T3CODE_FEATURE_FLAGS: "",
+            EXODUS_FEATURE_FLAGS: "",
           };
 
           for (const env of [missing, explicit]) {
@@ -190,8 +192,8 @@ effectIt.effect(
 
           assert.equal(missing.JAVA_HOME, "/opt/homebrew/opt/openjdk@17");
           assert.equal(explicit.JAVA_HOME, "/custom/jdk");
-          assert.equal(missing.T3CODE_FEATURE_FLAGS, "tanstack_source");
-          assert.equal(explicit.T3CODE_FEATURE_FLAGS, "");
+          assert.equal(missing.EXODUS_FEATURE_FLAGS, "tanstack_source");
+          assert.equal(explicit.EXODUS_FEATURE_FLAGS, "");
         }),
       (probe) => Effect.sync(() => probe.mockRestore()),
     ),
@@ -228,4 +230,50 @@ effectIt.effect("adds a directory an installer wrote to the registry after launc
 
     assert.deepEqual(env, { PATH: `C:\\Tools;C:\\Windows;${installed}` });
   }),
+);
+
+effectIt.effect(
+  "falls back to the Exodus home when configured paths could reach protected state",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-home-" });
+      const upstream = path.join(home, ".t3");
+      const dangling = path.join(home, "dangling");
+      const defaultHome = path.join(home, ".exodus");
+      const resolve = (raw?: string) =>
+        resolveBaseDir(raw).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      for (const name of [".t3", ".pi", ".codex", ".claude"]) {
+        const root = path.join(home, name);
+        const alias = path.join(home, `alias-${name}`);
+        yield* fs.makeDirectory(path.join(root, "userdata"), { recursive: true });
+        yield* fs.symlink(root, alias);
+        for (const raw of [
+          `~/${name}`,
+          `~/${name}/sub`,
+          root,
+          alias,
+          path.join(alias, "missing"),
+        ]) {
+          expect(yield* resolve(raw)).toBe(defaultHome);
+        }
+      }
+      yield* fs.symlink(path.join(upstream, "missing"), dangling);
+      expect(yield* resolve(path.join(dangling, "sub"))).toBe(defaultHome);
+      expect(yield* resolve("~/.t3-sibling/missing")).toBe(
+        path.join(home, ".t3-sibling", "missing"),
+      );
+
+      yield* fs.makeDirectory(defaultHome);
+      yield* fs.symlink(path.join(upstream, "userdata"), path.join(defaultHome, "dev"));
+      expect(
+        (yield* resolveBaseDir(undefined, true).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.flip,
+        )).message,
+      ).toContain("isolated --base-dir");
+      yield* fs.symlink(path.join(upstream, "userdata"), path.join(defaultHome, "userdata"));
+      expect((yield* resolve().pipe(Effect.flip)).message).toContain("isolated --base-dir");
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

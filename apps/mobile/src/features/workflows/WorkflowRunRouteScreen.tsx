@@ -9,8 +9,8 @@ import {
   workflowRunState,
   type WorkflowBeat,
   type WorkflowRunNode,
-} from "@t3tools/client-runtime/workflows";
-import { EnvironmentId, ThreadId, type WorkflowQuestion } from "@t3tools/contracts";
+} from "@exodus/client-runtime/workflows";
+import { EnvironmentId, ThreadId, type WorkflowQuestion } from "@exodus/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";

@@ -1,4 +1,4 @@
-import type { CommandEnvelope } from "@t3tools/contracts/exodus";
+import type { CommandEnvelope } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +13,7 @@ type CommandHandler = (
 ) => Parameters<CommandAdmission["Service"]["admit"]>[1];
 
 export class CommandHandlers extends Context.Reference<ReadonlyMap<string, CommandHandler>>(
-  "t3/exodus/admission/CommandHandlers",
+  "@exodus/server/exodus/admission/CommandHandlers",
   { defaultValue: () => projectGrantCommandHandlers },
 ) {}
 

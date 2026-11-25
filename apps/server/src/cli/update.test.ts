@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -19,6 +19,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import {
+  generatedWindowsShimTarget,
   pinnedRuntimePaths,
   posixLauncherScript,
   prunePinnedRuntimes,
@@ -26,7 +27,7 @@ import {
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
 import * as ProcessRunner from "../process/processRunner.ts";
-import { repointLauncher, resolveNewestVersion, runUpdate } from "./update.ts";
+import { findWindowsShim, repointLauncher, resolveNewestVersion, runUpdate } from "./update.ts";
 
 // lsof listing one process, so prune sees a process list in which no runtime is running.
 const unrelatedLsof = ProcessRunner.ProcessRunner.of({
@@ -48,14 +49,14 @@ afterEach(() => vi.restoreAllMocks());
 it.effect("fails closed when no Exodus release repository is configured", () =>
   Effect.gen(function* () {
     const httpClient = HttpClient.make(() =>
-      Effect.die("release index must not be fetched without T3CODE_RELEASE_REPOSITORY"),
+      Effect.die("release index must not be fetched without EXODUS_RELEASE_REPOSITORY"),
     );
     const error = yield* resolveNewestVersion("stable").pipe(
       Effect.provideService(HostProcess.Environment, {}),
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.flip,
     );
-    assert.match(error.message, /T3CODE_RELEASE_REPOSITORY/);
+    assert.match(error.message, /EXODUS_RELEASE_REPOSITORY/);
   }),
 );
 
@@ -76,7 +77,7 @@ it.effect("authenticates each release page until the requested channel is found"
     const version = yield* resolveNewestVersion("stable").pipe(
       Effect.provideService(HostProcess.Environment, {
         GH_TOKEN: "gh-token",
-        T3CODE_RELEASE_REPOSITORY: "pingdotgg/t3code",
+        EXODUS_RELEASE_REPOSITORY: "pingdotgg/t3code",
       }),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
@@ -85,7 +86,7 @@ it.effect("authenticates each release page until the requested channel is found"
   }),
 );
 
-it.layer(NodeServices.layer)("t3 update launcher", (it) => {
+it.layer(NodeServices.layer)("exodus update launcher", (it) => {
   it.effect("replaces a legacy symlink with a script that execs the new version", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -93,7 +94,7 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
       const oldExe = path.join(root, "runtime/versions/1.0.0/t3");
       const newExe = path.join(root, "runtime/versions/2.0.0/t3");
-      const launcher = path.join(root, "bin/t3");
+      const launcher = path.join(root, "bin/exodus");
       for (const file of [oldExe, newExe]) {
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
         yield* fs.writeFileString(file, "");
@@ -121,7 +122,7 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       const root = yield* fs.makeTempDirectoryScoped();
       const baseDir = path.join(root, "home");
       const runtimeDir = path.join(baseDir, "runtime");
-      const launcher = path.join(root, "custom bin", "t3.cmd");
+      const launcher = path.join(root, "custom bin", "exodus.cmd");
       const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "t3.exe");
       const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "t3.exe");
       yield* fs.makeDirectory(runtimeDir, { recursive: true });
@@ -138,6 +139,73 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       Effect.provideService(HostProcess.Platform, "win32"),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
+  );
+
+  it.effect("rejects a user-edited exodus.cmd at discovery and never overwrites it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const baseDir = path.join(root, "home");
+      const runtimeDir = path.join(baseDir, "runtime");
+      const binDir = path.join(root, "bin");
+      const shim = path.join(binDir, "exodus.cmd");
+      const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "t3.exe");
+      const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "t3.exe");
+      yield* fs.makeDirectory(runtimeDir, { recursive: true });
+      yield* fs.makeDirectory(binDir, { recursive: true });
+      yield* fs.writeFileString(path.join(runtimeDir, "launchers"), `${shim}\r\n`);
+
+      for (const edited of [
+        `@echo off\r\nset "EXODUS_HOME=D:\\other"\r\n"${launchedAs}" %*`,
+        `@echo off\r\n"${launchedAs}" %*\r\necho extra`,
+      ]) {
+        assert.isUndefined(generatedWindowsShimTarget(edited));
+        yield* fs.writeFileString(shim, edited);
+
+        const discovered = yield* findWindowsShim(launchedAs, path.join(runtimeDir, "versions"));
+        assert.isUndefined(discovered);
+
+        const repointed = yield* repointLauncher({ launchedAs, baseDir, targetEntryPath });
+        assert.isTrue(Option.isNone(repointed));
+        assert.equal(yield* fs.readFileString(shim), edited);
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+    ),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "ignores an installed upstream t3 launcher on PATH when repointing",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "exodus-update-ignore-t3-" }),
+        );
+        const entry = (version: string) => path.join(root, "runtime/versions", version, "t3");
+        for (const version of ["1.0.0", "2.0.0"]) {
+          yield* fs.makeDirectory(path.dirname(entry(version)), { recursive: true });
+          yield* fs.writeFileString(entry(version), "#!/bin/sh\n", { mode: 0o755 });
+        }
+        const upstreamBin = path.join(root, "upstream-bin");
+        const upstreamT3 = path.join(upstreamBin, "t3");
+        const upstreamScript = posixLauncherScript(entry("1.0.0"));
+        yield* fs.makeDirectory(upstreamBin, { recursive: true });
+        yield* fs.writeFileString(upstreamT3, upstreamScript, { mode: 0o755 });
+
+        const repointed = yield* repointLauncher({
+          launchedAs: entry("1.0.0"),
+          baseDir: root,
+          targetEntryPath: entry("2.0.0"),
+        }).pipe(Effect.provideService(HostProcess.Environment, { PATH: upstreamBin }));
+
+        assert.isTrue(Option.isNone(repointed));
+        assert.equal(yield* fs.readFileString(upstreamT3), upstreamScript);
+      }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
@@ -159,8 +227,8 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
             mode: 0o755,
           });
         }
-        const launcher = path.join(root, "bin/t3");
-        const alias = path.join(root, "alias/t3");
+        const launcher = path.join(root, "bin/exodus");
+        const alias = path.join(root, "alias/exodus");
         yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
         yield* fs.makeDirectory(path.dirname(alias), { recursive: true });
         yield* fs.writeFileString(launcher, posixLauncherScript(entry("1.0.0")), { mode: 0o755 });
@@ -186,7 +254,7 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
 
         // Like the shell, a relative PATH entry resolves from the working directory, and a
         // script nobody can execute is passed over.
-        const unrunnable = path.join(root, "unrunnable/t3");
+        const unrunnable = path.join(root, "unrunnable/exodus");
         yield* fs.makeDirectory(path.dirname(unrunnable), { recursive: true });
         yield* fs.writeFileString(unrunnable, posixLauncherScript(entry("2.0.0")), { mode: 0o644 });
         yield* fs.writeFileString(launcher, posixLauncherScript(entry("2.0.0")), { mode: 0o755 });
@@ -214,12 +282,12 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
   it.effect.each([
     { name: "no launcher records", recorded: undefined },
     { name: "an empty launcher record", recorded: "" },
-    { name: "whole launcher records", recorded: "/opt/t3\n" },
-    { name: "Windows launcher records", recorded: "C:\\t3.cmd\r\n" },
+    { name: "whole launcher records", recorded: "/opt/exodus\n" },
+    { name: "Windows launcher records", recorded: "C:\\exodus.cmd\r\n" },
     // An interrupted append cut this record short.
-    { name: "an unterminated launcher record", recorded: "/opt/t" },
-    // Another process's append is cut short after t3 update reads the records.
-    { name: "a record cut short after the read", recorded: "/opt/t3\n", cut: "/opt/t" },
+    { name: "an unterminated launcher record", recorded: "/opt/ex" },
+    // Another process's append is cut short after exodus update reads the records.
+    { name: "a record cut short after the read", recorded: "/opt/exodus\n", cut: "/opt/ex" },
   ])("keeps the runtime a repointed launcher off PATH points at with $name", ({ recorded, cut }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -236,8 +304,8 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       if (recorded !== undefined) {
         yield* fs.writeFileString(path.join(root, "runtime/launchers"), recorded);
       }
-      // A launcher in the T3 home itself, which neither PATH nor the default bin dir reaches.
-      const launcher = path.join(root, "t3");
+      // A launcher in the Exodus home itself, which neither PATH nor the default bin dir reaches.
+      const launcher = path.join(root, "exodus");
       yield* fs.symlink(path.join(root, "runtime/versions/1.0.0/t3"), launcher);
 
       const launchersFile = path.join(root, "runtime/launchers");
@@ -519,7 +587,7 @@ it.layer(NodeServices.layer)("t3 update with a background service", (it) => {
 
       assert.include(
         output,
-        `Background service still running the version before ${version}. Run \`t3 service restart\` when you are ready to switch it to ${version}.`,
+        `Background service still running the version before ${version}. Run \`exodus service restart\` when you are ready to switch it to ${version}.`,
       );
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
@@ -566,7 +634,7 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
       launcherProtocol: 3,
       preflight: preflightOutput("", 1),
       failure:
-        "t3@0.1.8 could not confirm it supports this database (its check exited with code 1), so t3 did not switch to it.",
+        "exodus@0.1.8 could not confirm it supports this database (its check exited with code 1), so exodus did not switch to it.",
     },
     {
       // Newer builds keep accepting the current launcher protocol, which may drop 3.

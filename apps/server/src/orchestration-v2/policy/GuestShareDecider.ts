@@ -2,7 +2,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
   type ThreadGuestShare,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 

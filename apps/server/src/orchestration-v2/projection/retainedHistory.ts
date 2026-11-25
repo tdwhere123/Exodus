@@ -1,5 +1,5 @@
-import type { RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
-import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
+import type { RunId, ThreadId, TurnItemId } from "@exodus/contracts";
+import { MCP_APP_OUTPUT_KEY } from "@exodus/shared/mcpApp";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

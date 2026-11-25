@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { Revision, SourceId } from "@t3tools/contracts/exodus";
+import { Revision, SourceId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";

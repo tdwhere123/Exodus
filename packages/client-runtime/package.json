@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/client-runtime",
+  "name": "@exodus/client-runtime",
   "private": true,
   "type": "module",
   "exports": {
@@ -199,9 +199,9 @@
       "types": "./src/voice-input/index.ts",
       "default": "./src/voice-input/index.ts"
     },
-    "./t3ToolSummary": {
-      "types": "./src/t3ToolSummary.ts",
-      "default": "./src/t3ToolSummary.ts"
+    "./exodusToolSummary": {
+      "types": "./src/exodusToolSummary.ts",
+      "default": "./src/exodusToolSummary.ts"
     },
     "./relay": {
       "types": "./src/relay/index.ts",
@@ -673,15 +673,15 @@
     "test": "vp test run"
   },
   "dependencies": {
+    "@exodus/contracts": "workspace:*",
+    "@exodus/issue-tracker-linear": "workspace:*",
+    "@exodus/provider-core": "workspace:*",
+    "@exodus/provider-pi": "workspace:*",
+    "@exodus/secret-provider-definitions": "workspace:*",
+    "@exodus/shared": "workspace:*",
+    "@exodus/source-control-core": "workspace:*",
+    "@exodus/source-control-definitions": "workspace:*",
     "@pierre/diffs": "catalog:",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/issue-tracker-linear": "workspace:*",
-    "@t3tools/provider-core": "workspace:*",
-    "@t3tools/provider-pi": "workspace:*",
-    "@t3tools/secret-provider-definitions": "workspace:*",
-    "@t3tools/shared": "workspace:*",
-    "@t3tools/source-control-core": "workspace:*",
-    "@t3tools/source-control-definitions": "workspace:*",
     "effect": "catalog:",
     "gt-i18n": "1.0.40",
     "jszip": "3.10.1",

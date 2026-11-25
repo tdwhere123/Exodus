@@ -2,8 +2,8 @@ import type {
   OrchestrationProjectShell,
   PullRequestOperationError,
   PullRequestUnavailableError,
-} from "@t3tools/contracts";
-import type { PullRequestProviderApi } from "@t3tools/source-control-core/server/PullRequestProvider";
+} from "@exodus/contracts";
+import type { PullRequestProviderApi } from "@exodus/source-control-core/server/PullRequestProvider";
 
 export type PullRequestError = PullRequestUnavailableError | PullRequestOperationError;
 

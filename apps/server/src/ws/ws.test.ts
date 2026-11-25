@@ -1,4 +1,4 @@
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Bind an isolated WebSocket negotiation fixture.
@@ -40,9 +40,9 @@ import {
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerProvider,
-} from "@t3tools/contracts";
-import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@t3tools/shared/socketFrameParts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@exodus/contracts";
+import { SOCKET_FRAME_PARTS_QUERY_PARAM } from "@exodus/shared/socketFrameParts";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -67,7 +67,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as Socket from "effect/socket/Socket";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
-import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import { vi } from "vite-plus/test";
 
 import * as AssetSigner from "../assets/AssetSigner.ts";
@@ -108,7 +108,7 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/registry/ProviderInstanceRegistry.ts";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as ProviderMaintenanceRunner from "../provider/installation/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";
 import * as ProviderSessionManager from "../orchestration-v2/sessions/ProviderSessionManager.ts";
@@ -119,7 +119,7 @@ import * as ThreadIssueService from "../orchestration-v2/threads/ThreadIssueServ
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/reactions/PullRequestSyncReactor.ts";
-import * as RelayClient from "@t3tools/shared/relayClient";
+import * as RelayClient from "@exodus/shared/relayClient";
 import * as RemoteOpenTargets from "../environment/RemoteOpenTargets.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
@@ -159,8 +159,8 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SecretCheck from "../secrets/SecretCheck.ts";
 import * as ServerConfigModule from "../config.ts";
 import * as Keybindings from "../settings/keybindings.ts";
-import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import { USAGE_LIMITS_COMMAND } from "@exodus/shared/usageLimits";
+import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as ServerSettings from "../settings/serverSettings.ts";
 
 import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementService.ts";
@@ -169,7 +169,7 @@ import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore
 import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/commit/ThreadCommandExecutor.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "../orchestration-v2/streams/ShellStream.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../exodus/admission/CommandAdmission.ts";

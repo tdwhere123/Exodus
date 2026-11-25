@@ -1,6 +1,6 @@
-import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
+import { findThreadSearchOccurrences } from "@exodus/shared/threadSearch";
 import { useEffect, useEffectEvent, useRef } from "react";
-import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
+import { THREAD_FIND_BLOCK_TAGS } from "@exodus/shared/threadFindBlockTags";
 
 import { observeResize } from "~/lib/observeResize";
 
@@ -124,7 +124,7 @@ export function useThreadFindHighlights(input: {
   // The observer repaints with whichever match is selected when text changes.
   const readSelection = useEffectEvent(() => ({ activeRowId, activeOccurrence, onActiveRange }));
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints CSS Highlight ranges for the query, repainting on DOM mutations, and clears them on cleanup
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- paints CSS Highlight ranges for the query, repainting on DOM mutations, and clears them on cleanup
   useEffect(() => {
     if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
       readSelection().onActiveRange(null);
@@ -225,7 +225,7 @@ export function useThreadFindHighlights(input: {
 
   // onActiveRange is read at paint time: its identity follows the caller's
   // layout inputs, and repainting the active highlight for those is wasted work.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- repaints the active CSS Highlight range when the selected match changes
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- repaints the active CSS Highlight range when the selected match changes
   useEffect(() => {
     paintRef.current?.select({
       activeRowId,

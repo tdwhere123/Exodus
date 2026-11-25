@@ -8,8 +8,8 @@ import {
   TextGeneratorConfig,
   isSecretReference,
   secretSettingsFields,
-} from "@t3tools/contracts";
-import { piClient } from "@t3tools/provider-pi/client";
+} from "@exodus/contracts";
+import { piClient } from "@exodus/provider-pi/client";
 import {
   readSecretFieldValues,
   SOURCE_CONTROL_HOST_SECRET_FIELDS,

@@ -4,13 +4,13 @@ import {
   type AuthSessionState,
   type ExecutionEnvironmentCapabilities,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
   newestCliReleaseVersion,
-} from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+} from "@exodus/shared/cliRelease";
+import { compareSemverVersions } from "@exodus/shared/semver";
 import { msg } from "gt-react-native";
 import * as Schema from "effect/Schema";
 
@@ -73,7 +73,7 @@ export async function findEnvironmentUpdate(
   currentVersion: string,
   signal: AbortSignal,
 ): Promise<EnvironmentReleaseLookup> {
-  const releasePage = process.env.EXPO_PUBLIC_T3CODE_RELEASES_PAGE_URL?.trim().replace(/\/+$/, "");
+  const releasePage = process.env.EXPO_PUBLIC_EXODUS_RELEASES_PAGE_URL?.trim().replace(/\/+$/, "");
   if (!releasePage) {
     return { status: "unconfigured", targetVersion: null };
   }
@@ -99,7 +99,7 @@ export async function findEnvironmentUpdate(
   for (let page = 1; version === undefined; page++) {
     const indexUrl = cliReleaseIndexPageUrl(
       page,
-      process.env.EXPO_PUBLIC_T3CODE_RELEASE_REPOSITORY,
+      process.env.EXPO_PUBLIC_EXODUS_RELEASE_REPOSITORY,
     );
     if (indexUrl === undefined) break;
     const response = await fetchReleases(indexUrl, "application/vnd.github+json", signal);

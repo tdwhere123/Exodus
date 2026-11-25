@@ -36,13 +36,14 @@ import {
   type TerminalSummary,
   type TerminalWriteInput,
   ProviderInstanceId,
-} from "@t3tools/contracts";
-import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
-import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
+} from "@exodus/contracts";
+import { makeKeyedCoalescingWorker } from "@exodus/shared/KeyedCoalescingWorker";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
+import { AgentScope } from "@exodus/shared/AgentScope";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { AGENT_THREAD_ENV, scrubSubprocessEnvironment } from "@exodus/shared/host/env";
+import { SpawnExecutableResolution } from "@exodus/shared/shell";
+import { getTerminalLabel } from "@exodus/shared/terminalLabels";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
@@ -64,16 +65,16 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import { resolveInstanceTerminalEnvironment } from "@exodus/provider-pi/server/usage";
 import type { deriveProviderInstanceConfigMap } from "../provider/registry/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
-import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
+import { expandHomeVariable } from "@exodus/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../process/processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as PtyAdapter from "@exodus/shared/PtyAdapter";
 
 export {
   TerminalCwdError,
@@ -160,11 +161,11 @@ class TerminalProcessSignalError extends Schema.TaggedError<TerminalProcessSigna
     return `Failed to send ${this.signal} to terminal process ${this.terminalPid}`;
   }
 }
-
 export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
->("t3/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
-
+>("@exodus/server/terminal/TerminalCwdRecovery", {
+  defaultValue: () => (error) => Effect.fail(error),
+}) {}
 export class TerminalManager extends Context.Service<
   TerminalManager,
   {
@@ -244,7 +245,7 @@ export class TerminalManager extends Context.Service<
       listener: (event: TerminalMetadataStreamEvent) => Effect.Effect<void>,
     ) => Effect.Effect<() => void>;
   }
->()("t3/terminal/Manager/TerminalManager") {}
+>()("@exodus/server/terminal/Manager/TerminalManager") {}
 
 interface TerminalSubprocessInspectResult {
   readonly hasRunningSubprocess: boolean;
@@ -380,7 +381,6 @@ function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): stri
   ) {
     trimmed = trimmed.slice(1, -1).trim();
   }
-  // Process names and macOS `comm` paths can contain spaces ("Google Chrome").
   const separators = platform === "win32" ? /[\\/]/ : /\//;
   const base = (trimmed.split(separators).at(-1) ?? trimmed).trim();
   const withoutExe =
@@ -600,7 +600,6 @@ function shellCandidateFromCommand(
   if (platform !== "win32" && shellName === "zsh") {
     return { shell: command, args: ["-o", "nopromptsp"] };
   }
-  // Login shells load ~/.bash_profile, matching macOS terminal startup.
   if (platform === "darwin" && shellName === "bash") {
     return { shell: command, args: ["-l"] };
   }
@@ -649,7 +648,6 @@ const resolveShellCandidates = Effect.fn("terminal.resolveShellCandidates")(func
   env: NodeJS.ProcessEnv,
   terminalShell: string | undefined,
 ) {
-  // This is an executable path, not a command line; spaces belong to the path.
   const configured = shellCandidateFromCommand(terminalShell?.trim() || null, platform);
   const requested = shellCandidateFromCommand(
     yield* normalizeShellCommand(shellResolver(), platform),
@@ -804,7 +802,6 @@ function deriveSubprocessInspectResult(
   const commandName = (pid: number) =>
     normalizeChildCommandName(snapshot.commandById.get(pid) ?? "", platform);
   const shellName = commandName(terminalPid);
-  // `exec <command>` replaces the shell, leaving the command itself as the root.
   const rootIsCommand =
     platform !== "win32" &&
     shell !== null &&
@@ -1570,13 +1567,7 @@ function toSessionKey(threadId: string, terminalId: string): string {
 
 function shouldExcludeTerminalEnvKey(key: string): boolean {
   const normalizedKey = key.toUpperCase();
-  if (normalizedKey.startsWith("T3CODE_")) {
-    return true;
-  }
-  if (normalizedKey.startsWith("VITE_")) {
-    return true;
-  }
-  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
+  return normalizedKey.startsWith("VITE_") || TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
 }
 
 const APPIMAGE_RUNTIME_ENV_KEYS = ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] as const;
@@ -1608,11 +1599,8 @@ function stripAppImageRuntimeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
       const kept = value
         .split(":")
         .filter((segment) => segment.length > 0 && !isPathSegmentUnderAppDir(segment, appDir));
-      if (kept.length > 0) {
-        scrubbed[key] = kept.join(":");
-      } else {
-        delete scrubbed[key];
-      }
+      if (kept.length > 0) scrubbed[key] = kept.join(":");
+      else delete scrubbed[key];
     }
   }
 
@@ -1627,33 +1615,34 @@ function createTerminalSpawnEnv(
   threadId: string,
 ): NodeJS.ProcessEnv {
   const spawnEnv: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === undefined) continue;
-    if (shouldExcludeTerminalEnvKey(key)) continue;
+  for (const [key, value] of Object.entries(scrubSubprocessEnvironment(baseEnv))) {
+    if (value === undefined || shouldExcludeTerminalEnvKey(key)) continue;
     if (platform === "win32") {
       const normalizedKey = key.toUpperCase();
       if (normalizedKey === "TERM_PROGRAM" || normalizedKey === "TERM_PROGRAM_VERSION") continue;
     }
     spawnEnv[key] = value;
   }
-  // The server inherits its launcher's identity (e.g. Apple_Terminal); shells
-  // and tools inside the integrated terminal should see T3 Code instead.
+  // Override the inherited launcher identity (e.g. Apple_Terminal) for the integrated terminal.
   spawnEnv.TERM_PROGRAM = "t3code";
   spawnEnv.TERM_PROGRAM_VERSION = packageJson.version;
   if (runtimeEnv) {
-    for (const [key, value] of Object.entries(runtimeEnv)) {
+    for (const [key, value] of Object.entries(scrubSubprocessEnvironment(runtimeEnv))) {
+      if (value === undefined) continue;
+      const normalizedKey = key.toUpperCase();
+      if (normalizedKey === "PORT" || normalizedKey.startsWith("VITE_")) continue;
       const existingKey =
         platform === "win32"
           ? Object.keys(spawnEnv).find((candidate) => candidate.toLowerCase() === key.toLowerCase())
           : undefined;
       spawnEnv[existingKey ?? key] = expandHomeVariable(
-        platform === "win32" ? key.toUpperCase() : key,
+        platform === "win32" ? normalizedKey : key,
         value,
         home,
       );
     }
   }
-  spawnEnv[PortScanner.AGENT_THREAD_ENV] = threadId;
+  spawnEnv[AGENT_THREAD_ENV] = threadId;
   if (!spawnEnv.COLORTERM && runtimeEnv?.COLORTERM === undefined) {
     spawnEnv.COLORTERM = "truecolor";
   }
@@ -1724,6 +1713,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   readonly path: Path.Path;
   readonly rawProviderInstanceId: string;
   readonly env: Record<string, string> | undefined;
+  readonly baseDir: string;
 }) {
   const providerInstanceId = ProviderInstanceId.make(input.rawProviderInstanceId);
   const settings = yield* input.serverSettings.getSettings.pipe(
@@ -1734,7 +1724,13 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  const resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  const resolved = yield* resolveInstanceTerminalEnvironment(
+    instance.driver,
+    instance.environment,
+    input.baseDir,
+    input.path,
+    input.env,
+  );
 
   return Object.fromEntries(
     Object.entries(resolved).filter((entry): entry is [string, string] => entry[1] !== undefined),
@@ -1760,6 +1756,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       path,
       rawProviderInstanceId,
       env,
+      baseDir,
     }),
   );
   return yield* makeWithOptions({
@@ -2859,7 +2856,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               shellResolver,
               platform,
               baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+              session.runtimeEnv?.EXODUS_TERMINAL_SHELL ?? baseEnv.EXODUS_TERMINAL_SHELL,
             ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
             const terminalEnv = createTerminalSpawnEnv(
               baseEnv,

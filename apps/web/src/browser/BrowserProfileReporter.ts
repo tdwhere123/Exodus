@@ -1,7 +1,7 @@
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import type { EnvironmentServerConfig } from "@exodus/client-runtime/connection";
+import { runAtomCommand } from "@exodus/client-runtime/state/runtime";
+import { AuthPreviewOperateScope, type EnvironmentId } from "@exodus/contracts";
+import type { ClientSettings } from "@exodus/contracts/settings";
 import { Atom } from "effect/reactivity";
 
 import {

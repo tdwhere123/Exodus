@@ -23,7 +23,7 @@ import * as NodeOS from "node:os";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
@@ -380,7 +380,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   }
   for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
-  if (affected.includes("t3"))
+  if (affected.includes("@exodus/server"))
     tests.add("apps/server/src/provider/host/AgentContextBudget.test.ts");
   const { vitestTests, nodeTests } = splitTests(tests);
 

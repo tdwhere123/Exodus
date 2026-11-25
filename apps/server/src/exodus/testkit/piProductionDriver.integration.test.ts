@@ -6,9 +6,9 @@ import {
   PI_DRIVER_KIND,
   ThreadId,
   type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
-import { BindingId, Revision, SkillId, SourceId } from "@t3tools/contracts/exodus";
-import { PiDriver } from "@t3tools/provider-pi/server";
+} from "@exodus/contracts";
+import { BindingId, Revision, SkillId, SourceId } from "@exodus/contracts/exodus";
+import { PiDriver } from "@exodus/provider-pi/server";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -168,7 +168,7 @@ function expectLinkedSteer(body: unknown) {
         content: expect.arrayContaining([
           expect.objectContaining({
             text: expect.stringContaining(
-              String.raw`agent in T3 thread \"steer-thread\" on linked environment \"steer-environment\" sent this message, not the user.]\n\n$deploy held steer`,
+              String.raw`agent in Exodus thread \"steer-thread\" on linked environment \"steer-environment\" sent this message, not the user.]\n\n$deploy held steer`,
             ),
           }),
         ]),
@@ -297,14 +297,14 @@ describe("Pinned Pi production driver orchestration", () => {
       const gate = yield* gateContextFetch();
       const pi = yield* fixture([], { mcpTools, beforeContextFetch: gate.beforeContextFetch });
       yield* grantProject("grant-mcp-source-project", { projectId: projectB });
-      const session = yield* launch(pi, { tools: ["t3_thread_search"] });
+      const session = yield* launch(pi, { tools: ["exodus_thread_search"] });
       const { config } = yield* pi.http.issue(session.runId, pi.harness.instanceId);
       const mcpSessionId = yield* initializeMcp(config);
       const response = yield* mcpRequest(
         config,
         "tools/call",
         {
-          name: "t3_thread_search",
+          name: "exodus_thread_search",
           arguments: { projectId: projectB, query: "protected title" },
         },
         mcpSessionId,

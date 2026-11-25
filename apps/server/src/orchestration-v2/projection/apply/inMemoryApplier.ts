@@ -7,7 +7,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 
 import { applyThreadPullRequestLinkUpdate } from "../../../sourceControl/threadPullRequests.ts";
 import { withLocalVisibleTurnItems } from "../timelineVisibility.ts";

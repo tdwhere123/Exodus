@@ -1,4 +1,4 @@
-import { type ServerConfig, type ServerConfigStreamEvent } from "@t3tools/contracts";
+import { type ServerConfig, type ServerConfigStreamEvent } from "@exodus/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -1,7 +1,7 @@
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
-import type { EnvironmentId, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
-import { collectProviderUsageLimits, hasProviderUsageLimits } from "@t3tools/shared/usageLimits";
+import type { EnvironmentId, ProviderInstanceId, ServerProvider } from "@exodus/contracts";
+import { collectProviderUsageLimits, hasProviderUsageLimits } from "@exodus/shared/usageLimits";
 import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { toastManager } from "../ui/toast";

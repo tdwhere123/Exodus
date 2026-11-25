@@ -14,11 +14,11 @@ separate from local traces. Depending on the client version, traces can include 
 timings, environment identifiers and the connected machine's name. Failed spans can include error
 messages and stack traces; error text can quote a value the app was handling.
 
-To disable relay tracing from the server, set `T3CODE_TELEMETRY_ENABLED=false` in its environment
-before starting it. Relay tracing also stops when `T3CODE_OTEL_SDK_DISABLED` or `OTEL_SDK_DISABLED`
+To disable relay tracing from the server, set `EXODUS_TELEMETRY_ENABLED=false` in its environment
+before starting it. Relay tracing also stops when `EXODUS_OTEL_SDK_DISABLED` or `OTEL_SDK_DISABLED`
 turns OpenTelemetry export off.
 
-The desktop app reads `T3CODE_TELEMETRY_ENABLED` from your shell profile (for example `~/.zshrc`) on macOS and
+The desktop app reads `EXODUS_TELEMETRY_ENABLED` from your shell profile (for example `~/.zshrc`) on macOS and
 Linux, so export it there and restart the app. On Windows, set it as a user environment variable.
 
 The web app in a browser, including one the `t3` CLI opens, does not read these environment
@@ -62,9 +62,9 @@ saved endpoints are checked when the section opens. Checks send authentication h
 the signal's currently running endpoint and do not follow redirects. To check a new endpoint
 that requires authentication, save it and restart the server first.
 
-`T3CODE_OTLP_*_URL` and standard `OTEL_EXPORTER_OTLP_*` environment variables override the saved
+`EXODUS_OTLP_*_URL` and standard `OTEL_EXPORTER_OTLP_*` environment variables override the saved
 settings. An overridden signal shows **Set by environment** and names the variable that set it, and its
-**Test** checks the running endpoint instead of the field. For endpoints saved here or set with `T3CODE_OTLP_*_URL`, set `T3CODE_OTLP_HEADERS` for
-receivers that need authentication and `T3CODE_OTLP_PROTOCOL=http/protobuf` for receivers that do
+**Test** checks the running endpoint instead of the field. For endpoints saved here or set with `EXODUS_OTLP_*_URL`, set `EXODUS_OTLP_HEADERS` for
+receivers that need authentication and `EXODUS_OTLP_PROTOCOL=http/protobuf` for receivers that do
 not accept JSON. An endpoint set with `OTEL_EXPORTER_OTLP_*` takes its headers and protocol from
 `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_PROTOCOL` instead.

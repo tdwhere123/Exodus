@@ -6,9 +6,9 @@ import type {
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
   RunId,
-} from "@t3tools/contracts";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/contracts";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import { orchestrationV2WorktreePending } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";

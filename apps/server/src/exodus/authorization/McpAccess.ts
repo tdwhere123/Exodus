@@ -1,5 +1,5 @@
-import { OrchestratorMcpFailure, type ProjectId, type ScheduledTask } from "@t3tools/contracts";
-import type { ThreadOrProjectTarget } from "@t3tools/contracts/exodus";
+import { OrchestratorMcpFailure, type ProjectId, type ScheduledTask } from "@exodus/contracts";
+import type { ThreadOrProjectTarget } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

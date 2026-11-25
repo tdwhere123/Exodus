@@ -1,5 +1,5 @@
 /**
- * Translatable copies of the English labels in `@t3tools/contracts` helpers. Same ids, same
+ * Translatable copies of the English labels in `@exodus/contracts` helpers. Same ids, same
  * English; apps call these instead of the contracts helpers so the text follows the UI language.
  */
 import {
@@ -8,8 +8,8 @@ import {
   type ProjectCloneStage,
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
-} from "@t3tools/contracts";
-import type { IdleCompactionMode } from "@t3tools/contracts/settings";
+} from "@exodus/contracts";
+import type { IdleCompactionMode } from "@exodus/contracts/settings";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

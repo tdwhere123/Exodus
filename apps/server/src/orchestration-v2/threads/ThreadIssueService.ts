@@ -14,7 +14,7 @@ import {
   type ThreadId,
   type ThreadIssueKey,
   type ThreadIssueLinkSource,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -53,7 +53,7 @@ export class ThreadIssueService extends Context.Service<
       key: ThreadIssueKey,
     ) => Effect.Effect<IssueLinkedThreadsResult, IssueOperationError>;
   }
->()("t3/orchestration-v2/threads/ThreadIssueService") {}
+>()("@exodus/server/orchestration-v2/threads/ThreadIssueService") {}
 
 const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;

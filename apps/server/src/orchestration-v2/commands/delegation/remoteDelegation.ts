@@ -7,9 +7,9 @@ import type {
   OrchestrationV2TurnItem,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import type { IdAllocatorV2 } from "@t3tools/provider-core/server/IdAllocator";
-import { subagentThreadTitle } from "@t3tools/provider-core/server/subagentProjection";
+} from "@exodus/contracts";
+import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
+import { subagentThreadTitle } from "@exodus/provider-core/server/subagentProjection";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";

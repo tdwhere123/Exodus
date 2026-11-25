@@ -19,7 +19,7 @@ import {
   type OrchestrationV2ProviderSession,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

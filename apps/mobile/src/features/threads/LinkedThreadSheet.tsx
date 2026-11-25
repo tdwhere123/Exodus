@@ -9,13 +9,13 @@ import {
   linkedThreadFailure,
   type LinkedThreadFailure,
   type LinkedThreadTarget,
-} from "@t3tools/client-runtime/linked-thread";
+} from "@exodus/client-runtime/linked-thread";
 import {
   toolCallLines,
   turnItemDetailRevision,
   turnItemOutputText,
-} from "@t3tools/client-runtime/work-log/item-detail";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+} from "@exodus/client-runtime/work-log/item-detail";
+import { EnvironmentId, ThreadId } from "@exodus/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";
@@ -294,7 +294,7 @@ export function LinkedThreadView(props: {
   const connectState = connection.state;
   const openThread = useOpenLinkedThread();
   const shown = useRef(true);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount, so a connect that resolves after the view is gone navigates nowhere
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- records unmount, so a connect that resolves after the view is gone navigates nowhere
   useEffect(() => {
     shown.current = true;
     return () => {

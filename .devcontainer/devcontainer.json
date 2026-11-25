@@ -21,9 +21,9 @@
     "storage": "32gb"
   },
   "containerEnv": {
-    // Keep all runtime state inside the (gitignored) workspace .t3, matching
+    // Keep all runtime state inside the (gitignored) workspace .exodus, matching
     // the worktree default. An explicit --home-dir still wins.
-    "T3CODE_HOME": "${containerWorkspaceFolder}/.t3"
+    "EXODUS_HOME": "${containerWorkspaceFolder}/.exodus"
   },
   "mounts": [
     // vp keeps the pnpm content-addressable store and metadata cache under
@@ -61,7 +61,8 @@
         // burns CPU and file handles.
         "files.watcherExclude": {
           "**/.repos/**": true,
-          "**/.t3/**": true
+          "**/.t3/**": true,
+          "**/.exodus/**": true
         },
         "search.exclude": {
           "**/.repos": true

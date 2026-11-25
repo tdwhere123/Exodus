@@ -1,20 +1,20 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@exodus/client-runtime/errors";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestRef, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import { visibleLinkedThreads } from "@exodus/client-runtime/state/threads";
+import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentId, PullRequestRef, ScopedThreadRef, ThreadId } from "@exodus/contracts";
 import { MessageSquareIcon } from "lucide-react";
 import { Branch, msg, T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { m } from "~/i18n/messages";
-import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
+import { threadPullRequestLinkMode } from "@exodus/client-runtime/thread-pull-request-compatibility";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { normalizeThreadPullRequestKey } from "@t3tools/client-runtime/thread-pull-requests";
+import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
+import { normalizeThreadPullRequestKey } from "@exodus/client-runtime/thread-pull-requests";
 import {
   useAnyEnvironmentHiding,
   useEnvironmentThreadRefs,

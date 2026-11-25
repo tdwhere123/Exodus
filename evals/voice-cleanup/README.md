@@ -1,6 +1,8 @@
 # Dictation cleanup
 
-Checks the shipped cleanup prompt and Pi text generation path on synthetic transcripts. No microphone or audio service is used. Run from `evals/` with a configured Pi login:
+Checks the shipped cleanup prompt and Pi text generation path on synthetic transcripts. Run from
+`evals/` with the model provider's credentials in the process environment. Pi uses an isolated
+temporary home.
 
 ```sh
 pnpm voice-cleanup --model <model> --out runs/voice

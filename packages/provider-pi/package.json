@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/provider-pi",
+  "name": "@exodus/provider-pi",
   "private": true,
   "type": "module",
   "exports": {
@@ -33,15 +33,16 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/provider-core": "workspace:*",
-    "@t3tools/shared": "workspace:*",
+    "@earendil-works/pi-coding-agent": "1.6.0",
+    "@exodus/contracts": "workspace:*",
+    "@exodus/provider-core": "workspace:*",
+    "@exodus/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@t3tools/provider-testing": "workspace:*",
+    "@exodus/provider-testing": "workspace:*",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }

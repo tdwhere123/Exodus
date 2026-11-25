@@ -1,11 +1,12 @@
 import type {
   ProviderInstanceId,
+  ProviderInstanceEnvironment,
   ServerSettings,
   UsageProviderKind,
   UsageReadError,
   UsageSource,
   UsageTokenTotals,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 
@@ -81,7 +82,8 @@ export interface ProviderUsageInstance<Config> {
   readonly instanceId: ProviderInstanceId;
   /** Undefined for invalid stored config; config-independent readers should still read history. */
   readonly config: Config | undefined;
-  readonly environment: NodeJS.ProcessEnv;
+  readonly environment: ProviderInstanceEnvironment | undefined;
+  readonly baseDir: string;
   readonly configured: boolean;
 }
 

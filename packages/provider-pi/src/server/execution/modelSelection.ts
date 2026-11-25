@@ -1,6 +1,6 @@
-import type { ModelSelection } from "@t3tools/contracts";
-import type { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import type { ModelSelection } from "@exodus/contracts";
+import type { ProviderAdapterProtocolError } from "@exodus/provider-core/server/ProviderAdapter";
+import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -182,7 +182,7 @@ export const applySelection = Effect.fnUntraced(function* (
     // Pi before 0.99 acknowledges a handled extension command without a disposition.
     const disposition = recordString(result, "disposition");
     if (disposition !== undefined && disposition !== "handled") {
-      return yield* protocolError("T3 Code's Pi extension did not apply the service tier");
+      return yield* protocolError("Exodus's Pi extension did not apply the service tier");
     }
     state.serviceTierMayBeSet = serviceTier !== null;
   }

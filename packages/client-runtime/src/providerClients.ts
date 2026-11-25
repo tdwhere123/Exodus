@@ -1,7 +1,7 @@
-import { isProviderDriverKind, type ProviderDriverKind } from "@t3tools/contracts";
-import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
-import { modelShortName } from "@t3tools/provider-core/modelShortName";
-import { piClient } from "@t3tools/provider-pi/client";
+import { isProviderDriverKind, type ProviderDriverKind } from "@exodus/contracts";
+import { makeProviderClientRegistry, type ProviderIcon } from "@exodus/provider-core/client";
+import { modelShortName } from "@exodus/provider-core/modelShortName";
+import { piClient } from "@exodus/provider-pi/client";
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {

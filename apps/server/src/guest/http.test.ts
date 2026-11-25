@@ -1,6 +1,6 @@
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { GUEST_ROUTE_PREFIX, guestSessionCookieName } from "@t3tools/contracts";
+import { GUEST_ROUTE_PREFIX, guestSessionCookieName } from "@exodus/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

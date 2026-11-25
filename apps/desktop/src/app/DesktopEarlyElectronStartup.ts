@@ -1,4 +1,4 @@
-import { fromLenientJson } from "@t3tools/shared/schemaJson";
+import { fromLenientJson } from "@exodus/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -9,11 +9,7 @@ import {
   type LinuxPasswordStoreSwitch,
   type LinuxPasswordStorePreference,
 } from "../linuxSecretStorage.ts";
-import {
-  resolveDesktopBaseDir,
-  resolveDesktopStateDir,
-  type JoinPath,
-} from "./DesktopStatePaths.ts";
+import { resolveDesktopStatePaths, type JoinPath } from "./DesktopStatePaths.ts";
 
 interface EarlyDesktopSettingsInput {
   readonly env: NodeJS.ProcessEnv;
@@ -48,31 +44,23 @@ const decodeEarlyDesktopSettingsJson = Schema.decodeSync(EarlyDesktopSettingsJso
 const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
-function resolveEarlyDesktopSettingsPath(input: {
-  readonly env: NodeJS.ProcessEnv;
-  readonly homeDirectory: string;
-  readonly joinPath: JoinPath;
-}): string {
-  const t3Home = Option.fromUndefinedOr(input.env.EXODUS_HOME ?? input.env.T3CODE_HOME);
-  const baseDir = resolveDesktopBaseDir({
+function resolveEarlyDesktopStateDir(input: EarlyDesktopSettingsInput): string {
+  return resolveDesktopStatePaths({
     homeDirectory: input.homeDirectory,
-    joinPath: input.joinPath,
-    t3Home,
-  });
-  const stateDir = resolveDesktopStateDir({
-    baseDir,
     isDevelopment: isDevelopmentEnvironment(input.env),
     joinPath: input.joinPath,
-    t3Home,
-  });
-  return input.joinPath(stateDir, "desktop-settings.json");
+    configuredHome: Option.fromUndefinedOr(input.env.EXODUS_HOME),
+  }).stateDir;
 }
 
 export function resolveEarlyLinuxPasswordStorePreference(
   input: EarlyDesktopSettingsInput,
 ): LinuxPasswordStorePreference {
-  const settingsPath = resolveEarlyDesktopSettingsPath(input);
   try {
+    const settingsPath = input.joinPath(
+      resolveEarlyDesktopStateDir(input),
+      "desktop-settings.json",
+    );
     const parsed = decodeEarlyDesktopSettingsJson(input.readFileString(settingsPath));
     return normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore);
   } catch {
@@ -166,11 +154,12 @@ export function restoreEarlyLinuxDeviceScaleFactor(
 ): void {
   // Keep this separate from desktop-settings.json: the settings service rewrites
   // that document, and Chromium needs the value before that service is available.
-  const path = input.joinPath(
-    resolveEarlyDesktopSettingsPath(input),
-    "..",
-    "linux-device-scale-factor",
-  );
+  let path: string;
+  try {
+    path = input.joinPath(resolveEarlyDesktopStateDir(input), "linux-device-scale-factor");
+  } catch {
+    return;
+  }
   const switchName = "force-device-scale-factor";
   const isValid = (value: string) =>
     value.trim().length > 0 && Number.isFinite(Number(value)) && Number(value) > 0;

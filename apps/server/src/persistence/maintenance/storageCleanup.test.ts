@@ -25,9 +25,9 @@ import {
   type StorageCleanupSettings,
   type TerminalMetadataStreamEvent,
   type TerminalSummary,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../../orchestration-v2/testkit/testProviderCapabilities.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as ServerConfig from "../../config.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
@@ -59,7 +59,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import {
   storageCleanupActivityAt,
@@ -361,7 +361,7 @@ const cleanupFixture = (
     yield* fs.makeDirectory(config.worktreesDir, { recursive: true });
     const worktree = `${config.worktreesDir}/feature`;
     yield* command(repo, ["worktree", "add", "-b", "feature", worktree]);
-    let settings: import("@t3tools/contracts").ServerSettings = {
+    let settings: import("@exodus/contracts").ServerSettings = {
       ...DEFAULT_SERVER_SETTINGS,
       storageCleanup,
     };

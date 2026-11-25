@@ -12,11 +12,10 @@ import {
   ProviderDriverKind,
   type ServerProvider,
   type ServerProviderVersionAdvisory,
-} from "@t3tools/contracts";
-import { compareSemverVersions, satisfiesSemverRange } from "@t3tools/shared/semver";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { causeErrorTag } from "@t3tools/shared/observability";
-import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
+} from "@exodus/contracts";
+import { compareSemverVersions, satisfiesSemverRange } from "@exodus/shared/semver";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { resolveCommandPath } from "@exodus/shared/shell";
 import * as Cache from "effect/Cache";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
@@ -28,19 +27,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { collectUint8StreamText } from "@t3tools/shared/collectStreamText";
 import * as ProviderLatestVersions from "../catalog/ProviderLatestVersions.ts";
+import { runProbe } from "./maintenanceProbe.ts";
 
 const LATEST_VERSION_TIMEOUT_MS = 4_000;
-const PROBE_TIMEOUT_MS = 10_000;
-const PROBE_MAX_BYTES = 256 * 1_024;
 const WRAPPER_SCRIPT_MAX_BYTES = 16 * 1_024;
 const PROVIDER_UPDATE_ACTION_TOAST_MESSAGE = "Install the update now or review provider settings.";
 
@@ -409,49 +404,6 @@ export function parseHomebrewLatestVersion(
   const version = nonEmptyString(raw);
   return version === "latest" ? null : version;
 }
-
-const runProbe = Effect.fn("runProbe")(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-  env: NodeJS.ProcessEnv,
-  okExitCodes: ReadonlyArray<number> = [0],
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const collect = Effect.gen(function* () {
-    // Windows package managers are `.cmd` shims that need the shell.
-    const resolved = yield* resolveSpawnCommand(command, args, { env, extendEnv: true });
-    const child = yield* spawner.spawn(
-      ChildProcess.make(resolved.command, resolved.args, {
-        env,
-        extendEnv: true,
-        shell: resolved.shell,
-      }),
-    );
-    yield* Effect.addFinalizer(() => child.kill().pipe(Effect.ignore));
-    // stderr is drained so a chatty tool cannot block on a full pipe.
-    const [stdout, exitCode] = yield* Effect.all(
-      [
-        collectUint8StreamText({ stream: child.stdout, maxBytes: PROBE_MAX_BYTES }),
-        child.exitCode,
-        Stream.runDrain(child.stderr),
-      ],
-      { concurrency: "unbounded" },
-    );
-    return !okExitCodes.includes(Number(exitCode)) || stdout.truncated ? null : stdout.text;
-  });
-  return yield* collect.pipe(
-    Effect.scoped,
-    Effect.timeoutOption(Duration.millis(PROBE_TIMEOUT_MS)),
-    Effect.map(Option.getOrNull),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Maintenance probe failed", {
-        command,
-        subcommand: args[0],
-        errorTag: causeErrorTag(cause),
-      }).pipe(Effect.as(null)),
-    ),
-  );
-});
 
 const decodeOutdated = Schema.decodeUnknownOption(
   Schema.fromJsonString(

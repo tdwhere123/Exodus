@@ -14,14 +14,14 @@ import {
   type RunId,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
-import type { IdAllocatorV2 } from "@t3tools/provider-core/server/IdAllocator";
-import type { ProviderContinuationRequest } from "@t3tools/provider-core/server/ProviderContinuationRequests";
+} from "@exodus/contracts";
+import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
+import type { ProviderContinuationRequest } from "@exodus/provider-core/server/ProviderContinuationRequests";
 import {
   makeSubagentChildThread,
   subagentThreadTitle,
-} from "@t3tools/provider-core/server/subagentProjection";
-import { hasPendingBackgroundSubagent } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+} from "@exodus/provider-core/server/subagentProjection";
+import { hasPendingBackgroundSubagent } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

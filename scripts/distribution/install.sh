@@ -1,25 +1,25 @@
 #!/bin/sh
-# Installs the T3 Code CLI from a GitHub Release archive. Needs only sh, tar,
+# Installs the Exodus CLI from a release archive. Needs only sh, tar,
 # sha256sum or shasum, and curl or wget; no Node, npm, or compiler.
 #
-#   curl -fsSL https://t3.codes/install.sh | sh
+#   EXODUS_RELEASE_BASE_URL=<mirror-url> EXODUS_VERSION=<version> ./scripts/distribution/install.sh
 #
 # Environment:
-#   T3CODE_CHANNEL           release train to follow: stable, nightly, or preview
+#   EXODUS_CHANNEL           release train to check: stable, nightly, or preview
 #                            (default: stable; preview is a maintainers' test train)
-#   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
-#   EXODUS_HOME / T3CODE_HOME  Exodus home directory (default: ~/.exodus)
-#   T3CODE_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~/.local/bin)
-#   T3CODE_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
+#   EXODUS_VERSION           required exact version to install
+#   EXODUS_HOME              Exodus home directory (default: ~/.exodus)
+#   EXODUS_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~/.local/bin)
+#   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
 #
-# The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the
-# same layout `t3 service install` uses, so the service reuses this download
+# The archive is unpacked into $EXODUS_HOME/runtime/versions/<version>, the
+# same layout `exodus service install` uses, so the service reuses this download
 # instead of fetching the release again.
 set -eu
 
 repo="pingdotgg/t3code"
-base_url="${T3CODE_RELEASE_BASE_URL:-}"
-t3_home="${EXODUS_HOME:-${T3CODE_HOME:-$HOME/.exodus}}"
+base_url="${EXODUS_RELEASE_BASE_URL:-}"
+t3_home="${EXODUS_HOME:-$HOME/.exodus}"
 case "$t3_home" in
   /*) ;;
   *)
@@ -28,7 +28,7 @@ case "$t3_home" in
     t3_home="${t3_cwd%??}/$t3_home"
     ;;
 esac
-bin_dir="${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
+bin_dir="${EXODUS_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 # Trailing slashes would put `//` in the paths the t3 command guard compares.
 while [ "${t3_home%/}" != "$t3_home" ] && [ "$t3_home" != / ]; do t3_home="${t3_home%/}"; done
 while [ "${bin_dir%/}" != "$bin_dir" ] && [ "$bin_dir" != / ]; do bin_dir="${bin_dir%/}"; done
@@ -36,11 +36,48 @@ while [ "${bin_dir%/}" != "$bin_dir" ] && [ "$bin_dir" != / ]; do bin_dir="${bin
 case "$bin_dir" in /*) ;; *) bin_dir="$PWD/$bin_dir" ;; esac
 
 fail() {
-  printf '\nt3 install: %s\n' "$1" >&2
+  printf '\nexodus install: %s\n' "$1" >&2
   exit 1
 }
 
-[ -n "$base_url" ] || fail "T3CODE_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases."
+# Resolve existing parents physically, and keep missing leaves beneath them.
+# The trailing dot preserves paths whose last character is a newline.
+canonical_install_path() (
+  case "$1" in /*) ;; *) exit 1 ;; esac
+  if [ -d "$1" ]; then
+    CDPATH='' cd -P -- "$1" && printf '%s.' "$PWD"
+    exit
+  fi
+  [ ! -L "$1" ] || exit 1
+  parent="${1%/*}"
+  [ -n "$parent" ] || parent=/
+  resolved="$(canonical_install_path "$parent")" || exit 1
+  resolved="${resolved%.}"
+  case "${1##*/}" in
+    '' | .) printf '%s.' "$resolved" ;;
+    ..)
+      parent="${resolved%/*}"
+      printf '%s.' "${parent:-/}"
+      ;;
+    *) printf '%s/%s.' "${resolved%/}" "${1##*/}" ;;
+  esac
+)
+
+assert_install_destination() {
+  for name in .t3 .pi .codex .claude; do
+    case "$1" in "$HOME/$name" | "$HOME/$name/"*) fail "unsafe install destination: $1" ;; esac
+  done
+  destination="$(canonical_install_path "$1")" || fail "cannot resolve install destination: $1"
+  for name in .t3 .pi .codex .claude; do
+    protected="$(canonical_install_path "$HOME/$name")" || fail "cannot resolve protected home: $HOME/$name"
+    protected="${protected%.}"
+    case "${destination%.}" in
+      "$protected" | "${protected%/}/"*) fail "unsafe install destination: $1" ;;
+    esac
+  done
+}
+
+[ -n "$base_url" ] || fail "EXODUS_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases."
 
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
 interactive=false
@@ -57,7 +94,7 @@ step() {
 if "$interactive"; then
   printf '\n%s' "$bold" >&2
   printf '  %s\n' '██████████ ████████ ' >&2
-  printf '  %s\n' '    ███       ▄██▀       T3 Code' >&2
+  printf '  %s\n' '    ███       ▄██▀       Exodus' >&2
   printf '  %s%s     %sCLI installer%s\n' '    ███       ████▄ ' "$reset" "$muted" "$reset$bold" >&2
   printf '  %s\n' '    ███    ▄     ███' >&2
   printf '  %s\n' '    ███    ███████▀ ' >&2
@@ -173,7 +210,7 @@ case "$(uname -m)" in
   *) fail "unsupported architecture $(uname -m)" ;;
 esac
 if [ "${platform}-${arch}" = darwin-x64 ]; then
-  fail "there is no t3 CLI for Intel Macs. Install the desktop app from https://t3.codes/download, or run a server from source: https://github.com/${repo}/blob/main/docs/user/install.md#intel-macs"
+  fail "there is no exodus CLI archive for Intel Macs. Install the desktop app, or run a server from source (see docs/user/install.md#intel-macs)."
 fi
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 if command -v sha256sum >/dev/null 2>&1; then
@@ -184,21 +221,22 @@ else
   fail "sha256sum or shasum is required"
 fi
 
-channel="${T3CODE_CHANNEL:-stable}"
+channel="${EXODUS_CHANNEL:-stable}"
 case "$channel" in
   stable | nightly | preview) ;;
-  *) fail "T3CODE_CHANNEL must be stable, nightly, or preview" ;;
+  *) fail "EXODUS_CHANNEL must be stable, nightly, or preview" ;;
 esac
-version="${T3CODE_VERSION:-}"
-[ -n "$version" ] || fail "T3CODE_VERSION is not set; Exodus does not query T3 Code GitHub releases."
+version="${EXODUS_VERSION:-}"
+[ -n "$version" ] || fail "EXODUS_VERSION is not set; set EXODUS_VERSION alongside EXODUS_RELEASE_BASE_URL (Exodus does not query GitHub releases)."
 case "$version" in
+  . | .. | */*) fail "EXODUS_VERSION must be a single version name" ;;
   *-preview.*)
     printf '%s\n' \
-      "t3 ${version} is a preview build." \
+      "exodus ${version} is a preview build." \
       "  Preview builds are cut by maintainers from unreleased branches to exercise the release" \
       "  pipeline. They can be broken, receive no fixes, and are never offered as updates." \
-      "  Set T3CODE_CHANNEL=stable (the default) for a supported build." >&2
-    if [ "$channel" != "preview" ] && [ -z "${T3CODE_VERSION:-}" ]; then
+      "  Set EXODUS_CHANNEL=stable (the default) for a supported build." >&2
+    if [ "$channel" != "preview" ] && [ -z "${EXODUS_VERSION:-}" ]; then
       fail "refusing a preview build that was not explicitly requested"
     fi
     ;;
@@ -208,6 +246,11 @@ stem="t3-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
 versions_dir="${t3_home}/runtime/versions"
 target_dir="${versions_dir}/${version}"
+launchers="${t3_home}/runtime/launchers"
+for destination_path in "$t3_home" "${t3_home}/runtime" "$versions_dir" "$target_dir" \
+  "${target_dir}/.install-complete" "${target_dir}/t3" "$launchers" "$bin_dir"; do
+  assert_install_destination "$destination_path"
+done
 
 if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
   step "Version ${version} is already downloaded."
@@ -220,24 +263,24 @@ else
   trap 'printf "\n" >&2; exit 143' TERM
 
   if "$interactive"; then printf '\r\033[2K' >&2; fi
-  printf '  %sInstalling%s T3 Code %s%s%s\n\n' "$muted" "$reset" "$bold" "$version" "$reset" >&2
+  printf '  %sInstalling%s Exodus %s%s%s\n\n' "$muted" "$reset" "$bold" "$version" "$reset" >&2
   step "Downloading..."
   fetch_status=0
   fetch "${base_url}/v${version}/SHA256SUMS" "${staging}/SHA256SUMS" || fetch_status=$?
   if [ "$fetch_status" -eq 44 ]; then
-    fail "t3 ${version} has no release archive for ${platform}-${arch}; releases before the self-contained CLI can only be installed with \`npm install -g t3@${version}\`"
+    fail "exodus ${version} has no release archive for ${platform}-${arch}; try installing with \`npm install -g @exodus/cli@${version}\`"
   elif [ "$fetch_status" -ne 0 ]; then
     fail "could not download the release checksums"
   fi
   expected="$(grep " \*\{0,1\}${archive}\$" "${staging}/SHA256SUMS" | cut -d' ' -f1)"
-  [ -n "$expected" ] || fail "t3 ${version} has no release archive for ${platform}-${arch}"
+  [ -n "$expected" ] || fail "exodus ${version} has no release archive for ${platform}-${arch}"
   download "${base_url}/v${version}/${archive}" "${staging}/${archive}" || fail "could not download ${archive}"
 
   step "Verifying the download..."
   actual="$(checksum "${staging}/${archive}")"
   [ "$actual" = "$expected" ] || fail "checksum mismatch for ${archive}"
 
-  step "Extracting T3 Code..."
+  step "Extracting Exodus..."
   tar -xzf "${staging}/${archive}" -C "$staging" --strip-components=1
   rm -f "${staging}/${archive}" "${staging}/SHA256SUMS"
   "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run"
@@ -328,10 +371,9 @@ rm -f "$launcher_tmp"
 trap - EXIT
 # Pruning keeps what this launcher points at; a background service cannot see bin_dir otherwise.
 launcher="$(CDPATH='' cd -P -- "$bin_dir" && pwd)/exodus"
-launchers="${t3_home}/runtime/launchers"
 grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
 if "$interactive"; then printf '\r\033[2K' >&2; fi
-printf '  %sInstalled T3 Code %s%s\n\n' "$green" "$version" "$reset" >&2
+printf '  %sInstalled Exodus %s%s\n\n' "$green" "$version" "$reset" >&2
 # The folder a shell reads its startup file from: $1 when set and safe to paste, else $2 when
 # unset. A set but unsafe folder prints nothing, since the default would never be read.
 read_from() {
@@ -372,7 +414,7 @@ if [ -n "$first_t3" ]; then
   printf '  Another exodus at %s runs first, so run %s%s/exodus%s to use this one.\n\n' "$first_t3" "$bold" "$bin_dir" "$reset"
 else
   case ":${PATH}:" in
-    *":${bin_dir}:"* | *":${bin_dir}/:"*) printf '  Run %sexodus%s to use T3 Code here, or %sexodus up%s to use it from your other devices.\n\n' "$bold" "$reset" "$bold" "$reset" ;;
+    *":${bin_dir}:"* | *":${bin_dir}/:"*) printf '  Run %sexodus%s to use Exodus here, or %sexodus up%s to use it from your other devices.\n\n' "$bold" "$reset" "$bold" "$reset" ;;
     *)
       if [ -n "$path_command" ]; then
         printf '  %s is not on your PATH yet. Add it with:\n\n    %s\n\n  Then open a new terminal and run %sexodus%s.\n\n' "$bin_dir" "$path_command" "$bold" "$reset"

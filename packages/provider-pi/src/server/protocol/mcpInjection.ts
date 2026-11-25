@@ -1,19 +1,21 @@
-import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import type { ThreadId } from "@exodus/contracts";
+import { tokenizeCliArgs } from "@exodus/shared/cliArgs";
+import { AGENT_THREAD_ENV, scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import {
   PI_T3_MCP_EXTENSION_FILENAME,
   PI_T3_MCP_EXTENSION_SOURCE,
-  T3_MCP_BEARER_ENV,
-  T3_MCP_URL_ENV,
-  T3_PI_REQUIRE_MCP_ENV,
-  T3_PI_RUNTIME_MODE_ENV,
-  T3_PI_MCP_EXTENSION_PATH_ENV,
-  T3_PI_TOOL_CEILING_ENV,
-  T3_PI_ALLOWED_SKILLS_ENV,
-  T3_PI_REQUIRE_GUARD_ENV,
+  EXODUS_MCP_BEARER_ENV,
+  EXODUS_MCP_URL_ENV,
+  EXODUS_PI_REQUIRE_MCP_ENV,
+  EXODUS_PI_RUNTIME_MODE_ENV,
+  EXODUS_PI_MCP_EXTENSION_PATH_ENV,
+  EXODUS_PI_TOOL_CEILING_ENV,
+  EXODUS_PI_ALLOWED_SKILLS_ENV,
+  EXODUS_PI_REQUIRE_GUARD_ENV,
 } from "./mcpExtensionSource.ts";
 import {
   buildPiToolFlags,
@@ -21,7 +23,6 @@ import {
   type PiToolCeiling,
 } from "../execution/toolCeiling.ts";
 import { buildPiSkillArgs } from "../session/skillFilter.ts";
-import { PI_EXECUTION_GUARD_ENV } from "./transportGuardSource.ts";
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
   "--continue",
@@ -123,7 +124,7 @@ export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution 
     if (reserved !== undefined) {
       return {
         ok: false,
-        message: `Pi launch argument '${reserved}' is controlled by T3 Code and cannot be overridden.`,
+        message: `Pi launch argument '${reserved}' is controlled by Exodus and cannot be overridden.`,
       };
     }
     if (arg === "--") {
@@ -157,7 +158,7 @@ export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution 
       continue;
     }
     if (arg.startsWith("-")) {
-      return { ok: false, message: `Pi launch argument '${arg}' is not supported by T3 Code.` };
+      return { ok: false, message: `Pi launch argument '${arg}' is not supported by Exodus.` };
     }
     return {
       ok: false,
@@ -270,6 +271,7 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
 interface PiRpcLaunchInput {
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
+  readonly threadId?: ThreadId;
   readonly mcpSession: McpProviderSessionConfig | undefined;
   readonly extensionPath: string | undefined;
   readonly sessionPath?: string | undefined;
@@ -301,11 +303,11 @@ function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
     (!endpoint?.trim() || !token?.trim())
   ) {
     throw new Error(
-      "Authorized Pi execution requires the T3 MCP bridge, endpoint and bearer token.",
+      "Authorized Pi execution requires the Exodus MCP bridge, endpoint and bearer token.",
     );
   }
   if (input.toolCeiling !== undefined && extensionPath === undefined) {
-    throw new Error("Pi tool ceiling requires the T3 MCP bridge.");
+    throw new Error("Pi tool ceiling requires the Exodus MCP bridge.");
   }
   const allowedToolIds =
     input.toolCeiling === undefined
@@ -356,39 +358,29 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
   if (extensionPath !== undefined && !hasExplicitExtension(args, extensionPath)) {
     args.push("--extension", extensionPath);
   }
-  const environment = { ...input.environment };
-  // MCP credentials belong to this T3 session; discard inherited server/parent credentials.
-  delete environment[T3_MCP_URL_ENV];
-  delete environment[T3_MCP_BEARER_ENV];
-  delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
-  delete environment[T3_PI_REQUIRE_MCP_ENV];
-  delete environment[T3_PI_TOOL_CEILING_ENV];
-  delete environment[T3_PI_ALLOWED_SKILLS_ENV];
-  delete environment[T3_PI_REQUIRE_GUARD_ENV];
-  delete environment[PI_EXECUTION_GUARD_ENV];
-
   return {
     args,
     env: {
-      ...environment,
-      ...(extensionPath !== undefined ? { [T3_PI_MCP_EXTENSION_PATH_ENV]: extensionPath } : {}),
+      ...scrubSubprocessEnvironment(input.environment),
+      ...(input.threadId === undefined ? {} : { [AGENT_THREAD_ENV]: input.threadId }),
+      ...(extensionPath !== undefined ? { [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: extensionPath } : {}),
       ...(extensionPath !== undefined && input.runtimeMode !== undefined
         ? {
-            [T3_PI_RUNTIME_MODE_ENV]:
+            [EXODUS_PI_RUNTIME_MODE_ENV]:
               input.runtimeMode === "auto" ? "approval-required" : input.runtimeMode,
           }
         : {}),
       ...(endpoint !== undefined && token !== undefined
-        ? { [T3_MCP_URL_ENV]: endpoint, [T3_MCP_BEARER_ENV]: token }
+        ? { [EXODUS_MCP_URL_ENV]: endpoint, [EXODUS_MCP_BEARER_ENV]: token }
         : {}),
-      ...(input.requireAuthorizedContext ? { [T3_PI_REQUIRE_MCP_ENV]: "1" } : {}),
-      ...(input.requireTransportGuard ? { [T3_PI_REQUIRE_GUARD_ENV]: "1" } : {}),
+      ...(input.requireAuthorizedContext ? { [EXODUS_PI_REQUIRE_MCP_ENV]: "1" } : {}),
+      ...(input.requireTransportGuard ? { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1" } : {}),
       ...(input.allowedSkills === undefined
         ? {}
-        : { [T3_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(input.allowedSkills) }),
+        : { [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(input.allowedSkills) }),
       ...(allowedToolIds === undefined
         ? {}
-        : { [T3_PI_TOOL_CEILING_ENV]: JSON.stringify([...allowedToolIds]) }),
+        : { [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([...allowedToolIds]) }),
     },
   };
 }

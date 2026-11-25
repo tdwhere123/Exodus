@@ -6,7 +6,7 @@ import {
   type CommandEnvelope,
   type PersonaDocumentSelector,
   type Revision,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../connection/registry.ts";

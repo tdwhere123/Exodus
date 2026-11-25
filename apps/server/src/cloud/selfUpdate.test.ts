@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -169,7 +169,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
         ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({
-            T3CODE_RELEASE_BASE_URL: "https://cdn.example",
+            EXODUS_RELEASE_BASE_URL: "https://cdn.example",
           }),
         ),
       ),
@@ -243,6 +243,15 @@ it.layer(NodeServices.layer)("server self update", (it) => {
   );
 
   // regression: #5181 make remote updates rollback-safe
+  it.effect("points unmanaged servers to the Exodus service installer before staging", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({ managed: false });
+      const error = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
+      expect(error.reason).toContain("`exodus service install`");
+      expect(order).toEqual([]);
+    }),
+  );
+
   it.effect("rejects invalid versions and desktop-managed servers before staging", () =>
     Effect.gen(function* () {
       const web = yield* makeHarness();

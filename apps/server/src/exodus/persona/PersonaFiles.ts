@@ -9,7 +9,7 @@ import {
   type BotId,
   type PersonaDocumentKind,
   type PersonaOwner,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";

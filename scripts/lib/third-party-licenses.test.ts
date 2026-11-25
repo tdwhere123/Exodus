@@ -497,4 +497,87 @@ describe("third-party license generation", () => {
       noticeText: "Tool license\n\n---\n\nVendor notice",
     });
   });
+
+  it("uses package root provenance when a registry name collides with a workspace package", async () => {
+    const fixture = await createFixture();
+    const bytesRoot = await findInstalledPackageRoot("@exodus/bytes");
+    const bytesModule =
+      (await firstExistingFile(bytesRoot, ["base64.js", "index.js", "package.json"])) ??
+      NodePath.join(bytesRoot, "package.json");
+    const sharedWorkspaceRoot = NodePath.join(REPOSITORY_ROOT, "packages/shared");
+    const sharedLink = NodePath.join(fixture.root, "node_modules", "@exodus", "shared");
+    await NodeFSP.mkdir(NodePath.dirname(sharedLink), { recursive: true });
+    await NodeFSP.symlink(sharedWorkspaceRoot, sharedLink);
+    const sharedModule = NodePath.join(sharedLink, "package.json");
+    const localFilePackage = "@exodus/mobile-terminal-native";
+    const localFileModule = NodePath.join(
+      await findInstalledPackageRoot(localFilePackage),
+      "package.json",
+    );
+    const registryRoot = NodePath.join(
+      fixture.root,
+      "node_modules/.pnpm/@exodus+shared@999.0.0/node_modules/@exodus/shared",
+    );
+    const registryModule = NodePath.join(registryRoot, "package.json");
+    await writeJson(registryModule, { name: "@exodus/shared", version: "999.0.0", license: "MIT" });
+    await NodeFSP.writeFile(NodePath.join(registryRoot, "LICENSE"), "Registry MIT license\n");
+    await NodeFSP.writeFile(
+      NodePath.join(fixture.root, "bytes-notice.txt"),
+      "Exodus bytes notice\n",
+      "utf8",
+    );
+    await writeJson(fixture.configFile, {
+      customNotices: [],
+      packageOverrides: [
+        {
+          name: "@exodus/bytes",
+          license: "MIT",
+          noticeFile: "bytes-notice.txt",
+        },
+      ],
+    });
+
+    const manifest = await generateThirdPartyLicenseManifest({
+      configFile: fixture.configFile,
+      packageManifests: [{ bundle: "web", path: fixture.appManifest }],
+      bundledModuleIds: [bytesModule, sharedModule, registryModule, localFileModule],
+      bundleName: "web",
+    });
+
+    expect(manifest.entries.some((entry) => entry.name === "@exodus/bytes")).toBe(true);
+    expect(manifest.entries.filter((entry) => entry.name === "@exodus/shared")).toEqual([
+      expect.objectContaining({ version: "999.0.0", noticeText: "Registry MIT license" }),
+    ]);
+    expect(manifest.entries.some((entry) => entry.name === localFilePackage)).toBe(false);
+    expect(manifest.entries.some((entry) => entry.name === "demo-dependency")).toBe(true);
+  });
 });
+
+async function findInstalledPackageRoot(name: string): Promise<string> {
+  const encoded = name.replace("/", "+");
+  const pnpmDir = NodePath.join(REPOSITORY_ROOT, "node_modules/.pnpm");
+  const entries = await NodeFSP.readdir(pnpmDir);
+  const match = entries.find((entry) => entry.startsWith(`${encoded}@`));
+  if (match === undefined) {
+    throw new Error(`Installed package ${name} was not found under ${pnpmDir}`);
+  }
+  const packageRoot = NodePath.join(pnpmDir, match, "node_modules", ...name.split("/"));
+  await NodeFSP.access(NodePath.join(packageRoot, "package.json"));
+  return packageRoot;
+}
+
+async function firstExistingFile(
+  root: string,
+  names: ReadonlyArray<string>,
+): Promise<string | null> {
+  for (const name of names) {
+    const candidate = NodePath.join(root, name);
+    try {
+      await NodeFSP.access(candidate);
+      return candidate;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return null;
+}

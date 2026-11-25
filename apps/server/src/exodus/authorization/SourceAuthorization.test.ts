@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { MessageId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -9,7 +9,7 @@ import {
   Revision,
   SourceId,
   WorkItemId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

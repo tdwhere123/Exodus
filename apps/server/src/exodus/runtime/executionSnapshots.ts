@@ -1,4 +1,4 @@
-import type { RunId, ThreadId } from "@t3tools/contracts";
+import type { RunId, ThreadId } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
@@ -10,7 +10,7 @@ import {
   type BotId,
   type ExecutionCallerContext,
   type ExecutionSnapshotId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 import { noPersonaVersions } from "../context/stableContext.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
@@ -21,7 +21,7 @@ const decodeSnapshot = Schema.decodeUnknownEffect(SnapshotJson);
 
 // Only in-process admission can attach a frozen snapshot to a T3 dispatch.
 export class DispatchExecutionSnapshot extends Context.Reference<ExecutionSnapshotId | undefined>(
-  "t3/exodus/runtime/DispatchExecutionSnapshot",
+  "@exodus/server/exodus/runtime/DispatchExecutionSnapshot",
   { defaultValue: () => undefined },
 ) {}
 

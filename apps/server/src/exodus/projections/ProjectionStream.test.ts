@@ -6,7 +6,7 @@ import {
   EventId,
   RpcScopeAuthorization,
   WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   EntityVersion,
   EXODUS_PERSONA_QUERY_METHODS,
@@ -14,7 +14,7 @@ import {
   ExodusRpcGroup,
   ProjectionCursor,
   RequestId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

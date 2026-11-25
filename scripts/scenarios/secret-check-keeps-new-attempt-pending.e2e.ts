@@ -1,11 +1,11 @@
 /// <reference lib="dom" />
-import { SecretProviderId, SecretProviderKind } from "@t3tools/contracts";
+import { SecretProviderId, SecretProviderKind } from "@exodus/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "./e2e.config.ts";
-import { environmentId, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { environmentId, rpcClient, runPromise, test, WEB } from "./exodus.ts";
 
 const PROVIDER = SecretProviderId.make("scenario");
 const REFERENCE_A = "op://Scenario/GitHub/first";

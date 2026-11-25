@@ -1,10 +1,10 @@
-import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { ProjectReadFileResult } from "@t3tools/contracts";
-import { DEFAULT_SERVER_SETTINGS, T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
-import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
+import { resolveFilesystemReadAccess } from "@exodus/client-runtime/state/filesystem";
+import { isScratchProject } from "@exodus/client-runtime/state/projects";
+import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
+import type { ProjectReadFileResult } from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS, EXODUS_PROJECT_FILE_NAME } from "@exodus/contracts";
+import { resolveNewThreadEnvMode, resolveProjectSettings } from "@exodus/shared/projectSettings";
+import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 
 import { m } from "../../i18n/messages";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -15,7 +15,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { environmentSession } from "../../state/session";
 
 /**
- * A project's new-task defaults: server settings merged with its t3.json. The
+ * A project's new-task defaults: server settings merged with its exodus.json. The
  * new-task flow and the home pending-drafts list both read the default
  * workspace mode here, so a draft that never picked one shows what it sends.
  * Every read is a shared per-environment or per-project atom.
@@ -39,28 +39,30 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
     m,
   );
   const fileAccessPending = hasWorkspace && fileAccess.isPending;
-  const t3ProjectFileQuery = useEnvironmentQuery(
+  const exodusProjectFileQuery = useEnvironmentQuery(
     fileAccess.canReadFiles && hasWorkspace
       ? projectEnvironment.readFile({
           environmentId: project.environmentId,
           input: {
             cwd: project.workspaceRoot,
-            relativePath: T3_PROJECT_FILE_NAME,
+            relativePath: EXODUS_PROJECT_FILE_NAME,
             allowMissing: true,
           },
         })
       : null,
   );
-  const t3ProjectFileData = t3ProjectFileQuery.data as ProjectReadFileResult | null;
-  const t3ProjectFile =
-    t3ProjectFileData === null || t3ProjectFileData.exists === false || t3ProjectFileData.truncated
+  const exodusProjectFileData = exodusProjectFileQuery.data as ProjectReadFileResult | null;
+  const exodusProjectFile =
+    exodusProjectFileData === null ||
+    exodusProjectFileData.exists === false ||
+    exodusProjectFileData.truncated
       ? null
-      : parseT3ProjectFile(t3ProjectFileData.contents);
+      : parseExodusProjectFile(exodusProjectFileData.contents);
   const projectSettings = resolveProjectSettings(
     serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
     project?.id ?? null,
     project,
-    t3ProjectFile,
+    exodusProjectFile,
   );
   const projectHasThreads = useProjectHasThreads(project);
   const defaultWorkspaceMode = isScratch
@@ -71,10 +73,10 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
         newProjectsRoot: serverConfig?.newProjectsRoot,
         projectHasThreads,
       });
-  // While t3.json loads, the environment default is provisional; t3.json may replace it.
+  // While exodus.json loads, the environment default is provisional; exodus.json may replace it.
   const defaultWorkspaceModeSettled =
     projectSettings.sources.defaultThreadEnvMode !== "environment" ||
-    (!t3ProjectFileQuery.isPending && !fileAccessPending);
+    (!exodusProjectFileQuery.isPending && !fileAccessPending);
   return {
     serverConfig,
     isScratch,

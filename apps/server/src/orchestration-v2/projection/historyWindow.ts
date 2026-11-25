@@ -3,7 +3,7 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2ThreadHistoryPage,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import type * as SqlClient from "effect/sql/SqlClient";

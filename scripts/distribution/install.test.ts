@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Drives the real shell installer against a local GitHub fixture.
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -13,6 +13,67 @@ const launcherScript = (executable: string) =>
   `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home", () => {
+  it.each([
+    { destination: ".t3", marker: true },
+    { destination: ".t3", marker: false },
+    { destination: ".pi", marker: true },
+    { destination: ".codex", marker: true },
+    { destination: ".claude", marker: true },
+    { destination: "alias", link: "alias", marker: true },
+    { destination: "safe", link: "safe/runtime", marker: true },
+    { destination: "safe", link: "safe/runtime/versions", marker: true },
+    { destination: "safe", link: "safe/runtime/versions/1.2.3", marker: true },
+    { destination: "safe", link: "safe/runtime/versions", marker: false },
+    { destination: "safe", link: "safe/runtime", marker: false, dangling: true },
+  ])("refuses unsafe destination $destination (link $link, marker $marker)", async (input) => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-install-guard-"));
+    const version = "1.2.3";
+    const leaf = `runtime/versions/${version}`;
+    const protectedHome = NodePath.join(root, input.link === undefined ? input.destination : ".t3");
+    const protectedTarget = NodePath.join(protectedHome, leaf);
+    const marker = NodePath.join(protectedTarget, ".install-complete");
+    const protectedFile = NodePath.join(protectedTarget, "keep");
+    try {
+      await NodeFSP.mkdir(protectedTarget, { recursive: true });
+      await NodeFSP.writeFile(protectedFile, "protected fixture");
+      if (input.marker) await NodeFSP.writeFile(marker, version);
+      if (input.link) {
+        const link = NodePath.join(root, input.link);
+        const suffix = input.dangling ? "missing" : input.link.split("/").slice(1).join("/");
+        await NodeFSP.mkdir(NodePath.dirname(link), { recursive: true });
+        await NodeFSP.symlink(NodePath.join(protectedHome, suffix), link);
+      }
+      const binDir = NodePath.join(root, "bin");
+      const result = NodeChildProcess.spawnSync(
+        "sh",
+        [NodePath.join(import.meta.dirname, "install.sh")],
+        {
+          env: {
+            ...HostProcess.Environment.defaultValue(),
+            HOME: root,
+            EXODUS_HOME: NodePath.join(root, input.destination),
+            EXODUS_VERSION: version,
+            EXODUS_INSTALL_BIN_DIR: binDir,
+            EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:1",
+          },
+          encoding: "utf8",
+        },
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(
+        /unsafe install destination|cannot resolve install destination/,
+      );
+      await expect(NodeFSP.stat(binDir)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await NodeFSP.readdir(protectedTarget)).sort()).toEqual(
+        input.marker ? [".install-complete", "keep"] : ["keep"],
+      );
+      expect(await NodeFSP.readFile(protectedFile, "utf8")).toBe("protected fixture");
+      if (input.marker) expect(await NodeFSP.readFile(marker, "utf8")).toBe(version);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("installs a relative home from a directory ending in a newline", async () => {
     const temporaryRoot = await NodeFSP.realpath(
       await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-home-")),
@@ -35,10 +96,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
           env: {
             ...process.env,
             HOME: root,
-            T3CODE_HOME: homeName,
-            T3CODE_VERSION: version,
-            T3CODE_INSTALL_BIN_DIR: NodePath.dirname(launcher),
-            T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:1",
+            EXODUS_HOME: homeName,
+            EXODUS_VERSION: version,
+            EXODUS_INSTALL_BIN_DIR: NodePath.dirname(launcher),
+            EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:1",
           },
           encoding: "utf8",
         });
@@ -47,7 +108,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
       expect(first.status, first.stdout + first.stderr).toBe(0);
       const { status, stdout, stderr } = install();
       expect(status, stdout + stderr).toBe(0);
-      expect(stderr).toContain(`Installed T3 Code ${version}`);
+      expect(stderr).toContain(`Installed Exodus ${version}`);
       expect(await NodeFSP.readFile(launcher, "utf8")).toBe(
         launcherScript(NodePath.join(target, "t3")),
       );
@@ -64,7 +125,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer home
 });
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer channel lookup", () => {
-  it("refuses to query GitHub when T3CODE_VERSION is unset", async () => {
+  it("refuses to query GitHub when EXODUS_VERSION is unset", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-index-"));
     try {
       const { code, output } = await new Promise<{ code: number | null; output: string }>(
@@ -75,11 +136,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
             {
               env: {
                 ...process.env,
-                T3CODE_VERSION: "",
-                T3CODE_CHANNEL: "stable",
-                T3CODE_HOME: NodePath.join(root, "home"),
-                T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:9",
+                EXODUS_VERSION: "",
+                EXODUS_CHANNEL: "stable",
+                EXODUS_HOME: NodePath.join(root, "home"),
+                EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+                EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:9",
               },
               stdio: ["ignore", "pipe", "pipe"],
             },
@@ -92,7 +153,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
         },
       );
       expect(code, output).not.toBe(0);
-      expect(output).toContain("T3CODE_VERSION is not set");
+      expect(output).toContain("EXODUS_VERSION is not set");
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
@@ -124,11 +185,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
               {
                 env: {
                   ...process.env,
-                  T3CODE_CHANNEL: "",
-                  T3CODE_VERSION: "1.2.3",
-                  T3CODE_HOME: NodePath.join(root, "home"),
-                  T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                  T3CODE_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
+                  EXODUS_CHANNEL: "",
+                  EXODUS_VERSION: "1.2.3",
+                  EXODUS_HOME: NodePath.join(root, "home"),
+                  EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+                  EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
                 },
                 stdio: ["ignore", "pipe", "pipe"],
               },
@@ -141,7 +202,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
           },
         );
         expect(code, output).not.toBe(0);
-        expect(output).toMatch(new RegExp(`t3 install: .*${archive.replaceAll(".", "\\.")}`));
+        expect(output).toMatch(new RegExp(`exodus install: .*${archive.replaceAll(".", "\\.")}`));
       } finally {
         server.closeAllConnections();
         await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -172,11 +233,11 @@ async function installOver(input: {
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     env: {
       ...process.env,
-      T3CODE_CHANNEL: "",
-      T3CODE_VERSION: "1.2.3",
-      T3CODE_HOME: input.home,
-      T3CODE_INSTALL_BIN_DIR: input.binDir,
-      T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:9",
+      EXODUS_CHANNEL: "",
+      EXODUS_VERSION: "1.2.3",
+      EXODUS_HOME: input.home,
+      EXODUS_INSTALL_BIN_DIR: input.binDir,
+      EXODUS_RELEASE_BASE_URL: "http://127.0.0.1:9",
       ...input.env,
     },
   });
@@ -261,7 +322,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("install.sh t3 
         env: { HOME: root, PATH: `${binDir}/:/usr/bin:/bin` },
       });
       expect(slashed.code, slashed.output).toBe(0);
-      expect(slashed.output).toContain("Run exodus to use T3 Code here");
+      expect(slashed.output).toContain("Run exodus to use Exodus here");
 
       // A relative folder is made absolute, so the PATH command never follows the working directory.
       const relative = await installOver({
@@ -316,7 +377,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
       expect(await NodeFSP.readFile(shim, "utf8")).toBe(desktopShim);
 
       // A hand-edited wrapper may set its own environment; replacing it would drop that.
-      const edited = `@echo off\r\nset "T3CODE_HOME=D:\\other"\r\n"${NodePath.join(home, "runtime", "versions", "1.0.0", "t3.exe")}" %*`;
+      const edited = `@echo off\r\nset "EXODUS_HOME=D:\\other"\r\n"${NodePath.join(home, "runtime", "versions", "1.0.0", "t3.exe")}" %*`;
       await NodeFSP.writeFile(shim, edited, "utf8");
       const wrapper = await installOver({ script: "install.ps1", home, binDir });
       expect(wrapper.code).not.toBe(0);
@@ -365,7 +426,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
         env: { [pathKey]: `${binDir}\\;${process.env[pathKey] ?? ""}` },
       });
       expect(slashed.code, slashed.output).toBe(0);
-      expect(slashed.output).toContain("to use T3 Code here");
+      expect(slashed.output).toContain("to use Exodus here");
       // The same when the install folder itself is given with a trailing separator.
       const bothSlashed = await installOver({
         script: "install.ps1",
@@ -374,7 +435,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("install.ps1 t3
         env: { [pathKey]: `${binDir}\\;${process.env[pathKey] ?? ""}` },
       });
       expect(bothSlashed.code, bothSlashed.output).toBe(0);
-      expect(bothSlashed.output).toContain("to use T3 Code here");
+      expect(bothSlashed.output).toContain("to use Exodus here");
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
@@ -457,10 +518,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
                   env: {
                     ...process.env,
                     PATH: tools,
-                    T3CODE_VERSION: version,
-                    T3CODE_HOME: home,
-                    T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                    T3CODE_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
+                    EXODUS_VERSION: version,
+                    EXODUS_HOME: home,
+                    EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
+                    EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
                   },
                   stdio: ["ignore", "pipe", "pipe"],
                 },
@@ -486,7 +547,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
           } else {
             expect(code).not.toBe(0);
             expect(output).toContain("checksum mismatch");
-            expect(output).not.toContain("Installed T3 Code");
+            expect(output).not.toContain("Installed Exodus");
             expect(await NodeFSP.readdir(versions)).toEqual([]);
           }
         } finally {
@@ -546,9 +607,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("concurrent ins
         wrapper,
         `
 import { execFileSync } from 'node:child_process';
-await fetch(process.env.T3_TEST_ORIGIN + '/ready/' + process.env.T3_TEST_INSTALLER);
+await fetch(process.env.EXODUS_TEST_ORIGIN + '/ready/' + process.env.EXODUS_TEST_INSTALLER);
 execFileSync(${JSON.stringify(realMv)}, process.argv.slice(2));
-if (process.env.T3_TEST_INSTALLER === 'first') await fetch(process.env.T3_TEST_ORIGIN + '/published');
+if (process.env.EXODUS_TEST_INSTALLER === 'first') await fetch(process.env.EXODUS_TEST_ORIGIN + '/published');
 `,
       );
       await NodeFSP.writeFile(
@@ -565,12 +626,12 @@ if (process.env.T3_TEST_INSTALLER === 'first') await fetch(process.env.T3_TEST_O
               env: {
                 ...process.env,
                 PATH: `${tools}:${process.env.PATH}`,
-                T3CODE_VERSION: version,
-                T3CODE_HOME: NodePath.join(root, "home"),
-                T3CODE_INSTALL_BIN_DIR: NodePath.join(root, "bin", id),
-                T3CODE_RELEASE_BASE_URL: origin,
-                T3_TEST_ORIGIN: origin,
-                T3_TEST_INSTALLER: id,
+                EXODUS_VERSION: version,
+                EXODUS_HOME: NodePath.join(root, "home"),
+                EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin", id),
+                EXODUS_RELEASE_BASE_URL: origin,
+                EXODUS_TEST_ORIGIN: origin,
+                EXODUS_TEST_INSTALLER: id,
               },
               stdio: ["ignore", "pipe", "pipe"],
             },
@@ -594,3 +655,93 @@ if (process.env.T3_TEST_INSTALLER === 'first') await fetch(process.env.T3_TEST_O
     }
   });
 });
+
+describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+  "documented fresh install command",
+  () => {
+    it("succeeds against a local mock release server using the command documented in install.md and cli/install.ts", async () => {
+      const repoRoot = NodePath.resolve(import.meta.dirname, "../..");
+      const installDoc = await NodeFSP.readFile(
+        NodePath.join(repoRoot, "docs/user/install.md"),
+        "utf8",
+      );
+      const cliInstallSource = await NodeFSP.readFile(
+        NodePath.join(repoRoot, "apps/server/src/cli/install.ts"),
+        "utf8",
+      );
+      const docCommand =
+        "EXODUS_RELEASE_BASE_URL=<mirror-url> EXODUS_VERSION=<version> ./scripts/distribution/install.sh";
+      expect(installDoc).toContain(docCommand);
+      expect(cliInstallSource).toContain(docCommand);
+
+      const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-fresh-install-"));
+      const version = "1.2.3";
+      const stem = `t3-${version}-linux-${HostProcess.Architecture.defaultValue()}`;
+      const archiveName = `${stem}.tar.gz`;
+      const server = NodeHttp.createServer();
+      try {
+        await NodeFSP.mkdir(NodePath.join(root, stem));
+        await NodeFSP.writeFile(
+          NodePath.join(root, stem, "t3"),
+          "#!/bin/sh\necho 'exodus 1.2.3'\n",
+          { mode: 0o755 },
+        );
+        const archivePath = NodePath.join(root, archiveName);
+        NodeChildProcess.execFileSync("tar", ["-czf", archivePath, "-C", root, stem]);
+        const archive = await NodeFSP.readFile(archivePath);
+        const digest = NodeCrypto.createHash("sha256").update(archive).digest("hex");
+        server.on("request", (request, response) => {
+          if (request.url === `/v${version}/SHA256SUMS`) {
+            response.end(`${digest}  ${archiveName}\n`);
+            return;
+          }
+          if (request.url === `/v${version}/${archiveName}`) {
+            response.end(archive);
+            return;
+          }
+          response.writeHead(404).end();
+        });
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
+        const origin = `http://127.0.0.1:${address.port}`;
+        const home = NodePath.join(root, "home");
+        const binDir = NodePath.join(root, "bin");
+        const command = docCommand.replace("<mirror-url>", origin).replace("<version>", version);
+        const result = await new Promise<{ status: number | null; output: string }>(
+          (resolve, reject) => {
+            const child = NodeChildProcess.spawn("sh", ["-c", command], {
+              cwd: repoRoot,
+              env: {
+                ...process.env,
+                HOME: home,
+                EXODUS_HOME: home,
+                EXODUS_INSTALL_BIN_DIR: binDir,
+                EXODUS_CHANNEL: "",
+                EXODUS_VERSION: "",
+                EXODUS_RELEASE_BASE_URL: "",
+              },
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+            let output = "";
+            child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+            child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+            child.on("error", reject);
+            child.on("close", (status) => resolve({ status, output }));
+          },
+        );
+        expect(result.status, result.output).toBe(0);
+        expect(result.output).toContain(`Installed Exodus ${version}`);
+        expect(
+          NodeChildProcess.execFileSync(NodePath.join(binDir, "exodus"), ["--version"], {
+            encoding: "utf8",
+          }).trim(),
+        ).toBe("exodus 1.2.3");
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await NodeFSP.rm(root, { recursive: true, force: true });
+      }
+    });
+  },
+);

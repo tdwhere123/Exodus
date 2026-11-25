@@ -10,13 +10,13 @@ import {
   ProviderDriverKind,
   type ScopedThreadRef,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { type UnifiedSettings } from "@t3tools/contracts/settings";
+import { type UnifiedSettings } from "@exodus/contracts/settings";
 import { filterPiRuntimeProviders } from "../../piRuntime";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
 import { resolveComposerProviderSelection } from "../ChatView.logic";

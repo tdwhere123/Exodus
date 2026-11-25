@@ -6,8 +6,8 @@ import {
   type ResourceTelemetrySnapshot,
   type ServerLifecycleStreamEvent,
   type TerminalMetadataStreamEvent,
-} from "@t3tools/contracts";
-import * as RelayClient from "@t3tools/shared/relayClient";
+} from "@exodus/contracts";
+import * as RelayClient from "@exodus/shared/relayClient";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

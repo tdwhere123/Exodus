@@ -16,7 +16,7 @@ import {
   type RuntimeRequestId,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 
@@ -287,7 +287,7 @@ const rpivField = (input: unknown, key: string) =>
   recordString(input, key)?.replace(/\r\n/g, "\n").replace(/\r/g, "");
 
 const rpivOptionLine = (option: unknown, index: number) =>
-  // oxlint-disable-next-line t3code/no-em-dash-copy -- Matches the extension's option line format.
+  // oxlint-disable-next-line exodus/no-em-dash-copy -- Matches the extension's option line format.
   `${index + 1}. ${rpivField(option, "label")} — ${rpivField(option, "description")}`;
 
 /** The extension folds option previews into the select title, the only place clients show them. */

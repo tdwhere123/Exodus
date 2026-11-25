@@ -1,0 +1,21 @@
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+
+describe("provider test environment filter", () => {
+  it("keeps EXODUS_TEST_PI_EXECUTABLE and strips other EXODUS_* variables", async () => {
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("EXODUS_TEST_PI_EXECUTABLE", "/tmp/pinned-pi");
+    vi.stubEnv("EXODUS_DEV_AUTH_TOKEN", "must-not-survive");
+    vi.stubEnv("EXODUS_MCP_BEARER_TOKEN", "must-not-survive");
+    vi.stubEnv("EXODUS_TEST_HEADLESS_SHELL", "1");
+
+    vi.resetModules();
+    await import("./providerEnv.ts");
+
+    expect(process.env.EXODUS_TEST_PI_EXECUTABLE).toBe("/tmp/pinned-pi");
+    expect(process.env.EXODUS_TEST_HEADLESS_SHELL).toBe("1");
+    expect(process.env).not.toHaveProperty("EXODUS_DEV_AUTH_TOKEN");
+    expect(process.env).not.toHaveProperty("EXODUS_MCP_BEARER_TOKEN");
+  });
+});

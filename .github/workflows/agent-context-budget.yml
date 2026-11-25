@@ -37,7 +37,7 @@ jobs:
 
       # On workflow_dispatch, fetch origin/$BASE_REF and compare against merge-base.
       # Otherwise compare against HEAD^1.
-      # During the host/ move, main still has the pre-B4R2 path; compare that file rather
+      # During the host/ move, main still has the pre-move path; compare that file rather
       # than exiting as if main had no budget.
       - name: Compare with main
         env:

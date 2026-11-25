@@ -1,4 +1,4 @@
-import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@t3tools/contracts";
+import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@exodus/contracts";
 
 import { visibleThreadPullRequests } from "../threads/threadPullRequests.ts";
 

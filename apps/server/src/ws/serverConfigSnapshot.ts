@@ -5,11 +5,11 @@ import {
   ProviderSetupError,
   type ServerProvider,
   type WsServerRefreshProvidersRpc,
-} from "@t3tools/contracts";
-import type * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import type * as FeatureFlags from "@t3tools/shared/FeatureFlags";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { withUsageLimitsCommands } from "@t3tools/shared/usageLimits";
+} from "@exodus/contracts";
+import type * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
+import type * as FeatureFlags from "@exodus/shared/FeatureFlags";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { withUsageLimitsCommands } from "@exodus/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

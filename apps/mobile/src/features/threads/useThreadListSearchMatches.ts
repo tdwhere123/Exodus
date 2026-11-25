@@ -4,9 +4,9 @@ import {
   threadSearchSubject,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
-} from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
+} from "@exodus/client-runtime/state/thread-search";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import { foldSearchQuery, rankMessageMatches } from "@exodus/shared/paletteSearch";
 import { useMemo, useState } from "react";
 
 const NO_MATCHES: ReadonlyMap<string, EnvironmentThreadSearchMatch> = new Map();

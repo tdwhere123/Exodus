@@ -48,7 +48,7 @@ export * from "./source-control/threadPullRequest.ts";
 export * from "./orchestration/threadSearch.ts";
 export * from "./orchestration/threadTags.ts";
 export * from "./orchestration/threadTitle.ts";
-export * from "./projects/t3ProjectFile.ts";
+export * from "./projects/exodusProjectFile.ts";
 export * from "./projects/editor.ts";
 export * from "./projects/project.ts";
 export * from "./projects/workspaceFolders.ts";

@@ -8,7 +8,7 @@ import {
   EnvironmentHttpApi,
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -58,6 +58,7 @@ const makeLayerRoutes = (
   capture: (auth: EnvironmentAuth.EnvironmentAuth["Service"]) => void,
   linkState: EnvironmentCloudLinkStateResult,
   env?: Record<string, string>,
+  linkedEnvironmentsEnabled = true,
 ) => {
   const routes = Layer.mergeAll(
     Layer.effectDiscard(
@@ -68,7 +69,7 @@ const makeLayerRoutes = (
       Layer.provide(
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
-          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+          Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled })),
           Layer.provide(
             Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
           ),
@@ -115,6 +116,7 @@ const withRoutes = <A, E>(
   use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
   linkState = notLinked,
   env?: Record<string, string>,
+  linkedEnvironmentsEnabled = true,
 ) =>
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
@@ -126,6 +128,7 @@ const withRoutes = <A, E>(
       },
       linkState,
       env,
+      linkedEnvironmentsEnabled,
     );
     return yield* Effect.acquireUseRelease(
       Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
@@ -222,6 +225,33 @@ it.effect("derives discovery metadata from the origin the client reached", () =>
         code_challenge_methods_supported: ["S256"],
       });
     }),
+  ),
+);
+
+it.effect("refuses peer-link registration when linked environments are off", () =>
+  withRoutes(
+    (handler) =>
+      Effect.gen(function* () {
+        const response = yield* handler(
+          at("/oauth/mcp/register", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodeJson({
+              client_name: "Studio",
+              software_id: MCP_PEER_LINK_SOFTWARE_ID,
+              redirect_uris: [REDIRECT],
+            }),
+          }),
+        );
+        expect(response.status).toBe(400);
+        const body = yield* json<{ error?: string; error_description?: string }>(response);
+        expect(body.error).toBe("invalid_client_metadata");
+        expect(body.error_description).toContain("Exodus home (~/.exodus by default)");
+        expect(body.error_description).not.toContain("~/.t3");
+      }),
+    notLinked,
+    undefined,
+    false,
   ),
 );
 
@@ -763,7 +793,7 @@ it.effect(
               return { location: response.headers.get("location")!, query: query.toString() };
             }),
           { ...notLinked, linked: true, cloudUserId: "user_1", tunnelHostname },
-          { T3CODE_HOSTED_APP_URL: "https://app.t3.codes" },
+          { EXODUS_HOSTED_APP_URL: "https://app.t3.codes" },
         );
 
       const onTunnel = yield* handoff("box.example.ts.net");
@@ -908,6 +938,15 @@ it.live("one-click approves only access the browser session holds the scopes for
     }),
   ),
 );
+
+it("advertises Exodus as the protected MCP resource name", () => {
+  expect(
+    McpOAuth.protectedResourceMetadata({
+      issuer: "https://example.test",
+      resource: "https://example.test/mcp",
+    }).resource_name,
+  ).toBe("Exodus");
+});
 
 it("matches loopback redirects on everything but the port, and https redirects exactly", () => {
   const matches = McpOAuth.redirectMatches;

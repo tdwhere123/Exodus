@@ -1,5 +1,5 @@
-import type { ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
-import type { ExecutionRunIdentity } from "@t3tools/provider-core/server/mcpSession";
+import type { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
+import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import {
   ExecutionCallerContext,
   type AuthorizationDecision,
@@ -11,8 +11,8 @@ import {
   type SourceRef,
   type ThreadOrProjectTarget,
   type ToolId,
-} from "@t3tools/contracts/exodus";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+} from "@exodus/contracts/exodus";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -360,7 +360,7 @@ export class SourceAuthorization extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<ExecutionCallerContext | undefined, InternalFault>;
   }
->()("t3/exodus/authorization/SourceAuthorization") {}
+>()("@exodus/server/exodus/authorization/SourceAuthorization") {}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

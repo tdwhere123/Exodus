@@ -1,5 +1,8 @@
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the private CLI file during synchronous module resolution.
+import * as NodeFS from "node:fs";
+import * as NodeURL from "node:url";
+import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -18,11 +21,49 @@ class PiTransportGuardUnavailable extends Schema.TaggedError<
 }
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const piPin = pins.pi.artifacts["linux-x64"];
+
+class PiExecutableResolutionError extends Schema.TaggedError<
+  PiExecutableResolutionError,
+  { readonly brand: unique symbol }
+>()("PiExecutableResolutionError", { cause: Schema.Defect() }) {
+  override get message() {
+    return "Could not resolve the bundled Pi executable. Check the Exodus installation.";
+  }
+}
+
+export const resolvePinnedPiExecutable = Effect.try({
+  try: () => {
+    // The RPC entry is exported, but the CLI bundle is private to the package.
+    const entry = import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry");
+    const executable = NodeURL.fileURLToPath(new URL(`../../${piPin.executableSubpath}`, entry));
+    if (!NodeFS.statSync(executable).isFile()) {
+      throw new Error("The bundled Pi executable is not a file.");
+    }
+    return executable;
+  },
+  catch: (cause) => new PiExecutableResolutionError({ cause }),
+});
+
+export function usesPinnedPiRuntime(binary: string): boolean {
+  return binary === "" || binary === "pi";
+}
+
+export function resolvePiLaunchCommand(
+  binary: string,
+  args: readonly string[],
+): Effect.Effect<{ command: string; args: readonly string[] }, PiExecutableResolutionError> {
+  return usesPinnedPiRuntime(binary)
+    ? Effect.map(resolvePinnedPiExecutable, (entry) => ({
+        command: "node",
+        args: [entry, ...args],
+      }))
+    : Effect.succeed({ command: binary, args });
+}
 
 export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(function* (input: {
   readonly binary: string;
   readonly bridge: string;
-  readonly home: string;
   readonly session: McpProviderSessionConfig;
   readonly model: string;
   readonly effort: string;
@@ -30,17 +71,14 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const pin = pins.pi.artifacts["linux-x64"];
   const execution = input.session.execution;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
-  if (execution === undefined || platform !== pin.platform || architecture !== pin.arch) {
+  if (execution === undefined || platform !== piPin.platform || architecture !== piPin.arch) {
     return yield* new PiTransportGuardUnavailable();
   }
   const entry = yield* fs.realPath(
-    input.binary === "pi" || input.binary === path.join(input.home, pin.launcher.path.slice(2))
-      ? path.join(input.home, pin.executablePath.slice(2))
-      : input.binary,
+    usesPinnedPiRuntime(input.binary) ? yield* resolvePinnedPiExecutable : input.binary,
   );
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-pi-guard-" });
   const preload = path.join(directory, "guard.mjs");
@@ -58,8 +96,8 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     skillPaths: input.skillPaths,
     bridge: input.bridge,
     entry,
-    entryHash: pin.sha256,
-    hashes: pin.executionGuardInputs,
+    entryHash: piPin.sha256,
+    hashes: piPin.executionGuardInputs,
   });
   return (launch: { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv }) => {
     const env: NodeJS.ProcessEnv = { ...launch.env, [PI_EXECUTION_GUARD_ENV]: context };

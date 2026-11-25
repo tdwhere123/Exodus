@@ -7,8 +7,8 @@ import {
   type ServerConfigStreamEvent as ServerConfigStreamEventType,
   ServerProvider,
   WS_METHODS,
-} from "@t3tools/contracts";
-import { splitSocketFrame } from "@t3tools/shared/socketFrameParts";
+} from "@exodus/contracts";
+import { splitSocketFrame } from "@exodus/shared/socketFrameParts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

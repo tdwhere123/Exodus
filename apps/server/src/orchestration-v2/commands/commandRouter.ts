@@ -4,8 +4,8 @@ import type {
   OrchestrationV2ThreadProjection,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+} from "@exodus/contracts";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";

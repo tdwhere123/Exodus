@@ -1,4 +1,4 @@
-import type { ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@exodus/contracts";
 import {
   BotProjectGrant,
   BotProjectGrantPayload,
@@ -8,7 +8,7 @@ import {
   type BotId,
   type CommandEnvelope,
   type DomainProjectionChange,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

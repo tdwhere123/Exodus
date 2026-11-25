@@ -1,7 +1,7 @@
 import * as NodeModule from "node:module";
 
 import { assert, describe, it } from "@effect/vitest";
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DesktopUpdateStateSchema } from "@t3tools/contracts";
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DesktopUpdateStateSchema } from "@exodus/contracts";
 import { computeReleaseNotes } from "electron-updater/out/providers/GitHubProvider.js";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -94,12 +94,12 @@ describe("DesktopUpdates", () => {
   it.effect.each([
     {
       name: "the default setting with a feed",
-      env: { T3CODE_DISABLE_AUTO_UPDATE: undefined },
-      message: "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.",
+      env: { EXODUS_DISABLE_AUTO_UPDATE: undefined },
+      message: "Automatic updates are disabled by the EXODUS_DISABLE_AUTO_UPDATE setting.",
     },
     {
       name: "an explicit opt-in without a feed",
-      env: { T3CODE_DESKTOP_MOCK_UPDATES: undefined },
+      env: { EXODUS_DESKTOP_MOCK_UPDATES: undefined },
       message: "Automatic updates are not available because no update feed is configured.",
     },
   ])("does not check for updates with $name", ({ env, message }) => {
@@ -144,8 +144,8 @@ describe("DesktopUpdates", () => {
   );
 
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
-    const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
-    const reason = "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    const harness = makeHarness({ env: { EXODUS_DISABLE_AUTO_UPDATE: "true" } });
+    const reason = "Automatic updates are disabled by the EXODUS_DISABLE_AUTO_UPDATE setting.";
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -1430,7 +1430,7 @@ describe("DesktopUpdates under a managed policy", () => {
   it.effect("updates from the administrator's feed", () => {
     const harness = makeHarness({
       // Any user can set the mock flag; it must not redirect a managed feed.
-      env: { T3CODE_DESKTOP_MOCK_UPDATES: "true" },
+      env: { EXODUS_DESKTOP_MOCK_UPDATES: "true" },
       policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
     });
 
@@ -1485,7 +1485,7 @@ describe("DesktopUpdates under a managed policy", () => {
   it.effect("does not report the channel as the only block when updates are off anyway", () => {
     const harness = makeHarness({
       appVersion: "1.2.3-nightly.20261028.1",
-      env: { T3CODE_DISABLE_AUTO_UPDATE: "true" },
+      env: { EXODUS_DISABLE_AUTO_UPDATE: "true" },
       policy: managed({ allowNightly: false, feedUrl: "https://updates.example.com/t3code" }),
     });
 

@@ -10,9 +10,9 @@ import {
   ThreadId,
   type OrchestrationV2Run,
   type RunId,
-} from "@t3tools/contracts";
-import { ExecutionSnapshot, ExecutionSnapshotId } from "@t3tools/contracts/exodus";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+} from "@exodus/contracts";
+import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -379,7 +379,7 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
       ),
     );
     const result = yield* Context.get(context, McpServer.McpServer)
-      .callTool({ name: "t3_submit_output", arguments: { json: '{"late":true}' } })
+      .callTool({ name: "exodus_submit_output", arguments: { json: '{"late":true}' } })
       .pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, {
           environmentId: EnvironmentId.make("output-test"),

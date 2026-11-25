@@ -2,8 +2,8 @@ import {
   ProviderDriverKind,
   type OrchestrationV2ProviderRef,
   type OrchestrationV2ProviderTurn,
-} from "@t3tools/contracts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@exodus/contracts";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

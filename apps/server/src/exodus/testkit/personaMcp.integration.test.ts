@@ -5,13 +5,13 @@ import {
   OrchestrationV2ConversationMessageJson,
   ProviderInstanceId,
   RunId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   personaSelfWriteCeilingId,
   SourceId,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
@@ -56,7 +56,7 @@ const modelSelection = { instanceId, model: "local/fixture", effort: "high" } as
 const writeTools = [
   personaSelfWriteCeilingId(UpdateSelfAgreementToolName),
   personaSelfWriteCeilingId(UpdateSelfHabitsToolName),
-  "mcp__t3-code__tool_search",
+  "mcp__exodus__tool_search",
 ] as const;
 const toolkits = Layer.mergeAll(
   McpHttpServer.layerExodusToolkit,

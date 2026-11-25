@@ -14,7 +14,7 @@ import {
   type ProjectId,
   type ServerProvider,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 

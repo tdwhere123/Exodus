@@ -3,8 +3,8 @@ import type {
   OrchestrationV2TurnItem,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/contracts";
+import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";

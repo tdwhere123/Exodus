@@ -11,7 +11,7 @@ import {
   type AgentSessionProjectGit,
   type AgentSessionScanResult,
   type ProviderInstanceConfig,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -26,19 +26,18 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { isBareGitConfig, parseOriginUrlFromGitConfig } from "@t3tools/shared/git";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
-import { repositoryPathFromRemoteUrl } from "@t3tools/source-control-core/server/SourceControlProvider";
+import { splitsSurrogatePair } from "@exodus/shared/assistantCitations";
+import { isBareGitConfig, parseOriginUrlFromGitConfig } from "@exodus/shared/git";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { normalizeProjectPathForComparison } from "@exodus/shared/path";
+import { repositoryPathFromRemoteUrl } from "@exodus/source-control-core/server/SourceControlProvider";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../process/processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
+import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
+import * as PiUsage from "@exodus/provider-pi/server/usage";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
@@ -203,7 +202,7 @@ export class AgentSessionScanner extends Context.Service<
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
     ) => Stream.Stream<AgentSessionRecentThread, AgentSessionScanError>;
   }
->()("t3/project/AgentSessionScanner") {}
+>()("@exodus/server/project/AgentSessionScanner") {}
 
 type AgentSessionSource = AgentSessionProjectCandidate["sources"][number];
 
@@ -507,7 +506,6 @@ export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const isWindows = platform === "win32";
   const foldWorktreeCase = isWindows;
-  const hostEnvironment = yield* HostProcess.Environment;
   const homeDir = yield* HostProcess.HomeDirectory;
   // `/private/tmp` is what macOS reports for sessions started in `/tmp`.
   const excludedProjectRoots = new Set(
@@ -1159,13 +1157,14 @@ export const make = Effect.gen(function* () {
       const homes: Array<{ homePath: string; providerInstanceId: ProviderInstanceId }> = [];
       const seenHomes = new Set<string>();
       for (const { instanceId, config: instance } of instances) {
-        const environment = yield* mergeProviderInstanceEnvironment(
+        const environment = yield* PiUsage.resolvePiInstanceEnvironment(
           instance.environment,
-          hostEnvironment,
-        ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
-        const homePath = resolvePiSessionsDir(
+          baseDir,
+          path,
+        );
+        const homePath = PiUsage.resolvePiSessionsDir(
           environment,
-          piHome(environment, homeDir, platform),
+          PiUsage.piHome(environment, homeDir, platform),
           path,
         );
 

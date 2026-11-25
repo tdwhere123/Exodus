@@ -53,12 +53,12 @@ export type ContextAssemblyResult =
 export class PersonaContextLoader extends Context.Service<
   PersonaContextLoader,
   { readonly load: LoadPersonaContext }
->()("t3/exodus/context/ContextAssembler/PersonaContextLoader") {}
+>()("@exodus/server/exodus/context/ContextAssembler/PersonaContextLoader") {}
 
 export class ContextAssembler extends Context.Service<
   ContextAssembler,
   { readonly assemble: (input: ContextAssemblyInput) => Effect.Effect<ContextAssemblyResult> }
->()("t3/exodus/context/ContextAssembler") {}
+>()("@exodus/server/exodus/context/ContextAssembler") {}
 
 type EvidenceDraft = {
   assemblyId: string;

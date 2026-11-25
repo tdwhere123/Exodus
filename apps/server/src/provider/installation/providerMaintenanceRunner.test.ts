@@ -5,8 +5,8 @@ import {
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUpdateState,
-} from "@t3tools/contracts";
-import { ServerProviderUpdateError } from "@t3tools/contracts";
+} from "@exodus/contracts";
+import { ServerProviderUpdateError } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -20,10 +20,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import {
+  foreignSubprocessEnvironment,
+  modelSubprocessEnvironment,
+} from "@exodus/shared/testing/subprocessEnvironment";
+import { SpawnExecutableResolution } from "@exodus/shared/shell";
 
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as SourceControlProviderRegistry from "../../sourceControl/SourceControlProviderRegistry.ts";
@@ -34,12 +38,12 @@ import * as ProviderInstanceRegistry from "../registry/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../registry/ProviderRegistry.ts";
 import * as ModelManifest from "../catalog/ModelManifest.ts";
 import * as ProviderMaintenanceRunner from "./providerMaintenanceRunner.ts";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   makeProviderMaintenanceCapabilities,
   type ProviderMaintenanceCapabilities,
-} from "@t3tools/provider-core/server/maintenanceResolver";
+} from "@exodus/provider-core/server/maintenanceResolver";
 const isServerProviderUpdateError = Schema.is(ServerProviderUpdateError);
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
@@ -49,6 +53,10 @@ const CODEX_INSTANCE_ID = ProviderInstanceId.make("codex");
 const NATIVE_CLI_INSTANCE_ID = ProviderInstanceId.make("nativeCli");
 const OPENCODE_INSTANCE_ID = ProviderInstanceId.make("opencode");
 const encoder = new TextEncoder();
+const foreignMaintenanceEnvironment = {
+  ...foreignSubprocessEnvironment,
+  ...modelSubprocessEnvironment,
+};
 
 // Pin Linux so raw command/args assertions bypass Windows shim resolution.
 const layerNonWindowsPlatform = Layer.succeed(HostProcess.Platform, "linux");
@@ -139,7 +147,10 @@ function layerMockSpawner(
   handler: (
     command: string,
     args: ReadonlyArray<string>,
-    options: { readonly env?: NodeJS.ProcessEnv | undefined },
+    options: {
+      readonly env?: NodeJS.ProcessEnv | undefined;
+      readonly extendEnv?: boolean | undefined;
+    },
   ) => {
     readonly stdout?: string;
     readonly stderr?: string;
@@ -153,7 +164,10 @@ function layerMockSpawner(
       const childProcess = command as unknown as {
         readonly command: string;
         readonly args: ReadonlyArray<string>;
-        readonly options: { readonly env?: NodeJS.ProcessEnv | undefined };
+        readonly options: {
+          readonly env?: NodeJS.ProcessEnv | undefined;
+          readonly extendEnv?: boolean | undefined;
+        };
       };
       return Effect.succeed(
         mockHandle(handler(childProcess.command, childProcess.args, childProcess.options)),
@@ -539,7 +553,10 @@ describe("providerMaintenanceRunner", () => {
   );
 
   it.effect("spawns the updater with the environment its capabilities declare", () => {
-    const seen: Array<NodeJS.ProcessEnv | undefined> = [];
+    const seen: Array<{
+      readonly env?: NodeJS.ProcessEnv | undefined;
+      readonly extendEnv?: boolean | undefined;
+    }> = [];
     return Effect.gen(function* () {
       const { registry } = yield* makeRegistry(baseProvider);
       const updater = yield* makeTestRunner({
@@ -558,14 +575,25 @@ describe("providerMaintenanceRunner", () => {
       });
 
       yield* updater.updateProvider(CODEX_DRIVER);
-      assert.deepStrictEqual(seen, [{ CODEX_HOME: "/work/codex-home" }]);
+      assert.strictEqual(seen.length, 1);
+      const spawned = seen[0];
+      assert.strictEqual(spawned?.extendEnv, false);
+      assert.strictEqual(spawned?.env?.CODEX_HOME, "/work/codex-home");
+      assert.strictEqual(spawned?.env?.PATH, "/usr/bin");
+      for (const key of Object.keys(foreignMaintenanceEnvironment)) {
+        assert.equal(spawned?.env?.[key], undefined);
+      }
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
           layerNonWindowsPlatform,
+          Layer.succeed(HostProcess.Environment, {
+            PATH: "/usr/bin",
+            ...foreignMaintenanceEnvironment,
+          }),
           layerLatestVersionHttpClient("1.0.0"),
           layerMockSpawner((_command, _args, options) => {
-            seen.push(options.env);
+            seen.push(options);
             return { stdout: "updated" };
           }),
         ),
@@ -574,7 +602,7 @@ describe("providerMaintenanceRunner", () => {
   });
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "runs the updater with no stdin, so a command that reads it cannot wait forever",
+    "runs the updater with closed stdin and a scrubbed subprocess environment",
     () =>
       Effect.gen(function* () {
         const { registry } = yield* makeRegistry(baseProvider);
@@ -587,8 +615,19 @@ describe("providerMaintenanceRunner", () => {
                 command: "codex update",
                 executable: "/bin/sh",
                 // An open pipe here would block a CLI that reads stdin until the update times out.
-                args: ["-c", "[ -c /dev/stdin ] || { echo 'stdin is an open pipe' >&2; exit 1; }"],
+                args: [
+                  "-c",
+                  [
+                    "[ -c /dev/stdin ] || { echo 'stdin is an open pipe' >&2; exit 1; }",
+                    ...Object.keys(foreignMaintenanceEnvironment).map(
+                      (key) =>
+                        `[ -z "\${${key}+set}" ] || { echo '${key} was inherited' >&2; exit 1; }`,
+                    ),
+                    '[ "$CODEX_HOME" = "/fixture/codex" ]',
+                  ].join("\n"),
+                ],
                 lockKey: "codex-native",
+                env: { CODEX_HOME: "/fixture/codex" },
               },
             }),
         });
@@ -605,6 +644,10 @@ describe("providerMaintenanceRunner", () => {
             NodeServices.layer,
             layerNonWindowsPlatform,
             layerLatestVersionHttpClient("1.0.0"),
+            Layer.succeed(HostProcess.Environment, {
+              PATH: "/usr/bin:/bin",
+              ...foreignMaintenanceEnvironment,
+            }),
           ),
         ),
       ),
@@ -1241,7 +1284,8 @@ describe("providerMaintenanceRunner", () => {
       );
       assert.deepEqual(call.args, []);
       assert.strictEqual(call.shell, true);
-      assert.deepStrictEqual(call.env, { PATH: "C:\\fake\\npm" });
+      assert.strictEqual(call.env?.PATH, "C:\\fake\\npm");
+      assert.strictEqual(call.env?.PATHEXT, ".COM;.EXE;.BAT;.CMD");
       assert.strictEqual(result.providers[0]?.updateState?.status, "succeeded");
     }).pipe(
       Effect.provide(

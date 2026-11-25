@@ -10,9 +10,9 @@ Workflows are a Labs feature, off by default. Turn on **Settings → Labs → Wo
 
 ## Create a workflow
 
-Workflow files live in `$EXODUS_HOME/workflows/` (default `~/.exodus/workflows/`, or wherever `T3CODE_WORKFLOWS` points — a folder or a single file). The server watches the folder and reloads changes without a restart.
+Workflow files live in `$EXODUS_HOME/workflows/` (default `~/.exodus/workflows/`, or wherever `EXODUS_WORKFLOWS` points — a folder or a single file). The server watches the folder and reloads changes without a restart.
 
-- **Ask an agent (recommended):** copy the [`t3-workflows` skill](../../.agents/skills/t3-workflows/SKILL.md) into your agent's skills folder (such as `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
+- **Ask an agent (recommended):** copy the [`exodus-workflows` skill](../../.agents/skills/exodus-workflows/SKILL.md) into your agent's skills folder (such as `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
 - **Edit directly:** edit files in `$EXODUS_HOME/workflows/`, or use **Definitions** on the Workflows page (saving and deleting in the app require terminal access). Before anything has run, open the page with **Open workflows** in the command palette.
 
 A small workflow, saved as `~/.exodus/workflows/release.ts`:

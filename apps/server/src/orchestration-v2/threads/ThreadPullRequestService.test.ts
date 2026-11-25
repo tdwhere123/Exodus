@@ -7,7 +7,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ServerCommand,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -31,7 +31,7 @@ import * as ServerActivation from "../../host/startup/serverActivation.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import { EventId } from "@t3tools/contracts";
+import { EventId } from "@exodus/contracts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ThreadPullRequestService from "./ThreadPullRequestService.ts";
 

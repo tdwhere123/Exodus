@@ -1,6 +1,6 @@
-import { canCreateProjectInEnvironment } from "@t3tools/client-runtime/operations/projects";
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import { type EnvironmentId, FilesystemBrowseError } from "@t3tools/contracts";
+import { canCreateProjectInEnvironment } from "@exodus/client-runtime/operations/projects";
+import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/connection";
+import { type EnvironmentId, FilesystemBrowseError } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 
 const isFilesystemBrowseError = Schema.is(FilesystemBrowseError);

@@ -1,5 +1,5 @@
-import { CommandId, MessageId, OrchestrationV2Command, type ThreadId } from "@t3tools/contracts";
-import { ExecutionSnapshotId, type ReceiptId } from "@t3tools/contracts/exodus";
+import { CommandId, MessageId, OrchestrationV2Command, type ThreadId } from "@exodus/contracts";
+import { ExecutionSnapshotId, type ReceiptId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

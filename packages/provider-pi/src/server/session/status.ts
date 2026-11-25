@@ -3,16 +3,17 @@ import {
   type CustomModelSetting,
   type ServerProvider,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import type { PiSettings } from "../../settings.ts";
-import { causeErrorTag } from "@t3tools/shared/observability";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { isCommandMissingCause, spawnAndCollect } from "@t3tools/shared/spawnAndCollect";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { causeErrorTag } from "@exodus/shared/observability";
+import { resolveSpawnCommand } from "@exodus/shared/shell";
+import { isCommandMissingCause, spawnAndCollect } from "@exodus/shared/spawnAndCollect";
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,
   type ProviderCompatibilityLookup,
-} from "@t3tools/provider-core/server/compatibility";
+} from "@exodus/provider-core/server/compatibility";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -26,7 +27,9 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { resolvePiAgentDirectories } from "../execution/usage.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
+import { resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
 import {
   makePiRpcConnection,
   PiRpcError,
@@ -34,7 +37,7 @@ import {
   piRecordField as recordField,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
@@ -43,11 +46,11 @@ import {
   providerProbeEnvironment,
   resolveProviderProbeTimeoutMs,
   type ServerProviderDraft,
-} from "@t3tools/provider-core/server/snapshotProbe";
+} from "@exodus/provider-core/server/snapshotProbe";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
   type ProviderMaintenanceCapabilities,
-} from "@t3tools/provider-core/server/maintenanceResolver";
+} from "@exodus/provider-core/server/maintenanceResolver";
 import { EMPTY_PI_MODEL_CAPABILITIES, piModelCapabilities } from "./modelCapabilities.ts";
 import {
   parsePiDiscoveredCommands,
@@ -148,7 +151,7 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
 ) {
   const launch = buildPiRpcLaunch({
     launchArgs,
-    environment,
+    environment: providerProbeEnvironment(environment),
     mcpSession: undefined,
     extensionPath: undefined,
     ephemeral: true,
@@ -157,8 +160,7 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
     shortLived: true,
   });
   const connection = yield* makePiRpcConnection({
-    command: piSettings.binaryPath || "pi",
-    args: launch.args,
+    ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch.args)),
     cwd,
     env: launch.env,
   });
@@ -307,7 +309,7 @@ export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
     }
     const connection = yield* makePiDiscoveryConnection(
       piSettings,
-      providerProbeEnvironment(environment),
+      environment,
       launchArgs.args,
       cwd,
     );
@@ -336,19 +338,52 @@ export const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionComma
   environment: NodeJS.ProcessEnv,
   cwd?: string,
 ) {
-  const command = piSettings.binaryPath || "pi";
-  const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
-    env: environment,
+  const launch = yield* resolvePiLaunchCommand(piSettings.binaryPath, ["--version"]);
+  const probeEnv = providerProbeEnvironment(environment);
+  const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
+    env: probeEnv,
   });
   return yield* spawnAndCollect(
-    command,
+    launch.command,
     ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: environment,
+      env: probeEnv,
+      extendEnv: false,
       shell: spawnCommand.shell,
       ...(cwd === undefined ? {} : { cwd }),
     }),
   );
 });
+
+function failedVersionProbe(error: Effect.Error<ReturnType<typeof runPiVersionCommand>>) {
+  const unresolved = error._tag === "PiExecutableResolutionError";
+  const missing = unresolved || isCommandMissingCause(error);
+  return {
+    installed: !missing,
+    version: null,
+    status: "error",
+    auth: { status: "unknown" },
+    message: unresolved
+      ? error.message
+      : missing
+        ? "Could not launch Pi. Check the Exodus installation and the configured Pi binary path."
+        : "Failed to execute Pi CLI health check.",
+  } as const;
+}
+
+function piLoginCommand(agentDir: string, platform: NodeJS.Platform): string {
+  if (platform === "win32") {
+    if (agentDir.startsWith("~/")) {
+      const relative = agentDir.slice(2).replaceAll("/", "\\");
+      const escaped = relative.replaceAll('"', '`"').replaceAll("$", "`$");
+      return `$env:PI_CODING_AGENT_DIR="$HOME\\${escaped}"; pi`;
+    }
+    return `$env:PI_CODING_AGENT_DIR='${agentDir.replaceAll("'", "''")}'; pi`;
+  }
+  const homePrefix = agentDir.startsWith("~/") ? "~/" : "";
+  const path = agentDir.slice(homePrefix.length);
+  const argument = /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
+  return `PI_CODING_AGENT_DIR=${homePrefix}${argument} pi`;
+}
 
 /**
  * Explains why Pi's active model cannot start a turn. Asks `pi auth check` whether credentials
@@ -362,26 +397,36 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     environment: NodeJS.ProcessEnv,
     launchArgs: ReadonlyArray<string>,
     model: { readonly provider: string; readonly id: string },
+    agentDir: string,
   ) {
     const label = `Pi default (${model.provider}/${model.id})`;
     const unavailable = `${label} uses ${model.provider}, which has no available models in Pi. Choose another model, or check that provider's setup and the Pi launch arguments.`;
     if (launchArgs.includes("--api-key")) {
       return unavailable;
     }
-    const command = piSettings.binaryPath || "pi";
-    const output = yield* resolveSpawnCommand(
-      command,
-      ["auth", "check", "--provider", model.provider, "--json", "--no-refresh"],
-      { env: environment },
-    ).pipe(
-      Effect.flatMap((spawnCommand) =>
-        spawnAndCollect(
-          command,
-          ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-            env: environment,
-            shell: spawnCommand.shell,
-          }),
-        ),
+    const output = yield* resolvePiLaunchCommand(piSettings.binaryPath, [
+      "auth",
+      "check",
+      "--provider",
+      model.provider,
+      "--json",
+      "--no-refresh",
+    ]).pipe(
+      Effect.flatMap(
+        Effect.fnUntraced(function* (launch) {
+          const probeEnv = providerProbeEnvironment(environment);
+          const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
+            env: probeEnv,
+          });
+          return yield* spawnAndCollect(
+            launch.command,
+            ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+              env: probeEnv,
+              extendEnv: false,
+              shell: spawnCommand.shell,
+            }),
+          );
+        }),
       ),
       Effect.timeout(resolveProviderProbeTimeoutMs("pi", DEFAULT_TIMEOUT_MS, environment)),
       Effect.option,
@@ -390,8 +435,9 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
       Option.flatMap(output, (result) => decodePiAuthCheck(result.stdout)),
       (check) => check.reason === "credentials_not_configured",
     );
+    const platform = yield* HostProcess.Platform;
     return missingCredentials
-      ? `${label} has no credentials configured for ${model.provider}. Choose another model, or run \`pi\` in a terminal and use /login or configure its API key.`
+      ? `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or configure its API key.`
       : unavailable;
   },
 );
@@ -412,7 +458,7 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Pi is disabled in T3 Code settings.",
+        message: "Pi is disabled in Exodus settings.",
       },
     });
   }
@@ -451,13 +497,12 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Pi is disabled in T3 Code settings.",
+        message: "Pi is disabled in Exodus settings.",
       },
     });
   }
 
-  const probeEnvironment = providerProbeEnvironment(environment);
-  const versionResult = yield* runPiVersionCommand(piSettings, probeEnvironment).pipe(
+  const versionResult = yield* runPiVersionCommand(piSettings, environment).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs("pi", VERSION_PROBE_TIMEOUT_MS, environment),
     ),
@@ -472,15 +517,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
       enabled: piSettings.enabled,
       checkedAt,
       models: fallbackModels,
-      probe: {
-        installed: !isCommandMissingCause(error),
-        version: null,
-        status: "error",
-        auth: { status: "unknown" },
-        message: isCommandMissingCause(error)
-          ? "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`."
-          : "Failed to execute Pi CLI health check.",
-      },
+      probe: failedVersionProbe(error),
     });
   }
 
@@ -529,13 +566,12 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "error",
         auth: { status: "unknown" },
-        message: "T3 Code could not determine the Pi version. Update Pi, then refresh its status.",
+        message: "Exodus could not determine the Pi version. Update Pi, then refresh its status.",
       },
     });
   }
 
-  // Stop before discovery: releases the policy rates broken persist background
-  // set_thinking_level requests as the user's global default.
+  // Stop before discovery: broken persist background set_thinking_level becomes the global default.
   const broken = brokenVersionDetail({
     name: "Pi",
     version,
@@ -576,7 +612,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   const discoveryExit = yield* discoverPiViaRpc(
     piSettings,
-    probeEnvironment,
+    environment,
     resolvedLaunchArgs.args,
     cwd,
   ).pipe(
@@ -589,7 +625,9 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     const failure = Cause.findErrorOption(discoveryExit.cause);
     yield* Effect.logWarning("Pi RPC discovery failed.", {
       errorTag: causeErrorTag(discoveryExit.cause),
-      ...(Option.isSome(failure) && PI_LOGGED_RPC_OPERATIONS.has(failure.value.operation)
+      ...(Option.isSome(failure) &&
+      "operation" in failure.value &&
+      PI_LOGGED_RPC_OPERATIONS.has(failure.value.operation)
         ? { operation: failure.value.operation }
         : {}),
     });
@@ -604,7 +642,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         status: "ready",
         auth: { status: "unknown" },
         message:
-          "Pi is available, but T3 Code could not refresh its models and commands. The live session will retry startup.",
+          "Pi is available, but Exodus could not refresh its models and commands. The live session will retry startup.",
       },
     });
   }
@@ -627,15 +665,20 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   const discovery = discoveryExit.value.value;
   const models = piModelsFromSettings(piSettings.customModels, discovery.models);
+  const { agentDir } = resolvePiAgentDirectories(environment, "~/.exodus", {
+    join: (...parts: string[]) => parts.join("/"),
+  });
+  const platform = yield* HostProcess.Platform;
   const message = !discovery.authenticated
-    ? "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent."
+    ? `Pi has no usable models. Run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or configure an API key in ${agentDir}.`
     : discovery.unavailableActiveModel === undefined
       ? undefined
       : yield* describeUnavailablePiModel(
           piSettings,
-          probeEnvironment,
+          environment,
           resolvedLaunchArgs.args,
           discovery.unavailableActiveModel,
+          agentDir,
         );
   return {
     ...buildServerProvider({
@@ -648,7 +691,6 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
       probe: {
         installed: true,
         version,
-        // Other Pi models still work when only the default is unavailable, so keep the picker usable.
         status: discovery.authenticated ? "ready" : "warning",
         auth: { status: discovery.authenticated ? "authenticated" : "unauthenticated", type: "pi" },
         ...(message === undefined ? {} : { message }),

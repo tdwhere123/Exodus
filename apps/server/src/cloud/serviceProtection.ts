@@ -112,9 +112,9 @@ export function renderPrivilegedScript(plan: ProtectionPlan, mode: "apply" | "un
     for (const { path, contents } of plan.system) {
       lines.push(
         `mkdir -p ${quoteShell(directoryOf(path))}`,
-        `cat >${quoteShell(path)} <<'T3CODE_PROTECT'`,
+        `cat >${quoteShell(path)} <<'EXODUS_PROTECT'`,
         contents.trimEnd(),
-        "T3CODE_PROTECT",
+        "EXODUS_PROTECT",
       );
     }
   } else {

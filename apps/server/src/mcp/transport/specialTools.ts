@@ -1,5 +1,5 @@
-/* oxlint-disable t3code/no-raw-mcp-registration -- MCP HTTP transport owns Effect's McpServer registration; McpToolAccess still wraps every handler layer. */
-import { DeviceToolError, OrchestratorMcpFailure } from "@t3tools/contracts";
+/* oxlint-disable exodus/no-raw-mcp-registration -- MCP HTTP transport owns Effect's McpServer registration; McpToolAccess still wraps every handler layer. */
+import { DeviceToolError, OrchestratorMcpFailure } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

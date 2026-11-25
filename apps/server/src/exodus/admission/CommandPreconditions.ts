@@ -1,4 +1,4 @@
-import type { BotId, CommandEnvelope, CommandError } from "@t3tools/contracts/exodus";
+import type { BotId, CommandEnvelope, CommandError } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

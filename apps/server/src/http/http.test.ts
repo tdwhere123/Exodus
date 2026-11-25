@@ -22,9 +22,9 @@ import {
   injectMcpAppCookieBootstrap,
   injectMcpAppThemeBootstrap,
   MCP_APP_MAX_HTML_BYTES,
-} from "@t3tools/shared/mcpApp";
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
-import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
+} from "@exodus/shared/mcpApp";
+import { ORCHESTRATION_PROTOCOL_HEADER } from "@exodus/contracts";
+import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 
 import * as ServerConfig from "../config.ts";
 

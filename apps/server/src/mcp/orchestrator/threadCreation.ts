@@ -12,8 +12,8 @@ import {
   type RunId,
   type ServerProvider,
   ThreadId,
-} from "@t3tools/contracts";
-import { formatThreadLink } from "@t3tools/shared/threadLinks";
+} from "@exodus/contracts";
+import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 

@@ -12,24 +12,24 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Module map
 
-| Path                            | Duty                                                                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `apps/server` (`t3`)            | HTTP/WebSocket backend, orchestration, providers, CLI, boot service                              |
-| `apps/web`                      | React/Vite UI                                                                                    |
-| `apps/desktop`                  | Electron shell around web                                                                        |
-| `apps/mobile`                   | React Native client                                                                              |
-| `packages/contracts`            | Effect/Schema contracts                                                                          |
-| `packages/shared`               | Shared runtime helpers, subpath exports                                                          |
-| `packages/client-runtime`       | Client state shared by web and mobile                                                            |
-| `packages/provider-*`           | Agent runtime (`provider-pi`, `provider-core`, `provider-testing`; non-Pi drivers removed in B1) |
-| `packages/secret-provider-*`    | Secret backends                                                                                  |
-| `packages/source-control-*`     | Git forges                                                                                       |
-| `packages/ssh`                  | Remote SSH server launch                                                                         |
-| `packages/tailscale`            | Tailnet helpers                                                                                  |
-| `packages/issue-tracker-linear` | Linear issue tracker                                                                             |
-| `infra/relay`                   | Hosted relay (not first-ship)                                                                    |
-| `native/resource-monitor`       | Native resource-monitor crate                                                                    |
-| `scripts/`                      | Dev runner, installers, desktop packaging, license sync                                          |
+| Path                             | Duty                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `apps/server` (`@exodus/server`) | HTTP/WebSocket backend, orchestration, providers, CLI, boot service                              |
+| `apps/web`                       | React/Vite UI                                                                                    |
+| `apps/desktop`                   | Electron shell around web                                                                        |
+| `apps/mobile`                    | React Native client                                                                              |
+| `packages/contracts`             | Effect/Schema contracts                                                                          |
+| `packages/shared`                | Shared runtime helpers, subpath exports                                                          |
+| `packages/client-runtime`        | Client state shared by web and mobile                                                            |
+| `packages/provider-*`            | Agent runtime (`provider-pi`, `provider-core`, `provider-testing`; non-Pi drivers removed in B1) |
+| `packages/secret-provider-*`     | Secret backends                                                                                  |
+| `packages/source-control-*`      | Git forges                                                                                       |
+| `packages/ssh`                   | Remote SSH server launch                                                                         |
+| `packages/tailscale`             | Tailnet helpers                                                                                  |
+| `packages/issue-tracker-linear`  | Linear issue tracker                                                                             |
+| `infra/relay`                    | Hosted relay (not first-ship)                                                                    |
+| `native/resource-monitor`        | Native resource-monitor crate                                                                    |
+| `scripts/`                       | Dev runner, installers, desktop packaging, license sync                                          |
 
 ## Change ledger
 
@@ -187,6 +187,13 @@ Closed on local `main` (`427d343b83ce06902466b6dcf681517a8554228a`, relative to 
 | `scripts/{ci,dev,distribution,distribution/release,lib,mobile,scenarios}/`, `scripts/mobile/mobile-e2e/{fixtureEnvironment,fixtureServer}.ts`, `.gitignore`, `docs/operations/scenarios.md`               | Group `scripts/` into domain folders (root `package.json` + `tsconfig.json` only); un-ignore `!scripts/distribution/release/`; keep 114/114 scenario discovery and base-commit launcher fallback; migrate mobile-e2e fixture to V2 projection tables (incl. `orchestration_v2_projection_runtime_requests`); retire `mobile-showcase*` | CI checks, release scripts, E2E scenarios, mobile E2E fixture | `scripts` (44 files / 322 passed under `TMPDIR=/tmp`), real migrated SQLite `ProjectionStoreV2.getShellSnapshot()` check            |
 | `.github/workflows/`, `.github/scripts/`, `.github/actions/`, retired `packaging/aur/`, `.github/triage/`, `.github/VOUCHED.td`, `.vercelignore`, `.github/ISSUE_TEMPLATE/via-triage.yml`                 | Retire 19 upstream community/preview/AUR/EAS/showcase workflows and consumer chains; strip hosted Vercel deploy jobs from `release.yml` while keeping `ci.yml`, `agent-context-budget.yml`, `windows-tests.yml`, `mobile-fingerprint-check.yml`                                                                                        | GitHub CI & local release builds                              | `build-desktop-artifact.test.ts`, `check-changed.test.ts`, `knip:check:files`                                                       |
 | `scripts/ci/{repository-structure-policy.json,structureGraph.mjs,structureRules.mjs,check-repository-structure.test.ts}`                                                                                  | Zero out pluggable-provider and moved-root ratchets; add `rootFileAllowlists`, `shared-browser-safe-no-node`, `shared-no-cross-workspace-imports`, `contracts-browser-safe-no-node`; strip query/fragment suffixes while preserving leading `#` subpath imports                                                                        | Repository structure gate & CI merge-base enforcement         | `check-repository-structure.test.ts` (33/33), `pnpm check:structure`, `--base-ref ed72754` (`errors=0 staleRatchets=0`)             |
+
+### B14 — Round 7 isolation and naming follow-up
+
+Server and Electron validate their state directories against the four protected host homes.
+The release installers check runtime destinations before reuse or replacement. CI and
+release evaluate the workspace Pi resolver before checking the pinned digest. The naming
+guard scans Git text files and checks the S35 result cell independently of its fixed requirement.
 
 ## Known limitations (B0)
 

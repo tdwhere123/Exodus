@@ -7,9 +7,10 @@ import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
   type DiscoveredLocalServer,
-} from "@t3tools/contracts";
-import * as ProcessGroup from "@t3tools/provider-core/server/processGroup";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@exodus/contracts";
+import * as ProcessGroup from "@exodus/provider-core/server/processGroup";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -26,7 +27,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ProcessRunner from "../process/processRunner.ts";
 import * as PortScanner from "./PortScanner.ts";
 
-vi.mock("@t3tools/provider-core/server/processGroup", { spy: true });
+vi.mock("@exodus/provider-core/server/processGroup", { spy: true });
 
 const processProbeFailure: ProcessRunner.ProcessRunner["Service"]["run"] = (input) =>
   Effect.fail(
@@ -743,7 +744,7 @@ effectIt.effect("rechecks the socket owner before stopping a Linux server withou
         }
         if (/^\/proc\/(4242|5000)\/comm$/.test(path)) return Effect.succeed("node\n");
         if (/^\/proc\/(4242|5000)\/environ$/.test(path)) {
-          return Effect.succeed(`${PortScanner.AGENT_THREAD_ENV}=thread-agent\0`);
+          return Effect.succeed(`${AGENT_THREAD_ENV}=thread-agent\0`);
         }
         return missing.readFileString(path);
       },
@@ -781,7 +782,7 @@ effectIt.effect("rechecks the socket owner before stopping a Linux server withou
 });
 
 effectIt.effect.each(["linux", "darwin", "win32"] as const)(
-  "reads no listeners on %s while T3CODE_PORT_DISCOVERY=0, and still probes configured URLs",
+  "reads no listeners on %s while EXODUS_PORT_DISCOVERY=0, and still probes configured URLs",
   (platform) => {
     const configuredUrl = `http://localhost:${LSOF_TEST_PORT}/docs`;
     const commands: string[] = [];
@@ -808,7 +809,7 @@ effectIt.effect.each(["linux", "darwin", "win32"] as const)(
             },
           }),
           Layer.succeed(HostProcess.Platform, platform),
-          Layer.succeed(HostProcess.Environment, { T3CODE_PORT_DISCOVERY: "0" }),
+          Layer.succeed(HostProcess.Environment, { EXODUS_PORT_DISCOVERY: "0" }),
           FetchHttpClient.layer.pipe(
             Layer.provide(
               Layer.succeed(FetchHttpClient.Fetch, (input) => {
@@ -854,12 +855,12 @@ effectIt.effect.each(["linux", "darwin"] as const)(
     const requests: string[] = [];
     const missing = FileSystem.makeNoop({});
     const procEnviron: Record<string, string> = {
-      "/proc/4242/environ": `PATH=/usr/bin\0${PortScanner.AGENT_THREAD_ENV}=thread-agent\0`,
+      "/proc/4242/environ": `PATH=/usr/bin\0${AGENT_THREAD_ENV}=thread-agent\0`,
       "/proc/5000/environ": "PATH=/usr/bin\0",
     };
     const procAgent: Record<string, string> = {
       "/proc/4242/stat": "4242 (node) S 4300 4300 4300 0",
-      "/proc/4300/environ": `${PortScanner.AGENT_THREAD_ENV}=thread-agent\0`,
+      "/proc/4300/environ": `${AGENT_THREAD_ENV}=thread-agent\0`,
       "/proc/4300/stat": `4300 (agy acp) S ${process.pid} 4300 4300 0`,
     };
     const layer = layerScanner.pipe(
@@ -906,8 +907,8 @@ effectIt.effect.each(["linux", "darwin"] as const)(
               environmentReads += 1;
               return Effect.succeed(
                 processOutput(
-                  `  4242 4300 node server.js PATH=/usr/bin ${PortScanner.AGENT_THREAD_ENV}=thread-agent HOME=/Users/dev\n` +
-                    `  4300 ${process.pid} agy acp ${PortScanner.AGENT_THREAD_ENV}=thread-agent\n` +
+                  `  4242 4300 node server.js PATH=/usr/bin ${AGENT_THREAD_ENV}=thread-agent HOME=/Users/dev\n` +
+                    `  4300 ${process.pid} agy acp ${AGENT_THREAD_ENV}=thread-agent\n` +
                     "  5000     1 postgres -D /data PATH=/usr/bin\n",
                 ),
               );
@@ -1014,7 +1015,7 @@ server.listen(0, "127.0.0.1", () => {
 });
 `;
 
-const AGENT_COMMAND_ENV = "T3CODE_TEST_AGENT_COMMAND";
+const AGENT_COMMAND_ENV = "EXODUS_TEST_AGENT_COMMAND";
 
 /**
  * A real HTML server with an agent's environment, started the way an agent's tool shell starts a
@@ -1029,7 +1030,7 @@ const agentServer = () =>
       readonly port: number;
       readonly exited: Promise<void>;
     }>((resume) => {
-      const env = { ...process.env, [PortScanner.AGENT_THREAD_ENV]: "thread-live" };
+      const env = { ...process.env, [AGENT_THREAD_ENV]: "thread-live" };
       // dash ignores `set -m` without a terminal; bash, like agent tool shells, honors it.
       const child = NodeChildProcess.spawn(
         "bash",

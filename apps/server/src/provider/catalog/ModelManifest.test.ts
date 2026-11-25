@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderDriverKind } from "@t3tools/contracts";
-import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
+import { ProviderDriverKind } from "@exodus/contracts";
+import * as ModelCatalog from "@exodus/provider-core/server/ModelCatalog";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -244,7 +244,7 @@ const layerService = (input: {
     Layer.provideMerge(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          T3CODE_MODEL_MANIFEST_URL:
+          EXODUS_MODEL_MANIFEST_URL:
             input.manifestUrl === undefined ? TEST_MODEL_MANIFEST_URL : input.manifestUrl,
         }),
       ),
@@ -417,7 +417,7 @@ describe("ModelManifest service", () => {
     ),
   );
 
-  it.effect("does not fetch T3 GitHub when T3CODE_MODEL_MANIFEST_URL is unset", () =>
+  it.effect("does not fetch T3 GitHub when EXODUS_MODEL_MANIFEST_URL is unset", () =>
     Effect.gen(function* () {
       let fetchCount = 0;
       const service = yield* ModelManifest.make.pipe(

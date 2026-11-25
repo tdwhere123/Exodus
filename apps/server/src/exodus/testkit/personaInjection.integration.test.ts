@@ -5,7 +5,7 @@ import {
   PUBLIC_BASELINE_CONTENT,
   Revision,
   type PersonaDocumentWriteResult,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

@@ -14,7 +14,7 @@ import {
   ThreadId,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -28,7 +28,7 @@ import * as ThreadManagementService from "../threads/ThreadManagementService.ts"
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as EventSink from "../commit/EventSink.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as EffectWorker from "../effects/EffectWorker.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
 

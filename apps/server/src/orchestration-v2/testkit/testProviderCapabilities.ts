@@ -1,5 +1,5 @@
-import { type ModelSelection, type OrchestrationV2ProviderCapabilities } from "@t3tools/contracts";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { type ModelSelection, type OrchestrationV2ProviderCapabilities } from "@exodus/contracts";
+import { modelSelectionsEqual } from "@exodus/shared/model";
 import * as Schema from "effect/Schema";
 
 // Baseline for Pi adapter doubles. Tests can override the capability under exercise.

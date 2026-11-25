@@ -13,8 +13,8 @@
 ## 范围内
 
 1. **切断 2 处真实跨包驱动边界泄漏**：
-   - 将通用受限流解码原语 `collectStreamText` 从 `packages/provider-core/src/server/` 迁入 `packages/shared/src/streams/`（Host-safe 子路径），更新 `source-control-{github,forgejo,bitbucket}` 消费者并移除它们对 `@t3tools/provider-core` 的非法包依赖；
-   - 将 `secret-provider-onepassword` 消费的通用进程执行原语从 `provider-core/src/server/snapshotProbe.ts` 迁入 `packages/shared/src/host/`，保留 provider 探测在 `provider-core` 内，并移除 `secret-provider-onepassword` 对 `@t3tools/provider-core` 的非法包依赖。
+   - 将通用受限流解码原语 `collectStreamText` 从 `packages/provider-core/src/server/` 迁入 `packages/shared/src/streams/`（Host-safe 子路径），更新 `source-control-{github,forgejo,bitbucket}` 消费者并移除它们对 `@exodus/provider-core` 的非法包依赖；
+   - 将 `secret-provider-onepassword` 消费的通用进程执行原语从 `provider-core/src/server/snapshotProbe.ts` 迁入 `packages/shared/src/host/`，保留 provider 探测在 `provider-core` 内，并移除 `secret-provider-onepassword` 对 `@exodus/provider-core` 的非法包依赖。
 2. **`packages/contracts/src/` 物理分域与高冲突接缝切分（保持根、`./settings`、`./relay`、`./exodus` 公开入口稳定）**：
    - 组织为 `identity/`、`orchestration/`、`providers/`、`projects/`、`source-control/`、`content/`、`environment/`、`device/`、`settings/`、`transport/` 与既有 `exodus/`；
    - 严格单向：`identity/` 垫底 → 领域 Schema 仅依赖 `identity/` 与低层显式 Schema → `transport/` RPC 装配引入领域合同；领域文件禁引根 `index.ts` 或聚合 RPC；

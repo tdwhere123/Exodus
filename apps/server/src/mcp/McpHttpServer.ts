@@ -3,9 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@t3tools/contracts/exodus";
-import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
-import { isT3McpToolAllowed } from "@t3tools/provider-pi/server/toolCeiling";
+import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@exodus/contracts/exodus";
+import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
+import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
@@ -244,7 +244,7 @@ const layerExecutionToolCeiling = McpServer.visibility(
     }
     if (scope?.thread?.execution === undefined) return true;
     return (
-      scope.executionToolIds !== undefined && isT3McpToolAllowed(scope.executionToolIds, target)
+      scope.executionToolIds !== undefined && isExodusMcpToolAllowed(scope.executionToolIds, target)
     );
   }),
   { global: true },
@@ -252,7 +252,7 @@ const layerExecutionToolCeiling = McpServer.visibility(
 
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
-    name: "T3 Code",
+    name: "Exodus",
     version: packageJson.version,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
@@ -260,7 +260,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     registrations: Layer.merge(registrations, layerExecutionToolCeiling),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
-/** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
+/** Every tool the Exodus MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
   layerOrchestratorToolkit,

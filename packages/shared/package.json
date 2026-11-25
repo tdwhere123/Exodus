@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/shared",
+  "name": "@exodus/shared",
   "private": true,
   "type": "module",
   "exports": {
@@ -183,9 +183,9 @@
       "types": "./src/projects/projectSettings.ts",
       "import": "./src/projects/projectSettings.ts"
     },
-    "./t3ProjectFile": {
-      "types": "./src/projects/t3ProjectFile.ts",
-      "import": "./src/projects/t3ProjectFile.ts"
+    "./exodusProjectFile": {
+      "types": "./src/projects/exodusProjectFile.ts",
+      "import": "./src/projects/exodusProjectFile.ts"
     },
     "./orchestrationTiming": {
       "types": "./src/orchestration/v2/orchestrationTiming.ts",
@@ -371,6 +371,10 @@
       "types": "./src/host/process/HostProcess.ts",
       "import": "./src/host/process/HostProcess.ts"
     },
+    "./host/env": {
+      "types": "./src/host/process/subprocessEnvironment.ts",
+      "import": "./src/host/process/subprocessEnvironment.ts"
+    },
     "./testing/gitRepositoryEnv": {
       "types": "./src/testing/gitRepositoryEnv.ts",
       "import": "./src/testing/gitRepositoryEnv.ts"
@@ -382,6 +386,10 @@
     "./testing/symlinks": {
       "types": "./src/testing/symlinks.ts",
       "import": "./src/testing/symlinks.ts"
+    },
+    "./testing/subprocessEnvironment": {
+      "types": "./src/testing/subprocessEnvironment.ts",
+      "import": "./src/testing/subprocessEnvironment.ts"
     },
     "./databaseMigrationLog": {
       "types": "./src/persistence/databaseMigrationLog.ts",
@@ -443,13 +451,13 @@
       "types": "./src/orchestration/v2/orchestrationV2Timeline.ts",
       "import": "./src/orchestration/v2/orchestrationV2Timeline.ts"
     },
-    "./t3McpToolPresentation": {
-      "types": "./src/orchestration/tools/t3McpToolPresentation.ts",
-      "import": "./src/orchestration/tools/t3McpToolPresentation.ts"
+    "./exodusMcpToolPresentation": {
+      "types": "./src/orchestration/tools/exodusMcpToolPresentation.ts",
+      "import": "./src/orchestration/tools/exodusMcpToolPresentation.ts"
     },
-    "./t3McpToolPresentationCopy": {
-      "types": "./src/orchestration/tools/t3McpToolPresentationCopy.ts",
-      "import": "./src/orchestration/tools/t3McpToolPresentationCopy.ts"
+    "./exodusMcpToolPresentationCopy": {
+      "types": "./src/orchestration/tools/exodusMcpToolPresentationCopy.ts",
+      "import": "./src/orchestration/tools/exodusMcpToolPresentationCopy.ts"
     },
     "./Array": {
       "types": "./src/host/Array.ts",
@@ -661,9 +669,9 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@exodus/contracts": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
-    "@t3tools/contracts": "workspace:*",
     "effect": "catalog:",
     "get-east-asian-width": "^1.6.0",
     "gt-i18n": "1.0.40",

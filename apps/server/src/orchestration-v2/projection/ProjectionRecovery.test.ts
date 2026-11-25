@@ -18,7 +18,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -35,7 +35,7 @@ import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as EventStore from "../journal/EventStore.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "../reactions/ProviderRuntimeRecoveryService.ts";
 import { restartContinuationRun } from "../reactions/RestartContinuation.ts";
 

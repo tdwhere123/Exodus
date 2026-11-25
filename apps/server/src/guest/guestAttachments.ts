@@ -1,6 +1,6 @@
-import { markdownDestinationHostPath } from "@t3tools/shared/markdownLinks";
-import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
-import { isAbsolutePath, isNetworkPath } from "@t3tools/shared/path";
+import { markdownDestinationHostPath } from "@exodus/shared/markdownLinks";
+import { chatMarkdownImageSources } from "@exodus/shared/markdownPipeline";
+import { isAbsolutePath, isNetworkPath } from "@exodus/shared/path";
 
 /** Bytes needed to check the supported image signatures. */
 export const GUEST_IMAGE_HEADER_BYTES = 12;

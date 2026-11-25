@@ -1,11 +1,6 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ScopedProjectRef,
-} from "@t3tools/contracts";
+import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
+import type { EnvironmentId, ModelSelection, ProjectId, ScopedProjectRef } from "@exodus/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<

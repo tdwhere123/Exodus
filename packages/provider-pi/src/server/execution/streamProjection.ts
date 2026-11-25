@@ -8,9 +8,9 @@ import {
   type ProviderThreadId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import type { IdAllocatorV2Derive } from "@t3tools/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@exodus/contracts";
+import type { IdAllocatorV2Derive } from "@exodus/provider-core/server/IdAllocator";
+import type { ProviderAdapterV2Event } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

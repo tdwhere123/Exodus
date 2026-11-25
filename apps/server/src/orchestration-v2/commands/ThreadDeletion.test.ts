@@ -15,12 +15,12 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { applyToProjection, emptyProjection } from "../projection/ProjectionStore.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 

@@ -1,13 +1,30 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import ts from "typescript-legacy";
+import {
+  createTsSourceFile,
+  extractDependenciesFromSourceFile,
+  extractFunctionLengths,
+  extractFunctionLengthsFromSourceFile,
+  extractModuleDependencies,
+  isDeclarationFile,
+  isPureReExportBarrelSourceFile,
+} from "./structureGraphAst.mjs";
+
+export { extractFunctionLengths, extractModuleDependencies, isDeclarationFile };
 
 export const DEFAULT_IGNORE_DIRS = new Set(
   "node_modules .git dist dist-electron .repos .t3 .exodus .codegraph .worktrees coverage build .alchemy .astro .generated .tanstack vendor".split(
     " ",
   ),
 );
+export const DEFAULT_IGNORE_REL_PATHS = new Set([
+  ".do-it/worklog",
+  ".do-it/tmp",
+  ".do-it/generated",
+]);
 export const CODE_EXTENSIONS = new Set(".ts .tsx .mts .cts .js .jsx .mjs .cjs".split(" "));
 
 const TEST_SUFFIX_RE =
@@ -43,9 +60,6 @@ export const countFileLines = (text) => {
   return trimmed.length === 0 ? 1 : trimmed.split(/\r?\n/).length;
 };
 
-export const isDeclarationFile = (relPath) =>
-  relPath.endsWith(".d.ts") || relPath.endsWith(".d.mts") || relPath.endsWith(".d.cts");
-
 export const isTestOrFixturePath = (relPath) =>
   TEST_SUFFIX_RE.test(relPath) ||
   TEST_SEGMENT_RE.test(relPath) ||
@@ -61,243 +75,6 @@ export const isTestkitPath = (relPath) =>
   relPath.startsWith("packages/source-control-testing/");
 
 export const isGeneratedCodePath = (relPath) => GENERATED_FILE_RE.test(relPath);
-
-const scriptKindForPath = (filePath) => {
-  if (filePath.endsWith(".tsx")) return ts.ScriptKind.TSX;
-  if (filePath.endsWith(".jsx")) return ts.ScriptKind.JSX;
-  if (filePath.endsWith(".js") || filePath.endsWith(".mjs") || filePath.endsWith(".cjs"))
-    return ts.ScriptKind.JS;
-  return ts.ScriptKind.TS;
-};
-
-const createTsSourceFile = (filePath, sourceText) =>
-  ts.createSourceFile(
-    filePath,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKindForPath(filePath),
-  );
-
-const extractDependenciesFromSourceFile = (sourceFile) => {
-  const edges = [];
-  const record = (node, rawSpecifier, kind) => {
-    const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-    edges.push({ rawSpecifier, kind, line: line + 1 });
-  };
-
-  const visit = (node) => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)) {
-      record(
-        node,
-        node.moduleSpecifier.text,
-        node.importClause?.isTypeOnly === true ? "type" : "runtime",
-      );
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
-    ) {
-      record(node, node.moduleSpecifier.text, node.isTypeOnly === true ? "type" : "runtime");
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteralLike(node.moduleReference.expression)
-    ) {
-      record(node, node.moduleReference.expression.text, node.isTypeOnly ? "type" : "runtime");
-    } else if (
-      ts.isImportTypeNode(node) &&
-      ts.isLiteralTypeNode(node.argument) &&
-      ts.isStringLiteralLike(node.argument.literal)
-    ) {
-      record(node, node.argument.literal.text, "type");
-    } else if (
-      ts.isCallExpression(node) &&
-      node.arguments[0] &&
-      ts.isStringLiteralLike(node.arguments[0])
-    ) {
-      if (
-        node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require")
-      ) {
-        record(node, node.arguments[0].text, "runtime");
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return edges;
-};
-
-export const extractModuleDependencies = (filePath, sourceText) =>
-  extractDependenciesFromSourceFile(createTsSourceFile(filePath, sourceText));
-
-const isEffectFnCallee = (c) =>
-  (ts.isPropertyAccessExpression(c) && (c.name.text === "fn" || c.name.text === "fnUntraced")) ||
-  (ts.isIdentifier(c) && (c.text === "fn" || c.text === "fnUntraced"));
-
-const getNamedBindingParent = (expr) => {
-  const p = expr.parent;
-  if (!p) return null;
-  if (ts.isVariableDeclaration(p) && p.initializer === expr && ts.isIdentifier(p.name))
-    return p.name.text;
-  if (
-    ts.isPropertyAssignment(p) &&
-    p.initializer === expr &&
-    (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))
-  )
-    return p.name.text;
-  return null;
-};
-
-const getNamedFunctionName = (node) => {
-  if (
-    ts.isFunctionDeclaration(node) ||
-    ts.isMethodDeclaration(node) ||
-    ts.isGetAccessorDeclaration(node) ||
-    ts.isSetAccessorDeclaration(node)
-  ) {
-    return node.name && (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name))
-      ? node.name.text
-      : null;
-  }
-  const direct = getNamedBindingParent(node);
-  if (direct) return direct;
-  const p = node.parent;
-  if (!ts.isCallExpression(p) || p.arguments[0] !== node) return null;
-  if (
-    ts.isCallExpression(p.expression) &&
-    isEffectFnCallee(p.expression.expression) &&
-    p.expression.arguments[0] &&
-    ts.isStringLiteralLike(p.expression.arguments[0])
-  )
-    return p.expression.arguments[0].text;
-  return isEffectFnCallee(p.expression) ? getNamedBindingParent(p) : null;
-};
-
-const extractFunctionLengthsFromSourceFile = (sourceFile) => {
-  const lengths = new Map();
-  const visit = (node) => {
-    const isFn =
-      ts.isFunctionDeclaration(node) ||
-      ts.isFunctionExpression(node) ||
-      ts.isArrowFunction(node) ||
-      ts.isMethodDeclaration(node) ||
-      ts.isGetAccessorDeclaration(node) ||
-      ts.isSetAccessorDeclaration(node);
-    if (isFn && node.body) {
-      const name = getNamedFunctionName(node);
-      if (name) {
-        const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line;
-        const endLine = sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line;
-        const lines = endLine - startLine + 1;
-        lengths.set(name, Math.max(lengths.get(name) ?? 0, lines));
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return lengths;
-};
-
-export const extractFunctionLengths = (filePath, sourceText) =>
-  extractFunctionLengthsFromSourceFile(createTsSourceFile(filePath, sourceText));
-
-const isCjsRequire = (n) =>
-  (ts.isCallExpression(n) &&
-    ts.isIdentifier(n.expression) &&
-    n.expression.text === "require" &&
-    n.arguments.length === 1 &&
-    ts.isStringLiteralLike(n.arguments[0])) ||
-  (ts.isPropertyAccessExpression(n) && isCjsRequire(n.expression));
-
-const addBindingNames = (nameNode, out) => {
-  if (ts.isIdentifier(nameNode)) out.add(nameNode.text);
-  else if (ts.isObjectBindingPattern(nameNode) || ts.isArrayBindingPattern(nameNode))
-    for (const el of nameNode.elements) if (el?.name) addBindingNames(el.name, out);
-};
-
-const isCjsExportsLhs = (n) => {
-  if (!ts.isPropertyAccessExpression(n)) return false;
-  const e = n.expression;
-  if (ts.isIdentifier(e))
-    return (e.text === "module" && n.name.text === "exports") || e.text === "exports";
-  return (
-    ts.isPropertyAccessExpression(e) &&
-    ts.isIdentifier(e.expression) &&
-    e.expression.text === "module" &&
-    e.name.text === "exports"
-  );
-};
-
-const isCjsReExportRhs = (n, bindings) => {
-  if (isCjsRequire(n)) return true;
-  if (ts.isIdentifier(n)) return bindings.has(n.text);
-  if (ts.isPropertyAccessExpression(n)) return isCjsReExportRhs(n.expression, bindings);
-  return (
-    ts.isObjectLiteralExpression(n) &&
-    n.properties.length > 0 &&
-    n.properties.every((p) =>
-      ts.isSpreadAssignment(p)
-        ? isCjsReExportRhs(p.expression, bindings)
-        : ts.isShorthandPropertyAssignment(p)
-          ? bindings.has(p.name.text)
-          : ts.isPropertyAssignment(p) && isCjsReExportRhs(p.initializer, bindings),
-    )
-  );
-};
-
-const isCjsExportsTarget = (n) =>
-  (ts.isIdentifier(n) && n.text === "exports") ||
-  (ts.isPropertyAccessExpression(n) &&
-    ts.isIdentifier(n.expression) &&
-    n.expression.text === "module" &&
-    n.name.text === "exports");
-
-const isCjsObjectAssignReExport = (n, bindings) =>
-  ts.isCallExpression(n) &&
-  ts.isPropertyAccessExpression(n.expression) &&
-  ts.isIdentifier(n.expression.expression) &&
-  n.expression.expression.text === "Object" &&
-  n.expression.name.text === "assign" &&
-  n.arguments.length >= 2 &&
-  isCjsExportsTarget(n.arguments[0]) &&
-  n.arguments.slice(1).every((arg) => isCjsReExportRhs(arg, bindings));
-
-const isPureReExportBarrelSourceFile = (sourceFile) => {
-  if (sourceFile.statements.length === 0) return false;
-  const bindings = new Set();
-  let hasExport = false;
-  for (const st of sourceFile.statements) {
-    if (ts.isExportDeclaration(st)) hasExport = true;
-    else if (
-      (ts.isImportDeclaration(st) && Boolean(st.importClause)) ||
-      (ts.isExpressionStatement(st) && ts.isStringLiteral(st.expression))
-    )
-      continue;
-    else if (ts.isVariableStatement(st)) {
-      if (
-        !st.declarationList.declarations.every(
-          (d) =>
-            d.initializer &&
-            isCjsRequire(d.initializer) &&
-            (addBindingNames(d.name, bindings), true),
-        )
-      )
-        return false;
-    } else if (
-      ts.isExpressionStatement(st) &&
-      ((ts.isBinaryExpression(st.expression) &&
-        st.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-        isCjsExportsLhs(st.expression.left) &&
-        isCjsReExportRhs(st.expression.right, bindings)) ||
-        isCjsObjectAssignReExport(st.expression, bindings))
-    )
-      hasExport = true;
-    else return false;
-  }
-  return hasExport;
-};
 
 const parseWorkspaceGlobsFromYaml = (yamlText) => {
   const patterns = [];
@@ -332,7 +109,7 @@ export const discoverWorkspaces = (rootDir) => {
   const yamlPath = NodePath.join(rootDir, "pnpm-workspace.yaml");
   const patterns = NodeFS.existsSync(yamlPath)
     ? parseWorkspaceGlobsFromYaml(NodeFS.readFileSync(yamlPath, "utf8"))
-    : ["apps/*", "packages/*", "infra/*", "evals", "oxlint-plugin-t3code", "scripts"];
+    : ["apps/*", "packages/*", "infra/*", "evals", "oxlint-plugin-exodus", "scripts"];
 
   const seen = new Set();
   const workspaces = [];
@@ -653,7 +430,8 @@ const collectPackageEntryFiles = (rootDir, workspaces, allFiles) => {
   return out;
 };
 
-const walkDirectoryTree = (rootDir, startRel, ignoreDirs, outFiles, outDirs) => {
+const walkDirectoryTree = (rootDir, startRel, ignoreDirs, ignoreRelPaths, outFiles, outDirs) => {
+  if (ignoreRelPaths.has(startRel)) return;
   const absStart = NodePath.join(rootDir, startRel);
   if (!NodeFS.existsSync(absStart)) return;
   outDirs.push(startRel);
@@ -663,21 +441,100 @@ const walkDirectoryTree = (rootDir, startRel, ignoreDirs, outFiles, outDirs) => 
   for (const entry of entries) {
     if (ignoreDirs.has(entry.name)) continue;
     const relPath = startRel ? `${startRel}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) walkDirectoryTree(rootDir, relPath, ignoreDirs, outFiles, outDirs);
+    if (ignoreRelPaths.has(relPath)) continue;
+    if (entry.isDirectory())
+      walkDirectoryTree(rootDir, relPath, ignoreDirs, ignoreRelPaths, outFiles, outDirs);
     else if (entry.isFile()) outFiles.push(relPath);
   }
 };
 
+const filterGitIgnoredPaths = (rootDir, relPaths) => {
+  if (relPaths.length === 0) return relPaths;
+  let realRoot;
+  try {
+    realRoot = NodeFS.realpathSync(rootDir);
+  } catch {
+    return relPaths;
+  }
+  const top = NodeChildProcess.spawnSync("git", ["-C", rootDir, "rev-parse", "--show-toplevel"], {
+    encoding: "utf8",
+  });
+  if (top.status !== 0) return relPaths;
+  let realTop;
+  try {
+    realTop = NodeFS.realpathSync(top.stdout.trim());
+  } catch {
+    return relPaths;
+  }
+  if (realTop !== realRoot) return relPaths;
+  const check = NodeChildProcess.spawnSync(
+    "git",
+    ["-C", rootDir, "check-ignore", "-z", "--stdin"],
+    {
+      input: `${relPaths.join("\0")}\0`,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
+  if (check.status !== 0 && check.status !== 1) return relPaths;
+  if (!check.stdout) return relPaths;
+  const ignored = new Set();
+  for (const entry of check.stdout.split("\0")) {
+    if (entry) ignored.add(toPosix(entry));
+  }
+  return ignored.size === 0 ? relPaths : relPaths.filter((rel) => !ignored.has(rel));
+};
+
+const DEFAULT_SOURCE_ROOTS = [
+  "apps",
+  "packages",
+  "scripts",
+  "evals",
+  "infra",
+  "oxlint-plugin-exodus",
+  ".github",
+  ".agents",
+  ".devcontainer",
+];
+
+const DEFAULT_ROOT_FILES = [
+  ".env.example",
+  ".pnpmfile.cjs",
+  "AGENTS.md",
+  "README.md",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tsconfig.base.json",
+  "tsconfig.json",
+  "vite.config.ts",
+  "knip.jsonc",
+  "exodus.json",
+];
+
 export const collectRepositoryGraph = (rootDir, options = {}) => {
-  const sourceRoots = options.sourceRoots ?? ["apps", "packages", "scripts"];
+  const sourceRoots = options.sourceRoots ?? DEFAULT_SOURCE_ROOTS;
+  const rootFiles = options.rootFiles ?? DEFAULT_ROOT_FILES;
   const ignoreDirs = new Set([...DEFAULT_IGNORE_DIRS, ...(options.ignoreDirectories ?? [])]);
+  const ignoreRelPaths = new Set([
+    ...DEFAULT_IGNORE_REL_PATHS,
+    ...(options.ignoreRelativePaths ?? []),
+  ]);
   const workspaces = discoverWorkspaces(rootDir);
   const aliases = discoverTsconfigAliases(rootDir, workspaces);
 
-  const allFiles = [];
-  const allDirs = [];
+  const walkedFiles = [];
+  const walkedDirs = [];
   for (const root of sourceRoots)
-    walkDirectoryTree(rootDir, toPosix(root), ignoreDirs, allFiles, allDirs);
+    walkDirectoryTree(rootDir, toPosix(root), ignoreDirs, ignoreRelPaths, walkedFiles, walkedDirs);
+  for (const file of rootFiles) {
+    const rel = toPosix(file);
+    if (ignoreRelPaths.has(rel) || walkedFiles.includes(rel)) continue;
+    const abs = NodePath.join(rootDir, file);
+    if (NodeFS.existsSync(abs) && NodeFS.statSync(abs).isFile()) walkedFiles.push(rel);
+  }
+  const allFiles = filterGitIgnoredPaths(rootDir, walkedFiles);
+  const allDirs = filterGitIgnoredPaths(rootDir, walkedDirs);
 
   const packageEntryFiles = collectPackageEntryFiles(rootDir, workspaces, allFiles);
   const files = new Map();

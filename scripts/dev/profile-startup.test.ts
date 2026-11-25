@@ -71,7 +71,7 @@ it("attributes ESM and CommonJS imports without changing module execution", () =
         "-e",
         `await import(${JSON.stringify(root)})`,
       ],
-      { env: { ...process.env, NODE_OPTIONS: "", T3CODE_STARTUP_PROFILE_DIR: output } },
+      { env: { ...process.env, NODE_OPTIONS: "", EXODUS_STARTUP_PROFILE_DIR: output } },
     );
     const spans = NodeFS.readdirSync(output)
       .filter((name) => name.endsWith(".modules.json"))
@@ -106,7 +106,7 @@ it("attributes ESM and CommonJS imports without changing module execution", () =
   }
 });
 
-it("captures only the dev runner and preserves its exit status", () => {
+it("captures only the dev runner in the default Exodus directory and preserves its exit status", () => {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-startup-launcher-"));
   try {
     NodeFS.mkdirSync(NodePath.join(directory, "scripts/dev"), { recursive: true });
@@ -114,18 +114,23 @@ it("captures only the dev runner and preserves its exit status", () => {
       NodePath.join(directory, "scripts/dev/dev-runner.ts"),
       "console.log(JSON.stringify({ pid: process.pid, args: process.argv.slice(2) }));",
     );
-    const output = NodePath.join(directory, "capture");
+    const env: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: "" };
+    delete env.EXODUS_STARTUP_PROFILE_DIR;
     const stdout = NodeChildProcess.execFileSync(
       process.execPath,
       [NodePath.join(import.meta.dirname, "profile-startup.mjs"), "--no-seed"],
       {
         cwd: directory,
-        env: { ...process.env, NODE_OPTIONS: "", T3CODE_STARTUP_PROFILE_DIR: output },
+        env,
         encoding: "utf8",
       },
     );
     const runner = decodeRunner(stdout.trim().split("\n").at(-1));
     expect(runner.args).toEqual(["dev", "--no-seed"]);
+    const profileRoot = NodePath.join(directory, ".exodus", "startup-profiles");
+    const captures = NodeFS.readdirSync(profileRoot);
+    expect(captures).toHaveLength(1);
+    const output = NodePath.join(profileRoot, captures[0]!);
     expect(NodeFS.readdirSync(output).sort()).toEqual(
       ["cpuprofile", "modules.json", "process.json"].map((suffix) => `${runner.pid}-0.${suffix}`),
     );
@@ -138,7 +143,7 @@ it("captures only the dev runner and preserves its exit status", () => {
       [NodePath.join(import.meta.dirname, "profile-startup.mjs")],
       {
         cwd: directory,
-        env: { ...process.env, NODE_OPTIONS: "", T3CODE_STARTUP_PROFILE_DIR: output },
+        env: { ...process.env, NODE_OPTIONS: "", EXODUS_STARTUP_PROFILE_DIR: output },
       },
     );
     expect(interrupted.error).toBeUndefined();

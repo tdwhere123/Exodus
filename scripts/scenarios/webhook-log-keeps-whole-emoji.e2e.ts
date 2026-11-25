@@ -1,10 +1,10 @@
-import { ProjectSnapshot, ProviderInstanceId } from "@t3tools/contracts";
+import { ProjectSnapshot, ProviderInstanceId } from "@exodus/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { T3_HOME } from "./e2e.config.ts";
-import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { makeState, rpcClient, runPromise, test, WEB } from "./exodus.ts";
 
 const PROMPT_LOG_LIMIT = 64 * 1024;
 const FRAME_OPEN = "<webhook-data-000000000000>".length;

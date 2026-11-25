@@ -4,8 +4,8 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type RunId,
-} from "@t3tools/contracts";
-import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/contracts";
+import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 
 import {
   isActiveRun,

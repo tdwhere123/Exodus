@@ -8,6 +8,12 @@ pnpm pr-content --model gpt-6-luna --out runs/pr-before
 pnpm pr-content --model gpt-6-luna --out runs/pr-after --baseline runs/pr-before/results.json
 ```
 
-Uses the local Pi login and the server's actual PR generator. Each case runs three times. `--case babysit-followup` limits the run; an unknown case fails before making model calls. Results include the generated text and whether it names the change without reporting a babysitting failure. A case fails when at least half its samples fail. Review the bodies for accuracy as well as the automated result.
+Uses the server's PR generator with a temporary Pi home. Supply the model provider's credentials
+in the eval process environment. Each case runs three times. Use `--case babysit-followup` to limit
+the run. An unknown case fails before making model calls. Results include the generated text and
+whether it names the change without reporting a babysitting failure. A case fails when at least
+half its samples fail. Review the bodies for accuracy as well as the automated result.
 
-The baseline is read and validated before model calls or output writes, then copied into the output directory for comparison. Runs use paid model calls through the local subscription, fifteen calls for the full suite. The CLI does not expose per-call cost here.
+The baseline is read and validated before model calls or output writes, then copied into the
+output directory for comparison. A full run issues fifteen model calls. Billing follows the
+configured provider.

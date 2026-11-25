@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId, ProviderSetupError } from "@t3tools/contracts";
+import { ProviderInstanceId, ProviderSetupError } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@exodus/client-runtime/errors";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef, ThreadGuestShare } from "@t3tools/contracts";
+} from "@exodus/client-runtime/state/runtime";
+import type { ScopedThreadRef, ThreadGuestShare } from "@exodus/contracts";
 import { Atom } from "effect/reactivity";
 import { msg, useGT } from "gt-react-native";
 import { useEffect, useMemo, useState } from "react";
@@ -63,7 +63,7 @@ export function ThreadGuestShareBar(props: {
   // A replaced link gets its own expiry timer.
   const [expiredAt, setExpiredAt] = useState<string | null>(null);
   const expiresAt = share?.expiresAt;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- arms a timer that flips the share label when the guest link expires
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- arms a timer that flips the share label when the guest link expires
   useEffect(() => {
     if (expiresAt === undefined) return;
     const timer = setTimeout(

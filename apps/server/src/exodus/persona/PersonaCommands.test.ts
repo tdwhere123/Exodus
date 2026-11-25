@@ -4,7 +4,7 @@ import {
   ResetPersonaDocumentCommand,
   PERSONA_DOCUMENT_MAX_BYTES,
   type CommandEnvelope,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 

@@ -35,7 +35,7 @@ paths on one machine, so the same project on another machine has its own. A proj
 
 ### Leave a repository out
 
-To keep a repository inside the project folder out of the project, name it in the `t3.json` in the
+To keep a repository inside the project folder out of the project, name it in the `exodus.json` in the
 project folder, relative to that folder:
 
 ```json
@@ -101,7 +101,7 @@ copies. Editing one changes it for every thread.
 
 If the default layout does not suit your project, for example because build output must be per
 thread, workspace metadata has to be generated, or submodules need preparing, the project can
-create the folder with its own command. Add this to the `t3.json` in the project folder:
+create the folder with its own command. Add this to the `exodus.json` in the project folder:
 
 ```json
 {
@@ -115,14 +115,14 @@ create the folder with its own command. Add this to the `t3.json` in the project
 `create` runs in the project folder and must leave the thread's copy of the project folder in
 place. It receives these environment variables:
 
-| Variable                   | Value                                                      |
-| -------------------------- | ---------------------------------------------------------- |
-| `T3_PROJECT_ROOT`          | The project folder.                                        |
-| `T3_WORKTREE_ROOT`         | The empty folder to fill for this thread.                  |
-| `T3_WORKTREE_PROJECT_PATH` | Where the project folder goes inside it.                   |
-| `T3_WORKTREE_BRANCH`       | The thread's branch name.                                  |
-| `T3_WORKTREE_BASE`         | The base branch, or empty when the thread has none.        |
-| `T3_WORKTREE_REPOSITORIES` | The repositories chosen for the thread, one path per line. |
+| Variable                       | Value                                                      |
+| ------------------------------ | ---------------------------------------------------------- |
+| `EXODUS_PROJECT_ROOT`          | The project folder.                                        |
+| `EXODUS_WORKTREE_ROOT`         | The empty folder to fill for this thread.                  |
+| `EXODUS_WORKTREE_PROJECT_PATH` | Where the project folder goes inside it.                   |
+| `EXODUS_WORKTREE_BRANCH`       | The thread's branch name.                                  |
+| `EXODUS_WORKTREE_BASE`         | The base branch, or empty when the thread has none.        |
+| `EXODUS_WORKTREE_REPOSITORIES` | The repositories chosen for the thread, one path per line. |
 
 Every repository of the project that the command checks out at the same relative place becomes the
 thread's checkout of it. `remove` is optional and runs before T3 Code removes whatever is left.
@@ -130,7 +130,7 @@ thread's checkout of it. `remove` is optional and runs before T3 Code removes wh
 What the commands can rely on, and what they must do:
 
 - **Checkouts are linked worktrees on the thread's branch.** Make each one with
-  `git worktree add` from the repository it belongs to, on `T3_WORKTREE_BRANCH`. T3 Code later
+  `git worktree add` from the repository it belongs to, on `EXODUS_WORKTREE_BRANCH`. T3 Code later
   removes, restores, and renames these through Git, so it refuses a clone or a checkout on another
   branch and the thread does not start.
 - **`create` can run more than once.** It runs again when a thread's folder has gone missing, by
@@ -151,7 +151,7 @@ so write it for the shell of the machine the project is on; this one is for `sh`
 ```json
 {
   "worktreeLayout": {
-    "create": "(git worktree add \"$T3_WORKTREE_PROJECT_PATH\" \"$T3_WORKTREE_BRANCH\" 2>/dev/null || git worktree add -b \"$T3_WORKTREE_BRANCH\" \"$T3_WORKTREE_PROJECT_PATH\" ${T3_WORKTREE_BASE:-HEAD}) && git -C \"$T3_WORKTREE_PROJECT_PATH\" submodule update --init"
+    "create": "(git worktree add \"$EXODUS_WORKTREE_PROJECT_PATH\" \"$EXODUS_WORKTREE_BRANCH\" 2>/dev/null || git worktree add -b \"$EXODUS_WORKTREE_BRANCH\" \"$EXODUS_WORKTREE_PROJECT_PATH\" ${EXODUS_WORKTREE_BASE:-HEAD}) && git -C \"$EXODUS_WORKTREE_PROJECT_PATH\" submodule update --init"
   }
 }
 ```
@@ -170,7 +170,7 @@ restored:
 ## Limits
 
 - One Git action runs in one repository. There is no commit or push across several at once.
-- Only the project folder's `t3.json` is read. Setup scripts and actions inside one of its
+- Only the project folder's `exodus.json` is read. Setup scripts and actions inside one of its
   repositories are not picked up.
 - The Diff pane's repository picker and the base branch field for a plain folder are on web and
   desktop only.

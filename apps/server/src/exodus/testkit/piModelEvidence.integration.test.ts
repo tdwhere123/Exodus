@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs artifact availability synchronously.
 import { expect, it } from "@effect/vitest";
-import { ChatAttachmentId, MessageId } from "@t3tools/contracts";
+import { ChatAttachmentId, MessageId } from "@exodus/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

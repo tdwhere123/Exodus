@@ -1,6 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import {
+  foreignSubprocessEnvironment,
+  modelSubprocessEnvironment,
+} from "@exodus/shared/testing/subprocessEnvironment";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -16,7 +20,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
-import { VcsProcessExitError, VcsProcessSpawnError } from "@t3tools/contracts";
+import { VcsProcessExitError, VcsProcessSpawnError } from "@exodus/contracts";
 import * as ProcessRunner from "../process/processRunner.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -593,5 +597,37 @@ describe("VcsProcess.run", () => {
       expect(result.stdoutTruncated).toBe(true);
       expect(Buffer.concat(chunks).toString()).toBe("x".repeat(131072) + "\0S final\0");
     }).pipe(provideLive),
+  );
+
+  it.effect("keeps host and ambient model credentials out of VCS subprocesses", () =>
+    Effect.gen(function* () {
+      const keys = [
+        ...Object.keys(foreignSubprocessEnvironment),
+        ...Object.keys(modelSubprocessEnvironment),
+      ];
+      const service = yield* VcsProcess.make;
+      const result = yield* service.run({
+        operation: "test.scrub-env",
+        command: process.execPath,
+        args: [
+          "-e",
+          `process.stdout.write(JSON.stringify(${JSON.stringify(keys)}.filter((key) => process.env[key] !== undefined)))`,
+        ],
+        cwd: process.cwd(),
+      });
+      expect(JSON.parse(result.stdout)).toEqual([]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(HostProcess.Environment, {
+            ...process.env,
+            ...foreignSubprocessEnvironment,
+            ...modelSubprocessEnvironment,
+          }),
+          ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
+          NodeServices.layer,
+        ),
+      ),
+    ),
   );
 });

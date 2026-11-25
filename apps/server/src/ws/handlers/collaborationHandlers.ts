@@ -1,4 +1,4 @@
-import { WS_METHODS, WorkflowRequestError } from "@t3tools/contracts";
+import { WS_METHODS, WorkflowRequestError } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { Rpc, RpcGroup } from "effect/rpc";

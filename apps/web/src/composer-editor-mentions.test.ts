@@ -1,5 +1,5 @@
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
-import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@exodus/contracts";
+import { serializeAssistantCitation } from "@exodus/shared/assistantCitations";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

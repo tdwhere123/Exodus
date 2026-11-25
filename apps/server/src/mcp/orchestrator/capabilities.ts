@@ -12,8 +12,8 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   resolveProjectProviderInstanceEnabled,
-} from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+} from "@exodus/contracts";
+import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -173,7 +173,7 @@ function providerConstraints(
   return constraints;
 }
 
-/** t3_thread_launch keeps a selection as given, so it can hold options its model does not have. */
+/** exodus_thread_launch keeps a selection as given, so it can hold options its model does not have. */
 function knownOptions(
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,

@@ -16,7 +16,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -42,8 +42,8 @@ import * as ProviderAdapterRegistry from "../../sessions/ProviderAdapterRegistry
 import * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../../threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 const instanceId = ProviderInstanceId.make("pi");
 const modelSelection = { instanceId, model: "pi-local" };

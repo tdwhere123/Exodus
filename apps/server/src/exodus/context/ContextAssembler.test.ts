@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
-import { BindingId, Revision, ToolId } from "@t3tools/contracts/exodus";
+import { ThreadId } from "@exodus/contracts";
+import { BindingId, Revision, ToolId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 
 import {

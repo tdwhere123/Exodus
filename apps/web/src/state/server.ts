@@ -8,16 +8,16 @@ import {
   type ServerLifecycleWelcomePayload,
   type ServerProvider,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
   type EnvironmentPresentation,
-} from "@t3tools/client-runtime/connection";
-import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
-import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
-import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
+} from "@exodus/client-runtime/connection";
+import { createServerEnvironmentAtoms } from "@exodus/client-runtime/state/server";
+import { createOutdatedServerUpdateCommand } from "@exodus/client-runtime/state/outdatedServerUpdate";
+import { createEnvironmentServerConfigsAtom } from "@exodus/client-runtime/state/shell";
+import { mergeWithDefaultKeybindings } from "@exodus/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

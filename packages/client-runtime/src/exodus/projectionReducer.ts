@@ -11,7 +11,7 @@ import type {
   DomainProjectionSubscribeRequest,
   ExecutionBindingProjection,
   ProjectionCursor,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 type DomainProjectionUpsert = Extract<DomainProjectionChange, { kind: "upsert" }>["entity"];
 type SnapshotPage = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;

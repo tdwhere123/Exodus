@@ -3,10 +3,10 @@ import {
   ProviderUploadFeedbackError,
   RpcClientId,
   WS_METHODS,
-} from "@t3tools/contracts";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
-import * as RelayClient from "@t3tools/shared/relayClient";
+} from "@exodus/contracts";
+import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
+import * as FeatureFlags from "@exodus/shared/FeatureFlags";
+import * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

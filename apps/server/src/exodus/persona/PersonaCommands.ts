@@ -11,7 +11,7 @@ import {
   type PersonaDocumentTooLargeError,
   type PersonaIntegrityError,
   type PersonaKindNotWritableError,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";

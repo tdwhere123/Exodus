@@ -1,9 +1,9 @@
-import type { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
-import type { BindingId } from "@t3tools/contracts/exodus";
+import type { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import type { BindingId } from "@exodus/contracts/exodus";
 import type * as Effect from "effect/Effect";
 
 /**
- * Sent by MCP clients that cannot defer tools themselves. The T3 MCP server then
+ * Sent by MCP clients that cannot defer tools themselves. The Exodus MCP server then
  * lists only a core set plus `tool_search`, which lists the rest on demand.
  */
 export const MCP_TOOL_EXPOSURE_HEADER = "t3-tool-exposure";

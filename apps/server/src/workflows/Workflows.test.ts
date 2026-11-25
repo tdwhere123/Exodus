@@ -1,8 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { ProjectId } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { ProjectId } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -2166,6 +2166,11 @@ it.effect("a step or sleep with an option it cannot read says which and what it 
 it("hooks of different workflows never share an id", () => {
   assert.notEqual(Workflows.hookId("a.b", "c"), Workflows.hookId("a", "b.c"));
   assert.equal(Workflows.hookId("inbound", "push"), "wf-inbound.push");
+});
+
+it("directs operators to Exodus home when workflows are off", () => {
+  assert.include(Workflows.OFF, "Exodus home (~/.exodus by default)");
+  assert.notInclude(Workflows.OFF, "~/.t3");
 });
 
 it.effect("a request to a hook starts a run, its retry is the same run, and a bad token none", () =>

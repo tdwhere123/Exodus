@@ -29,7 +29,7 @@ const outDirectory = values.out;
 const models = values.model ?? ["gpt-6.1-terra", "gpt-6-luna"];
 const skillFile =
   values.skill ??
-  NodePath.resolve(import.meta.dirname, "../../.agents/skills/t3-workflows/SKILL.md");
+  NodePath.resolve(import.meta.dirname, "../../.agents/skills/exodus-workflows/SKILL.md");
 // An agent is given the skill's body; the front matter only decides when it loads.
 const skill = NodeFS.readFileSync(skillFile, "utf8")
   .replace(/^---\n[\s\S]*?\n---\n/, "")
@@ -56,7 +56,7 @@ const decodeResponse = Schema.decodeUnknownSync(
 );
 
 const instructions = [
-  "You write workflow definitions files for T3 Code. This is everything you know about them:",
+  "You write workflow definitions files for Exodus. This is everything you know about them:",
   "",
   "<skill>",
   skill,

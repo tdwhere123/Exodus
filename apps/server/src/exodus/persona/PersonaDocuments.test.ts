@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@exodus/contracts";
 import {
   PERSONA_DOCUMENT_MAX_BYTES,
   PUBLIC_BASELINE_CONTENT,
@@ -8,7 +8,7 @@ import {
   ExecutionSnapshot,
   Revision,
   type PersonaDocumentWriteResult,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

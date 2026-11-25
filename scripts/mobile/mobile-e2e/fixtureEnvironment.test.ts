@@ -11,7 +11,7 @@ import {
   OrchestrationV2RunJson,
   OrchestrationV2RuntimeRequestJson,
   OrchestrationV2TurnItemJson,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 

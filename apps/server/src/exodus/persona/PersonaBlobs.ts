@@ -7,8 +7,8 @@ import {
   PersonaIntegrityError,
   type PersonaDocumentKind,
   type Revision,
-} from "@t3tools/contracts/exodus";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@exodus/contracts/exodus";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 

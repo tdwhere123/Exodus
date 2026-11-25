@@ -1,7 +1,7 @@
-import { ProviderDriverKind, type OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
-import { readToolOutputImage } from "@t3tools/shared/toolOutput";
+import { ProviderDriverKind, type OrchestrationV2TurnItem } from "@exodus/contracts";
+import { mcpToolPresentation } from "@exodus/provider-core/server/mcpToolPresentation";
+import { isWorkspaceImagePreviewPath } from "@exodus/shared/filePreview";
+import { readToolOutputImage } from "@exodus/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";

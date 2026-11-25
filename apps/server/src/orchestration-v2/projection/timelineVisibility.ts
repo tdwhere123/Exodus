@@ -8,8 +8,8 @@ import {
   type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
+} from "@exodus/contracts";
+import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
 import * as DateTime from "effect/DateTime";
 
 function messageIdForTurnItem(item: OrchestrationV2TurnItem): string | null {

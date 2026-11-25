@@ -25,8 +25,8 @@ import {
   RunId,
   WS_METHODS,
   WsRpcGroup,
-} from "@t3tools/contracts";
-import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@t3tools/contracts/exodus";
+} from "@exodus/contracts";
+import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

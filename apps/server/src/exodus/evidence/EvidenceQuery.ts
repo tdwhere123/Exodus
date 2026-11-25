@@ -3,8 +3,8 @@ import {
   EvidenceQueryResponse,
   WorkAttemptId,
   type EvidenceQueryRequest,
-} from "@t3tools/contracts/exodus";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+} from "@exodus/contracts/exodus";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

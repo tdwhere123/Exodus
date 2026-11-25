@@ -1,7 +1,7 @@
-import { ProviderDriverKind, type ChatAttachment, type MessageId } from "@t3tools/contracts";
-import type { ProviderAdapterV2TurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
-import type { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
-import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
+import { ProviderDriverKind, type ChatAttachment, type MessageId } from "@exodus/contracts";
+import type { ProviderAdapterV2TurnInput } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderHost } from "@exodus/provider-core/server/ProviderHost";
+import { providerMessageTextWithAttachmentPaths } from "@exodus/provider-core/server/attachmentPrompt";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 

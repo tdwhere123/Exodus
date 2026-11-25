@@ -14,7 +14,7 @@ import {
   type RunAttemptId,
   type RunId,
   ProjectId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import type { SchemaError } from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";

@@ -29,7 +29,7 @@ conversation or projectless sessions.
 - **Archive & skills:** tag `dsh-v1-final` (`archive/dsh-v1`) is historical
   reference only, not a requirement source. `.agents/skills/` holds
   `design-taste-frontend`, `redesign-skill`, and `soft-skill` (apply only after
-  F0 design approval), plus `test-t3-app` and `test-t3-mobile`.
+  F0 design approval), plus `test-exodus-app` and `test-exodus-mobile`.
 
 Required references before making changes:
 

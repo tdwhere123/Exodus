@@ -5,7 +5,7 @@ import {
   ProviderSessionId,
   ThreadId,
   ProviderSetupError,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,11 +15,11 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import type { ProviderAuthController } from "../../provider/credentials/ProviderAuthService.ts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as ModelManifest from "../../provider/catalog/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 const driver = ProviderDriverKind.make("codex");
 const personalId = ProviderInstanceId.make("codex_personal");

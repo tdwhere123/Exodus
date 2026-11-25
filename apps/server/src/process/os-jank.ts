@@ -1,4 +1,5 @@
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { isProtectedStatePath } from "@exodus/shared/devHome";
 import {
   buildEnvironmentCaptureCommand,
   extractEnvironmentValues,
@@ -10,13 +11,14 @@ import {
   resolveWindowsEnvironment,
   setWindowsPath,
   WindowsShellEnvironment,
-} from "@t3tools/shared/shell";
+} from "@exodus/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as CliError from "effect/cli/CliError";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the shared login shell probe runs synchronously through execFileSync.
@@ -32,7 +34,7 @@ function logPathHydrationWarning(message: string, error?: unknown): void {
 // __MISE_DIFF is mise's record of the PATH entries it added. It must travel
 // with the shell's PATH, or `mise x` can rebuild PATH behind a same-named
 // wrapper (`exec mise x claude -- claude`) that then re-runs itself forever.
-const LOGIN_SHELL_ENV_NAMES = ["PATH", "__MISE_DIFF", "JAVA_HOME", "T3CODE_FEATURE_FLAGS"] as const;
+const LOGIN_SHELL_ENV_NAMES = ["PATH", "__MISE_DIFF", "JAVA_HOME", "EXODUS_FEATURE_FLAGS"] as const;
 const LOGIN_SHELL_TIMEOUT = Duration.seconds(5);
 const SLOW_LOGIN_SHELL_TIMEOUT_MS = 20_000;
 
@@ -65,8 +67,8 @@ function applyLoginShellEnvironment(
     env.JAVA_HOME = shellEnvironment.JAVA_HOME;
   }
   // A headless server (systemd, launchd) reads no profile, yet flags belong where users export them.
-  if (env.T3CODE_FEATURE_FLAGS === undefined && shellEnvironment.T3CODE_FEATURE_FLAGS) {
-    env.T3CODE_FEATURE_FLAGS = shellEnvironment.T3CODE_FEATURE_FLAGS;
+  if (env.EXODUS_FEATURE_FLAGS === undefined && shellEnvironment.EXODUS_FEATURE_FLAGS) {
+    env.EXODUS_FEATURE_FLAGS = shellEnvironment.EXODUS_FEATURE_FLAGS;
   }
 }
 
@@ -249,17 +251,26 @@ export const expandHomePath = Effect.fn(function* (input: string) {
   return input;
 });
 
-export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
+export const resolveBaseDir = Effect.fn(function* (raw: string | undefined, useDevState = false) {
   const { join, resolve } = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const defaultHome = join(home, ".exodus");
-  if (!raw || raw.trim().length === 0) {
-    return defaultHome;
+  const isUnsafe = Effect.fn("resolveBaseDir.isUnsafe")(function* (baseDir: string) {
+    return (
+      (yield* isProtectedStatePath(baseDir, home)) ||
+      (yield* isProtectedStatePath(join(baseDir, "userdata"), home)) ||
+      (useDevState && (yield* isProtectedStatePath(join(baseDir, "dev"), home)))
+    );
+  });
+  if (raw?.trim()) {
+    const resolved = resolve(yield* expandHomePath(raw.trim()));
+    if (!(yield* isUnsafe(resolved))) return resolved;
   }
-  const resolved = resolve(yield* expandHomePath(raw.trim()));
-  // A parent T3 process can inject T3CODE_HOME=~/.t3; never select that userdata.
-  if (resolved === resolve(join(home, ".t3"))) {
-    return defaultHome;
+  if (yield* isUnsafe(defaultHome)) {
+    return yield* new CliError.UserError({
+      cause: defaultHome,
+      userMessage: "The default Exodus home is unsafe. Select an isolated --base-dir.",
+    });
   }
-  return resolved;
+  return defaultHome;
 });

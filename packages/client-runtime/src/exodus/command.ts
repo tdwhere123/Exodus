@@ -2,7 +2,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { CommandEnvelope, EXODUS_WS_METHODS, RequestId } from "@t3tools/contracts/exodus";
+import { CommandEnvelope, EXODUS_WS_METHODS, RequestId } from "@exodus/contracts/exodus";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";

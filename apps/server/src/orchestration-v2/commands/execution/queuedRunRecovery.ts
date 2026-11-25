@@ -16,11 +16,11 @@ import {
   type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import type { IdAllocatorV2, IdAllocatorV2Error } from "@t3tools/provider-core/server/IdAllocator";
-import { notificationTurnItem } from "@t3tools/provider-core/server/notification";
-import type { ProviderAdapterV2 } from "@t3tools/provider-core/server/ProviderAdapter";
-import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/contracts";
+import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
+import { notificationTurnItem } from "@exodus/provider-core/server/notification";
+import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
+import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

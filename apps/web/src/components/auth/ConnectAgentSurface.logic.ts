@@ -3,8 +3,8 @@ import {
   type AuthMcpApprovalDetails,
   type AuthMcpClientAccess,
   parseMcpApprovalCode,
-} from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+} from "@exodus/contracts";
+import { isLoopbackHost } from "@exodus/shared/preview";
 
 /**
  * The picker's access: the user's choice, else Auto for a typed code, else Read only, since

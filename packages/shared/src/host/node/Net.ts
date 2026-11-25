@@ -39,7 +39,7 @@ export interface NetServiceShape {
 }
 
 export class NetService extends Context.Service<NetService, NetServiceShape>()(
-  "@t3tools/shared/host/node/Net/NetService",
+  "@exodus/shared/host/node/Net/NetService",
 ) {}
 
 /** @public */

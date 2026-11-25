@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Net from "@t3tools/shared/Net";
+import * as Net from "@exodus/shared/Net";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -154,6 +154,14 @@ it.effect("preserves installed status after probes and cleans failed agent activ
       expect(failed.stdout).toMatch(/^\[truncated\]/);
       expect(failed.stderr).toBe(failed.stdout.trim());
       expect(failed.stderr).toMatch(/PANIC: emulator SDK is broken$/);
+      expect(
+        commandArgs.some((args) =>
+          args.some((arg) => arg.includes(`$HOME/.exodus/device/hosts/${owners[0]}`)),
+        ),
+      ).toBe(true);
+      expect(
+        commandArgs.every((args) => args.every((arg) => !arg.includes("$HOME/.t3/device/hosts/"))),
+      ).toBe(true);
     }
     yield* host.platformAvailability("ios");
     expect((yield* host.summary).hubInstalled).toBe(true);

@@ -1,4 +1,4 @@
-import { IDLE_COMPACTION_TEXT, type ThreadId } from "@t3tools/contracts";
+import { IDLE_COMPACTION_TEXT, type ThreadId } from "@exodus/contracts";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 

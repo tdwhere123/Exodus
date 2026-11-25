@@ -6,7 +6,7 @@ import type {
   SourceAuthor,
   SourceRef,
   ToolId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import type * as Effect from "effect/Effect";
 
 export interface PersonaContextMaterial {

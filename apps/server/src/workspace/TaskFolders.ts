@@ -9,13 +9,13 @@ import {
   type ThreadId,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
-  T3_PROJECT_FILE_NAME,
-} from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@t3tools/shared/git";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
+  EXODUS_PROJECT_FILE_NAME,
+} from "@exodus/contracts";
+import { resolveProjectSettings } from "@exodus/shared/projectSettings";
+import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@exodus/shared/git";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
+import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -179,7 +179,7 @@ export class TaskFolders extends Context.Service<
       readonly recreate: (checkout: TaskFolderCheckout) => Effect.Effect<void, E>;
     }) => Effect.Effect<void, TaskFolderError | E>;
   }
->()("t3/workspace/TaskFolders") {}
+>()("@exodus/server/workspace/TaskFolders") {}
 
 const isTaskFolderError = Schema.is(TaskFolderError);
 
@@ -288,10 +288,10 @@ const make = Effect.gen(function* () {
     (cause: unknown): TaskFolderError =>
       new TaskFolderError({ operation, detail: `${prefix}: ${failureDetail(cause)}`, cause });
 
-  // A project that lays its own thread folder out says so in its `t3.json`.
+  // A project that lays its own thread folder out says so in its `exodus.json`.
   const worktreeLayout = (projectRoot: string) =>
-    fileSystem.readFileString(path.join(projectRoot, T3_PROJECT_FILE_NAME)).pipe(
-      Effect.map((contents) => parseT3ProjectFile(contents)?.worktreeLayout ?? null),
+    fileSystem.readFileString(path.join(projectRoot, EXODUS_PROJECT_FILE_NAME)).pipe(
+      Effect.map((contents) => parseExodusProjectFile(contents)?.worktreeLayout ?? null),
       Effect.orElseSucceed(() => null),
     );
   // One at a time per project: the commands share the project folder, and its workspace files.
@@ -313,15 +313,14 @@ const make = Effect.gen(function* () {
           args: onWindows ? ["/d", "/s", "/c", command] : ["-c", command],
           cwd: taskFolder.projectRoot,
           env: {
-            ...hostEnvironment,
             // A `GIT_DIR` the server inherited would point the command's Git at another repository.
             ...VcsProcess.unsetInheritedRepositoryEnv(hostEnvironment, hostPlatform),
-            T3_PROJECT_ROOT: taskFolder.projectRoot,
-            T3_WORKTREE_ROOT: taskFolder.root,
-            T3_WORKTREE_PROJECT_PATH: taskFolder.projectPath,
-            T3_WORKTREE_BRANCH: branch,
-            T3_WORKTREE_BASE: baseBranch ?? "",
-            T3_WORKTREE_REPOSITORIES: repositories.join("\n"),
+            EXODUS_PROJECT_ROOT: taskFolder.projectRoot,
+            EXODUS_WORKTREE_ROOT: taskFolder.root,
+            EXODUS_WORKTREE_PROJECT_PATH: taskFolder.projectPath,
+            EXODUS_WORKTREE_BRANCH: branch,
+            EXODUS_WORKTREE_BASE: baseBranch ?? "",
+            EXODUS_WORKTREE_REPOSITORIES: repositories.join("\n"),
           },
           timeoutMs: LAYOUT_COMMAND_TIMEOUT_MS,
         })

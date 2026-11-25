@@ -3,7 +3,7 @@ import {
   latestRootProviderFailure,
   runRanAfter,
   usageLimitBlockedRun,
-} from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/orchestrationV2ThreadError";
 import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -14,9 +14,9 @@ import {
   type ProviderInstanceId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { outputRequestProblem } from "../../policy/messages/runOutput.ts";
-import { isSlashCommand } from "@t3tools/shared/composerTrigger";
+import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -34,7 +34,7 @@ import {
   isRestartContinuationSource,
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import {
   threadShellFromProjection,
   type ProjectionStoreV2,

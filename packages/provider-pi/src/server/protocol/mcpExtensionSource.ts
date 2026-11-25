@@ -1,30 +1,28 @@
 import {
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
-} from "@t3tools/provider-core/server/mcpSession";
+} from "@exodus/provider-core/server/mcpSession";
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/runtimeInstructions";
 import { canonicalizeToolId, makeIsToolAllowed } from "../execution/toolCeiling.ts";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 
-export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
+export const PI_T3_MCP_EXTENSION_FILENAME = "pi-exodus-mcp-extension.ts";
 
-export const T3_MCP_URL_ENV = "T3_MCP_URL";
-export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
-export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
-export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
-export const T3_PI_TOOL_CEILING_ENV = "T3_PI_TOOL_CEILING";
-export const T3_PI_REQUIRE_MCP_ENV = "T3_PI_REQUIRE_MCP";
-export const T3_PI_REQUIRE_GUARD_ENV = "T3_PI_REQUIRE_GUARD";
-export const T3_PI_ALLOWED_SKILLS_ENV = "T3_PI_ALLOWED_SKILLS";
-export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
+export const EXODUS_MCP_URL_ENV = "EXODUS_MCP_URL";
+export const EXODUS_MCP_BEARER_ENV = "EXODUS_MCP_BEARER_TOKEN";
+export const EXODUS_PI_RUNTIME_MODE_ENV = "EXODUS_PI_RUNTIME_MODE";
+export const EXODUS_PI_MCP_EXTENSION_PATH_ENV = "EXODUS_PI_MCP_EXTENSION_PATH";
+export const EXODUS_PI_TOOL_CEILING_ENV = "EXODUS_PI_TOOL_CEILING";
+export const EXODUS_PI_REQUIRE_MCP_ENV = "EXODUS_PI_REQUIRE_MCP";
+export const EXODUS_PI_REQUIRE_GUARD_ENV = "EXODUS_PI_REQUIRE_GUARD";
+export const EXODUS_PI_ALLOWED_SKILLS_ENV = "EXODUS_PI_ALLOWED_SKILLS";
+export const PI_T3_SERVICE_TIER_COMMAND = "exodus-service-tier";
 
 const PERSONA_SELF_WRITE_TOOL_IDS = [
-  "mcp__t3-code__update_self_agreement",
-  "mcp__t3-code__update_self_habits",
-  "mcp__t3_code__update_self_agreement",
-  "mcp__t3_code__update_self_habits",
+  "mcp__exodus__update_self_agreement",
+  "mcp__exodus__update_self_habits",
 ] as const;
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -37,15 +35,15 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { Type } from "typebox";
 
-const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
-const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
-const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
-const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
-const TOOL_CEILING_ENV = ${JSON.stringify(T3_PI_TOOL_CEILING_ENV)};
-const REQUIRE_MCP_ENV = ${JSON.stringify(T3_PI_REQUIRE_MCP_ENV)};
-const REQUIRE_GUARD_ENV = ${JSON.stringify(T3_PI_REQUIRE_GUARD_ENV)};
-const ALLOWED_SKILLS_ENV = ${JSON.stringify(T3_PI_ALLOWED_SKILLS_ENV)};
-const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
+const URL_ENV = ${JSON.stringify(EXODUS_MCP_URL_ENV)};
+const TOKEN_ENV = ${JSON.stringify(EXODUS_MCP_BEARER_ENV)};
+const RUNTIME_MODE_ENV = ${JSON.stringify(EXODUS_PI_RUNTIME_MODE_ENV)};
+const EXTENSION_PATH_ENV = ${JSON.stringify(EXODUS_PI_MCP_EXTENSION_PATH_ENV)};
+const TOOL_CEILING_ENV = ${JSON.stringify(EXODUS_PI_TOOL_CEILING_ENV)};
+const REQUIRE_MCP_ENV = ${JSON.stringify(EXODUS_PI_REQUIRE_MCP_ENV)};
+const REQUIRE_GUARD_ENV = ${JSON.stringify(EXODUS_PI_REQUIRE_GUARD_ENV)};
+const ALLOWED_SKILLS_ENV = ${JSON.stringify(EXODUS_PI_ALLOWED_SKILLS_ENV)};
+const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(EXODUS_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(PERSONA_SELF_WRITE_TOOL_IDS)});
@@ -251,7 +249,7 @@ function createMcpClient(endpoint: string, token: string) {
         {
           protocolVersion: PROTOCOL,
           capabilities: {},
-          clientInfo: { name: "t3-pi-mcp", version: "1.0.0" },
+          clientInfo: { name: "exodus-pi-mcp", version: "1.0.0" },
         },
         signal,
       );
@@ -292,7 +290,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const allowedSkills = configuredSkills === undefined ? undefined : JSON.parse(configuredSkills);
   if (env(REQUIRE_MCP_ENV) === "1" && (!endpoint?.trim() || !token?.trim())) {
     // Pi logs extension factory and lifecycle failures and can keep running.
-    process.stderr.write("Authorized Pi execution requires the T3 MCP endpoint and bearer token.\\n");
+    process.stderr.write("Authorized Pi execution requires the Exodus MCP endpoint and bearer token.\\n");
     process.exit(1);
   }
   const ceiling = env(TOOL_CEILING_ENV);
@@ -308,7 +306,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     projectTrustChecked = true;
     if (ctx.isProjectTrusted() || process.argv.some((arg) => arg === "--no-approve" || arg === "-na")) return;
     ctx.ui.notify(
-      \`Pi did not load project settings, extensions, skills, prompts, MCP servers or system prompt files for \${ctx.cwd} because the folder is not trusted. To load them, run the configured Pi binary there with the same PI_CODING_AGENT_DIR (if set), trust the folder or its parent with /trust, then start a new thread in that same worktree. To trust every project, add --approve to Pi's launch arguments in T3 Code settings; to keep them off without this notice, add --no-approve.\`,
+      \`Pi did not load project settings, extensions, skills, prompts, MCP servers or system prompt files for \${ctx.cwd} because the folder is not trusted. To load them, run the configured Pi binary there with the same PI_CODING_AGENT_DIR (if set), trust the folder or its parent with /trust, then start a new thread in that same worktree. To trust every project, add --approve to Pi's launch arguments in Exodus settings; to keep them off without this notice, add --no-approve.\`,
       "warning",
     );
   });
@@ -355,7 +353,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Only a tier the active model advertises is sent; Standard sends none.
   let serviceTier: string | undefined;
   pi.registerCommand(SERVICE_TIER_COMMAND, {
-    description: "Set the service tier T3 Code sends with provider requests",
+    description: "Set the service tier Exodus sends with provider requests",
     handler: async (args) => {
       serviceTier = args.trim() || undefined;
     },
@@ -436,14 +434,14 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       { signal: ctx.signal },
     );
     if (!approved) {
-      return { block: true, reason: \`\${event.toolName} was declined in T3 Code.\` };
+      return { block: true, reason: \`\${event.toolName} was declined in Exodus.\` };
     }
   });
 
   if (endpoint === undefined || token === undefined) {
     pi.on("session_start", async (_event, ctx) => {
       ctx.ui.notify(
-        "t3-code MCP unavailable: T3_MCP_URL or T3_MCP_BEARER_TOKEN is missing.",
+        "exodus MCP unavailable: ${EXODUS_MCP_URL_ENV} or ${EXODUS_MCP_BEARER_ENV} is missing.",
         "warning",
       );
     });
@@ -454,74 +452,48 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // bridge as the credential owner: mcp.json overrides native registrations.
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
   const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
-  const ALIAS_PREFIX = "mcp__t3_code__";
+  const TOOL_PREFIX = "mcp__exodus__";
   let deferOptionalTools = supportsExposure;
   const isDeferred = (name: string) => deferOptionalTools && !directTools.has(name);
-  // An alias follows its public tool: gone when --exclude-tools removed it,
-  // off while a direct one is off.
-  const followsPublicTool = (
-    name: string,
-    registered: ReadonlySet<string>,
-    active: ReadonlyArray<string>,
-  ) => {
-    const publicName = canonicalizeToolId(ALIAS_PREFIX + name);
-    return allows(publicName) && registered.has(publicName) &&
-      (isDeferred(name) || active.includes(publicName));
-  };
   let catalog: ReadonlyArray<McpTool> = [];
 
   const client = createMcpClient(endpoint, token);
   let started: Promise<void> | undefined;
 
   const registerTools = () => {
-    // Preserve public names for saved loadouts and tool selectors. The alias,
-    // Pi's own MCP name for T3, reserves it against Pi's configured MCP servers.
-    // model-only keeps it out of codemode; it hides its own declaration.
-    const prefixes = supportsExposure ? ["mcp__t3-code__", ALIAS_PREFIX] : ["mcp__t3-code__"];
     readOnlyMcpTools.clear();
     registeredPersonaTools.clear();
     for (const tool of catalog) {
       const name = tool.name;
-      for (const prefix of prefixes) {
-        const toolName = \`\${prefix}\${name}\`;
-        if (PERSONA_SELF_WRITE_TOOLS.has(toolName)) registeredPersonaTools.add(toolName);
-        if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(toolName);
-        const isAlias = prefix === ALIAS_PREFIX;
-        const exposure = isAlias ? "model-only" : isDeferred(name) ? "deferred" : "direct";
-        pi.registerTool({
-          name: toolName,
-          label: name,
-          description: tool.description ?? name,
-          parameters: jsonSchemaToTypebox(tool.inputSchema),
-          ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
-          ...(supportsExposure ? { exposure } : {}),
-          ...(isAlias ? { prepareLoadout: () => ({ hiddenDeclarations: [toolName] }) } : {}),
-          async execute(_toolCallId, params, signal) {
-            // Another extension may switch the public tool off after reconciliation.
-            if (
-              isAlias &&
-              !followsPublicTool(name, new Set(pi.getAllTools().map((tool) => tool.name)), pi.getActiveTools())
-            ) {
-              return { content: [{ type: "text", text: \`Tool \${toolName} not found\` }], details: {}, isError: true };
-            }
-            const result = await client.callTool(
-              name,
-              (params ?? {}) as Record<string, unknown>,
-              signal,
-            );
-            const content = mcpModelContent(result);
-            if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
-              content.push({ type: "text", text: "MCP tool t3-code/" + name + " returned an error" });
-            }
-            return {
-              content,
-              structuredContent: mcpScriptResult(result),
-              details: { server: "t3-code", tool: name },
-              ...(isMcpToolError(result) ? { isError: true } : {}),
-            };
-          },
-        });
-      }
+      const toolName = \`\${TOOL_PREFIX}\${name}\`;
+      if (PERSONA_SELF_WRITE_TOOLS.has(toolName)) registeredPersonaTools.add(toolName);
+      if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(toolName);
+      const exposure = isDeferred(name) ? "deferred" : "direct";
+      pi.registerTool({
+        name: toolName,
+        label: name,
+        description: tool.description ?? name,
+        parameters: jsonSchemaToTypebox(tool.inputSchema),
+        ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
+        ...(supportsExposure ? { exposure } : {}),
+        async execute(_toolCallId, params, signal) {
+          const result = await client.callTool(
+            name,
+            (params ?? {}) as Record<string, unknown>,
+            signal,
+          );
+          const content = mcpModelContent(result);
+          if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
+            content.push({ type: "text", text: "MCP tool exodus/" + name + " returned an error" });
+          }
+          return {
+            content,
+            structuredContent: mcpScriptResult(result),
+            details: { server: "exodus", tool: name },
+            ...(isMcpToolError(result) ? { isError: true } : {}),
+          };
+        },
+      });
     }
   };
 
@@ -530,7 +502,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const attempt = (async () => {
       const signal = AbortSignal.timeout(10_000);
       await client.connect(signal);
-      catalog = (await client.listTools(signal)).filter((tool) => allows(ALIAS_PREFIX + tool.name));
+      catalog = (await client.listTools(signal)).filter((tool) => allows(TOOL_PREFIX + tool.name));
       registerTools();
     })();
     started = attempt;
@@ -541,7 +513,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   };
 
   // CLI extensions load before builtins, and Pi keeps the first registration
-  // of a tool name. Register now so the bridge owns the T3 namespace even when
+  // of a tool name. Register now so the bridge owns the Exodus namespace even when
   // mcp.json configures it; retry a failed connection at session_start.
   if (requiresGuard) {
     try {
@@ -563,25 +535,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     deferOptionalTools = hasToolSearch;
     if (exposureChanged) registerTools();
     // Completion gateways can silently drop calls to undeclared tools named
-    // in history or guidance. Eagerly load T3 schemas, including after tree
+    // in history or guidance. Eagerly load Exodus schemas, including after tree
     // restores, while retaining deferred exposure for Pi's allowlist rules.
     // Pi still applies --tools/--exclude-tools to this active loadout.
     const required = [
       ...(hasToolSearch ? ["tool_search"] : []),
-      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
+      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => TOOL_PREFIX + tool.name) : []),
     ];
     const current = pi.getActiveTools();
     const missing = required.filter((name) => !current.includes(name));
     if (missing.length > 0) pi.setActiveTools([...current, ...missing]);
-    // An alias is callable only while active.
-    const registered = new Set(pi.getAllTools().map((tool) => tool.name));
-    const loaded = pi.getActiveTools();
-    const aliases = catalog
-      .filter((tool) => registered.has(ALIAS_PREFIX + tool.name) && followsPublicTool(tool.name, registered, loaded))
-      .map((tool) => ALIAS_PREFIX + tool.name);
-    const kept = loaded.filter((name) => !name.startsWith(ALIAS_PREFIX) || aliases.includes(name));
-    const added = aliases.filter((name) => !loaded.includes(name));
-    if (added.length > 0 || kept.length !== loaded.length) pi.setActiveTools([...kept, ...added]);
   };
 
   // Tree navigation restores its saved loadout after session_start.
@@ -593,7 +556,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       await ensureStarted();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      ctx.ui.notify(\`t3-code MCP unavailable: \${message}\`, "warning");
+      ctx.ui.notify(\`exodus MCP unavailable: \${message}\`, "warning");
     }
   });
 
@@ -622,7 +585,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const sections = event.systemPromptOptions?.sections;
     const useSections = sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined;
     const assembled = useSections ? undefined : { systemPrompt: event.systemPrompt + "\\n\\n" + extra };
-    if (useSections) sections.t3_code_orchestration = extra;
+    if (useSections) sections.exodus_orchestration = extra;
     if (deliveryId !== undefined) {
       const response = await contextRequest(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, deliveryId);
       if (response.status !== 204) throw new Error("Exodus Run context acknowledgement failed.");

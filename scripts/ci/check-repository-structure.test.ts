@@ -713,8 +713,6 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         },
       ],
       forbiddenIds: {
-        roots: ["apps"],
-        includeExtensions: [".ts"],
         rules: [{ id: "test-token", pattern: "\\bCARD_ID_TEST\\b" }],
       },
     });
@@ -785,6 +783,455 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         `apps/server/src/${pathTokenC}/mod.ts`,
       ].sort(),
     );
+  });
+
+  it("rejects reintroduction of retired T3 MCP prefixes, prompt tags, env vars, and metric names", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      forbiddenIds: { rules: Array<{ id: string }> };
+    };
+    const namingRuleIds = [
+      "legacy-t3tools-scope",
+      "legacy-mcp-t3-code-prefix",
+      "legacy-t3-code-prompt-tag",
+      "legacy-t3-env-prefix",
+      "legacy-t3-mcp-tool-name",
+      "legacy-t3-metric-name",
+    ];
+    expect(livePolicy.forbiddenIds.rules.map((rule) => rule.id)).toEqual(
+      expect.arrayContaining(namingRuleIds),
+    );
+
+    const mcpHyphen = ["mcp__", "t3-code", "__"].join("");
+    const mcpUnderscore = ["mcp__", "t3_code", "__"].join("");
+    const promptTag = ["<", "t3_code_", "instructions>"].join("");
+    const t3codeEnv = ["T3", "CODE", "_HOME"].join("");
+    const t3mcpEnv = ["T3", "_MCP", "_TOKEN"].join("");
+    const t3piEnv = ["T3", "_PI", "_HOME"].join("");
+    const viteT3codeEnv = ["VITE", "T3CODE", "RELAY_URL"].join("_");
+    const expoT3codeEnv = ["EXPO_PUBLIC", "T3CODE", "RELEASES_PAGE_URL"].join("_");
+    const expoT3Env = ["EXPO_PUBLIC", "T3", "RENDER_COUNTER"].join("_");
+    const t3TestEnv = ["T3", "TEST", "ORIGIN"].join("_");
+    const mcpToolName = ["t3", "thread", "read"].join("_");
+    const metricCall = ["Metric.", "counter(", '"', "t3_", 'rpc_requests_total"'].join("");
+
+    using fixture = createFixture({
+      "apps/server/src/clean.ts": [
+        "export const home = process.env.EXODUS_HOME;",
+        'export const tool = "mcp__exodus__delegate_task";',
+        'export const tag = "<exodus_instructions>";',
+        'export const metric = Metric.counter("exodus_rpc_requests_total");',
+      ].join("\n"),
+      "apps/server/src/dirty.ts": [
+        `export const hyphen = "${mcpHyphen}";`,
+        `export const underscore = "${mcpUnderscore}";`,
+        `export const tag = "${promptTag}";`,
+        `export const t3code = "${t3codeEnv}";`,
+        `export const t3mcp = "${t3mcpEnv}";`,
+        `export const t3pi = "${t3piEnv}";`,
+        `export const viteT3code = "${viteT3codeEnv}";`,
+        `export const expoT3code = "${expoT3codeEnv}";`,
+        `export const expoT3 = "${expoT3Env}";`,
+        `export const t3Test = "${t3TestEnv}";`,
+        `export const mcpTool = "${mcpToolName}";`,
+        `export const metric = ${metricCall};`,
+      ].join("\n"),
+    });
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    const namingFindings = report.findings.filter((f) => f.rule === "forbidden-ids");
+    expect(namingFindings.every((f) => f.file === "apps/server/src/dirty.ts")).toBe(true);
+    expect(namingFindings.some((f) => f.file === "apps/server/src/clean.ts")).toBe(false);
+    expect(namingFindings.map((f) => f.ruleId).sort()).toEqual(
+      [
+        "legacy-mcp-t3-code-prefix",
+        "legacy-mcp-t3-code-prefix",
+        "legacy-t3-code-prompt-tag",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-mcp-tool-name",
+        "legacy-t3-metric-name",
+      ].sort(),
+    );
+    expect(
+      namingFindings
+        .filter((f) => f.ruleId === "legacy-t3-env-prefix")
+        .map((f) => f.details?.token),
+    ).toEqual(expect.arrayContaining([expoT3codeEnv, expoT3Env, t3TestEnv]));
+  });
+
+  it("checks tracked root configuration and live docs around the historical ledger", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      scan: unknown;
+      forbiddenIds: unknown;
+    };
+    const packageName = ["@t3tools", "/shared"].join("");
+    const serviceContext = ["T3", "SERVICE_LAUNCHER_CONTEXT"].join("_");
+    const serviceUnit = ["T3", "BOOT_SERVICE_UNIT"].join("_");
+    const scenario = ["T3", "SCENARIO_APP_DIR"].join("_");
+    const context = ["<", "t3", "_context>"].join("");
+    const mcpToolName = ["t3", "thread", "read"].join("_");
+    const preservedBaselineRow = `| \`apps/server/src/cli/browser.ts\`, \`cli/config.ts\` | \`EXODUS_HOME\` then \`${["T3CODE", "HOME"].join("_")}\` then \`~/.exodus\` | CLI serve / browser open | \`cli/config.test.ts\` |`;
+    const newTableRow = `| new-file.ts | calls ${mcpToolName} | runtime | test |`;
+    using fixture = createFixture({
+      ".env.example": `${serviceContext}=example\n`,
+      ".pnpmfile.cjs": `module.exports = { retired: "${packageName}" };\n`,
+      "tsconfig.base.json": JSON.stringify({ compilerOptions: { paths: { [packageName]: [] } } }),
+      "pnpm-lock.yaml": `packages:\n  ${packageName}: {}\n`,
+      "root-guide.txt": `Set ${serviceUnit} here.\n`,
+      ".vite-hooks/pre-commit": `vp staged\n${mcpToolName}\n`,
+      "docs/user/install.md": `Set ${scenario} here.\n`,
+      "docs/handbook/fork-baseline.md": [
+        "# Fork baseline",
+        `See ${packageName}.`,
+        "## Change ledger",
+        "### B0 — local isolation",
+        preservedBaselineRow,
+        `Closed on (\`0123456789abcdef0123456789abcdef01234567\`) mentioning ${packageName}.`,
+        `Ordinary non-SHA prose under B0 calling ${mcpToolName}.`,
+        "```md",
+        "## Example heading inside the historical section",
+        `| \`b.ts\` | ${serviceUnit} | x | y |`,
+        "```",
+        newTableRow,
+        "### B14 — naming unification",
+        `| \`c.ts\` | ${packageName} | x | y |`,
+        "## Current behavior",
+        `Use ${context}.`,
+      ].join("\n"),
+    });
+    runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
+    NodeFS.chmodSync(NodePath.join(fixture.root, ".vite-hooks/pre-commit"), 0o755);
+    runGitInFixture(fixture.root, ["add", "root-guide.txt", ".vite-hooks/pre-commit"]);
+    const policy = fixture.writePolicy({
+      scan: livePolicy.scan,
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: policy,
+      checkMergeBase: false,
+    });
+    expect(report.findings.map(({ file, line }) => [file, line]).sort()).toEqual(
+      [
+        [".env.example", 1],
+        [".pnpmfile.cjs", 1],
+        [".vite-hooks/pre-commit", 2],
+        ["docs/handbook/fork-baseline.md", 10],
+        ["docs/handbook/fork-baseline.md", 12],
+        ["docs/handbook/fork-baseline.md", 14],
+        ["docs/handbook/fork-baseline.md", 16],
+        ["docs/handbook/fork-baseline.md", 2],
+        ["docs/handbook/fork-baseline.md", 6],
+        ["docs/handbook/fork-baseline.md", 7],
+        ["docs/user/install.md", 1],
+        ["pnpm-lock.yaml", 2],
+        ["root-guide.txt", 1],
+        ["tsconfig.base.json", 1],
+      ].sort(),
+    );
+  });
+
+  it("scans ndjson fixtures, VITE_T3CODE env, retired MCP tool names, specs, active plans, and excludes completion/gitignore files", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      scan: unknown;
+      forbiddenIds: unknown;
+    };
+    const viteT3codeEnv = ["VITE", "T3CODE", "RELAY_URL"].join("_");
+    const mcpToolName = ["t3", "thread", "read"].join("_");
+    const cardId = "B14";
+    const t3SshSecret = ["T3", "SSH", "AUTH", "SECRET"].join("_");
+    const t3EvalEnv = ["T3", "EVAL", "PORT"].join("_");
+    const t3E2eEnv = ["T3", "E2E", "MODE"].join("_");
+    const t3UninstallEnv = ["T3", "UNINSTALL", "RUNTIME"].join("_");
+    const t3SetEnv = ["T3", "SET"].join("_");
+    const t3PathEnv = ["T3", "PATH"].join("_");
+    const bareMcpName = ["'", "t3", "-code", "'"].join("");
+    const t3toolsScope = ["@", "t3tools", "/"].join("");
+    const preservedB1Line = `  - 单元测试（分包串行）：24 个未改包在 \`3345186\` 全绿 + 5 个修复包在 \`0a54447\` 全绿（\`${t3toolsScope}evals\` 496/496、\`${t3toolsScope}client-runtime\` 2424/2424、\`${t3toolsScope}mobile\` 3735/3735、\`${t3toolsScope}web\` unit 5810/5810、\`apps/server\` 479 文件 7167/7167 通过、17 条主机/平台条件跳过）。`;
+    const preservedB14AuditLine = `  - 包名残留检查：\`git grep '${t3toolsScope}'\` 除上述行级历史/审计豁免外为 0 命中；`;
+    const acceptanceFile = ".do-it/plans/acceptance.md";
+    const acceptanceRow = NodeFS.readFileSync(
+      new URL(`../../${acceptanceFile}`, import.meta.url),
+      "utf8",
+    )
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("| S35 "));
+    expect(acceptanceRow).toBeDefined();
+    using fixture = createFixture({
+      ".gitignore": "*.ignored.md\n.do-it/worklog/\n",
+      "apps/server/src/replay.ndjson": `{"tool":"${mcpToolName}"}\n`,
+      "apps/server/src/mcp/server.ts": `export const name = ${bareMcpName};\n`,
+      "packages/shared/src/appearance/themePalettes.ts": `export const id = ${bareMcpName};\n`,
+      "packages/shared/src/host/process/subprocessEnvironment.ts": `export const stripped = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
+      "apps/server/src/env-leak.ts": `export const leaked = ["${t3SshSecret}", "${t3EvalEnv}", "${t3E2eEnv}", "${t3UninstallEnv}", "${t3SetEnv}", "${t3PathEnv}"];\n`,
+      ".do-it/specs/architecture.md": `Set ${viteT3codeEnv} here.\nCall ${mcpToolName}.\nCard ${cardId} stays in specs.\n`,
+      ".do-it/plans/backend/B5-active.md": `Active plan must not use ${viteT3codeEnv} or ${mcpToolName}.\n`,
+      ".do-it/plans/backend/B1-pi-only-runtime.md": [
+        "# B1",
+        "Active spec line.",
+        "## 完成记录",
+        preservedB1Line,
+        `Use ${mcpToolName} here.`,
+      ].join("\n"),
+      ".do-it/plans/backend/B14-exodus-naming-unification.md": [
+        preservedB14AuditLine,
+        `Use ${mcpToolName} in the next step.`,
+        `${preservedB14AuditLine} ${mcpToolName}`,
+      ].join("\n"),
+      [acceptanceFile]: `${acceptanceRow}\n${acceptanceRow} ${mcpToolName}\n`,
+      ".do-it/worklog/notes.md": `Worklog mentions ${mcpToolName}.\n`,
+      "docs/scratch.ignored.md": `Ignored doc mentions ${mcpToolName}.\n`,
+    });
+    runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
+    runGitInFixture(fixture.root, ["add", ".gitignore", "apps/server/src/replay.ndjson"]);
+    const policy = fixture.writePolicy({
+      scan: livePolicy.scan,
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: policy,
+      checkMergeBase: false,
+      env: {},
+    });
+    expect(report.ok).toBe(false);
+    const namingFindings = report.findings.filter((f) => f.rule === "forbidden-ids");
+    expect(
+      namingFindings.some(
+        (f) => f.file === "apps/server/src/replay.ndjson" && f.ruleId === "legacy-t3-mcp-tool-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/mcp/server.ts" &&
+          f.ruleId === "legacy-t3-code-mcp-server-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some((f) => f.file === "packages/shared/src/appearance/themePalettes.ts"),
+    ).toBe(false);
+    expect(
+      namingFindings.some(
+        (f) => f.file === "packages/shared/src/host/process/subprocessEnvironment.ts",
+      ),
+    ).toBe(false);
+    expect(
+      namingFindings
+        .filter(
+          (f) => f.file === "apps/server/src/env-leak.ts" && f.ruleId === "legacy-t3-env-prefix",
+        )
+        .map((f) => f.details?.token),
+    ).toEqual([t3SshSecret, t3EvalEnv, t3E2eEnv, t3UninstallEnv, t3SetEnv, t3PathEnv]);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".do-it/specs/architecture.md" &&
+          f.ruleId === "legacy-t3-env-prefix" &&
+          f.details?.token === viteT3codeEnv,
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === ".do-it/specs/architecture.md" && f.ruleId === "legacy-t3-mcp-tool-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === ".do-it/specs/architecture.md" && f.ruleId === "backend-card-id",
+      ),
+    ).toBe(false);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".do-it/plans/backend/B5-active.md" && f.ruleId === "legacy-t3-env-prefix",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".do-it/plans/backend/B5-active.md" && f.ruleId === "legacy-t3-mcp-tool-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings
+        .filter((f) => f.file === ".do-it/plans/backend/B1-pi-only-runtime.md")
+        .map((f) => [f.line, f.ruleId]),
+    ).toEqual([[5, "legacy-t3-mcp-tool-name"]]);
+    expect(
+      namingFindings
+        .filter((f) => f.file === ".do-it/plans/backend/B14-exodus-naming-unification.md")
+        .map((f) => [f.line, f.ruleId]),
+    ).toEqual([
+      [3, "legacy-t3tools-scope"],
+      [2, "legacy-t3-mcp-tool-name"],
+      [3, "legacy-t3-mcp-tool-name"],
+    ]);
+    expect(
+      namingFindings.filter((f) => f.file === acceptanceFile).map((f) => [f.line, f.ruleId]),
+    ).toEqual([[2, "legacy-t3-mcp-tool-name"]]);
+    expect(
+      namingFindings.some(
+        (f) => f.file === ".do-it/worklog/notes.md" || f.file === "docs/scratch.ignored.md",
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    { result: "Verified at candidate", rules: [] },
+    { result: "Verified with t3_thread_read", rules: ["legacy-t3-mcp-tool-name"] },
+  ])("scans the acceptance result cell in '$result'", async ({ result, rules }) => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      scan: unknown;
+      forbiddenIds: unknown;
+    };
+    const acceptanceFile = ".do-it/plans/acceptance.md";
+    const row = NodeFS.readFileSync(NodePath.join(repoRoot, acceptanceFile), "utf8")
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("| S35 "));
+    expect(row).toBeDefined();
+    using fixture = createFixture({
+      [acceptanceFile]: row!.replace(/\|\s*\|$/, `| ${result} |\n`),
+    });
+    const policy = fixture.writePolicy({
+      scan: livePolicy.scan,
+      forbiddenIds: livePolicy.forbiddenIds,
+      ratchetOwners: {},
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(rules.length === 0);
+    expect(report.findings.map((finding) => finding.ruleId)).toEqual(rules);
+  });
+
+  it("scans tracked Python and non-ignored env examples while skipping binary and ignored files", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      forbiddenIds: unknown;
+    };
+    const token = "T3CODE_HOME";
+    const python = "scripts/dev/sample.py";
+    const envExample = "infra/relay/.env.example";
+    using fixture = createFixture({
+      ".gitignore": "*.ignored\n",
+      [python]: `import os\nprint(os.environ["${token}"])\n`,
+      [envExample]: `${token}=/tmp/retired-home\n`,
+      "scripts/dev/fixture.data": `\0${token}\0`,
+      "scripts/dev/local.ignored": token,
+    });
+    runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
+    runGitInFixture(fixture.root, ["add", python]);
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    expect(report.findings.map(({ file, ruleId }) => [file, ruleId]).sort()).toEqual([
+      [envExample, "legacy-t3-env-prefix"],
+      [python, "legacy-t3-env-prefix"],
+    ]);
+  });
+
+  it("rejects @t3tools imports, closing prompt tags, T3_ACP env, multiline metrics, and regressions outside apps/packages/scripts", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      forbiddenIds: { rules: Array<{ id: string }> };
+    };
+    const t3toolsShared = ["@", "t3tools", "/", "shared"].join("");
+    const closingTag = ["</", "t3_code_", "instructions>"].join("");
+    const t3acpEnv = ["T3", "_ACP", "_MCP_NODE"].join("");
+    const multilineMetric = ["Metric.", "counter(", "\n  ", '"', "t3_", 'example_total"'].join("");
+
+    using fixture = createFixture({
+      "apps/server/src/legacy-import.ts": `import { x } from "${t3toolsShared}";\n`,
+      "apps/server/src/legacy-import.test.ts": `import { x } from "${t3toolsShared}";\n`,
+      "apps/server/src/multiline-metric.ts": `export const metric = ${multilineMetric};\n`,
+      "apps/server/src/prompt-and-env.ts": [
+        `export const tag = "${closingTag}";`,
+        `export const envName = "${t3acpEnv}";`,
+      ].join("\n"),
+      ".github/workflows/legacy.yml": `env:\n  TOOL: ${t3toolsShared}\n`,
+      ".agents/skills/demo/scripts/legacy.sh": `echo "${t3acpEnv}"\n`,
+      "evals/legacy.ts": `export const tag = "${closingTag}";\n`,
+      "apps/demo/contract.d.ts": `export type ${["B", "3"].join("")} = string;\n`,
+      "package.json": JSON.stringify({ dependencies: { [t3toolsShared]: "1.0.0" } }, null, 2),
+    });
+    const policy = fixture.writePolicy({
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({ rootDir: fixture.root, policyPath: policy, env: {} });
+    expect(report.ok).toBe(false);
+    const namingFindings = report.findings.filter((f) => f.rule === "forbidden-ids");
+    expect(
+      namingFindings.some(
+        (f) => f.file === "apps/server/src/legacy-import.ts" && f.ruleId === "legacy-t3tools-scope",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/legacy-import.test.ts" && f.ruleId === "legacy-t3tools-scope",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/multiline-metric.ts" && f.ruleId === "legacy-t3-metric-name",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/prompt-and-env.ts" &&
+          f.ruleId === "legacy-t3-code-prompt-tag",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === "apps/server/src/prompt-and-env.ts" && f.ruleId === "legacy-t3-env-prefix",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === ".github/workflows/legacy.yml" && f.ruleId === "legacy-t3tools-scope",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) =>
+          f.file === ".agents/skills/demo/scripts/legacy.sh" && f.ruleId === "legacy-t3-env-prefix",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === "evals/legacy.ts" && f.ruleId === "legacy-t3-code-prompt-tag",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === "apps/demo/contract.d.ts" && f.ruleId === "backend-card-id",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some((f) => f.file === "package.json" && f.ruleId === "legacy-t3tools-scope"),
+    ).toBe(true);
   });
 });
 
@@ -2357,18 +2804,18 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     const makeBaseFixture = () => ({
       "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
       "packages/contracts/package.json": JSON.stringify({
-        name: "@t3tools/contracts",
+        name: "@exodus/contracts",
         exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
       }),
       "packages/contracts/src/index.ts": "export const version = 1;\n",
       "packages/tailscale/package.json": JSON.stringify({
-        name: "@t3tools/tailscale",
+        name: "@exodus/tailscale",
         exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
       }),
       "packages/tailscale/src/index.ts":
         'import * as NodeOS from "node:os"; export const ts = NodeOS.hostname();\n',
       "packages/shared/package.json": JSON.stringify({
-        name: "@t3tools/shared",
+        name: "@exodus/shared",
         exports: {
           "./HostProcess": {
             types: "./src/host/process/HostProcess.ts",
@@ -2396,13 +2843,13 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
         'import * as ChildProcess from "effect/process/ChildProcess"; import * as HostProcess from "./HostProcess.ts"; export const s = { ChildProcess, HostProcess };\n',
       "packages/shared/src/streams/collectStreamText.ts": "export const collect = () => 'ok';\n",
       "packages/shared/src/content/preview.ts":
-        'import { version } from "@t3tools/contracts"; export const preview = () => version;\n',
+        'import { version } from "@exodus/contracts"; export const preview = () => version;\n',
       "packages/shared/src/network/helper.ts": "export const helper = () => 'ok';\n",
       "packages/shared/src/projects/fileLinks.ts":
         'import { helper } from "../network/helper.ts"; export const link = helper;\n',
     });
 
-    // Clean baseline passes because Node-only files are excluded via excludeFrom and @t3tools/contracts is pure.
+    // Clean baseline passes because Node-only files are excluded via excludeFrom and @exodus/contracts is pure.
     {
       using fixture = createFixture(makeBaseFixture());
       const policy = fixture.writePolicy({
@@ -2438,12 +2885,12 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       ]);
     }
 
-    // 2. Package self-specifier @t3tools/shared/HostProcess in content/preview.ts must resolve and fail.
+    // 2. Package self-specifier @exodus/shared/HostProcess in content/preview.ts must resolve and fail.
     {
       using fixture = createFixture({
         ...makeBaseFixture(),
         "packages/shared/src/content/preview.ts":
-          'import * as HostProcess from "@t3tools/shared/HostProcess"; export const h = HostProcess;\n',
+          'import * as HostProcess from "@exodus/shared/HostProcess"; export const h = HostProcess;\n',
       });
       const policy = fixture.writePolicy({
         ratchetOwners: {},
@@ -2457,7 +2904,7 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
           severity: "error",
           file: "packages/shared/src/content/preview.ts",
           details: expect.objectContaining({
-            edgeKey: "packages/shared/src/content/preview.ts -> @t3tools/shared/HostProcess",
+            edgeKey: "packages/shared/src/content/preview.ts -> @exodus/shared/HostProcess",
             targetPath: "packages/shared/src/host/process/HostProcess.ts",
           }),
         }),
@@ -2499,7 +2946,7 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       using fixture = createFixture({
         ...makeBaseFixture(),
         "packages/shared/src/content/preview.ts":
-          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as WorkerTesting from "effect/testing?worker"; import * as Server from "t3"; export const p = { ts, Tailscale, TestSchema, WorkerTesting, Server };\n',
+          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@exodus/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as WorkerTesting from "effect/testing?worker"; import * as Server from "@exodus/server"; export const p = { ts, Tailscale, TestSchema, WorkerTesting, Server };\n',
         "packages/contracts/src/index.ts":
           'import * as NodeFS from "node:fs"; export { TestSchema } from "effect/testing"; import * as WorkerTesting from "effect/testing?worker"; export const fs = { NodeFS, WorkerTesting };\n',
       });
@@ -2528,12 +2975,12 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
         [
           "shared-no-cross-workspace-imports",
           "packages/shared/src/content/preview.ts",
-          "packages/shared/src/content/preview.ts -> @t3tools/tailscale",
+          "packages/shared/src/content/preview.ts -> @exodus/tailscale",
         ],
         [
           "shared-no-cross-workspace-imports",
           "packages/shared/src/content/preview.ts",
-          "packages/shared/src/content/preview.ts -> t3",
+          "packages/shared/src/content/preview.ts -> @exodus/server",
         ],
         [
           "contracts-browser-safe-no-node",
@@ -2622,7 +3069,7 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       "packages/contracts/src/transport/ipc.ts": "export const ipc = 1;\n",
       "packages/contracts/src/stray.ts": "export const stray = 1;\n",
       "packages/shared/src/stray.ts": "export const stray = 1;\n",
-      "scripts/package.json": JSON.stringify({ name: "@t3tools/scripts" }),
+      "scripts/package.json": JSON.stringify({ name: "@exodus/scripts" }),
       "scripts/tsconfig.json": "{}",
       "scripts/stray.ts": "export const stray = 1;\n",
     });

@@ -1,11 +1,11 @@
-import type { ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import type { ExecutionSnapshot, SkillId } from "@t3tools/contracts/exodus";
+import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/exodus";
 
 type CatalogSkill = {
   readonly id: SkillId;
@@ -16,7 +16,7 @@ type CatalogSkill = {
 };
 
 export class ExecutionSkillCatalog extends Context.Reference<ReadonlyArray<CatalogSkill>>(
-  "t3/exodus/runtime/ExecutionSkillCatalog",
+  "@exodus/server/exodus/runtime/ExecutionSkillCatalog",
   { defaultValue: () => [] },
 ) {}
 

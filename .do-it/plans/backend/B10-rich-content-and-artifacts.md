@@ -13,7 +13,7 @@
 ## 范围内（功能与局部架构重整）
 
 - **正式来源受众、环境事件定位与媒体/资源元数据唯一所有者（D26–D28）**：
-  - 由本卡统一在 `@t3tools/contracts/exodus`（`sources.ts`）、`exodus_source_refs` 迁移、`SourceReader` 与 `SourceAuthorization` 上一次性完成最窄扩展：① 新增无项目个人来源受众 `user_private`（默认仅用户本人可读，绝不落入宽松 native fallback）与正式环境事件定位 `environment_event`（供 `B12` 与二期 Alaya 直接复用同一 `SourceRef` 权威，避免两卡争抢来源表与 SQL `CHECK` 约束）；② 扩展可选有界的资源与媒体元数据（类别、MIME、字节规模与受管/项目定位，绝不在视图表另造第二套孤立来源字段）。验证一次写入、按 `sourceRef + revision` 读回、跨受众/撤权拒读与删除墓碑。
+  - 由本卡统一在 `@exodus/contracts/exodus`（`sources.ts`）、`exodus_source_refs` 迁移、`SourceReader` 与 `SourceAuthorization` 上一次性完成最窄扩展：① 新增无项目个人来源受众 `user_private`（默认仅用户本人可读，绝不落入宽松 native fallback）与正式环境事件定位 `environment_event`（供 `B12` 与二期 Alaya 直接复用同一 `SourceRef` 权威，避免两卡争抢来源表与 SQL `CHECK` 约束）；② 扩展可选有界的资源与媒体元数据（类别、MIME、字节规模与受管/项目定位，绝不在视图表另造第二套孤立来源字段）。验证一次写入、按 `sourceRef + revision` 读回、跨受众/撤权拒读与删除墓碑。
 - **`exodus_ui` 工具、视图持久化与幂等动作信封（Resource / Operation / Presentation）**：
   - 6 类固定 Schema 组件（`table`、`metric_compare`、`excerpt`、`choice_checklist`、`form`、`artifact_preview`），严格字节/行数/字段上限，拒绝任意 JSX/HTML/CSS/表达式，单组件失败独立降级。
   - 持久化 `viewId → (authorBotId, originBindingId, conversationId, roomId?, workItemId?, sourceVersion)`，刷新与重启零重跑回放（涉及工作区数据时回放重验权限）。

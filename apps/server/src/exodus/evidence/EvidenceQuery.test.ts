@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CommandId, IsoDateTime, MessageId } from "@t3tools/contracts";
-import { ReceiptId, RequestId, WorkAttemptId } from "@t3tools/contracts/exodus";
+import { CommandId, IsoDateTime, MessageId } from "@exodus/contracts";
+import { ReceiptId, RequestId, WorkAttemptId } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/provider-testing",
+  "name": "@exodus/provider-testing",
   "private": true,
   "type": "module",
   "exports": {
@@ -26,9 +26,9 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@t3tools/contracts": "workspace:*",
-    "@t3tools/provider-core": "workspace:*",
-    "@t3tools/shared": "workspace:*",
+    "@exodus/contracts": "workspace:*",
+    "@exodus/provider-core": "workspace:*",
+    "@exodus/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

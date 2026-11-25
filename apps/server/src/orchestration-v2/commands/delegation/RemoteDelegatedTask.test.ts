@@ -11,7 +11,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilities.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -21,10 +21,10 @@ import * as Ref from "effect/Ref";
 
 import * as EventSink from "../../commit/EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../sessions/ProviderAdapterRegistry.ts";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 
@@ -47,7 +47,7 @@ const adapter = {
 class Offers extends Context.Service<
   Offers,
   Ref.Ref<ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>>
->()("t3/orchestration-v2/commands/delegation/RemoteDelegatedTask.test/Offers") {}
+>()("@exodus/server/orchestration-v2/commands/delegation/RemoteDelegatedTask.test/Offers") {}
 const layerOffers = Layer.effect(
   Offers,
   Ref.make<ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>>([]),

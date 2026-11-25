@@ -6,6 +6,7 @@ import * as NodeURL from "node:url";
 import * as NodeModule from "node:module";
 
 import type { Plugin } from "vite-plus";
+import { isFirstPartyPackage } from "./third-party-licenses/first-party-package-roots.ts";
 
 const THIRD_PARTY_LICENSES_FILE_NAME = "third-party-licenses.json";
 const SPDX_LICENSE_LIST_VERSION = "v3.28.0";
@@ -112,31 +113,14 @@ const EMPTY_CONFIG: ThirdPartyLicensesConfig = {
 };
 
 const NOTICE_FILE_PATTERN = /^(?:licen[cs]e|copying|notice)(?:[._-].*)?$/i;
-const NOTICE_TEXT_EXTENSIONS = new Set([
-  "",
-  ".0bsd",
-  ".agpl",
-  ".apache2",
-  ".bsd",
-  ".gpl",
-  ".isc",
-  ".lgpl",
-  ".markdown",
-  ".md",
-  ".mit",
-  ".mpl",
-  ".mpl2",
-  ".rst",
-  ".txt",
-  ".unlicense",
-]);
-const FIRST_PARTY_PACKAGE_PREFIX = "@t3tools/";
-
+const NOTICE_TEXT_EXTENSIONS = new Set(
+  ",.0bsd,.agpl,.apache2,.bsd,.gpl,.isc,.lgpl,.markdown,.md,.mit,.mpl,.mpl2,.rst,.txt,.unlicense".split(
+    ",",
+  ),
+);
 function isNoticeTextFile(fileName: string): boolean {
-  return (
-    NOTICE_FILE_PATTERN.test(fileName) &&
-    NOTICE_TEXT_EXTENSIONS.has(NodePath.extname(fileName).toLowerCase())
-  );
+  const ext = NodePath.extname(fileName).toLowerCase();
+  return NOTICE_FILE_PATTERN.test(fileName) && NOTICE_TEXT_EXTENSIONS.has(ext);
 }
 
 function asPath(value: string | URL): string {
@@ -149,9 +133,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function readRequiredString(value: Record<string, unknown>, key: string, context: string): string {
   const field = value[key];
-  if (typeof field !== "string" || field.trim().length === 0) {
+  if (typeof field !== "string" || field.trim().length === 0)
     throw new Error(`${context} must define a non-empty "${key}" string.`);
-  }
   return field.trim();
 }
 
@@ -597,11 +580,9 @@ async function collectProductionDependencyPackages(
       visited.add(visitKey);
 
       const dependencyPackageJsonPath = NodePath.join(resolved.packageRoot, "package.json");
-      const name =
-        typeof resolved.packageJson.name === "string" ? resolved.packageJson.name : dependencyName;
       // Type-only packages ship nothing, but what they depend on may, so the walk goes on below.
       if (
-        !name.startsWith(FIRST_PARTY_PACKAGE_PREFIX) &&
+        !(await isFirstPartyPackage(resolved.packageRoot)) &&
         !(await isTypeOnlyPackage(resolved.packageJson, resolved.packageRoot))
       ) {
         const identity = packageIdentity(resolved.packageJson, resolved.packageRoot);
@@ -659,7 +640,7 @@ async function addBundledModulePackages(
       throw error;
     }
     if (!found || typeof found.packageJson.name !== "string") continue;
-    if (found.packageJson.name.startsWith(FIRST_PARTY_PACKAGE_PREFIX)) continue;
+    if (await isFirstPartyPackage(found.packageRoot)) continue;
     const identity = packageIdentity(found.packageJson, found.packageRoot);
     const existing = collection.byIdentity.get(identity);
     if (existing) {

@@ -1,15 +1,14 @@
-import { ProviderDriverKind, type OrchestrationV2ProviderThread } from "@t3tools/contracts";
-import type { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
+import { ProviderDriverKind, type OrchestrationV2ProviderThread } from "@exodus/contracts";
+import type { ProviderHost } from "@exodus/provider-core/server/ProviderHost";
 import {
   ProviderAdapterOpenSessionError,
   type ProviderAdapterProtocolError,
   type ProviderAdapterV2OpenSessionInput,
   type ProviderAdapterV2ThreadSnapshot,
-} from "@t3tools/provider-core/server/ProviderAdapter";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
-import type { AgentScopeShape } from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+} from "@exodus/provider-core/server/ProviderAdapter";
+import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import type { AgentScopeShape } from "@exodus/shared/AgentScope";
+import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -30,7 +29,7 @@ import {
   piRecordField as recordField,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
-import { preparePiTransportGuard } from "../protocol/transportGuard.ts";
+import { preparePiTransportGuard, resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
 import { piForkEntry, piSessionHeaderNamesCwd, type PiForkBoundary } from "./sessionTree.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
@@ -58,6 +57,24 @@ interface PiSessionConnectionOptions {
   readonly protocolError: (detail: string) => ProviderAdapterProtocolError;
 }
 
+const mapOpenSessionCacheFs =
+  (
+    fileSystem: FileSystem.FileSystem,
+    providerSessionId: PiSessionConnectionOptions["input"]["providerSessionId"],
+  ) =>
+  <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
+    effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.mapError(
+        (cause) =>
+          new ProviderAdapterOpenSessionError({
+            driver: PI_DRIVER_KIND,
+            providerSessionId,
+            cause,
+          }),
+      ),
+    );
+
 // Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
 export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   input,
@@ -74,18 +91,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   protocolError,
 }: PiSessionConnectionOptions) {
   const { execution } = input;
-  const provideCacheFs = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
-    effect.pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterOpenSessionError({
-            driver: PI_DRIVER_KIND,
-            providerSessionId: input.providerSessionId,
-            cause,
-          }),
-      ),
-    );
+  const provideCacheFs = mapOpenSessionCacheFs(fileSystem, input.providerSessionId);
   // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
   const extensionPath = yield* provideCacheFs(
     materializePiT3McpExtension(host.paths.providerStatusCacheDir),
@@ -94,8 +100,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   if (!resolvedLaunchArgs.ok) {
     return yield* protocolError(resolvedLaunchArgs.message);
   }
-  const binary = settings.binaryPath || "pi";
-  const home = yield* HostProcess.HomeDirectory;
+  const binary = settings.binaryPath;
   const protectedLaunch =
     execution === undefined || mcpSession === undefined
       ? undefined
@@ -103,7 +108,6 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
           preparePiTransportGuard({
             binary,
             bridge: extensionPath,
-            home,
             session: mcpSession,
             model: input.modelSelection.model,
             effort: getModelSelectionStringOptionValue(input.modelSelection, "thinking") ?? "",
@@ -129,8 +133,8 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         try: () =>
           buildPiRpcLaunch({
             launchArgs: resolvedLaunchArgs.args,
-            // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            environment: { ...environment, T3CODE_THREAD_ID: input.threadId },
+            environment,
+            threadId: input.threadId,
             mcpSession,
             extensionPath,
             sessionPath,
@@ -146,7 +150,10 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
           }),
         catch: (error) => protocolError(String(error)),
       });
-      const launch = protectedLaunch?.(rpcLaunch) ?? { ...rpcLaunch, command: binary };
+      const launch = protectedLaunch?.(rpcLaunch) ?? {
+        env: rpcLaunch.env,
+        ...(yield* resolvePiLaunchCommand(binary, rpcLaunch.args)),
+      };
       const scopedLaunch = yield* agentScope.wrap({
         command: launch.command,
         args: launch.args,
@@ -165,7 +172,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         cwd,
         env: launch.env,
       });
-      // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Pi runs.
+      // Its tools carry EXODUS_THREAD_ID, so port discovery must scan while Pi runs.
       const trackAgent = host.trackAgent;
       if (trackAgent !== undefined) {
         yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) => Effect.sync(release));
@@ -179,6 +186,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       }
       return { connection, scope: connectionScope };
     }).pipe(
+      Effect.catchTags({ PiExecutableResolutionError: (error) => protocolError(error.message) }),
       Effect.provideService(Scope.Scope, connectionScope),
       Effect.onExit((exit) =>
         Exit.isFailure(exit) ? Scope.close(connectionScope, exit) : Effect.void,
@@ -206,8 +214,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const forkConnection = yield* makePiRpcConnection({
-          command: binary,
-          args: [...forkLaunch.args, "--fork", sourceFile],
+          ...(yield* resolvePiLaunchCommand(binary, [...forkLaunch.args, "--fork", sourceFile])),
           cwd,
           env: forkLaunch.env,
         });

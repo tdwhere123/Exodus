@@ -1,4 +1,4 @@
-import { EnvironmentId, GuestShareId, ThreadId, type ThreadGuestShare } from "@t3tools/contracts";
+import { EnvironmentId, GuestShareId, ThreadId, type ThreadGuestShare } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";

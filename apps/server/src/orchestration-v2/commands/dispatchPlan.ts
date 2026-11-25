@@ -7,8 +7,8 @@ import {
   type OrchestrationV2StoredEvent,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import type { ExecutionSnapshotId } from "@t3tools/contracts/exodus";
+} from "@exodus/contracts";
+import type { ExecutionSnapshotId } from "@exodus/contracts/exodus";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

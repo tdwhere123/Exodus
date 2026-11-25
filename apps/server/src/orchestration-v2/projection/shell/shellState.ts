@@ -1,4 +1,4 @@
-import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
+import type { ProjectThreadAwarenessV2Input } from "@exodus/shared/agentAwareness";
 import {
   idleCompactionOf,
   orchestrationV2RunWorkStartedAt,
@@ -15,17 +15,17 @@ import {
   type ProjectId,
   type ProviderInstanceId,
   type RunId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
-} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+} from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import {
   latestRootProviderFailure,
   latestUnheldRun,
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
-} from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 
 import { threadPullRequestsOf } from "../../../sourceControl/threadPullRequests.ts";

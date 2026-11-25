@@ -41,7 +41,7 @@ const withTempHome = <A, E>(
           runningUnderArm64Translation: false,
         }).pipe(
           Layer.provide(
-            Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ T3CODE_HOME: home })),
+            Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ EXODUS_HOME: home })),
           ),
         ),
       ),
@@ -82,6 +82,37 @@ describe("DesktopHomeOwner.readLiveHomeOwner", () => {
         DesktopHomeOwner.homeOwnedMessage(owner),
         `PID ${process.pid}, port 3790, version 1.2.3`,
       );
+      const fallbackMessage = DesktopHomeOwner.homeOwnedMessage(Option.none());
+      assert.include(fallbackMessage, "Another Exodus server");
+      assert.include(fallbackMessage, "`exodus update`");
+      assert.include(fallbackMessage, "`exodus service uninstall`");
+      assert.include(fallbackMessage, "`exodus service install`");
+      assert.include(fallbackMessage, "`npx @exodus/cli@latest`");
+      assert.include(fallbackMessage, "`exodus`");
+      assert.include(fallbackMessage, "Exodus home");
+      assert.notInclude(fallbackMessage, "T3 Code");
+      assert.notInclude(fallbackMessage, "t3 update");
+      assert.notInclude(fallbackMessage, "t3 service");
+      assert.notInclude(fallbackMessage, "npx t3@latest");
+
+      const serviceMessage = DesktopHomeOwner.homeOwnedMessage(
+        Option.some({
+          pid: process.pid,
+          port: 3790,
+          serviceManaged: true,
+          serverVersion: "1.2.3",
+        }),
+      );
+      assert.include(serviceMessage, "The Exodus background service is using this Exodus home");
+      assert.include(serviceMessage, "`exodus service uninstall`");
+      assert.notInclude(serviceMessage, "T3 Code");
+      assert.notInclude(serviceMessage, "T3 home");
+
+      const sshMessage = DesktopHomeOwner.homeOwnedMessage(owner);
+      assert.include(sshMessage, "Another Exodus server (for example `exodus serve`");
+      assert.include(sshMessage, "If an Exodus app on another machine");
+      assert.notInclude(sshMessage, "T3 Code");
+      assert.notInclude(sshMessage, "t3 serve");
     }),
   );
 

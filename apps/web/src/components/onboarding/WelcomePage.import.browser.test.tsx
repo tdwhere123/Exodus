@@ -14,7 +14,7 @@ import {
   type AuthSessionState,
   type EnvironmentCloudLinkStateResult,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -56,7 +56,7 @@ const state = vi.hoisted(() => ({
   closeTerminal: vi.fn(),
 }));
 
-vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
+vi.mock(import("@exodus/client-runtime/state/session"), async (original) => {
   const actual = await original();
   return {
     ...actual,

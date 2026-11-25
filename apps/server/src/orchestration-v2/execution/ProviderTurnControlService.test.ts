@@ -15,7 +15,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,7 +28,7 @@ import * as Stream from "effect/Stream";
 import * as McpAppModelContext from "../../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 
@@ -468,7 +468,7 @@ it.effect.each(["disabled", "enabled"] as const)(
       assert.equal(steered.length, 1);
       assert.equal(
         steered[0]!.message.text,
-        '[T3 Code: the agent in T3 thread "thread:steer-sender" sent this message, not the user.]\n\nWhat did the app report?',
+        '[Exodus: the agent in Exodus thread "thread:steer-sender" sent this message, not the user.]\n\nWhat did the app report?',
       );
       if (mode === "enabled") {
         assert.deepEqual("appContext" in steered[0]! ? steered[0].appContext : undefined, [

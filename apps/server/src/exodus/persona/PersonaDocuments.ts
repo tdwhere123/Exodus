@@ -13,7 +13,7 @@ import type {
   PersonaVersionRefs,
   Revision,
   SourceId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -97,7 +97,7 @@ export class PersonaDocuments extends Context.Service<
     readonly deleteBotPersona: (botId: BotId) => PersonaEffect<PersonaDeleteRetention>;
     readonly gcUnreferencedFiles: () => PersonaEffect<PersonaGcReport>;
   }
->()("t3/exodus/persona/PersonaDocuments") {}
+>()("@exodus/server/exodus/persona/PersonaDocuments") {}
 
 const make = Effect.gen(function* () {
   const path = yield* Path.Path;

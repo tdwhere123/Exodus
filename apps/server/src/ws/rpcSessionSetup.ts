@@ -9,7 +9,7 @@ import {
   type AuthEnvironmentScope,
   type EnvironmentAuthorizationError,
   type ScheduledTaskListResult,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

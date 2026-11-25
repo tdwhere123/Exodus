@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@t3tools/contracts";
+import type { RuntimeMode } from "@exodus/contracts";
 import { msg } from "gt-react-native";
 
 export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
@@ -54,4 +54,4 @@ export function compatibleRuntimeModeForChoices(
     : (choices[0]?.mode ?? runtimeMode);
 }
 
-export { selectableProviderOptionChoices as selectableChoices } from "@t3tools/client-runtime/model-traits";
+export { selectableProviderOptionChoices as selectableChoices } from "@exodus/client-runtime/model-traits";

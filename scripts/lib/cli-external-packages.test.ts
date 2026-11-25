@@ -7,6 +7,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import serverManifest from "../../apps/server/package.json" with { type: "json" };
+import pins from "../../pins.json" with { type: "json" };
 import { findEsmImportsOfExternalPackages } from "./cli-executable-imports.ts";
 
 import {
@@ -30,6 +32,14 @@ type PackageManifest = typeof PackageManifest.Type;
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(PackageManifest));
 
 describe("shouldBundleCliDependency", () => {
+  it("stages the pinned Pi package alongside the bundled workspace provider", () => {
+    const { package: pi, executableSubpath } = pins.pi.artifacts["linux-x64"];
+    assert.isFalse(shouldBundleCliDependency(`${pi}/${executableSubpath}`));
+    const staged = selectCliRuntimeExternalDependencies(serverManifest.dependencies);
+    assert.equal(staged[pi], pins.pi.version);
+    assert.notProperty(staged, "@exodus/provider-pi");
+  });
+
   it("leaves native addons and their dlopen wrappers external", () => {
     for (const id of [
       "node-pty",
@@ -98,7 +108,9 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
       const installed = yield* readInstalledPackages;
       const violations: string[] = [];
       const seen = new Set<string>();
-      const queue = [...installed.keys()].filter(isRuntimeExternal);
+      // The staged Pi CLI runs in a separate Node process with its own npm dependency closure.
+      const pi = pins.pi.artifacts["linux-x64"].package;
+      const queue = [...installed.keys()].filter((name) => name !== pi && isRuntimeExternal(name));
 
       for (const name of queue) {
         if (seen.has(name)) continue;

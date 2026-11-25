@@ -2,7 +2,7 @@ import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@t3tools/client-runtime/state/provider-instance-display";
+} from "@exodus/client-runtime/state/provider-instance-display";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 
@@ -12,14 +12,14 @@ import type {
   ProjectId,
   RuntimeMode,
   ServerConfig as T3ServerConfig,
-} from "@t3tools/contracts";
-import { isProviderDriverKind, resolveProjectProviderInstanceEnabled } from "@t3tools/contracts";
+} from "@exodus/contracts";
+import { isProviderDriverKind, resolveProjectProviderInstanceEnabled } from "@exodus/contracts";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,
-} from "@t3tools/shared/model";
-import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
-import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
+} from "@exodus/shared/model";
+import { resolveModelShortName } from "@exodus/client-runtime/provider-clients";
+import { resolveProvidersForCwd } from "@exodus/client-runtime/providerSkills";
 import { filterPiRuntimeProviders, isPiRuntimeDriver } from "./piRuntime";
 
 export type ModelOption = {

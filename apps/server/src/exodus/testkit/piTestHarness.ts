@@ -1,15 +1,14 @@
-// @effect-diagnostics nodeBuiltinImport:off - Pi pin lookup needs homedir and the current platform at suite load.
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@exodus/contracts";
 import * as Context from "effect/Context";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { resolvePinnedPiExecutable } from "@exodus/provider-pi/testkit";
+import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
+import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -23,39 +22,19 @@ import pins from "../../../../../pins.json" with { type: "json" };
 import { BUILT_IN_DRIVERS } from "../../provider/registry/builtInDrivers.ts";
 import { startLocalModelEndpoint, type ModelReply } from "./localModelEndpoint.ts";
 
-const expandHome = (value: string): string =>
-  value === "~"
-    ? NodeOS.homedir()
-    : value.startsWith("~/")
-      ? NodePath.join(NodeOS.homedir(), value.slice(2))
-      : value;
-
 type PiArtifact = (typeof pins.pi.artifacts)[keyof typeof pins.pi.artifacts];
 const hostPlatform = Effect.runSync(HostProcess.Platform);
 const hostArchitecture = Effect.runSync(HostProcess.Architecture);
 const artifactKey = `${hostPlatform}-${hostArchitecture}` as keyof typeof pins.pi.artifacts;
 const piTestArtifact: PiArtifact | undefined = pins.pi.artifacts[artifactKey];
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const explicitPiTestExecutable = HostProcess.Environment.defaultValue().EXODUS_TEST_PI_EXECUTABLE;
 export const piTestExecutable =
-  process.env.EXODUS_TEST_PI_EXECUTABLE ||
-  (piTestArtifact === undefined ? "" : expandHome(piTestArtifact.executablePath));
+  explicitPiTestExecutable || Effect.runSync(resolvePinnedPiExecutable);
 
-/** Fail the suite when CI or an explicit executable cannot run, instead of skipping. */
 export const requirePinnedPiExecutable = (exists: (path: string) => boolean): void => {
-  const envPath = process.env.EXODUS_TEST_PI_EXECUTABLE;
-  const present = piTestExecutable !== "" && exists(piTestExecutable);
-  if (envPath !== undefined && envPath !== "" && !present) {
-    throw new Error(`EXODUS_TEST_PI_EXECUTABLE is set to ${envPath}, but that file is missing.`);
-  }
-  if (process.env.CI && !present) {
-    throw new Error(
-      "CI Pi contract tests require EXODUS_TEST_PI_EXECUTABLE or the pinned Pi artifact.",
-    );
-  }
-  if (!present) {
-    throw new Error(
-      `Pinned Pi ${pins.pi.version} is not installed at ${piTestExecutable || `(no artifact for ${hostPlatform}-${hostArchitecture})`}.`,
-    );
+  if (!exists(piTestExecutable)) {
+    throw new Error(`Pinned Pi ${pins.pi.version} is not installed at ${piTestExecutable}.`);
   }
 };
 
@@ -112,7 +91,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     XDG_STATE_HOME: path.join(home, "state"),
     PI_CODING_AGENT_DIR: agentDir,
     PI_CODING_AGENT_SESSION_DIR: sessionDir,
-    PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+    PATH: [path.dirname(yield* HostProcess.ExecutablePath), "/usr/bin", "/bin"].join(":"),
     ...(options.anthropicFederation
       ? {
           ANTHROPIC_FEDERATION_RULE_ID: "fixture-rule",
@@ -220,7 +199,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
           // Production driver create probes version and status; count only session processes.
           if (
             ChildProcess.isStandardCommand(command) &&
-            command.options.env?.PI_CODING_AGENT_SESSION_DIR === sessionDir
+            command.options.env?.[AGENT_THREAD_ENV] !== undefined
           ) {
             launches.push({ command, pid: Number(child.pid) });
           }
@@ -232,11 +211,14 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     .create({
       instanceId,
       displayName: "Local Pi",
-      environment: [],
+      environment: [
+        { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
+        { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
+      ],
       enabled: true,
       config: {
         ...driver.defaultConfig(),
-        binaryPath: piTestExecutable,
+        ...(explicitPiTestExecutable ? { binaryPath: explicitPiTestExecutable } : {}),
         launchArgs: [
           `--offline ${options.contextFiles === true ? "--approve" : "--no-context-files"} --no-extensions --no-skills --no-prompt-templates --no-themes`,
           `--provider ${modelProvider} --model ${options.azureEndpoint ? model : "baseline"}`,

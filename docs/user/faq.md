@@ -45,7 +45,7 @@ T3 Connect is our built-in alternative to Tailscale for remote connections. If i
 
 ## Will I get banned for using my subscription?
 
-No. T3 Code runs [Pi](./providers-pi.md) with your existing model-provider login.
+No. Exodus runs [Pi](./providers-pi.md) with the model-provider account you configure for its Pi instance.
 
 If it works in T3 Code, you can trust it is safe.
 
@@ -81,4 +81,4 @@ Yes, all three. Desktop app, CLI, the works. One catch: there is no `t3` binary 
 
 ## Why is my provider not showing up?
 
-Almost always, Pi is not installed or not on the `PATH` of the machine that runs the server. (Not your phone. The computer.) Run `pi` on that machine, then `/login`. Still missing? Point **Binary path** at it in provider settings. Version managers love to cause this one. [Provider setup](./install.md#providers)
+Check that Pi is installed and on the `PATH` of the machine running the server. On that machine, run `PI_CODING_AGENT_DIR=~/.exodus/pi/agent pi` (or `$env:PI_CODING_AGENT_DIR="$HOME\.exodus\pi\agent"; pi` in PowerShell on Windows), then enter `/login`. Use your Pi instance's configured agent directory if it differs. If Exodus still cannot find Pi, point **Binary path** at it in provider settings. [Provider setup](./install.md#providers)

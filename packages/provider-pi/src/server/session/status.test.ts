@@ -1,7 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeURL from "node:url";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
@@ -11,8 +16,14 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { vi } from "vite-plus/test";
 
 import { checkPiProviderStatus } from "./status.ts";
+
+vi.mock("node:url", async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeURL>();
+  return { ...actual, fileURLToPath: vi.fn(actual.fileURLToPath) };
+});
 
 const encoder = new TextEncoder();
 const decodeRpcRequest = Schema.decodeSync(
@@ -125,6 +136,7 @@ const piDiscoverySpawner = (
     readonly version?: string;
     readonly state?: unknown;
     readonly authCheck?: string | undefined;
+    readonly onSpawn?: (command: ChildProcess.StandardCommand) => void;
     /** Without `--no-approve`, print a project-trust dialog and exit 0 as Pi 1.x does. */
     readonly startupDialog?: boolean;
     /** What `--no-approve` lists once project-local extensions are skipped. */
@@ -133,7 +145,9 @@ const piDiscoverySpawner = (
 ) =>
   Effect.succeed(
     ChildProcessSpawner.make((command) => {
-      const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+      if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
+      options.onSpawn?.(command);
+      const args = command.command === "node" ? command.args.slice(1) : command.args;
       if (args.includes("--version")) {
         return Effect.succeed(processHandle({ stdout: `pi ${options.version ?? "0.84.3"}\n` }));
       }
@@ -182,6 +196,32 @@ const BROKEN_ADVISORY = {
 } as const;
 
 describe("PiProvider", () => {
+  it.effect.each(["unresolvable entry", "missing executable"])(
+    "reports a bundled Pi provider error without spawning for %s",
+    (failure) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        vi.mocked(NodeURL.fileURLToPath).mockImplementationOnce(() => {
+          if (failure === "unresolvable entry") throw new Error("unresolvable bundled Pi entry");
+          return `${directory}/missing-cli.js`;
+        });
+        const snapshot = yield* checkPiProviderStatus(settings).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => Effect.die("Pi must not spawn when resolution fails")),
+          ),
+        );
+        assert.equal(snapshot.status, "error");
+        assert.isFalse(snapshot.installed);
+        assert.isNull(snapshot.version);
+        assert.equal(
+          snapshot.message,
+          "Could not resolve the bundled Pi executable. Check the Exodus installation.",
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("reports a version the policy rates broken as an error", () =>
     Effect.gen(function* () {
       const snapshot = yield* checkPiProviderStatus(settings, undefined, undefined, () =>
@@ -252,10 +292,16 @@ describe("PiProvider", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("reports a known unauthenticated inventory when Pi returns no usable models", () =>
+  it.effect.each([
+    { environment: {}, agentDir: "~/.exodus/pi/agent" },
+    {
+      environment: { PI_CODING_AGENT_DIR: "/tmp/exodus-home/pi/agent" },
+      agentDir: "/tmp/exodus-home/pi/agent",
+    },
+  ])("reports unauthenticated inventory and points to $agentDir", ({ environment, agentDir }) =>
     Effect.gen(function* () {
       const spawner = yield* piDiscoverySpawner({ models: [] });
-      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+      const snapshot = yield* checkPiProviderStatus(settings, environment).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
       assert.equal(snapshot.status, "warning");
@@ -264,6 +310,9 @@ describe("PiProvider", () => {
         snapshot.models.map((model) => model.slug),
         ["default"],
       );
+      assert.include(snapshot.message ?? "", `PI_CODING_AGENT_DIR=${agentDir} pi`);
+      assert.include(snapshot.message ?? "", "/login");
+      assert.notInclude(snapshot.message ?? "", "~/.pi/agent");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -273,7 +322,9 @@ describe("PiProvider", () => {
       version: "1.4.0",
       activeModel: { provider: "openai", id: "gpt-5" },
       authCheck: '{"status":"not_ready","provider":"openai","reason":"credentials_not_configured"}',
-      message: "Pi default (openai/gpt-5) has no credentials configured for openai.",
+      agentDir: "/tmp/exodus home/pi/agent",
+      message:
+        "Pi default (openai/gpt-5) has no credentials configured for openai. Choose another model, run `PI_CODING_AGENT_DIR='/tmp/exodus home/pi/agent' pi` in a terminal and use /login",
     },
     {
       label: "a pinned model with a runtime --api-key",
@@ -317,14 +368,48 @@ describe("PiProvider", () => {
         Effect.void,
         { version: row.version, state: { model: row.activeModel }, authCheck: row.authCheck },
       );
-      const snapshot = yield* checkPiProviderStatus({
-        ...settings,
-        launchArgs: row.launchArgs ?? "",
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      const snapshot = yield* checkPiProviderStatus(
+        {
+          ...settings,
+          launchArgs: row.launchArgs ?? "",
+        },
+        { PI_CODING_AGENT_DIR: row.agentDir },
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       assert.equal(snapshot.status, "ready");
       assert.equal(snapshot.auth.status, "authenticated");
       if (row.message === undefined) assert.isUndefined(snapshot.message);
       else assert.include(snapshot.message ?? "", row.message);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("isolates version, catalog, and auth probes from ambient host credentials", () =>
+    Effect.gen(function* () {
+      const launches: ChildProcess.StandardCommand[] = [];
+      const spawner = yield* piDiscoverySpawner(
+        { models: [{ provider: "anthropic", id: "claude-sonnet-4" }] },
+        undefined,
+        Effect.void,
+        {
+          version: "1.4.0",
+          state: { model: { provider: "openai", id: "gpt-5" } },
+          authCheck:
+            '{"status":"not_ready","provider":"openai","reason":"credentials_not_configured"}',
+          onSpawn: (launch) => launches.push(launch),
+        },
+      );
+      yield* checkPiProviderStatus(settings, {
+        ...foreignSubprocessEnvironment,
+        PATH: "/fixture/bin",
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      assert.isTrue(launches.some(({ args }) => args.includes("--version")));
+      assert.isTrue(launches.some(({ args }) => args.includes("--mode")));
+      assert.isTrue(launches.some(({ args }) => args[1] === "auth"));
+      for (const { command, args, options } of launches) {
+        assert.equal(command, "node");
+        assert.match(String(args[0] ?? ""), /[/\\]dist[/\\]bundle[/\\]cli\.js$/);
+        assert.isFalse(options.extendEnv);
+        assert.deepEqual(options.env, { PATH: "/fixture/bin", MISE_OFFLINE: "1" });
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -508,5 +593,22 @@ describe("PiProvider", () => {
       assert.equal(snapshot.status, "ready");
       assert.equal(snapshot.auth.status, "unknown");
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("formats PowerShell-compatible Pi login guidance on Windows", () =>
+    Effect.gen(function* () {
+      const spawner = yield* piDiscoverySpawner({ models: [] });
+      const snapshot = yield* checkPiProviderStatus(settings, {}).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      assert.include(
+        snapshot.message ?? "",
+        `$env:PI_CODING_AGENT_DIR="$HOME\\.exodus\\pi\\agent"; pi`,
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, Layer.succeed(HostProcess.Platform, "win32")),
+      ),
+    ),
   );
 });

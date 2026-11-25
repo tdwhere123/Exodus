@@ -8,8 +8,12 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NetService from "@t3tools/shared/Net";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as NetService from "@exodus/shared/Net";
+import {
+  foreignSubprocessEnvironment,
+  modelSubprocessEnvironment,
+} from "@exodus/shared/testing/subprocessEnvironment";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -230,7 +234,7 @@ describe("ssh tunnel scripts", () => {
       const fs = yield* FileSystem.FileSystem;
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-launch-log-" });
       const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
-      const stateDir = NodePath.join(home, ".t3", "ssh-launch", yield* remoteStateKey(target));
+      const stateDir = NodePath.join(home, ".exodus", "ssh-launch", yield* remoteStateKey(target));
       const bin = NodePath.join(home, "bin");
       yield* fs.makeDirectory(stateDir, { recursive: true });
       yield* fs.makeDirectory(bin);
@@ -339,7 +343,7 @@ describe("ssh tunnel scripts", () => {
           assert.include(result.stderr, TEST_RELEASE_BASE_URL);
         } else {
           assert.notInclude(result.stderr, "download attempt");
-          assert.include(result.stderr, "has no t3 release archive.");
+          assert.include(result.stderr, "has no exodus release archive.");
         }
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });
@@ -348,12 +352,13 @@ describe("ssh tunnel scripts", () => {
   );
 
   it.each([
-    { installed: ARCHIVE.archiveVersion, status: 0, reuses: true },
-    { installed: ARCHIVE.archiveVersion, status: 1, reuses: false },
-    { installed: "9.9.9", status: 0, reuses: false },
+    { installed: ARCHIVE.archiveVersion, status: 0, prefix: "exodus", reuses: true },
+    { installed: ARCHIVE.archiveVersion, status: 0, prefix: "t3", reuses: false },
+    { installed: ARCHIVE.archiveVersion, status: 1, prefix: "exodus", reuses: false },
+    { installed: "9.9.9", status: 0, prefix: "exodus", reuses: false },
   ])(
-    "reuses a host t3 only at exactly the requested version: installed $installed, status $status",
-    ({ installed, status, reuses }) => {
+    "reuses a host exodus only at exactly the requested version: installed $installed ($prefix), status $status",
+    ({ installed, status, prefix, reuses }) => {
       const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
       try {
         const bin = NodePath.join(root, "bin");
@@ -366,8 +371,14 @@ describe("ssh tunnel scripts", () => {
           { mode: 0o755 },
         );
         NodeFS.writeFileSync(
+          NodePath.join(bin, "exodus"),
+          `#!/bin/sh\ncase "$1" in --version) echo "${prefix} v${installed}"; exit ${status} ;; *) echo "host exodus $*" ;; esac\n`,
+          { mode: 0o755 },
+        );
+        // An upstream t3 binary on PATH at the exact requested version must never be selected.
+        NodeFS.writeFileSync(
           NodePath.join(bin, "t3"),
-          `#!/bin/sh\ncase "$1" in --version) echo "t3 v${installed}"; exit ${status} ;; *) echo "host t3 $*" ;; esac\n`,
+          `#!/bin/sh\necho "upstream t3 should not run" >&2; exit 42\n`,
           { mode: 0o755 },
         );
         const runner = NodePath.join(root, "run-t3.sh");
@@ -378,16 +389,46 @@ describe("ssh tunnel scripts", () => {
         });
         if (reuses) {
           assert.equal(result.status, 0);
-          assert.equal(result.stdout, "host t3 serve\n");
+          assert.equal(result.stdout, "host exodus serve\n");
         } else {
           assert.notEqual(result.status, 0);
-          assert.include(result.stderr, "has no t3 release archive.");
+          assert.include(result.stderr, "has no exodus release archive.");
         }
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });
       }
     },
   );
+
+  it("ignores an upstream t3 binary on PATH when exodus is not installed", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
+    try {
+      const bin = NodePath.join(root, "bin");
+      NodeFS.mkdirSync(bin);
+      NodeFS.mkdirSync(NodePath.join(root, "home"));
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "uname"),
+        `#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac\n`,
+        { mode: 0o755 },
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "t3"),
+        `#!/bin/sh\ncase "$1" in --version) echo "t3 v${ARCHIVE.archiveVersion}"; exit 0 ;; *) echo "upstream t3 $*" ;; esac\n`,
+        { mode: 0o755 },
+      );
+      const runner = NodePath.join(root, "run-t3.sh");
+      NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+      const result = NodeChildProcess.spawnSync("sh", [runner, "serve"], {
+        encoding: "utf8",
+        env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:/usr/bin:/bin` },
+      });
+      assert.notEqual(result.status, 0);
+      assert.notInclude(result.stdout, "upstream t3");
+      assert.include(result.stderr, "has no exodus release archive.");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   // sha256sum and shasum escape a newline in a file name they print, so the home path has one.
   const checksumTools =
@@ -479,7 +520,7 @@ describe("ssh tunnel scripts", () => {
       assert.notEqual(result.status, 0);
       assert.notInclude(result.stderr, "download attempt");
       assert.include(result.stderr, ARCHIVE.archiveVersion);
-      assert.include(result.stderr, "T3CODE_RELEASE_BASE_URL");
+      assert.include(result.stderr, "EXODUS_RELEASE_BASE_URL");
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
     }
@@ -1244,6 +1285,11 @@ describe("ssh tunnel scripts", () => {
   ])("when the tunnel cannot sign in again, $name", ({ masterLive }) =>
     Effect.gen(function* () {
       const denied = "julius@devbox: Permission denied (publickey,keyboard-interactive).\n";
+      const ambientCredentials = {
+        ...foreignSubprocessEnvironment,
+        ...modelSubprocessEnvironment,
+        EXODUS_SSH_AUTH_SECRET: "ambient-ssh-secret",
+      };
       const openedForwards: Array<string | undefined> = [];
       const cancelledForwards: Array<string | undefined> = [];
       const spawner = ChildProcessSpawner.make((command) =>
@@ -1269,6 +1315,16 @@ describe("ssh tunnel scripts", () => {
             return makeSuccessfulProcess("");
           }
           if (forward !== undefined) {
+            assert.isTrue(ChildProcess.isStandardCommand(command));
+            if (ChildProcess.isStandardCommand(command)) {
+              assert.isFalse(command.options.extendEnv);
+              assert.equal(command.options.env?.SSH_AUTH_SOCK, "/fixture/socket");
+              assert.equal(command.options.env?.SSH_ASKPASS_REQUIRE, "force");
+              assert.match(String(command.options.env?.SSH_ASKPASS ?? ""), /ssh-askpass\.(sh|cmd)$/);
+              for (const key of Object.keys(ambientCredentials)) {
+                assert.notProperty(command.options.env, key);
+              }
+            }
             // Only the signed-in master can pass the host's one-time-code prompt.
             if (!masterLive || args.includes("ControlPath=none")) return failed(denied);
             openedForwards.push(forward);
@@ -1292,6 +1348,10 @@ describe("ssh tunnel scripts", () => {
         Layer.succeed(NetService.NetService, testNetService),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        Layer.succeed(HostProcess.Environment, {
+          ...ambientCredentials,
+          SSH_AUTH_SOCK: "/fixture/socket",
+        }),
       );
       const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
       yield* Effect.gen(function* () {
@@ -1315,9 +1375,16 @@ describe("ssh tunnel scripts", () => {
     }),
   );
 
-  it.live("concurrent launches on one remote home record the server that owns it", () =>
-    // The second row's server never publishes server-runtime.json.
-    Effect.forEach([1_500, null, "wrapper"] as const, (variant) =>
+  // Each variant is its own live test so a missing server-runtime.json
+  // (10s record wait) cannot hide delayed-publish or wrapper failures.
+  // The second row never publishes server-runtime.json.
+  it.live.each([
+    { name: "delayed publish", variant: 1_500 as const },
+    { name: "immediate publish", variant: null },
+    { name: "wrapper process", variant: "wrapper" as const },
+  ])(
+    "concurrent launches on one remote home record the server that owns it: $name",
+    ({ variant }) =>
       Effect.gen(function* () {
         const publishDelayMs = variant === "wrapper" ? 0 : variant;
         const fs = yield* FileSystem.FileSystem;
@@ -1345,7 +1412,7 @@ describe("ssh tunnel scripts", () => {
 child.on("exit", (code) => process.exit(code ?? 1));`,
         );
         // A launch that died holding the lock must not block or double-admit later ones.
-        const launchLock = path.join(home, ".t3", "ssh-launch", ".launch.lock");
+        const launchLock = path.join(home, ".exodus", "ssh-launch", ".launch.lock");
         yield* fs.makeDirectory(path.dirname(launchLock), { recursive: true });
         yield* fs.writeFileString(launchLock, "999999999\n");
         const targets = [
@@ -1363,7 +1430,7 @@ child.on("exit", (code) => process.exit(code ?? 1));`,
         ).pipe(Effect.provide(localRemoteShellLayer(home)));
 
         const ownerPid = Number(
-          yield* fs.readFileString(path.join(home, ".t3", "userdata", "server.lock")),
+          yield* fs.readFileString(path.join(home, ".exodus", "userdata", "server.lock")),
         );
         assert.sameMembers(
           launches.map((launch) => launch.remoteServerKind),
@@ -1377,7 +1444,7 @@ child.on("exit", (code) => process.exit(code ?? 1));`,
           if (launch.remoteServerKind !== "managed") continue;
           const stateKey = yield* remoteStateKey(targets[index]!);
           const recordedPid = yield* fs.readFileString(
-            path.join(home, ".t3", "ssh-launch", stateKey, "pid"),
+            path.join(home, ".exodus", "ssh-launch", stateKey, "pid"),
           );
           assert.equal(
             Number(recordedPid.trim()),
@@ -1386,8 +1453,7 @@ child.on("exit", (code) => process.exit(code ?? 1));`,
           );
         }
         assert.isFalse(yield* fs.exists(launchLock));
-      }).pipe(Effect.scoped),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });
 
@@ -1480,7 +1546,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
         holderPort,
         sshAsLocalShell,
         staleId: staleId === "an unrelated process" ? holder.pid : tid,
-        stateDir: `${home}/.t3/ssh-launch/${yield* remoteStateKey(target)}`,
+        stateDir: `${home}/.exodus/ssh-launch/${yield* remoteStateKey(target)}`,
       };
     });
 
@@ -1514,7 +1580,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
       // Reboot: our server is gone and its recorded PID now names something that
       // answers on the recorded port.
       process.kill(firstPid, "SIGKILL");
-      yield* fs.remove(`${home}/.t3/userdata/server-runtime.json`);
+      yield* fs.remove(`${home}/.exodus/userdata/server-runtime.json`);
       yield* fs.writeFileString(`${stateDir}/pid`, `${staleId}\n`);
       yield* fs.writeFileString(`${stateDir}/port`, `${holderPort}\n`);
 
@@ -1579,7 +1645,7 @@ server.listen(Number(flag("--port") ?? 0), "127.0.0.1", () => {
           launcherId,
         ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, sshAsLocalShell));
       const runtimePid = fs
-        .readFileString(`${home}/.t3/userdata/server-runtime.json`)
+        .readFileString(`${home}/.exodus/userdata/server-runtime.json`)
         .pipe(Effect.map((runtime) => Number(JSON.parse(runtime).pid)));
       const launchedPids: Array<number> = [];
       yield* Effect.addFinalizer(() =>
@@ -1787,13 +1853,13 @@ const canBind = (port) =>
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-archive-launch-" });
       const home = `${root}/home`;
-      const stateDir = `${home}/.t3/ssh-launch/test-state`;
+      const stateDir = `${home}/.exodus/ssh-launch/test-state`;
       const fakeT3 = `${root}/fake-t3.cjs`;
       yield* fs.makeDirectory(stateDir, { recursive: true });
       yield* fs.writeFileString(`${stateDir}/port`, `${yield* freeLoopbackPort}\n`);
       yield* fs.writeFileString(fakeT3, FAKE_T3);
       for (const version of versions) {
-        const runtimeDir = `${home}/.t3/runtime/versions/${version}`;
+        const runtimeDir = `${home}/.exodus/runtime/versions/${version}`;
         yield* fs.makeDirectory(runtimeDir, { recursive: true });
         yield* fs.writeFileString(
           `${runtimeDir}/t3`,
@@ -1806,7 +1872,7 @@ const canBind = (port) =>
         .readFileString(`${stateDir}/pid`)
         .pipe(Effect.map((pid) => Number(pid.trim())));
       const readServerVersion = fs
-        .readFileString(`${home}/.t3/userdata/server-runtime.json`)
+        .readFileString(`${home}/.exodus/userdata/server-runtime.json`)
         .pipe(Effect.map((raw) => (JSON.parse(raw) as { serverVersion: string }).serverVersion));
       // Launched servers outlive the script, so stop each PID it recorded.
       const launchedPids = new Set<number>();
@@ -1852,15 +1918,15 @@ const canBind = (port) =>
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  // An NFS home can carry a ~/.t3 symlink whose target exists only on another host.
-  it.live.skipIf(windowsHost)("launches through a ~/.t3 symlink whose target is missing", () =>
+  // An NFS home can carry a ~/.exodus symlink whose target exists only on another host.
+  it.live.skipIf(windowsHost)("launches through a ~/.exodus symlink whose target is missing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-dangling-home-" });
       const home = `${root}/home`;
       const target = `${root}/shared/t3`;
       yield* fs.makeDirectory(home, { recursive: true });
-      yield* fs.symlink(target, `${home}/.t3`);
+      yield* fs.symlink(target, `${home}/.exodus`);
       const launch = `${root}/launch.sh`;
       yield* fs.writeFileString(
         launch,

@@ -858,6 +858,33 @@
       "name": "iobuffer",
       "license": "MIT",
       "sourceUrl": "https://github.com/image-js/iobuffer"
+    },
+    {
+      "repositoryUrl": "https://github.com/earendil-works/pi",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/earendil-works/pi",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2025-present Mario Zechner, Earendil Works"]
+      }
+    },
+    {
+      "name": "data-uri-to-buffer",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/TooTallNate/node-data-uri-to-buffer",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>"]
+      }
+    },
+    {
+      "name": "standardwebhooks",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/standard-webhooks/standard-webhooks",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Standard Webhooks"]
+      }
     }
   ]
 }

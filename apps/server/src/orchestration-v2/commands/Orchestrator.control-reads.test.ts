@@ -23,7 +23,7 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -51,7 +51,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 declare module "node:sqlite" {
   interface StatementSync {

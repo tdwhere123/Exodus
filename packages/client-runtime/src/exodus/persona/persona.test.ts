@@ -3,8 +3,8 @@ import * as Layer from "effect/Layer";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { BotId, CommandEnvelope, Revision } from "@t3tools/contracts/exodus";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { BotId, CommandEnvelope, Revision } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
 
 import * as EnvironmentRegistry from "../../connection/registry.ts";

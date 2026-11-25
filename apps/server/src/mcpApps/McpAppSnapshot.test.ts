@@ -1,5 +1,5 @@
-import { ThreadId } from "@t3tools/contracts";
-import { MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_SCHEME } from "@t3tools/shared/mcpApp";
+import { ThreadId } from "@exodus/contracts";
+import { MCP_APP_MIME_TYPE, MCP_APP_RESOURCE_SCHEME } from "@exodus/shared/mcpApp";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

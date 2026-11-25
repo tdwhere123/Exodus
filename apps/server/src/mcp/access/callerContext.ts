@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection, ProjectId, ThreadId } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 
 import { authorizeTarget } from "../../exodus/authorization/McpAccess.ts";
@@ -93,7 +93,7 @@ export const makeCallerContext = (
   const resolveProjectTarget = (
     parent: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
     projectId: ProjectId | undefined,
-    missingMessage = "Pass projectId: this MCP client is not running inside a T3 thread.",
+    missingMessage = "Pass projectId: this MCP client is not running inside an Exodus thread.",
   ) =>
     projectId !== undefined
       ? Effect.succeed(projectId)

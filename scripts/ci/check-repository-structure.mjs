@@ -5,6 +5,7 @@ import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
 import { collectRepositoryGraph, toPosix } from "./structureGraph.mjs";
 import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
+import { evaluateForbiddenIds } from "./structureNaming.mjs";
 import {
   createCollector,
   evaluateCycles,
@@ -289,68 +290,6 @@ const evaluateRootFileAllowlists = (graph, policy) => {
   return findings;
 };
 
-const evaluateForbiddenIds = (graph, policy) => {
-  const rule = policy.forbiddenIds;
-  if (!rule) return [];
-  const findings = [];
-  const add = createCollector(findings, "forbidden-ids");
-  const extensions = new Set(
-    rule.includeExtensions ?? [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
-  );
-  const compiled = (rule.rules ?? []).map((entry) => ({
-    id: entry.id,
-    description: entry.description ?? entry.id,
-    regex: new RegExp(entry.pattern, entry.flags ?? "g"),
-    excludePaths: entry.excludePaths ?? [],
-    ignoreLineRegexes: (entry.ignoreLinePatterns ?? []).map((p) => new RegExp(p)),
-  }));
-  for (const relPath of graph.allFiles) {
-    if (
-      !matchesRootSet(relPath, rule.roots) ||
-      !extensions.has(NodePath.posix.extname(relPath)) ||
-      matchesAnyGlob(relPath, rule.excludePaths)
-    )
-      continue;
-    for (const item of compiled) {
-      if (matchesAnyGlob(relPath, item.excludePaths)) continue;
-      item.regex.lastIndex = 0;
-      const pathMatch = item.regex.exec(relPath);
-      if (pathMatch) {
-        add(
-          "error",
-          relPath,
-          `Forbidden identifier "${pathMatch[0]}" in path (${item.description})`,
-          {
-            ruleId: item.id,
-            details: { token: pathMatch[0], inPath: true },
-          },
-        );
-      }
-    }
-    const lines = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8").split(/\r?\n/);
-    for (let i = 0; i < lines.length; i += 1) {
-      const lineText = lines[i];
-      for (const item of compiled) {
-        if (
-          matchesAnyGlob(relPath, item.excludePaths) ||
-          item.ignoreLineRegexes.some((re) => re.test(lineText))
-        )
-          continue;
-        item.regex.lastIndex = 0;
-        const match = item.regex.exec(lineText);
-        if (match) {
-          add("error", relPath, `Forbidden identifier "${match[0]}" (${item.description})`, {
-            ruleId: item.id,
-            line: i + 1,
-            details: { token: match[0] },
-          });
-        }
-      }
-    }
-  }
-  return findings;
-};
-
 export const evaluateAllRules = (graph, policy, options = {}) => {
   const checkStaleRatchets = options.checkStaleRatchets ?? true;
   const sizeResult = evaluateSizeBudgets(graph, policy);
@@ -368,7 +307,7 @@ export const evaluateAllRules = (graph, policy, options = {}) => {
     ...siblingResult.findings,
     ...functionResult.findings,
     ...evaluateRootFileAllowlists(graph, policy),
-    ...evaluateForbiddenIds(graph, policy),
+    ...evaluateForbiddenIds(graph, policy, options.namingFiles),
     ...evaluateRatchetOwners(policy),
   ];
   const errors = findings.filter((f) => f.severity === "error");
@@ -441,7 +380,11 @@ export const parseCliArgs = (argv, defaultPolicyPath, defaultRootDir) => {
 };
 
 const runGit = (rootDir, args) =>
-  NodeChildProcess.spawnSync("git", args, { cwd: rootDir, encoding: "utf8" });
+  NodeChildProcess.spawnSync("git", args, {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
 
 const parseGitRenamesZ = (stdout) => {
   const renames = new Map();
@@ -677,7 +620,14 @@ export const runStructureCheck = ({
 }) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
   const graph = collectRepositoryGraph(rootDir, policy.scan);
-  const report = evaluateAllRules(graph, policy, { checkStaleRatchets });
+  const listed = policy.forbiddenIds
+    ? runGit(rootDir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+    : undefined;
+  const policyFile = toPosix(NodePath.relative(rootDir, policyPath));
+  const namingFiles = (listed?.status === 0 ? listed.stdout.split("\0") : graph.allFiles).filter(
+    (file) => file && file !== policyFile,
+  );
+  const report = evaluateAllRules(graph, policy, { checkStaleRatchets, namingFiles });
   const mergeBase = resolveMergeBaseComparison({
     rootDir,
     policyPath,

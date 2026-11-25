@@ -2,8 +2,8 @@ import {
   OrchestrationV2GetThreadProjectionError,
   type OrchestrationV2ThreadStreamItem,
   type ThreadId,
-} from "@t3tools/contracts";
-import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
+} from "@exodus/contracts";
+import { dedupeSnapshotBodies } from "@exodus/shared/orchestrationV2DedupedBodies";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

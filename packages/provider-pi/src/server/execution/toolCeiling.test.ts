@@ -3,24 +3,29 @@ import {
   buildPiToolFlags,
   canonicalizeToolId,
   DEFAULT_NO_PROJECT_TOOL_IDS,
+  isExodusMcpToolAllowed,
   isToolAllowed,
   resolvePiToolCeiling,
 } from "./toolCeiling.ts";
 
 describe("Pi tool ceiling", () => {
-  it("treats the native and public T3 MCP names as one ID", () => {
+  it("normalizes bare exodus_* IDs to canonical mcp__exodus__* IDs", () => {
     const allowed = resolvePiToolCeiling({
-      allowedToolIds: ["mcp__t3_code__preview_snapshot", "mcp__t3-code__preview_snapshot"],
+      allowedToolIds: ["exodus_thread_read", "mcp__exodus__preview_snapshot"],
     });
-    expect([...allowed]).toEqual(["mcp__t3-code__preview_snapshot"]);
+    expect([...allowed]).toEqual([
+      "mcp__exodus__exodus_thread_read",
+      "mcp__exodus__preview_snapshot",
+    ]);
     expect(canonicalizeToolId(" mcp__other_tool__preview_snapshot ")).toBe(
       "mcp__other_tool__preview_snapshot",
     );
-    expect(isToolAllowed(allowed, "mcp__t3_code__preview_snapshot")).toBe(true);
+    expect(isToolAllowed(allowed, "mcp__exodus__exodus_thread_read")).toBe(true);
+    expect(isExodusMcpToolAllowed(allowed, "preview_snapshot")).toBe(true);
     expect(isToolAllowed(allowed, "preview_snapshot")).toBe(false);
     expect(buildPiToolFlags(allowed)).toEqual([
       "--tools",
-      "mcp__t3-code__preview_snapshot,mcp__t3_code__preview_snapshot",
+      "mcp__exodus__exodus_thread_read,mcp__exodus__preview_snapshot",
     ]);
   });
 

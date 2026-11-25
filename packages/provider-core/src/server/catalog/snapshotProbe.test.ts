@@ -1,12 +1,29 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { ModelCapabilities } from "@t3tools/contracts";
-import { createModelCapabilities } from "@t3tools/shared/model";
+import type { ModelCapabilities } from "@exodus/contracts";
+import { createModelCapabilities } from "@exodus/shared/model";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 
 import {
   resolveProviderProbeTimeoutMs,
   parseGenericCliVersion,
+  providerProbeEnvironment,
   providerModelsFromSettings,
 } from "./snapshotProbe.ts";
+
+it("passes only ordinary environment variables to a background probe", () => {
+  expect(
+    providerProbeEnvironment({
+      ...foreignSubprocessEnvironment,
+      PATH: "/fixture/bin",
+      OPENAI_API_KEY: "configured-provider-key",
+      MISE_OFFLINE: "0",
+    }),
+  ).toEqual({
+    PATH: "/fixture/bin",
+    OPENAI_API_KEY: "configured-provider-key",
+    MISE_OFFLINE: "1",
+  });
+});
 
 const OPENCODE_CUSTOM_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [
@@ -117,18 +134,18 @@ describe("resolveProviderProbeTimeoutMs", () => {
     "opencode",
     "acp_registry",
   ])("uses only %s's readiness override", (provider) => {
-    const key = `T3CODE_${provider.toUpperCase()}_PROBE_TIMEOUT_MS`;
+    const key = `EXODUS_${provider.toUpperCase()}_PROBE_TIMEOUT_MS`;
     expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "60000" })).toBe(60000);
     expect(resolveProviderProbeTimeoutMs(provider, 25000, { [key]: "1000" })).toBe(25000);
     expect(
-      resolveProviderProbeTimeoutMs(provider, 25000, { T3CODE_OTHER_PROBE_TIMEOUT_MS: "60000" }),
+      resolveProviderProbeTimeoutMs(provider, 25000, { EXODUS_OTHER_PROBE_TIMEOUT_MS: "60000" }),
     ).toBe(25000);
   });
   it.each([undefined, "", " ", "bad", "0", "-1", "1.5", "Infinity", "2147483648"])(
     "retains the phase default for invalid value %s",
     (value) => {
       expect(
-        resolveProviderProbeTimeoutMs("claude", 25000, { T3CODE_CLAUDE_PROBE_TIMEOUT_MS: value }),
+        resolveProviderProbeTimeoutMs("claude", 25000, { EXODUS_CLAUDE_PROBE_TIMEOUT_MS: value }),
       ).toBe(25000);
     },
   );

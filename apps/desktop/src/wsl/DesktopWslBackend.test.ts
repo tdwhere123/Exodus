@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import * as NetService from "@t3tools/shared/Net";
+import * as NetService from "@exodus/shared/Net";
 
 import * as DesktopBackendConfiguration from "../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -149,7 +149,17 @@ describe("DesktopWslBackend", () => {
 
       yield* recordOwnershipFailure();
       const refusal = yield* backend.lastPreflightError;
-      assert.include(Option.getOrThrow(refusal), "Another T3 Code server");
+      const refusalText = Option.getOrThrow(refusal);
+      assert.include(refusalText, "Another Exodus server");
+      assert.include(refusalText, "`exodus update`");
+      assert.include(refusalText, "`exodus service uninstall`");
+      assert.include(refusalText, "`exodus service install`");
+      assert.include(refusalText, "`npx @exodus/cli@latest`");
+      assert.include(refusalText, "Exodus home");
+      assert.notInclude(refusalText, "T3 Code");
+      assert.notInclude(refusalText, "t3 update");
+      assert.notInclude(refusalText, "t3 service");
+      assert.notInclude(refusalText, "npx t3@latest");
       yield* backend.reconcile;
       assert.equal(startCount, 1);
       assert.deepEqual(yield* backend.lastPreflightError, refusal);

@@ -1,4 +1,4 @@
-import { CommandId, GitCommandError, WS_METHODS } from "@t3tools/contracts";
+import { CommandId, GitCommandError, WS_METHODS } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { Rpc, RpcGroup } from "effect/rpc";

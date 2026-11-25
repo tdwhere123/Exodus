@@ -5,10 +5,10 @@ import * as NodeCrypto from "node:crypto";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderInstanceId } from "@t3tools/contracts";
-import { PiSettings } from "@t3tools/provider-pi/settings";
-import { makePiTextGeneration } from "@t3tools/provider-pi/server";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import { ProviderInstanceId } from "@exodus/contracts";
+import { PiSettings } from "@exodus/provider-pi/settings";
+import { makePiTextGeneration } from "@exodus/provider-pi/server";
+import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Duration from "effect/Duration";
@@ -16,10 +16,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { threadTitleEvaluationCases } from "./cases.ts";
+import { evalPiEnvironment } from "../shared/piEnvironment.ts";
 import {
   formatThreadTitleContext,
   type ThreadTitleMessage,
-} from "@t3tools/provider-core/server/threadTitleContext";
+} from "@exodus/provider-core/server/threadTitleContext";
 import * as ThreadTitleLinks from "../../apps/server/src/textGeneration/ThreadTitleLinks.ts";
 import * as SourceControlProviderRegistry from "../../apps/server/src/sourceControl/SourceControlProviderRegistry.ts";
 import * as SourceControlBuiltInDrivers from "../../apps/server/src/sourceControl/builtInDrivers.ts";
@@ -68,7 +69,10 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-title-evaluation-" });
-    const generation = yield* makePiTextGeneration(yield* decodeSettings({}));
+    const generation = yield* makePiTextGeneration(
+      yield* decodeSettings({}),
+      yield* evalPiEnvironment(cwd),
+    );
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];
