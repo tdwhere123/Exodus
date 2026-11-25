@@ -14,6 +14,12 @@ import type {
   DomainProjectionSubscribeRequest,
   ExecutionBindingProjection,
   ProjectionCursor,
+  RecipientDelivery,
+  RecipientDeliveryStatus,
+  Room,
+  RoomMember,
+  RoomMessage,
+  RoomMessagePublicationStatus,
   WorkAttemptProjection,
   WorkDeliveryProjection,
   WorkItemProjection,
@@ -43,6 +49,10 @@ export interface DomainProjectionState {
   readonly workAttempts: Readonly<Record<string, WorkAttemptProjection>>;
   readonly workDeliveries: Readonly<Record<string, WorkDeliveryProjection>>;
   readonly chapterAnchors: Readonly<Record<string, ChapterAnchorProjection>>;
+  readonly rooms: Readonly<Record<string, Room>>;
+  readonly roomMembers: Readonly<Record<string, RoomMember>>;
+  readonly roomMessages: Readonly<Record<string, RoomMessage>>;
+  readonly recipientDeliveries: Readonly<Record<string, RecipientDelivery>>;
   /** Highest applied entity version or tombstone, so a later stale event cannot regress state. */
   readonly watermarks: Readonly<Record<string, number>>;
 }
@@ -62,6 +72,10 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   workAttempts: {},
   workDeliveries: {},
   chapterAnchors: {},
+  rooms: {},
+  roomMembers: {},
+  roomMessages: {},
+  recipientDeliveries: {},
   watermarks: {},
 };
 
@@ -112,6 +126,10 @@ export function skillConfigKey(botId: string, skillId: string): string {
   return JSON.stringify([botId, skillId]);
 }
 
+export function roomMemberKey(roomId: string, botId: string): string {
+  return JSON.stringify([roomId, botId]);
+}
+
 function requireSnapshot(
   state: DomainProjectionState,
   reason: NonNullable<DomainProjectionState["resync"]>["reason"],
@@ -125,8 +143,16 @@ function applySnapshotPage(
   state: DomainProjectionState,
   page: SnapshotPage,
 ): DomainProjectionState {
-  const previous = page.page === 0 ? null : state.pendingSnapshot;
   const { cursor } = page.snapshot;
+  if (
+    state.resync === null &&
+    state.cursor !== null &&
+    state.cursor.streamId === cursor.streamId &&
+    cursor.sequence < state.cursor.sequence
+  ) {
+    return state;
+  }
+  const previous = page.page === 0 ? null : state.pendingSnapshot;
   if (
     page.page !== 0 &&
     (previous === null ||
@@ -161,6 +187,10 @@ function applySnapshotPage(
     workAttempts: pages.flatMap((snapshot) => snapshot.workAttempts ?? []),
     workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
     chapterAnchors: pages.flatMap((snapshot) => snapshot.chapterAnchors ?? []),
+    rooms: pages.flatMap((snapshot) => snapshot.rooms ?? []),
+    roomMembers: pages.flatMap((snapshot) => snapshot.roomMembers ?? []),
+    roomMessages: pages.flatMap((snapshot) => snapshot.roomMessages ?? []),
+    recipientDeliveries: pages.flatMap((snapshot) => snapshot.recipientDeliveries ?? []),
   });
 }
 
@@ -171,7 +201,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
   const grants = indexBy(
     snapshot.grants,
     (grant) => grantKey(grant.botId, grant.projectId),
-    (grant) => grant.revision,
+    revisionOf,
   );
   const conversations = indexBy(
     snapshot.conversations,
@@ -205,6 +235,24 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     (anchor) => anchor.anchorId,
     versionOf,
   );
+  const rooms = indexBy(snapshot.rooms ?? [], (room) => room.roomId, revisionOf);
+  const roomMembers = indexBy(
+    snapshot.roomMembers ?? [],
+    (member) => roomMemberKey(member.roomId, member.botId),
+    revisionOf,
+  );
+  const roomMessages = indexBy(
+    snapshot.roomMessages ?? [],
+    (message) => message.messageId,
+    revisionOf,
+    mergeRoomMessage,
+  );
+  const recipientDeliveries = indexBy(
+    snapshot.recipientDeliveries ?? [],
+    (delivery) => delivery.deliveryId,
+    deliveryVersionOf,
+    mergeRecipientDelivery,
+  );
   return {
     cursor: snapshot.cursor,
     pendingSnapshot: null,
@@ -220,9 +268,13 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     workAttempts,
     workDeliveries,
     chapterAnchors,
+    rooms,
+    roomMembers,
+    roomMessages,
+    recipientDeliveries,
     watermarks: {
       ...watermarkMap("bot", bots, versionOf),
-      ...watermarkMap("grant", grants, (grant) => grant.revision),
+      ...watermarkMap("grant", grants, revisionOf),
       ...watermarkMap("conversation", conversations, versionOf),
       ...watermarkMap("binding", bindings, versionOf),
       ...watermarkMap("current_binding", currentBindings, versionOf),
@@ -231,6 +283,10 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
       ...watermarkMap("work_attempt", workAttempts, versionOf),
       ...watermarkMap("work_delivery", workDeliveries, versionOf),
       ...watermarkMap("chapter_anchor", chapterAnchors, versionOf),
+      ...watermarkMap("room", rooms, revisionOf),
+      ...watermarkMap("room_member", roomMembers, revisionOf),
+      ...watermarkMap("room_message", roomMessages, revisionOf),
+      ...watermarkMap("recipient_delivery", recipientDeliveries, deliveryVersionOf),
     },
   };
 }
@@ -293,6 +349,115 @@ function updateReadinessOnBotChange(
   return next;
 }
 
+const allowedRoomMessageTransitions: Record<
+  RoomMessagePublicationStatus,
+  ReadonlySet<RoomMessagePublicationStatus>
+> = {
+  publishing: new Set(["publishing", "committed", "interrupted", "deleted"]),
+  committed: new Set(["committed", "deleted"]),
+  interrupted: new Set(["interrupted", "deleted"]),
+  deleted: new Set(["deleted"]),
+};
+
+const allowedDeliveryTransitions: Record<
+  RecipientDeliveryStatus,
+  ReadonlySet<RecipientDeliveryStatus>
+> = {
+  accepted: new Set(["dispatching", "native_accepted", "rejected", "unknown", "cancelled"]),
+  dispatching: new Set(["native_accepted", "rejected", "unknown", "cancelled"]),
+  unknown: new Set(["native_accepted", "rejected", "cancelled"]),
+  native_accepted: new Set(["cancelled"]),
+  rejected: new Set(["accepted", "dispatching", "cancelled"]),
+  cancelled: new Set(),
+};
+
+function mergeRoomMessage(existing: RoomMessage, incoming: RoomMessage): RoomMessage {
+  if (incoming.roomId !== existing.roomId || incoming.revision < existing.revision) {
+    return existing;
+  }
+  if (!allowedRoomMessageTransitions[existing.publicationStatus].has(incoming.publicationStatus)) {
+    return existing;
+  }
+  return incoming.seq === existing.seq ? incoming : { ...incoming, seq: existing.seq };
+}
+
+function shouldAcceptRecipientDelivery(
+  existing: RecipientDelivery,
+  incoming: RecipientDelivery,
+  allowEqualVersion: boolean,
+): boolean {
+  if (incoming.messageId !== existing.messageId) return false;
+  if (
+    incoming.roomId !== undefined &&
+    existing.roomId !== undefined &&
+    incoming.roomId !== existing.roomId
+  ) {
+    return false;
+  }
+  if (
+    incoming.recipientBotId !== undefined &&
+    existing.recipientBotId !== undefined &&
+    incoming.recipientBotId !== existing.recipientBotId
+  ) {
+    return false;
+  }
+  const existingRetry = existing.retryCount ?? 0;
+  const incomingRetry = incoming.retryCount ?? 0;
+  if (incomingRetry < existingRetry || incoming.messageRevision < existing.messageRevision) {
+    return false;
+  }
+  const statusValid =
+    existing.status === incoming.status ||
+    incomingRetry > existingRetry ||
+    allowedDeliveryTransitions[existing.status].has(incoming.status);
+
+  if (existing.version !== undefined && incoming.version !== undefined) {
+    if (incoming.version < existing.version) return false;
+    if (incoming.version === existing.version) return allowEqualVersion && statusValid;
+    return statusValid;
+  }
+  if (existing.version !== undefined) return false;
+  if (incoming.version !== undefined) {
+    return incoming.version >= existing.messageRevision && statusValid;
+  }
+  if (incoming.messageRevision > existing.messageRevision || incomingRetry > existingRetry) {
+    return true;
+  }
+  return allowedDeliveryTransitions[existing.status].has(incoming.status);
+}
+
+function mergeRecipientDelivery(
+  existing: RecipientDelivery,
+  incoming: RecipientDelivery,
+): RecipientDelivery {
+  return shouldAcceptRecipientDelivery(existing, incoming, true) ? incoming : existing;
+}
+
+function applyRecipientDeliveryUpsert(
+  state: DomainProjectionState,
+  id: string,
+  key: string,
+  incoming: RecipientDelivery,
+): DomainProjectionState {
+  const watermark = state.watermarks[key] ?? 0;
+  const existing = state.recipientDeliveries[id];
+  if (incoming.version !== undefined) {
+    if (incoming.version <= watermark) return state;
+    if (existing !== undefined && !shouldAcceptRecipientDelivery(existing, incoming, false)) {
+      return state;
+    }
+  } else if (existing === undefined) {
+    if (incoming.messageRevision <= watermark) return state;
+  } else if (!shouldAcceptRecipientDelivery(existing, incoming, false)) {
+    return state;
+  }
+  return {
+    ...state,
+    recipientDeliveries: { ...state.recipientDeliveries, [id]: incoming },
+    watermarks: { ...state.watermarks, [key]: Math.max(watermark, deliveryVersionOf(incoming)) },
+  };
+}
+
 function applyChange(
   state: DomainProjectionState,
   change: DomainProjectionChange,
@@ -300,12 +465,25 @@ function applyChange(
   const entity = change.kind === "upsert" ? change.entity : change.key;
   const id = entityKey(entity);
   const key = watermarkKey(entity.entity, id);
+  if (change.kind === "upsert" && change.entity.entity === "recipient_delivery") {
+    return applyRecipientDeliveryUpsert(state, id, key, change.entity.value);
+  }
   const version = change.kind === "upsert" ? upsertVersion(change.entity) : change.version;
   if (version <= (state.watermarks[key] ?? 0)) return state;
 
+  let upsertValue = change.kind === "upsert" ? change.entity.value : undefined;
+  if (change.kind === "upsert" && change.entity.entity === "room_message") {
+    const existing = state.roomMessages[id];
+    if (existing !== undefined) {
+      const merged = mergeRoomMessage(existing, change.entity.value);
+      if (merged === existing) return state;
+      upsertValue = merged;
+    }
+  }
+
   const table = projectionTables[entity.entity];
   const records =
-    change.kind === "upsert" ? { ...state[table], [id]: change.entity.value } : { ...state[table] };
+    change.kind === "upsert" ? { ...state[table], [id]: upsertValue } : { ...state[table] };
   if (change.kind === "remove") delete records[id];
   const botReadiness =
     entity.entity === "bot"
@@ -330,6 +508,10 @@ const projectionTables = {
   work_attempt: "workAttempts",
   work_delivery: "workDeliveries",
   chapter_anchor: "chapterAnchors",
+  room: "rooms",
+  room_member: "roomMembers",
+  room_message: "roomMessages",
+  recipient_delivery: "recipientDeliveries",
 } as const;
 
 function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
@@ -358,11 +540,39 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       return ("value" in entity ? entity.value : entity).deliveryId;
     case "chapter_anchor":
       return ("value" in entity ? entity.value : entity).anchorId;
+    case "room":
+      return ("value" in entity ? entity.value : entity).roomId;
+    case "room_member": {
+      const { roomId, botId } = "value" in entity ? entity.value : entity;
+      return roomMemberKey(roomId, botId);
+    }
+    case "room_message":
+      return ("value" in entity ? entity.value : entity).messageId;
+    case "recipient_delivery":
+      return ("value" in entity ? entity.value : entity).deliveryId;
   }
 }
 
 function upsertVersion(entity: DomainProjectionUpsert): number {
-  return entity.entity === "grant" ? entity.value.revision : entity.value.version;
+  switch (entity.entity) {
+    case "grant":
+    case "room":
+    case "room_member":
+    case "room_message":
+      return entity.value.revision;
+    case "recipient_delivery":
+      return deliveryVersionOf(entity.value);
+    default:
+      return entity.value.version;
+  }
+}
+
+function revisionOf(entity: { readonly revision: number }): number {
+  return entity.revision;
+}
+
+function deliveryVersionOf(delivery: RecipientDelivery): number {
+  return delivery.version ?? delivery.messageRevision;
 }
 
 function versionOf(entity: { readonly version: number }): number {
@@ -389,13 +599,21 @@ function indexBy<T>(
   items: ReadonlyArray<T>,
   keyOf: (item: T) => string,
   versionOfItem: (item: T) => number,
+  merge?: (existing: T, incoming: T) => T,
 ): Readonly<Record<string, T>> {
   const result = new Map<string, T>();
   for (const item of items) {
     const key = keyOf(item);
     const existing = result.get(key);
-    if (existing === undefined || versionOfItem(item) >= versionOfItem(existing))
+    if (existing === undefined) {
       result.set(key, item);
+      continue;
+    }
+    if (merge !== undefined) {
+      result.set(key, merge(existing, item));
+      continue;
+    }
+    if (versionOfItem(item) >= versionOfItem(existing)) result.set(key, item);
   }
   return Object.fromEntries(result);
 }

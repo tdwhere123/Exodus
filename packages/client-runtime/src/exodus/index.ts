@@ -70,10 +70,36 @@ export {
   emptyDomainProjectionState,
   foldDomainProjectionStream,
   grantKey,
+  roomMemberKey,
   skillConfigKey,
   type DomainProjectionState,
 } from "./projectionReducer.ts";
 export { followDomainProjection, subscribeDomainProjection } from "./projectionSubscription.ts";
+export {
+  createRoomDispatchCommand,
+  makeAddRoomMemberEnvelope,
+  makeCancelRoomDeliveryEnvelope,
+  makeChangeRoomCoordinatorEnvelope,
+  makeCreateRoomEnvelope,
+  makeRemoveRoomMemberEnvelope,
+  makeRenameRoomEnvelope,
+  makeRetryRoomDeliveryEnvelope,
+  makeSendRoomMessageEnvelope,
+  makeSetRoomProjectEnvelope,
+  makeStopRoomMemberRunEnvelope,
+} from "./rooms/envelopes.ts";
+export {
+  canCancelDelivery,
+  canRetryDelivery,
+  selectActiveRoomMembers,
+  selectDeliveriesForMessage,
+  selectRoomById,
+  selectRoomCoordinator,
+  selectRoomDeliveriesByMember,
+  selectRooms,
+  selectRoomTimelineMessages,
+  type RoomCoordinatorView,
+} from "./rooms/selectors.ts";
 export {
   createSegmentDispatchCommand,
   makeSegmentConfirmRestartSummaryEnvelope,
