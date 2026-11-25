@@ -1,4 +1,3 @@
-// User-wide ~/.pi/agent state makes continuation identity use default instance grouping.
 import { ProviderDriverKind, type ServerProvider } from "@exodus/contracts";
 import { PiSettings } from "../settings.ts";
 import * as Effect from "effect/Effect";
@@ -10,7 +9,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
-import { piUsageReader, withExodusPiAgentEnvironment } from "./execution/usage.ts";
+import { piUsageReader, resolvePiInstanceEnvironment } from "./execution/usage.ts";
 import { makePiTextGeneration } from "./session/textGeneration.ts";
 import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
@@ -27,7 +26,6 @@ import {
   type ProviderInstance,
 } from "@exodus/provider-core/server/driver";
 import type { ServerProviderDraft } from "@exodus/provider-core/server/snapshotProbe";
-import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import {
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,
@@ -99,8 +97,8 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
     const host = yield* ProviderHost.ProviderHost;
     // Pi runs extensions' session_start in its cwd; the server's cwd is $HOME on packaged desktop.
     const probeCwd = pathService.join(host.paths.providerStatusCacheDir, "pi-status-probe");
-    const processEnv = withExodusPiAgentEnvironment(
-      yield* mergeProviderInstanceEnvironment(environment),
+    const processEnv = yield* resolvePiInstanceEnvironment(
+      environment,
       host.paths.baseDir,
       pathService,
     );

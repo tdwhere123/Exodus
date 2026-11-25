@@ -1,12 +1,29 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { ModelCapabilities } from "@exodus/contracts";
 import { createModelCapabilities } from "@exodus/shared/model";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 
 import {
   resolveProviderProbeTimeoutMs,
   parseGenericCliVersion,
+  providerProbeEnvironment,
   providerModelsFromSettings,
 } from "./snapshotProbe.ts";
+
+it("passes only ordinary environment variables to a background probe", () => {
+  expect(
+    providerProbeEnvironment({
+      ...foreignSubprocessEnvironment,
+      PATH: "/fixture/bin",
+      OPENAI_API_KEY: "configured-provider-key",
+      MISE_OFFLINE: "0",
+    }),
+  ).toEqual({
+    PATH: "/fixture/bin",
+    OPENAI_API_KEY: "configured-provider-key",
+    MISE_OFFLINE: "1",
+  });
+});
 
 const OPENCODE_CUSTOM_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [

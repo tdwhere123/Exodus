@@ -6,6 +6,7 @@ import * as NodeURL from "node:url";
 import * as NodeModule from "node:module";
 
 import type { Plugin } from "vite-plus";
+import { isFirstPartyPackage } from "./third-party-licenses/first-party-package-roots.ts";
 
 const THIRD_PARTY_LICENSES_FILE_NAME = "third-party-licenses.json";
 const SPDX_LICENSE_LIST_VERSION = "v3.28.0";
@@ -117,24 +118,6 @@ const NOTICE_TEXT_EXTENSIONS = new Set(
     ",",
   ),
 );
-let workspacePackageNames: Promise<Set<string>> | undefined;
-
-async function isFirstPartyPackage(_packageRoot: string, name: string): Promise<boolean> {
-  workspacePackageNames ??= (async () => {
-    const names = new Set<string>(),
-      repo = NodePath.resolve(import.meta.dirname, "../..");
-    for await (const rel of NodeFSP.glob(
-      "{package.json,evals/package.json,scripts/package.json,oxlint-plugin-exodus/package.json,apps/*/package.json,packages/*/package.json,infra/*/package.json,apps/*/modules/*/package.json}",
-      { cwd: repo },
-    )) {
-      const pkg = await readPackageJson(NodePath.join(repo, rel)).catch(() => null);
-      if (pkg && typeof pkg.name === "string" && pkg.name.length > 0) names.add(pkg.name);
-    }
-    return names;
-  })();
-  return (await workspacePackageNames).has(name);
-}
-
 function isNoticeTextFile(fileName: string): boolean {
   const ext = NodePath.extname(fileName).toLowerCase();
   return NOTICE_FILE_PATTERN.test(fileName) && NOTICE_TEXT_EXTENSIONS.has(ext);
@@ -597,11 +580,9 @@ async function collectProductionDependencyPackages(
       visited.add(visitKey);
 
       const dependencyPackageJsonPath = NodePath.join(resolved.packageRoot, "package.json");
-      const name =
-        typeof resolved.packageJson.name === "string" ? resolved.packageJson.name : dependencyName;
       // Type-only packages ship nothing, but what they depend on may, so the walk goes on below.
       if (
-        !(await isFirstPartyPackage(resolved.packageRoot, name)) &&
+        !(await isFirstPartyPackage(resolved.packageRoot)) &&
         !(await isTypeOnlyPackage(resolved.packageJson, resolved.packageRoot))
       ) {
         const identity = packageIdentity(resolved.packageJson, resolved.packageRoot);
@@ -659,7 +640,7 @@ async function addBundledModulePackages(
       throw error;
     }
     if (!found || typeof found.packageJson.name !== "string") continue;
-    if (await isFirstPartyPackage(found.packageRoot, found.packageJson.name)) continue;
+    if (await isFirstPartyPackage(found.packageRoot)) continue;
     const identity = packageIdentity(found.packageJson, found.packageRoot);
     const existing = collection.byIdentity.get(identity);
     if (existing) {

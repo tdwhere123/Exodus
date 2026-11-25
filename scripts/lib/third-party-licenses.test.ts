@@ -498,7 +498,7 @@ describe("third-party license generation", () => {
     });
   });
 
-  it("treats registry @exodus/bytes as third-party and workspace @exodus/shared as first-party", async () => {
+  it("uses package root provenance when a registry name collides with a workspace package", async () => {
     const fixture = await createFixture();
     const bytesRoot = await findInstalledPackageRoot("@exodus/bytes");
     const bytesModule =
@@ -509,6 +509,18 @@ describe("third-party license generation", () => {
     await NodeFSP.mkdir(NodePath.dirname(sharedLink), { recursive: true });
     await NodeFSP.symlink(sharedWorkspaceRoot, sharedLink);
     const sharedModule = NodePath.join(sharedLink, "package.json");
+    const localFilePackage = "@exodus/mobile-terminal-native";
+    const localFileModule = NodePath.join(
+      await findInstalledPackageRoot(localFilePackage),
+      "package.json",
+    );
+    const registryRoot = NodePath.join(
+      fixture.root,
+      "node_modules/.pnpm/@exodus+shared@999.0.0/node_modules/@exodus/shared",
+    );
+    const registryModule = NodePath.join(registryRoot, "package.json");
+    await writeJson(registryModule, { name: "@exodus/shared", version: "999.0.0", license: "MIT" });
+    await NodeFSP.writeFile(NodePath.join(registryRoot, "LICENSE"), "Registry MIT license\n");
     await NodeFSP.writeFile(
       NodePath.join(fixture.root, "bytes-notice.txt"),
       "Exodus bytes notice\n",
@@ -528,12 +540,15 @@ describe("third-party license generation", () => {
     const manifest = await generateThirdPartyLicenseManifest({
       configFile: fixture.configFile,
       packageManifests: [{ bundle: "web", path: fixture.appManifest }],
-      bundledModuleIds: [bytesModule, sharedModule],
+      bundledModuleIds: [bytesModule, sharedModule, registryModule, localFileModule],
       bundleName: "web",
     });
 
     expect(manifest.entries.some((entry) => entry.name === "@exodus/bytes")).toBe(true);
-    expect(manifest.entries.some((entry) => entry.name === "@exodus/shared")).toBe(false);
+    expect(manifest.entries.filter((entry) => entry.name === "@exodus/shared")).toEqual([
+      expect.objectContaining({ version: "999.0.0", noticeText: "Registry MIT license" }),
+    ]);
+    expect(manifest.entries.some((entry) => entry.name === localFilePackage)).toBe(false);
     expect(manifest.entries.some((entry) => entry.name === "demo-dependency")).toBe(true);
   });
 });

@@ -1,4 +1,6 @@
+import type { ThreadId } from "@exodus/contracts";
 import { tokenizeCliArgs } from "@exodus/shared/cliArgs";
+import { AGENT_THREAD_ENV, scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
@@ -240,16 +242,6 @@ function withoutSkillArgs(args: ReadonlyArray<string>): ReadonlyArray<string> {
   return filtered;
 }
 
-const LEGACY_RESERVED_PREFIXES = ["T3_MCP", "T3_PI"] as const;
-
-function isReservedInheritedPiRpcEnvKey(key: string): boolean {
-  const upper = key.toUpperCase();
-  if (upper.startsWith("EXODUS_MCP_") || upper.startsWith("EXODUS_PI_")) {
-    return true;
-  }
-  return LEGACY_RESERVED_PREFIXES.some((prefix) => upper.startsWith(`${prefix}_`));
-}
-
 function piT3McpExtensionDestPath(cacheDir: string): string {
   return `${cacheDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
 }
@@ -279,6 +271,7 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
 interface PiRpcLaunchInput {
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
+  readonly threadId?: ThreadId;
   readonly mcpSession: McpProviderSessionConfig | undefined;
   readonly extensionPath: string | undefined;
   readonly sessionPath?: string | undefined;
@@ -310,11 +303,11 @@ function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
     (!endpoint?.trim() || !token?.trim())
   ) {
     throw new Error(
-      "Authorized Pi execution requires the T3 MCP bridge, endpoint and bearer token.",
+      "Authorized Pi execution requires the Exodus MCP bridge, endpoint and bearer token.",
     );
   }
   if (input.toolCeiling !== undefined && extensionPath === undefined) {
-    throw new Error("Pi tool ceiling requires the T3 MCP bridge.");
+    throw new Error("Pi tool ceiling requires the Exodus MCP bridge.");
   }
   const allowedToolIds =
     input.toolCeiling === undefined
@@ -365,18 +358,11 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
   if (extensionPath !== undefined && !hasExplicitExtension(args, extensionPath)) {
     args.push("--extension", extensionPath);
   }
-  const environment = { ...input.environment };
-  // The launch owns all Pi and MCP settings for this session.
-  for (const key of Object.keys(environment)) {
-    if (isReservedInheritedPiRpcEnvKey(key)) {
-      delete environment[key];
-    }
-  }
-
   return {
     args,
     env: {
-      ...environment,
+      ...scrubSubprocessEnvironment(input.environment),
+      ...(input.threadId === undefined ? {} : { [AGENT_THREAD_ENV]: input.threadId }),
       ...(extensionPath !== undefined ? { [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: extensionPath } : {}),
       ...(extensionPath !== undefined && input.runtimeMode !== undefined
         ? {

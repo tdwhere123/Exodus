@@ -129,8 +129,8 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         try: () =>
           buildPiRpcLaunch({
             launchArgs: resolvedLaunchArgs.args,
-            // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            environment: { ...environment, EXODUS_THREAD_ID: input.threadId },
+            environment,
+            threadId: input.threadId,
             mcpSession,
             extensionPath,
             sessionPath,

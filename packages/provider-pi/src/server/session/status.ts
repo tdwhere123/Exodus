@@ -148,7 +148,7 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
 ) {
   const launch = buildPiRpcLaunch({
     launchArgs,
-    environment,
+    environment: providerProbeEnvironment(environment),
     mcpSession: undefined,
     extensionPath: undefined,
     ephemeral: true,
@@ -307,7 +307,7 @@ export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
     }
     const connection = yield* makePiDiscoveryConnection(
       piSettings,
-      providerProbeEnvironment(environment),
+      environment,
       launchArgs.args,
       cwd,
     );
@@ -337,13 +337,15 @@ export const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionComma
   cwd?: string,
 ) {
   const command = piSettings.binaryPath || "pi";
+  const probeEnv = providerProbeEnvironment(environment);
   const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
-    env: environment,
+    env: probeEnv,
   });
   return yield* spawnAndCollect(
     command,
     ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-      env: environment,
+      env: probeEnv,
+      extendEnv: false,
       shell: spawnCommand.shell,
       ...(cwd === undefined ? {} : { cwd }),
     }),
@@ -369,16 +371,18 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
       return unavailable;
     }
     const command = piSettings.binaryPath || "pi";
+    const probeEnv = providerProbeEnvironment(environment);
     const output = yield* resolveSpawnCommand(
       command,
       ["auth", "check", "--provider", model.provider, "--json", "--no-refresh"],
-      { env: environment },
+      { env: probeEnv },
     ).pipe(
       Effect.flatMap((spawnCommand) =>
         spawnAndCollect(
           command,
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-            env: environment,
+            env: probeEnv,
+            extendEnv: false,
             shell: spawnCommand.shell,
           }),
         ),
@@ -456,8 +460,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     });
   }
 
-  const probeEnvironment = providerProbeEnvironment(environment);
-  const versionResult = yield* runPiVersionCommand(piSettings, probeEnvironment).pipe(
+  const versionResult = yield* runPiVersionCommand(piSettings, environment).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs("pi", VERSION_PROBE_TIMEOUT_MS, environment),
     ),
@@ -576,7 +579,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   const discoveryExit = yield* discoverPiViaRpc(
     piSettings,
-    probeEnvironment,
+    environment,
     resolvedLaunchArgs.args,
     cwd,
   ).pipe(
@@ -633,7 +636,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
       ? undefined
       : yield* describeUnavailablePiModel(
           piSettings,
-          probeEnvironment,
+          environment,
           resolvedLaunchArgs.args,
           discovery.unavailableActiveModel,
         );

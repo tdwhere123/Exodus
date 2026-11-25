@@ -130,7 +130,7 @@ the injected endpoint and credential and forwards Pi's cancellation signal.
 
 When a provider session credential exists, the adapter writes a T3-owned
 extension into the server cache and spawns
-`pi --mode rpc --extension <cache>/pi-t3-mcp-extension.ts` with:
+`pi --mode rpc --extension <cache>/pi-exodus-mcp-extension.ts` with:
 
 ```text
 EXODUS_MCP_URL=http://127.0.0.1:<port>/mcp

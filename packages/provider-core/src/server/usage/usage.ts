@@ -1,5 +1,6 @@
 import type {
   ProviderInstanceId,
+  ProviderInstanceEnvironment,
   ServerSettings,
   UsageProviderKind,
   UsageReadError,
@@ -81,7 +82,8 @@ export interface ProviderUsageInstance<Config> {
   readonly instanceId: ProviderInstanceId;
   /** Undefined for invalid stored config; config-independent readers should still read history. */
   readonly config: Config | undefined;
-  readonly environment: NodeJS.ProcessEnv;
+  readonly environment: ProviderInstanceEnvironment | undefined;
+  readonly baseDir: string;
   readonly configured: boolean;
 }
 

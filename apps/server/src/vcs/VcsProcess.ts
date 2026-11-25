@@ -20,6 +20,7 @@ import {
   VcsProcessTimeoutError,
 } from "@exodus/contracts";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { SourceControlProcessInput } from "@exodus/source-control-core/server/SourceControlHost";
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
@@ -213,6 +214,7 @@ const canRetryFullFsync = (stderr: string) =>
 export const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const hostPlatform = yield* HostProcess.Platform;
+  const hostEnvironment = yield* HostProcess.Environment;
   const vcsProcesses = yield* Semaphore.make(VCS_PROCESS_CONCURRENCY);
   const nonGitProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY);
   const backgroundProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY - 1);
@@ -231,6 +233,15 @@ export const make = Effect.gen(function* () {
     baseError: VcsProcessErrorContext,
   ) {
     let failedExit = false;
+    const environment = {
+      ...scrubSubprocessEnvironment(hostEnvironment),
+      ...(input.command === "git"
+        ? unsetInheritedRepositoryEnv(hostEnvironment, hostPlatform)
+        : {}),
+      // Failures are read by English patterns; LANGUAGE leaves LC_CTYPE alone for hooks.
+      ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
+      ...input.env,
+    };
     const execution = processRunner
       .run({
         command: input.command,
@@ -241,15 +252,10 @@ export const make = Effect.gen(function* () {
         ...(input.onStdoutChunk !== undefined ? { onStdoutChunk: input.onStdoutChunk } : {}),
         ...(input.onSpawn !== undefined ? { onSpawn: input.onSpawn } : {}),
         env: {
-          ...(input.command === "git"
-            ? unsetInheritedRepositoryEnv(process.env, hostPlatform)
-            : {}),
-          // Failures are read by English patterns; without LANG, macOS Git follows the system language.
-          // LANGUAGE leaves LC_CTYPE, which hooks inherit, alone.
-          ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
-          ...input.env,
-          ...explicitBareRepositoryEnv({ ...process.env, ...input.env }, hostPlatform),
+          ...environment,
+          ...explicitBareRepositoryEnv(environment, hostPlatform),
         },
+        extendEnv: false,
         timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
         outputMode: input.outputMode ?? "truncate",

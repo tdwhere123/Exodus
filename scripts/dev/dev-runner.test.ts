@@ -123,8 +123,8 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         const env = yield* createDevRunnerEnv({
           mode: "dev",
           baseEnv: {
-            T3_SERVICE_LAUNCHER_CONTEXT: '{"childVersion":"9.9.9"}',
-            T3_BOOT_SERVICE_UNIT: "t3code.service",
+            EXODUS_SERVICE_LAUNCHER_CONTEXT: '{"childVersion":"9.9.9"}',
+            EXODUS_BOOT_SERVICE_UNIT: "t3code.service",
           },
           serverOffset: 0,
           webOffset: 0,
@@ -137,8 +137,8 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           devUrl: undefined,
         });
 
-        assert.equal(env.T3_SERVICE_LAUNCHER_CONTEXT, undefined);
-        assert.equal(env.T3_BOOT_SERVICE_UNIT, undefined);
+        assert.equal(env.EXODUS_SERVICE_LAUNCHER_CONTEXT, undefined);
+        assert.equal(env.EXODUS_BOOT_SERVICE_UNIT, undefined);
       }),
     );
 

@@ -313,7 +313,6 @@ const make = Effect.gen(function* () {
           args: onWindows ? ["/d", "/s", "/c", command] : ["-c", command],
           cwd: taskFolder.projectRoot,
           env: {
-            ...hostEnvironment,
             // A `GIT_DIR` the server inherited would point the command's Git at another repository.
             ...VcsProcess.unsetInheritedRepositoryEnv(hostEnvironment, hostPlatform),
             EXODUS_PROJECT_ROOT: taskFolder.projectRoot,

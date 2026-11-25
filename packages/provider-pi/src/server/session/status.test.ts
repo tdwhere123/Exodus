@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -125,6 +126,7 @@ const piDiscoverySpawner = (
     readonly version?: string;
     readonly state?: unknown;
     readonly authCheck?: string | undefined;
+    readonly onSpawn?: (command: ChildProcess.StandardCommand) => void;
     /** Without `--no-approve`, print a project-trust dialog and exit 0 as Pi 1.x does. */
     readonly startupDialog?: boolean;
     /** What `--no-approve` lists once project-local extensions are skipped. */
@@ -133,7 +135,9 @@ const piDiscoverySpawner = (
 ) =>
   Effect.succeed(
     ChildProcessSpawner.make((command) => {
-      const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+      if (!ChildProcess.isStandardCommand(command)) return Effect.die("Unexpected pipeline");
+      options.onSpawn?.(command);
+      const args = command.args;
       if (args.includes("--version")) {
         return Effect.succeed(processHandle({ stdout: `pi ${options.version ?? "0.84.3"}\n` }));
       }
@@ -325,6 +329,35 @@ describe("PiProvider", () => {
       assert.equal(snapshot.auth.status, "authenticated");
       if (row.message === undefined) assert.isUndefined(snapshot.message);
       else assert.include(snapshot.message ?? "", row.message);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("isolates version, catalog, and auth probes from ambient host credentials", () =>
+    Effect.gen(function* () {
+      const launches: ChildProcess.StandardCommand[] = [];
+      const spawner = yield* piDiscoverySpawner(
+        { models: [{ provider: "anthropic", id: "claude-sonnet-4" }] },
+        undefined,
+        Effect.void,
+        {
+          version: "1.4.0",
+          state: { model: { provider: "openai", id: "gpt-5" } },
+          authCheck:
+            '{"status":"not_ready","provider":"openai","reason":"credentials_not_configured"}',
+          onSpawn: (launch) => launches.push(launch),
+        },
+      );
+      yield* checkPiProviderStatus(settings, {
+        ...foreignSubprocessEnvironment,
+        PATH: "/fixture/bin",
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      assert.isTrue(launches.some(({ args }) => args.includes("--version")));
+      assert.isTrue(launches.some(({ args }) => args.includes("--mode")));
+      assert.isTrue(launches.some(({ args }) => args[0] === "auth"));
+      for (const { options } of launches) {
+        assert.isFalse(options.extendEnv);
+        assert.deepEqual(options.env, { PATH: "/fixture/bin", MISE_OFFLINE: "1" });
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

@@ -1262,7 +1262,7 @@ it.effect.each(["exodus_thread_interrupt", "exodus_workflow_stop"])(
 );
 
 it.effect(
-  "exodus_background_wait marks work from a turn Claude started before T3 started its run",
+  "exodus_background_wait marks work from a turn Claude started before Exodus started its run",
   () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;

@@ -36,7 +36,6 @@ import {
   type BuiltInUsageReadersEnv,
 } from "../provider/registry/builtInDrivers.ts";
 import type { ProviderDriver } from "@exodus/provider-core/server/driver";
-import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import type {
   ProviderUsageInstance,
   TranscriptUsageFormat,
@@ -364,10 +363,10 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const usageInstances = Effect.fn("UsageService.usageInstances")(function* <Config>(
+  const usageInstances = <Config>(
     driver: ProviderDriver<Config, unknown, unknown>,
     settings: ServerSettingsValue,
-  ) {
+  ) => {
     const entries: Array<
       readonly [ProviderInstanceId, Pick<ProviderInstanceConfig, "config" | "environment">, boolean]
     > = Object.entries(settings.providerInstances)
@@ -376,22 +375,14 @@ const make = Effect.gen(function* () {
     // History in the driver's default home stays counted after every instance moves elsewhere; readers dedupe shared directories.
     entries.push([ProviderInstanceId.make(driver.driverKind), {}, false]);
     const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
-    return yield* Effect.forEach(
-      entries,
-      Effect.fnUntraced(function* ([instanceId, instance, configured]) {
-        const instanceConfig: ProviderUsageInstance<Config> = {
-          instanceId,
-          config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
-          environment: yield* mergeProviderInstanceEnvironment(
-            instance.environment,
-            hostEnvironment,
-          ),
-          configured,
-        };
-        return instanceConfig;
-      }),
-    );
-  });
+    return entries.map(([instanceId, instance, configured]): ProviderUsageInstance<Config> => ({
+      instanceId,
+      config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
+      environment: instance.environment,
+      baseDir: config.baseDir,
+      configured,
+    }));
+  };
 
   const resolveTranscriptDirs = Effect.fn("UsageService.resolveTranscriptDirs")(function* (
     settings: ServerSettingsValue,
@@ -403,9 +394,8 @@ const make = Effect.gen(function* () {
     const seen = new Set<string>();
     for (const { driver, reader } of transcriptReaders) {
       const { provider, format } = reader;
-      const directories = yield* Effect.forEach(
-        yield* usageInstances(driver, settings),
-        (instance) => reader.directories(instance, { awaitRefresh }),
+      const directories = yield* Effect.forEach(usageInstances(driver, settings), (instance) =>
+        reader.directories(instance, { awaitRefresh }),
       );
       for (const { dir: directory, fileName, refreshing } of directories.flat()) {
         if (refreshing) {
@@ -793,32 +783,37 @@ const make = Effect.gen(function* () {
     const scans = Effect.forEach(
       scanReaders,
       ({ driver, reader }) =>
-        usageInstances(driver, settings).pipe(
-          Effect.flatMap((instances) =>
-            reader.scan({ instances, settings, windowStartMs, retentionCutoffMs, awaitRefresh }),
-          ),
-          Effect.flatMap((sources) =>
-            Effect.forEach(sources, ({ volumeId, ...source }) =>
-              Effect.map(
-                // A reader's own volumeId names a remote account, not a local directory.
-                volumeId === undefined
-                  ? Effect.all([
-                      Effect.promise(() => readDirectoryVolumeId(source.dir)),
-                      physicalSourceId(source.dir),
-                    ])
-                  : Effect.succeed<[string, string | undefined]>([volumeId, undefined]),
-                ([resolved, sourceId]): ScannedDir => ({
-                  ...source,
-                  files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
-                  provider: reader.provider,
-                  volumeId: resolved,
-                  ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
-                }),
+        reader
+          .scan({
+            instances: usageInstances(driver, settings),
+            settings,
+            windowStartMs,
+            retentionCutoffMs,
+            awaitRefresh,
+          })
+          .pipe(
+            Effect.flatMap((sources) =>
+              Effect.forEach(sources, ({ volumeId, ...source }) =>
+                Effect.map(
+                  // A reader's own volumeId names a remote account, not a local directory.
+                  volumeId === undefined
+                    ? Effect.all([
+                        Effect.promise(() => readDirectoryVolumeId(source.dir)),
+                        physicalSourceId(source.dir),
+                      ])
+                    : Effect.succeed<[string, string | undefined]>([volumeId, undefined]),
+                  ([resolved, sourceId]): ScannedDir => ({
+                    ...source,
+                    files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
+                    provider: reader.provider,
+                    volumeId: resolved,
+                    ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
+                  }),
+                ),
               ),
             ),
+            Effect.provideContext(readerContext),
           ),
-          Effect.provideContext(readerContext),
-        ),
       { concurrency: "unbounded" },
     );
 

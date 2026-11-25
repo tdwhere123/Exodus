@@ -3,6 +3,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { type ProjectTrackedFolder, ThreadId } from "@exodus/contracts";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -10,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
+import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -442,6 +444,28 @@ it.live("adopts the checkouts a project's own layout command makes, and runs its
       const shop = path.join(tmp, "shop");
       const api = yield* repository("shop/api");
       const web = yield* repository("shop/web");
+      const inherited = {
+        ...foreignSubprocessEnvironment,
+        exodus_worktree_root: "/ambient-worktree",
+        exodus_project_root: "/ambient-project",
+        EXODUS_WORKTREE_ROOT: "/ambient-worktree",
+        EXODUS_PROJECT_ROOT: "/ambient-project",
+        TEST_LAYOUT_KEEP: "ordinary-variable",
+      };
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          for (const [key, value] of Object.entries(inherited)) vi.stubEnv(key, value);
+        }),
+        () => Effect.sync(() => vi.unstubAllEnvs()),
+      );
+      const checkLayoutEnv = [
+        ...Object.keys(foreignSubprocessEnvironment).map((key) => `test -z "\${${key}+set}"`),
+        'test -z "${exodus_worktree_root+set}"',
+        'test -z "${exodus_project_root+set}"',
+        'test "$EXODUS_WORKTREE_ROOT" = "$EXODUS_WORKTREE_PROJECT_PATH"',
+        'test "$EXODUS_PROJECT_ROOT" = "$PWD"',
+        'test "$TEST_LAYOUT_KEEP" = ordinary-variable',
+      ].join(" && ");
       // The project checks `api` out itself, copies its build cache and leaves `web` out.
       yield* fileSystem.writeFileString(
         path.join(shop, "exodus.json"),
@@ -449,10 +473,12 @@ it.live("adopts the checkouts a project's own layout command makes, and runs its
           worktreeLayout: {
             // A plain project's folder is no worktree, even when the command leaves a `.git` there.
             create:
-              'mkdir -p "$EXODUS_WORKTREE_PROJECT_PATH/cache" && git init -q "$EXODUS_WORKTREE_PROJECT_PATH" && printf %s "$EXODUS_WORKTREE_REPOSITORIES" > "$EXODUS_WORKTREE_PROJECT_PATH/chosen" && git -C "$EXODUS_PROJECT_ROOT/api" worktree add -q -b "$EXODUS_WORKTREE_BRANCH" "$EXODUS_WORKTREE_PROJECT_PATH/api" "$EXODUS_WORKTREE_BASE"',
+              checkLayoutEnv +
+              ' && mkdir -p "$EXODUS_WORKTREE_PROJECT_PATH/cache" && git init -q "$EXODUS_WORKTREE_PROJECT_PATH" && printf %s "$EXODUS_WORKTREE_REPOSITORIES" > "$EXODUS_WORKTREE_PROJECT_PATH/chosen" && git -C "$EXODUS_PROJECT_ROOT/api" worktree add -q -b "$EXODUS_WORKTREE_BRANCH" "$EXODUS_WORKTREE_PROJECT_PATH/api" "$EXODUS_WORKTREE_BASE"',
             // Cleanup never deletes files that exist only here, so the teardown clears its own.
             remove:
-              'touch "$EXODUS_PROJECT_ROOT/torn-down" && rm -rf "$EXODUS_WORKTREE_PROJECT_PATH/cache" "$EXODUS_WORKTREE_PROJECT_PATH/chosen" "$EXODUS_WORKTREE_PROJECT_PATH/.git"',
+              checkLayoutEnv +
+              ' && touch "$EXODUS_PROJECT_ROOT/torn-down" && rmdir "$EXODUS_WORKTREE_PROJECT_PATH/cache" && rm -f "$EXODUS_WORKTREE_PROJECT_PATH/chosen" && find "$EXODUS_WORKTREE_PROJECT_PATH/.git" -depth -delete',
           },
         }),
       );

@@ -41,6 +41,7 @@ import { makeKeyedCoalescingWorker } from "@exodus/shared/KeyedCoalescingWorker"
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { AGENT_THREAD_ENV, scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";
 import { getTerminalLabel } from "@exodus/shared/terminalLabels";
 import * as DateTime from "effect/DateTime";
@@ -1570,13 +1571,7 @@ function toSessionKey(threadId: string, terminalId: string): string {
 
 function shouldExcludeTerminalEnvKey(key: string): boolean {
   const normalizedKey = key.toUpperCase();
-  const LEGACY_HOST_PREFIX = "T3CODE";
-  return (
-    normalizedKey.startsWith("EXODUS_") ||
-    normalizedKey.startsWith(`${LEGACY_HOST_PREFIX}_`) ||
-    normalizedKey.startsWith("VITE_") ||
-    TERMINAL_ENV_BLOCKLIST.has(normalizedKey)
-  );
+  return normalizedKey.startsWith("VITE_") || TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
 }
 
 const APPIMAGE_RUNTIME_ENV_KEYS = ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] as const;
@@ -1627,7 +1622,7 @@ function createTerminalSpawnEnv(
   threadId: string,
 ): NodeJS.ProcessEnv {
   const spawnEnv: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
+  for (const [key, value] of Object.entries(scrubSubprocessEnvironment(baseEnv))) {
     if (value === undefined) continue;
     if (shouldExcludeTerminalEnvKey(key)) continue;
     if (platform === "win32") {
@@ -1653,7 +1648,7 @@ function createTerminalSpawnEnv(
       );
     }
   }
-  spawnEnv[PortScanner.AGENT_THREAD_ENV] = threadId;
+  spawnEnv[AGENT_THREAD_ENV] = threadId;
   if (!spawnEnv.COLORTERM && runtimeEnv?.COLORTERM === undefined) {
     spawnEnv.COLORTERM = "truecolor";
   }

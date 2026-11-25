@@ -850,6 +850,64 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     );
   });
 
+  it("checks tracked root configuration and live docs around the historical ledger", async () => {
+    const { cli } = await loadModules();
+    const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {
+      scan: unknown;
+      forbiddenIds: unknown;
+    };
+    const packageName = ["@t3tools", "/shared"].join("");
+    const serviceContext = ["T3", "SERVICE_LAUNCHER_CONTEXT"].join("_");
+    const serviceUnit = ["T3", "BOOT_SERVICE_UNIT"].join("_");
+    const scenario = ["T3", "SCENARIO_APP_DIR"].join("_");
+    const context = ["<", "t3", "_context>"].join("");
+    using fixture = createFixture({
+      ".env.example": `${serviceContext}=example\n`,
+      ".pnpmfile.cjs": `module.exports = { retired: "${packageName}" };\n`,
+      "tsconfig.base.json": JSON.stringify({ compilerOptions: { paths: { [packageName]: [] } } }),
+      "pnpm-lock.yaml": `packages:\n  ${packageName}: {}\n`,
+      "root-guide.txt": `Set ${serviceUnit} here.\n`,
+      "docs/user/install.md": `Set ${scenario} here.\n`,
+      "docs/handbook/fork-baseline.md": [
+        "# Fork baseline",
+        `See ${packageName}.`,
+        "## Change ledger",
+        "### Historical change",
+        `Used ${packageName}.`,
+        "```md",
+        "## Example heading inside the historical section",
+        `Used ${serviceUnit}.`,
+        "```",
+        "## Current behavior",
+        `Use ${context}.`,
+      ].join("\n"),
+    });
+    runGitInFixture(fixture.root, ["init", "--initial-branch=main"]);
+    runGitInFixture(fixture.root, ["add", "root-guide.txt"]);
+    const policy = fixture.writePolicy({
+      scan: livePolicy.scan,
+      ratchetOwners: {},
+      forbiddenIds: livePolicy.forbiddenIds,
+    });
+    const report = cli.runStructureCheck({
+      rootDir: fixture.root,
+      policyPath: policy,
+      checkMergeBase: false,
+    });
+    expect(report.findings.map(({ file, line }) => [file, line]).sort()).toEqual(
+      [
+        [".env.example", 1],
+        [".pnpmfile.cjs", 1],
+        ["docs/handbook/fork-baseline.md", 11],
+        ["docs/handbook/fork-baseline.md", 2],
+        ["docs/user/install.md", 1],
+        ["pnpm-lock.yaml", 2],
+        ["root-guide.txt", 1],
+        ["tsconfig.base.json", 1],
+      ].sort(),
+    );
+  });
+
   it("rejects @t3tools imports, closing prompt tags, T3_ACP env, multiline metrics, and regressions outside apps/packages/scripts", async () => {
     const { cli } = await loadModules();
     const livePolicy = JSON.parse(NodeFS.readFileSync(livePolicyPath, "utf8")) as {

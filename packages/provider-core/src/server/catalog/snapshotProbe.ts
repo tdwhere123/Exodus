@@ -13,6 +13,7 @@ import type {
   ServerProviderUsageLimits,
 } from "@exodus/contracts";
 import { readCustomModelEntries } from "@exodus/shared/model";
+import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { CommandResult } from "@exodus/shared/spawnAndCollect";
 import { createProviderVersionAdvisory } from "../maintenance/maintenanceResolver.ts";
 
@@ -57,7 +58,7 @@ export type ServerProviderDraft = Omit<ServerProvider, "instanceId" | "driver">;
  * Sessions and user-started commands keep the plain environment, so mise still installs there.
  */
 export function providerProbeEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...environment, MISE_OFFLINE: "1" };
+  return { ...scrubSubprocessEnvironment(environment), MISE_OFFLINE: "1" };
 }
 
 export function parseGenericCliVersion(output: string): string | null {

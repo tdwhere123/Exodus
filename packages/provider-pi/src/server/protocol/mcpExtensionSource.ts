@@ -290,7 +290,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const allowedSkills = configuredSkills === undefined ? undefined : JSON.parse(configuredSkills);
   if (env(REQUIRE_MCP_ENV) === "1" && (!endpoint?.trim() || !token?.trim())) {
     // Pi logs extension factory and lifecycle failures and can keep running.
-    process.stderr.write("Authorized Pi execution requires the T3 MCP endpoint and bearer token.\\n");
+    process.stderr.write("Authorized Pi execution requires the Exodus MCP endpoint and bearer token.\\n");
     process.exit(1);
   }
   const ceiling = env(TOOL_CEILING_ENV);

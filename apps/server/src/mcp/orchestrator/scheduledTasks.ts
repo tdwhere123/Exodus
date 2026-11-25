@@ -96,7 +96,7 @@ function assertBindableToCurrentThread(
     failure(
       "invalid_request",
       parent === undefined
-        ? "bindToCurrentThread needs an agent running inside a T3 thread."
+        ? "bindToCurrentThread needs an agent running inside an Exodus thread."
         : "bindToCurrentThread binds to this thread, which belongs to a different project.",
     ),
   );

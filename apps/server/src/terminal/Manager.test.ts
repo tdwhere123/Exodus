@@ -17,6 +17,7 @@ import {
 } from "@exodus/contracts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as NodePtyAdapter from "./NodePtyAdapter.ts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -2550,9 +2551,9 @@ it.layer(
 
   it.effect("filters app runtime env variables from terminal sessions", () =>
     Effect.gen(function* () {
-      const legacyHostAuth = ["T3", "CODE", "_DEV_AUTH_TOKEN"].join("");
       const { manager, ptyAdapter } = yield* createManager(5, {
         env: {
+          ...foreignSubprocessEnvironment,
           PORT: "5173",
           EXODUS_PORT: "3773",
           EXODUS_THREAD_ID: "server-thread",
@@ -2562,7 +2563,6 @@ it.layer(
           TMUX_PANE: "%3",
           ZELLIJ_SESSION_NAME: "work",
           ZELLIJ_CONFIG_DIR: "/home/user/.config/zellij",
-          [legacyHostAuth]: "coexisting-host-token",
           t3code_dev_auth_token: "lowercase-host-token",
           exodus_secret: "lowercase-exodus-secret",
         },
@@ -2580,7 +2580,9 @@ it.layer(
 
       expect(spawnInput.env.PORT).toBeUndefined();
       expect(spawnInput.env.EXODUS_PORT).toBeUndefined();
-      expect(spawnInput.env[legacyHostAuth]).toBeUndefined();
+      for (const key of Object.keys(foreignSubprocessEnvironment)) {
+        expect(spawnInput.env).not.toHaveProperty(key);
+      }
       expect(spawnInput.env.t3code_dev_auth_token).toBeUndefined();
       expect(spawnInput.env.exodus_secret).toBeUndefined();
       expect(spawnInput.env.EXODUS_THREAD_ID).toBe("thread-1");

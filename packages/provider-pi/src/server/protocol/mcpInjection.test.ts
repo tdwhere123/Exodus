@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 
 import {
   EXODUS_MCP_BEARER_ENV,
@@ -37,7 +38,7 @@ const mcpSession = {
   browserToolsAvailable: true,
 };
 
-describe("pi T3 MCP injection", () => {
+describe("pi Exodus MCP injection", () => {
   it("replaces user tool selectors and passes the same frozen IDs to the bridge", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: ["--tools", "bash", "-xt=read", "-nt", "--offline"],
@@ -86,7 +87,14 @@ describe("pi T3 MCP injection", () => {
     if (!resolvedArgs.ok) return;
     const launch = buildPiRpcLaunch({
       launchArgs: resolvedArgs.args,
-      environment: { PATH: "/usr/bin" },
+      environment: {
+        ...foreignSubprocessEnvironment,
+        [EXODUS_MCP_BEARER_ENV]: "old-run-token",
+        EXODUS_THREAD_ID: "old-thread",
+        exodus_thread_id: "older-thread",
+        PATH: "/usr/bin",
+      },
+      threadId: mcpSession.threadId,
       mcpSession,
       extensionPath: "/tmp/cache/pi-exodus-mcp-extension.ts",
       runtimeMode: "approval-required",
@@ -113,6 +121,12 @@ describe("pi T3 MCP injection", () => {
     assert.notInclude(launch.args, "--no-extensions");
     assert.equal(launch.env[EXODUS_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
     assert.equal(launch.env[EXODUS_MCP_BEARER_ENV], "secret-pi-token");
+    assert.equal(launch.env.EXODUS_THREAD_ID, mcpSession.threadId);
+    assert.notProperty(launch.env, "exodus_thread_id");
+    assert.equal(launch.env.PATH, "/usr/bin");
+    for (const key of Object.keys(foreignSubprocessEnvironment)) {
+      assert.notProperty(launch.env, key);
+    }
     assert.equal(launch.env[EXODUS_PI_RUNTIME_MODE_ENV], "approval-required");
     assert.equal(
       launch.env[EXODUS_PI_MCP_EXTENSION_PATH_ENV],

@@ -34,7 +34,7 @@ vp run dev:client
 The device argument can be omitted when exactly one device is booted or connected. The helper
 compares this checkout's Expo fingerprint and the installed binary with its last install record,
 and reuses a matching client. Otherwise it installs the build for that fingerprint from
-`~/.cache/t3code/native-clients/artifacts`, and builds only when that local cache does not have
+`~/.cache/exodus/native-clients/artifacts`, and builds only when that local cache does not have
 it. When HEAD lacks your native edits or `T3_NATIVE_CLIENT_BUILD=local` is set, it also builds on
 this machine. One iOS simulator build serves every iPhone and iPad simulator, and one APK per
 ABI (x86_64 or arm64-v8a) serves every emulator and phone of that ABI. Build output goes to the

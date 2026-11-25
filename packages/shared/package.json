@@ -371,6 +371,10 @@
       "types": "./src/host/process/HostProcess.ts",
       "import": "./src/host/process/HostProcess.ts"
     },
+    "./host/env": {
+      "types": "./src/host/process/subprocessEnvironment.ts",
+      "import": "./src/host/process/subprocessEnvironment.ts"
+    },
     "./testing/gitRepositoryEnv": {
       "types": "./src/testing/gitRepositoryEnv.ts",
       "import": "./src/testing/gitRepositoryEnv.ts"
@@ -382,6 +386,10 @@
     "./testing/symlinks": {
       "types": "./src/testing/symlinks.ts",
       "import": "./src/testing/symlinks.ts"
+    },
+    "./testing/subprocessEnvironment": {
+      "types": "./src/testing/subprocessEnvironment.ts",
+      "import": "./src/testing/subprocessEnvironment.ts"
     },
     "./databaseMigrationLog": {
       "types": "./src/persistence/databaseMigrationLog.ts",

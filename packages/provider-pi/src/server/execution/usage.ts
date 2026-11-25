@@ -2,7 +2,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type { ProviderInstanceEnvironment } from "@exodus/contracts";
 
+import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import {
   parseTimestampMs,
@@ -131,10 +133,15 @@ export const piUsageReader: ProviderUsageReader<PiSettings, Path.Path> = {
   format: piUsageFormat,
   // Pi model IDs are `<provider>/<rate model>`.
   rateModel: (model) => model.slice(model.indexOf("/") + 1),
-  directories: Effect.fn("piUsageReader.directories")(function* ({ config, environment }) {
+  directories: Effect.fn("piUsageReader.directories")(function* ({
+    config,
+    environment: instanceEnvironment,
+    baseDir,
+  }) {
     const path = yield* Path.Path;
     const home = yield* HostProcess.HomeDirectory;
     const platform = yield* HostProcess.Platform;
+    const environment = yield* resolvePiInstanceEnvironment(instanceEnvironment, baseDir, path);
     const launchHome = piHome(environment, home, platform);
     const sessionDirArg = config === undefined ? undefined : piLaunchSessionDir(config.launchArgs);
     const launchDir =
@@ -171,30 +178,30 @@ export function piHome(
   return (platform === "win32" ? environment.USERPROFILE : environment.HOME) || hostHome;
 }
 
-/** Private Pi agent dir under an Exodus data directory. */
-function exodusPiAgentDir(baseDir: string, path: Path.Path): string {
-  return path.join(baseDir, "pi", "agent");
-}
+const PI_AGENT_DIR = "PI_CODING_AGENT_DIR";
+const PI_SESSION_DIR = "PI_CODING_AGENT_SESSION_DIR";
 
-/**
- * Pin Pi to Exodus's data directory unless the instance already set PI_CODING_AGENT_DIR
- * or PI_CODING_AGENT_SESSION_DIR. Never fall back to ~/.pi.
- */
-export function withExodusPiAgentEnvironment(
-  environment: NodeJS.ProcessEnv,
+/** Storage follows the Exodus instance even when the host runs inside another Pi session. */
+export const resolvePiInstanceEnvironment = Effect.fn("resolvePiInstanceEnvironment")(function* (
+  instanceEnvironment: ProviderInstanceEnvironment | undefined,
   baseDir: string,
   path: Path.Path,
-): NodeJS.ProcessEnv {
-  if (environment.PI_CODING_AGENT_DIR?.trim() || environment.PI_CODING_AGENT_SESSION_DIR?.trim()) {
-    return environment;
-  }
-  const agentDir = exodusPiAgentDir(baseDir, path);
+) {
+  const hostEnvironment = yield* HostProcess.Environment;
+  const baseEnvironment = Object.fromEntries(
+    Object.entries(hostEnvironment).filter(([key]) => {
+      const name = key.toUpperCase();
+      return name !== PI_AGENT_DIR && name !== PI_SESSION_DIR;
+    }),
+  );
+  const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);
+  const agentDir = environment[PI_AGENT_DIR]?.trim() || path.join(baseDir, "pi", "agent");
   return {
     ...environment,
-    PI_CODING_AGENT_DIR: agentDir,
-    PI_CODING_AGENT_SESSION_DIR: path.join(agentDir, "sessions"),
+    [PI_AGENT_DIR]: agentDir,
+    [PI_SESSION_DIR]: environment[PI_SESSION_DIR]?.trim() || path.join(agentDir, "sessions"),
   };
-}
+});
 
 /** Where Pi stores session JSONL files for a provider environment, matching Pi's own lookup. */
 export function resolvePiSessionsDir(

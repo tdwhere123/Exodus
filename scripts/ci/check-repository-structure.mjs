@@ -5,6 +5,7 @@ import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
 import { collectRepositoryGraph, toPosix } from "./structureGraph.mjs";
 import { matchesAnyGlob, matchesRootSet } from "./structureGlobs.mjs";
+import { evaluateForbiddenIds } from "./structureNaming.mjs";
 import {
   createCollector,
   evaluateCycles,
@@ -283,82 +284,6 @@ const evaluateRootFileAllowlists = (graph, policy) => {
           `Stale root-file ratchet in ${rule.id} (file moved or deleted): ${stale}`,
           { ruleId: rule.id },
         );
-      }
-    }
-  }
-  return findings;
-};
-
-const lineNumberFromOffset = (text, index) => {
-  let line = 1;
-  for (let i = 0; i < index; i += 1) {
-    if (text.charCodeAt(i) === 10) line += 1;
-  }
-  return line;
-};
-
-const evaluateForbiddenIds = (graph, policy) => {
-  const rule = policy.forbiddenIds;
-  if (!rule) return [];
-  const findings = [];
-  const add = createCollector(findings, "forbidden-ids");
-  const extensions = new Set(
-    rule.includeExtensions ?? [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
-  );
-  const rootFiles = new Set(rule.rootFiles ?? []);
-  const compiled = (rule.rules ?? []).map((entry) => ({
-    id: entry.id,
-    description: entry.description ?? entry.id,
-    regex: new RegExp(entry.pattern, entry.flags ?? "g"),
-    excludePaths: entry.excludePaths ?? [],
-    ignoreLineRegexes: (entry.ignoreLinePatterns ?? []).map((p) => new RegExp(p)),
-  }));
-  for (const relPath of graph.allFiles) {
-    const ext = NodePath.posix.extname(relPath);
-    const isRootFile = rootFiles.has(relPath);
-    const isAgentsMarkdown = ext === ".md" && relPath.startsWith(".agents/");
-    if (
-      (!isRootFile && !matchesRootSet(relPath, rule.roots)) ||
-      (!isRootFile && !isAgentsMarkdown && !extensions.has(ext)) ||
-      matchesAnyGlob(relPath, rule.excludePaths)
-    )
-      continue;
-    for (const item of compiled) {
-      if (matchesAnyGlob(relPath, item.excludePaths)) continue;
-      item.regex.lastIndex = 0;
-      const pathMatch = item.regex.exec(relPath);
-      if (pathMatch) {
-        add(
-          "error",
-          relPath,
-          `Forbidden identifier "${pathMatch[0]}" in path (${item.description})`,
-          {
-            ruleId: item.id,
-            details: { token: pathMatch[0], inPath: true },
-          },
-        );
-      }
-    }
-    const text = NodeFS.readFileSync(NodePath.join(graph.rootDir, relPath), "utf8");
-    const lines = text.split(/\r?\n/);
-    for (const item of compiled) {
-      if (matchesAnyGlob(relPath, item.excludePaths)) continue;
-      item.regex.lastIndex = 0;
-      let match;
-      while ((match = item.regex.exec(text)) !== null) {
-        if (match[0].length === 0) {
-          item.regex.lastIndex += 1;
-          continue;
-        }
-        const line = lineNumberFromOffset(text, match.index);
-        const lineText = lines[line - 1] ?? "";
-        if (item.ignoreLineRegexes.some((re) => re.test(lineText))) continue;
-        add("error", relPath, `Forbidden identifier "${match[0]}" (${item.description})`, {
-          ruleId: item.id,
-          line,
-          details: { token: match[0] },
-        });
-        if (!item.regex.global) break;
       }
     }
   }
@@ -690,7 +615,12 @@ export const runStructureCheck = ({
   env = NodeProcess.env,
 }) => {
   const policy = JSON.parse(NodeFS.readFileSync(policyPath, "utf8"));
-  const graph = collectRepositoryGraph(rootDir, policy.scan);
+  const tracked = policy.forbiddenIds?.includeTrackedRootFiles
+    ? runGit(rootDir, ["ls-files", "-z", "--cached", "--", ":(top,glob)*"])
+    : undefined;
+  const additionalRootFiles =
+    tracked?.status === 0 ? tracked.stdout.split("\0").filter(Boolean) : [];
+  const graph = collectRepositoryGraph(rootDir, { ...policy.scan, additionalRootFiles });
   const report = evaluateAllRules(graph, policy, { checkStaleRatchets });
   const mergeBase = resolveMergeBaseComparison({
     rootDir,

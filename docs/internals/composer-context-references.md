@@ -60,11 +60,11 @@ links, so a context link is never mistaken for a mention.
 `projectComposerContextForProvider({ text, records })` builds what the provider reads:
 
 1. Every reference becomes an in-place marker: `[Image: shot.png; ref=ctx_1]`.
-2. A trailing `<t3_context version="1">` envelope holds one `<context kind id>` entry per unique
+2. A trailing `<exodus_context version="1">` envelope holds one `<context kind id>` entry per unique
    referenced id, in first-reference order. Records that are never referenced are not emitted.
    A referenced id with no record becomes `<context … unavailable="true"/>`. Mention and skill
    records produce a marker but no entry. Unknown kinds emit their payload as JSON.
-3. Captured text is data: any `<` that would open or close `t3_context` or `context` is escaped,
+3. Captured text is data: any `<` that would open or close `exodus_context` or `context` is escaped,
    so a terminal line or PR comment cannot forge a record.
 4. Assistant citation links are expanded too (`expandAssistantCitationsForProvider`).
 

@@ -681,8 +681,15 @@ const DEFAULT_SOURCE_ROOTS = [
 ];
 
 const DEFAULT_ROOT_FILES = [
+  ".env.example",
+  ".pnpmfile.cjs",
+  "AGENTS.md",
+  "README.md",
   "package.json",
+  "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
+  "tsconfig.base.json",
+  "tsconfig.json",
   "vite.config.ts",
   "knip.jsonc",
   "exodus.json",
@@ -699,7 +706,7 @@ export const collectRepositoryGraph = (rootDir, options = {}) => {
   const allDirs = [];
   for (const root of sourceRoots)
     walkDirectoryTree(rootDir, toPosix(root), ignoreDirs, allFiles, allDirs);
-  for (const file of rootFiles) {
+  for (const file of [...rootFiles, ...(options.additionalRootFiles ?? [])]) {
     const rel = toPosix(file);
     if (allFiles.includes(rel)) continue;
     const abs = NodePath.join(rootDir, file);

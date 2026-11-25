@@ -36,9 +36,8 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../process/processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
-import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
-import { piHome, resolvePiSessionsDir } from "@exodus/provider-pi/server/usage";
+import * as PiUsage from "@exodus/provider-pi/server/usage";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import {
@@ -507,7 +506,6 @@ export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const isWindows = platform === "win32";
   const foldWorktreeCase = isWindows;
-  const hostEnvironment = yield* HostProcess.Environment;
   const homeDir = yield* HostProcess.HomeDirectory;
   // `/private/tmp` is what macOS reports for sessions started in `/tmp`.
   const excludedProjectRoots = new Set(
@@ -1159,13 +1157,14 @@ export const make = Effect.gen(function* () {
       const homes: Array<{ homePath: string; providerInstanceId: ProviderInstanceId }> = [];
       const seenHomes = new Set<string>();
       for (const { instanceId, config: instance } of instances) {
-        const environment = yield* mergeProviderInstanceEnvironment(
+        const environment = yield* PiUsage.resolvePiInstanceEnvironment(
           instance.environment,
-          hostEnvironment,
-        ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
-        const homePath = resolvePiSessionsDir(
+          baseDir,
+          path,
+        );
+        const homePath = PiUsage.resolvePiSessionsDir(
           environment,
-          piHome(environment, homeDir, platform),
+          PiUsage.piHome(environment, homeDir, platform),
           path,
         );
 

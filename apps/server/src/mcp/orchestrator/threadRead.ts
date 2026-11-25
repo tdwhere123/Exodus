@@ -311,7 +311,7 @@ export const makeThreadRead = ({
       : yield* callerContext.resolveProjectTarget(
           parent,
           input.projectId,
-          "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a T3 thread.",
+          "Pass projectId, or allProjects: true for every project. This MCP client is not running inside an Exodus thread.",
         );
     if (!input.allProjects && input.projectId !== undefined) {
       yield* requireProject(input.projectId);

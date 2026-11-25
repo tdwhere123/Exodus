@@ -10,6 +10,7 @@ import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSe
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -220,7 +221,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
           // Production driver create probes version and status; count only session processes.
           if (
             ChildProcess.isStandardCommand(command) &&
-            command.options.env?.PI_CODING_AGENT_SESSION_DIR === sessionDir
+            command.options.env?.[AGENT_THREAD_ENV] !== undefined
           ) {
             launches.push({ command, pid: Number(child.pid) });
           }
@@ -232,7 +233,10 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     .create({
       instanceId,
       displayName: "Local Pi",
-      environment: [],
+      environment: [
+        { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
+        { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
+      ],
       enabled: true,
       config: {
         ...driver.defaultConfig(),

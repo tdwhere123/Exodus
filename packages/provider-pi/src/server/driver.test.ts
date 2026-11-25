@@ -1,9 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@exodus/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProviderInstanceId,
+  type ResolvedProviderInstanceEnvironment,
+} from "@exodus/contracts";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -13,6 +19,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
+import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
@@ -113,17 +120,62 @@ const makePiSpawner = Effect.fnUntraced(function* (
   return { spawner, launches, pendingCommand };
 });
 
-const create = (config: Partial<PiSettings> = {}, enabled = true) =>
+const create = (
+  config: Partial<PiSettings> = {},
+  enabled = true,
+  environment: ResolvedProviderInstanceEnvironment = [
+    { name: "PI_CODING_AGENT_DIR", value: "/isolated-pi", sensitive: false },
+  ],
+) =>
   PiDriver.create({
     instanceId: ProviderInstanceId.make("pi-workspace-test"),
     displayName: "My Pi",
     accentColor: "#abcdef",
-    environment: [{ name: "PI_CODING_AGENT_DIR", value: "/isolated-pi", sensitive: false }],
+    environment,
     enabled,
     config: { ...PiDriver.defaultConfig(), binaryPath: "custom-pi", ...config },
   });
 
 it.layer(layerTest)("PiDriver workspace discovery", (it) => {
+  it.effect.each([
+    { label: "no override", agentDir: undefined, sessionDir: undefined },
+    { label: "a session override only", agentDir: undefined, sessionDir: "/instance/sessions" },
+    { label: "an agent override only", agentDir: "/instance/agent", sessionDir: undefined },
+    { label: "both overrides", agentDir: "/instance/agent", sessionDir: "/instance/sessions" },
+  ])("isolates Pi storage with $label", ({ agentDir, sessionDir }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const host = yield* ProviderHost.ProviderHost;
+      const { spawner, launches } = yield* makePiSpawner();
+      const environment: ResolvedProviderInstanceEnvironment = [
+        ...(agentDir === undefined
+          ? []
+          : [{ name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false }]),
+        ...(sessionDir === undefined
+          ? []
+          : [{ name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false }]),
+      ];
+      const instance = yield* create({}, true, environment).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Environment, {
+          PI_CODING_AGENT_DIR: "/fixture/other-app/agent",
+          pi_coding_agent_dir: "/fixture/another-app/agent",
+          PI_CODING_AGENT_SESSION_DIR: "/fixture/other-app/sessions",
+        }),
+      );
+      yield* instance.snapshotForCwd!("/workspace-storage");
+      const launch = launches.find(({ options }) => options.cwd === "/workspace-storage");
+      const expectedAgentDir = agentDir ?? path.join(host.paths.baseDir, "pi", "agent");
+      assert.isDefined(launch);
+      assert.deepEqual(launch!.options.env, {
+        PI_CODING_AGENT_DIR: expectedAgentDir,
+        PI_CODING_AGENT_SESSION_DIR: sessionDir ?? path.join(expectedAgentDir, "sessions"),
+        MISE_OFFLINE: "1",
+      });
+    }),
+  );
+
   it.effect("keeps each workspace's skills and commands separate from the machine catalog", () =>
     Effect.gen(function* () {
       const { spawner, launches } = yield* makePiSpawner();

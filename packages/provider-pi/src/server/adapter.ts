@@ -1,4 +1,3 @@
-import * as HostProcess from "@exodus/shared/HostProcess";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 import {
@@ -32,8 +31,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { parsePiCompactCommand } from "./protocol/commands.ts";
-import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
-import { withExodusPiAgentEnvironment } from "./execution/usage.ts";
+import { resolvePiInstanceEnvironment } from "./execution/usage.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
@@ -2758,15 +2756,14 @@ export const PiAdapterV2Driver: ProviderAdapterDriver<PiSettings, PiAdapterV2Dri
   defaultConfig: (): PiSettings => DEFAULT_PI_SETTINGS,
   create: Effect.fn("PiAdapterV2Driver.create")(
     function* (input: ProviderAdapterDriverCreateInput<PiSettings>) {
-      const hostEnvironment = yield* HostProcess.Environment;
       const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
       const host = yield* ProviderHost.ProviderHost;
       const path = yield* Path.Path;
       return yield* makePiAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
-        environment: withExodusPiAgentEnvironment(
-          yield* mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+        environment: yield* resolvePiInstanceEnvironment(
+          input.environment,
           host.paths.baseDir,
           path,
         ),
