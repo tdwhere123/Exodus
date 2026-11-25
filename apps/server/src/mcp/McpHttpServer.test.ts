@@ -2116,3 +2116,113 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
+
+it.effect(
+  "exposes catalog direct-tools metadata without tool_search and locks search-off clients to direct tools",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const environmentId = EnvironmentId.make("environment-catalog-test");
+        const scopeFor = (token: string): McpInvocationContext.McpThreadInvocationScope => ({
+          environmentId,
+          requestNamespace: token,
+          thread: {
+            threadId: ThreadId.make(`thread-${token}`),
+            providerSessionId: token,
+            providerInstanceId: ProviderInstanceId.make("copilot"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        });
+        const scopes = new Map([
+          ["catalogToken", scopeFor("catalogToken")],
+          ["directToken", scopeFor("directToken")],
+        ]);
+        const tool = (name: string, description: string) =>
+          Tool.make(name, {
+            description,
+            success: Schema.Struct({}),
+            failure: OrchestratorMcpFailure,
+            failureMode: "return",
+          });
+        const OptionalToolkit = Toolkit.make(
+          tool("delegate_task", "Delegates a task."),
+          tool("preview_open", "Opens a browser preview."),
+          tool("schedule_task", "Schedules a task."),
+        );
+        const reads = McpToolAccess.reads(() => Effect.succeed({}));
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(
+              OptionalToolkit,
+              McpToolAccess.toLayer(OptionalToolkit, {
+                delegate_task: reads,
+                preview_open: reads,
+                schedule_task: reads,
+              }),
+            ),
+            McpHttpServer.layerToolSearch,
+          ),
+        ).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) => Effect.succeed(scopes.get(token)),
+            }),
+          ),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const listWithMode = (token: string, mode: "catalog" | "direct") =>
+          Effect.gen(function* () {
+            const initialize = yield* httpClient.post("/mcp", {
+              headers: {
+                accept: "application/json, text/event-stream",
+                authorization: `Bearer ${token}`,
+              },
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+                "application/json",
+              ),
+            });
+            const response = yield* httpClient.post("/mcp", {
+              headers: {
+                accept: "application/json, text/event-stream",
+                authorization: `Bearer ${token}`,
+                "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                "mcp-protocol-version": "2025-06-18",
+                "t3-tool-exposure": mode,
+              },
+              body: HttpBody.text(
+                `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+                "application/json",
+              ),
+            });
+            const text = yield* response.text;
+            const parsed = text
+              .split("\n")
+              .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+              .map((line) => JSON.parse(line.replace(/^data: /u, "")) as { id?: number })
+              .find((message) => message.id === 2) as {
+              result: { tools: ReadonlyArray<{ name: string }> };
+            };
+            return {
+              tools: parsed.result.tools.map((item) => item.name).sort(),
+              directHeader: response.headers["x-exodus-direct-tools"],
+            };
+          });
+
+        const catalogResult = yield* listWithMode("catalogToken", "catalog");
+        expect(catalogResult.tools).toEqual(["delegate_task", "preview_open", "schedule_task"]);
+        expect(catalogResult.directHeader).toBe("delegate_task");
+
+        const directResult = yield* listWithMode("directToken", "direct");
+        expect(directResult.tools).toEqual(["delegate_task"]);
+        expect(directResult.directHeader).toBe("delegate_task");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);

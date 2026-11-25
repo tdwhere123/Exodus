@@ -1,6 +1,7 @@
 import {
   EXECUTION_CONTEXT_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
+  MCP_TOOL_EXPOSURE_HEADER,
 } from "@exodus/provider-core/server/mcpSession";
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
@@ -43,6 +44,8 @@ const TOOL_CEILING_ENV = ${JSON.stringify(EXODUS_PI_TOOL_CEILING_ENV)};
 const REQUIRE_MCP_ENV = ${JSON.stringify(EXODUS_PI_REQUIRE_MCP_ENV)};
 const REQUIRE_GUARD_ENV = ${JSON.stringify(EXODUS_PI_REQUIRE_GUARD_ENV)};
 const ALLOWED_SKILLS_ENV = ${JSON.stringify(EXODUS_PI_ALLOWED_SKILLS_ENV)};
+const TOOL_EXPOSURE_HEADER = ${JSON.stringify(MCP_TOOL_EXPOSURE_HEADER)};
+const DIRECT_TOOLS_RESPONSE_HEADER = "x-exodus-direct-tools";
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(EXODUS_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
@@ -196,8 +199,9 @@ function isMcpToolError(result: unknown): boolean {
 function createMcpClient(endpoint: string, token: string) {
   let nextId = 1;
   let sessionId: string | undefined;
+  let directToolsFromResponse: ReadonlySet<string> | undefined;
 
-  const headers = (): Record<string, string> => {
+  const headers = (extraHeaders?: Record<string, string>): Record<string, string> => {
     const next: Record<string, string> = {
       accept: "application/json, text/event-stream",
       authorization: token.startsWith("Bearer ") ? token : \`Bearer \${token}\`,
@@ -206,21 +210,36 @@ function createMcpClient(endpoint: string, token: string) {
       // (400). The worktree client in McpHttpServer tests sends the same
       // header; initialize itself does not require it.
       "mcp-protocol-version": PROTOCOL,
+      ...extraHeaders,
     };
     if (sessionId !== undefined) next["mcp-session-id"] = sessionId;
     return next;
   };
 
-  const request = async (method: string, params?: unknown, signal?: AbortSignal) => {
+  const request = async (
+    method: string,
+    params?: unknown,
+    signal?: AbortSignal,
+    extraHeaders?: Record<string, string>,
+  ) => {
     const id = nextId++;
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: headers(),
+      headers: headers(extraHeaders),
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
       signal,
     });
     const nextSession = response.headers.get("mcp-session-id");
     if (nextSession) sessionId = nextSession;
+    const directToolsHeader = response.headers.get(DIRECT_TOOLS_RESPONSE_HEADER);
+    if (directToolsHeader !== null) {
+      directToolsFromResponse = new Set(
+        directToolsHeader
+          .split(",")
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0),
+      );
+    }
     const body = await response.text();
     if (!response.ok) {
       throw new Error(\`MCP \${method} failed (\${response.status}): \${body.slice(0, 400)}\`);
@@ -255,19 +274,22 @@ function createMcpClient(endpoint: string, token: string) {
       );
       await notify("notifications/initialized", {}, signal).catch(() => undefined);
     },
-    async listTools(signal?: AbortSignal) {
+    async listTools(signal?: AbortSignal, exposureMode?: "catalog" | "direct") {
       const tools: McpTool[] = [];
       let cursor: string | undefined;
+      const listHeaders =
+        exposureMode === undefined ? undefined : { [TOOL_EXPOSURE_HEADER]: exposureMode };
       do {
         const result = (await request(
           "tools/list",
           cursor === undefined ? {} : { cursor },
           signal,
+          listHeaders,
         )) as { tools?: McpTool[]; nextCursor?: string } | undefined;
         tools.push(...(result?.tools ?? []));
         cursor = result?.nextCursor;
       } while (cursor);
-      return tools;
+      return { tools, directTools: directToolsFromResponse };
     },
     async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
       return request("tools/call", { name, arguments: args }, signal);
@@ -440,6 +462,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
 
   const readOnlyMcpTools = new Set<string>();
   const registeredPersonaTools = new Set<string>();
+  const registeredBridgeSearch = new Set<string>();
   const isRegisteredBridgeTool = (name: string, registered: ReadonlySet<string>) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
     if (extensionPath === undefined || !registered.has(name) || typeof pi.getAllTools !== "function") return false;
@@ -449,16 +472,59 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       typeof tool.sourceInfo?.path === "string" &&
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
   };
+  const hasTrustedToolSearch = () =>
+    hasBuiltinToolSearch() ||
+    (allows("tool_search") && isRegisteredBridgeTool("tool_search", registeredBridgeSearch));
+
+  const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
+  const FALLBACK_DIRECT_TOOLS = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
+  const FALLBACK_DEFERRED_TOOLS = new Set([
+    "preview_snapshot",
+    "preview_open",
+    "schedule_task",
+    "exodus_start_worker",
+    "html_preview",
+    "html_render",
+  ]);
+  const TOOL_PREFIX = "mcp__exodus__";
+  let serverDirectTools: ReadonlySet<string> | undefined;
+  let discoveryEnabled = supportsExposure && allows("tool_search");
+  let initialCatalogReconciled = false;
+  let catalog: ReadonlyArray<McpTool> = [];
+
+  const isDeclaredDirectTool = (name: string) =>
+    serverDirectTools !== undefined
+      ? serverDirectTools.has(name)
+      : FALLBACK_DIRECT_TOOLS.has(name) || !FALLBACK_DEFERRED_TOOLS.has(name);
+
+  const toolExposureFor = (
+    name: string,
+    searchEnabled: boolean,
+  ): "direct" | "deferred" | "hidden" => {
+    if (isDeclaredDirectTool(name)) return "direct";
+    return searchEnabled ? "deferred" : "hidden";
+  };
 
   pi.on("tool_call", async (event, ctx) => {
     if (!allows(event.toolName)) {
       return { block: true, reason: event.toolName + " is outside the Pi tool ceiling." };
     }
+    if (
+      event.toolName.startsWith(TOOL_PREFIX) &&
+      catalog.length > 0 &&
+      !discoveryEnabled &&
+      !isDeclaredDirectTool(event.toolName.slice(TOOL_PREFIX.length))
+    ) {
+      return {
+        block: true,
+        reason: event.toolName + " is disabled because tool discovery is inactive.",
+      };
+    }
     const mode = runtimeMode();
     if (mode === "full-access") return;
     if (
       isRegisteredBridgeTool(event.toolName, registeredPersonaTools) ||
-      (event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
+      (event.toolName === "tool_search" ? hasTrustedToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
       isRegisteredBridgeTool(event.toolName, readOnlyMcpTools)
     ) return;
     if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
@@ -484,27 +550,88 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     return;
   }
 
-  // Tool exposure arrived with registerMcpServer in Pi 0.99. Keep the HTTP
-  // bridge as the credential owner: mcp.json overrides native registrations.
-  const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
-  const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
-  const TOOL_PREFIX = "mcp__exodus__";
-  let deferOptionalTools = supportsExposure;
-  const isDeferred = (name: string) => deferOptionalTools && !directTools.has(name);
-  let catalog: ReadonlyArray<McpTool> = [];
-
   const client = createMcpClient(endpoint, token);
   let started: Promise<void> | undefined;
+
+  const ensureBridgeToolSearch = () => {
+    if (!supportsExposure || !allows("tool_search")) return;
+    const argv = Array.isArray(process.argv) ? process.argv : [];
+    const noBuiltinExt = requiresGuard || argv.includes("--no-extensions") || argv.includes("-ne");
+    if (!noBuiltinExt || registeredBridgeSearch.has("tool_search")) return;
+    if (typeof pi.getAllTools === "function" && pi.getAllTools().some((t) => t.name === "tool_search")) {
+      return;
+    }
+    registeredBridgeSearch.add("tool_search");
+    pi.registerTool({
+      name: "tool_search",
+      label: "tool_search",
+      description:
+        "Search deferred Exodus tools by name or description and expose matching tools for the next model call.",
+      exposure: "model-only",
+      parameters: jsonSchemaToTypebox({
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Search query for deferred tools." },
+          limit: { type: "number", description: "Maximum number of tools to return." },
+        },
+        required: ["query"],
+      }),
+      async execute(_toolCallId, params) {
+        const record = (params ?? {}) as { readonly query?: unknown; readonly limit?: unknown };
+        const query = typeof record.query === "string" ? record.query.trim() : "";
+        if (query.length === 0) throw new Error("query must not be empty");
+        const rawLimit = record.limit;
+        const limit =
+          typeof rawLimit === "number" && Number.isInteger(rawLimit) && rawLimit > 0 ? rawLimit : 8;
+        const terms = query.toLowerCase().split(/[^a-z0-9_]+/u).filter(Boolean);
+        const active = new Set(pi.getActiveTools());
+        const candidates = catalog
+          .filter((tool) => {
+            const fullName = TOOL_PREFIX + tool.name;
+            return toolExposureFor(tool.name, discoveryEnabled) === "deferred" && allows(fullName) && !active.has(fullName);
+          })
+          .map((tool) => {
+            const fullName = TOOL_PREFIX + tool.name;
+            const lowerShort = tool.name.toLowerCase();
+            const lowerFull = fullName.toLowerCase();
+            const lowerDesc = (tool.description ?? "").toLowerCase();
+            let total = 0;
+            for (const term of terms) {
+              if (term === lowerShort || term === lowerFull) total += 100;
+              else if (lowerShort.includes(term) || lowerFull.includes(term)) total += 10;
+              else if (lowerDesc.includes(term)) total += 2;
+            }
+            return { fullName, description: tool.description ?? tool.name, total };
+          })
+          .filter((entry) => entry.total > 0)
+          .sort((a, b) => b.total - a.total)
+          .slice(0, limit);
+        if (candidates.length === 0) {
+          return { content: [{ type: "text", text: "No matching tools found" }], details: { tools: [] } };
+        }
+        const nextActive = [...active];
+        for (const match of candidates) {
+          if (!nextActive.includes(match.fullName)) nextActive.push(match.fullName);
+        }
+        pi.setActiveTools(nextActive);
+        return {
+          content: [{ type: "text", text: candidates.map((m) => \`\${m.fullName}: \${m.description}\`).join("\\n") }],
+          details: { tools: candidates.map((match) => match.fullName) },
+        };
+      },
+    });
+  };
 
   const registerTools = () => {
     readOnlyMcpTools.clear();
     registeredPersonaTools.clear();
     for (const tool of catalog) {
       const name = tool.name;
+      const exposure = toolExposureFor(name, discoveryEnabled);
+      if (!supportsExposure && exposure !== "direct") continue;
       const toolName = \`\${TOOL_PREFIX}\${name}\`;
       if (PERSONA_SELF_WRITE_TOOLS.has(toolName)) registeredPersonaTools.add(toolName);
       if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(toolName);
-      const exposure = isDeferred(name) ? "deferred" : "direct";
       pi.registerTool({
         name: toolName,
         label: name,
@@ -538,7 +665,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const attempt = (async () => {
       const signal = AbortSignal.timeout(10_000);
       await client.connect(signal);
-      catalog = (await client.listTools(signal)).filter((tool) => allows(TOOL_PREFIX + tool.name));
+      const exposureRequest = supportsExposure && allows("tool_search") ? "catalog" : "direct";
+      const listed = await client.listTools(signal, exposureRequest);
+      serverDirectTools = listed.directTools;
+      catalog = listed.tools.filter((tool) => allows(TOOL_PREFIX + tool.name));
       registerTools();
     })();
     started = attempt;
@@ -563,37 +693,53 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     await ensureStarted().catch(() => undefined);
   }
 
-  const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
+  const reconcileDiscovery = (_ctx: Pick<ExtensionContext, "model">) => {
     if (!supportsExposure) return;
-    // A disabled or replaced search builtin cannot discover deferred tools.
-    const hasToolSearch = hasBuiltinToolSearch();
-    const exposureChanged = deferOptionalTools !== hasToolSearch;
-    deferOptionalTools = hasToolSearch;
+    ensureBridgeToolSearch();
+    // A disabled or replaced search builtin cannot discover deferred tools; keep search-off
+    // strictly limited to declared direct tools and never dump deferred tools on any model API.
+    const hasToolSearch = hasTrustedToolSearch();
+    const exposureChanged = discoveryEnabled !== hasToolSearch;
+    discoveryEnabled = hasToolSearch;
     if (exposureChanged) registerTools();
-    // Completion gateways can silently drop calls to undeclared tools named
-    // in history or guidance. Eagerly load Exodus schemas, including after tree
-    // restores, while retaining deferred exposure for Pi's allowlist rules.
-    // Pi still applies --tools/--exclude-tools to this active loadout.
-    const required = [
-      ...(hasToolSearch ? ["tool_search"] : []),
-      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => TOOL_PREFIX + tool.name) : []),
-    ];
+    const directNames = catalog
+      .filter((tool) => toolExposureFor(tool.name, hasToolSearch) === "direct")
+      .map((tool) => TOOL_PREFIX + tool.name);
+    // CLI --tools seeds initialActiveToolNames before any tool_search call, so scrub all
+    // non-direct MCP tools on initial session reconciliation while preserving searched ones later.
+    const settledCatalog = catalog.length > 0 || serverDirectTools !== undefined;
+    const scrubInitialDeferred = !initialCatalogReconciled && settledCatalog;
+    if (settledCatalog) initialCatalogReconciled = true;
+    const shouldStripTool = (toolName: string) => {
+      if (!toolName.startsWith(TOOL_PREFIX)) return false;
+      if (!allows(toolName)) return true;
+      if (!settledCatalog) return false;
+      const exposure = toolExposureFor(toolName.slice(TOOL_PREFIX.length), hasToolSearch);
+      return scrubInitialDeferred ? exposure !== "direct" : exposure === "hidden";
+    };
+    const required = [...(hasToolSearch ? ["tool_search"] : []), ...directNames];
     const current = pi.getActiveTools();
-    const missing = required.filter((name) => !current.includes(name));
-    if (missing.length > 0) pi.setActiveTools([...current, ...missing]);
+    const filtered = current.filter((name) => !shouldStripTool(name));
+    const next = [...filtered];
+    for (const name of required) {
+      if (!next.includes(name)) next.push(name);
+    }
+    const changed =
+      next.length !== current.length || next.some((name, index) => name !== current[index]);
+    if (changed) pi.setActiveTools(next);
   };
 
   // Tree navigation restores its saved loadout after session_start.
   pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("model_select", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("session_start", async (_event, ctx) => {
-    reconcileDiscovery(ctx);
     try {
       await ensureStarted();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`exodus MCP unavailable: \${message}\`, "warning");
     }
+    reconcileDiscovery(ctx);
   });
 
   const contextRequest = (path: string, deliveryId?: string) => fetch(new URL(path, endpoint), {
