@@ -48,6 +48,7 @@ const runDelegation = (input: {
   readonly parentEndsFirst: boolean;
   readonly failRead?: (read: ParentRead) => Effect.Effect<boolean>;
   readonly failChildRunMessage?: boolean;
+  readonly completionWake?: "always" | "never";
 }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(input.name);
@@ -224,7 +225,7 @@ const runDelegation = (input: {
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
-        completionWake: "always",
+        completionWake: input.completionWake ?? "always",
         createdBy: "agent",
         creationSource: "mcp",
       });
@@ -288,12 +289,16 @@ const runDelegation = (input: {
       const settled = parent.subagents.find((row) => row.id === task.id);
       assert.equal(settled?.status, "failed");
       assert.equal(settled?.result, childError);
-      assert.isTrue(
+      assert.equal(
         parent.messages.some(
           (message) => message.delegatedCompletion?.taskIds.includes(task.id) === true,
         ),
-        "the parent is woken with the child's failure",
+        input.completionWake !== "never",
       );
+      if (input.completionWake === "never") {
+        assert.deepEqual(settled?.completionDelivery, { state: "disposed", observedByRunId: null });
+        assert.lengthOf(parent.runs, 1);
+      }
     }).pipe(Effect.provide(layerTest));
   });
 
@@ -302,6 +307,15 @@ it.effect("a delegated child that fails to start reaches its parent after a fail
     name: "delegated-child-terminal-retry",
     parentEndsFirst: false,
     // Only finalizing the parent's task reads its rows by child thread.
+    failRead: ({ filter }) => Effect.succeed(filter?.subagentChildThreadIds !== undefined),
+  }),
+);
+
+it.effect("a non-waking child's start failure survives finalization retry", () =>
+  runDelegation({
+    name: "non-waking-child-terminal-retry",
+    parentEndsFirst: true,
+    completionWake: "never",
     failRead: ({ filter }) => Effect.succeed(filter?.subagentChildThreadIds !== undefined),
   }),
 );

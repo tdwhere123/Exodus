@@ -86,10 +86,14 @@ function makeParentThread(): OrchestrationV2AppThread {
   };
 }
 
-it("resets a subagent child's snooze, title job and remote delegation but keeps its workspace", () => {
+it("creates a child with the selected target scope and fresh thread state", () => {
   const parentThread: OrchestrationV2AppThread = {
     ...makeParentThread(),
     titleRegeneration: { requestId: CommandId.make("command:parent-title"), startedAt: snoozedAt },
+    activeOrderKey: "a0",
+    lastSnoozeWakeAt: snoozedAt,
+    unsettledAt: snoozedAt,
+    rollbackRequestId: CommandId.make("command:parent-rollback"),
     delegatedFrom: {
       environmentId: EnvironmentId.make("linked-environment"),
       threadId: ThreadId.make("linked-parent"),
@@ -98,13 +102,20 @@ it("resets a subagent child's snooze, title job and remote delegation but keeps 
   };
   const childProviderThreadId = ProviderThreadId.make("provider-thread:subagent-awake-child");
   const parentNodeId = NodeId.make("node:subagent-parent");
+  const targetScope = {
+    projectId: ProjectId.make("project:subagent-target"),
+    branch: "feature/target",
+    worktreePath: "/tmp/target-worktree",
+    runtimeMode: "auto" as const,
+    interactionMode: "default" as const,
+    modelSelection: childModelSelection,
+  };
   const childThread = makeSubagentChildThread({
     parentThread,
+    targetScope,
     childThreadId,
     parentNodeId,
     activeProviderThreadId: childProviderThreadId,
-    providerInstanceId: childProviderInstanceId,
-    modelSelection: childModelSelection,
     title: "Awake child",
     now: childCreatedAt,
     createdBy: "agent",
@@ -115,11 +126,17 @@ it("resets a subagent child's snooze, title job and remote delegation but keeps 
   assert.isNull(childThread.snoozedAt);
   assert.isNull(childThread.titleRegeneration);
   assert.isUndefined(childThread.delegatedFrom);
-  assert.equal(childThread.projectId, parentThread.projectId);
-  assert.equal(childThread.runtimeMode, parentThread.runtimeMode);
-  assert.equal(childThread.interactionMode, parentThread.interactionMode);
-  assert.equal(childThread.branch, parentThread.branch);
-  assert.equal(childThread.worktreePath, parentThread.worktreePath);
+  assert.isUndefined(childThread.activeOrderKey);
+  assert.isUndefined(childThread.lastSnoozeWakeAt);
+  assert.isUndefined(childThread.unsettledAt);
+  assert.isUndefined(childThread.rollbackRequestId);
+  assert.include(childThread, {
+    projectId: targetScope.projectId,
+    runtimeMode: targetScope.runtimeMode,
+    interactionMode: targetScope.interactionMode,
+    branch: targetScope.branch,
+    worktreePath: targetScope.worktreePath,
+  });
   assert.equal(childThread.providerInstanceId, childProviderInstanceId);
   assert.deepEqual(childThread.modelSelection, childModelSelection);
   assert.equal(childThread.activeProviderThreadId, childProviderThreadId);
@@ -148,11 +165,17 @@ it.effect.each(["provider", "mcp"] as const)(
       };
       const childThread = makeSubagentChildThread({
         parentThread,
+        targetScope: {
+          projectId: parentThread.projectId,
+          branch: parentThread.branch,
+          worktreePath: parentThread.worktreePath,
+          runtimeMode: parentThread.runtimeMode,
+          interactionMode: parentThread.interactionMode,
+          modelSelection: childModelSelection,
+        },
         childThreadId,
         parentNodeId: NodeId.make("node:subagent-parent"),
         activeProviderThreadId: null,
-        providerInstanceId: childProviderInstanceId,
-        modelSelection: childModelSelection,
         title: "Child",
         now: childCreatedAt,
         createdBy: "agent",
@@ -265,6 +288,13 @@ it("waits for nested work and retains the report across monitor acknowledgements
   assert.equal(
     delegatedTaskProgress({ ...projection, subagents: [{ status: "running" }] }).state,
     "waiting_for_children",
+  );
+  assert.equal(
+    delegatedTaskProgress({
+      ...projection,
+      subagents: [{ status: "running", completionWake: "never" }],
+    }).state,
+    "result_available",
   );
   assert.equal(
     delegatedTaskProgress({ ...projection, subagents: [{ status: "completed" }] }).state,

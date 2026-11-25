@@ -1,7 +1,6 @@
 import type {
   EventId,
   MessageId,
-  ModelSelection,
   NodeId,
   OrchestrationV2AppThread,
   OrchestrationV2Actor,
@@ -51,21 +50,22 @@ export function subagentThreadTitle(input: {
 }
 
 export function makeSubagentChildThread(input: {
-  readonly parentThread: OrchestrationV2AppThread;
+  readonly parentThread: Pick<OrchestrationV2AppThread, "id" | "lineage">;
+  readonly targetScope: Pick<
+    OrchestrationV2AppThread,
+    "projectId" | "branch" | "worktreePath" | "runtimeMode" | "interactionMode" | "modelSelection"
+  >;
+  readonly linkOrigin?: OrchestrationV2AppThread["linkOrigin"];
   readonly childThreadId: ThreadId;
   readonly parentNodeId: NodeId;
   readonly activeProviderThreadId: ProviderThreadId | null;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly modelSelection: ModelSelection;
   readonly title: string;
   readonly now: DateTime.Utc;
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
 }): OrchestrationV2AppThread {
-  // The remote parent delegated the parent thread, not its subagents.
-  const { delegatedFrom: _delegatedFrom, ...inherited } = input.parentThread;
+  const { targetScope } = input;
   return {
-    ...inherited,
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,
@@ -74,9 +74,14 @@ export function makeSubagentChildThread(input: {
     titleRenamed: false,
     linkedPullRequest: null,
     pullRequests: [],
-    historyOrigin: undefined,
-    providerInstanceId: input.providerInstanceId,
-    modelSelection: input.modelSelection,
+    projectId: targetScope.projectId,
+    branch: targetScope.branch,
+    worktreePath: targetScope.worktreePath,
+    runtimeMode: targetScope.runtimeMode,
+    interactionMode: targetScope.interactionMode,
+    providerInstanceId: targetScope.modelSelection.instanceId,
+    modelSelection: targetScope.modelSelection,
+    ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
     activeProviderThreadId: input.activeProviderThreadId,
     lineage: {
       parentThreadId: input.parentThread.id,
@@ -378,8 +383,12 @@ function resultOfRun(
 }
 
 export function subagentHoldsCompletion(
-  task: Pick<OrchestrationV2ThreadProjection["subagents"][number], "status" | "completionDelivery">,
+  task: Pick<
+    OrchestrationV2ThreadProjection["subagents"][number],
+    "status" | "completionDelivery" | "completionWake"
+  >,
 ): boolean {
+  if (task.completionWake === "never") return false;
   return (
     isOrchestrationV2WorkActive(task.status) ||
     // Publishing a child's result precedes scheduling its parent's wake.
@@ -395,9 +404,7 @@ export function delegatedTaskProgress(projection: {
   readonly messages: ReadonlyArray<
     Pick<OrchestrationV2ConversationMessage, "runId" | "notification" | "createdBy">
   >;
-  readonly subagents: ReadonlyArray<
-    Pick<OrchestrationV2ThreadProjection["subagents"][number], "status" | "completionDelivery">
-  >;
+  readonly subagents: ReadonlyArray<Parameters<typeof subagentHoldsCompletion>[0]>;
   readonly providerThreads: ReadonlyArray<
     Pick<OrchestrationV2ThreadProjection["providerThreads"][number], "pendingBackgroundTasks">
   >;

@@ -31,8 +31,16 @@ import {
   OrchestrationV2TurnItemJson,
   withMessageSenderNote,
 } from "./orchestrationV2.ts";
+import { OrchestrationV2DelegationInternalCommandMembers } from "./v2Delegation.ts";
 
 const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
+
+const commandJson = Schema.toCodecJson(OrchestrationV2Command);
+const decodeCommandJson = Schema.decodeSync(commandJson);
+const encodeCommandJson = Schema.encodeSync(commandJson);
+const decodeInternalDelegationCommandJson = Schema.decodeSync(
+  Schema.toCodecJson(Schema.Union(OrchestrationV2DelegationInternalCommandMembers)),
+);
 
 const decodeOrchestrationV2TurnItemJson = Schema.decodeUnknownSync(OrchestrationV2TurnItemJson);
 const encodeOrchestrationV2TurnItemJson = Schema.encodeSync(OrchestrationV2TurnItemJson);
@@ -755,10 +763,84 @@ describe("withMessageSenderNote", () => {
 });
 
 describe("command and event union assembly", () => {
-  const decodeCommand = Schema.decodeUnknownExit(Schema.toCodecJson(OrchestrationV2Command));
+  const decodeCommand = Schema.decodeUnknownExit(commandJson);
   const encodeEventJson = Schema.encodeSync(OrchestrationV2DomainEventJson);
   const decodeEventJson = Schema.decodeUnknownSync(OrchestrationV2DomainEventJson);
   const decodeEvent = Schema.decodeUnknownSync(OrchestrationV2DomainEvent);
+
+  it.each(["always", "settled_only", "never"] as const)(
+    "round-trips the %s policy in delegation commands and stored child events",
+    (completionWake) => {
+      const request = {
+        type: "delegated_task.request" as const,
+        commandId: "delegate",
+        createdBy: "agent",
+        creationSource: "server",
+        parentThreadId: "parent",
+        parentRunId: "run",
+        parentNodeId: "root",
+        task: "Compile the report",
+        modelSelection: { instanceId: "pi", model: "test-model" },
+        runtimeMode: "auto",
+        interactionMode: "default",
+        completionWake,
+      };
+      expect(encodeCommandJson(decodeCommandJson(request))).toEqual(request);
+      expect(Exit.isFailure(decodeCommand({ ...request, completionWake: "sometimes" }))).toBe(true);
+
+      const stored = decodeEvent({
+        id: "event-task",
+        type: "subagent.updated",
+        threadId: "parent",
+        occurredAt: now,
+        payload: {
+          id: "task",
+          threadId: "parent",
+          runId: "run",
+          parentNodeId: "root",
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: "pi",
+          providerInstanceId: "pi",
+          providerThreadId: null,
+          childThreadId: "child",
+          nativeTaskRef: null,
+          prompt: "Compile the report",
+          title: null,
+          model: null,
+          completionWake,
+          status: "running",
+          result: null,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+      const wire = encodeEventJson(stored);
+      expect(wire).toMatchObject({ payload: { completionWake } });
+      expect(decodeEventJson(wire)).toEqual(stored);
+    },
+  );
+
+  it("accepts an explicit delegation project only on the server command path", () => {
+    const request = {
+      type: "delegated_task.request",
+      commandId: "delegate",
+      createdBy: "agent",
+      creationSource: "server",
+      parentThreadId: "parent",
+      parentRunId: "run",
+      parentNodeId: "root",
+      task: "Compile the report",
+      modelSelection: { instanceId: "pi", model: "test-model" },
+      runtimeMode: "auto",
+      interactionMode: "default",
+      completionWake: "never",
+      projectId: "target-project",
+    };
+    expect(decodeInternalDelegationCommandJson(request)).toEqual(request);
+    expect(decodeCommandJson(request)).not.toHaveProperty("projectId");
+  });
 
   it("accepts client commands across thread, execution, and delegation modules", () => {
     const validCommands = [

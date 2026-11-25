@@ -199,20 +199,19 @@ export function makeSubagentFinalization({
   const readDelegatedCompletionPlanRecords =
     /* The delegated task operation that calls this owns the span. */
     Effect.fnUntraced(function* (parentThreadId: ThreadId, task: OrchestrationV2Subagent) {
-      const {
-        thread,
-        runs: [parentRun],
-      } = yield* projectionStore.getThreadRecords(parentThreadId, ["runs"], {
+      const { thread, runs } = yield* projectionStore.getThreadRecords(parentThreadId, ["runs"], {
         runIds: task.runId === null ? [] : [task.runId],
       });
-      const delivery = parentRun?.delegatedCompletion?.delivery;
+      const [parentRun] = runs;
+      const delivery =
+        task.completionWake === "never" ? null : parentRun?.delegatedCompletion?.delivery;
       if (delivery == null) return { thread, parentRun, runs: [], messages: [], subagents: [] };
       const { messages } = yield* projectionStore.getThreadRecords(parentThreadId, ["messages"], {
         messageIds: [delivery.messageId],
         messageRoles: ["user"],
       });
       const deliveryRunId = messages[0]?.runId;
-      const { runs, subagents } = yield* projectionStore.getThreadRecords(
+      const { runs: deliveryRuns, subagents } = yield* projectionStore.getThreadRecords(
         parentThreadId,
         ["runs", "subagents"],
         {
@@ -220,7 +219,7 @@ export function makeSubagentFinalization({
           subagentIds: [...delivery.taskIds, task.id],
         },
       );
-      return { thread, parentRun, runs, messages, subagents };
+      return { thread, parentRun, runs: deliveryRuns, messages, subagents };
     });
 
   const readAllDelegatedChildControls = (childThreadId: ThreadId) =>

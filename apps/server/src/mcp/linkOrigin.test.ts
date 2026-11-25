@@ -301,17 +301,24 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
         access: "auto",
       });
 
-      // A subagent of it and a fork of it are built from its thread, origin included.
+      // Derived work carries the link's access fence.
       const thread = (yield* ThreadManagement.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadProjection(launched)),
       )).thread;
       const child = makeSubagentChildThread({
         parentThread: thread,
+        targetScope: {
+          projectId: thread.projectId,
+          branch: thread.branch,
+          worktreePath: thread.worktreePath,
+          runtimeMode: thread.runtimeMode,
+          interactionMode: thread.interactionMode,
+          modelSelection: { instanceId, model: "gpt-5" },
+        },
+        linkOrigin: thread.linkOrigin,
         childThreadId: ThreadId.make("thread:child"),
         parentNodeId: NodeId.make("node:child"),
         activeProviderThreadId: null,
-        providerInstanceId: instanceId,
-        modelSelection: { instanceId, model: "gpt-5" },
         title: "Child",
         now: thread.createdAt,
         createdBy: "agent",

@@ -81,6 +81,16 @@ function isSettledCompletionDelivery(task: OrchestrationV2Subagent): boolean {
   return state === "acknowledged" || state === "delivered" || state === "disposed";
 }
 
+function skipCompletionDelivery(task: OrchestrationV2Subagent) {
+  return { task, parentRun: undefined, message: undefined, offer: false };
+}
+
+function belongsToCompletionCohort(task: OrchestrationV2Subagent, parentRunId: RunId): boolean {
+  return (
+    task.origin === "app_owned" && task.runId === parentRunId && task.completionWake !== "never"
+  );
+}
+
 function deliveryTargets(
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs">,
   delivery: OrchestrationV2DelegatedCompletionDelivery | null | undefined,
@@ -206,13 +216,14 @@ export function makeCompletionCohort({
     readonly updatedTask: OrchestrationV2Subagent;
     readonly now: DateTime.Utc;
   }) {
-    const unchanged = (task: OrchestrationV2Subagent) => ({
-      task,
-      parentRun: undefined,
-      message: undefined,
-      offer: false,
-    });
-    if (isSettledCompletionDelivery(input.updatedTask)) return unchanged(input.updatedTask);
+    if (input.task.completionWake === "never") {
+      return skipCompletionDelivery({
+        ...input.updatedTask,
+        completionDelivery: { state: "disposed" as const, observedByRunId: null },
+      });
+    }
+    if (isSettledCompletionDelivery(input.updatedTask))
+      return skipCompletionDelivery(input.updatedTask);
     const cohort = input.parentRun?.delegatedCompletion;
     if (
       input.parentRun === undefined ||
@@ -220,7 +231,7 @@ export function makeCompletionCohort({
       input.parentProjection.thread.deletedAt !== null ||
       (cohort !== undefined && cohort.disposition !== "open")
     ) {
-      return unchanged({
+      return skipCompletionDelivery({
         ...input.updatedTask,
         completionDelivery: { state: "disposed" as const, observedByRunId: null },
       });
@@ -230,7 +241,7 @@ export function makeCompletionCohort({
       (input.task.completionWake ?? "settled_only") === "settled_only" &&
       hasLiveRun({ runs: [input.parentRun] })
     )
-      return unchanged(input.updatedTask);
+      return skipCompletionDelivery(input.updatedTask);
 
     const claimed = (
       nextCohort: OrchestrationV2DelegatedCompletionCohort,
@@ -275,7 +286,7 @@ export function makeCompletionCohort({
       }
       if (deliveryRun !== undefined) {
         // The terminal-run listener reserves successor wakes; keep racing siblings pending to avoid competing deliveries.
-        return unchanged({
+        return skipCompletionDelivery({
           ...input.updatedTask,
           completionDelivery: { state: "pending" as const, observedByRunId: null },
         });
@@ -335,8 +346,7 @@ export function makeCompletionCohort({
         ? projection.subagents
             .filter(
               (task) =>
-                task.origin === "app_owned" &&
-                task.runId === parentRun.id &&
+                belongsToCompletionCohort(task, parentRun.id) &&
                 task.completionDelivery?.state === "pending" &&
                 isTerminalDelegatedTaskStatus(task.status) &&
                 (!parentIsLive || task.completionWake === "always"),
@@ -406,16 +416,14 @@ export function makeCompletionCohort({
     const task = projection.subagents.find(
       (candidate) => candidate.id === command.taskId && candidate.origin === "app_owned",
     );
-    if (task === undefined) {
+    const acknowledging = command.type === "delegated_task.completion-delivery.acknowledge";
+    if (task === undefined || (acknowledging && task.completionWake === "never")) {
       return yield* reject(
         command,
-        `Delegated task ${command.taskId} is not an app-owned task of thread ${command.parentThreadId}.`,
+        `Delegated task ${command.taskId} has no eligible parent completion delivery on thread ${command.parentThreadId}.`,
       );
     }
-    const state =
-      command.type === "delegated_task.completion-delivery.acknowledge"
-        ? "acknowledged"
-        : "disposed";
+    const state = acknowledging ? "acknowledged" : "disposed";
     const now = yield* DateTime.now;
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     const {
@@ -464,8 +472,7 @@ export function makeCompletionCohort({
     // no-op rather than "already acknowledged/disposed" or empty-events.
     if (
       task.completionDelivery?.state === state ||
-      (command.type === "delegated_task.completion-delivery.acknowledge" &&
-        task.completionDelivery?.state === "disposed")
+      (acknowledging && task.completionDelivery?.state === "disposed")
     ) {
       yield* emitEvent(subagentUpdatedEvent(command.parentThreadId, task, now, task));
       return;
@@ -475,10 +482,7 @@ export function makeCompletionCohort({
         ...task,
         completionDelivery: {
           state,
-          observedByRunId:
-            command.type === "delegated_task.completion-delivery.acknowledge"
-              ? command.observedByRunId
-              : null,
+          observedByRunId: acknowledging ? command.observedByRunId : null,
         },
         updatedAt: now,
       }),
@@ -578,8 +582,8 @@ export function makeCompletionCohort({
     const parentRun = input.projection.runs.find((candidate) => candidate.id === input.parentRunId);
     if (parentRun === undefined) return;
     const cohort = parentRun.delegatedCompletion;
-    const tasks = input.projection.subagents.filter(
-      (candidate) => candidate.origin === "app_owned" && candidate.runId === input.parentRunId,
+    const tasks = input.projection.subagents.filter((task) =>
+      belongsToCompletionCohort(task, input.parentRunId),
     );
     if (cohort === undefined && tasks.length === 0) return;
     const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
@@ -701,8 +705,7 @@ export function makeCompletionCohort({
       projection.subagents
         .filter(
           (task) =>
-            task.origin === "app_owned" &&
-            task.runId === parentRun.id &&
+            belongsToCompletionCohort(task, parentRun.id) &&
             delivery.taskIds.includes(task.id) &&
             task.completionDelivery?.state === "claimed",
         )
@@ -711,8 +714,7 @@ export function makeCompletionCohort({
     const pendingTaskIds = projection.subagents
       .filter(
         (task) =>
-          task.origin === "app_owned" &&
-          task.runId === parentRun.id &&
+          belongsToCompletionCohort(task, parentRun.id) &&
           isTerminalDelegatedTaskStatus(task.status) &&
           (claimedUpdates.get(task.id)?.state ?? task.completionDelivery?.state) === "pending",
       )

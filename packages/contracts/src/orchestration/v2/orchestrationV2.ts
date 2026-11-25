@@ -110,6 +110,7 @@ export {
   OrchestrationV2DelegatedCompletionDelivery,
   OrchestrationV2DelegatedCompletionTaskDelivery,
   OrchestrationV2DelegatedCompletionTaskDeliveryState,
+  OrchestrationV2DelegatedCompletionWake,
   OrchestrationV2GetNativeChildWorkError,
   OrchestrationV2GetNativeChildWorkInput,
   OrchestrationV2GetNativeChildWorkResult,

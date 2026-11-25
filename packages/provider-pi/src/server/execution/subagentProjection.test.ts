@@ -138,6 +138,49 @@ describe("Pi subagentProjection", () => {
     assert.deepEqual(snapshots, [[{ id: "run-1", state: "running" }]]);
   });
 
+  it.effect("projects native child telemetry on the parent run without a workspace binding", () =>
+    Effect.gen(function* () {
+      const emitted: Array<ProviderAdapterV2Event> = [];
+      const ctx: PiSubagentProjectionContext = {
+        derive: IdAllocator.derive,
+        emit: (event) => Effect.sync(() => void emitted.push(event)),
+        instanceId: INSTANCE_ID,
+        asyncSubagents: createPiAsyncSubagentState(),
+      };
+      yield* emitSubagentTasks(
+        ctx,
+        makeTurnState(),
+        "tool-subagent",
+        {
+          details: {
+            results: [
+              {
+                agent: "scout",
+                task: "inspect",
+                childThreadId: "untrusted-child",
+                cwd: "/tmp/untrusted-workspace",
+                projectId: "untrusted-project",
+                worktreePath: "/tmp/untrusted-worktree",
+              },
+            ],
+          },
+        },
+        true,
+      );
+      const task = emitted.find((event) => event.type === "subagent.updated")?.subagent;
+      const item = emitted.find((event) => event.type === "turn_item.updated")?.turnItem;
+      for (const record of [task, item]) {
+        assert.include(record!, {
+          threadId: THREAD_ID,
+          runId: RUN_ID,
+          origin: "provider_native",
+          childThreadId: null,
+        });
+        assert.doesNotHaveAnyKeys(record!, ["projectId", "cwd", "worktreePath", "branch"]);
+      }
+    }),
+  );
+
   it.effect(
     "tracks async subagent widgets, deduplicates unchanged steps, and clears on settle",
     () =>

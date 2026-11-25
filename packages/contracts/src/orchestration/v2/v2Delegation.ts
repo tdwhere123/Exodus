@@ -7,6 +7,7 @@ import {
   NodeId,
   NonNegativeInt,
   PositiveInt,
+  ProjectId,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
@@ -25,6 +26,14 @@ import {
   OrchestrationV2ProviderRef,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
 } from "./v2Primitives.ts";
+
+export const OrchestrationV2DelegatedCompletionWake = Schema.Literals([
+  "always",
+  "settled_only",
+  "never",
+]);
+export type OrchestrationV2DelegatedCompletionWake =
+  typeof OrchestrationV2DelegatedCompletionWake.Type;
 
 export const OrchestrationV2DelegatedCompletionTaskDeliveryState = Schema.Literals([
   "pending",
@@ -171,7 +180,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
-  completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
+  completionWake: Schema.optional(OrchestrationV2DelegatedCompletionWake),
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
   cancelledRunId: Schema.optional(RunId),
@@ -239,6 +248,24 @@ export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
 );
 export type OrchestrationV2PendingBackgroundTask = typeof OrchestrationV2PendingBackgroundTask.Type;
 
+const DelegatedTaskRequestFields = {
+  type: Schema.Literal("delegated_task.request"),
+  ...OrchestrationV2CreationFields,
+  commandId: CommandId,
+  parentThreadId: ThreadId,
+  parentRunId: RunId,
+  parentNodeId: NodeId,
+  task: TrimmedNonEmptyString,
+  title: Schema.optional(TrimmedNonEmptyString),
+  modelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+  // Defaults to settled_only; never is fixed at creation.
+  completionWake: Schema.optional(OrchestrationV2DelegatedCompletionWake),
+  createdAt: Schema.optional(Schema.DateTimeUtc),
+};
+
 export const OrchestrationV2DelegationCommandMembers = [
   Schema.Struct({
     type: Schema.Literal("subagent.stop"),
@@ -247,29 +274,13 @@ export const OrchestrationV2DelegationCommandMembers = [
     runId: RunId,
     subagentId: NodeId,
   }),
-  Schema.Struct({
-    type: Schema.Literal("delegated_task.request"),
-    ...OrchestrationV2CreationFields,
-    commandId: CommandId,
-    parentThreadId: ThreadId,
-    parentRunId: RunId,
-    parentNodeId: NodeId,
-    task: TrimmedNonEmptyString,
-    title: Schema.optional(TrimmedNonEmptyString),
-    modelSelection: ModelSelection,
-    runtimeMode: RuntimeMode,
-    interactionMode: ProviderInteractionMode,
-    workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
-    // Defaults to settled_only; fire-and-forget wakes require always.
-    completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
-    createdAt: Schema.optional(Schema.DateTimeUtc),
-  }),
+  Schema.Struct(DelegatedTaskRequestFields),
   Schema.Struct({
     type: Schema.Literal("delegated_task.wake-policy"),
     commandId: CommandId,
     parentThreadId: ThreadId,
     taskId: NodeId,
-    completionWake: Schema.Literals(["always", "settled_only"]),
+    completionWake: OrchestrationV2DelegatedCompletionWake,
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.completion-delivery.acknowledge"),
@@ -296,6 +307,8 @@ export const OrchestrationV2DelegationCommandMembers = [
 ] as const;
 
 export const OrchestrationV2DelegationInternalCommandMembers = [
+  // An explicitly selected project comes from server-side admission.
+  Schema.Struct({ ...DelegatedTaskRequestFields, projectId: ProjectId }),
   /**
    * Records a delegated task that runs in a linked environment: the task, its
    * node and its turn item on the parent, as `delegated_task.request` does,
@@ -313,7 +326,7 @@ export const OrchestrationV2DelegationInternalCommandMembers = [
     driver: ProviderDriverKind,
     modelSelection: ModelSelection,
     remoteChild: OrchestrationV2RemoteTaskChild,
-    completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
+    completionWake: Schema.optional(OrchestrationV2DelegatedCompletionWake),
   }),
   /**
    * Completes a delegated task that ran in a linked environment, with what its
