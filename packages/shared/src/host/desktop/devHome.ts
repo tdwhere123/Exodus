@@ -47,7 +47,9 @@ export const isProtectedStatePath = Effect.fn("devHome.isProtectedStatePath")(
     const roots = protectedStateRoots(path, home);
     if (roots.some((root) => isPathWithin(path, root, target))) return true;
     const canonicalTarget = yield* canonicalStatePath(target);
-    const canonicalRoots = yield* Effect.forEach(roots, canonicalStatePath);
+    const canonicalRoots = yield* Effect.forEach(roots, (root) =>
+      canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),
+    );
     return [...roots, ...canonicalRoots].some((root) => isPathWithin(path, root, canonicalTarget));
   },
   (effect) => effect.pipe(Effect.orElseSucceed(() => true)),
@@ -84,7 +86,9 @@ export const isIsolatedDevHome = Effect.fn("devHome.isIsolatedDevHome")(
     ] = yield* Effect.all([
       canonicalStatePath(baseDir),
       canonicalStatePath(stateDir),
-      Effect.forEach(protectedHomes, canonicalStatePath),
+      Effect.forEach(protectedHomes, (root) =>
+        canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),
+      ),
       canonicalStatePath(exodusHome),
       canonicalStatePath(exodusState),
     ]);

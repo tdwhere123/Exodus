@@ -1168,6 +1168,7 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       ".github/workflows/legacy.yml": `env:\n  TOOL: ${t3toolsShared}\n`,
       ".agents/skills/demo/scripts/legacy.sh": `echo "${t3acpEnv}"\n`,
       "evals/legacy.ts": `export const tag = "${closingTag}";\n`,
+      "apps/demo/contract.d.ts": `export type ${["B", "3"].join("")} = string;\n`,
       "package.json": JSON.stringify({ dependencies: { [t3toolsShared]: "1.0.0" } }, null, 2),
     });
     const policy = fixture.writePolicy({
@@ -1221,6 +1222,11 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     expect(
       namingFindings.some(
         (f) => f.file === "evals/legacy.ts" && f.ruleId === "legacy-t3-code-prompt-tag",
+      ),
+    ).toBe(true);
+    expect(
+      namingFindings.some(
+        (f) => f.file === "apps/demo/contract.d.ts" && f.ruleId === "backend-card-id",
       ),
     ).toBe(true);
     expect(

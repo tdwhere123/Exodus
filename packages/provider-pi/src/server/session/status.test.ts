@@ -1,10 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeURL from "node:url";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
@@ -591,5 +593,22 @@ describe("PiProvider", () => {
       assert.equal(snapshot.status, "ready");
       assert.equal(snapshot.auth.status, "unknown");
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("formats PowerShell-compatible Pi login guidance on Windows", () =>
+    Effect.gen(function* () {
+      const spawner = yield* piDiscoverySpawner({ models: [] });
+      const snapshot = yield* checkPiProviderStatus(settings, {}).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      assert.include(
+        snapshot.message ?? "",
+        `$env:PI_CODING_AGENT_DIR="$HOME\\.exodus\\pi\\agent"; pi`,
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, Layer.succeed(HostProcess.Platform, "win32")),
+      ),
+    ),
   );
 });

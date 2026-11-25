@@ -223,7 +223,7 @@ $executable = Join-Path $targetDir "t3.exe"
 $launchers = Join-Path $t3Home "runtime\launchers"
 $shim = Join-Path $binDir "exodus.cmd"
 $protectedHomes = @(".t3", ".pi", ".codex", ".claude") | ForEach-Object { Join-Path $HOME $_ }
-$protectedHomes = $protectedHomes + @($protectedHomes | ForEach-Object { Resolve-InstallPath $_ })
+$protectedHomes = $protectedHomes + @($protectedHomes | ForEach-Object { try { Resolve-InstallPath $_ } catch { $_ } })
 foreach ($destination in @($t3Home, (Join-Path $t3Home "runtime"), $versionsDir,
     $targetDir, $marker, $executable, $launchers, $binDir, $shim)) {
   Assert-InstallDestination $destination $protectedHomes
@@ -252,10 +252,10 @@ if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Ra
 
     Step "Verifying the download..."
 
-    $expected = (Get-Content (Join-Path $staging "SHA256SUMS") | Where-Object { $_ -match "\s\*?$([regex]::Escape($archive))$" } | Select-Object -First 1)
+    $expected = (Get-Content -LiteralPath (Join-Path $staging "SHA256SUMS") | Where-Object { $_ -match "\s\*?$([regex]::Escape($archive))$" } | Select-Object -First 1)
     if (-not $expected) { Fail "$archive is not listed in SHA256SUMS" }
     $expected = ($expected -split "\s+")[0].ToLowerInvariant()
-    $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $staging $archive)).Hash.ToLowerInvariant()
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $staging $archive)).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { Fail "checksum mismatch for $archive" }
 
     Step "Extracting Exodus..."
@@ -263,19 +263,19 @@ if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Ra
     $savedProgress = $global:ProgressPreference
     try {
       $global:ProgressPreference = "SilentlyContinue"
-      Expand-Archive -Path (Join-Path $staging $archive) -DestinationPath $staging -Force
+      Expand-Archive -LiteralPath (Join-Path $staging $archive) -DestinationPath $staging -Force
     } finally { $global:ProgressPreference = $savedProgress }
-    Get-ChildItem (Join-Path $staging $stem) | Move-Item -Destination $staging
-    Remove-Item (Join-Path $staging $stem), (Join-Path $staging $archive), (Join-Path $staging "SHA256SUMS") -Recurse -Force
+    Get-ChildItem -LiteralPath (Join-Path $staging $stem) | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $staging }
+    Remove-Item -LiteralPath @((Join-Path $staging $stem), (Join-Path $staging $archive), (Join-Path $staging "SHA256SUMS")) -Recurse -Force
 
     & (Join-Path $staging "t3.exe") --version | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "the downloaded executable does not run" }
-    Set-Content -Path (Join-Path $staging ".install-complete") -Value $version -NoNewline
+    Set-Content -LiteralPath (Join-Path $staging ".install-complete") -Value $version -NoNewline
 
-    if (Test-Path $targetDir) { Remove-Item $targetDir -Recurse -Force }
-    Move-Item $staging $targetDir
+    if (Test-Path -LiteralPath $targetDir) { Remove-Item -LiteralPath $targetDir -Recurse -Force }
+    Move-Item -LiteralPath $staging -Destination $targetDir
   } catch {
-    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
     throw
   }
 }

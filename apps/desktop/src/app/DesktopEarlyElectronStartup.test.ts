@@ -59,6 +59,30 @@ describe("DesktopEarlyElectronStartup", () => {
     }
   });
 
+  it("keeps an isolated configured home when an unrelated protected root is a dangling symlink", () => {
+    const joinPath = NodePath.join;
+    using directory = NodeFS.mkdtempDisposableSync(joinPath(NodeOS.tmpdir(), "exodus-dangling-"));
+    const homeDirectory = directory.path;
+    NodeFS.symlinkSync(
+      joinPath(homeDirectory, "missing-target"),
+      joinPath(homeDirectory, ".claude"),
+    );
+    const isolated = joinPath(homeDirectory, "custom-exodus");
+    NodeFS.mkdirSync(isolated, { recursive: true });
+    const paths: string[] = [];
+    const preference = resolveEarlyLinuxPasswordStorePreference({
+      env: { EXODUS_HOME: isolated },
+      homeDirectory,
+      joinPath,
+      readFileString: (path) => {
+        paths.push(path);
+        return '{"linuxPasswordStore":"kwallet6"}';
+      },
+    });
+    assert.deepEqual(paths, [joinPath(isolated, "userdata", "desktop-settings.json")]);
+    assert.equal(preference, "kwallet6");
+  });
+
   it("reads the persisted linux password-store preference before Electron is ready", () => {
     const preference = resolveEarlyLinuxPasswordStorePreference({
       env: { EXODUS_HOME: "/home/user/.t3-test" },

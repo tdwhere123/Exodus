@@ -73,6 +73,17 @@ const readNamingText = (absolutePath) => {
   }
 };
 
+const SOURCE_CODE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+]);
+
 export const evaluateForbiddenIds = (graph, policy, files = graph.allFiles) => {
   const rule = policy.forbiddenIds;
   if (!rule) return [];
@@ -102,6 +113,7 @@ export const evaluateForbiddenIds = (graph, policy, files = graph.allFiles) => {
       (!relPath.includes("/") && (ext === ".md" || relPath === "pnpm-lock.yaml")) ||
       !(
         graph.files.has(relPath) ||
+        SOURCE_CODE_EXTENSIONS.has(ext) ||
         codeIdExtensions.has(ext) ||
         (ext === "" && relPath.startsWith(".vite-hooks/"))
       );

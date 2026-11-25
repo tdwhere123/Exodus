@@ -5,6 +5,7 @@ import {
   type ServerProviderModel,
 } from "@exodus/contracts";
 import type { PiSettings } from "../../settings.ts";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { causeErrorTag } from "@exodus/shared/observability";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import { isCommandMissingCause, spawnAndCollect } from "@exodus/shared/spawnAndCollect";
@@ -369,7 +370,15 @@ function failedVersionProbe(error: Effect.Error<ReturnType<typeof runPiVersionCo
   } as const;
 }
 
-function piLoginCommand(agentDir: string): string {
+function piLoginCommand(agentDir: string, platform: NodeJS.Platform): string {
+  if (platform === "win32") {
+    if (agentDir.startsWith("~/")) {
+      const relative = agentDir.slice(2).replaceAll("/", "\\");
+      const escaped = relative.replaceAll('"', '`"').replaceAll("$", "`$");
+      return `$env:PI_CODING_AGENT_DIR="$HOME\\${escaped}"; pi`;
+    }
+    return `$env:PI_CODING_AGENT_DIR='${agentDir.replaceAll("'", "''")}'; pi`;
+  }
   const homePrefix = agentDir.startsWith("~/") ? "~/" : "";
   const path = agentDir.slice(homePrefix.length);
   const argument = /^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
@@ -426,8 +435,9 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
       Option.flatMap(output, (result) => decodePiAuthCheck(result.stdout)),
       (check) => check.reason === "credentials_not_configured",
     );
+    const platform = yield* HostProcess.Platform;
     return missingCredentials
-      ? `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir)}\` in a terminal and use /login, or configure its API key.`
+      ? `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or configure its API key.`
       : unavailable;
   },
 );
@@ -658,8 +668,9 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   const { agentDir } = resolvePiAgentDirectories(environment, "~/.exodus", {
     join: (...parts: string[]) => parts.join("/"),
   });
+  const platform = yield* HostProcess.Platform;
   const message = !discovery.authenticated
-    ? `Pi has no usable models. Run \`${piLoginCommand(agentDir)}\` in a terminal and use /login, or configure an API key in ${agentDir}.`
+    ? `Pi has no usable models. Run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or configure an API key in ${agentDir}.`
     : discovery.unavailableActiveModel === undefined
       ? undefined
       : yield* describeUnavailablePiModel(

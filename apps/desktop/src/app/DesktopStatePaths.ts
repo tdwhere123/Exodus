@@ -24,7 +24,14 @@ function isProtectedStatePathSync(target: string, home: string): boolean {
   if (roots.some((root) => isPathWithin(NodePath, root, target))) return true;
   try {
     const canonicalTarget = canonicalStatePathSync(target);
-    return [...roots, ...roots.map(canonicalStatePathSync)].some((root) =>
+    const canonicalRoots = roots.map((root) => {
+      try {
+        return canonicalStatePathSync(root);
+      } catch {
+        return root;
+      }
+    });
+    return [...roots, ...canonicalRoots].some((root) =>
       isPathWithin(NodePath, root, canonicalTarget),
     );
   } catch {

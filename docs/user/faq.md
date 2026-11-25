@@ -81,4 +81,4 @@ Yes, all three. Desktop app, CLI, the works. One catch: there is no `t3` binary 
 
 ## Why is my provider not showing up?
 
-Check that Pi is installed and on the `PATH` of the machine running the server. On that machine, run `PI_CODING_AGENT_DIR=~/.exodus/pi/agent pi`, then enter `/login`. Use your Pi instance's configured agent directory if it differs. If Exodus still cannot find Pi, point **Binary path** at it in provider settings. [Provider setup](./install.md#providers)
+Check that Pi is installed and on the `PATH` of the machine running the server. On that machine, run `PI_CODING_AGENT_DIR=~/.exodus/pi/agent pi` (or `$env:PI_CODING_AGENT_DIR="$HOME\.exodus\pi\agent"; pi` in PowerShell on Windows), then enter `/login`. Use your Pi instance's configured agent directory if it differs. If Exodus still cannot find Pi, point **Binary path** at it in provider settings. [Provider setup](./install.md#providers)

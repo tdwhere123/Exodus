@@ -6,7 +6,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 
-import { resolveGitWorktreePath, resolveWorktreeT3Home } from "./devHome.ts";
+import {
+  isIsolatedDevHome,
+  isProtectedStatePath,
+  resolveGitWorktreePath,
+  resolveWorktreeT3Home,
+} from "./devHome.ts";
 
 const makeRepo = (
   kind:
@@ -79,5 +84,28 @@ describe("resolveWorktreeT3Home", () => {
       assert.equal(home, NodePath.join(NodePath.resolve(root), ".exodus"));
       assert.isFalse(NodeFS.existsSync(home ?? ""));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("protected host state roots", () => {
+  it.effect(
+    "allows an isolated home even when an unrelated protected root is a dangling symlink",
+    () =>
+      Effect.gen(function* () {
+        const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-protected-home-"));
+        try {
+          NodeFS.symlinkSync(NodePath.join(home, "missing-target"), NodePath.join(home, ".claude"));
+          const isolated = NodePath.join(home, "custom-exodus");
+          NodeFS.mkdirSync(isolated, { recursive: true });
+          assert.isFalse(yield* isProtectedStatePath(isolated, home));
+          assert.isTrue(yield* isIsolatedDevHome(isolated, home));
+          assert.isTrue(yield* isProtectedStatePath(NodePath.join(home, ".claude"), home));
+          assert.isTrue(
+            yield* isProtectedStatePath(NodePath.join(home, ".claude", "userdata"), home),
+          );
+        } finally {
+          NodeFS.rmSync(home, { recursive: true, force: true });
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
