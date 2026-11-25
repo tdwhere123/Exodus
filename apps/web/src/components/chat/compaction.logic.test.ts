@@ -1,17 +1,18 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@exodus/contracts";
+import type { ServerProvider } from "@exodus/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts";
 import { describe, expect, it } from "vite-plus/test";
+
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import { hasDismissedResumeCompaction } from "@exodus/client-runtime/state/context-window";
 import { hasAvailableCompactionProvider } from "./compaction.logic";
 
-function claudeProvider(input: {
+function piProvider(input: {
   instanceId: string;
   continuationGroupKey: string;
   enabled?: boolean;
 }): ServerProvider {
   return {
     instanceId: ProviderInstanceId.make(input.instanceId),
-    driver: ProviderDriverKind.make("claudeAgent"),
+    driver: ProviderDriverKind.make("pi"),
     continuation: { groupKey: input.continuationGroupKey },
     enabled: input.enabled ?? true,
     installed: true,
@@ -26,25 +27,25 @@ function claudeProvider(input: {
 }
 
 describe("hasAvailableCompactionProvider", () => {
-  const originalInstanceId = ProviderInstanceId.make("claude_original");
+  const originalInstanceId = ProviderInstanceId.make("pi_original");
 
   it("rejects a fallback in a different locked continuation group", () => {
     const providers = deriveProviderInstanceEntries([
-      claudeProvider({
+      piProvider({
         instanceId: originalInstanceId,
-        continuationGroupKey: "claude:home:/original",
+        continuationGroupKey: "pi:home:/original",
         enabled: false,
       }),
-      claudeProvider({
-        instanceId: "claude_other",
-        continuationGroupKey: "claude:home:/other",
+      piProvider({
+        instanceId: "pi_other",
+        continuationGroupKey: "pi:home:/other",
       }),
     ]);
 
     expect(
       hasAvailableCompactionProvider({
         providers,
-        driverKind: ProviderDriverKind.make("claudeAgent"),
+        driverKind: ProviderDriverKind.make("pi"),
         instanceId: originalInstanceId,
         lockedInstanceId: originalInstanceId,
       }),
@@ -53,57 +54,24 @@ describe("hasAvailableCompactionProvider", () => {
 
   it("accepts an enabled fallback in the locked continuation group", () => {
     const providers = deriveProviderInstanceEntries([
-      claudeProvider({
+      piProvider({
         instanceId: originalInstanceId,
-        continuationGroupKey: "claude:home:/original",
+        continuationGroupKey: "pi:home:/original",
         enabled: false,
       }),
-      claudeProvider({
-        instanceId: "claude_fallback",
-        continuationGroupKey: "claude:home:/original",
+      piProvider({
+        instanceId: "pi_fallback",
+        continuationGroupKey: "pi:home:/original",
       }),
     ]);
 
     expect(
       hasAvailableCompactionProvider({
         providers,
-        driverKind: ProviderDriverKind.make("claudeAgent"),
+        driverKind: ProviderDriverKind.make("pi"),
         instanceId: originalInstanceId,
         lockedInstanceId: originalInstanceId,
       }),
     ).toBe(true);
-  });
-});
-
-describe("hasDismissedResumeCompaction", () => {
-  it("recognizes the native resume dialog's permanent dismissal", () => {
-    expect(
-      hasDismissedResumeCompaction([
-        {
-          kind: "user-input.resolved",
-          payload: {
-            answers: {
-              "This session is 2h 0m old and uses 250,000 tokens. Compact it before continuing?":
-                "Don't ask again",
-            },
-          },
-        },
-      ]),
-    ).toBe(true);
-  });
-
-  it("ignores unrelated questions that end with Claude's compaction prompt", () => {
-    expect(
-      hasDismissedResumeCompaction([
-        {
-          kind: "user-input.resolved",
-          payload: {
-            answers: {
-              "The build cache is large. Compact it before continuing?": "Don't ask again",
-            },
-          },
-        },
-      ]),
-    ).toBe(false);
   });
 });

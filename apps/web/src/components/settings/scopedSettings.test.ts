@@ -196,53 +196,34 @@ describe("scoped settings writes", () => {
     ]);
   });
 
-  it("compares idle compaction by mode, and offers Never only where every server stores it", () => {
-    const fixed = {
+  it("compares idle compaction mode across scoped targets", () => {
+    const onReturn = {
       settings: {
         ...DEFAULT_SERVER_SETTINGS,
-        compactIdleThreads: false,
         idleCompaction: "onReturn" as const,
       },
     };
-    const modes = {
-      settings: { ...DEFAULT_SERVER_SETTINGS, compactIdleThreads: "onReturn" as const },
+    const off = {
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        idleCompaction: "off" as const,
+      },
     };
-    const legacy = { settings: { ...DEFAULT_SERVER_SETTINGS, compactIdleThreads: false } };
-    expect(scopedIdleCompaction([fixed, modes])).toEqual({ mixed: false, neverAvailable: true });
-    expect(scopedIdleCompaction([fixed, legacy])).toEqual({ mixed: false, neverAvailable: false });
-    const legacyEnvironment = environment("Legacy", { settings: legacy.settings });
-    const projected = applyPendingScopedWrites(
-      [legacyEnvironment],
-      [
-        {
-          save: {},
-          environmentId: legacyEnvironment.environmentId,
-          patch: { defaultRuntimeMode: "auto" },
-        },
-      ],
-    );
-    expect(scopedIdleCompaction(resolveScopedSettingsTargets(all, projected)).neverAvailable).toBe(
-      false,
-    );
-    expect(
-      scopedIdleCompaction([fixed, { settings: { ...fixed.settings, idleCompaction: "off" } }])
-        .mixed,
-    ).toBe(true);
+    expect(scopedIdleCompaction([onReturn, onReturn])).toEqual({ mixed: false });
+    expect(scopedIdleCompaction([onReturn, off])).toEqual({ mixed: true });
   });
 
-  it("sends an idle compaction mode in the form each environment's server reads", () => {
+  it("plans idle compaction mode patches using idleCompaction", () => {
     const targets = [
-      environment("Fixed", { settings: { compactIdleThreads: false, idleCompaction: "onReturn" } }),
-      environment("Modes", { settings: { compactIdleThreads: "onReturn" } }),
-      environment("Switch", { settings: { compactIdleThreads: false } }),
+      environment("Default", { settings: { idleCompaction: "onReturn" } }),
+      environment("Paused", { settings: { idleCompaction: "off" } }),
     ];
     const plan = planScopedSettingsPatch(resolveSettingsScope({}, [], targets), targets, {
       idleCompaction: "beforeCacheExpires",
     });
     expect(plan.serverWrites.map((write) => write.patch)).toEqual([
       { idleCompaction: "beforeCacheExpires" },
-      { compactIdleThreads: "beforeCacheExpires" },
-      { compactIdleThreads: true },
+      { idleCompaction: "beforeCacheExpires" },
     ]);
   });
 

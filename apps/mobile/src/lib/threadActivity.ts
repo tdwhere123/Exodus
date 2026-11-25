@@ -70,7 +70,6 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
 } from "@exodus/shared/toolActivityCopy";
-import { claudeResumeCompactionAge } from "@exodus/shared/claudeCompaction";
 import { formatDuration } from "@exodus/shared/orchestrationTimingCopy";
 import { truncate } from "@exodus/shared/String";
 import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
@@ -384,7 +383,6 @@ export function threadFeedCompactionLabels(
 ) {
   const labelsByRunId = new Map<RunId, { title: string; compacting: string }>();
   const labelsByEntryId = new Map<string, { title: string; compacting: string }>();
-  const pendingResumeAgeByRunId = new Map<RunId, string>();
   for (const entry of feed) {
     const reason = entry.type === "message" ? idleCompactionOf(entry.message) : undefined;
     if (entry.type === "message" && entry.message.runId !== null && reason !== undefined) {
@@ -392,36 +390,16 @@ export function threadFeedCompactionLabels(
         title: resolve(IDLE_COMPACTION_TITLES[reason]),
         compacting: resolve(IDLE_COMPACTING_LABELS[reason]),
       });
-    } else if (entry.type === "activity-group" && entry.runId !== null) {
-      if (isContextCompactionActivityGroup(entry)) {
-        const age = pendingResumeAgeByRunId.get(entry.runId);
-        const labels =
-          labelsByRunId.get(entry.runId) ??
-          (age === undefined
-            ? undefined
-            : {
-                title: resolve(msg("Context compacted after {age} idle", { age })),
-                compacting: resolve(msg("Compacting…")),
-              });
-        if (labels) labelsByEntryId.set(entry.id, labels);
-        pendingResumeAgeByRunId.delete(entry.runId);
-      }
-      for (const activity of entry.activities) {
-        const age = activity.workEntry.questionAnswer
-          ? claudeResumeCompactionAge(activity.workEntry.questionAnswer)
-          : null;
-        if (age !== null) pendingResumeAgeByRunId.set(entry.runId, age);
-      }
+    } else if (
+      entry.type === "activity-group" &&
+      entry.runId !== null &&
+      isContextCompactionActivityGroup(entry)
+    ) {
+      const labels = labelsByRunId.get(entry.runId);
+      if (labels) labelsByEntryId.set(entry.id, labels);
     }
   }
   return labelsByEntryId;
-}
-
-function isResumeCompactionAnswerGroup(entry: ThreadFeedActivityGroup): boolean {
-  return entry.activities.every((activity) => {
-    const answer = activity.workEntry.questionAnswer;
-    return answer !== undefined && claudeResumeCompactionAge(answer) !== null;
-  });
 }
 
 export function isContextHandoffActivityGroup(entry: ThreadFeedActivityGroup): boolean {
@@ -1879,14 +1857,10 @@ export function deriveThreadFeedPresentation(
       result.push(row);
     }
     if (
-      (entry.type === "message" &&
-        entry.message.runId !== null &&
-        compactionItemRunIds.has(entry.message.runId) &&
-        isCompactionCommandMessage(entry.message)) ||
-      (entry.type === "activity-group" &&
-        entry.runId !== null &&
-        compactionItemRunIds.has(entry.runId) &&
-        isResumeCompactionAnswerGroup(entry))
+      entry.type === "message" &&
+      entry.message.runId !== null &&
+      compactionItemRunIds.has(entry.message.runId) &&
+      isCompactionCommandMessage(entry.message)
     ) {
       continue;
     }

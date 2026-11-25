@@ -7,28 +7,28 @@ import {
   type ServerProvider,
   type ServerSettings,
 } from "@exodus/contracts";
-import {
-  CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
-  formatClaudeResumeCompactionQuestion,
-} from "@exodus/shared/claudeCompaction";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { compactBeforeSendTokens } from "./contextWindow.ts";
+import { compactBeforeSendTokens, shouldOfferResumeCompaction } from "./contextWindow.ts";
 import type { ThreadStructure } from "./models.ts";
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 
-const claude = ProviderInstanceId.make("claudeAgent");
-const claudeWork = ProviderInstanceId.make("claude_work");
-const claudeOtherHome = ProviderInstanceId.make("claude_other_home");
+const pi = ProviderInstanceId.make("pi");
+const piWork = ProviderInstanceId.make("pi_work");
+const piOtherHome = ProviderInstanceId.make("pi_other_home");
 const codex = ProviderInstanceId.make("codex");
 const lastTurnAt = "2026-10-30T14:23:02.000Z";
 const returnedAt = "2026-10-30T23:03:21.000Z";
+const defaultTtlMs = 60 * 60_000;
+const defaultMaxTokens = 200_000;
 
 function sendInput(
   overrides: {
     readonly usedTokens?: number;
-    readonly promptCacheTtlMs?: number;
+    readonly maxTokens?: number | null;
+    readonly autoCompactThreshold?: number;
+    readonly promptCacheTtlMs?: number | null;
     readonly now?: string;
     readonly settings?: Partial<ServerSettings>;
     readonly source?: ProviderInstanceId;
@@ -36,7 +36,6 @@ function sendInput(
     readonly onlyEarlierConversationUsage?: boolean;
     readonly unstartedFork?: boolean;
     readonly slashCommands?: ReadonlyArray<string>;
-    readonly dismissed?: boolean;
     readonly heldQueue?: boolean;
     readonly pendingRequest?: boolean;
     readonly onlyCompactMessages?: boolean;
@@ -45,15 +44,15 @@ function sendInput(
     readonly threadIdle?: boolean;
   } = {},
 ) {
-  const source = overrides.source ?? claude;
+  const source = overrides.source ?? pi;
   const sourceSelection = {
     instanceId: source,
-    model: source === codex ? "gpt-5.4" : "claude-opus-4-6",
+    model: source === codex ? "gpt-5.4" : "pi-default",
   };
   const providers = [
-    { instanceId: claude, driver: "claudeAgent", groupKey: "claude:~/.claude" },
-    { instanceId: claudeWork, driver: "claudeAgent", groupKey: "claude:~/.claude" },
-    { instanceId: claudeOtherHome, driver: "claudeAgent", groupKey: "claude:~/.claude-other" },
+    { instanceId: pi, driver: "pi", groupKey: "pi:home:/default" },
+    { instanceId: piWork, driver: "pi", groupKey: "pi:home:/default" },
+    { instanceId: piOtherHome, driver: "pi", groupKey: "pi:home:/other" },
     { instanceId: codex, driver: "codex", groupKey: "codex:~/.codex" },
   ].map(({ instanceId, driver, groupKey }) => ({
     instanceId,
@@ -81,6 +80,19 @@ function sendInput(
             },
           },
         ];
+  const resolvedTtl =
+    overrides.promptCacheTtlMs === undefined ? defaultTtlMs : overrides.promptCacheTtlMs;
+  const resolvedMaxTokens =
+    overrides.maxTokens === undefined ? defaultMaxTokens : overrides.maxTokens;
+  const tokenUsage = {
+    usedTokens: overrides.usedTokens ?? 193_611,
+    ...(resolvedMaxTokens === null ? {} : { maxTokens: resolvedMaxTokens }),
+    ...(overrides.autoCompactThreshold === undefined
+      ? {}
+      : { autoCompactThreshold: overrides.autoCompactThreshold }),
+    updatedAt: lastTurnAt,
+    ...(resolvedTtl === null ? {} : { promptCacheTtlMs: resolvedTtl }),
+  };
   const projection = {
     ...v2Projection,
     thread: {
@@ -100,13 +112,7 @@ function sendInput(
             ? "provider-thread-earlier"
             : "provider-thread-current",
         ),
-        tokenUsage: {
-          usedTokens: overrides.usedTokens ?? 293_611,
-          updatedAt: lastTurnAt,
-          ...(overrides.promptCacheTtlMs === undefined
-            ? {}
-            : { promptCacheTtlMs: overrides.promptCacheTtlMs }),
-        },
+        tokenUsage,
       },
     ],
     runs: [
@@ -123,23 +129,8 @@ function sendInput(
         ? [{ id: RunId.make("queued-run"), status: "queued", queueHeld: true, startedAt: null }]
         : []),
     ],
-    runtimeRequests: [
-      ...(overrides.dismissed === true
-        ? [
-            {
-              kind: "user_input",
-              status: "resolved",
-              answers: {
-                [formatClaudeResumeCompactionQuestion({
-                  ageMinutes: 90,
-                  estimatedTokens: 250_000,
-                })]: CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
-              },
-            },
-          ]
-        : []),
-      ...(overrides.pendingRequest === true ? [{ kind: "approval", status: "pending" }] : []),
-    ],
+    runtimeRequests:
+      overrides.pendingRequest === true ? [{ kind: "approval", status: "pending" }] : [],
     visibleTurnItems,
   } as unknown as ThreadStructure;
   if (overrides.unstartedFork === true) {
@@ -160,18 +151,18 @@ function sendInput(
           sourcePoint: { runId: "source-run" },
           sourceProviderInstanceId: source,
           status: "pending",
-          sourceTokenUsage: { usedTokens: 293_611, updatedAt: lastTurnAt },
+          sourceTokenUsage: tokenUsage,
         },
       ],
     });
   }
-  const selected = overrides.selected ?? claude;
+  const selected = overrides.selected ?? pi;
   return {
     projection,
     visibleTurnItems: visibleTurnItems as never,
     selection: {
       instanceId: selected,
-      model: selected === codex ? "gpt-5.4" : "claude-opus-4-6",
+      model: selected === codex ? "gpt-5.4" : "pi-default",
     },
     providers,
     settings: { ...DEFAULT_SERVER_SETTINGS, ...overrides.settings },
@@ -181,9 +172,68 @@ function sendInput(
   };
 }
 
+describe("shouldOfferResumeCompaction", () => {
+  it("evaluates threshold from contextWindow instead of a hardcoded 200k floor", () => {
+    expect(
+      shouldOfferResumeCompaction({
+        provider: "pi",
+        usedTokens: 20_000,
+        contextWindow: 32_000,
+        updatedAt: lastTurnAt,
+        promptCacheTtlMs: 5 * 60_000,
+        now: returnedAt,
+      }),
+    ).toBe(true);
+    expect(
+      shouldOfferResumeCompaction({
+        provider: "pi",
+        usedTokens: 250_000,
+        contextWindow: undefined,
+        updatedAt: lastTurnAt,
+        promptCacheTtlMs: 5 * 60_000,
+        now: returnedAt,
+      }),
+    ).toBe(false);
+    expect(
+      shouldOfferResumeCompaction({
+        provider: "pi",
+        usedTokens: null,
+        contextWindow: 128_000,
+        updatedAt: lastTurnAt,
+        promptCacheTtlMs: 5 * 60_000,
+        now: returnedAt,
+      }),
+    ).toBe(false);
+    expect(
+      shouldOfferResumeCompaction({
+        provider: "pi",
+        usedTokens: 190_000,
+        contextWindow: 200_000,
+        updatedAt: lastTurnAt,
+        promptCacheTtlMs: undefined,
+        now: returnedAt,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("compactBeforeSendTokens", () => {
   it.each([
-    { name: "a stale Claude thread over 200K", expected: true },
+    { name: "a stale Pi thread meeting its context window threshold", expected: true },
+    {
+      name: "a smaller context window that meets its Pi reserve threshold",
+      usedTokens: 20_000,
+      maxTokens: 32_000,
+      expectedTokens: 20_000,
+      expected: true,
+    },
+    {
+      name: "when an explicit autoCompactThreshold is reached",
+      usedTokens: 155_000,
+      autoCompactThreshold: 150_000,
+      expectedTokens: 155_000,
+      expected: true,
+    },
     {
       name: "when the original prompt is outside the loaded window",
       promptOutsideWindow: true,
@@ -195,21 +245,23 @@ describe("compactBeforeSendTokens", () => {
       expected: true,
     },
     {
-      name: "past a reported TTL shorter than the fallback",
+      name: "past a shorter reported prompt cache TTL",
       promptCacheTtlMs: 5 * 60_000,
       now: "2026-10-30T14:30:00.000Z",
       expected: true,
     },
-    { name: "within the fallback TTL", now: "2026-10-30T15:23:02.000Z", expected: false },
-    { name: "under 200K", usedTokens: 150_000, expected: false },
+    { name: "when promptCacheTtlMs is missing", promptCacheTtlMs: null, expected: false },
+    { name: "when maxTokens is missing", maxTokens: null, expected: false },
+    { name: "within the reported TTL", now: "2026-10-30T15:03:02.000Z", expected: false },
+    { name: "under the context window threshold", usedTokens: 150_000, expected: false },
     { name: "with idle compaction off", settings: { idleCompaction: "off" }, expected: false },
     {
-      name: "with the Claude instance overriding idle compaction to off",
+      name: "with the Pi instance overriding idle compaction to off",
       settings: {
         idleCompaction: "onReturn",
         providerInstances: {
-          [claude]: {
-            driver: ProviderDriverKind.make("claudeAgent"),
+          [pi]: {
+            driver: ProviderDriverKind.make("pi"),
             config: { idleCompaction: "off" },
           },
         },
@@ -218,19 +270,19 @@ describe("compactBeforeSendTokens", () => {
     },
     { name: "on a Codex thread", source: codex, selected: codex, expected: false },
     {
-      name: "after switching a stale Codex thread to Claude",
+      name: "after switching a stale Codex thread to Pi",
       source: codex,
-      selected: claude,
+      selected: pi,
       expected: false,
     },
     {
-      name: "after switching to a Claude instance that continues the conversation",
-      selected: claudeWork,
+      name: "after switching to a Pi instance that continues the conversation",
+      selected: piWork,
       expected: true,
     },
     {
-      name: "after switching to a Claude instance with another home",
-      selected: claudeOtherHome,
+      name: "after switching to a Pi instance with another home",
+      selected: piOtherHome,
       expected: false,
     },
     {
@@ -240,25 +292,20 @@ describe("compactBeforeSendTokens", () => {
     },
     { name: "an unstarted fork resuming its source instance", unstartedFork: true, expected: true },
     {
-      name: "an unstarted fork selecting another Claude home",
+      name: "an unstarted fork selecting another Pi home",
       unstartedFork: true,
-      selected: claudeOtherHome,
+      selected: piOtherHome,
       expected: false,
     },
     { name: "for a provider without /compact", slashCommands: [], expected: false },
-    {
-      name: "after Claude's resume dialog was answered Don't ask again",
-      dismissed: true,
-      expected: false,
-    },
     { name: "while the queue is held", heldQueue: true, expected: false },
     { name: "while a request waits for an answer", pendingRequest: true, expected: false },
     { name: "while the thread is working", threadIdle: false, expected: false },
     { name: "with no conversation but /compact", onlyCompactMessages: true, expected: false },
     { name: "for a typed /compact", text: "/compact keep the plan", expected: false },
-  ] as const)("$name", ({ name: _name, expected, ...overrides }) => {
+  ] as const)("$name", ({ name: _name, expected, expectedTokens, ...overrides }) => {
     expect(compactBeforeSendTokens(sendInput(overrides as Parameters<typeof sendInput>[0]))).toBe(
-      expected ? 293_611 : null,
+      expected ? (expectedTokens ?? 193_611) : null,
     );
   });
 });

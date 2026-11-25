@@ -11,7 +11,6 @@ import {
   type DesktopUpdateChannel,
   IDLE_COMPACTION_MODES,
   type IdleCompactionMode,
-  globalIdleCompaction,
   ProviderDriverKind,
   type ProviderInstanceId,
   type SidebarProjectGroupingMode,
@@ -1829,25 +1828,25 @@ function ScopedCompactIdleThreadsRow() {
   return (
     <SettingsRow
       serverScoped
-      settingKeys={["idleCompaction", "compactIdleThreads"]}
+      settingKeys={["idleCompaction"]}
       mixed={idleCompaction.mixed}
       {...setting("compact-idle-threads")}
       description={gt(
-        "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
+        "When to compact an idle thread near the model context limit: after you return, just before its prompt cache expires, or never. Each provider can override this.",
       )}
       resetAction={
-        globalIdleCompaction(settings) !== globalIdleCompaction(DEFAULT_UNIFIED_SETTINGS) ? (
+        settings.idleCompaction !== DEFAULT_UNIFIED_SETTINGS.idleCompaction ? (
           <SettingResetButton
             ariaLabel={gt("Reset compact idle threads to default")}
             onClick={() =>
-              updateSettings({ idleCompaction: globalIdleCompaction(DEFAULT_UNIFIED_SETTINGS) })
+              updateSettings({ idleCompaction: DEFAULT_UNIFIED_SETTINGS.idleCompaction })
             }
           />
         ) : null
       }
       control={
         <Select
-          value={idleCompaction.mixed ? null : globalIdleCompaction(settings)}
+          value={idleCompaction.mixed ? null : settings.idleCompaction}
           onValueChange={(value) => {
             const mode = IDLE_COMPACTION_MODES.find((candidate) => candidate.value === value);
             if (mode) updateSettings({ idleCompaction: mode.value });
@@ -1870,13 +1869,7 @@ function ScopedCompactIdleThreadsRow() {
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             {IDLE_COMPACTION_MODES.map((mode) => (
-              <SelectItem
-                hideIndicator
-                key={mode.value}
-                value={mode.value}
-                // A server from before modes has only the on/off switch, so it cannot store "Never".
-                disabled={mode.value === "off" && !idleCompaction.neverAvailable}
-              >
+              <SelectItem hideIndicator key={mode.value} value={mode.value}>
                 {messages(IDLE_COMPACTION_MODE_LABELS[mode.value])}
               </SelectItem>
             ))}

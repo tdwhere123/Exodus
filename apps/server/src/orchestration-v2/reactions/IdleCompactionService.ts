@@ -2,12 +2,9 @@ import {
   CommandId,
   IDLE_COMPACTION_TEXT,
   MessageId,
-  type ProjectId,
-  type ProviderInstanceId,
-  providerInstanceConfigEnabledFlag,
   resolveIdleCompaction,
+  resolveProjectProviderInstanceEnabled,
   type RunId,
-  type ServerSettings as ServerSettingsData,
   type ThreadId,
 } from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
@@ -23,32 +20,8 @@ import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 /**
- * The production runtime registry is Pi-only, while idle compaction currently
- * targets legacy Claude sessions only. Eligibility therefore checks the stored
- * instance and project enabled flags without applying the Pi-only runtime gate.
- */
-function isClaudeIdleCompactionEnabled(
-  settings: Pick<ServerSettingsData, "providerInstances" | "projectSettingsOverrides">,
-  projectId: ProjectId | null,
-  instanceId: ProviderInstanceId,
-): boolean {
-  const override =
-    projectId === null
-      ? undefined
-      : settings.projectSettingsOverrides[projectId]?.providerInstances?.[instanceId]?.enabled;
-  if (override !== undefined) return override;
-  const instance = Object.hasOwn(settings.providerInstances, instanceId)
-    ? settings.providerInstances[instanceId]
-    : undefined;
-  if (instance === undefined) return instanceId === "claudeAgent";
-  if (instance.enabled === false) return false;
-  return providerInstanceConfigEnabledFlag(instance.config) !== false;
-}
-
-/**
- * Compacts legacy Claude sessions before prompt-cache expiry. Pi idle
- * compaction is deferred, so Pi threads are not compacted yet. Timers are
- * in-memory.
+ * Compacts idle Pi sessions shortly before prompt-cache expiry when context
+ * usage meets the model's compaction threshold. Timers are in-memory.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -62,13 +35,13 @@ export const make = Effect.gen(function* () {
       while (true) {
         const current = yield* settings.getSettings;
         const thread = yield* projections.getThread(threadId);
-        const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
-          ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"
-          : thread.providerInstanceId === "claudeAgent";
         if (
-          !claudeInstance ||
           resolveIdleCompaction(current, thread.providerInstanceId) !== "beforeCacheExpires" ||
-          !isClaudeIdleCompactionEnabled(current, thread.projectId, thread.providerInstanceId)
+          !resolveProjectProviderInstanceEnabled(
+            current,
+            thread.projectId,
+            thread.providerInstanceId,
+          )
         )
           return;
         const activeProviderThreadIds =
@@ -102,7 +75,7 @@ export const make = Effect.gen(function* () {
         if (
           resolveIdleCompaction(current, records.thread.providerInstanceId) !==
             "beforeCacheExpires" ||
-          !isClaudeIdleCompactionEnabled(
+          !resolveProjectProviderInstanceEnabled(
             current,
             records.thread.projectId,
             records.thread.providerInstanceId,

@@ -8,18 +8,11 @@ import {
   type ServerSettings,
   type ThreadTokenUsageSnapshot,
 } from "@exodus/contracts";
-import {
-  CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
-  COMPACTION_SUGGESTION_MIN_TOKENS,
-  isClaudeResumeCompactionQuestion,
-} from "@exodus/shared/claudeCompaction";
+import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import * as DateTime from "effect/DateTime";
 
 import { resolvePendingHandoff } from "../handoff.ts";
 import type { ThreadStructure, ThreadStructureTurnItem } from "./models.ts";
-
-// Fallback TTL: Claude's 1h cache plus slack.
-const CLAUDE_RESUME_COMPACTION_FALLBACK_MS = 70 * 60_000;
 
 // A typed `/compact`, with or without instructions, is already the compaction. Queueing a
 // bare one ahead of it would run an uninstructed compaction first and charge for two.
@@ -238,45 +231,38 @@ export function deriveLatestContextWindowSnapshot(
   return null;
 }
 
-export function hasDismissedResumeCompaction(
-  activities: ReadonlyArray<{ readonly kind: string; readonly payload: unknown }>,
-): boolean {
-  return activities.some((activity) => {
-    if (activity.kind !== "user-input.resolved") return false;
-    const payload = activity.payload;
-    if (!payload || typeof payload !== "object") return false;
-    const answers = (payload as { readonly answers?: unknown }).answers;
-    if (!answers || typeof answers !== "object" || Array.isArray(answers)) return false;
-
-    return Object.entries(answers).some(
-      ([question, answer]) =>
-        isClaudeResumeCompactionQuestion(question) &&
-        answer === CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
-    );
-  });
-}
-
 export function shouldOfferResumeCompaction(input: {
   readonly provider: string | null | undefined;
   readonly usedTokens: number | null | undefined;
+  readonly contextWindow?: number | null | undefined;
+  readonly autoCompactThreshold?: number | null | undefined;
   readonly updatedAt: string | null | undefined;
-  readonly promptCacheTtlMs?: number | undefined;
+  readonly promptCacheTtlMs?: number | null | undefined;
   readonly now: string;
 }): boolean {
   if (
-    input.provider !== "claudeAgent" ||
-    (input.usedTokens ?? 0) < COMPACTION_SUGGESTION_MIN_TOKENS
+    input.provider !== "pi" ||
+    !isCompactionThresholdMet({
+      usedTokens: input.usedTokens,
+      contextWindow: input.contextWindow,
+      autoCompactThreshold: input.autoCompactThreshold,
+    })
+  ) {
+    return false;
+  }
+
+  const promptCacheTtlMs = input.promptCacheTtlMs;
+  if (
+    typeof promptCacheTtlMs !== "number" ||
+    !Number.isFinite(promptCacheTtlMs) ||
+    promptCacheTtlMs <= 0
   ) {
     return false;
   }
 
   const updatedAt = Date.parse(input.updatedAt ?? "");
   const now = Date.parse(input.now);
-  return (
-    Number.isFinite(updatedAt) &&
-    Number.isFinite(now) &&
-    now - updatedAt >= (input.promptCacheTtlMs ?? CLAUDE_RESUME_COMPACTION_FALLBACK_MS)
-  );
+  return Number.isFinite(updatedAt) && Number.isFinite(now) && now - updatedAt >= promptCacheTtlMs;
 }
 
 /**
@@ -299,10 +285,7 @@ export function compactBeforeSendTokens(input: {
   readonly visibleTurnItems: ReadonlyArray<{ readonly item: ThreadStructureTurnItem }>;
   readonly selection: ModelSelection;
   readonly providers: ReadonlyArray<ServerProvider>;
-  readonly settings: Pick<
-    ServerSettings,
-    "providerInstances" | "compactIdleThreads" | "idleCompaction"
-  >;
+  readonly settings: Pick<ServerSettings, "providerInstances" | "idleCompaction">;
   readonly text: string;
   readonly threadIdle: boolean;
   readonly now: string;
@@ -331,12 +314,7 @@ export function compactBeforeSendTokens(input: {
           !input.visibleTurnItems.some(
             ({ item }) => item.type === "user_message" && item.runId === run.id,
           ),
-      )) ||
-    hasDismissedResumeCompaction(
-      projection.runtimeRequests
-        .filter((request) => request.kind === "user_input" && request.status === "resolved")
-        .map((request) => ({ kind: "user-input.resolved", payload: { answers: request.answers } })),
-    )
+      ))
   ) {
     return null;
   }
@@ -358,6 +336,8 @@ export function compactBeforeSendTokens(input: {
     shouldOfferResumeCompaction({
       provider: provider.driver,
       usedTokens: contextWindow.usedTokens,
+      contextWindow: contextWindow.maxTokens,
+      autoCompactThreshold: contextWindow.autoCompactThreshold,
       updatedAt: contextWindow.updatedAt,
       promptCacheTtlMs: liveUsage?.promptCacheTtlMs,
       now: input.now,

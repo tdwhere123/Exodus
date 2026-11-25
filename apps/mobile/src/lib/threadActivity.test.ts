@@ -26,7 +26,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildThreadFeed,
   workEntryRowLabel,
-  threadFeedCompactionLabels,
   createThreadFeedCache,
   deriveThreadFeedPresentation,
   messageFoldRunId,
@@ -115,7 +114,7 @@ it("shows a compact command as one mobile divider before, during, and after comp
       {
         ...base("compaction", "2026-06-20T00:00:02.000Z", 1),
         type: "compaction",
-        driver: ProviderDriverKind.make("claude"),
+        driver: ProviderDriverKind.make("pi"),
         status,
         beforeTokenCount: 100_000,
         ...(status === "completed" ? { afterTokenCount: 20_000 } : {}),
@@ -137,7 +136,7 @@ it("shows a skipped compaction as one stopped row, without a separate interrupte
     {
       ...base("compaction", "2026-06-20T00:00:02.000Z", 1),
       type: "compaction",
-      driver: ProviderDriverKind.make("claude"),
+      driver: ProviderDriverKind.make("pi"),
       status: "interrupted",
     },
     1,
@@ -213,7 +212,7 @@ it.each(["/compact", "Continue"])(
           {
             ...base("compaction", "2026-06-20T00:00:03.000Z", 2),
             type: "compaction",
-            driver: ProviderDriverKind.make("claude"),
+            driver: ProviderDriverKind.make("pi"),
             status: "completed",
             beforeTokenCount: 100_000,
             afterTokenCount: 20_000,
@@ -251,7 +250,7 @@ it("keeps only the latest compaction divider visible when a turn that compacted 
   const compaction = (id: string, ordinal: number, beforeTokenCount: number) => ({
     ...base(id, "2026-06-20T00:00:03.000Z", ordinal),
     type: "compaction" as const,
-    driver: ProviderDriverKind.make("claude"),
+    driver: ProviderDriverKind.make("pi"),
     status: "completed" as const,
     beforeTokenCount,
     afterTokenCount: 20_000,
@@ -282,60 +281,6 @@ it("keeps only the latest compaction divider visible when a turn that compacted 
   expect(compactionsIn(deriveThreadFeedPresentation(feed, latestRun, new Set([runId])))).toEqual([
     100_000, 90_000,
   ]);
-});
-
-it("binds a persisted resume answer only to the next compaction in its run", () => {
-  const requestId = RuntimeRequestId.make("resume-compaction");
-  const question = projected(
-    {
-      ...base("resume-question", "2026-06-20T00:00:02.000Z", 1),
-      type: "user_input_request",
-      requestId,
-      questions: [],
-      questionAnswer: {
-        requestId,
-        questionTextById: {
-          resume:
-            "This session is 2h 10m old and uses 200,000 tokens. Compact it before continuing?",
-        },
-        answers: { resume: "Compact and continue" },
-        attachmentsByQuestionId: {},
-      },
-    },
-    1,
-  );
-  const compaction = (id: string, position: number, status: "running" | "completed") =>
-    projected(
-      {
-        ...base(id, `2026-06-20T00:00:0${position + 1}.000Z`, position),
-        type: "compaction",
-        driver: ProviderDriverKind.make("claude"),
-        status,
-        beforeTokenCount: 200_000,
-      },
-      position,
-    );
-  for (const status of ["running", "completed"] as const) {
-    // Rebuild from persisted items, without a live question or prior feed cache.
-    const feed = buildThreadFeed([
-      projected(userMessage(), 0),
-      question,
-      compaction("resume-compact", 2, "completed"),
-      compaction("auto-compact", 3, status),
-    ]);
-    const labels = threadFeedCompactionLabels(feed);
-    const compactRows = feed.filter(
-      (entry) =>
-        entry.type === "activity-group" &&
-        entry.activities[0]?.projectedItem.item.type === "compaction",
-    );
-    expect(compactRows).toHaveLength(2);
-    expect(labels.get(compactRows[0]!.id)).toEqual({
-      title: "Context compacted after 2h 10m idle",
-      compacting: "Compacting…",
-    });
-    expect(labels.get(compactRows[1]!.id)).toBeUndefined();
-  }
 });
 
 function base(id: string, updatedAt: string, ordinal: number) {
