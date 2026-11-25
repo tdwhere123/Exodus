@@ -1,8 +1,8 @@
 # B10 — 富内容、产物与三层能力解耦（一）
 
-| 状态    | 依赖   | 实现                                                        | 评审                                    |
-| ------- | ------ | ----------------------------------------------------------- | --------------------------------------- |
-| planned | B5, B7 | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh → Grok 收口 | 单评审一轮（Astra，安全与来源红线快检） |
+| 状态 | 依赖   | 实现                                               | 评审                              |
+| ---- | ------ | -------------------------------------------------- | --------------------------------- |
+| done | B5, B7 | Sol + AGY1 Hydrogen + Grok（四片 + 10 项红线修复） | Astra 单评审一轮 + 10 P1 实测收口 |
 
 **规范**：[rich-content.md](../../specs/rich-content.md)、[architecture §3–§4](../../specs/architecture.md#3-领域对象与身份)、[architecture §9–§10](../../specs/architecture.md#9-工具上限能力解耦渐进披露与发送屏障)；产品决定 D23、D26、D27、D28。
 
@@ -53,4 +53,13 @@
 
 ## 完成记录
 
-（待填写）
+- **合流与收口提交**：`0f8ad03b`（含 `B10b` `07a4d893`+`2f689a13`、`B10a1` `49264e45`、`B10a2` `b897cff3`、`B10c` `818e75ac` 及 Astra 单评审一轮红线快检全部 10 项 P1 + 1 项 P2 实测收口）。
+- **核心落地**：
+  - `009_ExodusSourceExtensions.ts` + `sourceStore.ts` + `SourceReader.ts` + `SourceAuthorization.ts`：新增 `user_private` 受众（对所有 4 类 Bot 严格拒读）、`environment_event` 正式定位与有界 `SourceResourceMetadata`，不可逆墓碑与 FK 完整升级。
+  - `011_ExodusRichContent.ts` + `packages/contracts/src/exodus/rich-content/` + `apps/server/src/exodus/rich-content/` + `packages/client-runtime/src/exodus/rich-content/`：6 类固定 Schema 组件与上限、写期 `SafeRichNonEmptyText` 标题校验与 `SourceRef` 实时核验、重启零请求回放与全组件 Room 成员/项目准入实时重验、`submitAction` 单 SQLite 事务内完整实时授权+全操作摘要（`viewId`/`componentId`/`sourceVersion`/`kind`/`payload`）幂等冲突保护、无误伤 Room/他 Bot 的断点/崩溃孤儿私聊 HTML 附件清理（供 `B11` 调用）。
+  - `apps/server/src/exodus/mcp/` + `apps/server/src/mcp/toolkits/html/tools.ts` + `toolExposurePolicy.ts` + `mcpExtensionSource.ts` + `runtimeLayer.ts`：声明式挂载 `exodus_ui` MCP 工具并对齐双工具通道选择描述。
+  - `documentPolicy.ts` + `HtmlRender.ts` + `BrowserDocumentFrame.tsx` + `AssetAccess.ts` + `threadAssetAuthorization.ts`：零外联 CSP + 禁自导航（移除 `<meta http-equiv="refresh">` / 导航守卫 / 无 `allow-top-navigation`）+ 移除 `terminal.toggle` 与 `preview.toggle` 写后端快捷键桥 + `html_render`/`html_preview`/`inlineLocalImages` 统一真实路径/防链接穿越/无项目禁读盘 + Room 签发 URL 绑定观看者成员并在移除非创建者成员时即时失效。
+- **协调者分层快门禁验证（`0f8ad03b`，空 `HOME` 隔离 + 固定 Pi `1.6.0` + 真实 Headless Chromium）**：
+  - 12 个服务端/合同/客户端套件 **171 passed, 1 skipped (Windows-only)**（含真实 Pi `richContentEndToEnd.integration.test.ts` **7/7**、真实 Chromium `HtmlRender.test.ts` **18/18**、`AssetAccess.test.ts` **45/45**、`richContent.test.ts` **7/7**、`McpHttpServer.test.ts` **44/44**）+ 真实 Chromium `BrowserDocumentFrame.browser.test.tsx` **11/11**。
+  - `pnpm typecheck` **28/28** 通过；`pnpm lint` **0 errors**（6,970 文件）；`pnpm check:structure` **PASS**（6,979 文件 / 28 包，`errors=0 staleRatchets=0`）；`pnpm run knip:check` **3/3**（0 issues）。
+  - 关闭 **S28**。
