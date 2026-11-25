@@ -1,4 +1,4 @@
-import { EventId, type ProjectId } from "@exodus/contracts";
+import { CommandId, EventId, NonNegativeInt, type ProjectId } from "@exodus/contracts";
 import {
   type AddRoomMemberResult,
   type BotId,
@@ -17,12 +17,19 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { ThreadManagementService } from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
+import {
+  type RemovedMemberRunTarget,
+  interruptRemovedMemberRepliesInTx,
+  stopRemovedMemberActiveRuns,
+} from "../timeline/roomMemberInterrupt.ts";
 import {
   type RoomStoreError,
   addRoomMemberInTx,
@@ -150,9 +157,52 @@ function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventSto
     );
 }
 
+export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchStop")(function* (
+  threads: ThreadManagementService["Service"],
+  sql: SqlClient.SqlClient,
+  target: RemovedMemberRunTarget,
+) {
+  if (target.runStatus === "queued" && target.runId !== null) {
+    const [queued] = yield* sql<{ readonly revision: number }>`
+      SELECT COALESCE(json_extract(payload_json, '$.queueRevision'), 0) AS revision
+      FROM orchestration_v2_projection_runs
+      WHERE thread_id = ${target.threadId} AND run_id = ${target.runId}
+      LIMIT 1
+    `;
+    yield* threads.dispatch({
+      type: "queued-run.cancel",
+      commandId: CommandId.make(`room-member-remove:cancel:${target.threadId}:${target.runId}`),
+      threadId: target.threadId,
+      runId: target.runId,
+      expectedRevision: NonNegativeInt.make(queued?.revision ?? 0),
+    });
+    return;
+  }
+  if (target.runId !== null && target.activeAttemptId !== null) {
+    yield* threads.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make(`room-member-remove:interrupt:${target.threadId}:${target.runId}`),
+      threadId: target.threadId,
+      runId: target.runId,
+      expectedVersion: target.activeAttemptId,
+      reason: target.reason,
+    });
+    return;
+  }
+  yield* threads.dispatch({
+    type: "thread.stop",
+    commandId: CommandId.make(
+      `room-member-remove:stop:${target.threadId}:${target.runId ?? "thread"}`,
+    ),
+    threadId: target.threadId,
+    reason: target.reason,
+  });
+});
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
+  const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
   const commitWrite = makeCommitWrite(sql, events);
 
   const runRead = <A>(effect: Effect.Effect<A, SqlError, SqlClient.SqlClient>) =>
@@ -188,9 +238,34 @@ const make = Effect.gen(function* () {
     removeMember: Effect.fn("RoomCrudService.removeMember")((input) =>
       commitWrite(
         input.requestId ?? null,
-        removeRoomMemberInTx(input).pipe(
-          Effect.map(({ result, changes }) => ({ value: result, changes })),
+        Effect.gen(function* () {
+          const removed = yield* removeRoomMemberInTx(input);
+          const interrupted = yield* interruptRemovedMemberRepliesInTx({
+            roomId: input.roomId,
+            botId: input.botId,
+          });
+          return {
+            value: { result: removed.result, stopTargets: interrupted.stopTargets },
+            changes: [...removed.changes, ...interrupted.changes],
+          };
+        }),
+      ).pipe(
+        Effect.tap(({ stopTargets }) =>
+          threads === undefined || stopTargets.length === 0
+            ? Effect.void
+            : stopRemovedMemberActiveRuns(stopTargets, (target) =>
+                dispatchStopForRemovedMember(threads, sql, target),
+              ).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Failed to stop active run for removed Room member", {
+                    roomId: input.roomId,
+                    botId: input.botId,
+                    cause,
+                  }),
+                ),
+              ),
         ),
+        Effect.map(({ result }) => result),
       ),
     ),
     changeCoordinator: Effect.fn("RoomCrudService.changeCoordinator")((input) =>

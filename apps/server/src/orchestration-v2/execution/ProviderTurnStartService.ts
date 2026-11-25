@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { getExodusTurnServices } from "../../exodus/context/turnSession.ts";
+import * as RoomContext from "../../exodus/rooms/context/roomContextProvider.ts";
 import { readExecutionSnapshot } from "../../exodus/runtime/executionSnapshots.ts";
 import {
   executionDispatchSelection,
@@ -296,6 +297,9 @@ export const layer: Layer.Layer<
     );
     const skillCatalog = yield* ExecutionSkillCatalog;
     const exodusTurnServices = yield* getExodusTurnServices();
+    const roomContext = Option.getOrUndefined(
+      yield* Effect.serviceOption(RoomContext.RoomContextProvider),
+    );
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2204,7 +2208,20 @@ export const layer: Layer.Layer<
               (sideChatHandoff !== undefined ||
                 restartNote !== "" ||
                 retryHandoff.attachments.length > 0));
-          const boundSession = segment.bind(session, delivery, excludedHistory);
+          const protectedReferences = yield* RoomContext.mergeRoomRefs(
+            roomContext,
+            snapshot,
+            compact,
+            turnInput,
+            delivery.protectedReferences,
+          );
+          const boundSession = segment.bind(
+            session,
+            protectedReferences === delivery.protectedReferences
+              ? delivery
+              : { ...delivery, protectedReferences },
+            excludedHistory,
+          );
           const start = compact ? boundSession.compactThread! : boundSession.startTurn;
           const operation =
             turnInput.resume && !prompted
@@ -2248,33 +2265,21 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = runningProviderThread.nativeThreadRef?.nativeId;
-              yield* segment.accepted;
-              yield* Effect.forEach(
-                [
-                  delivery.delivered,
-                  ...(sideChatContext === "" ||
-                  sideChatHandoff === undefined ||
-                  nativeThreadId == null
-                    ? []
-                    : [
-                        persistHandoff({
-                          ...sideChatHandoff,
-                          toProviderThreadId: runningProviderThread.id,
-                          delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
-                        }),
-                      ]),
-                ],
-                (record) =>
-                  record.pipe(
-                    Effect.catchCause(() =>
-                      Effect.logWarning("Failed to record accepted context handoff delivery", {
-                        runId: run.id,
-                        deliveryStatus: "pending",
-                      }),
-                    ),
-                  ),
-                { discard: true },
+              const warnPending = Effect.catchCause(() =>
+                Effect.logWarning("Failed to record accepted context handoff delivery", {
+                  runId: run.id,
+                  deliveryStatus: "pending",
+                }),
               );
+              yield* segment.accepted;
+              yield* delivery.delivered.pipe(warnPending);
+              if (sideChatContext !== "" && sideChatHandoff && nativeThreadId != null) {
+                yield* persistHandoff({
+                  ...sideChatHandoff,
+                  toProviderThreadId: runningProviderThread.id,
+                  delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
+                }).pipe(warnPending);
+              }
             }),
           );
         },
@@ -2361,121 +2366,115 @@ export const layer: Layer.Layer<
     });
 
     return ProviderTurnStartServiceV2.of({
-      start: Effect.fn("ProviderTurnStartService.start")(
-        function* (input) {
-          let startingRun: OrchestrationV2Run | undefined;
-          const captureStartingRun = (run: OrchestrationV2Run) => {
-            startingRun = run;
-          };
-          return yield* Effect.gen(function* () {
-            // Storage cleanup removes worktrees under the same lease. Only startup
-            // holds it; the provider turn runs after it is released.
-            const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
-            const cwd =
-              thread.worktreePath ??
-              (yield* projects
-                .getById(thread.projectId, { includeDeleted: true })
-                .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
-            const providerTurn = yield* cwd === undefined
-              ? start(input, captureStartingRun)
-              : withTurnStartReservation(
-                  fileSystem,
-                  path,
-                  path.resolve(cwd),
-                  thread.worktreePath === null
-                    ? start(input, captureStartingRun)
-                    : withWorkspaceLease(
-                        path.resolve(thread.worktreePath),
-                        start(input, captureStartingRun),
-                      ),
-                );
-            if (providerTurn !== undefined) {
-              // Run execution owns finalization after the running write. A later
-              // failure must not settle a replacement attempt committed by steering.
-              yield* providerTurn.pipe(
-                Effect.catchCauseIf(
-                  (cause) => !Cause.hasInterruptsOnly(cause),
-                  (cause) =>
-                    Effect.logWarning(
-                      "Run execution failed after starting",
-                      { runId: input.runId },
-                      cause,
+      start: Effect.fn("ProviderTurnStartService.start")(function* (input) {
+        let startingRun: OrchestrationV2Run | undefined;
+        const captureStartingRun = (run: OrchestrationV2Run) => {
+          startingRun = run;
+        };
+        return yield* Effect.gen(function* () {
+          // Storage cleanup removes worktrees under the same lease. Only startup
+          // holds it; the provider turn runs after it is released.
+          const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
+          const cwd =
+            thread.worktreePath ??
+            (yield* projects
+              .getById(thread.projectId, { includeDeleted: true })
+              .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
+          const providerTurn = yield* cwd === undefined
+            ? start(input, captureStartingRun)
+            : withTurnStartReservation(
+                fileSystem,
+                path,
+                path.resolve(cwd),
+                thread.worktreePath === null
+                  ? start(input, captureStartingRun)
+                  : withWorkspaceLease(
+                      path.resolve(thread.worktreePath),
+                      start(input, captureStartingRun),
                     ),
-                ),
               );
-            }
-          }).pipe(
-            Effect.catchCauseIf(
-              (cause) => !Cause.hasInterruptsOnly(cause),
-              (cause) =>
-                Effect.fail(
-                  new ProviderTurnStartError({
-                    runId: input.runId,
-                    cause: Cause.squash(cause),
-                    ...(startingRun?.activeAttemptId == null || startingRun.rootNodeId == null
-                      ? {}
-                      : {
-                          attemptId: startingRun.activeAttemptId,
-                          rootNodeId: startingRun.rootNodeId,
-                        }),
-                  }),
-                ),
-            ),
-          );
-        },
-        (effect, input) =>
-          effect.pipe(
-            Effect.mapError((cause) =>
-              isProviderTurnStartError(cause)
-                ? cause
-                : new ProviderTurnStartError({ runId: input.runId, cause }),
-            ),
-          ),
-      ),
-      failStartingRun: Effect.fn("ProviderTurnStartService.failStartingRun")(
-        function* ({ threadId, runId, attemptId, rootNodeId }) {
-          const projection = yield* projectionStore.getTurnStartContext(threadId, runId);
-          const run = projection.runs.find((candidate) => candidate.id === runId);
-          if (
-            run === undefined ||
-            run.status !== "starting" ||
-            run.activeAttemptId !== attemptId ||
-            run.rootNodeId !== rootNodeId
-          )
-            return;
-          const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
-          const attempt = projection.attempts.find(
-            (candidate) => candidate.id === run.activeAttemptId,
-          );
-          if (rootNode === undefined || attempt === undefined) {
-            return yield* new ProviderTurnStartRunStateMissingError({ runId });
+          if (providerTurn !== undefined) {
+            // Run execution owns finalization after the running write. A later
+            // failure must not settle a replacement attempt committed by steering.
+            yield* providerTurn.pipe(
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                (cause) =>
+                  Effect.logWarning(
+                    "Run execution failed after starting",
+                    { runId: input.runId },
+                    cause,
+                  ),
+              ),
+            );
           }
-          yield* settleRunBeforeStart({
-            run,
-            rootNode,
-            attempt,
-            turnItems: projection.turnItems,
-            signal: "provider-turn-start-failure",
-            status: "failed",
-            now: yield* DateTime.now,
-            providerInstanceId: run.providerInstanceId,
-            itemProviderThreadId: run.providerThreadId,
-            item: {
-              type: "error",
-              title: "Turn failed to start",
-              failure: makeProviderFailure({ message: START_GAVE_UP_MESSAGE }),
-            },
-          });
-        },
-        (effect, { runId }) =>
-          effect.pipe(
-            Effect.mapError((cause) =>
-              isProviderTurnStartRunStateMissingError(cause)
-                ? cause
-                : new ProviderTurnStartError({ runId, cause }),
-            ),
+        }).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            (cause) =>
+              Effect.fail(
+                new ProviderTurnStartError({
+                  runId: input.runId,
+                  cause: Cause.squash(cause),
+                  ...(startingRun?.activeAttemptId == null || startingRun.rootNodeId == null
+                    ? {}
+                    : {
+                        attemptId: startingRun.activeAttemptId,
+                        rootNodeId: startingRun.rootNodeId,
+                      }),
+                }),
+              ),
           ),
-      ),
+        );
+      }, mapTurnStartError(isProviderTurnStartError)),
+      failStartingRun: Effect.fn("ProviderTurnStartService.failStartingRun")(function* ({
+        threadId,
+        runId,
+        attemptId,
+        rootNodeId,
+      }) {
+        const projection = yield* projectionStore.getTurnStartContext(threadId, runId);
+        const run = projection.runs.find((candidate) => candidate.id === runId);
+        if (
+          run === undefined ||
+          run.status !== "starting" ||
+          run.activeAttemptId !== attemptId ||
+          run.rootNodeId !== rootNodeId
+        )
+          return;
+        const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+        const attempt = projection.attempts.find(
+          (candidate) => candidate.id === run.activeAttemptId,
+        );
+        if (rootNode === undefined || attempt === undefined) {
+          return yield* new ProviderTurnStartRunStateMissingError({ runId });
+        }
+        yield* settleRunBeforeStart({
+          run,
+          rootNode,
+          attempt,
+          turnItems: projection.turnItems,
+          signal: "provider-turn-start-failure",
+          status: "failed",
+          now: yield* DateTime.now,
+          providerInstanceId: run.providerInstanceId,
+          itemProviderThreadId: run.providerThreadId,
+          item: {
+            type: "error",
+            title: "Turn failed to start",
+            failure: makeProviderFailure({ message: START_GAVE_UP_MESSAGE }),
+          },
+        });
+      }, mapTurnStartError(isProviderTurnStartRunStateMissingError)),
     });
   }),
 );
+
+const mapTurnStartError =
+  <E>(keep: (cause: unknown) => cause is E) =>
+  <A, C, R>(effect: Effect.Effect<A, C, R>, { runId }: { readonly runId: RunId }) =>
+    effect.pipe(
+      Effect.mapError((cause) =>
+        keep(cause) ? cause : new ProviderTurnStartError({ runId, cause }),
+      ),
+    );

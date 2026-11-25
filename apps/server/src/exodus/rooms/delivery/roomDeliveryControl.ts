@@ -2,6 +2,7 @@ import {
   CommandId,
   EventId,
   type MessageId as NativeMessageId,
+  NonNegativeInt,
   RunId,
   type ThreadId,
 } from "@exodus/contracts";
@@ -18,6 +19,7 @@ import {
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -232,6 +234,96 @@ export const updateRoomDeliveryStatus = Effect.fn("RoomDelivery.updateStatus")(f
   };
 });
 
+export const markRoomDeliveryAcceptedByNativeRun = Effect.fn(
+  "RoomDelivery.markAcceptedByNativeRun",
+)(function* (input: {
+  readonly commandId: CommandId;
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* OrchestrationEventStore;
+  const updatedDelivery = yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const delivery = yield* readRoomDelivery({ commandId: input.commandId });
+      if (
+        delivery === undefined ||
+        delivery.threadId !== input.threadId ||
+        (delivery.status !== "accepted" &&
+          delivery.status !== "dispatching" &&
+          delivery.status !== "unknown")
+      ) {
+        return undefined;
+      }
+      const updated = yield* updateRoomDeliveryStatus(delivery, "native_accepted", {
+        runId: input.runId,
+      });
+      if (updated === undefined) return undefined;
+      yield* appendDeliveryProjection(events, updated);
+      return updated;
+    }),
+  );
+  if (updatedDelivery !== undefined) yield* events.notifyExodusCommitted;
+  return updatedDelivery;
+});
+
+export const markRoomDeliveryRejectedByRun = Effect.fn("RoomDelivery.markRejectedByRun")(
+  function* (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+    readonly userMessageId?: NativeMessageId | null;
+    readonly errorCode?: string;
+    readonly errorMessage?: string | null;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const events = yield* OrchestrationEventStore;
+    const updatedCount = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const byRun = yield* sql<{ readonly commandId: CommandId }>`
+          SELECT command_id AS commandId FROM exodus_recipient_deliveries
+          WHERE native_run_id = ${input.runId}
+            AND (native_thread_id IS NULL OR native_thread_id = ${input.threadId})
+            AND status = 'native_accepted'
+        `;
+        const candidates =
+          byRun.length > 0 ||
+          input.userMessageId == null ||
+          !isRoomDeliveryMessage(input.userMessageId)
+            ? byRun
+            : yield* sql<{ readonly commandId: CommandId }>`
+                SELECT command_id AS commandId FROM exodus_recipient_deliveries
+                WHERE command_id = ${CommandId.make(input.userMessageId)}
+                  AND status IN ('accepted', 'dispatching', 'unknown', 'native_accepted')
+              `;
+        let count = 0;
+        for (const row of candidates) {
+          const delivery = yield* readRoomDelivery({ commandId: row.commandId });
+          if (
+            delivery === undefined ||
+            delivery.threadId !== input.threadId ||
+            (delivery.status !== "native_accepted" &&
+              delivery.status !== "accepted" &&
+              delivery.status !== "dispatching" &&
+              delivery.status !== "unknown")
+          ) {
+            continue;
+          }
+          const updated = yield* updateRoomDeliveryStatus(delivery, "rejected", {
+            errorCode: input.errorCode ?? "native_rejected",
+            ...(input.errorMessage == null ? {} : { errorMessage: input.errorMessage }),
+          });
+          if (updated === undefined) continue;
+          yield* appendDeliveryProjection(events, updated);
+          count += 1;
+        }
+        return count;
+      }),
+    );
+    if (updatedCount > 0) yield* events.notifyExodusCommitted;
+    return updatedCount;
+  },
+);
+
 const recordDispatchStatus = Effect.fn("RoomDelivery.recordDispatchStatus")(function* (
   commandId: CommandId,
   phase: "claim" | "settle",
@@ -312,6 +404,48 @@ export function isRoomDeliveryMessage(messageId: NativeMessageId): boolean {
   return messageId.startsWith("room-delivery:");
 }
 
+const decodeQueuePause = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      version: Schema.Number,
+      hold: Schema.Unknown,
+    }),
+  ),
+);
+
+const withHeldQueueResumeIfPaused = Effect.fn("RoomDelivery.withHeldQueueResume")(
+  function* (effect: {
+    readonly id: string;
+    readonly threadId: ThreadId;
+    readonly request: ExodusDispatchEffect;
+  }) {
+    if (effect.request.message.heldQueueDisposition !== undefined) return effect;
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ readonly pauseJson: string | null }>`
+    SELECT json_extract(payload_json, '$.queuePause') AS pauseJson
+    FROM orchestration_v2_projection_threads
+    WHERE thread_id = ${effect.threadId}
+    LIMIT 1
+  `;
+    if (row?.pauseJson == null) return effect;
+    const parsed = decodeQueuePause(row.pauseJson);
+    if (Option.isNone(parsed) || parsed.value.hold == null) return effect;
+    return {
+      ...effect,
+      request: {
+        ...effect.request,
+        message: {
+          ...effect.request.message,
+          heldQueueDisposition: {
+            action: "resume_then_send" as const,
+            expectedPauseVersion: NonNegativeInt.make(parsed.value.version),
+          },
+        },
+      },
+    };
+  },
+);
+
 export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function* <E, R>(
   effect: { id: string; threadId: ThreadId; request: ExodusDispatchEffect },
   native: Parameters<typeof dispatchNative<E, R>>[0],
@@ -328,10 +462,11 @@ export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function*
   const actual = yield* readRoomNativeCommandId(delivery);
   if (actual === undefined || actual !== references.at(-1)?.commandId) return;
   if ((yield* recordDispatchStatus(commandId, "claim")) !== "dispatch") return;
+  const dispatchEffect = yield* withHeldQueueResumeIfPaused(effect);
   // Native receipts determine the outcome even when a response was lost. Never let the
   // generic dispatch retry loop re-submit an uncertain Room attempt.
   yield* Effect.uninterruptibleMask((restore) =>
-    restore(dispatchNative(native, effect)).pipe(
+    restore(dispatchNative(native, dispatchEffect)).pipe(
       Effect.result,
       Effect.ensuring(recordDispatchStatus(commandId, "settle").pipe(Effect.orDie)),
     ),
