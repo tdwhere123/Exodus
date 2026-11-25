@@ -2,7 +2,6 @@ import {
   CommandId,
   isOrchestrationV2WorkActive,
   MessageId,
-  type OrchestrationV2Notification,
   type PullRequestActivity,
   type PullRequestComment,
   type PullRequestDetail,
@@ -43,6 +42,8 @@ import {
   PullRequestProviderError,
 } from "@exodus/source-control-core/server/PullRequestProvider";
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
+import { MainService } from "../../exodus/main/MainService.ts";
+import { ObservationExecutionAdmission } from "../../exodus/observation/observationExecution.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
 import {
   pullRequestSharedReadKey,
@@ -55,10 +56,12 @@ import {
   setBoundedMap,
   type PullRequestSharedReadStats,
 } from "../../pullRequest/observation/PullRequestSharedReadCache.ts";
+import type { PullRequestWakeSuppression } from "../../pullRequest/observation/PullRequestWakeAuthorization.ts";
 import {
-  verifyAndRecordWakeAuthorization,
-  type PullRequestWakeSuppression,
-} from "../../pullRequest/observation/PullRequestWakeAuthorization.ts";
+  dispatchPullRequestWatchBatch,
+  pullRequestWatchSyncEntry,
+  type PullRequestWatchNotice,
+} from "../../pullRequest/observation/pullRequestWatchDelivery.ts";
 import {
   buildLastWatchRead,
   collectWatchGroups,
@@ -85,7 +88,6 @@ import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import { isTerminalRunStatus } from "../threads/ThreadManagementService.ts";
 import {
-  combinePullRequestWatchWakes,
   evaluatePullRequestWatch,
   pullRequestWatchEndMessage,
   pullRequestWatchMessage,
@@ -134,27 +136,14 @@ interface WatchGroup {
   readonly fingerprint: string;
 }
 
-interface Wake {
-  readonly text: string;
-  readonly notification: OrchestrationV2Notification;
-  readonly includesRemarks?: boolean;
-}
-
 /** A wake a pass holds back so each thread gets one for everything the pass found. */
-interface HeldWake {
+interface HeldWake extends PullRequestWatchNotice {
   readonly groupKey: string;
   readonly target: WatchTarget;
-  readonly next: ThreadPullRequestWatch | null;
-  readonly endedWatch?: ThreadPullRequestWatch;
-  readonly wake: Wake;
   readonly reason?: WatchEndReason;
 }
 
 const watchKey = ({ thread, watch }: WatchTarget) => watchBaselineKey(thread.id, watch);
-
-// Lets the orchestrator tell that a push cleared the answer while this read was in flight.
-const checksPendingBeforeOf = ({ watch }: WatchTarget) =>
-  watch.checksPending === undefined ? {} : { checksPendingBefore: watch.checksPending };
 
 const watchesEqual = watchBaselinesEqual;
 
@@ -188,6 +177,8 @@ export const make = Effect.gen(function* () {
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  const admission = yield* ObservationExecutionAdmission;
+  const main = Option.getOrUndefined(yield* Effect.serviceOption(MainService)) ?? admission.main;
   const bootedAt = yield* Clock.currentTimeMillis;
   const lives = new Map<string, WatchLife>();
   const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
@@ -241,23 +232,6 @@ export const make = Effect.gen(function* () {
   });
   const ended = (target: WatchTarget, reason: WatchEndReason) =>
     Effect.suspend(() => reportEnd(watchLifeKey(target), lifeOf(target), reason));
-  const authorizeTarget = (target: WatchTarget) =>
-    verifyAndRecordWakeAuthorization({
-      threadId: target.thread.id,
-      projectId: target.thread.projectId,
-      pullRequestKey: threadPullRequestKeyOf(target.link),
-      authorization,
-      sql,
-      onSuppressed: observation.recordWakeSuppression,
-    });
-  const provideAuthContext = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> => {
-    const withAuth =
-      authorization === undefined
-        ? effect
-        : Effect.provideService(effect, SourceAuthorization.SourceAuthorization, authorization);
-    return sql === undefined ? withAuth : Effect.provideService(withAuth, SqlClient.SqlClient, sql);
-  };
-
   const readFailures = new Map<string, number>();
   /** The last sweep's groups, whose pull requests get host change feeds. */
   let currentGroups: ReadonlyArray<WatchGroup> = [];
@@ -290,39 +264,35 @@ export const make = Effect.gen(function* () {
   const record = Effect.fn("PullRequestWatchReactor.record")(function* (
     target: WatchTarget,
     next: ThreadPullRequestWatch | null,
-    wake?: Wake,
-    endedWatch?: ThreadPullRequestWatch,
   ) {
     const uuid = yield* random.uuidV4();
-    yield* provideAuthContext(
-      engine.dispatch({
-        type: "thread.pull-request-watch.sync",
-        commandId: CommandId.make(`server:pr-watch:${target.thread.id}:${uuid}`),
-        threadId: target.thread.id,
-        ...identityOf(target.link),
-        startedAt: target.watch.startedAt,
-        watch: next,
-        ...checksPendingBeforeOf(target),
-        ...(endedWatch === undefined ? {} : { endedWatch }),
-        ...(wake === undefined
-          ? {}
-          : { wake: { ...wake, messageId: MessageId.make(`message:pr-watch:${uuid}`) } }),
-      }),
-    );
+    yield* engine.dispatch({
+      type: "thread.pull-request-watch.sync",
+      commandId: CommandId.make(`server:pr-watch:${target.thread.id}:${uuid}`),
+      threadId: target.thread.id,
+      ...pullRequestWatchSyncEntry({ target, next }),
+    });
   });
 
-  const giveUp = (target: WatchTarget, cause: Cause.Cause<PullRequestService.PullRequestError>) =>
-    authorizeTarget(target).pipe(
-      Effect.flatMap((allowed) => {
-        if (!allowed)
-          return record(target, null).pipe(Effect.tap(() => ended(target, "unreadable")));
+  const giveUp = (
+    groupKey: string,
+    target: WatchTarget,
+    cause: Cause.Cause<PullRequestService.PullRequestError>,
+  ) =>
+    hold({
+      groupKey,
+      target,
+      next: null,
+      reason: "unreadable",
+      payload: { reason: "unreadable" },
+      wake: () => {
         const error = Option.getOrUndefined(Cause.findErrorOption(cause));
         // The message is the host's own setup instruction, never the subprocess output in `cause`.
         const unusable =
           error?._tag === "PullRequestUnavailableError" && error.reason !== "provider-unsupported"
             ? error.message
             : null;
-        return record(target, null, {
+        return {
           text:
             unusable === null
               ? `Exodus stopped watching pull request #${target.link.number} (${target.link.url}) because it failed to read it from the host ${READ_FAILURE_LIMIT} times in a row. Check it yourself, and call watch_pull_request only if it is still open.`
@@ -332,13 +302,9 @@ export const make = Effect.gen(function* () {
             outcome: "failed",
             summary: `#${target.link.number}: stopped watching, ${unusable === null ? "could not read it" : "host not set up on the server"}`,
           },
-        }).pipe(
-          Effect.tap(() => woke(target)),
-          Effect.catch(() => record(target, null)),
-          Effect.tap(() => ended(target, "unreadable")),
-        );
-      }),
-    );
+        };
+      },
+    });
 
   const readRemarks = (
     key: string,
@@ -363,57 +329,48 @@ export const make = Effect.gen(function* () {
   const hold = (wake: HeldWake) => Effect.sync(() => void held.push(wake));
 
   const sendOne = (item: HeldWake) =>
-    record(item.target, item.next, item.wake, item.endedWatch).pipe(
-      Effect.tap(() => woke(item.target)),
-      Effect.tap(() => (item.reason === undefined ? Effect.void : ended(item.target, item.reason))),
+    sendTogether([item]).pipe(
       Effect.catchCause((cause) => {
         lastReads.delete(item.groupKey);
         return logFailure("pull request watch update failed", {
           threadId: item.target.thread.id,
           pullRequest: item.groupKey,
-        })(cause);
+        })(cause).pipe(
+          Effect.andThen(
+            item.reason === "unreadable"
+              ? record(item.target, null).pipe(
+                  Effect.andThen(ended(item.target, "unreadable")),
+                  Effect.catchCause(
+                    logFailure("pull request watch termination failed", {
+                      threadId: item.target.thread.id,
+                    }),
+                  ),
+                )
+              : Effect.void,
+          ),
+        );
       }),
     );
 
   const sendTogether = Effect.fn("PullRequestWatchReactor.sendTogether")(function* (
     items: readonly [HeldWake, ...ReadonlyArray<HeldWake>],
   ) {
-    const [first, ...rest] = items;
     const uuid = yield* random.uuidV4();
-    yield* provideAuthContext(
-      engine.dispatch({
-        type: "thread.pull-request-watch.sync",
-        commandId: CommandId.make(`server:pr-watch:${first.target.thread.id}:${uuid}`),
-        threadId: first.target.thread.id,
-        ...identityOf(first.target.link),
-        startedAt: first.target.watch.startedAt,
-        watch: first.next,
-        ...checksPendingBeforeOf(first.target),
-        ...(first.endedWatch === undefined ? {} : { endedWatch: first.endedWatch }),
-        others: rest.map((item) => ({
-          ...identityOf(item.target.link),
-          startedAt: item.target.watch.startedAt,
-          watch: item.next,
-          ...checksPendingBeforeOf(item.target),
-          ...(item.endedWatch === undefined ? {} : { endedWatch: item.endedWatch }),
-          ...(item.wake.includesRemarks === true ? { includesRemarks: true } : {}),
-        })),
-        wake: {
-          ...combinePullRequestWatchWakes([first.wake, ...rest.map((item) => item.wake)]),
-          ...(first.wake.includesRemarks === true ? { includesRemarks: true } : {}),
-          sections: items.map(({ wake }) => ({
-            text: wake.text,
-            outcome: wake.notification.outcome,
-            summary: wake.notification.summary,
-          })),
-          messageId: MessageId.make(`message:pr-watch:${uuid}`),
-        },
-      }),
-    );
+    const threadId = items[0].target.thread.id;
+    const admitted = yield* dispatchPullRequestWatchBatch({
+      items,
+      commandId: CommandId.make(`server:pr-watch:${threadId}:${uuid}`),
+      messageId: MessageId.make(`message:pr-watch:${uuid}`),
+      dispatch: engine.dispatch,
+      authorization,
+      sql,
+      main,
+      onSuppressed: observation.recordWakeSuppression,
+    });
     yield* Effect.forEach(
       items,
       (item) =>
-        woke(item.target).pipe(
+        (admitted ? woke(item.target) : Effect.void).pipe(
           Effect.andThen(item.reason === undefined ? Effect.void : ended(item.target, item.reason)),
         ),
       { discard: true },
@@ -423,7 +380,10 @@ export const make = Effect.gen(function* () {
   const sendHeld = Effect.suspend(() => {
     const byThread = new Map<string, Array<HeldWake>>();
     for (const item of held) {
-      byThread.set(item.target.thread.id, [...(byThread.get(item.target.thread.id) ?? []), item]);
+      const key = `${Number(item.wake !== undefined)}:${item.target.thread.id}`;
+      const batch = byThread.get(key) ?? [];
+      batch.push(item);
+      byThread.set(key, batch);
     }
     held = [];
     return Effect.forEach(
@@ -449,20 +409,25 @@ export const make = Effect.gen(function* () {
     detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy">,
   ) {
     const reason = detail.state === "merged" ? "merged" : "closed";
-    if (endedByAgent(target) || !(yield* authorizeTarget(target))) {
-      yield* record(target, null);
-      yield* ended(target, reason);
-      return;
-    }
     yield* hold({
       groupKey,
       target,
       next: null,
-      wake: pullRequestWatchEndMessage({
-        number: target.link.number,
-        url: target.link.url,
-        detail,
-      }),
+      payload: {
+        state: detail.state,
+        baseBranch: detail.baseBranch,
+        mergeCommitSha: detail.mergeCommitSha ?? null,
+      },
+      ...(endedByAgent(target)
+        ? {}
+        : {
+            wake: () =>
+              pullRequestWatchEndMessage({
+                number: target.link.number,
+                url: target.link.url,
+                detail,
+              }),
+          }),
       reason,
     });
   });
@@ -598,7 +563,7 @@ export const make = Effect.gen(function* () {
       setBoundedMap(readFailures, group.key, failures, MAX_WATCH_GROUPS);
       if (
         failures >= READ_FAILURE_LIMIT &&
-        (yield* eachTarget(unended, (target) => giveUp(target, detailRead.cause)))
+        (yield* eachTarget(unended, (target) => giveUp(group.key, target, detailRead.cause)))
       ) {
         readFailures.delete(group.key);
       }
@@ -714,16 +679,7 @@ export const make = Effect.gen(function* () {
       ...(report.exhausted ? { terminalReason: "comment-limit" as const } : {}),
       observers: [],
     });
-    if (!(yield* authorizeTarget(target))) {
-      if (report.exhausted) {
-        yield* record(target, null, undefined, report.next);
-        yield* ended(target, "comment-limit");
-      } else if (!watchesEqual(report.next, target.watch)) {
-        yield* record(target, report.next);
-      }
-      return;
-    }
-    const wake = {
+    const wake = () => ({
       ...pullRequestWatchMessage({
         number: target.link.number,
         url: target.link.url,
@@ -732,19 +688,33 @@ export const make = Effect.gen(function* () {
         report,
       }),
       includesRemarks: report.changes.some((change) => change.kind === "remarks"),
-    };
-    yield* hold(
-      report.exhausted
-        ? {
-            groupKey: group.key,
-            target,
-            next: null,
-            endedWatch: report.next,
-            wake,
-            reason: "comment-limit",
-          }
-        : { groupKey: group.key, target, next: report.next, wake },
-    );
+    });
+    yield* hold({
+      groupKey: group.key,
+      target,
+      next: report.exhausted ? null : report.next,
+      ...(report.exhausted ? { endedWatch: report.next, reason: "comment-limit" } : {}),
+      payload: {
+        state: detail.state,
+        headSha: report.next.headSha,
+        changes: report.changes.map(({ kind }) => kind),
+        failedChecks: report.next.failedChecks,
+        remarks: report.changes.flatMap((change) =>
+          change.kind === "remarks"
+            ? change.remarks.map((remark) => ({
+                id: remark.id,
+                author: remark.author?.login ?? null,
+                body: remark.body,
+                createdAt: remark.createdAt,
+                editedAt: remark.editedAt ?? null,
+                url: remark.url,
+                path: remark.path,
+              }))
+            : [],
+        ),
+      },
+      wake,
+    });
   });
 
   /** Every watch, or with `changed`, only that pull request's after its host reported a change. */

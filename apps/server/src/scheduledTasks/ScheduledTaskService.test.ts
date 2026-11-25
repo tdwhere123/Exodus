@@ -34,6 +34,8 @@ import { OrchestratorDispatchError } from "../orchestration-v2/commands/Orchestr
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { createSubscriptionInTx, readCursorInTx } from "../exodus/observation/observationStore.ts";
+import { scheduledTaskSubscriptionId } from "../exodus/observation/webhookObservation.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 import * as ScheduledTasksTestkit from "./ScheduledTaskService.testkit.ts";
 
@@ -1074,6 +1076,58 @@ const scheduledOccurrenceFixture = Effect.fn("ScheduledTaskServiceTest.scheduled
     );
     return { layer, project, launchedProjects, poll: Ref.get(poll).pipe(Effect.flatten) };
   },
+);
+
+it.effect.each([1, 71])("records the actual cursor coverage for %i due task occurrences", (count) =>
+  Effect.gen(function* () {
+    const boot = Date.parse(occurrenceTime) - 60_000;
+    yield* TestClock.setTime(boot);
+    const sql = yield* SqlClient.SqlClient;
+    const { layer, poll } = yield* scheduledOccurrenceFixture(
+      Effect.die("An observation-only scheduled task must not launch a thread"),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const { task } = yield* service.upsert({
+        ...occurrenceInput,
+        schedule: { type: "interval", everyMs: 60_000 },
+      });
+      const subscriptionId = scheduledTaskSubscriptionId(task);
+      yield* createSubscriptionInTx({
+        subscriptionId,
+        sourceKind: "schedule",
+        targetKey: task.id,
+        credentialScopeKey: subscriptionId,
+        filterDigest: "schedule",
+        ownerKind: "project",
+        ownerId: task.projectId,
+        projectId: task.projectId,
+        exclusiveBotId: null,
+        schedule: { type: "interval", everyMs: 60_000 },
+        nextDueAt: null,
+        status: "active",
+        createdAt: task.createdAt,
+        updatedAt: task.createdAt,
+      });
+      const first = DateTime.formatIso(
+        DateTime.makeUnsafe(Date.parse(occurrenceTime) - (count - 1) * 60_000),
+      );
+      yield* sql`UPDATE scheduled_tasks SET next_run_at = ${first} WHERE task_id = ${task.id}`;
+      yield* TestClock.adjust("1 minute");
+      yield* poll;
+      const cursor = yield* readCursorInTx(subscriptionId);
+      assert.equal(cursor?.coveredFromAt, occurrenceTime);
+      assert.equal(cursor?.coveredThroughAt, occurrenceTime);
+      assert.equal(cursor?.cursorValue, occurrenceTime);
+      if (count === 1) {
+        assert.equal(cursor?.coverageMode, "full_catchup");
+        assert.isNull(cursor?.gapReason);
+      } else {
+        assert.equal(cursor?.coverageMode, "history_gap");
+        assert.include(cursor?.gapReason, `exceeded 64 occurrences from ${first}`);
+      }
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect.each(["due one-time", "early manual", "moved one-time", "moved interval"] as const)(

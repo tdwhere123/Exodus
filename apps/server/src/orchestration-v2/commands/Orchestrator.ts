@@ -141,6 +141,19 @@ export class OrchestratorV2 extends Context.Service<OrchestratorV2, Orchestrator
   "@exodus/server/orchestration-v2/commands/Orchestrator/OrchestratorV2",
 ) {}
 
+const provideDispatchContext =
+  (
+    command: OrchestrationV2ServerCommand,
+    sql: Option.Option<SqlClient.SqlClient>,
+    snapshotId: typeof DispatchExecutionSnapshot.Service,
+  ) =>
+  <A, E>(dispatch: Effect.Effect<A, E>) => {
+    const withSnapshot = Effect.provideService(dispatch, DispatchExecutionSnapshot, snapshotId);
+    return command.type === "thread.pull-request-watch.sync" && Option.isSome(sql)
+      ? Effect.provideService(withSnapshot, SqlClient.SqlClient, sql.value)
+      : withSnapshot;
+  };
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const sourceAuthorization = Option.getOrUndefined(
@@ -314,7 +327,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(
-      Effect.provideService(DispatchExecutionSnapshot, execution.snapshotId),
+      provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, { protectedSteer: execution.protectedSteer }),
       ),

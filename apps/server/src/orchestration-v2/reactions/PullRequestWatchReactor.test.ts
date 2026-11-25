@@ -307,6 +307,40 @@ describe("PullRequestWatchReactor", () => {
       }),
   );
 
+  it.effect("commits a live Exodus watch update without a native wake command", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const id = AuthorizationFixture.threadId;
+      const projectId = AuthorizationFixture.projectA;
+      const harness = yield* makeWatchHarness({
+        initialThreads: [
+          {
+            id,
+            projectId,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+            settledOverride: null,
+            settledAt: null,
+            pullRequests: [makeWatchLink(11, makeWatch({ awaitingBaseline: "checks" }))],
+          },
+        ],
+        onDetail: (number) => makeDetail(number, { mergeability: "conflicting" }),
+      });
+      yield* Effect.gen(function* () {
+        yield* AuthorizationFixture.seedMainBot();
+        yield* AuthorizationFixture.grantProject("req-live-watch-grant", {
+          botId: AuthorizationFixture.botId,
+          projectId,
+        });
+        const reactor = yield* PullRequestWatchReactor.PullRequestWatchReactor;
+        yield* reactor.sweep;
+        const [command] = yield* Ref.get(harness.dispatchesRef);
+        assert.isTrue(command?.watch?.conflicting);
+        assert.isUndefined(command?.wake);
+        assert.deepEqual(yield* reactor.wakeSuppressions(), []);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect(
     "commits Phase A watch baseline & observation facts while suppressing Phase B wakes when grant revoked, binding invalidated, or Bot archived",
     () =>

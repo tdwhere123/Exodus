@@ -33,11 +33,8 @@ import {
   WorkflowAgentError,
   WorkflowAgents,
 } from "./WorkflowAgents.ts";
-import {
-  WorkflowForge,
-  WorkflowForgeWriteScope,
-  type WorkflowWriteScope,
-} from "./WorkflowForge.ts";
+import { WorkflowForge, WorkflowForgeWriteScope } from "./WorkflowForge.ts";
+import { readWorkflowRunScope, type TriggerRunScope } from "./authorization/runScope.ts";
 import { type WorkflowError, WorkflowInputError } from "./Workflows.ts";
 import type {
   RunParent,
@@ -61,11 +58,6 @@ const triggerTarget = (workflow: string, trigger: ObservedTrigger) =>
   JSON.stringify([workflow, trigger.kind, trigger.kind === "webhook" ? trigger.name : trigger.id]);
 const triggerSubscription = (target: string, projectId: ProjectId | null) =>
   ObservationSubscriptionId.make(JSON.stringify([target, projectId]));
-
-interface TriggerRunScope extends WorkflowWriteScope {
-  readonly requiresBot: boolean;
-  readonly agent?: WorkflowAgentAssignment | undefined;
-}
 
 export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting")(function* (
   store: WorkflowStore["Service"],
@@ -91,33 +83,6 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
       projects === undefined ? Option.none() : yield* projects.getByWorkspaceRoot(project);
     return Option.isSome(found) && found.value.deletedAt === null ? found.value.id : undefined;
   });
-  const runScope = Effect.fn("WorkflowTriggers.runScope")(function* (
-    runId: string,
-  ): Effect.fn.Return<TriggerRunScope> {
-    const row = yield* store.run(runId);
-    if (row === undefined) return { allowedProjectIds: [], requiresBot: true };
-    const definition = definitions.get(row.engine_tag);
-    const agent = definition?.agent;
-    if (row.idempotency_key.startsWith("hook:"))
-      return { allowedProjectIds: [], requiresBot: true, agent };
-    const key = row.idempotency_key;
-    if (!key.startsWith("trigger:")) return { requiresBot: false, agent };
-    const trigger = definition?.triggers.find(
-      (candidate) =>
-        candidate.kind !== "webhook" && key.startsWith(`trigger:${row.workflow}/${candidate.id}:`),
-    );
-    if (trigger?.kind === "schedule") return { requiresBot: true, agent };
-    const projectId =
-      trigger !== undefined && "project" in trigger
-        ? yield* projectIdOf(trigger.project).pipe(Effect.orElseSucceed(() => undefined))
-        : undefined;
-    return {
-      allowedProjectIds: projectId === undefined ? [] : [projectId],
-      requiresBot: true,
-      agent: agent?.projectId === projectId ? agent : undefined,
-    };
-  });
-
   const record = Effect.fn("WorkflowTriggers.recordObservation")(function* (
     workflow: string,
     trigger: ObservedTrigger,
@@ -263,7 +228,15 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
         ),
       ),
     );
-  return { record, recordPolled, admitDelivery, runScope };
+  return {
+    record,
+    recordPolled,
+    admitDelivery,
+    runScope: (runId: string) =>
+      readWorkflowRunScope(runId, store, definitions, (project) =>
+        projectIdOf(project).pipe(Effect.orElseSucceed(() => undefined)),
+      ),
+  };
 });
 
 export const scheduleCursorCoverage = (
@@ -547,7 +520,10 @@ export const forStep = (
       Runs.of({
         start: Effect.fn("Runs.start")(function* (workflow, input, options) {
           const engine = yield* engineOf(link);
-          return yield* engine.start(workflow, input, options);
+          return yield* engine.start(workflow, input, {
+            ...options,
+            parent: { runId, wait: options.parent?.wait ?? null },
+          });
         }),
         cancel: Effect.fn("Runs.cancel")(function* (target, reason) {
           // Cancelling interrupts the run, and this step is the run: it would cut itself off

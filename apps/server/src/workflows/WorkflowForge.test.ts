@@ -1,9 +1,13 @@
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { IssueTrackerKind, ProjectId } from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   botId,
@@ -18,10 +22,19 @@ import * as IssueService from "../issue/IssueService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { StepReferences } from "./runReferences.ts";
+import { pullRequests } from "./forgeApi.ts";
+import { start } from "./stepServices.ts";
+import { webhook, WebhookRequest } from "./triggers.ts";
+import { invoke, step, workflow } from "./workflow.ts";
+import { WorkflowAgents } from "./WorkflowAgents.ts";
+import * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import type { ReferenceInput } from "./WorkflowStore.ts";
+import { Workflows } from "./Workflows.ts";
 
 const projectId = ProjectId.make("project-1");
+const childResults = Schema.Struct({ invoked: Schema.String, detached: Schema.String });
+const decodeChildResults = Schema.decodeUnknownEffect(childResults);
 const forge = WorkflowForge.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -129,6 +142,133 @@ it.effect("rechecks live project and Bot authorization before every forge write"
       assert.deepStrictEqual(writes, ["issue.comment"]);
     }).pipe(Effect.provide(WorkflowForge.layer.pipe(Layer.provide(deps))));
   }).pipe(Effect.provide(authorization)),
+);
+
+it.live("inherits webhook scope in invoked and detached runs and rechecks the assigned Bot", () =>
+  Effect.gen(function* () {
+    const writes: ProjectId[] = [];
+    const projects = Layer.mock(ProjectService.ProjectService)({
+      getById: (id) => Effect.succeedSome({ id, archivedAt: null, deletedAt: null } as never),
+    });
+    const host = Layer.mock(PullRequestService.PullRequestService)({
+      comment: ({ projectId }) => Effect.sync(() => void writes.push(projectId)) as never,
+    });
+    const child = workflow(
+      "write-comment",
+      { version: 1, payload: Schema.Struct({ project: ProjectId }), returns: Schema.String },
+      ({ project }) =>
+        step(
+          "comment",
+          { returns: Schema.String },
+          pullRequests
+            .comment(
+              {
+                projectId: project,
+                host: "github.com",
+                repository: "org/project",
+                number: 1,
+              },
+              "Workflow note",
+            )
+            .pipe(Effect.match({ onSuccess: () => "posted", onFailure: ({ reason }) => reason })),
+        ),
+    );
+    const root = workflow(
+      "comment-hook",
+      {
+        version: 1,
+        payload: WebhookRequest,
+        returns: childResults,
+        triggers: [webhook("comment")],
+        agent: { botId, projectId: projectA, target: { kind: "worker" } },
+      },
+      (request) =>
+        Effect.gen(function* () {
+          const project = ProjectId.make(request.body);
+          const invoked = yield* invoke("invoke-comment", child, { project });
+          const detached = yield* step(
+            "start-comment",
+            { returns: Schema.String },
+            start(child, { project }, { key: request.headers["x-test-key"]! }).pipe(
+              Effect.map(({ runId }) => runId),
+            ),
+          );
+          return {
+            invoked: invoked.outcome === "completed" ? invoked.value : invoked.reason,
+            detached,
+          };
+        }),
+    );
+    yield* insertBot(botId);
+    assert.equal((yield* grantProject("grant-hook-forge")).outcome.kind, "success");
+    yield* Effect.gen(function* () {
+      const workflows = yield* Workflows;
+      const sql = yield* SqlClient.SqlClient;
+      const [hook] = yield* workflows.hooks;
+      const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+      const completed = (run: { status: string }) => run.status === "completed";
+      const deliver = Effect.fn("WorkflowForgeTest.deliver")(function* (
+        key: string,
+        project: ProjectId,
+      ) {
+        const run = Option.getOrThrow(
+          yield* workflows.deliver({
+            hookId: hookId!,
+            token: token!,
+            deliveryId: key,
+            request: { method: "POST", headers: { "x-test-key": key }, query: "", body: project },
+          }),
+        );
+        const { result } = yield* workflows.waitFor(run.runId, completed);
+        const { invoked, detached } = yield* decodeChildResults(result);
+        const detachedRun = yield* workflows.waitFor(detached, completed);
+        assert.equal(detachedRun.parentRunId, run.runId);
+        return [invoked, detachedRun.result];
+      });
+      for (const result of yield* deliver("outside", projectB)) {
+        assert.match(String(result), /outside the workflow's authorized scope/);
+      }
+      assert.deepEqual(writes, []);
+      assert.deepEqual(yield* deliver("allowed", projectA), ["posted", "posted"]);
+      assert.deepEqual(writes, [projectA, projectA]);
+      assert.equal((yield* revokeProject("revoke-hook-forge")).outcome.kind, "success");
+      for (const result of yield* deliver("revoked", projectA)) {
+        assert.match(String(result), /no active grant/);
+      }
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${botId}`;
+      for (const result of yield* deliver("archived", projectA)) {
+        assert.match(String(result), /no longer active/);
+      }
+      assert.deepEqual(writes, [projectA, projectA]);
+      const cursors = yield* sql`
+        SELECT coverage_mode AS mode, gap_reason AS reason
+        FROM exodus_observation_cursors
+      `;
+      assert.deepEqual(cursors, [
+        {
+          mode: "history_gap",
+          reason: "Webhook delivery does not establish continuous history",
+        },
+      ]);
+    }).pipe(
+      Effect.provide(
+        WorkflowEngine.layer([root, child]).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              projects,
+              Layer.mock(WorkflowAgents)({}),
+              WorkflowForge.layer.pipe(
+                Layer.provide(
+                  Layer.mergeAll(projects, host, Layer.mock(IssueService.IssueService)({})),
+                ),
+              ),
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(authorization.pipe(Layer.provideMerge(NodeServices.layer)))),
 );
 
 it.effect("what a step does through the forge is kept against it, one key per thing", () =>

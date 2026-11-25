@@ -351,7 +351,7 @@ it.effect("records missing and unavailable turn usage as unknown tokens", () =>
       knownRunCount: 0,
       unknownRunCount: 1,
       completeness: "unknown",
-      knownTotals: emptyKnown(),
+      knownTotals: null,
     });
     expect(result.rollup).toMatchObject({
       knownRunCount: 1,

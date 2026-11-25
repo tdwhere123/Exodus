@@ -51,6 +51,7 @@ export class WorkflowForgeError extends Schema.TaggedError<WorkflowForgeError>()
 
 export interface WorkflowWriteScope {
   readonly responsibleBotId?: BotId;
+  readonly ancestorBotIds?: ReadonlyArray<BotId>;
   readonly allowedProjectIds?: ReadonlyArray<ProjectId>;
 }
 
@@ -300,9 +301,11 @@ export const layer = Layer.effect(
         return yield* new WorkflowForgeError({ reason: `Project ${projectId} is not active.` });
       }
       if (scope.responsibleBotId !== undefined) {
-        yield* checkWorkflowBot(sql, scope.responsibleBotId, projectId).pipe(
-          Effect.mapError((error) => new WorkflowForgeError({ reason: error.reason })),
-        );
+        for (const botId of [scope.responsibleBotId, ...(scope.ancestorBotIds ?? [])]) {
+          yield* checkWorkflowBot(sql, botId, projectId).pipe(
+            Effect.mapError((error) => new WorkflowForgeError({ reason: error.reason })),
+          );
+        }
       }
     });
 

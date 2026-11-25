@@ -23,7 +23,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../../../exodus/authorization/SourceAuthorization.ts";
 import * as PullRequestSharedObservation from "../../../pullRequest/observation/PullRequestSharedObservation.ts";
-import { verifyAndRecordWakeAuthorization } from "../../../pullRequest/observation/PullRequestWakeAuthorization.ts";
+import {
+  readPullRequestWatchBinding,
+  verifyAndRecordWakeAuthorization,
+} from "../../../pullRequest/observation/PullRequestWakeAuthorization.ts";
 import {
   legacyThreadPullRequestKey,
   normalizeThreadPullRequestKey,
@@ -256,13 +259,36 @@ export function currentPullRequestWatchWake(
   };
 }
 
+type WatchSyncCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "thread.pull-request-watch.sync" }
+>;
+
+function watchSyncEntries(command: WatchSyncCommand, thread: OrchestrationV2AppThread) {
+  const { others = [], wake, ...primary } = command;
+  const links = threadPullRequestsOf(thread);
+  return [
+    { ...primary, includesRemarks: wake?.includesRemarks },
+    ...others.map((other) => ({
+      type: primary.type,
+      commandId: primary.commandId,
+      threadId: primary.threadId,
+      ...other,
+    })),
+  ].map((entry) => {
+    const key = normalizeThreadPullRequestKey(entry);
+    const link = links.find(
+      (candidate) =>
+        candidate.source !== "stack-dismissed" && threadPullRequestKeysEqual(candidate, key),
+    );
+    return { entry, key, link };
+  });
+}
+
 export interface PullRequestLinkCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly dispatchWatchSyncMutation: (
-    command: Extract<
-      OrchestrationV2ServerCommand,
-      { readonly type: "thread.pull-request-watch.sync" }
-    >,
+    command: WatchSyncCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
@@ -284,10 +310,13 @@ const authorizePullRequestWakeDispatch = Effect.fn(
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  if (sql === undefined) return "unavailable" as const;
+  if ((yield* readPullRequestWatchBinding(sql, input.threadId)) !== undefined)
+    return "exodus" as const;
   const observation = Option.getOrUndefined(
     yield* Effect.serviceOption(PullRequestSharedObservation.PullRequestSharedObservation),
   );
-  return yield* verifyAndRecordWakeAuthorization({
+  const decision = yield* verifyAndRecordWakeAuthorization({
     threadId: input.threadId,
     projectId: input.projectId,
     pullRequestKey: input.pullRequestKey,
@@ -295,6 +324,7 @@ const authorizePullRequestWakeDispatch = Effect.fn(
     sql,
     ...(observation === undefined ? {} : { onSuppressed: observation.recordWakeSuppression }),
   });
+  return decision.allowed ? decision.subject : "suppressed";
 });
 
 export function makePullRequestLinkCommands(deps: PullRequestLinkCommandDeps) {
@@ -303,10 +333,7 @@ export function makePullRequestLinkCommands(deps: PullRequestLinkCommandDeps) {
   // Recheck under the lock after reading the host. Record the watch first so wake events carry it.
   const dispatchPullRequestWatchSync = Effect.fn("orchestrationV2.dispatch.pullRequestWatchSync")(
     function* (
-      command: Extract<
-        OrchestrationV2ServerCommand,
-        { readonly type: "thread.pull-request-watch.sync" }
-      >,
+      command: WatchSyncCommand,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
@@ -317,23 +344,8 @@ export function makePullRequestLinkCommands(deps: PullRequestLinkCommandDeps) {
             (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
           ),
         );
-      const { others = [], wake, ...primary } = command;
-      const entries = [
-        { ...primary, includesRemarks: wake?.includesRemarks },
-        ...others.map((other) => ({
-          type: primary.type,
-          commandId: primary.commandId,
-          threadId: primary.threadId,
-          ...other,
-        })),
-      ].map((entry) => {
-        const key = normalizeThreadPullRequestKey(entry);
-        const link = threadPullRequestsOf(thread).find(
-          (candidate) =>
-            candidate.source !== "stack-dismissed" && threadPullRequestKeysEqual(candidate, key),
-        );
-        return { entry, key, link };
-      });
+      const { wake } = command;
+      const entries = watchSyncEntries(command, thread);
       const inactive =
         thread.archivedAt !== null ||
         thread.settledOverride === "settled" ||
@@ -358,17 +370,38 @@ export function makePullRequestLinkCommands(deps: PullRequestLinkCommandDeps) {
           cause: "The pull request watch ended or its thread settled while it was read.",
         });
       }
+      const decision =
+        wake === undefined
+          ? undefined
+          : yield* authorizePullRequestWakeDispatch({
+              threadId: command.threadId,
+              projectId: thread.projectId,
+              pullRequestKey: entries.map(({ key }) => threadPullRequestKeyOf(key)).join(","),
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestratorDispatchError({
+                    commandId: command.commandId,
+                    commandType: command.type,
+                    cause,
+                  }),
+              ),
+            );
+      if (decision === "exodus" || decision === "unavailable") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            decision === "exodus"
+              ? "An Exodus pull request watch wake requires formal admission."
+              : "Pull request watch binding authorization is unavailable.",
+        });
+      }
       for (const { entry } of entries) {
         const { includesRemarks: _, ...mutation } = entry;
         yield* dispatchWatchSyncMutation(mutation, thread, events);
       }
-      if (wake === undefined || outdated[0]) return;
-      const allowed = yield* authorizePullRequestWakeDispatch({
-        threadId: command.threadId,
-        projectId: thread.projectId,
-        pullRequestKey: entries.map(({ key }) => threadPullRequestKeyOf(key)).join(","),
-      });
-      if (!allowed) return;
+      if (wake === undefined || outdated[0] || decision !== "native") return;
       const { sections, ...wakeMessage } = wake;
       const stamps = entries.map(({ entry, key }, index) => ({
         ...key,

@@ -79,6 +79,17 @@ export function planScheduledOccurrences(
   return { due, next, coverageMode: catchup, gapReason: null } as const;
 }
 
+export const scheduledOccurrenceCoverage = (
+  plan: ReturnType<typeof planScheduledOccurrences>,
+  occurredAt: string,
+) => ({
+  cursorValue: occurredAt,
+  coverageMode: plan.coverageMode,
+  coveredFromAt: iso(plan.due[0]!),
+  coveredThroughAt: occurredAt,
+  gapReason: plan.gapReason,
+});
+
 const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscription")(function* (
   sub: DueSubscription,
   now: DateTime.Zoned,
@@ -117,13 +128,12 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
           createdAt: receivedAt,
           cursor: {
             expectedVersion: cursor?.version ?? null,
-            cursorValue: occurredAt,
+            ...scheduledOccurrenceCoverage(plan, occurredAt),
             coverageMode,
             coveredFromAt:
               plan.gapReason !== null || coverageMode === "latest_snapshot"
                 ? occurredAt
                 : (cursor?.coveredFromAt ?? occurredAt),
-            coveredThroughAt: occurredAt,
             gapReason,
             lastSyncAt: receivedAt,
           },
@@ -134,7 +144,7 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
           yield* queueObservationExecutionInTx(
             result.event,
             "schedule",
-            startupAt !== undefined && occurredAt < startupAt ? startupAt : undefined,
+            startupAt !== undefined && occurredAt < startupAt ? `offline:${startupAt}` : undefined,
           );
         }
       }

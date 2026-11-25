@@ -33,7 +33,9 @@ import {
   recordDeliveryInTx,
 } from "./observationStore.ts";
 
-const encodeWake = Schema.encodeEffect(Schema.fromJsonString(ThinObservationWakeHeader));
+export const encodeObservationWake = Schema.encodeEffect(
+  Schema.fromJsonString(ThinObservationWakeHeader),
+);
 const decodeWake = Schema.decodeUnknownEffect(ThinObservationWakeHeader);
 const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
 const encodeSourceRef = Schema.encodeEffect(Schema.fromJsonString(SourceRevisionRef));
@@ -169,7 +171,7 @@ export const recoverObservationExecutionInTx = Effect.fn("ObservationExecution.r
               source_refs_json = (SELECT json_group_array(json(item.value))
                 FROM json_each(${sources}) AS bucket, json_each(bucket.value) AS item),
               coalesce_key = json_set(coalesce_key, '$.expiresAt', ${expiresAt},
-                '$.dueAt', ${dueAt}, '$.group', ${startedAt}, '$.offline', 1)
+                '$.dueAt', ${dueAt}, '$.group', ${`offline:${startedAt}`}, '$.offline', 1)
           WHERE delivery_id = json_extract(${ids}, '$[0]')
         `;
         yield* sql`
@@ -343,7 +345,7 @@ const claimDelivery = Effect.fn("ObservationExecution.claim")(function* (
         eventIds: yield* decodeEventIds(pending.eventIds),
         sourceRefs: yield* decodeSourceRefs(pending.sourceRefs),
       });
-      const prompt = yield* encodeWake(header);
+      const prompt = yield* encodeObservationWake(header);
       // A crash across native admission leaves an ambiguous outcome. Never admit it twice.
       yield* deliveryState(deliveryId, "unknown", "Native admission outcome is unsettled");
       return { rule, target, prompt };
@@ -389,6 +391,60 @@ export class ObservationExecutionAdmission extends Context.Reference<ExecutionAd
   { defaultValue: () => ({}) },
 ) {}
 
+const settleAdmission = Effect.fn("ObservationExecution.settleAdmission")(function* (
+  deliveryId: string,
+  admission: Effect.Effect<
+    {
+      readonly kind: "admitted" | "denied_auth";
+      readonly ref: string | null;
+      readonly threadId: ThreadId | null;
+    },
+    AdmissionError
+  >,
+) {
+  const outcome = yield* Effect.exit(admission);
+  if (Exit.isSuccess(outcome)) {
+    yield* deliveryState(deliveryId, outcome.value.kind, null, outcome.value.ref);
+    return outcome.value.threadId;
+  }
+  const error = Cause.findErrorOption(outcome.cause);
+  if (Option.isSome(error)) {
+    const reason = error.value.reason ?? error.value._tag;
+    const status =
+      reason === "internal_fault" || reason === "unknown_outcome"
+        ? "unknown"
+        : admissionDenials.has(reason)
+          ? "denied_auth"
+          : "failed";
+    yield* deliveryState(deliveryId, status, `Native admission refused the wake (${reason})`);
+  }
+});
+
+export const admitObservationMain = Effect.fn("ObservationExecution.admitMain")(function* (
+  main: NonNullable<ExecutionAdmission["main"]>,
+  deliveryId: string,
+  target: { readonly botId: BotId; readonly pointerVersion: number },
+  text: string,
+) {
+  return yield* settleAdmission(
+    deliveryId,
+    main
+      .send({
+        botId: target.botId,
+        requestId: RequestId.make(`observation:${deliveryId}`),
+        expectedVersion: target.pointerVersion,
+        text,
+      })
+      .pipe(
+        Effect.map(({ result }) => ({
+          kind: "admitted" as const,
+          ref: result.snapshotId,
+          threadId: result.threadId,
+        })),
+      ),
+  );
+});
+
 export function makeObservationExecution(dependencies: ExecutionAdmission) {
   const available = (kind: ObservationRule["executorKind"]) =>
     kind === "bot_conversation"
@@ -398,6 +454,14 @@ export function makeObservationExecution(dependencies: ExecutionAdmission) {
     const claim = yield* claimDelivery(deliveryId, available);
     if (claim === undefined) return;
     const { rule, target, prompt } = claim;
+    if (rule.executorKind === "bot_conversation" && dependencies.main !== undefined) {
+      return yield* admitObservationMain(
+        dependencies.main,
+        deliveryId,
+        { botId: target.botId, pointerVersion: target.binding.pointerVersion },
+        prompt,
+      );
+    }
     const requestId = RequestId.make(`observation:${deliveryId}`);
     const admission:
       | Effect.Effect<
@@ -409,81 +473,51 @@ export function makeObservationExecution(dependencies: ExecutionAdmission) {
           AdmissionError
         >
       | undefined =
-      rule.executorKind === "bot_conversation" && dependencies.main !== undefined
-        ? dependencies.main
-            .send({
-              botId: target.botId,
-              requestId,
-              expectedVersion: target.binding.pointerVersion,
-              text: prompt,
-            })
-            .pipe(
-              Effect.map(({ result }) => ({
-                kind: "admitted" as const,
-                ref: result.snapshotId,
-                threadId: result.threadId,
-              })),
-            )
-        : rule.executorKind === "bot_worker" && dependencies.work !== undefined
-          ? dependencies.work
-              .startWorker(
-                {
-                  requestId,
-                  expectedVersion: null,
-                  command: WorkStartWorkerCommand,
-                  payload: {
-                    origin: {
-                      conversationId: target.conversation.conversationId,
-                      bindingId: target.binding.bindingId,
-                      messageId: null,
-                      initiator: { kind: "user" },
-                      audience: { kind: "project", projectId: target.projectId },
-                    },
-                    responsibleBotId: target.botId,
-                    projectId: target.projectId,
-                    goal: "Inspect the observation sources",
-                    completionCondition: "Report the relevant observation results",
-                    prompt,
+      rule.executorKind === "bot_worker" && dependencies.work !== undefined
+        ? dependencies.work
+            .startWorker(
+              {
+                requestId,
+                expectedVersion: null,
+                command: WorkStartWorkerCommand,
+                payload: {
+                  origin: {
+                    conversationId: target.conversation.conversationId,
+                    bindingId: target.binding.bindingId,
+                    messageId: null,
+                    initiator: { kind: "user" },
+                    audience: { kind: "project", projectId: target.projectId },
                   },
+                  responsibleBotId: target.botId,
+                  projectId: target.projectId,
+                  goal: "Inspect the observation sources",
+                  completionCondition: "Report the relevant observation results",
+                  prompt,
                 },
-                { kind: "user" },
-              )
-              .pipe(
-                Effect.map(({ outcome }) =>
-                  Option.match(
-                    outcome.kind === "success" ? decodeWorkerStart(outcome.value) : Option.none(),
-                    {
-                      onSome: (started) => ({
-                        kind: "admitted" as const,
-                        ref: started.attempt.attemptId,
-                        threadId: started.childThreadId,
-                      }),
-                      onNone: () => ({ kind: "denied_auth" as const, ref: null, threadId: null }),
-                    },
-                  ),
+              },
+              { kind: "user" },
+            )
+            .pipe(
+              Effect.map(({ outcome }) =>
+                Option.match(
+                  outcome.kind === "success" ? decodeWorkerStart(outcome.value) : Option.none(),
+                  {
+                    onSome: (started) => ({
+                      kind: "admitted" as const,
+                      ref: started.attempt.attemptId,
+                      threadId: started.childThreadId,
+                    }),
+                    onNone: () => ({ kind: "denied_auth" as const, ref: null, threadId: null }),
+                  },
                 ),
-              )
-          : undefined;
+              ),
+            )
+        : undefined;
     if (admission === undefined) {
       yield* deliveryState(deliveryId, "failed", "The configured admission service is unavailable");
       return;
     }
-    const outcome = yield* Effect.exit(admission);
-    if (Exit.isSuccess(outcome)) {
-      yield* deliveryState(deliveryId, outcome.value.kind, null, outcome.value.ref);
-      return outcome.value.threadId;
-    }
-    const error = Cause.findErrorOption(outcome.cause);
-    if (Option.isSome(error)) {
-      const reason = error.value.reason ?? error.value._tag;
-      const status =
-        reason === "internal_fault" || reason === "unknown_outcome"
-          ? "unknown"
-          : admissionDenials.has(reason)
-            ? "denied_auth"
-            : "failed";
-      yield* deliveryState(deliveryId, status, `Native admission refused the wake (${reason})`);
-    }
+    return yield* settleAdmission(deliveryId, admission);
   });
   const drain = Effect.fn("ObservationExecution.drain")(function* () {
     if (dependencies.main === undefined && dependencies.work === undefined) return;
@@ -495,8 +529,7 @@ export function makeObservationExecution(dependencies: ExecutionAdmission) {
       WHERE delivery.status = 'pending' AND channel = 'bot_wake'
         AND ((${Number(dependencies.main !== undefined)} AND rule.executor_kind = 'bot_conversation')
           OR (${Number(dependencies.work !== undefined)} AND rule.executor_kind = 'bot_worker'))
-        AND json_valid(coalesce_key)
-        AND json_extract(coalesce_key, '$.dueAt') <= ${now}
+        AND CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.dueAt') END <= ${now}
       ORDER BY delivery.created_at, delivery_id LIMIT 64
     `.pipe(NodeSqliteClient.readOnly);
     yield* Effect.forEach(due, ({ deliveryId }) => dispatch(deliveryId), { discard: true });

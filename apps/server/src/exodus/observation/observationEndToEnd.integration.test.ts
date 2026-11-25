@@ -2,7 +2,9 @@ import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   IssueTrackerKind,
+  MessageId,
   ProjectId,
+  type PullRequestComment,
   type PullRequestDetail,
   ScheduledTaskUpsertInput,
   SourceControlProviderKind,
@@ -21,6 +23,7 @@ import {
   RevokeBotProjectCommand,
   ThinObservationWakeHeader,
 } from "@exodus/contracts/exodus";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -269,8 +272,10 @@ const wakeStates = (id: ObservationSubscriptionId) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) =>
-      sql<{ status: string; executionRef: string | null }>`
-    SELECT status, execution_ref AS executionRef FROM exodus_observation_deliveries
+      sql<{ status: string; executionRef: string | null; dueAt: number | null }>`
+    SELECT status, execution_ref AS executionRef,
+      CASE WHEN json_valid(coalesce_key) THEN json_extract(coalesce_key, '$.dueAt') END AS dueAt
+    FROM exodus_observation_deliveries
     WHERE subscription_id = ${id} AND channel = 'bot_wake' ORDER BY rowid
   `,
   );
@@ -370,7 +375,7 @@ const webhook = Effect.fn("ObservationFixture.webhook")(function* (target: Main,
   yield* subscribe(subscriptionId, task.createdAt, target.projectId);
   return {
     subscriptionId,
-    send: (key: string, bodyText: string) =>
+    send: (key: string, bodyText: string, receivedAt?: string) =>
       service
         .triggerWebhook({
           hookId: task.id,
@@ -381,6 +386,7 @@ const webhook = Effect.fn("ObservationFixture.webhook")(function* (target: Main,
           headers: { delivery: key, "content-type": "application/json" },
           body: new TextEncoder().encode(bodyText),
           bodyText,
+          ...(receivedAt === undefined ? {} : { receivedAt, relayDeliveryId: key }),
         })
         .pipe(
           Effect.tap((result) =>
@@ -539,31 +545,29 @@ it.live(
     ),
 );
 
-it.live("suppresses default offline catchup and replays an opted-in overdue batch once", () =>
+it.live("records relay-held webhooks and wakes Pi once only with offline catch-up enabled", () =>
   withPi((pi) =>
     Effect.gen(function* () {
       const target = yield* observationMain(pi);
       const now = yield* nowIso;
       const stale = iso(Date.parse(now) - 120_000);
-      const off = yield* subscribe("offline-default", stale, target.projectId);
-      const on = yield* subscribe("offline-enabled", stale, target.projectId);
+      const off = yield* webhook(target, "offline-default");
+      const on = yield* webhook(target, "offline-enabled");
       yield* addRule(off.subscriptionId, target);
       yield* addRule(on.subscriptionId, target, { offlineCatchupEnabled: true });
       const secret = "OFFLINE_BATCH_RAW_CONTENT";
-      const sql = yield* SqlClient.SqlClient;
-      const recover = (sub: typeof off) =>
-        sql.withTransaction(
-          Effect.forEach([0, 1, 2], (offset) =>
-            recordFact(sub, `offline-${offset}`, iso(Date.parse(stale) + offset), secret, now),
-          ),
+      const body = JSON.stringify({ secret });
+      const recover = (hook: typeof off, prefix: string) =>
+        Effect.forEach([0, 1, 2], (offset) =>
+          hook.send(`${prefix}-${offset}`, body, iso(Date.parse(stale) + offset)),
         );
-      yield* recover(off);
+      yield* recover(off, "default");
       yield* waitForWake(off.subscriptionId, ["suppressed_offline"]);
       expect(yield* factsFor(off.subscriptionId)).toHaveLength(3);
       expect(pi.endpoint.requestCount).toBe(0);
 
       pi.endpoint.enqueue(done);
-      yield* recover(on);
+      yield* recover(on, "opted-in");
       yield* waitForWake(on.subscriptionId, ["admitted"]);
       const request = yield* waitForRequest(pi, 1);
       const events = yield* factsFor(on.subscriptionId);
@@ -573,6 +577,19 @@ it.live("suppresses default offline catchup and replays an opted-in overdue batc
         secret,
         ...suppressed.flatMap(({ eventId, sourceRef }) => [eventId, sourceRef.sourceId]),
       ]);
+      const sql = yield* SqlClient.SqlClient;
+      const notifications = yield* sql`
+        SELECT subscription_id AS subscriptionId, count(*) AS count
+        FROM exodus_observation_deliveries
+        WHERE channel = 'notification_view' AND subscription_id IN (${off.subscriptionId}, ${on.subscriptionId})
+        GROUP BY subscription_id
+      `;
+      expect(notifications).toEqual(
+        expect.arrayContaining([
+          { subscriptionId: off.subscriptionId, count: 3 },
+          { subscriptionId: on.subscriptionId, count: 3 },
+        ]),
+      );
       expect(pi.endpoint.requestCount).toBe(1);
     }),
   ),
@@ -844,10 +861,10 @@ it.live(
     }).pipe(Effect.provide(piTestServices)),
 );
 
-it.live("shares a host read with a watched thread and isolates a second credential", () =>
+it.live("shares PR reads and admits a thin project-scoped Pi wake", () =>
   withPi((pi) =>
     Effect.gen(function* () {
-      const { threadId, projectId } = yield* observationMain(pi);
+      const { threadId, projectId, caller } = yield* observationMain(pi);
       const engine = yield* OrchestratorV2;
       const observation = yield* PullRequestSharedObservation;
       const now = yield* nowIso;
@@ -909,8 +926,10 @@ it.live("shares a host read with a watched thread and isolates a second credenti
         mergeCapabilities: { merge: true, squash: true, rebase: true },
       };
       const reads: string[] = [];
+      const comments: PullRequestComment[] = [];
       const host = Layer.mock(PullRequestService)({
-        watchFingerprint: () => Effect.succeed(null),
+        watchFingerprint: () =>
+          Effect.sync(() => ({ status: "open", remarks: String(comments.length) })),
         invalidate: () => Effect.void,
         detail: () =>
           Effect.sync(() => {
@@ -918,14 +937,14 @@ it.live("shares a host read with a watched thread and isolates a second credenti
             return detail;
           }),
         activity: () =>
-          Effect.succeed({
-            comments: [],
-            commentCount: 0,
+          Effect.sync(() => ({
+            comments: [...comments],
+            commentCount: comments.length,
             commentsTruncated: false,
             reviewThreadsTruncated: false,
             reviewThreads: [],
             commits: [],
-          }),
+          })),
       });
       yield* observation.registerWatchObserver({ subscriberId: "matching", target, projectId });
       yield* observation.registerWatchObserver({
@@ -952,6 +971,83 @@ it.live("shares a host read with a watched thread and isolates a second credenti
       expect((yield* readCached("matching"))?.title).toBe(detail.title);
       expect((yield* readCached("other-account"))?.title).toBe("Credential-isolated pull request");
       expect(pi.endpoint.requestCount).toBe(0);
+
+      const [initialLink] = (yield* engine.getThreadProjection(threadId)).thread.pullRequests ?? [];
+      const initialWatch = initialLink!.watch!;
+      const rejected = yield* engine
+        .dispatch({
+          type: "thread.pull-request-watch.sync",
+          commandId: CommandId.make("reject-bare-observation-wake"),
+          threadId,
+          ...target,
+          startedAt: initialWatch.startedAt,
+          watch: initialWatch,
+          wake: {
+            messageId: MessageId.make("bare-observation-wake"),
+            text: "Bare PR wake",
+            notification: {
+              source: { kind: "monitor" },
+              outcome: "completed",
+              summary: "PR changed",
+            },
+          },
+        })
+        .pipe(Effect.provideContext(Context.empty()), Effect.flip);
+      expect(String("cause" in rejected ? rejected.cause : rejected)).toContain(
+        "requires formal admission",
+      );
+      expect(pi.endpoint.requestCount).toBe(0);
+
+      const sentinel = "EXTERNAL_PR_REVIEWER_COMMENT_SENTINEL";
+      pi.endpoint.enqueue(done);
+      comments.push({
+        id: "review-comment-1",
+        kind: "review-comment",
+        author: { login: "external-reviewer", name: null, avatarUrl: null },
+        body: sentinel,
+        createdAt: iso(Date.parse(now) + 1_000),
+        url: `${url}#discussion_r1`,
+        path: "README.md",
+        reviewState: null,
+      });
+      yield* reactor.sweep;
+
+      const sql = yield* SqlClient.SqlClient;
+      const [cursor] = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
+        SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
+        WHERE source_kind = 'pull_request'
+      `;
+      const { subscriptionId } = cursor!;
+      const events = yield* factsFor(subscriptionId);
+      expect(events).toHaveLength(1);
+      const source = yield* lookupFormalSource(events[0]!.sourceRef.sourceId);
+      expect(source?.owner).toEqual({ kind: "project", projectId });
+      expect(source?.locator).toMatchObject({ kind: "environment_event", subscriptionId });
+      const reader = yield* openObservationSourceReader(caller);
+      const { sourceId, revision } = events[0]!.sourceRef;
+      const page = yield* reader.read({
+        sourceRef: sourceId,
+        revision,
+        cursor: null,
+        limit: 1_000,
+      });
+      expect(page.kind).toBe("page");
+      expect(JSON.stringify(page)).toContain(sentinel);
+      const baselineAndRun = engine.getThreadProjection(threadId);
+      const projection = yield* until(baselineAndRun, ({ runs }) =>
+        runs.some(({ status }) => status === "completed" || status === "failed"),
+      );
+      expect(projection.thread.pullRequests?.[0]?.watch?.remarkIds).toContain("review-comment-1");
+      expect(projection.runs).toMatchObject([{ status: "completed" }]);
+      const [wake] = yield* waitForWake(subscriptionId, ["admitted"]);
+      const [execution] = yield* sql`
+        SELECT run_id AS runId, thread_id AS threadId,
+          json_extract(snapshot_json, '$.projectId') AS projectId,
+          json_extract(snapshot_json, '$.modelSelection.model') AS model
+        FROM exodus_execution_snapshots WHERE snapshot_id = ${wake!.executionRef}
+      `;
+      expect(execution).toEqual({ runId: projection.runs[0]!.id, threadId, projectId, model });
+      assertThinWake(yield* waitForRequest(pi, 1), subscriptionId, events, [sentinel]);
     }),
   ),
 );
