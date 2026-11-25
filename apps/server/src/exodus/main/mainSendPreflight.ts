@@ -486,6 +486,75 @@ const resolveWorkspaceDetails = Effect.fn("ExodusMainPreflight.resolveWorkspace"
   );
 });
 
+const resolveSteerAndModelSelection = Effect.fn("ExodusMainPreflight.resolveSteerAndModel")(
+  function* (input: {
+    readonly services: AmbientRuntimeServices;
+    readonly sql: SqlClient.SqlClient;
+    readonly bot: Bot;
+    readonly existingBinding: MainBindingRow | undefined;
+    readonly payload: MainSendPayload;
+    readonly providers: ReadonlyArray<ServerProvider>;
+  }) {
+    const { services, sql, bot, existingBinding, payload, providers } = input;
+    const bindingCwd = existingBinding?.cwd ?? null;
+    if (payload.steerTargetRunId !== undefined) {
+      const { existingThread, steeredTargetSnapshot } = yield* validatePauseAndSteer(
+        services,
+        sql,
+        existingBinding,
+        payload,
+      );
+      if (steeredTargetSnapshot === undefined) {
+        return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
+      }
+      // Steering executes inside the active Run's frozen model rather than the Bot's future defaultModel.
+      const readiness = evaluateBotModelReadiness(
+        { botId: bot.botId, defaultModel: steeredTargetSnapshot.modelSelection },
+        providers,
+        bindingCwd,
+      );
+      if (readiness.status !== "ready") {
+        return yield* mainError(
+          "model_unready",
+          { _tag: "configuration_unavailable" },
+          { readiness },
+        );
+      }
+      return {
+        existingThread,
+        steeredTargetSnapshot,
+        modelSelection: steeredTargetSnapshot.modelSelection,
+      };
+    }
+
+    const readiness = evaluateBotModelReadiness(bot, providers, bindingCwd);
+    if (readiness.status !== "ready" || bot.defaultModel === null) {
+      return yield* mainError(
+        "model_unready",
+        { _tag: "configuration_unavailable" },
+        { readiness },
+      );
+    }
+    const defaultModel: PiModelSelection = bot.defaultModel;
+    const modelSelection = yield* decodeExplicitSelection({
+      instanceId: defaultModel.instanceId,
+      model: defaultModel.model,
+      effort: defaultModel.effort ?? "medium",
+    }).pipe(
+      Effect.mapError(() =>
+        mainError("model_unready", { _tag: "configuration_unavailable" }, { readiness }),
+      ),
+    );
+    const { existingThread, steeredTargetSnapshot } = yield* validatePauseAndSteer(
+      services,
+      sql,
+      existingBinding,
+      payload,
+    );
+    return { existingThread, steeredTargetSnapshot, modelSelection };
+  },
+);
+
 export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(function* (
   services: AmbientRuntimeServices,
   envelope: CommandEnvelope,
@@ -506,31 +575,15 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   }
   const preRead = yield* readPreSendDbState(sql, envelope, payload);
   const providers: ReadonlyArray<ServerProvider> = yield* providerRegistry.getProviders;
-  const readiness = evaluateBotModelReadiness(
-    preRead.bot,
-    providers,
-    preRead.existingBinding?.cwd ?? null,
-  );
-  if (readiness.status !== "ready" || preRead.bot.defaultModel === null) {
-    return yield* mainError("model_unready", { _tag: "configuration_unavailable" }, { readiness });
-  }
-  const defaultModel: PiModelSelection = preRead.bot.defaultModel;
-  const modelSelection = yield* decodeExplicitSelection({
-    instanceId: defaultModel.instanceId,
-    model: defaultModel.model,
-    effort: defaultModel.effort ?? "medium",
-  }).pipe(
-    Effect.mapError(() =>
-      mainError("model_unready", { _tag: "configuration_unavailable" }, { readiness }),
-    ),
-  );
-
-  const { existingThread, steeredTargetSnapshot } = yield* validatePauseAndSteer(
-    services,
-    sql,
-    preRead.existingBinding,
-    payload,
-  );
+  const { existingThread, steeredTargetSnapshot, modelSelection } =
+    yield* resolveSteerAndModelSelection({
+      services,
+      sql,
+      bot: preRead.bot,
+      existingBinding: preRead.existingBinding,
+      payload,
+      providers,
+    });
   const targetBindingId =
     preRead.existingBinding?.bindingId ?? BindingId.make(`bot-main-${uuidV4Unsafe()}`);
   const targetGeneration = preRead.existingBinding?.generation ?? (1 as PositiveIntValue);
@@ -552,20 +605,34 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     existingThread,
   }).pipe(Effect.onError(() => cleanupMainScratchFolder(services, location.allocatedScratchDir)));
 
-  const instance = yield* (
-    Option.getOrUndefined(services.providerInstances)?.getInstance(modelSelection.instanceId) ??
-      Effect.undefined
-  );
-  const discovered = yield* discoverExecutionSkills(
-    instance,
-    location.businessProjectId,
-    workspace.workspaceIdentity.cwd,
-  );
-  const { allowedSkillIds } = resolveBotSkills({
-    discovered: mergeDiscoveredWithCatalog(discovered, services.skillCatalog),
-    configs: preRead.skillConfigs,
-    targetProjectId: location.businessProjectId,
-  });
+  let allowedSkillIds: ReadonlyArray<SkillId>;
+  if (steeredTargetSnapshot !== undefined) {
+    allowedSkillIds = [...steeredTargetSnapshot.allowedSkillIds];
+  } else {
+    const instance = yield* (
+      Option.getOrUndefined(services.providerInstances)?.getInstance(modelSelection.instanceId) ??
+        Effect.undefined
+    );
+    const discovered = yield* discoverExecutionSkills(
+      instance,
+      location.businessProjectId,
+      workspace.workspaceIdentity.cwd,
+    ).pipe(
+      Effect.mapError((cause) =>
+        mainError(
+          "configuration_unavailable",
+          { _tag: "configuration_unavailable" },
+          { detail: cause.message },
+        ),
+      ),
+      Effect.onError(() => cleanupMainScratchFolder(services, location.allocatedScratchDir)),
+    );
+    allowedSkillIds = resolveBotSkills({
+      discovered: mergeDiscoveredWithCatalog(discovered, services.skillCatalog),
+      configs: preRead.skillConfigs,
+      targetProjectId: location.businessProjectId,
+    }).allowedSkillIds;
+  }
   return {
     bot: preRead.bot,
     conversationId: preRead.conversation.conversationId,

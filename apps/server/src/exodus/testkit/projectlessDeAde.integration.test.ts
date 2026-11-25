@@ -564,6 +564,17 @@ describe("projectless Main de-ADE runtime behavior", () => {
           yield* Ref.set(runtime.counters.prStackCalls, []);
           yield* Ref.set(runtime.counters.enrichmentCalls, []);
 
+          const branchBroadcastEvents = yield* Ref.make<
+            Array<{ readonly cwd: string; readonly refName: string | null }>
+          >([]);
+          const branchSubFiber = yield* vcsBroadcaster.streamBranchChanges.pipe(
+            Stream.runForEach((event) =>
+              Ref.update(branchBroadcastEvents, (all) => [...all, event]),
+            ),
+            Effect.forkScoped,
+          );
+          void branchSubFiber;
+
           const dispatched = yield* orchestrator
             .dispatch({
               type: "message.dispatch",
@@ -633,12 +644,8 @@ describe("projectless Main de-ADE runtime behavior", () => {
               url: "https://github.com/owner/repository/pull/1",
             }),
           ).toBe(false);
-          expect((yield* vcsBroadcaster.getStatus({ cwd: scratchRoot })).isRepo).toBe(false);
-          yield* workspaceEntries.refresh(scratchRoot);
-          const scratchSearchError = yield* Effect.flip(WorkspaceSearchIndex.make(scratchRoot));
-          expect(scratchSearchError._tag).toBe("WorkspaceSearchIndexCreateFailed");
-
-          // Assert zero negative-control probes/instantiations and dormant telemetry!
+          // Assert zero negative-control probes/instantiations and dormant telemetry from turn & settlement!
+          expect(yield* Ref.get(branchBroadcastEvents)).toEqual([]);
           expect(yield* Ref.get(runtime.counters.vcsExecuteCalls)).toEqual([]);
           expect(yield* Ref.get(runtime.counters.vcsRemoteCalls)).toEqual([]);
           expect(yield* Ref.get(runtime.counters.vcsDetectCalls)).toEqual([]);
@@ -652,6 +659,43 @@ describe("projectless Main de-ADE runtime behavior", () => {
           expect(yield* Ref.get(runtime.counters.telemetrySampleCalls)).toBe(0);
           expect(frozenMain).toBeDefined();
           expect(frozenMain!.projectId).toBeNull();
+
+          // Direct VcsStatusBroadcaster subscriptions/refreshes on projectless scratch cwds must also
+          // stay dormant (zero broadcasts, zero Git/detect/remote probes, zero workspace search).
+          expect((yield* vcsBroadcaster.getStatus({ cwd: scratchRoot })).isRepo).toBe(false);
+          const scratchThreadDir = path.join(scratchRoot, threadId);
+          yield* fs.makeDirectory(scratchThreadDir, { recursive: true });
+          const scratchStatusEvents = yield* Stream.runCollect(
+            vcsBroadcaster.streamStatus({ cwd: scratchThreadDir, includeRemote: true }),
+          );
+          expect(Array.from(scratchStatusEvents)).toEqual([
+            {
+              _tag: "snapshot",
+              local: RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+              remote: null,
+            },
+          ]);
+          const scratchBranchEvents = yield* Stream.runCollect(
+            vcsBroadcaster.streamBranchStatus({ cwd: scratchThreadDir }),
+          );
+          expect(Array.from(scratchBranchEvents)).toEqual([{ refName: null, isRepo: false }]);
+          expect(yield* vcsBroadcaster.refreshBranchStatus({ cwd: scratchThreadDir })).toEqual({
+            refName: null,
+            isRepo: false,
+          });
+          expect(yield* vcsBroadcaster.refreshLocalStatus(scratchThreadDir)).toEqual(
+            RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+          );
+          expect((yield* vcsBroadcaster.refreshStatus(scratchThreadDir)).isRepo).toBe(false);
+          yield* vcsBroadcaster.refreshAfterCheckout(scratchThreadDir);
+          expect(yield* vcsBroadcaster.refreshPullRequestStatus(scratchThreadDir)).toBeNull();
+          yield* workspaceEntries.refresh(scratchRoot);
+          const scratchSearchError = yield* Effect.flip(WorkspaceSearchIndex.make(scratchRoot));
+          expect(scratchSearchError._tag).toBe("WorkspaceSearchIndexCreateFailed");
+          expect(yield* Ref.get(branchBroadcastEvents)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.vcsExecuteCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.vcsRemoteCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.vcsDetectCalls)).toEqual([]);
 
           // 2. Positive control: real authorized project git repo executes VCS/PR refresh, opens WorkspaceSearchIndex on demand, and retains telemetry cleanly
           const realProjectDir = yield* fs.makeTempDirectoryScoped({
@@ -733,6 +777,23 @@ describe("projectless Main de-ADE runtime behavior", () => {
           expect(
             (yield* Ref.get(runtime.counters.enrichmentCalls)).some((call) =>
               call.includes(realProjectDir),
+            ),
+          ).toBe(true);
+          const realProjectRealDir = yield* fs.realPath(realProjectDir);
+          const realStatusSnap = yield* Stream.runHead(
+            vcsBroadcaster.streamStatus({ cwd: realProjectDir, includeRemote: true }),
+          );
+          expect(Option.isSome(realStatusSnap)).toBe(true);
+          if (Option.isSome(realStatusSnap)) {
+            expect(realStatusSnap.value._tag).toBe("snapshot");
+            if (realStatusSnap.value._tag === "snapshot") {
+              expect(realStatusSnap.value.local.isRepo).toBe(true);
+              expect(realStatusSnap.value.local.refName).toBe("main");
+            }
+          }
+          expect(
+            (yield* Ref.get(branchBroadcastEvents)).some(
+              (event) => event.cwd === realProjectRealDir && event.refName === "main",
             ),
           ).toBe(true);
 

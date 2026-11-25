@@ -1,16 +1,30 @@
-import type { ProjectId } from "@exodus/contracts";
+import { ProjectId } from "@exodus/contracts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/exodus";
 
 import type { DiscoveredBotSkill } from "../bots/botSkills.ts";
 import { discoveredSkillsFromProviders, resolveBotSkills } from "../bots/botSkills.ts";
 import type { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
+
+export class ExecutionSkillDiscoveryError extends Schema.TaggedError<
+  ExecutionSkillDiscoveryError,
+  { readonly brand: unique symbol }
+>()("ExecutionSkillDiscoveryError", {
+  cwd: Schema.String,
+  projectId: Schema.NullOr(ProjectId),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `Failed to discover execution skills for ${this.cwd}.`;
+  }
+}
 
 export type CatalogSkill = {
   readonly id: SkillId;
@@ -80,10 +94,9 @@ export const discoverExecutionSkills = Effect.fn("ExodusExecution.discoverSkills
   if (projectId === null || instance.snapshotForCwd === undefined) return global;
   const workspace = yield* instance.snapshotForCwd(cwd).pipe(
     Effect.tapError((cause) => Effect.logWarning("Pi workspace skill discovery failed", cause)),
-    Effect.option,
+    Effect.mapError((cause) => new ExecutionSkillDiscoveryError({ cwd, projectId, cause })),
   );
-  if (Option.isNone(workspace)) return [];
-  const discovered = discoveredSkillsFromProviders([workspace.value], projectId, cwd);
+  const discovered = discoveredSkillsFromProviders([workspace], projectId, cwd);
   const byPath = new Map([...global, ...discovered].map((skill) => [skill.path, skill]));
   return [...byPath.values()];
 });
@@ -95,19 +108,37 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
     instances: ProviderInstanceRegistry["Service"] | undefined,
   ) {
     if (snapshot === undefined || snapshot.allowedSkillIds.length === 0) return [];
-    if (catalog.length > 0) return yield* resolveExecutionSkills(snapshot, catalog);
-    const instance = yield* (
-      instances?.getInstance(snapshot.modelSelection.instanceId) ?? Effect.undefined
-    );
-    const discovered = yield* discoverExecutionSkills(
-      instance,
-      snapshot.projectId,
-      snapshot.workspaceIdentity.cwd,
-    );
-    return yield* resolveExecutionSkills(
-      snapshot,
-      catalogSkillsFromDiscovered(discovered, snapshot.projectId),
-    );
+    const expectedIds = new Set(snapshot.allowedSkillIds);
+    const resolved = yield* Effect.gen(function* () {
+      if (catalog.length > 0) return yield* resolveExecutionSkills(snapshot, catalog);
+      const instance = yield* (
+        instances?.getInstance(snapshot.modelSelection.instanceId) ?? Effect.undefined
+      );
+      if (instance?.driverKind !== "pi" || !instance.enabled) {
+        return yield* new ExecutionSkillDiscoveryError({
+          cwd: snapshot.workspaceIdentity.cwd,
+          projectId: snapshot.projectId,
+          cause: `Provider instance ${snapshot.modelSelection.instanceId} is unavailable for skill resolution.`,
+        });
+      }
+      const discovered = yield* discoverExecutionSkills(
+        instance,
+        snapshot.projectId,
+        snapshot.workspaceIdentity.cwd,
+      );
+      return yield* resolveExecutionSkills(
+        snapshot,
+        catalogSkillsFromDiscovered(discovered, snapshot.projectId),
+      );
+    });
+    if (resolved.length < expectedIds.size) {
+      return yield* new ExecutionSkillDiscoveryError({
+        cwd: snapshot.workspaceIdentity.cwd,
+        projectId: snapshot.projectId,
+        cause: `Resolved ${resolved.length} of ${expectedIds.size} frozen execution skill(s) for snapshot ${snapshot.snapshotId}.`,
+      });
+    }
+    return resolved;
   },
 );
 

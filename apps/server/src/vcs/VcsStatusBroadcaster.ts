@@ -36,6 +36,7 @@ import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
+import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
 import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
@@ -51,55 +52,32 @@ const CHECKOUT_REFRESH_RETRY = Schedule.exponential(Duration.seconds(1)).pipe(
   ),
 );
 const MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH = 128;
+const bounded = (v: string) => v.slice(0, MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH);
 
-function boundedDiagnosticValue(value: string): string {
-  return value.slice(0, MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH);
+function readStringField(value: unknown, field: "_tag" | "operation"): string | undefined {
+  try {
+    if (typeof value !== "object" || value === null) return undefined;
+    const candidate = (value as Record<string, unknown>)[field];
+    return typeof candidate === "string" ? bounded(candidate) : undefined;
+  } catch {
+    return field === "_tag" ? "Uninspectable" : undefined;
+  }
 }
 
 function diagnosticValueTag(value: unknown): string {
+  const tag = readStringField(value, "_tag");
+  if (tag !== undefined) return tag;
   try {
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      "_tag" in value &&
-      typeof value._tag === "string"
-    ) {
-      return boundedDiagnosticValue(value._tag);
-    }
-    if (value instanceof Error) {
-      return boundedDiagnosticValue(value.name);
-    }
-    return typeof value;
+    return value instanceof Error ? bounded(value.name) : typeof value;
   } catch {
     return "Uninspectable";
   }
 }
 
-function diagnosticFailureOperation(value: unknown): string | undefined {
-  try {
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      "operation" in value &&
-      typeof value.operation === "string"
-    ) {
-      return boundedDiagnosticValue(value.operation);
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
-
-function addUniqueDiagnosticValue(values: Array<string>, value: string | undefined): void {
-  if (
-    value !== undefined &&
-    values.length < MAX_FAILURE_DIAGNOSTIC_VALUES &&
-    !values.includes(value)
-  ) {
-    values.push(value);
-  }
-}
+const addUniqueDiagnosticValue = (values: Array<string>, value: string | undefined) => {
+  if (value === undefined || values.length >= MAX_FAILURE_DIAGNOSTIC_VALUES) return;
+  if (!values.includes(value)) values.push(value);
+};
 
 function remoteRefreshFailureDiagnostics(cause: Cause.Cause<unknown>) {
   const failureTags: Array<string> = [];
@@ -113,7 +91,7 @@ function remoteRefreshFailureDiagnostics(cause: Cause.Cause<unknown>) {
     if (Cause.isFailReason(reason)) {
       failureCount += 1;
       addUniqueDiagnosticValue(failureTags, diagnosticValueTag(reason.error));
-      addUniqueDiagnosticValue(failureOperations, diagnosticFailureOperation(reason.error));
+      addUniqueDiagnosticValue(failureOperations, readStringField(reason.error, "operation"));
       continue;
     }
     if (Cause.isDieReason(reason)) {
@@ -264,6 +242,14 @@ export const make = Effect.gen(function* () {
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
+  const nonRepoStatus = mergeGitStatusParts(RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS, null);
+  const nonRepoSnapshot = {
+    _tag: "snapshot" as const,
+    local: RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS,
+    remote: null,
+  };
+  const isProjectless = (cwd: string) => RuntimePolicy.isProjectlessCwd(cwd, scopeServices);
   const changesPubSub = yield* Effect.acquireRelease(
     PubSub.unbounded<VcsStatusChange>(),
     (pubsub) => PubSub.shutdown(pubsub),
@@ -513,6 +499,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.getStatus",
   )(function* (input) {
     const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+    if (yield* isProjectless(cwd)) return nonRepoStatus;
     yield* acquireBranchChangesDemand(cwd);
     yield* getOrLoadLocalStatus(cwd);
     const cached = yield* getCachedStatus(cwd);
@@ -562,6 +549,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshLocalStatus",
   )(function* (rawCwd) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
+    if (yield* isProjectless(cwd)) return RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS;
     upstreamReads.delete(cwd);
     const local = yield* refreshLocalStatusCore(cwd);
     const cached = yield* getCachedStatus(cwd);
@@ -748,6 +736,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshStatus",
   )(function* (rawCwd, options) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
+    if (yield* isProjectless(cwd)) return nonRepoStatus;
     yield* acquireBranchChangesDemand(cwd);
     // Lets the client keep its cached branch list when refs and worktree paths match its last refresh.
     const withRefsDigest = (status: VcsStatusResult, refs: string | null) =>
@@ -779,6 +768,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshAfterCheckout",
   )(function* (rawCwd) {
     const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
+    if (yield* isProjectless(cwd)) return;
     const localDone = yield* Deferred.make<void>();
     // Owned by the broadcaster so a client disconnecting mid-switch still leaves status correct.
     yield* refreshLocalStatusCore(cwd).pipe(
@@ -793,6 +783,7 @@ export const make = Effect.gen(function* () {
   const refreshPullRequestStatus: VcsStatusBroadcaster["Service"]["refreshPullRequestStatus"] =
     Effect.fn("VcsStatusBroadcaster.refreshPullRequestStatus")(function* (rawCwd) {
       const cwd = yield* withFileSystem(normalizeCwd(rawCwd));
+      if (yield* isProjectless(cwd)) return null;
       return yield* withRemoteWriteLock(
         cwd,
         Effect.gen(function* () {
@@ -1190,6 +1181,7 @@ export const make = Effect.gen(function* () {
     Stream.unwrap(
       Effect.gen(function* () {
         const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+        if (yield* isProjectless(cwd)) return Stream.make(nonRepoSnapshot);
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             const previous = detailedSubscribers.get(cwd) ?? 0;
@@ -1239,6 +1231,7 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.refreshBranchStatus",
   )(function* (input) {
     const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+    if (yield* isProjectless(cwd)) return { refName: null, isRepo: false };
     if (!detailedSubscribers.has(cwd)) {
       const { refName, isRepo } = yield* refreshBranchStatusCore(cwd);
       return { refName, isRepo };
@@ -1261,6 +1254,7 @@ export const make = Effect.gen(function* () {
     Stream.unwrap(
       Effect.gen(function* () {
         const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
+        if (yield* isProjectless(cwd)) return Stream.make({ refName: null, isRepo: false });
         const subscription = yield* PubSub.subscribe(branchChangesPubSub);
         yield* Effect.acquireRelease(retainHeadWatcher(cwd), () => releaseHeadWatcher(cwd));
         const branch = yield* refreshBranchStatusCore(cwd);

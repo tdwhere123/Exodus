@@ -59,10 +59,13 @@ function compareAdoption(
   } else {
     const expected = new Set(expectedSkillIds);
     const adopted = new Set(observed.skillIds);
+    const allowed = new Set(snapshot.allowedSkillIds);
     if (
+      (snapshot.allowedSkillIds.length > 0 && expected.size === 0) ||
       observed.unmappedSkills?.length ||
       expected.size !== observed.skillIds.length ||
-      [...expected].some((id) => !adopted.has(id))
+      [...expected].some((id) => !adopted.has(id)) ||
+      [...adopted].some((id) => !allowed.has(id))
     ) {
       discrepancies.push("skills_mismatch");
     }
