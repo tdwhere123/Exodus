@@ -1,0 +1,223 @@
+import { EventId, type ProjectId } from "@exodus/contracts";
+import {
+  type AddRoomMemberResult,
+  type BotId,
+  type ConversationId,
+  type CreateRoomResult,
+  type DomainProjectionChange,
+  type RemoveRoomMemberResult,
+  type RequestId,
+  type Revision,
+  type Room,
+  type RoomId,
+  type RoomMember,
+} from "@exodus/contracts/exodus";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
+import {
+  type RoomStoreError,
+  addRoomMemberInTx,
+  changeRoomCoordinatorInTx,
+  createRoomInTx,
+  listRoomMembersInTx,
+  listRoomsInTx,
+  readRoomByConversationIdInTx,
+  readRoomByIdInTx,
+  renameRoomInTx,
+  removeRoomMemberInTx,
+  setRoomProjectInTx,
+} from "./roomStore.ts";
+
+export class RoomInternalFaultError extends Schema.TaggedError<
+  RoomInternalFaultError,
+  { readonly brand: unique symbol }
+>()("internal_fault", {}) {
+  override get message(): string {
+    return "Room persistence encountered an internal fault.";
+  }
+}
+
+export type RoomCrudError = RoomStoreError | RoomInternalFaultError;
+
+export class RoomCrudService extends Context.Service<
+  RoomCrudService,
+  {
+    readonly createRoom: (input: {
+      readonly name: string;
+      readonly coordinatorBotId?: BotId;
+      readonly memberBotIds?: ReadonlyArray<BotId>;
+      readonly projectId?: ProjectId | null;
+      readonly requestId?: RequestId | null;
+    }) => Effect.Effect<CreateRoomResult, RoomCrudError>;
+    readonly renameRoom: (input: {
+      readonly roomId: RoomId;
+      readonly name: string;
+      readonly expectedRevision: Revision;
+      readonly requestId?: RequestId | null;
+    }) => Effect.Effect<Room, RoomCrudError>;
+    readonly addMember: (input: {
+      readonly roomId: RoomId;
+      readonly botId: BotId;
+      readonly expectedRevision: Revision;
+      readonly requestId?: RequestId | null;
+    }) => Effect.Effect<AddRoomMemberResult, RoomCrudError>;
+    readonly removeMember: (input: {
+      readonly roomId: RoomId;
+      readonly botId: BotId;
+      readonly expectedRevision: Revision;
+      readonly successorCoordinatorBotId?: BotId;
+      readonly requestId?: RequestId | null;
+    }) => Effect.Effect<RemoveRoomMemberResult, RoomCrudError>;
+    readonly changeCoordinator: (input: {
+      readonly roomId: RoomId;
+      readonly coordinatorBotId: BotId;
+      readonly expectedRevision: Revision;
+      readonly requestId?: RequestId | null;
+    }) => Effect.Effect<Room, RoomCrudError>;
+    readonly setProject: (input: {
+      readonly roomId: RoomId;
+      readonly projectId: ProjectId | null;
+      readonly expectedRevision: Revision;
+      readonly requestId?: RequestId | null;
+    }) => Effect.Effect<Room, RoomCrudError>;
+    readonly getRoom: (roomId: RoomId) => Effect.Effect<Room | undefined, RoomInternalFaultError>;
+    readonly getRoomByConversationId: (
+      conversationId: ConversationId,
+    ) => Effect.Effect<Room | undefined, RoomInternalFaultError>;
+    readonly listRooms: () => Effect.Effect<ReadonlyArray<Room>, RoomInternalFaultError>;
+    readonly listMembers: (
+      roomId: RoomId,
+      options?: { readonly includeRemoved?: boolean },
+    ) => Effect.Effect<ReadonlyArray<RoomMember>, RoomInternalFaultError>;
+  }
+>()("@exodus/server/exodus/rooms/crud/roomCrudService") {}
+
+function mapSqlError(error: RoomCrudError | SqlError): RoomCrudError {
+  return typeof error === "object" && error !== null && "_tag" in error && error._tag === "SqlError"
+    ? new RoomInternalFaultError({})
+    : (error as RoomCrudError);
+}
+
+function makeCommitWrite(sql: SqlClient.SqlClient, events: OrchestrationEventStore["Service"]) {
+  return <A, E extends RoomCrudError>(
+    requestId: RequestId | null,
+    runWrite: Effect.Effect<
+      { readonly value: A; readonly changes: ReadonlyArray<DomainProjectionChange> },
+      E | SqlError,
+      SqlClient.SqlClient
+    >,
+  ): Effect.Effect<A, RoomCrudError> =>
+    Effect.uninterruptibleMask((restore) =>
+      sql
+        .withTransaction(
+          restore(
+            Effect.gen(function* () {
+              const committed = yield* runWrite;
+              if (committed.changes.length > 0) {
+                const occurredAt = DateTime.formatIso(yield* DateTime.now);
+                yield* events
+                  .appendExodusEvents(
+                    committed.changes.map((change) => ({
+                      eventId: EventId.make(uuidV4Unsafe()),
+                      requestId,
+                      occurredAt,
+                      change,
+                    })),
+                  )
+                  .pipe(Effect.mapError(() => new RoomInternalFaultError({})));
+              }
+              return committed;
+            }),
+          ),
+        )
+        .pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.tap(({ changes }) =>
+            changes.length > 0 ? events.notifyExodusCommitted : Effect.void,
+          ),
+          Effect.map(({ value }) => value),
+          Effect.mapError(mapSqlError),
+        ),
+    );
+}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* OrchestrationEventStore;
+  const commitWrite = makeCommitWrite(sql, events);
+
+  const runRead = <A>(effect: Effect.Effect<A, SqlError, SqlClient.SqlClient>) =>
+    sql.withTransaction(effect).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(() => new RoomInternalFaultError({})),
+    );
+
+  return RoomCrudService.of({
+    createRoom: Effect.fn("RoomCrudService.createRoom")((input) =>
+      commitWrite(
+        input.requestId ?? null,
+        createRoomInTx(input).pipe(
+          Effect.map(({ result, changes }) => ({ value: result, changes })),
+        ),
+      ),
+    ),
+    renameRoom: Effect.fn("RoomCrudService.renameRoom")((input) =>
+      commitWrite(
+        input.requestId ?? null,
+        renameRoomInTx(input).pipe(Effect.map(({ room, changes }) => ({ value: room, changes }))),
+      ),
+    ),
+    addMember: Effect.fn("RoomCrudService.addMember")((input) =>
+      commitWrite(
+        input.requestId ?? null,
+        addRoomMemberInTx(input).pipe(
+          Effect.map(({ result, changes }) => ({ value: result, changes })),
+        ),
+      ),
+    ),
+    removeMember: Effect.fn("RoomCrudService.removeMember")((input) =>
+      commitWrite(
+        input.requestId ?? null,
+        removeRoomMemberInTx(input).pipe(
+          Effect.map(({ result, changes }) => ({ value: result, changes })),
+        ),
+      ),
+    ),
+    changeCoordinator: Effect.fn("RoomCrudService.changeCoordinator")((input) =>
+      commitWrite(
+        input.requestId ?? null,
+        changeRoomCoordinatorInTx(input).pipe(
+          Effect.map(({ room, changes }) => ({ value: room, changes })),
+        ),
+      ),
+    ),
+    setProject: Effect.fn("RoomCrudService.setProject")((input) =>
+      commitWrite(
+        input.requestId ?? null,
+        setRoomProjectInTx(input).pipe(
+          Effect.map(({ room, changes }) => ({ value: room, changes })),
+        ),
+      ),
+    ),
+    getRoom: Effect.fn("RoomCrudService.getRoom")((roomId) => runRead(readRoomByIdInTx(roomId))),
+    getRoomByConversationId: Effect.fn("RoomCrudService.getRoomByConversationId")(
+      (conversationId) => runRead(readRoomByConversationIdInTx(conversationId)),
+    ),
+    listRooms: Effect.fn("RoomCrudService.listRooms")(() => runRead(listRoomsInTx())),
+    listMembers: Effect.fn("RoomCrudService.listMembers")((roomId, options) =>
+      runRead(listRoomMembersInTx(roomId, options)),
+    ),
+  });
+});
+
+export const layer = Layer.effect(RoomCrudService, make);

@@ -323,7 +323,44 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
         (source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
          author_kind, author_bot_id, revision, digest, publication_status, created_at)
       VALUES ('source:work:1', 'restricted_work', 'work:1', 'work_artifact', 'work:1', 'result.md',
-              'bot', 'bot:001', 1, 'digest-work-1', 'committed', ${now})
+              'bot', 'bot:001', 1, 'digest-work-1', 'committed', ${now}),
+             ('source:room:1', 'room', 'room:1', 'room_message', 'room:1', 'room-msg:1',
+              'user', NULL, 1, 'digest-room-1', 'committed', ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_rooms
+        (room_id, conversation_id, name, coordinator_bot_id, project_id,
+         next_seq, revision, created_at, updated_at)
+      VALUES ('room:1', 'room:conversation', 'Architecture Room', 'bot:001', 'project:1',
+              2, 1, ${now}, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_room_members
+        (room_id, bot_id, status, revision, joined_at, removed_at, updated_at)
+      VALUES ('room:1', 'bot:001', 'active', 1, ${now}, NULL, ${now})
+    `;
+    yield* sql`
+      INSERT INTO exodus_room_messages
+        (message_id, room_id, seq, author_kind, author_bot_id, source_id, revision,
+         publication_status, reply_to_message_id, mentions_json, body_text,
+         native_thread_id, native_run_id, native_message_id, created_at, updated_at)
+      VALUES ('room-msg:1', 'room:1', 1, 'user', NULL, 'source:room:1', 1,
+              'committed', NULL, '[{"kind":"bot","botId":"bot:001"}]', 'Review plan',
+              NULL, NULL, NULL, ${now}, ${now})
+    `;
+    const roomFrozenInput = JSON.stringify({
+      bindingGeneration: 1,
+      modelSelection: { instanceId: "pi", model: "anthropic/claude-sonnet", effort: "high" },
+      sources: [{ sourceId: "source:room:1", revision: 1 }],
+    });
+    yield* sql`
+      INSERT INTO exodus_recipient_deliveries
+        (delivery_id, room_id, message_id, message_revision, recipient_bot_id, binding_id,
+         binding_generation, command_id, status, frozen_input_json, native_thread_id,
+         native_run_id, error_code, error_message, retry_count, version, created_at, updated_at)
+      VALUES ('room-delivery:1', 'room:1', 'room-msg:1', 1, 'bot:001', 'binding:member',
+              1, 'cmd:room:1', 'native_accepted', ${roomFrozenInput}, 'thread:member',
+              'run:room:1', NULL, NULL, 0, 2, ${now}, ${now})
     `;
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -442,6 +479,71 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
         skillId: "pi_global:/skills/review/SKILL.md",
         enabled: false,
         version: 1,
+        updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.rooms ?? [])).toEqual([
+      {
+        roomId: "room:1",
+        conversationId: "room:conversation",
+        name: "Architecture Room",
+        coordinatorBotId: "bot:001",
+        projectId: "project:1",
+        nextSeq: 2,
+        revision: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.roomMembers ?? [])).toEqual([
+      {
+        roomId: "room:1",
+        botId: "bot:001",
+        status: "active",
+        revision: 1,
+        joinedAt: now,
+        removedAt: null,
+        updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.roomMessages ?? [])).toEqual([
+      {
+        messageId: "room-msg:1",
+        roomId: "room:1",
+        seq: 1,
+        author: { kind: "user" },
+        sourceId: "source:room:1",
+        revision: 1,
+        publicationStatus: "committed",
+        replyToMessageId: null,
+        mentions: [{ kind: "bot", botId: "bot:001" }],
+        bodyText: "Review plan",
+        nativeSource: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.recipientDeliveries ?? [])).toEqual([
+      {
+        deliveryId: "room-delivery:1",
+        roomId: "room:1",
+        messageId: "room-msg:1",
+        messageRevision: 1,
+        recipientBotId: "bot:001",
+        bindingId: "binding:member",
+        frozenInput: {
+          bindingGeneration: 1,
+          modelSelection: { instanceId: "pi", model: "anthropic/claude-sonnet", effort: "high" },
+          sources: [{ sourceId: "source:room:1", revision: 1 }],
+        },
+        commandId: "cmd:room:1",
+        status: "native_accepted",
+        nativeAcceptance: { threadId: "thread:member", runId: "run:room:1" },
+        errorCode: null,
+        errorMessage: null,
+        retryCount: 0,
+        version: 2,
+        createdAt: now,
         updatedAt: now,
       },
     ]);
