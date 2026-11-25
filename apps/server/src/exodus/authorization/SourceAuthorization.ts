@@ -1,6 +1,7 @@
 import type { ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import {
+  CreateBotsToolName,
   ExecutionCallerContext,
   type AuthorizationDecision,
   type AuthorizationDenyReason,
@@ -12,6 +13,7 @@ import {
   type ThreadOrProjectTarget,
   type ToolId,
 } from "@exodus/contracts/exodus";
+import { canonicalizeToolId } from "@exodus/provider-pi/server/toolCeiling";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -42,6 +44,8 @@ type LiveCaller = {
   readonly caller: ExecutionCallerContext;
   readonly status: string;
   readonly lifecycle: string;
+  readonly isMain: number;
+  readonly deletionBarrierAt: string | null;
 };
 
 type CallerRow = {
@@ -54,6 +58,8 @@ type CallerRow = {
   readonly threadId: string;
   readonly status: string;
   readonly lifecycle: string;
+  readonly isMain: number;
+  readonly deletionBarrierAt: string | null;
 };
 
 const loadLiveCaller = Effect.fn("ExodusSourceAuthorization.loadLiveCaller")(function* (
@@ -61,11 +67,13 @@ const loadLiveCaller = Effect.fn("ExodusSourceAuthorization.loadLiveCaller")(fun
 ) {
   const row = rows[0];
   if (row === undefined) return undefined;
-  const { status, lifecycle, ...identity } = row;
+  const { status, lifecycle, isMain, deletionBarrierAt, ...identity } = row;
   return {
     caller: yield* decodeCaller(identity).pipe(Effect.orDie),
     status,
     lifecycle,
+    isMain,
+    deletionBarrierAt,
   } satisfies LiveCaller;
 });
 
@@ -75,7 +83,7 @@ const loadLiveCallerByBinding = Effect.fn("ExodusSourceAuthorization.loadLiveCal
     const rows = yield* sql<CallerRow>`
       SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
              b.kind, b.generation, b.project_id AS projectId, b.thread_id AS threadId,
-             b.status, bot.lifecycle
+             b.status, bot.lifecycle, bot.is_main AS isMain, bot.deletion_barrier_at AS deletionBarrierAt
       FROM exodus_execution_bindings AS b
       JOIN exodus_bots AS bot ON bot.bot_id = b.bot_id
       WHERE b.binding_id = ${bindingId}
@@ -90,7 +98,7 @@ const loadLiveCallerByThread = Effect.fn("ExodusSourceAuthorization.loadLiveCall
     const rows = yield* sql<CallerRow>`
       SELECT b.binding_id AS bindingId, b.conversation_id AS conversationId, b.bot_id AS botId,
              b.kind, b.generation, b.project_id AS projectId, b.thread_id AS threadId,
-             b.status, bot.lifecycle
+             b.status, bot.lifecycle, bot.is_main AS isMain, bot.deletion_barrier_at AS deletionBarrierAt
       FROM exodus_execution_bindings AS b
       JOIN exodus_bots AS bot ON bot.bot_id = b.bot_id
       WHERE b.thread_id = ${threadId}
@@ -403,7 +411,17 @@ const make = Effect.gen(function* () {
           const snapshot = yield* readExecutionSnapshot({ runId: credential.execution.runId }).pipe(
             Effect.catchTags({ SchemaError: asFault }),
           );
-          return snapshot?.allowedToolIds;
+          const tools = snapshot?.allowedToolIds;
+          const createBotsId = canonicalizeToolId(CreateBotsToolName);
+          if (tools === undefined || !tools.some((id) => canonicalizeToolId(id) === createBotsId)) {
+            return tools;
+          }
+          const live = yield* loadLiveCallerByBinding(credential.execution.bindingId);
+          return live?.isMain === 1 &&
+            live.deletionBarrierAt === null &&
+            live.caller.kind !== "ephemeral_worker"
+            ? tools
+            : tools.filter((id) => canonicalizeToolId(id) !== createBotsId);
         }),
       ).pipe(NodeSqliteClient.readOnly),
     ),

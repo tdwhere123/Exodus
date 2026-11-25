@@ -42,7 +42,7 @@ import {
 import { recordProviderExecutionAdoption } from "../../exodus/runtime/executionAdoption.ts";
 import {
   ExecutionSkillCatalog,
-  resolveExecutionSkills,
+  resolveFrozenExecutionSkills,
 } from "../../exodus/runtime/skillResolution.ts";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 import { StartValidationFailure } from "@exodus/contracts/exodus";
@@ -925,13 +925,14 @@ export const layer: Layer.Layer<
         return yield* resolvedPolicy.failure;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
-      const skills =
-        snapshot === undefined
-          ? []
-          : yield* resolveExecutionSkills(snapshot, skillCatalog).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-            );
+      const skills = yield* resolveFrozenExecutionSkills(
+        snapshot,
+        skillCatalog,
+        Option.getOrUndefined(instances),
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
@@ -1725,7 +1726,10 @@ export const layer: Layer.Layer<
         if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
         // Another client is still writing to the native thread, or the provider may have
         // resumed it without answering. A fresh session would split the conversation.
-        if (resumed._tag === "Failure" && resumed.failure._tag === "ProviderAdapterThreadInUseError") {
+        if (
+          resumed._tag === "Failure" &&
+          resumed.failure._tag === "ProviderAdapterThreadInUseError"
+        ) {
           return yield* loadFromProvider(Effect.fail(resumed.failure));
         }
 

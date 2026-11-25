@@ -19,6 +19,7 @@ export const BatchCreateBotsCommand = "bot.batchCreate";
 export const RetryFailedBotBatchCommand = "bot.batchRetryFailed";
 export const SetBotSkillEnabledCommand = "bot.setSkillEnabled";
 export const SetBotSkillsConfigCommand = "bot.setSkillsConfig";
+export const CreateBotsToolName = "exodus_create_bots";
 
 export const BotUserCommands = [
   CreateBotCommand,

@@ -7,6 +7,7 @@ import {
   RunId,
 } from "@exodus/contracts";
 import {
+  CreateBotsToolName,
   personaSelfWriteCeilingId,
   SourceId,
   UpdateSelfAgreementToolName,
@@ -42,6 +43,7 @@ import {
   workerCaller,
 } from "../authorization/Authorization.testkit.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { BotService } from "../bots/BotService.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import {
   initializeMcp,
@@ -62,6 +64,7 @@ const toolkits = Layer.mergeAll(
   McpHttpServer.layerExodusToolkit,
   McpHttpServer.layerToolSearch,
 ).pipe(
+  Layer.provide(Layer.mock(BotService)({})),
   Layer.provide(
     Layer.mock(ThreadManagement.ThreadManagementService)({
       getThreadShell: (id) =>
@@ -152,7 +155,9 @@ it.live("commits one concurrent habit write and returns conflict with latest to 
     const mainSession = yield* initializeMcp(mainConfig);
     const roomSession = yield* initializeMcp(roomConfig);
     const listed = yield* mcpRequest(mainConfig, "tools/list", {}, mainSession);
-    expect(listedNames(yield* Effect.promise(() => listed.text()))).toEqual(
+    const names = listedNames(yield* Effect.promise(() => listed.text()));
+    expect(names).not.toContain(CreateBotsToolName);
+    expect(names).toEqual(
       expect.arrayContaining([UpdateSelfAgreementToolName, UpdateSelfHabitsToolName]),
     );
     const [first, second] = yield* Effect.all(

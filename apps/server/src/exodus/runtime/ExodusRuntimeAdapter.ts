@@ -54,12 +54,14 @@ import {
   cleanupMainScratchFolder,
   type PreparedMainSend,
   prepareMainSend,
+  resolveMainAllowedToolIds,
 } from "../main/mainSendPreflight.ts";
 import {
   hasActiveProjectGrantInTx,
   insertLazyMainBindingInTx,
   readCurrentMainBindingInTx,
 } from "../main/mainStore.ts";
+import { publishMainUserMessage } from "../sources/mainMessageSources.ts";
 import { type ExecutionSnapshotAdmission } from "./executionSnapshots.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
 import { ExecutionSkillCatalog } from "./skillResolution.ts";
@@ -229,6 +231,14 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
     bindingCreated = true;
   }
 
+  yield* publishMainUserMessage({
+    botId: bot.botId,
+    threadId: prep.targetThreadId,
+    messageId,
+    text: payload.text,
+    createdAt: nowIso,
+  });
+
   const snapshotId =
     prep.steeredTargetSnapshot?.snapshotId ?? ExecutionSnapshotId.make(`snap-${uuidV4Unsafe()}`);
   const snapshot: ExecutionSnapshotAdmission | undefined =
@@ -243,7 +253,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           t3ThreadId: prep.targetThreadId,
           workspaceIdentity: prep.workspaceIdentity,
           modelSelection: prep.modelSelection,
-          allowedToolIds: [...prep.allowedToolIds],
+          allowedToolIds: resolveMainAllowedToolIds(prep.targetProjectId, bot.isMain),
           toolPolicyRevision: 1 as Revision,
           allowedSkillIds: [...prep.allowedSkillIds],
           createdAt: nowIso,
@@ -317,8 +327,9 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   );
 });
 
-export const makeExodusRuntimeAdapterFromAmbient = Effect.fn("ExodusRuntimeAdapter.make")(
-  function* () {
+export const layer = Layer.effect(
+  ExodusRuntimeAdapter,
+  Effect.gen(function* () {
     const services = yield* collectAmbientServices();
     const controlDeps: MainControlDeps = {
       sql: services.sql,
@@ -381,7 +392,5 @@ export const makeExodusRuntimeAdapterFromAmbient = Effect.fn("ExodusRuntimeAdapt
       promoteMainQueuedItemToSteer: controls.promoteMainQueuedItemToSteer,
       dispatchMainCommand,
     });
-  },
+  }).pipe(Effect.withSpan("ExodusRuntimeAdapter.make")),
 );
-
-export const layer = Layer.effect(ExodusRuntimeAdapter, makeExodusRuntimeAdapterFromAmbient());

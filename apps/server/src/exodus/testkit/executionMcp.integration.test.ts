@@ -609,11 +609,17 @@ it.live(
         hasMore: false,
         earlierPosition: null,
       });
+      const [original] = yield* sql<{ readonly payload_json: string }>`
+        SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${sourceId}
+      `;
+      expect(original).toBeDefined();
       yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = 'invalid-json'
         WHERE thread_id = ${sourceId}`;
       const unreadable = yield* read;
       expect(unreadable).toContain("The operation could not be completed.");
       expect(unreadable).not.toContain(sourceId);
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${original!.payload_json}
+        WHERE thread_id = ${sourceId}`;
       const olderId = ThreadId.make("thread:authorized-older-ancestor");
       const olderRun = RunId.make("authorized-older-run");
       yield* store.apply({

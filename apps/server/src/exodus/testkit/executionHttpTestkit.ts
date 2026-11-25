@@ -7,6 +7,7 @@ import {
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
   EXECUTION_CONTEXT_PATH,
+  MCP_TOOL_EXPOSURE_HEADER,
   type McpProviderSessionConfig,
 } from "@exodus/provider-core/server/mcpSession";
 import {
@@ -48,6 +49,7 @@ export const mcpRequest = Effect.fn("ExecutionMcpFixture.request")(function* (
   method: string,
   params: object,
   sessionId?: string,
+  exposure?: "deferred",
 ) {
   const body = yield* encodeRequest({ jsonrpc: "2.0", id: 1, method, params });
   return yield* Effect.promise(() =>
@@ -59,6 +61,7 @@ export const mcpRequest = Effect.fn("ExecutionMcpFixture.request")(function* (
         "content-type": "application/json",
         "mcp-protocol-version": "2025-06-18",
         ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
+        ...(exposure === undefined ? {} : { [MCP_TOOL_EXPOSURE_HEADER]: exposure }),
       },
       body,
     }),
