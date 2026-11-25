@@ -1,13 +1,26 @@
-import { EnvironmentId, OrchestratorMcpFailure } from "@exodus/contracts";
+import { EnvironmentId, OrchestratorMcpFailure, type PeerLink } from "@exodus/contracts";
+import { BotId } from "@exodus/contracts/exodus";
 import { assert, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import {
+  botId,
+  grantProject,
+  insertBot,
+  layer as authorization,
+  projectA,
+  projectB,
+  revokeProject,
+} from "../exodus/authorization/Authorization.testkit.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
 
 const isFailure = Schema.is(OrchestratorMcpFailure);
@@ -20,7 +33,11 @@ interface Call {
 }
 
 /** The other environment, played by the test: each tool answers from a list, in order. */
-const peer = (answers: Record<string, ReadonlyArray<unknown>>, enabled = true) => {
+const peer = (
+  answers: Record<string, ReadonlyArray<unknown>>,
+  enabled = true,
+  link: Partial<PeerLink> | null = {},
+) => {
   const calls: Array<Call> = [];
   const left = new Map(Object.entries(answers).map(([tool, list]) => [tool, [...list]]));
   const layer = Layer.merge(
@@ -40,7 +57,25 @@ const peer = (answers: Record<string, ReadonlyArray<unknown>>, enabled = true) =
           }),
       }),
     ),
-    Layer.mock(PeerLinks.PeerLinks)({ enabled: Effect.succeed(enabled) }),
+    Layer.mock(PeerLinks.PeerLinks)({
+      enabled: Effect.succeed(enabled),
+      get: (environmentId) =>
+        Effect.succeed(
+          link === null
+            ? Option.none()
+            : Option.some({
+                environmentId,
+                label: "Peer",
+                urls: ["https://example.test"],
+                access: "full-access",
+                linkedAt: DateTime.makeUnsafe(0),
+                expiresAt: DateTime.makeUnsafe("2100-01-01T00:00:00.000Z"),
+                lastReachedAt: null,
+                lastError: null,
+                ...link,
+              }),
+        ),
+    }),
   );
   return { calls, layer };
 };
@@ -148,6 +183,60 @@ it.effect("does not start anything while linked environments is off", () =>
     assert.match(error.reason, /Linked environments is off/);
     assert.deepStrictEqual(there.calls, []);
   }),
+);
+
+it.effect.each([
+  ["unlinked", null, /not linked/],
+  ["expired", { expiresAt: DateTime.makeUnsafe(0) }, /expired/],
+  ["read-only", { access: "read-only" }, /requires full-access/],
+] as const)("rejects a %s peer before any MCP request", ([, link, expected]) =>
+  Effect.gen(function* () {
+    const there = peer({}, true, link);
+    const error = yield* Effect.flatMap(WorkflowAgentLinks.make, (links) =>
+      links.start(input, "env-b", "workflow:k", EnvironmentId.make("env-a")),
+    ).pipe(Effect.provide(there.layer), Effect.flip);
+    assert.match(error.reason, expected);
+    assert.deepStrictEqual(there.calls, []);
+  }),
+);
+
+it.effect("checks live Bot grants and scope before any remote dispatch", () =>
+  Effect.gen(function* () {
+    const there = peer({ exodus_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }] });
+    const sql = yield* SqlClient.SqlClient;
+    yield* insertBot(botId);
+    const archived = BotId.make("archived-bot");
+    const deleted = BotId.make("deleted-bot");
+    yield* insertBot(archived, "archived");
+    yield* insertBot(deleted, "deleted");
+    assert.equal((yield* grantProject("grant-remote")).outcome.kind, "success");
+    const links = yield* WorkflowAgentLinks.make.pipe(Effect.provide(there.layer));
+    const scoped = { ...input, project: projectA, botId, allowedProjectIds: [projectA] };
+    const start = (options: Parameters<typeof links.start>[0]) =>
+      links.start(options, "env-b", "workflow:k", EnvironmentId.make("env-a"));
+    for (const [options, expected] of [
+      [{ ...scoped, project: projectB }, /outside.*authorized scope/],
+      [{ ...scoped, botId: undefined }, /requires an explicitly assigned Bot/],
+      [{ ...scoped, project: "/unproven/path" }, /explicitly authorized project ID/],
+      [{ ...scoped, thread: "thread-1" }, /explicitly authorized project ID/],
+      [{ ...scoped, thread: "thread-1", launch: { runtimeMode: "auto" } }, /keeps how it started/],
+      [{ ...scoped, botId: archived }, /no longer active/],
+      [{ ...scoped, botId: deleted }, /no longer active/],
+    ] as const) {
+      const error = yield* start(options).pipe(Effect.flip);
+      assert.match(error.reason, expected);
+    }
+    assert.deepStrictEqual(there.calls, []);
+    assert.equal((yield* start(scoped)).turnId, "turn-1");
+    assert.equal(there.calls.length, 1);
+    assert.equal((yield* revokeProject("revoke-remote")).outcome.kind, "success");
+    assert.match((yield* start(scoped).pipe(Effect.flip)).reason, /no active grant/);
+    assert.equal(there.calls.length, 1);
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM exodus_bot_project_grants WHERE status = 'revoked'`,
+      1,
+    );
+  }).pipe(Effect.provide(authorization)),
 );
 
 it.effect("waits in pieces, rides out a dropped route, and returns the output and reply", () =>

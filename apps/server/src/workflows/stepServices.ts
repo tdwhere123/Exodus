@@ -1,25 +1,313 @@
-// What a step's own code may use besides plain Effect: state shared between runs, and a way to
-// wake a run that waits. Both touch the world, so they are for inside `step` and `onEnd`.
+// Host services for workflow runs, trigger observations, and their steps.
+import { ProjectId } from "@exodus/contracts";
+import {
+  EntityVersion,
+  ObservationDeliveryId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
-import type * as Duration from "effect/Duration";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { checkOptions } from "./options.ts";
+import {
+  createSubscriptionInTx,
+  readCursorInTx,
+  recordDeliveryInTx,
+  recordObservationFactInTx,
+  upsertCursorInTx,
+} from "../exodus/observation/observationStore.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
+import { checkOptions, isProjectPath } from "./options.ts";
 import { type StepReferences, stepReferences } from "./runReferences.ts";
-import { WorkflowForge } from "./WorkflowForge.ts";
-import type { WorkflowError, WorkflowInputError } from "./Workflows.ts";
+import type { OpenedTrigger, ScheduleTrigger, WebhookTrigger } from "./triggers.ts";
+import { WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
+import {
+  WorkflowForge,
+  WorkflowForgeWriteScope,
+  type WorkflowWriteScope,
+} from "./WorkflowForge.ts";
+import { type WorkflowError, WorkflowInputError } from "./Workflows.ts";
 import type {
   RunParent,
   SignalAddress,
+  TriggerCoverageMode,
+  TriggerCursorCoverageInput,
   WorkflowRunStatus,
   WorkflowStore,
 } from "./WorkflowStore.ts";
+
+type ObservedTrigger = ScheduleTrigger | WebhookTrigger | OpenedTrigger;
+
+interface TriggerFact {
+  readonly key: string;
+  readonly occurredAt: string;
+  readonly title: string;
+  readonly payload: Schema.Json;
+}
+
+const triggerTarget = (workflow: string, trigger: ObservedTrigger) =>
+  JSON.stringify([workflow, trigger.kind, trigger.kind === "webhook" ? trigger.name : trigger.id]);
+const triggerSubscription = (target: string, projectId: ProjectId | null) =>
+  ObservationSubscriptionId.make(JSON.stringify([target, projectId]));
+
+interface TriggerRunScope extends WorkflowWriteScope {
+  readonly requiresBot: boolean;
+}
+
+export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting")(function* (
+  store: WorkflowStore["Service"],
+  definitions: ReadonlyMap<string, { readonly triggers: ReadonlyArray<ObservedTrigger> }>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const projects = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProjectService.ProjectService),
+  );
+  const enabled =
+    (yield* sql`
+    SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'exodus_observation_subscriptions'
+  `).length > 0;
+  const projectIdOf = Effect.fn("WorkflowTriggers.projectId")(function* (project: string) {
+    if (!isProjectPath(project)) return ProjectId.make(project);
+    const found =
+      projects === undefined ? Option.none() : yield* projects.getByWorkspaceRoot(project);
+    return Option.isSome(found) && found.value.deletedAt === null ? found.value.id : undefined;
+  });
+  const runScope = Effect.fn("WorkflowTriggers.runScope")(function* (
+    runId: string,
+  ): Effect.fn.Return<TriggerRunScope> {
+    const row = yield* store.run(runId);
+    if (row === undefined || row.idempotency_key.startsWith("hook:"))
+      return { allowedProjectIds: [], requiresBot: true };
+    const key = row.idempotency_key;
+    if (!key.startsWith("trigger:")) return { requiresBot: false };
+    const trigger = definitions
+      .get(row.engine_tag)
+      ?.triggers.find(
+        (candidate) =>
+          candidate.kind !== "webhook" &&
+          key.startsWith(`trigger:${row.workflow}/${candidate.id}:`),
+      );
+    if (trigger?.kind === "schedule") return { requiresBot: true };
+    const projectId =
+      trigger !== undefined && "project" in trigger
+        ? yield* projectIdOf(trigger.project).pipe(Effect.orElseSucceed(() => undefined))
+        : undefined;
+    return { allowedProjectIds: projectId === undefined ? [] : [projectId], requiresBot: true };
+  });
+
+  const record = Effect.fn("WorkflowTriggers.recordObservation")(function* (
+    workflow: string,
+    trigger: ObservedTrigger,
+    coverage: TriggerCursorCoverageInput,
+    fact?: TriggerFact,
+  ) {
+    if (!enabled) return undefined;
+    const projectId = "project" in trigger ? yield* projectIdOf(trigger.project) : null;
+    if (projectId === undefined) {
+      return yield* new WorkflowInputError({
+        problem: "The workflow trigger's project could not be resolved.",
+      });
+    }
+    const targetKey = triggerTarget(workflow, trigger);
+    const subscriptionId = triggerSubscription(targetKey, projectId);
+    const sourceKind =
+      trigger.kind === "issues"
+        ? "issue"
+        : trigger.kind === "pullRequests"
+          ? "pull_request"
+          : trigger.kind;
+    const receivedAt = coverage.updatedAt;
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const [stored] = yield* sql<{ status: string; version: EntityVersion }>`
+        SELECT status, version FROM exodus_observation_subscriptions
+        WHERE subscription_id = ${subscriptionId}
+      `;
+          const subscription =
+            stored ??
+            (yield* createSubscriptionInTx({
+              subscriptionId,
+              sourceKind,
+              targetKey,
+              credentialScopeKey: projectId === null ? "workflow" : `project:${projectId}`,
+              filterDigest: targetKey,
+              ownerKind: projectId === null ? "user_private" : "project",
+              ownerId: projectId ?? "user",
+              projectId,
+              exclusiveBotId: null,
+              schedule:
+                trigger.kind === "schedule"
+                  ? {
+                      ...trigger.schedule,
+                      ...("weekdays" in trigger.schedule && trigger.schedule.weekdays !== undefined
+                        ? { weekdays: [...trigger.schedule.weekdays] }
+                        : {}),
+                    }
+                  : null,
+              // The workflow sweep already owns due processing for this subscription.
+              nextDueAt: null,
+              status: "active",
+              createdAt: receivedAt,
+              updatedAt: receivedAt,
+            }));
+          if (subscription.status !== "active") {
+            return yield* new WorkflowInputError({
+              problem: "The workflow observation subscription is inactive.",
+            });
+          }
+          const existing = yield* readCursorInTx(subscriptionId);
+          const cursor = {
+            expectedVersion: existing?.version ?? null,
+            cursorValue: coverage.watermarkAt,
+            coverageMode: coverage.coverageMode,
+            coveredFromAt: coverage.coveredFromAt,
+            coveredThroughAt: coverage.coveredToAt,
+            gapReason: coverage.gapReason,
+            lastSyncAt: receivedAt,
+          };
+          const saveCursor = upsertCursorInTx({
+            ...cursor,
+            subscriptionId,
+            expectedSubscriptionVersion: subscription.version,
+          });
+          if (fact === undefined) {
+            yield* saveCursor;
+            return undefined;
+          }
+          const result = yield* recordObservationFactInTx({
+            subscriptionId,
+            expectedSubscriptionVersion: subscription.version,
+            cursor,
+            dedupeKey: fact.key,
+            occurredAt: fact.occurredAt,
+            receivedAt,
+            relayReceivedAt: null,
+            summaryTitle: fact.title.trim().slice(0, 256) || "Workflow trigger",
+            payload: fact.payload,
+            createdAt: receivedAt,
+          });
+          if (result.kind === "duplicate" && trigger.kind !== "webhook") yield* saveCursor;
+          return result.event;
+        }),
+      )
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(SqlClient.SafeIntegers, false),
+      );
+  });
+
+  const admitDelivery = Effect.fn("WorkflowTriggers.admitDelivery")(function* (
+    event: NonNullable<Effect.Success<ReturnType<typeof record>>>,
+    runId: string,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const [active] = yield* sql`
+      SELECT 1 FROM exodus_observation_subscriptions
+      WHERE subscription_id = ${event.subscriptionId} AND status = 'active'
+    `;
+    if (active === undefined) {
+      return yield* new WorkflowInputError({
+        problem: "The workflow observation subscription is inactive.",
+      });
+    }
+    const now = DateTime.formatIso(yield* DateTime.now);
+    yield* recordDeliveryInTx({
+      deliveryId: ObservationDeliveryId.make(`${event.eventId}:workflow`),
+      subscriptionId: event.subscriptionId,
+      ruleId: null,
+      channel: "deterministic_execution",
+      coalesceKey: event.dedupeKey,
+      eventIds: [event.eventId],
+      sourceRefs: [event.sourceRef],
+      status: "admitted",
+      executionRef: runId,
+      reason: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+  const recordPolled = (...args: Parameters<typeof record>) =>
+    record(...args).pipe(
+      Effect.as(true),
+      Effect.catch((error) =>
+        Effect.as(
+          Effect.logWarning("Could not record a workflow trigger observation", {
+            workflow: args[0],
+            error,
+          }),
+          false,
+        ),
+      ),
+    );
+  return { record, recordPolled, admitDelivery, runScope };
+});
+
+export const scheduleCursorCoverage = (
+  schedule: ScheduleTrigger["schedule"],
+  now: DateTime.Zoned,
+  due: string | undefined,
+  missedFixed: boolean,
+): { readonly nextUtc: string; readonly coverage: TriggerCursorCoverageInput } | undefined => {
+  const next = nextScheduledRunAt(schedule, now);
+  if (next === null) return undefined;
+  const nextUtc = DateTime.formatIso(DateTime.toUtc(next));
+  const nowUtc = DateTime.formatIso(DateTime.toUtc(now));
+  const build = (
+    coverageMode: TriggerCoverageMode,
+    gapReason: string | null,
+    coveredFromAt: string,
+    coveredToAt: string,
+    gapFromAt: string | null = null,
+    gapToAt: string | null = null,
+  ): TriggerCursorCoverageInput => ({
+    watermarkAt: nextUtc,
+    coverageMode,
+    gapReason,
+    coveredFromAt,
+    coveredToAt,
+    gapFromAt,
+    gapToAt,
+    observedCount: null,
+    updatedAt: nowUtc,
+  });
+  if (due === undefined)
+    return { nextUtc, coverage: build("latest_snapshot", null, nowUtc, nowUtc) };
+  if (missedFixed) {
+    return {
+      nextUtc,
+      coverage: build("history_gap", "missed_fixed_time_window", nowUtc, nowUtc, due, nowUtc),
+    };
+  }
+  const dueAt = DateTime.makeUnsafe(due);
+  const missedIntervals =
+    schedule.type === "interval" &&
+    DateTime.toEpochMillis(now) - DateTime.toEpochMillis(dueAt) >= schedule.everyMs;
+  const firstMissed =
+    missedIntervals && schedule.type === "interval"
+      ? DateTime.formatIso(
+          DateTime.addDuration(DateTime.toUtc(dueAt), Duration.millis(schedule.everyMs)),
+        )
+      : null;
+  return {
+    nextUtc,
+    coverage: build(
+      missedIntervals ? "history_gap" : "full_catchup",
+      missedIntervals ? "missed_schedule_intervals" : null,
+      due,
+      missedIntervals ? due : nowUtc,
+      firstMissed,
+      missedIntervals ? nowUtc : null,
+    ),
+  };
+};
 
 /** The shared store as rows of JSON text. `store` puts schemas on top. */
 export class KeyValues extends Context.Service<
@@ -116,6 +404,7 @@ export class EngineLink extends Context.Service<
           readonly list: ListRuns;
           /** Tell the run that invoked `runId`, if one did, how it ended. */
           readonly ended: (runId: string) => Effect.Effect<void>;
+          readonly runScope: (runId: string) => Effect.Effect<TriggerRunScope>;
         }
       | undefined;
     /** The steps of each run that are running in this process right now. */
@@ -172,6 +461,41 @@ const engineOf = (link: EngineLink["Service"]) =>
     ? Effect.die(new Error("The workflow engine is not up."))
     : Effect.succeed(link.current);
 
+export const layerRunAgents = Layer.effect(
+  WorkflowAgents,
+  Effect.gen(function* () {
+    const agents = yield* WorkflowAgents;
+    const link = yield* EngineLink;
+    return WorkflowAgents.of({
+      ...agents,
+      start: Effect.fn("WorkflowTriggers.startAgent")(function* (input) {
+        if (link.current === undefined) {
+          return yield* new WorkflowAgentError({
+            reason: "Workflow authorization is unavailable.",
+          });
+        }
+        const scope = yield* link.current.runScope(input.origin.runId);
+        if (scope.requiresBot && input.botId === undefined) {
+          return yield* new WorkflowAgentError({
+            reason: "A triggered workflow agent requires an explicitly assigned Bot.",
+          });
+        }
+        const allowed = scope.allowedProjectIds;
+        return yield* agents.start(
+          allowed === undefined
+            ? input
+            : {
+                ...input,
+                allowedProjectIds: allowed.filter(
+                  (projectId) => input.allowedProjectIds?.includes(projectId) ?? true,
+                ),
+              },
+        );
+      }),
+    });
+  }),
+);
+
 /**
  * The services for the step `name` of `runId`. Each signal it sends is the two, where it goes,
  * and how many it sent there before, so a retry that sends the same again is not new. What it
@@ -187,8 +511,10 @@ export const forStep = (
 ): Context.Context<InStep> => {
   const owner = `${runId}/${name}`;
   const sent = new Map<string, number>();
+  const writeScope = Effect.flatMap(engineOf(link), (engine) => engine.runScope(runId));
   return Context.make(KeyValues, keyValues).pipe(
     Context.add(WorkflowForge, forge),
+    Context.add(WorkflowForgeWriteScope, writeScope),
     Context.merge(stepReferences(store, runId, name)),
     Context.add(
       Signals,

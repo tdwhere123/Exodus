@@ -37,6 +37,8 @@ import {
 } from "./workflow.ts";
 import { type AgentResult, WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
 import WorkflowsMigration from "../persistence/Migrations/002_WorkflowsBaseline.ts";
+import { runMigrations } from "../persistence/Migrations.ts";
+import { ProjectService } from "../project/ProjectService.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import {
   Issue,
@@ -822,12 +824,19 @@ const fakeForge = () => {
   };
 };
 
-const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer) {
+const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer, migrated = false) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflows-" });
-  const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
-  yield* Effect.provide(WorkflowsMigration, database);
+  const filename = path.join(directory, "state.sqlite");
+  const database = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA journal_mode = WAL`;
+      yield* sql`PRAGMA synchronous = NORMAL`;
+    }),
+  ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename })));
+  yield* Effect.provide(migrated ? runMigrations() : WorkflowsMigration, database);
   const counts = yield* Ref.make<Record<string, number>>({});
   const failures = yield* Ref.make(0);
   const latch: Latch = {
@@ -854,7 +863,13 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer)
     WorkflowEngine.layer(registered, store).pipe(
       Layer.provide(Layer.succeed(WorkflowAgents, agents.service)),
       Layer.provide(Layer.succeed(WorkflowForge, forge.service)),
-      Layer.provide(database),
+      Layer.provide(
+        Layer.mock(ProjectService)({
+          getByWorkspaceRoot: () =>
+            Effect.succeedSome({ id: ProjectId.make("project-1"), deletedAt: null } as never),
+        }),
+      ),
+      Layer.provideMerge(database),
       Layer.provide(NodeCrypto.layer),
     );
   // The engine polls its message store, backs off between retries and bounds its shutdown, all
@@ -862,7 +877,10 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer)
   // `clock` to hold time still until it has seen what it waits for.
   const clock = yield* Latch.make(true);
   /** With `registered`, a server whose files define only those. */
-  const boot = <A, E>(use: Effect.Effect<A, E, Workflows.Workflows>, registered = all) =>
+  const boot = <A, E>(
+    use: Effect.Effect<A, E, Workflows.Workflows | SqlClient.SqlClient>,
+    registered = all,
+  ) =>
     Effect.raceFirst(
       Effect.scoped(Effect.provide(use, engineOf(registered))),
       Effect.forever(Effect.andThen(clock.await, TestClock.adjust("1 second"))),
@@ -2233,7 +2251,7 @@ it("directs operators to Exodus home when workflows are off", () => {
 
 it.effect("a request to a hook starts a run, its retry is the same run, and a bad token none", () =>
   Effect.gen(function* () {
-    const { boot } = yield* harness();
+    const { boot } = yield* harness(undefined, true);
     const request = (body: string, delivery: string) => ({
       method: "POST",
       headers: { "x-delivery": delivery },
@@ -2254,10 +2272,34 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
           });
 
         assert.isTrue(Option.isNone(yield* deliver("hello", "d1", "not the token")));
-        const first = Option.getOrThrow(yield* deliver("hello", "d1"));
-        assert.deepStrictEqual(Option.getOrThrow(yield* deliver("hello", "d1")), first);
+        const forged =
+          '{"responsibleBotId":"injected","ownerKind":"project","projectId":"injected"}';
+        const first = Option.getOrThrow(yield* deliver(forged, "d1"));
+        assert.deepStrictEqual(Option.getOrThrow(yield* deliver("altered retry", "d1")), first);
         const done = yield* workflows.waitFor(first.runId, status("completed"));
-        assert.equal(done.result, "hello");
+        assert.equal(done.result, forged);
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const receipts = yield* sql`
+            SELECT sub.owner_kind, sub.exclusive_bot_id, fact.dedupe_key, source.native_kind,
+              delivery.channel, delivery.status, delivery.execution_ref
+            FROM exodus_observation_subscriptions sub
+            JOIN exodus_observation_events fact USING (subscription_id)
+            JOIN exodus_source_refs source USING (source_id)
+            JOIN exodus_observation_deliveries delivery USING (subscription_id)
+          `;
+          assert.deepStrictEqual(receipts, [
+            {
+              owner_kind: "user_private",
+              exclusive_bot_id: null,
+              dedupe_key: "hook:wf-inbound.push:d1",
+              native_kind: "environment_event",
+              channel: "deterministic_execution",
+              status: "admitted",
+              execution_ref: first.runId,
+            },
+          ]);
+        });
 
         const ping = Option.getOrThrow(yield* deliver("ping", "d2"));
         const skipped = yield* workflows.waitFor(ping.runId, status("skipped"));
@@ -2285,6 +2327,37 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
         const workflows = yield* Workflows.Workflows;
         assert.isTrue((yield* workflows.hooks)[0]?.path.endsWith(`/${token}`));
       }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("a webhook body cannot assign a Bot to an agent step", () =>
+  Effect.gen(function* () {
+    const definition = workflow(
+      "agent-hook",
+      { version: 1, payload: WebhookRequest, triggers: [webhook("push")], returns: Schema.String },
+      (request) =>
+        agent
+          .try("respond", { brief: request.body, project: PROJECT })
+          .pipe(Effect.map((result) => (result.outcome === "failed" ? result.reason : "started"))),
+    );
+    const { boot } = yield* harness(undefined, true);
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const [hook] = yield* workflows.hooks;
+        const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+        const started = Option.getOrThrow(
+          yield* workflows.deliver({
+            hookId: hookId!,
+            token: token!,
+            request: { method: "POST", headers: {}, query: "", body: '{"botId":"injected"}' },
+          }),
+        );
+        const run = yield* workflows.waitFor(started.runId, status("completed"));
+        assert.match(String(run.result), /requires an explicitly assigned Bot/);
+      }),
+      [definition],
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
@@ -2497,8 +2570,7 @@ it.effect(
   "records 3-state trigger cursor coverage for issues.opened and pullRequests.opened including history_gap when >100 items saturate a poll page",
   () =>
     Effect.gen(function* () {
-      const { boot, forge } = yield* harness();
-      const isoAt = (seconds: number) => DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000));
+      const { boot, forge, clock } = yield* harness(undefined, true);
 
       // Seed existing items before first sweep: baseline seed records latest_snapshot with 0 runs.
       forge.open.push(issueAt("pre-1", "1969-12-31T23:59:00.000Z"));
@@ -2510,15 +2582,40 @@ it.effect(
           const triageTriggerId = firstTriggerId(triage);
           const prTriggerId = firstTriggerId(prOpened);
 
+          yield* clock.close;
           yield* workflows.sweep;
           const [seedIssueCursor] = yield* workflows.triggerCursorCoverage(triageTriggerId);
           const [seedPrCursor] = yield* workflows.triggerCursorCoverage(prTriggerId);
+          const seedAt = Math.max(
+            Date.parse(seedIssueCursor!.watermarkAt),
+            Date.parse(seedPrCursor!.watermarkAt),
+          );
+          const isoAt = (seconds: number) =>
+            DateTime.formatIso(DateTime.makeUnsafe(seedAt + seconds * 1000));
           assert.equal(seedIssueCursor?.coverageMode, "latest_snapshot");
           assert.isNull(seedIssueCursor?.gapReason);
           assert.equal(seedIssueCursor?.observedCount, 0);
           assert.equal(seedPrCursor?.coverageMode, "latest_snapshot");
           assert.isNull(seedPrCursor?.gapReason);
           assert.equal(seedPrCursor?.observedCount, 0);
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const cursors = yield* sql`
+              SELECT sub.source_kind, sub.owner_kind, sub.owner_id, c.coverage_mode, c.gap_reason
+              FROM exodus_observation_cursors c JOIN exodus_observation_subscriptions sub USING (subscription_id)
+              WHERE sub.source_kind IN ('issue', 'pull_request') ORDER BY sub.source_kind
+            `;
+            assert.deepStrictEqual(
+              cursors,
+              ["issue", "pull_request"].map((kind) => ({
+                source_kind: kind,
+                owner_kind: "project",
+                owner_id: "project-1",
+                coverage_mode: "latest_snapshot",
+                gap_reason: null,
+              })),
+            );
+          });
           assert.deepStrictEqual(
             (yield* workflows.list()).filter(
               (r) => r.workflow === "triage" || r.workflow === "prOpened",
@@ -2606,6 +2703,24 @@ it.effect(
           const allRuns = yield* workflows.list();
           assert.equal(allRuns.filter((r) => r.workflow === "triage").length, 101);
           assert.equal(allRuns.filter((r) => r.workflow === "prOpened").length, 101);
+          const sql = yield* SqlClient.SqlClient;
+          const gapFacts = yield* sql`
+            SELECT sub.source_kind, c.coverage_mode, c.gap_reason, COUNT(*) AS facts
+            FROM exodus_observation_cursors c JOIN exodus_observation_subscriptions sub USING (subscription_id)
+            JOIN exodus_observation_events event USING (subscription_id)
+            JOIN exodus_source_refs source USING (source_id)
+            WHERE sub.source_kind IN ('issue', 'pull_request') AND source.native_kind = 'environment_event'
+            GROUP BY sub.source_kind ORDER BY sub.source_kind
+          `;
+          assert.deepStrictEqual(
+            gapFacts,
+            ["issue", "pull_request"].map((kind) => ({
+              source_kind: kind,
+              coverage_mode: "history_gap",
+              gap_reason: "poll_page_saturated",
+              facts: 101,
+            })),
+          );
 
           // A subsequent 100-item page that DOES reach the watermark recovers to full_catchup.
           forge.open.splice(
@@ -2628,7 +2743,7 @@ it.effect(
           assert.isNull(recoveredIssue?.gapReason);
           assert.equal(recoveredPr?.coverageMode, "full_catchup");
           assert.isNull(recoveredPr?.gapReason);
-        }),
+        }).pipe(Effect.ensuring(clock.open)),
         [triage, prOpened],
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
@@ -2638,7 +2753,7 @@ it.effect(
   "records 3-state trigger cursor coverage for scheduled interval and fixed-time catchup",
   () =>
     Effect.gen(function* () {
-      const { boot } = yield* harness();
+      const { boot } = yield* harness(undefined, true);
       const nightlyTriggerId = firstTriggerId(triggered[0]!);
       const morningTriggerId = firstTriggerId(triggered[1]!);
       yield* boot(
@@ -2675,6 +2790,30 @@ it.effect(
           assert.equal(nightlyGap?.gapReason, "missed_schedule_intervals");
           assert.equal(morningGap?.coverageMode, "history_gap");
           assert.equal(morningGap?.gapReason, "missed_fixed_time_window");
+          const sql = yield* SqlClient.SqlClient;
+          const scheduled = yield* sql`
+            SELECT sub.owner_kind, c.coverage_mode, c.gap_reason, COUNT(*) as facts
+            FROM exodus_observation_cursors c JOIN exodus_observation_subscriptions sub USING (subscription_id)
+            JOIN exodus_observation_events event USING (subscription_id)
+            JOIN exodus_source_refs source USING (source_id)
+            WHERE sub.source_kind = 'schedule' AND source.native_kind = 'environment_event'
+              AND event.occurred_at IN (${nightlyGap?.coveredFromAt ?? null}, ${morningGap?.gapFromAt ?? null})
+            GROUP BY c.gap_reason ORDER BY c.gap_reason
+          `;
+          assert.deepStrictEqual(scheduled, [
+            {
+              owner_kind: "user_private",
+              coverage_mode: "history_gap",
+              gap_reason: "missed_fixed_time_window",
+              facts: 1,
+            },
+            {
+              owner_kind: "user_private",
+              coverage_mode: "history_gap",
+              gap_reason: "missed_schedule_intervals",
+              facts: 1,
+            },
+          ]);
         }),
         triggered,
       );

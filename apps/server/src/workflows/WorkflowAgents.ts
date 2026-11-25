@@ -1,14 +1,19 @@
 import type {
   ModelSelection,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts";
+import type { BotId } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import { readBotById } from "../exodus/bots/botStore.ts";
+import { hasActiveProjectGrantInTx } from "../exodus/main/mainStore.ts";
 import type { IssueAddress } from "./runReferences.ts";
 
 export class WorkflowAgentError extends Schema.TaggedError<WorkflowAgentError>()(
@@ -66,6 +71,38 @@ export const launchOnContinue = new WorkflowAgentError({
     "`workspace`, `runtimeMode` and `interactionMode` shape a new thread. A continued `thread` keeps how it started.",
 });
 
+export const checkWorkflowBot = Effect.fn("WorkflowAgents.checkWorkflowBot")(function* (
+  sql: SqlClient.SqlClient | undefined,
+  botId: BotId,
+  projectId: ProjectId | null,
+) {
+  if (sql === undefined) {
+    return yield* new WorkflowAgentError({ reason: "Bot authorization is unavailable." });
+  }
+  yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        const bot = yield* readBotById(botId);
+        if (bot?.lifecycle !== "active" || bot.deletionBarrierAt !== null) {
+          return yield* new WorkflowAgentError({ reason: `Bot ${botId} is no longer active.` });
+        }
+        if (projectId !== null && !(yield* hasActiveProjectGrantInTx(botId, projectId))) {
+          return yield* new WorkflowAgentError({
+            reason: `Bot ${botId} has no active grant for project ${projectId}.`,
+          });
+        }
+      }),
+    )
+    .pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(SqlClient.SafeIntegers, false),
+      Effect.catchTags({
+        SqlError: () =>
+          Effect.fail(new WorkflowAgentError({ reason: "Bot authorization is unavailable." })),
+      }),
+    );
+});
+
 /** Where agent steps run. The server implements it with threads; tests stand in for it. */
 export class WorkflowAgents extends Context.Service<
   WorkflowAgents,
@@ -79,6 +116,9 @@ export class WorkflowAgents extends Context.Service<
       readonly prompt: string;
       readonly outputSchema: Readonly<Record<string, Schema.Json>> | undefined;
       readonly model: AgentModel | undefined;
+      /** Responsibility and project scope supplied by trusted workflow configuration. */
+      readonly botId?: BotId | undefined;
+      readonly allowedProjectIds?: ReadonlyArray<ProjectId> | undefined;
       /** The project a new thread is made in: its id, or its folder. Not needed to continue `thread`. */
       readonly project: string | undefined;
       /** The linked environment to run in. Absent for this one. */

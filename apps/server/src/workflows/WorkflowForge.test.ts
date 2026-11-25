@@ -3,7 +3,17 @@ import { IssueTrackerKind, ProjectId } from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
+import {
+  botId,
+  grantProject,
+  insertBot,
+  layer as authorization,
+  projectA,
+  projectB,
+  revokeProject,
+} from "../exodus/authorization/Authorization.testkit.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -30,9 +40,95 @@ const forge = WorkflowForge.layer.pipe(
       }),
       Layer.mock(ProjectService.ProjectService)({
         getByWorkspaceRoot: () => Effect.succeedSome({ id: projectId } as never),
+        getById: () => Effect.succeedSome({ id: projectId, deletedAt: null } as never),
       }),
     ),
   ),
+);
+
+it.effect("rechecks live project and Bot authorization before every forge write", () =>
+  Effect.gen(function* () {
+    const writes: Array<string> = [];
+    const called = (name: string) => Effect.sync(() => void writes.push(name));
+    let archivedAt: string | null = null;
+    let deletedAt: string | null = null;
+    const deps = Layer.mergeAll(
+      Layer.mock(ProjectService.ProjectService)({
+        getById: (id) => Effect.sync(() => Option.some({ id, archivedAt, deletedAt } as never)),
+      }),
+      Layer.mock(IssueService.IssueService)({
+        comment: () => called("issue.comment") as never,
+        setState: () => called("issue.setState") as never,
+        projectScope: () =>
+          Effect.succeed({
+            projectId: projectA,
+            tracker: IssueTrackerKind.make("github"),
+            host: "github.com",
+            scope: "org/project",
+          } as never),
+        create: () =>
+          called("issue.create").pipe(
+            Effect.as({ key: "9", url: "https://example.test/9" } as never),
+          ),
+      }),
+      Layer.mock(PullRequestService.PullRequestService)({
+        comment: () => called("pr.comment") as never,
+        runAction: () => called("pr.act") as never,
+      }),
+    );
+    yield* insertBot(botId);
+    assert.equal((yield* grantProject("grant-forge")).outcome.kind, "success");
+    yield* Effect.gen(function* () {
+      const forge = yield* WorkflowForge.WorkflowForge;
+      const issue = {
+        projectId: projectA,
+        tracker: IssueTrackerKind.make("github"),
+        host: "github.com",
+        scope: "org/project",
+        key: "9",
+      };
+      const pr = { projectId: projectA, host: "github.com", repository: "org/project", number: 1 };
+      const operations = [
+        forge.issues.comment(issue, "comment"),
+        forge.issues.setState(issue, "closed"),
+        forge.issues.create({ project: projectA, title: "issue" }),
+        forge.pullRequests.comment(pr, "comment"),
+        forge.pullRequests.act(pr, "merge"),
+      ];
+      const useScope = (allowedProjectIds: ReadonlyArray<ProjectId>) =>
+        Effect.provideService(
+          WorkflowForge.WorkflowForgeWriteScope,
+          Effect.succeed({ responsibleBotId: botId, allowedProjectIds }),
+        );
+      yield* operations[0]!.pipe(useScope([projectA]));
+      for (const operation of operations) {
+        assert.match(
+          (yield* operation.pipe(useScope([projectB]), Effect.flip)).reason,
+          /outside.*scope/,
+        );
+      }
+      archivedAt = "2026-11-26T00:00:00Z";
+      assert.match(
+        (yield* operations[1]!.pipe(useScope([projectA]), Effect.flip)).reason,
+        /not active/,
+      );
+      archivedAt = null;
+      deletedAt = "2026-11-26T00:00:01Z";
+      assert.match(
+        (yield* operations[2]!.pipe(useScope([projectA]), Effect.flip)).reason,
+        /not active/,
+      );
+      deletedAt = null;
+      assert.equal((yield* revokeProject("revoke-forge")).outcome.kind, "success");
+      for (const operation of operations) {
+        assert.match(
+          (yield* operation.pipe(useScope([projectA]), Effect.flip)).reason,
+          /no active grant/,
+        );
+      }
+      assert.deepStrictEqual(writes, ["issue.comment"]);
+    }).pipe(Effect.provide(WorkflowForge.layer.pipe(Layer.provide(deps))));
+  }).pipe(Effect.provide(authorization)),
 );
 
 it.effect("what a step does through the forge is kept against it, one key per thing", () =>
