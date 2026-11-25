@@ -9,11 +9,11 @@ import {
   ProviderTurnId,
   ThreadId,
   type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { ClaudeProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilities.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

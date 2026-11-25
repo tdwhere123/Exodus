@@ -18,7 +18,7 @@ import type {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import type * as DateTime from "effect/DateTime";
 
 export function steeringRestartEvents({

@@ -1,7 +1,7 @@
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { T3ProjectFile } from "@t3tools/contracts";
+import { T3ProjectFile } from "@exodus/contracts";
 
 import { fromLenientJson } from "../host/schemaJson.ts";
 

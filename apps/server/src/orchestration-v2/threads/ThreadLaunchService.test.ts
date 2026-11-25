@@ -35,7 +35,7 @@ import {
   TextGenerationError,
   ServerSettingsError,
   VcsProcessExitError,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { PiProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -69,7 +69,7 @@ import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import {
@@ -82,7 +82,7 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "../reactions/ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
 import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 const projectId = ProjectId.make("project:launch-test");
 const otherProjectId = ProjectId.make("project:launch-other");

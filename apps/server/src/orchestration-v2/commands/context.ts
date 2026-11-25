@@ -8,8 +8,8 @@ import type {
   RunId,
   RuntimeMode,
   ThreadId,
-} from "@t3tools/contracts";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+} from "@exodus/contracts";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -36,7 +36,7 @@ import {
 } from "./errors.ts";
 
 export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
-  "t3/orchestration-v2/DispatchTargetProject",
+  "@exodus/server/orchestration-v2/DispatchTargetProject",
   { defaultValue: () => undefined },
 );
 

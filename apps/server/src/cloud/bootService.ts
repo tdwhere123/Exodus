@@ -1,5 +1,5 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@exodus/contracts";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -15,7 +15,7 @@ import { CliError } from "effect/cli";
 import { HttpClient } from "effect/http";
 import * as Schema from "effect/Schema";
 
-import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
+import { CLI_RELEASE_BASE_URL_ENV } from "@exodus/shared/cliRelease";
 
 import * as ProcessRunner from "../process/processRunner.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
@@ -801,7 +801,7 @@ export class BootService extends Context.Service<
     readonly uninstall: Effect.Effect<boolean, BootServiceError>;
     readonly status: Effect.Effect<BootServiceStatus, BootServiceError>;
   }
->()("t3/cloud/bootService") {}
+>()("@exodus/server/cloud/bootService") {}
 
 export interface BootServiceHost {
   readonly execPath: string;

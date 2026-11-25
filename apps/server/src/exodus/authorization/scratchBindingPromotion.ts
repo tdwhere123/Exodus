@@ -1,5 +1,5 @@
-import { EventId, type CommandId, type ThreadId } from "@t3tools/contracts";
-import { ExecutionBindingProjection, RequestId, type DomainEvent } from "@t3tools/contracts/exodus";
+import { EventId, type CommandId, type ThreadId } from "@exodus/contracts";
+import { ExecutionBindingProjection, RequestId, type DomainEvent } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";

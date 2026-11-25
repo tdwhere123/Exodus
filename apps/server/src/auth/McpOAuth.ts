@@ -16,8 +16,8 @@ import {
   MCP_PEER_LINK_SOFTWARE_ID,
   mcpClientScopes,
   parseMcpApprovalCode,
-} from "@t3tools/contracts";
-import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
+} from "@exodus/contracts";
+import { encodeOAuthScope } from "@exodus/shared/oauthScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -231,7 +231,7 @@ export class McpOAuth extends Context.Service<
       readonly token: AuthMcpTokenRequest;
     }) => Effect.Effect<AuthMcpTokenResult, AuthMcpTokenError>;
   }
->()("t3/auth/McpOAuth") {}
+>()("@exodus/server/auth/McpOAuth") {}
 
 const redirectWith = (
   redirectUri: string,

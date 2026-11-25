@@ -1,4 +1,4 @@
-import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderReplayTranscript } from "@exodus/contracts";
 
 /** Pi sessions already carry runtime instructions in the recorded transcript. */
 export function materializeReplayTranscriptRuntimeInstructions(

@@ -1,13 +1,13 @@
-import { pullRequestFilterProjects } from "@t3tools/client-runtime/pull-request-project-filter";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import { pullRequestFilterProjects } from "@exodus/client-runtime/pull-request-project-filter";
+import type { EnvironmentProject } from "@exodus/client-runtime/state/models";
 import {
   ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
   type EnvironmentId,
   type IssueListInput,
   type ProjectId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 
-import type { IssueListTarget } from "@t3tools/client-runtime/state/issues";
+import type { IssueListTarget } from "@exodus/client-runtime/state/issues";
 
 import type { IssuesSearch } from "./IssuesPage";
 

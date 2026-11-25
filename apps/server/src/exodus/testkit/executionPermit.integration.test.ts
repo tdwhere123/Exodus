@@ -1,13 +1,13 @@
 // @effect-diagnostics globalFetchInEffect:off - exercise the loopback HTTP routes.
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId, RunId } from "@t3tools/contracts";
-import { RevokeBotProjectCommand } from "@t3tools/contracts/exodus";
+import { ProviderInstanceId, RunId } from "@exodus/contracts";
+import { RevokeBotProjectCommand } from "@exodus/contracts/exodus";
 import {
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
   EXECUTION_CONTEXT_PATH,
   type McpProviderSessionConfig,
-} from "@t3tools/provider-core/server/mcpSession";
+} from "@exodus/provider-core/server/mcpSession";
 import * as Deferred from "effect/Deferred";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

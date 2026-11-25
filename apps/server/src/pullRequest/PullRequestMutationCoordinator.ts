@@ -4,8 +4,8 @@ import type {
   PullRequestLinkedThreadsResult,
   PullRequestOperationError,
   PullRequestRef,
-} from "@t3tools/contracts";
-import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+} from "@exodus/contracts";
+import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -65,7 +65,7 @@ export class PullRequestMutationCoordinator extends Context.Service<
     readonly generateReviewGuide: ReviewGuides["generate"];
     readonly invalidate: (input: PullRequestInvalidateInput) => Effect.Effect<void>;
   }
->()("t3/pullRequest/PullRequestMutationCoordinator") {}
+>()("@exodus/server/pullRequest/PullRequestMutationCoordinator") {}
 
 const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;

@@ -2,8 +2,8 @@ import {
   ProjectionCursor,
   type DomainProjectionStreamItem,
   type DomainProjectionSubscribeRequest,
-} from "@t3tools/contracts/exodus";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+} from "@exodus/contracts/exodus";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";

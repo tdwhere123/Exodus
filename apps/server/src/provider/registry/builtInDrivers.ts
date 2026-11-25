@@ -1,8 +1,8 @@
-import { PiDriver, type PiDriverEnv } from "@t3tools/provider-pi/server";
+import { PiDriver, type PiDriverEnv } from "@exodus/provider-pi/server";
 import type {
   AnyProviderDriver,
   ProviderUsageReaderEnv,
-} from "@t3tools/provider-core/server/driver";
+} from "@exodus/provider-core/server/driver";
 
 export type BuiltInDriversEnv = PiDriverEnv;
 

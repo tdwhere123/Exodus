@@ -1,19 +1,19 @@
 import {
   appendTrackedFolders,
   suggestedTrackedFolders,
-} from "@t3tools/client-runtime/state/projects";
+} from "@exodus/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+} from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   PROJECT_TRACKED_FOLDERS_MAX,
   type ProjectTrackedFolder,
   type WorkspaceFolderState,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable } from "react-native";

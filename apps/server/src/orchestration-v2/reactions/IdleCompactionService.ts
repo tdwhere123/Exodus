@@ -9,7 +9,7 @@ import {
   type RunId,
   type ServerSettings as ServerSettingsData,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

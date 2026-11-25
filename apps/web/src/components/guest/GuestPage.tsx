@@ -10,7 +10,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type ThreadGuestMessage,
   type ThreadGuestMessageStatus,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useEffect, useReducer, useState, type FormEvent } from "react";

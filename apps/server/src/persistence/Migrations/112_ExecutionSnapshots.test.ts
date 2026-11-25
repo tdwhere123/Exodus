@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { RunId, ThreadId } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { RunId, ThreadId } from "@exodus/contracts";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -11,7 +11,7 @@ import {
   ExecutionSnapshotId,
   Revision,
   SkillId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,

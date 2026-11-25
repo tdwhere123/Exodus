@@ -15,7 +15,7 @@ import {
   ThreadId,
   VcsProcessExitError,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

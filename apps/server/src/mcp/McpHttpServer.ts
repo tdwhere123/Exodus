@@ -3,9 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@t3tools/contracts/exodus";
-import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
-import { isT3McpToolAllowed } from "@t3tools/provider-pi/server/toolCeiling";
+import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@exodus/contracts/exodus";
+import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
+import { isT3McpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";

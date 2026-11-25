@@ -1,4 +1,4 @@
-import type { SourceId, SourceRevisionRef } from "@t3tools/contracts/exodus";
+import type { SourceId, SourceRevisionRef } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { lookupFormalSource } from "../sources/SourceReader.ts";

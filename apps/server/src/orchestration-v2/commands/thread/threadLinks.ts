@@ -6,9 +6,9 @@ import {
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
   threadIssueKeysEqual,
-} from "@t3tools/contracts";
-import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+} from "@exodus/contracts";
+import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

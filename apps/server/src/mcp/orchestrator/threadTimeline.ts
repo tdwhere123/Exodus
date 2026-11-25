@@ -11,9 +11,9 @@ import {
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadTimelineItem,
   type ThreadId,
-} from "@t3tools/contracts";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
+} from "@exodus/contracts";
+import { backgroundWorkHoldsCompletion } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { threadPullRequestUpdatedAtMs } from "@exodus/shared/threadPullRequests";
 import * as DateTime from "effect/DateTime";
 
 import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";

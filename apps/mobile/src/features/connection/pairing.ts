@@ -1,4 +1,4 @@
-import { readHostedPairingRequest, readPairingAppLink } from "@t3tools/shared/remote";
+import { readHostedPairingRequest, readPairingAppLink } from "@exodus/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 

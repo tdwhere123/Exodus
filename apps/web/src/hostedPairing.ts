@@ -1,4 +1,4 @@
-import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@exodus/shared/remote";
 
 export interface HostedPairingRequest {
   readonly host: string;

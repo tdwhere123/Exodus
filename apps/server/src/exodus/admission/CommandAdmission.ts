@@ -1,4 +1,4 @@
-import { EventId } from "@t3tools/contracts";
+import { EventId } from "@exodus/contracts";
 import {
   ReceiptId,
   type CommandEnvelope,
@@ -7,7 +7,7 @@ import {
   type CommandReceipt,
   type DomainProjectionChange,
   type WorkAttemptId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -104,7 +104,7 @@ export class CommandAdmission extends Context.Service<
       write: Effect.Effect<AdmissionWrite, PreconditionError | SqlError, SqlClient.SqlClient>,
     ) => Effect.Effect<CommandReceipt, CommandError>;
   }
->()("t3/exodus/admission/CommandAdmission") {}
+>()("@exodus/server/exodus/admission/CommandAdmission") {}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

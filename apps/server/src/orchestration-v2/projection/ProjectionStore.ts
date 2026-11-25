@@ -1,4 +1,4 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import type {
   CheckpointId,
   CheckpointScopeId,
@@ -29,7 +29,7 @@ import type {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -511,7 +511,7 @@ export interface ProjectionStoreV2Shape {
 }
 
 export class ProjectionStoreV2 extends Context.Service<ProjectionStoreV2, ProjectionStoreV2Shape>()(
-  "t3/orchestration-v2/projection/ProjectionStore/ProjectionStoreV2",
+  "@exodus/server/orchestration-v2/projection/ProjectionStore/ProjectionStoreV2",
 ) {}
 
 export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> = Layer.effect(

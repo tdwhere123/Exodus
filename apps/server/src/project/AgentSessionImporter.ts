@@ -19,8 +19,8 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
-import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+} from "@exodus/contracts";
+import { normalizeProjectPathForComparison } from "@exodus/shared/path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,7 +30,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
@@ -556,6 +556,6 @@ type AgentSessionImporterShape = Effect.Success<typeof make>;
 export class AgentSessionImporter extends Context.Service<
   AgentSessionImporter,
   AgentSessionImporterShape
->()("t3/project/AgentSessionImporter") {}
+>()("@exodus/server/project/AgentSessionImporter") {}
 
 export const layer = Layer.effect(AgentSessionImporter, make);

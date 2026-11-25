@@ -15,7 +15,7 @@ import {
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -24,7 +24,7 @@ import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
-import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
+import { htmlRenderFileName } from "@exodus/shared/htmlRender";
 
 import { eventStreamResponse } from "../http/eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http/http.ts";

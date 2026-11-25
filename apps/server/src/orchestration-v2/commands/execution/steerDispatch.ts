@@ -18,16 +18,16 @@ import {
   type ProviderSessionId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import type { IdAllocatorV2, IdAllocatorV2Error } from "@t3tools/provider-core/server/IdAllocator";
-import { notificationTurnItem } from "@t3tools/provider-core/server/notification";
+} from "@exodus/contracts";
+import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
+import { notificationTurnItem } from "@exodus/provider-core/server/notification";
 import type {
   ProviderAdapterV2,
   ProviderAdapterV2Error,
-} from "@t3tools/provider-core/server/ProviderAdapter";
-import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
-import { isSlashCommand } from "@t3tools/shared/composerTrigger";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+} from "@exodus/provider-core/server/ProviderAdapter";
+import { expandAssistantCitationsForProvider } from "@exodus/shared/assistantCitations";
+import { isSlashCommand } from "@exodus/shared/composerTrigger";
+import { modelSelectionsEqual } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@exodus/contracts";
 import { msg } from "gt-react";
 
 import type {

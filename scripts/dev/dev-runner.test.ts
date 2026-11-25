@@ -4,8 +4,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NetService from "@t3tools/shared/Net";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@exodus/shared/Net";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -914,7 +914,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           );
           assert.deepStrictEqual(spawned.at(-1), [
             "run",
-            "--filter=t3",
+            "--filter=@exodus/server",
             "dev",
             ...devServerInput.runArgs,
           ]);

@@ -2,8 +2,8 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
-} from "@t3tools/contracts";
-import { collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
+} from "@exodus/contracts";
+import { collectProviderUsageLimits } from "@exodus/shared/usageLimits";
 
 export type ThreadDetailsLimits = {
   readonly kind: "instance";

@@ -49,4 +49,4 @@ export function buildPiToolFlags(allowedToolIds: ReadonlySet<string>): ReadonlyA
         ]),
   ];
 }
-export { DEFAULT_NO_PROJECT_TOOL_IDS } from "@t3tools/contracts/exodus";
+export { DEFAULT_NO_PROJECT_TOOL_IDS } from "@exodus/contracts/exodus";

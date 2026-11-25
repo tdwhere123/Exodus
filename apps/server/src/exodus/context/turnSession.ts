@@ -1,10 +1,6 @@
-import {
-  hasLeadingProviderCommand,
-  withMessageSenderNote,
-  type ThreadId,
-} from "@t3tools/contracts";
-import type { ExecutionSnapshot } from "@t3tools/contracts/exodus";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { hasLeadingProviderCommand, withMessageSenderNote, type ThreadId } from "@exodus/contracts";
+import type { ExecutionSnapshot } from "@exodus/contracts/exodus";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";

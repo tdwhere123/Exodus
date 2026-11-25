@@ -11,8 +11,8 @@ import {
   OrchestrationV2ThreadLaunchError,
   type ThreadId,
   WS_METHODS,
-} from "@t3tools/contracts";
-import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@t3tools/contracts/exodus";
+} from "@exodus/contracts";
+import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

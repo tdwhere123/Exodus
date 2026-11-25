@@ -15,8 +15,8 @@ import {
   SecretRef,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
-import { BindingId } from "@t3tools/contracts/exodus";
+} from "@exodus/contracts";
+import { BindingId } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

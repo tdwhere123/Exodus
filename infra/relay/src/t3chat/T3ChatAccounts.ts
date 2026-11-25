@@ -11,7 +11,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { RelayT3ChatLink } from "@t3tools/contracts/relay";
+import { RelayT3ChatLink } from "@exodus/contracts/relay";
 
 import * as RelayConfiguration from "../Config.ts";
 
@@ -70,7 +70,7 @@ export class T3ChatAccounts extends Context.Service<
       readonly userId: string;
     }) => Effect.Effect<void, T3ChatNotConfigured | T3ChatRequestFailed>;
   }
->()("t3code-relay/t3chat/T3ChatAccounts") {}
+>()("@exodus/relay/t3chat/T3ChatAccounts") {}
 
 /** Token format shared with T3 Chat: `<base64url JSON payload>.<base64url HMAC-SHA256>`. */
 export const signLinkToken = (

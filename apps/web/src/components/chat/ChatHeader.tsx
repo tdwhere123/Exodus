@@ -3,13 +3,13 @@ import {
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+} from "@exodus/contracts";
+import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@exodus/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {

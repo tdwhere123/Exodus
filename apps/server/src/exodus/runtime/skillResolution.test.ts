@@ -1,11 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { SkillId } from "@t3tools/contracts/exodus";
+import { SkillId } from "@exodus/contracts/exodus";
 import { resolveExecutionSkills } from "./skillResolution.ts";
 
 const projectA = ProjectId.make("project-a");

@@ -9,7 +9,7 @@ import {
   DomainProjectionStreamItem,
   ExecutionBindingProjection,
   ProjectionCursor,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 import {
   applyDomainProjectionStreamItem,

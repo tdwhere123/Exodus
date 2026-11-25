@@ -1,5 +1,5 @@
-import type { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
-import type { BindingId } from "@t3tools/contracts/exodus";
+import type { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
+import type { BindingId } from "@exodus/contracts/exodus";
 import type * as Effect from "effect/Effect";
 
 /**

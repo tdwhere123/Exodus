@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AuthOrchestrationReadScope, type EnvironmentAuthorizationError } from "@t3tools/contracts";
+import { AuthOrchestrationReadScope, type EnvironmentAuthorizationError } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
@@ -13,7 +13,7 @@ import {
   DomainProjectionStreamItem,
   DomainProjectionSubscribeRequest,
   ProjectionCursor,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 import { followDomainProjection } from "./index.ts";
 import { scopeRequiredError } from "../rpc/client.ts";

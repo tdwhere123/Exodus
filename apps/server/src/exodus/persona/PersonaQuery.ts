@@ -2,7 +2,7 @@ import {
   type InternalFault,
   type PersonaCurrentQueryRequest,
   type PersonaHistoryQueryRequest,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

@@ -3,7 +3,7 @@ import {
   ProjectId,
   type RepositoryIdentity,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

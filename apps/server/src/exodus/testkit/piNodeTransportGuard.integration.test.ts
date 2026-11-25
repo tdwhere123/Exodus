@@ -3,7 +3,7 @@ import { expect, it } from "@effect/vitest";
 import {
   EXECUTION_CONTEXT_ACK_PATH,
   EXECUTION_CONTEXT_PATH,
-} from "@t3tools/provider-core/server/mcpSession";
+} from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";

@@ -16,8 +16,8 @@ import {
   SECRET_REQUEST_UNSAVED_NOTE,
   type ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+} from "@exodus/contracts";
+import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

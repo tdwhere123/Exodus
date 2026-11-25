@@ -1,5 +1,5 @@
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
+import { resolveProjectSettings } from "@exodus/shared/projectSettings";
+import { isAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import {
   CommandId,
   type ChatAttachment,
@@ -10,7 +10,7 @@ import {
   type ServerSettingsError,
   TextGenerationError,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -32,8 +32,8 @@ import {
 } from "../projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 
-import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
-export { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
+import { formatThreadTitleContext } from "@exodus/provider-core/server/threadTitleContext";
+export { formatThreadTitleContext } from "@exodus/provider-core/server/threadTitleContext";
 
 export class ThreadTitleRegenerationService extends Context.Service<
   ThreadTitleRegenerationService,
@@ -52,7 +52,7 @@ export class ThreadTitleRegenerationService extends Context.Service<
       | ThreadManagementService.ThreadManagementProviderInstanceDisabledError
     >;
   }
->()("t3/orchestration-v2/reactions/ThreadTitleRegenerationService") {}
+>()("@exodus/server/orchestration-v2/reactions/ThreadTitleRegenerationService") {}
 
 type Outcome =
   | { readonly status: "renamed"; readonly title: string }

@@ -1,6 +1,6 @@
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { AgentScope } from "@exodus/shared/AgentScope";
+import { modelSelectionsEqual } from "@exodus/shared/model";
 import {
   ProviderDriverKind,
   type OrchestrationV2ProviderCapabilities,
@@ -10,7 +10,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type ProviderInstanceId,
   type MessageId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { PiSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -29,21 +29,21 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { parsePiCompactCommand } from "./protocol/commands.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import { withExodusPiAgentEnvironment } from "./execution/usage.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import {
   ProviderAdapterDriverCreateError,
   type ProviderAdapterDriver,
   type ProviderAdapterDriverCreateInput,
-} from "@t3tools/provider-core/server/adapterDriver";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+} from "@exodus/provider-core/server/adapterDriver";
+import { makeProviderFailure } from "@exodus/provider-core/server/failure";
+import { turnScopedSelectionTransition } from "@exodus/provider-core/server/selectionTransition";
 import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,

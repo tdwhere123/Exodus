@@ -8,13 +8,13 @@ import {
   MessageId,
   type OrchestrationV2Run,
   type RunId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   ExecutionSnapshotId,
   RequestId,
   Revision,
   type PersonaDocumentWriteResult,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

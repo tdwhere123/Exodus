@@ -7,7 +7,7 @@ import {
   type IssueState,
   type PullRequestRef,
   WorkflowReferenceKind,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 
 /** An issue by its web address, or as a trigger or a listing gave it. */
 export type IssueAddress =
@@ -24,7 +24,7 @@ import type { ReferenceInput, WorkflowStore } from "./WorkflowStore.ts";
 export class StepReferences extends Context.Service<
   StepReferences,
   { readonly note: (reference: ReferenceInput) => Effect.Effect<void> }
->()("t3/workflows/runReferences/StepReferences") {}
+>()("@exodus/server/workflows/runReferences/StepReferences") {}
 
 /** Keep that `runId` touched `reference`, from `step` or, with none, from what started it. */
 export const noteFor = (

@@ -9,13 +9,13 @@ import {
   ProviderRequestKind,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   subagentResultForRun,
   subagentStopNotice,
-} from "@t3tools/provider-core/server/subagentProjection";
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
-import { formatThreadLink } from "@t3tools/shared/threadLinks";
+} from "@exodus/provider-core/server/subagentProjection";
+import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
+import { formatThreadLink } from "@exodus/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 

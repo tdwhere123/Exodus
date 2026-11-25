@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/source-control-definitions",
+  "name": "@exodus/source-control-definitions",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,11 +12,11 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@t3tools/source-control-azure-devops": "workspace:*",
-    "@t3tools/source-control-bitbucket": "workspace:*",
-    "@t3tools/source-control-core": "workspace:*",
-    "@t3tools/source-control-forgejo": "workspace:*",
-    "@t3tools/source-control-github": "workspace:*",
-    "@t3tools/source-control-gitlab": "workspace:*"
+    "@exodus/source-control-azure-devops": "workspace:*",
+    "@exodus/source-control-bitbucket": "workspace:*",
+    "@exodus/source-control-core": "workspace:*",
+    "@exodus/source-control-forgejo": "workspace:*",
+    "@exodus/source-control-github": "workspace:*",
+    "@exodus/source-control-gitlab": "workspace:*"
   }
 }

@@ -15,9 +15,9 @@ import type {
   RunId,
   RuntimeRequestId,
   TurnItemId,
-} from "@t3tools/contracts";
-import { ThreadId } from "@t3tools/contracts";
-import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+} from "@exodus/contracts";
+import { ThreadId } from "@exodus/contracts";
+import { unsentManualContinuationSource } from "@exodus/shared/orchestrationV2ManualContinuation";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 

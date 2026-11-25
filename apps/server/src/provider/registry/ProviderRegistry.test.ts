@@ -30,19 +30,19 @@ import {
   type ServerProviderUpdateState,
   type ServerProviderVersionAdvisoryStatus,
   type ServerSettings as ContractServerSettings,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { WindowsShellEnvironment } from "@t3tools/shared/shell";
-import { deepMerge } from "@t3tools/shared/Struct";
-import { createModelCapabilities } from "@t3tools/shared/model";
-import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { WindowsShellEnvironment } from "@exodus/shared/shell";
+import { deepMerge } from "@exodus/shared/Struct";
+import { createModelCapabilities } from "@exodus/shared/model";
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ModelManifest from "../catalog/ModelManifest.ts";
 import { applyProviderCompatibility } from "../installation/providerCompatibility.ts";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as ProviderInstallationGate from "../installation/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -57,12 +57,12 @@ import {
 import type {
   ProviderInstance,
   ProviderWorkspaceSnapshot,
-} from "@t3tools/provider-core/server/driver";
+} from "@exodus/provider-core/server/driver";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
-import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
+import { ProviderDriverError } from "@exodus/provider-core/server/errors";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/maintenanceResolver";
 
 const COMPACT_SLASH_COMMAND = {
   name: "compact",

@@ -4,7 +4,7 @@ import {
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
   OrchestrationV2GetShellSnapshotError,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

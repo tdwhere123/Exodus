@@ -22,8 +22,8 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
-} from "@t3tools/contracts";
-import { resolvePiToolCeiling } from "@t3tools/provider-pi/server/toolCeiling";
+} from "@exodus/contracts";
+import { resolvePiToolCeiling } from "@exodus/provider-pi/server/toolCeiling";
 
 import { parseBearerToken } from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
@@ -81,7 +81,7 @@ export class McpClientAuthenticator extends Context.Service<
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
   }
->()("t3/mcp/transport/httpAuth/McpClientAuthenticator") {}
+>()("@exodus/server/mcp/transport/httpAuth/McpClientAuthenticator") {}
 
 type AuthenticatedHttpEffect = Effect.Effect<
   HttpServerResponse.HttpServerResponse,

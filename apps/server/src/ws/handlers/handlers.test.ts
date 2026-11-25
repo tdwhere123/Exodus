@@ -15,12 +15,12 @@ import {
   TurnItemId,
   WS_METHODS,
   WsRpcGroup,
-} from "@t3tools/contracts";
-import { EXODUS_PERSONA_QUERY_METHODS } from "@t3tools/contracts/exodus";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as RelayClient from "@t3tools/shared/relayClient";
+} from "@exodus/contracts";
+import { EXODUS_PERSONA_QUERY_METHODS } from "@exodus/contracts/exodus";
+import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
+import * as FeatureFlags from "@exodus/shared/FeatureFlags";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as RelayClient from "@exodus/shared/relayClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";

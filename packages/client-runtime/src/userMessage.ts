@@ -8,14 +8,14 @@ import {
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2UserMessageInputIntent,
   ScheduledTaskId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
-import { filePreviewKind } from "@t3tools/shared/filePreview";
-import { imageMimeType } from "@t3tools/shared/image";
-import { videoMimeType } from "@t3tools/shared/video";
+} from "@exodus/shared/composerContextReferences";
+import { filePreviewKind } from "@exodus/shared/filePreview";
+import { imageMimeType } from "@exodus/shared/image";
+import { videoMimeType } from "@exodus/shared/video";
 import { msg } from "gt-i18n";
 
 /** The working row while T3 Code's own compaction runs. */

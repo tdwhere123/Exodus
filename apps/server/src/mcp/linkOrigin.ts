@@ -2,7 +2,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 
 import { fencingLinkOrigin } from "./access/linkOriginPolicy.ts";

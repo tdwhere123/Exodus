@@ -19,7 +19,7 @@ import {
   type OrchestrationV2DomainEvent,
   type RepositoryIdentity,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import {
   diagnosticOutput,

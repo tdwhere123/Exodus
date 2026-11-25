@@ -1,9 +1,9 @@
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify the real loopback permit and pinned artifact.
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
-import { CommandId, ProjectId, ProviderSessionId, RunId } from "@t3tools/contracts";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { EXECUTION_BOOTSTRAP_PATH } from "@t3tools/provider-core/server/mcpSession";
+import { CommandId, ProjectId, ProviderSessionId, RunId } from "@exodus/contracts";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { EXECUTION_BOOTSTRAP_PATH } from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

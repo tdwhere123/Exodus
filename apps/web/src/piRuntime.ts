@@ -1,4 +1,4 @@
-import { ProviderDriverKind, type ModelSelection } from "@t3tools/contracts";
+import { ProviderDriverKind, type ModelSelection } from "@exodus/contracts";
 
 export const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 

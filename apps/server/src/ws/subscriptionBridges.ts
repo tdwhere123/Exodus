@@ -12,8 +12,8 @@ import {
   type TerminalError,
   type TerminalMetadataStreamEvent,
   type TerminalObserveInput,
-} from "@t3tools/contracts";
-import type * as RelayClient from "@t3tools/shared/relayClient";
+} from "@exodus/contracts";
+import type * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";

@@ -3,7 +3,7 @@ import {
   EnvironmentThemeFile,
   EnvironmentThemeId,
   OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import * as EnvironmentTheme from "../../../settings/environmentTheme.ts";

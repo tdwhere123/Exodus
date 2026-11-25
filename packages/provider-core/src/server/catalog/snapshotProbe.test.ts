@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { ModelCapabilities } from "@t3tools/contracts";
-import { createModelCapabilities } from "@t3tools/shared/model";
+import type { ModelCapabilities } from "@exodus/contracts";
+import { createModelCapabilities } from "@exodus/shared/model";
 
 import {
   resolveProviderProbeTimeoutMs,

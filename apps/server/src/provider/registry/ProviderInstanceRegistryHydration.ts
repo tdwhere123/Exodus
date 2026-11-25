@@ -7,7 +7,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   ServerSettings,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as NodeUtil from "node:util";
 
 import * as Effect from "effect/Effect";

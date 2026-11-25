@@ -4,8 +4,8 @@ import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import { EnvironmentId, ThreadId } from "@exodus/contracts";
+import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -21,7 +21,7 @@ import {
   makePiRpcConnection,
   piRecordString,
   type PiRpcConnection,
-} from "@t3tools/provider-pi/testkit";
+} from "@exodus/provider-pi/testkit";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 import type { ModelReply } from "./localModelEndpoint.ts";
 

@@ -15,7 +15,7 @@
 - **前置基线**：`B4` 已合入 `main` 并结项（`cf7061e` / `073584b`，`S10` 证据已登记，29/30 包门禁全绿；`B4` 完成记录第 61 行登记的 7 个仍引用已退役 `codex`/`claudeAgent` 标签的 `apps/web/*.browser.test.tsx` 基线遗留文件，统一纳入本卡子片 `3e` 闭环清理或迁至 Pi）。
 - **端到端自绿铁律**：取消一切“本片只删目录、把 `package.json`/注册表/`server.ts` 留给收尾片”的做法。每个派发短片直接拥有目标能力的最后一批调用方、服务端/共享注册表、`package.json`、`pnpm-workspace.yaml`、`pnpm-lock.yaml`、`knip.jsonc`、发行脚本/CI 工作流与对应测试，提交前必须在自身分支通过 `typecheck`、局部 `lint` 与定向测试。
 - **严禁误删的保留项**：
-  1. **保留 `IdleCompaction*` 与 `@t3tools/shared/claudeCompaction` 完整链路**（交由 `B6` 连同 Web/Mobile/Client 全部活跃消费者一次性原子替换为 Pi 压缩）；
+  1. **保留 `IdleCompaction*` 与 `@exodus/shared/claudeCompaction` 完整链路**（交由 `B6` 连同 Web/Mobile/Client 全部活跃消费者一次性原子替换为 Pi 压缩）；
   2. **保留 `ProviderTurnStartService.ts:180` 错误分类中仍在使用的 `ExodusTurnPrepareError`** 及 `B3`“明确拒绝 vs 结果未知”语义；
   3. **保留本地 `observability/` 与 `resourceTelemetry/`**（只删 PostHog 云端上报 `apps/server/src/telemetry/`）；
   4. **保留通用源控包**（`github`、`gitlab`、`forgejo`、`bitbucket`、`azure-devops`）及 Connect/Relay/配对/移动端能力底座。

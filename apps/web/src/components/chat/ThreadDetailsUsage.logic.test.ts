@@ -3,7 +3,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";

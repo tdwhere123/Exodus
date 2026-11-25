@@ -24,7 +24,7 @@
 ## 范围外
 
 - 工具上限、发送屏障、冻结（B3）。
-- `IdleCompaction` 推广到 Pi（B6）。删除 Claude driver 时保留完整调度链：`IdleCompaction.ts`、`IdleCompactionService.ts`（`:40` 目前只筛 Claude 实例）、设置中的 `idleCompaction` 解析与 `@t3tools/shared/claudeCompaction`。只删除 Claude 专属的调用方。
+- `IdleCompaction` 推广到 Pi（B6）。删除 Claude driver 时保留完整调度链：`IdleCompaction.ts`、`IdleCompactionService.ts`（`:40` 目前只筛 Claude 实例）、设置中的 `idleCompaction` 解析与 `@exodus/shared/claudeCompaction`。只删除 Claude 专属的调用方。
 - `provider-core` 与 `ProviderSwitchService` 中 Pi 依赖的部分必须保留（`packages/provider-pi/package.json:29`、`packages/provider-core/src/server/mcpSession.ts:10`、`apps/server/src/orchestration-v2/ProviderSwitchService.ts:67`）；只删跨 runtime 的死分支。
 - 不误删 source-control provider、secret provider，或 Pi 内的 OpenAI/Anthropic/Google/OpenRouter/自定义模型连接。
 - MCP Apps 代码保留（Pi 未实现，见 [backlog](../backlog.md)）。

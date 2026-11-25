@@ -9,7 +9,7 @@ import {
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ThreadShell,
   type ProviderAuthState,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { AcpProviderCapabilitiesV2 } from "../../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,7 +24,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
 
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as ProviderAuthService from "./ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../registry/ProviderInstanceRegistry.ts";
 

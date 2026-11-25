@@ -1,6 +1,6 @@
-import type { ModelSelection } from "@t3tools/contracts";
-import type { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import type { ModelSelection } from "@exodus/contracts";
+import type { ProviderAdapterProtocolError } from "@exodus/provider-core/server/ProviderAdapter";
+import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

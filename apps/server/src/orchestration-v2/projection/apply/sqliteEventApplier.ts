@@ -11,8 +11,8 @@ import {
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2TurnItem,
   type ThreadId,
-} from "@t3tools/contracts";
-import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
+} from "@exodus/contracts";
+import { MCP_APP_OUTPUT_KEY } from "@exodus/shared/mcpApp";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -46,7 +46,7 @@ export interface ProviderBatchProjection {
 }
 export class ProviderBatchProjectionState extends Context.Reference<
   ProviderBatchProjection | undefined
->("t3/orchestration-v2/ProjectionStore/ProviderBatchProjectionState", {
+>("@exodus/server/orchestration-v2/ProjectionStore/ProviderBatchProjectionState", {
   defaultValue: () => undefined,
 }) {}
 

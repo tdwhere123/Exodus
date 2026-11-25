@@ -12,11 +12,11 @@ import {
   ProviderDriverKind,
   type ServerProvider,
   type ServerProviderVersionAdvisory,
-} from "@t3tools/contracts";
-import { compareSemverVersions, satisfiesSemverRange } from "@t3tools/shared/semver";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { causeErrorTag } from "@t3tools/shared/observability";
-import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
+} from "@exodus/contracts";
+import { compareSemverVersions, satisfiesSemverRange } from "@exodus/shared/semver";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { causeErrorTag } from "@exodus/shared/observability";
+import { resolveCommandPath, resolveSpawnCommand } from "@exodus/shared/shell";
 import * as Cache from "effect/Cache";
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
@@ -35,7 +35,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { collectUint8StreamText } from "@t3tools/shared/collectStreamText";
+import { collectUint8StreamText } from "@exodus/shared/collectStreamText";
 import * as ProviderLatestVersions from "../catalog/ProviderLatestVersions.ts";
 
 const LATEST_VERSION_TIMEOUT_MS = 4_000;

@@ -7,7 +7,7 @@ import {
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadProjection,
   type RunId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
 import { DispatchExecutionSnapshot } from "../../../exodus/runtime/executionSnapshots.ts";
 import * as DateTime from "effect/DateTime";

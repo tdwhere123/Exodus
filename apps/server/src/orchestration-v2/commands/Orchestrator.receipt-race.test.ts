@@ -10,7 +10,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -27,7 +27,7 @@ import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };

@@ -1,8 +1,8 @@
-import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
-import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
+import * as OtelEnvironment from "@exodus/shared/otelEnvironment";
+import { DEFAULT_SIGNAL_EXPORT } from "@exodus/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderReplayTranscript } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -18,7 +18,7 @@ import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
 import * as ContextAssembler from "../../exodus/context/ContextAssembler.ts";
@@ -41,13 +41,13 @@ import * as EffectWorker from "../effects/EffectWorker.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as ThreadViewers from "../live/ThreadViewers.ts";
 import * as EventStore from "../journal/EventStore.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectStore from "../projects/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAuthService from "../../provider/credentials/ProviderAuthService.ts";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ProviderContinuationService from "../reactions/ProviderContinuationService.ts";
 import * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../../provider/installation/ProviderInstallationGate.ts";
@@ -79,7 +79,7 @@ import {
 import {
   makeProviderReplayGate,
   type ProviderReplayGate,
-} from "@t3tools/provider-testing/replayGate";
+} from "@exodus/provider-testing/replayGate";
 
 export function makeReplayServerConfig(
   scenario: string,

@@ -1,4 +1,4 @@
-import type { ServerConfig } from "@t3tools/contracts";
+import type { ServerConfig } from "@exodus/contracts";
 
 export function canShareWithGuest(
   permitted: boolean,

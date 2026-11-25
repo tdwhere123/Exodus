@@ -6,9 +6,9 @@ import {
   PI_DRIVER_KIND,
   ThreadId,
   type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
-import { BindingId, Revision, SkillId, SourceId } from "@t3tools/contracts/exodus";
-import { PiDriver } from "@t3tools/provider-pi/server";
+} from "@exodus/contracts";
+import { BindingId, Revision, SkillId, SourceId } from "@exodus/contracts/exodus";
+import { PiDriver } from "@exodus/provider-pi/server";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

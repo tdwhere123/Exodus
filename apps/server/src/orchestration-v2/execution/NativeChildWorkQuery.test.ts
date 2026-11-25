@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 
 import * as NativeChildWorkQuery from "./NativeChildWorkQuery.ts";

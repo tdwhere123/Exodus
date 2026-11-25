@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@exodus/contracts";
 import {
   Revision,
   type BotId,
@@ -6,7 +6,7 @@ import {
   type PersonaOwner,
   type PersonaTriggerSource,
   type SourceId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

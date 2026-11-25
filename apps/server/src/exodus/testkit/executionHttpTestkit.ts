@@ -1,19 +1,19 @@
 // @effect-diagnostics globalFetchInEffect:off - these fixtures exercise actual HTTP transport.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { EnvironmentId, type ProviderInstanceId, type RunId } from "@t3tools/contracts";
+import { EnvironmentId, type ProviderInstanceId, type RunId } from "@exodus/contracts";
 import {
   EXECUTION_BARRIER_PATH,
   EXECUTION_BOOTSTRAP_PATH,
   EXECUTION_CONTEXT_ACK_PATH,
   EXECUTION_CONTEXT_PATH,
   type McpProviderSessionConfig,
-} from "@t3tools/provider-core/server/mcpSession";
+} from "@exodus/provider-core/server/mcpSession";
 import {
   ExecutionSnapshot,
   type ExecutionCallerContext,
   type ExplicitPiModelSelection,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

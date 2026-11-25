@@ -1,5 +1,5 @@
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
-import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { AuthFilesystemWriteScope, type EnvironmentId } from "@exodus/contracts";
+import { type AtomCommandResult, runAtomCommand } from "@exodus/client-runtime/state/runtime";
 import { useEffect } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";

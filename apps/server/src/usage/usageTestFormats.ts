@@ -1,6 +1,6 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
-import type { TranscriptUsageFormat } from "@t3tools/provider-core/server/usage";
-import { piUsageFormat } from "@t3tools/provider-pi/server/usage";
+import type { UsageProviderKind } from "@exodus/contracts";
+import type { TranscriptUsageFormat } from "@exodus/provider-core/server/usage";
+import { piUsageFormat } from "@exodus/provider-pi/server/usage";
 
 export const TEST_FORMATS: Record<"pi", TranscriptUsageFormat<unknown>> = {
   pi: piUsageFormat,

@@ -6,13 +6,13 @@ import type {
   ProjectId,
   ScopedProjectRef,
   ServerProvider,
-} from "@t3tools/contracts";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
+} from "@exodus/contracts";
+import { scopeProjectRef } from "@exodus/client-runtime/environment";
+import { resolveProviderInstanceDisplayName as agentName } from "@exodus/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@exodus/client-runtime/state/runtime";
 import {
   AgentSessionSource,
   AuthProvidersManageScope,
@@ -21,7 +21,7 @@ import {
   CommandId,
   AuthOrchestrationOperateScope,
   ProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {

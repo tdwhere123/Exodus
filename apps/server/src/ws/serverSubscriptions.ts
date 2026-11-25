@@ -7,8 +7,8 @@ import {
   type ServerConfigStreamEvent,
   type ServerProvider,
   serverProviderDeltas,
-} from "@t3tools/contracts";
-import { withUsageLimitsCommands } from "@t3tools/shared/usageLimits";
+} from "@exodus/contracts";
+import { withUsageLimitsCommands } from "@exodus/shared/usageLimits";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

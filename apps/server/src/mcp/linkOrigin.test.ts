@@ -13,7 +13,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,9 +24,9 @@ import * as ServerConfig from "../config.ts";
 
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
-import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
+import { makeSubagentChildThread } from "@exodus/provider-core/server/subagentProjection";
 import * as ThreadForkService from "../orchestration-v2/continuity/ThreadForkService.ts";
 import * as ThreadLaunch from "../orchestration-v2/threads/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementService.ts";

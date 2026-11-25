@@ -6,7 +6,7 @@ import {
   type CommandEnvelope,
   type RequestId,
   type WorkAttemptId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";

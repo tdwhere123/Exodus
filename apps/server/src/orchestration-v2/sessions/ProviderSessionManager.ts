@@ -1,6 +1,6 @@
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { AgentScope } from "@exodus/shared/AgentScope";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
+import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   CommandId,
   isOrchestrationV2WorkActive,
@@ -21,7 +21,7 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -54,10 +54,10 @@ import {
 import { ProviderWorkspaceMissingError } from "../../provider/registry/Errors.ts";
 import * as ProviderInstallationGate from "../../provider/installation/ProviderInstallationGate.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
-import type { ExecutionRunIdentity } from "@t3tools/provider-core/server/mcpSession";
+import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
 import * as SourceAuthorization from "../../exodus/authorization/SourceAuthorization.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as EventSink from "../commit/EventSink.ts";
@@ -69,14 +69,14 @@ import {
   mergeRestartCancelledBackgroundWork,
 } from "../policy/messages/RestartBackgroundNote.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
-} from "@t3tools/provider-core/server/subagentProjection";
+} from "@exodus/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
@@ -323,7 +323,7 @@ export interface ProviderSessionManagerV2Shape {
 export class ProviderSessionManagerV2 extends Context.Service<
   ProviderSessionManagerV2,
   ProviderSessionManagerV2Shape
->()("t3/orchestration-v2/sessions/ProviderSessionManager/ProviderSessionManagerV2") {}
+>()("@exodus/server/orchestration-v2/sessions/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
   readonly execution?: ExecutionRunIdentity;

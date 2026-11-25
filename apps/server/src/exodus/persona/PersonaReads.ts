@@ -7,7 +7,7 @@ import {
   type PersonaDocumentSelector,
   type PersonaVersionRefs,
   type Revision,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 
 import { readVerifiedBlob } from "./PersonaBlobs.ts";

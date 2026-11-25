@@ -14,9 +14,9 @@ import {
   type ProviderInstanceId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { isSlashCommand } from "@t3tools/shared/composerTrigger";
+} from "@exodus/contracts";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

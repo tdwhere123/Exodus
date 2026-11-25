@@ -2,12 +2,12 @@ import {
   ProviderDriverKind,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderRetry,
-} from "@t3tools/contracts";
-import type { ProviderAdapterV2AssembledContext } from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@exodus/contracts";
+import type { ProviderAdapterV2AssembledContext } from "@exodus/provider-core/server/ProviderAdapter";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
-} from "@t3tools/provider-core/server/failure";
+} from "@exodus/provider-core/server/failure";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

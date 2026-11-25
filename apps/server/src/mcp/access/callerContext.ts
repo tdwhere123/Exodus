@@ -1,4 +1,4 @@
-import type { OrchestrationV2ThreadProjection, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection, ProjectId, ThreadId } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 
 import { authorizeTarget } from "../../exodus/authorization/McpAccess.ts";

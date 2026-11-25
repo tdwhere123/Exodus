@@ -15,7 +15,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,7 +28,7 @@ import * as Stream from "effect/Stream";
 import * as McpAppModelContext from "../../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 

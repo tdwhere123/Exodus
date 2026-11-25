@@ -20,13 +20,13 @@ import {
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { PiProviderCapabilitiesV2 } from "./testkit/testProviderCapabilities.ts";
 import {
   expandAssistantCitationsForProvider,
   serializeAssistantCitation,
-} from "@t3tools/shared/assistantCitations";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+} from "@exodus/shared/assistantCitations";
+import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -47,9 +47,9 @@ import * as ServerSettings from "../settings/serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./journal/CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "./policy/messages/UserFacingErrors.ts";
-import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 
 const driver = ProviderDriverKind.make("pi");
 const instanceId = ProviderInstanceId.make("pi");

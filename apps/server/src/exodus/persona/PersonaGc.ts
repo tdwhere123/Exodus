@@ -3,8 +3,8 @@ import {
   type BotId,
   type PersonaDeleteRetention,
   type PersonaGcReport,
-} from "@t3tools/contracts/exodus";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@exodus/contracts/exodus";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

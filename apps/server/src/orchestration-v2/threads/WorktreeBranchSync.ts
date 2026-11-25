@@ -1,6 +1,6 @@
-import { CommandId } from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { CommandId } from "@exodus/contracts";
+import { randomUuidV4 } from "@exodus/provider-core/server/randomUuid";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

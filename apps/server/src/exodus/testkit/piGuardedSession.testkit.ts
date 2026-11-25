@@ -7,10 +7,10 @@ import {
   type ThreadId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts";
-import type { ExecutionCallerContext, ExplicitPiModelSelection } from "@t3tools/contracts/exodus";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type { ProviderAdapterV2SteerInput } from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@exodus/contracts";
+import type { ExecutionCallerContext, ExplicitPiModelSelection } from "@exodus/contracts/exodus";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import type { ProviderAdapterV2SteerInput } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -2,10 +2,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 
-import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
+import { McpProviderSessions } from "@exodus/provider-core/server/McpProviderSessions";
 import { SourceAuthorization } from "../../exodus/authorization/SourceAuthorization.ts";
 import { PersonaDocuments } from "../../exodus/persona/PersonaDocuments.ts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpServer } from "effect/ai";

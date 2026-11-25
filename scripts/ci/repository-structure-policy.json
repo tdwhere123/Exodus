@@ -303,7 +303,7 @@
       "id": "pluggable-providers-no-agent-provider-deps",
       "description": "Source control and secret providers must not depend on agent provider packages",
       "packages": ["packages/source-control-*", "packages/secret-provider-*"],
-      "forbiddenDependencies": ["@t3tools/provider-core", "@t3tools/provider-pi"],
+      "forbiddenDependencies": ["@exodus/provider-core", "@exodus/provider-pi"],
       "includeDevDependencies": false,
       "allowedPackages": []
     }
@@ -333,8 +333,8 @@
       "from": ["packages/contracts/src/**"],
       "includeTests": false,
       "forbidBuiltins": true,
-      "forbidTargetPackages": ["t3", "@t3tools/*"],
-      "forbidSpecifiers": ["^electron(?:/|$)"],
+      "forbidTargetPackages": ["@exodus/server", "@exodus/*"],
+      "forbidSpecifiers": ["^electron(?:/|$)", "^@t3tools/"],
       "forbidTargetPaths": ["apps/**"],
       "allowedEdges": []
     },
@@ -343,7 +343,7 @@
       "description": "Source control and secret providers must not import provider-core or provider-pi",
       "from": ["packages/source-control-*/src/**", "packages/secret-provider-*/src/**"],
       "includeTests": false,
-      "forbidTargetPackages": ["@t3tools/provider-core", "@t3tools/provider-pi"],
+      "forbidTargetPackages": ["@exodus/provider-core", "@exodus/provider-pi"],
       "allowedEdges": []
     },
     {
@@ -352,7 +352,7 @@
       "from": ["packages/source-control-*/src/shared/**"],
       "includeTests": false,
       "forbidSpecifiers": ["^react(?:$|/|-)", "^expo(?:$|/|-)", "^lucide-react$"],
-      "forbidTargetPackages": ["@t3tools/client-runtime"],
+      "forbidTargetPackages": ["@exodus/client-runtime"],
       "forbidTargetPaths": [
         "packages/source-control-*/src/client/**",
         "packages/source-control-*/src/server/**"
@@ -366,7 +366,7 @@
       "includeTests": false,
       "forbidBuiltins": true,
       "forbidSpecifiers": ["^electron(?:/|$)"],
-      "forbidTargetPackages": ["t3"],
+      "forbidTargetPackages": ["@exodus/server"],
       "forbidTargetPaths": ["apps/server/**"],
       "allowedEdges": []
     },
@@ -377,7 +377,7 @@
       "includeTests": false,
       "forbidBuiltins": true,
       "forbidSpecifiers": ["^electron(?:/|$)"],
-      "forbidTargetPackages": ["t3"],
+      "forbidTargetPackages": ["@exodus/server"],
       "forbidTargetPaths": ["apps/server/**"],
       "allowedEdges": []
     },
@@ -395,10 +395,10 @@
       "from": ["apps/server/src/exodus/**"],
       "includeTests": false,
       "forbidTargetPackages": [
-        "@t3tools/client-runtime",
-        "@t3tools/web",
-        "@t3tools/desktop",
-        "@t3tools/mobile"
+        "@exodus/client-runtime",
+        "@exodus/web",
+        "@exodus/desktop",
+        "@exodus/mobile"
       ],
       "forbidTargetPaths": [
         "apps/web/**",
@@ -498,8 +498,13 @@
       "description": "Shared source modules must not import files or packages outside packages/shared/src and packages/contracts/src",
       "from": ["packages/shared/src/**"],
       "includeTests": false,
-      "forbidSpecifiers": ["^@t3tools/(?!shared(?:/|$)|contracts(?:/|$))", "^t3(?:/|$)"],
-      "forbidTargetPackages": ["t3"],
+      "forbidSpecifiers": [
+        "^@exodus/(?!shared(?:/|$)|contracts(?:/|$))",
+        "^@exodus/server(?:/|$)",
+        "^@t3tools/",
+        "^t3(?:/|$)"
+      ],
+      "forbidTargetPackages": ["@exodus/server"],
       "forbidTargetPaths": ["**"],
       "excludeTargetPaths": ["packages/shared/src/**", "packages/contracts/src/**"],
       "allowedEdges": []
@@ -516,10 +521,12 @@
         "^effect/testing(?:/|$)",
         "^@effect/vitest(?:/|$)",
         "^vite-plus(?:/|$)",
-        "^@t3tools/(?!contracts(?:/|$))",
+        "^@exodus/(?!contracts(?:/|$))",
+        "^@exodus/server(?:/|$)",
+        "^@t3tools/",
         "^t3(?:/|$)"
       ],
-      "forbidTargetPackages": ["t3"],
+      "forbidTargetPackages": ["@exodus/server"],
       "forbidTargetPaths": ["**"],
       "excludeTargetPaths": ["packages/contracts/src/**"],
       "allowedEdges": []

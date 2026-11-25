@@ -2,8 +2,8 @@ import {
   hasLeadingProviderCommand,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@t3tools/contracts";
-import type { ProviderAdapterV2AssembledContext } from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@exodus/contracts";
+import type { ProviderAdapterV2AssembledContext } from "@exodus/provider-core/server/ProviderAdapter";
 import * as Predicate from "effect/Predicate";
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so T3 can map it to RPC compact.

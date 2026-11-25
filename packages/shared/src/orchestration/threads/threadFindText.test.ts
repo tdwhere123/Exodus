@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts";
 import { expect, it } from "vite-plus/test";
 import { serializeAssistantCitation } from "../composer/assistantCitations.ts";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "../composer/composerContextReferences.ts";

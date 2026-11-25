@@ -1,11 +1,11 @@
-import { MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@exodus/contracts";
 import {
   BotId,
   EntityVersion,
   RequestId,
   type CommandEnvelope,
   type WorkAttemptId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

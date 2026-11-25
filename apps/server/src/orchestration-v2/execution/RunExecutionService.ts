@@ -1,5 +1,5 @@
 import { makeAssistantStreamingFilter } from "../policy/messages/assistantStreaming.ts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import {
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
@@ -25,7 +25,7 @@ import {
   type RunAttemptId,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -47,16 +47,16 @@ import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as CheckpointService from "../checkpoints/CheckpointService.ts";
 import * as EventSink from "../commit/EventSink.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { PROVIDER_STOP_REASON_SIGNAL } from "@t3tools/provider-core/server/subagentProjection";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { PROVIDER_STOP_REASON_SIGNAL } from "@exodus/provider-core/server/subagentProjection";
 import * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
 import type { ProjectionStoreV2Error } from "../projection/ProjectionStore.ts";
 import {
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
-} from "@t3tools/provider-core/server/failure";
+} from "@exodus/provider-core/server/failure";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
@@ -691,7 +691,7 @@ export interface RunExecutionServiceV2Shape {
 export class RunExecutionServiceV2 extends Context.Service<
   RunExecutionServiceV2,
   RunExecutionServiceV2Shape
->()("t3/orchestration-v2/execution/RunExecutionService/RunExecutionServiceV2") {}
+>()("@exodus/server/orchestration-v2/execution/RunExecutionService/RunExecutionServiceV2") {}
 
 export const layer: Layer.Layer<
   RunExecutionServiceV2,

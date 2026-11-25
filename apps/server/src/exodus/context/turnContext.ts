@@ -3,8 +3,8 @@ import {
   type ExecutionCallerContext,
   type PersonaVersionRefs,
   type ToolId,
-} from "@t3tools/contracts/exodus";
-import type { ProviderAdapterV2TurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@exodus/contracts/exodus";
+import type { ProviderAdapterV2TurnInput } from "@exodus/provider-core/server/ProviderAdapter";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

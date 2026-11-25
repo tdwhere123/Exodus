@@ -7,14 +7,14 @@ import type {
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
   usageLimitBlockedRun,
-} from "@t3tools/shared/orchestrationV2ThreadError";
-import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
-import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+} from "@exodus/shared/orchestrationV2ThreadError";
+import { recordThreadOpen } from "@exodus/shared/paletteSearch";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

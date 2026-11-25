@@ -35,14 +35,14 @@ import {
   type ReviewDiffFileStat,
   type ReviewDiffPreviewSource,
   type VcsRef,
-} from "@t3tools/contracts";
-import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { compactTraceAttributes } from "@t3tools/shared/observability";
-import { decodeJsonResult } from "@t3tools/shared/schemaJson";
-import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shell";
-import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
-import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
+} from "@exodus/contracts";
+import { dedupeRemoteBranchesWithLocalMatches } from "@exodus/shared/git";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { compactTraceAttributes } from "@exodus/shared/observability";
+import { decodeJsonResult } from "@exodus/shared/schemaJson";
+import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
+import { parseT3ProjectFile } from "@exodus/shared/t3ProjectFile";
+import { resolveProjectFileBackedSetting } from "@exodus/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriverContract.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";

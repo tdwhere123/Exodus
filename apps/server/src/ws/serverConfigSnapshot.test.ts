@@ -3,9 +3,9 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
-} from "@t3tools/contracts";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+} from "@exodus/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/settings";
+import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 

@@ -36,13 +36,13 @@ import {
   type TerminalSummary,
   type TerminalWriteInput,
   ProviderInstanceId,
-} from "@t3tools/contracts";
-import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
-import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
+} from "@exodus/contracts";
+import { makeKeyedCoalescingWorker } from "@exodus/shared/KeyedCoalescingWorker";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
+import { AgentScope } from "@exodus/shared/AgentScope";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { SpawnExecutableResolution } from "@exodus/shared/shell";
+import { getTerminalLabel } from "@exodus/shared/terminalLabels";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
@@ -64,16 +64,16 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import type { deriveProviderInstanceConfigMap } from "../provider/registry/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
-import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
+import { expandHomeVariable } from "@exodus/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../process/processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as PtyAdapter from "@exodus/shared/PtyAdapter";
 
 export {
   TerminalCwdError,
@@ -160,11 +160,11 @@ class TerminalProcessSignalError extends Schema.TaggedError<TerminalProcessSigna
     return `Failed to send ${this.signal} to terminal process ${this.terminalPid}`;
   }
 }
-
 export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
->("t3/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
-
+>("@exodus/server/terminal/TerminalCwdRecovery", {
+  defaultValue: () => (error) => Effect.fail(error),
+}) {}
 export class TerminalManager extends Context.Service<
   TerminalManager,
   {
@@ -244,7 +244,7 @@ export class TerminalManager extends Context.Service<
       listener: (event: TerminalMetadataStreamEvent) => Effect.Effect<void>,
     ) => Effect.Effect<() => void>;
   }
->()("t3/terminal/Manager/TerminalManager") {}
+>()("@exodus/server/terminal/Manager/TerminalManager") {}
 
 interface TerminalSubprocessInspectResult {
   readonly hasRunningSubprocess: boolean;

@@ -1,15 +1,15 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { scopeThreadRef } from "@exodus/client-runtime/environment";
+import type { AtomCommandResult } from "@exodus/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type ServerProvider,
-} from "@t3tools/contracts";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
-import { createModelSelection } from "@t3tools/shared/model";
+} from "@exodus/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@exodus/contracts/settings";
+import { createModelSelection } from "@exodus/shared/model";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

@@ -77,7 +77,7 @@ The relay is a shared control plane versioned separately from client releases. S
 client builds must point at the same relay so users see the same linked environments when switching
 release channels.
 
-Deploy the shared Alchemy `prod` stage locally (`vp run --filter t3code-relay deploy -- --stage prod`).
+Deploy the shared Alchemy `prod` stage locally (`vp run --filter @exodus/relay deploy -- --stage prod`).
 Stable and nightly releases read the relay URL and Clerk client configuration from the existing
 `production` GitHub Actions environment before building desktop, CLI, or hosted web artifacts. That
 environment admits only `main` and `v*` tags, so preview releases, which may run from any branch,
@@ -132,7 +132,7 @@ Optional `production` environment secrets:
 After changing a variable or secret, redeploy the `prod` Alchemy stage locally:
 
 ```sh
-vp run --filter t3code-relay deploy -- --stage prod
+vp run --filter @exodus/relay deploy -- --stage prod
 ```
 
 Alchemy compares the values the Worker reads and redeploys it when one changed. Pass `--force` only
@@ -148,7 +148,7 @@ Personal stages reference the production-owned zones.
 Developers deploy personal stages locally:
 
 ```sh
-vp run --filter t3code-relay deploy -- --stage "$USER" --env-file .env.local
+vp run --filter @exodus/relay deploy -- --stage "$USER" --env-file .env.local
 ```
 
 ### Managed tunnel cleanup rollout
@@ -196,7 +196,7 @@ Ship the web and mobile builds that show the offline reason before enabling lega
 user whose host is affected sees what to do. The relay adds the `tunnel_released_at` allocation
 column in its first deploy with this change; the legacy switch stays `off` until you set it.
 
-1. Run `vp run --filter t3code-relay tunnels:census` with a read-only Cloudflare token. It counts
+1. Run `vp run --filter @exodus/relay tunnels:census` with a read-only Cloudflare token. It counts
    tunnels in every relay stage. The reaper only sees its own stage's tunnels, so clean up the rest
    by hand.
 2. Set the legacy mode to `dry-run`, deploy, and read `wouldDeleteLegacy`, `legacyOver30Days`,

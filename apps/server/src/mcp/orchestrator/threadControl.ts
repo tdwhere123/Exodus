@@ -14,7 +14,7 @@ import {
   type OrchestratorMcpThreadWaitResult,
   type RuntimeMode,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 
 import { runOutcome } from "../../orchestration-v2/policy/messages/RestartBackgroundNote.ts";

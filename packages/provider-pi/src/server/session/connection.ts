@@ -1,15 +1,15 @@
-import { ProviderDriverKind, type OrchestrationV2ProviderThread } from "@t3tools/contracts";
-import type { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
+import { ProviderDriverKind, type OrchestrationV2ProviderThread } from "@exodus/contracts";
+import type { ProviderHost } from "@exodus/provider-core/server/ProviderHost";
 import {
   ProviderAdapterOpenSessionError,
   type ProviderAdapterProtocolError,
   type ProviderAdapterV2OpenSessionInput,
   type ProviderAdapterV2ThreadSnapshot,
-} from "@t3tools/provider-core/server/ProviderAdapter";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
-import type { AgentScopeShape } from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+} from "@exodus/provider-core/server/ProviderAdapter";
+import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import type { AgentScopeShape } from "@exodus/shared/AgentScope";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

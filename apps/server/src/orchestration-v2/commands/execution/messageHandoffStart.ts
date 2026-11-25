@@ -13,7 +13,7 @@ import {
   type ProviderSessionId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { type CommandPolicyV2, isActiveRun } from "../../policy/CommandPolicy.ts";
@@ -23,11 +23,11 @@ import {
   visibleConversationItems,
   visibleDeltaRunOrdinals,
 } from "../../continuity/ContextHandoffService.ts";
-import type { IdAllocatorV2, IdAllocatorV2Error } from "@t3tools/provider-core/server/IdAllocator";
+import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { type CommandDispatchContext, emitCommandEvent } from "../context.ts";
 import {
   mapDispatchError,

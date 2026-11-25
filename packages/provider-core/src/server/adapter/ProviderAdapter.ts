@@ -1,4 +1,4 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type { OrchestrationV2HistoricalMessage } from "@exodus/contracts";
 import {
   ChatAttachment,
   CheckpointId,
@@ -35,7 +35,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import type * as Effect from "effect/Effect";
@@ -575,7 +575,7 @@ export interface ProviderAdapterV2OpenSessionInput {
 
 export interface ProtectedProviderExecution {
   readonly identity: import("../sessions/mcpSession.ts").ExecutionRunIdentity;
-  readonly projectId: import("@t3tools/contracts").ProjectId | null;
+  readonly projectId: import("@exodus/contracts").ProjectId | null;
   readonly allowedToolIds: readonly string[];
   readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
 }
@@ -830,7 +830,7 @@ export interface ProviderAdapterV2SessionRuntime {
       readonly model: string;
       readonly effort: string;
       readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
-      readonly toolPolicyRevision?: import("@t3tools/contracts/exodus").Revision;
+      readonly toolPolicyRevision?: import("@exodus/contracts/exodus").Revision;
     },
     ProviderAdapterV2Error
   >;
@@ -923,4 +923,4 @@ export class ProviderAdapterV2 extends Context.Service<
       input: ProviderAdapterV2OpenSessionInput,
     ) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope>;
   }
->()("@t3tools/provider-core/server/adapter/ProviderAdapter/ProviderAdapterV2") {}
+>()("@exodus/provider-core/server/adapter/ProviderAdapter/ProviderAdapterV2") {}

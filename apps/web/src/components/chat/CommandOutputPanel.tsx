@@ -1,6 +1,6 @@
-import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
-import { TERMINAL_PALETTES, terminalOutputSpans } from "@t3tools/shared/terminalOutput";
+import type { CommandOutputView } from "@exodus/client-runtime/state/command-output";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@exodus/contracts";
+import { TERMINAL_PALETTES, terminalOutputSpans } from "@exodus/shared/terminalOutput";
 import { T, Var } from "gt-react";
 import { useLayoutEffect, useRef } from "react";
 

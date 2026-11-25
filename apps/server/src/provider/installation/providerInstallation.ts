@@ -3,7 +3,7 @@ import {
   type ProviderInstallState,
   ProviderSetupError,
   type ProviderSetupInput,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,7 +35,7 @@ export class ProviderInstallation extends Context.Service<
       input: ProviderSetupInput,
     ) => Effect.Effect<ProviderInstallState, ProviderSetupError>;
   }
->()("t3/provider/installation/providerInstallation") {}
+>()("@exodus/server/provider/installation/providerInstallation") {}
 
 const make = Effect.succeed(
   ProviderInstallation.of({

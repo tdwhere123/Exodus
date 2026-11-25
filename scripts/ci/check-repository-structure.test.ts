@@ -2357,18 +2357,18 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
     const makeBaseFixture = () => ({
       "pnpm-workspace.yaml": "packages:\n  - packages/*\n",
       "packages/contracts/package.json": JSON.stringify({
-        name: "@t3tools/contracts",
+        name: "@exodus/contracts",
         exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
       }),
       "packages/contracts/src/index.ts": "export const version = 1;\n",
       "packages/tailscale/package.json": JSON.stringify({
-        name: "@t3tools/tailscale",
+        name: "@exodus/tailscale",
         exports: { ".": { types: "./src/index.ts", import: "./src/index.ts" } },
       }),
       "packages/tailscale/src/index.ts":
         'import * as NodeOS from "node:os"; export const ts = NodeOS.hostname();\n',
       "packages/shared/package.json": JSON.stringify({
-        name: "@t3tools/shared",
+        name: "@exodus/shared",
         exports: {
           "./HostProcess": {
             types: "./src/host/process/HostProcess.ts",
@@ -2396,13 +2396,13 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
         'import * as ChildProcess from "effect/process/ChildProcess"; import * as HostProcess from "./HostProcess.ts"; export const s = { ChildProcess, HostProcess };\n',
       "packages/shared/src/streams/collectStreamText.ts": "export const collect = () => 'ok';\n",
       "packages/shared/src/content/preview.ts":
-        'import { version } from "@t3tools/contracts"; export const preview = () => version;\n',
+        'import { version } from "@exodus/contracts"; export const preview = () => version;\n',
       "packages/shared/src/network/helper.ts": "export const helper = () => 'ok';\n",
       "packages/shared/src/projects/fileLinks.ts":
         'import { helper } from "../network/helper.ts"; export const link = helper;\n',
     });
 
-    // Clean baseline passes because Node-only files are excluded via excludeFrom and @t3tools/contracts is pure.
+    // Clean baseline passes because Node-only files are excluded via excludeFrom and @exodus/contracts is pure.
     {
       using fixture = createFixture(makeBaseFixture());
       const policy = fixture.writePolicy({
@@ -2438,12 +2438,12 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       ]);
     }
 
-    // 2. Package self-specifier @t3tools/shared/HostProcess in content/preview.ts must resolve and fail.
+    // 2. Package self-specifier @exodus/shared/HostProcess in content/preview.ts must resolve and fail.
     {
       using fixture = createFixture({
         ...makeBaseFixture(),
         "packages/shared/src/content/preview.ts":
-          'import * as HostProcess from "@t3tools/shared/HostProcess"; export const h = HostProcess;\n',
+          'import * as HostProcess from "@exodus/shared/HostProcess"; export const h = HostProcess;\n',
       });
       const policy = fixture.writePolicy({
         ratchetOwners: {},
@@ -2457,7 +2457,7 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
           severity: "error",
           file: "packages/shared/src/content/preview.ts",
           details: expect.objectContaining({
-            edgeKey: "packages/shared/src/content/preview.ts -> @t3tools/shared/HostProcess",
+            edgeKey: "packages/shared/src/content/preview.ts -> @exodus/shared/HostProcess",
             targetPath: "packages/shared/src/host/process/HostProcess.ts",
           }),
         }),
@@ -2499,7 +2499,7 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       using fixture = createFixture({
         ...makeBaseFixture(),
         "packages/shared/src/content/preview.ts":
-          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@t3tools/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as WorkerTesting from "effect/testing?worker"; import * as Server from "t3"; export const p = { ts, Tailscale, TestSchema, WorkerTesting, Server };\n',
+          'import { ts } from "../../../tailscale/src/index.ts"; import * as Tailscale from "@exodus/tailscale"; import { TestSchema } from "effect/testing/TestSchema"; import * as WorkerTesting from "effect/testing?worker"; import * as Server from "@exodus/server"; export const p = { ts, Tailscale, TestSchema, WorkerTesting, Server };\n',
         "packages/contracts/src/index.ts":
           'import * as NodeFS from "node:fs"; export { TestSchema } from "effect/testing"; import * as WorkerTesting from "effect/testing?worker"; export const fs = { NodeFS, WorkerTesting };\n',
       });
@@ -2528,12 +2528,12 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
         [
           "shared-no-cross-workspace-imports",
           "packages/shared/src/content/preview.ts",
-          "packages/shared/src/content/preview.ts -> @t3tools/tailscale",
+          "packages/shared/src/content/preview.ts -> @exodus/tailscale",
         ],
         [
           "shared-no-cross-workspace-imports",
           "packages/shared/src/content/preview.ts",
-          "packages/shared/src/content/preview.ts -> t3",
+          "packages/shared/src/content/preview.ts -> @exodus/server",
         ],
         [
           "contracts-browser-safe-no-node",
@@ -2622,7 +2622,7 @@ describe("Boundary tightening: shared browser-safe guard, root allowlists, botto
       "packages/contracts/src/transport/ipc.ts": "export const ipc = 1;\n",
       "packages/contracts/src/stray.ts": "export const stray = 1;\n",
       "packages/shared/src/stray.ts": "export const stray = 1;\n",
-      "scripts/package.json": JSON.stringify({ name: "@t3tools/scripts" }),
+      "scripts/package.json": JSON.stringify({ name: "@exodus/scripts" }),
       "scripts/tsconfig.json": "{}",
       "scripts/stray.ts": "export const stray = 1;\n",
     });

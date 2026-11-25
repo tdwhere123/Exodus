@@ -30,7 +30,7 @@ import {
   type OrchestratorMcpUpdateScheduledTaskInput,
   type ProjectId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -128,7 +128,7 @@ export interface OrchestratorMcpServiceShape {
 export class OrchestratorMcpService extends Context.Service<
   OrchestratorMcpService,
   OrchestratorMcpServiceShape
->()("t3/mcp/OrchestratorMcpService") {}
+>()("@exodus/server/mcp/OrchestratorMcpService") {}
 
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;

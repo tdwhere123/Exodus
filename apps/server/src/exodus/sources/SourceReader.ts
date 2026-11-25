@@ -7,9 +7,9 @@ import {
   type InternalFault,
   type SourceReader,
   type SourceReadRequest,
-} from "@t3tools/contracts/exodus";
-import { NonNegativeInt } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+} from "@exodus/contracts/exodus";
+import { NonNegativeInt } from "@exodus/contracts";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

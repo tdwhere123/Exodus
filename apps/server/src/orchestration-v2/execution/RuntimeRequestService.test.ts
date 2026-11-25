@@ -5,12 +5,12 @@ import {
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";

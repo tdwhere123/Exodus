@@ -12,24 +12,24 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Module map
 
-| Path                            | Duty                                                                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `apps/server` (`t3`)            | HTTP/WebSocket backend, orchestration, providers, CLI, boot service                              |
-| `apps/web`                      | React/Vite UI                                                                                    |
-| `apps/desktop`                  | Electron shell around web                                                                        |
-| `apps/mobile`                   | React Native client                                                                              |
-| `packages/contracts`            | Effect/Schema contracts                                                                          |
-| `packages/shared`               | Shared runtime helpers, subpath exports                                                          |
-| `packages/client-runtime`       | Client state shared by web and mobile                                                            |
-| `packages/provider-*`           | Agent runtime (`provider-pi`, `provider-core`, `provider-testing`; non-Pi drivers removed in B1) |
-| `packages/secret-provider-*`    | Secret backends                                                                                  |
-| `packages/source-control-*`     | Git forges                                                                                       |
-| `packages/ssh`                  | Remote SSH server launch                                                                         |
-| `packages/tailscale`            | Tailnet helpers                                                                                  |
-| `packages/issue-tracker-linear` | Linear issue tracker                                                                             |
-| `infra/relay`                   | Hosted relay (not first-ship)                                                                    |
-| `native/resource-monitor`       | Native resource-monitor crate                                                                    |
-| `scripts/`                      | Dev runner, installers, desktop packaging, license sync                                          |
+| Path                             | Duty                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `apps/server` (`@exodus/server`) | HTTP/WebSocket backend, orchestration, providers, CLI, boot service                              |
+| `apps/web`                       | React/Vite UI                                                                                    |
+| `apps/desktop`                   | Electron shell around web                                                                        |
+| `apps/mobile`                    | React Native client                                                                              |
+| `packages/contracts`             | Effect/Schema contracts                                                                          |
+| `packages/shared`                | Shared runtime helpers, subpath exports                                                          |
+| `packages/client-runtime`        | Client state shared by web and mobile                                                            |
+| `packages/provider-*`            | Agent runtime (`provider-pi`, `provider-core`, `provider-testing`; non-Pi drivers removed in B1) |
+| `packages/secret-provider-*`     | Secret backends                                                                                  |
+| `packages/source-control-*`      | Git forges                                                                                       |
+| `packages/ssh`                   | Remote SSH server launch                                                                         |
+| `packages/tailscale`             | Tailnet helpers                                                                                  |
+| `packages/issue-tracker-linear`  | Linear issue tracker                                                                             |
+| `infra/relay`                    | Hosted relay (not first-ship)                                                                    |
+| `native/resource-monitor`        | Native resource-monitor crate                                                                    |
+| `scripts/`                       | Dev runner, installers, desktop packaging, license sync                                          |
 
 ## Change ledger
 

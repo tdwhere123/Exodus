@@ -1,6 +1,6 @@
-import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
-import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { modelSelectionsEqual } from "@exodus/shared/model";
+import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
+import { expandAssistantCitationsForProvider } from "@exodus/shared/assistantCitations";
 import {
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -20,7 +20,7 @@ import {
   RunAttemptId,
   NodeId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -45,7 +45,7 @@ import {
   resolveExecutionSkills,
 } from "../../exodus/runtime/skillResolution.ts";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
-import { StartValidationFailure } from "@t3tools/contracts/exodus";
+import { StartValidationFailure } from "@exodus/contracts/exodus";
 
 import * as ServerConfig from "../../config.ts";
 import { withTurnStartReservation, withWorkspaceLease } from "../../workspace/workspaceLease.ts";
@@ -69,23 +69,23 @@ import {
   contextUsageForHandoff,
   historicalMessage,
   latestNativeContextUsage,
-} from "@t3tools/provider-core/server/handoffBudget";
+} from "@exodus/provider-core/server/handoffBudget";
 import {
   deliverContextHandoffs,
   isSlashCommandMessage,
   withInlineContext,
 } from "../continuity/ContextHandoffDelivery.ts";
 import { isProviderCommand, outputInstructions } from "../policy/messages/runOutput.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { unsentManualContinuationSource } from "@exodus/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
   knownProviderFailureMessage,
   makeProviderFailure,
-} from "@t3tools/provider-core/server/failure";
+} from "@exodus/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
 import * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
@@ -262,7 +262,6 @@ const startFailureMessage = (error: Error): string => {
         : error.message)
   );
 };
-
 export interface ProviderTurnStartServiceV2Shape {
   readonly start: (input: {
     readonly threadId: ThreadId;
@@ -276,11 +275,12 @@ export interface ProviderTurnStartServiceV2Shape {
     readonly rootNodeId: NodeId;
   }) => Effect.Effect<void, ProviderTurnStartError | ProviderTurnStartRunStateMissingError>;
 }
-
 export class ProviderTurnStartServiceV2 extends Context.Service<
   ProviderTurnStartServiceV2,
   ProviderTurnStartServiceV2Shape
->()("t3/orchestration-v2/execution/ProviderTurnStartService/ProviderTurnStartServiceV2") {}
+>()(
+  "@exodus/server/orchestration-v2/execution/ProviderTurnStartService/ProviderTurnStartServiceV2",
+) {}
 
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,

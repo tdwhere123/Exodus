@@ -6,13 +6,13 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
-} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { threadErrorSummary } from "@t3tools/shared/orchestrationV2ThreadError";
-import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+} from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { threadErrorSummary } from "@exodus/shared/orchestrationV2ThreadError";
+import { normalizeProjectPathForComparison } from "@exodus/shared/path";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 

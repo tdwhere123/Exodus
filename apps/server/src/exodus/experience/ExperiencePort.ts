@@ -1,4 +1,4 @@
-import type { ExperienceQuery, ExperienceResult, InternalFault } from "@t3tools/contracts/exodus";
+import type { ExperienceQuery, ExperienceResult, InternalFault } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,7 +8,7 @@ export class ExperiencePort extends Context.Service<
   {
     readonly retrieve: (query: ExperienceQuery) => Effect.Effect<ExperienceResult, InternalFault>;
   }
->()("t3/exodus/experience/ExperiencePort") {}
+>()("@exodus/server/exodus/experience/ExperiencePort") {}
 
 const retrieve = Effect.fn("ExperiencePort.retrieve")((_query: ExperienceQuery) =>
   Effect.succeed<ExperienceResult>({ kind: "disabled" }),

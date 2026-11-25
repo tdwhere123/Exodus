@@ -1,9 +1,9 @@
-import * as AzureDevOps from "@t3tools/source-control-azure-devops/shared/definition";
-import * as Bitbucket from "@t3tools/source-control-bitbucket/shared/definition";
-import { makeSourceControlDefinitionRegistry } from "@t3tools/source-control-core/shared/definition";
-import * as Forgejo from "@t3tools/source-control-forgejo/shared/definition";
-import * as GitHub from "@t3tools/source-control-github/shared/definition";
-import * as GitLab from "@t3tools/source-control-gitlab/shared/definition";
+import * as AzureDevOps from "@exodus/source-control-azure-devops/shared/definition";
+import * as Bitbucket from "@exodus/source-control-bitbucket/shared/definition";
+import { makeSourceControlDefinitionRegistry } from "@exodus/source-control-core/shared/definition";
+import * as Forgejo from "@exodus/source-control-forgejo/shared/definition";
+import * as GitHub from "@exodus/source-control-github/shared/definition";
+import * as GitLab from "@exodus/source-control-gitlab/shared/definition";
 
 /**
  * GitHub comes first as the client default for unknown hosts. Azure DevOps claims URLs first:

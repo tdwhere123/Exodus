@@ -1,8 +1,4 @@
-import type {
-  ModelCapabilities,
-  ProviderDriverKind,
-  ServerProviderModel,
-} from "@t3tools/contracts";
+import type { ModelCapabilities, ProviderDriverKind, ServerProviderModel } from "@exodus/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -33,7 +29,7 @@ export class ModelCatalog extends Context.Service<
     readonly bundled: (driverKind: ProviderDriverKind) => ProviderCatalog | undefined;
     readonly refreshInBackground: Effect.Effect<void>;
   }
->()("@t3tools/provider-core/server/catalog/ModelCatalog") {}
+>()("@exodus/provider-core/server/catalog/ModelCatalog") {}
 
 export interface CatalogMatching {
   readonly family?: (slug: string) => string;

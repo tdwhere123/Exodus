@@ -1,4 +1,4 @@
-import { DpopFailureReason } from "@t3tools/contracts";
+import { DpopFailureReason } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 
 const serverAuthInternalErrorContext = {

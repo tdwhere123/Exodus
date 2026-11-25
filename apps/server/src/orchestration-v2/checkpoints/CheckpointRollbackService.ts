@@ -8,7 +8,7 @@ import {
   repositoryRewindCheckpoint,
   ThreadId,
   VcsProcessExitError,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -34,11 +34,11 @@ import {
 } from "./CheckpointRestoreSafety.ts";
 import { CheckpointRestoreError, CheckpointServiceV2 } from "./CheckpointService.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import { GIT_INDEX_LOCKED_DETAIL } from "../../vcs/VcsProcess.ts";
 import * as ProjectStore from "../projects/ProjectStore.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { ProviderSessionManagerV2 } from "../sessions/ProviderSessionManager.ts";
 import { RuntimePolicyV2 } from "../projects/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
@@ -109,7 +109,9 @@ export interface CheckpointRollbackServiceV2Shape {
 export class CheckpointRollbackServiceV2 extends Context.Service<
   CheckpointRollbackServiceV2,
   CheckpointRollbackServiceV2Shape
->()("t3/orchestration-v2/checkpoints/CheckpointRollbackService/CheckpointRollbackServiceV2") {}
+>()(
+  "@exodus/server/orchestration-v2/checkpoints/CheckpointRollbackService/CheckpointRollbackServiceV2",
+) {}
 
 export const layer: Layer.Layer<
   CheckpointRollbackServiceV2,

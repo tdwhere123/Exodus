@@ -12,8 +12,8 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   resolveProjectProviderInstanceEnabled,
-} from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+} from "@exodus/contracts";
+import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

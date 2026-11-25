@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef, ThreadGuestShare } from "@t3tools/contracts";
+} from "@exodus/client-runtime/state/runtime";
+import type { ScopedThreadRef, ThreadGuestShare } from "@exodus/contracts";
 import { msg, T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";

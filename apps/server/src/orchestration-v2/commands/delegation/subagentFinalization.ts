@@ -12,15 +12,15 @@ import {
   type ProviderInstanceId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import type { IdAllocatorV2 } from "@t3tools/provider-core/server/IdAllocator";
+} from "@exodus/contracts";
+import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import {
   delegatedTaskProgress,
   delegatedTaskReportRuns,
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
-} from "@t3tools/provider-core/server/subagentProjection";
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/provider-core/server/subagentProjection";
+import { runRanAfter } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

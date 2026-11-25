@@ -16,7 +16,7 @@ import {
   type RuntimeRequestId,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 

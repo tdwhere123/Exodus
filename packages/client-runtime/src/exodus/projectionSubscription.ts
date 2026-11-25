@@ -2,7 +2,7 @@ import {
   EXODUS_WS_METHODS,
   type DomainProjectionStreamItem,
   type DomainProjectionSubscribeRequest,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

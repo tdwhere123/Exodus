@@ -13,7 +13,7 @@ import {
   type T3ProjectFile,
   type ThreadEnvMode,
   type WorktreeCleanupRules,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { readCustomModelEntries } from "../usage/model.ts";
 import { normalizeProjectPathForComparison } from "../host/path.ts";
 import { fallbackTextGenerationModelSelection } from "../host/settings/serverSettings.ts";

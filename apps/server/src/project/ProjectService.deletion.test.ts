@@ -8,7 +8,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,7 +21,7 @@ import * as ServerConfig from "../config.ts";
 import { OrchestrationEffectRequestV2 } from "../orchestration-v2/journal/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
 import * as EventStore from "../orchestration-v2/journal/EventStore.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/commit/ThreadCommandExecutor.ts";

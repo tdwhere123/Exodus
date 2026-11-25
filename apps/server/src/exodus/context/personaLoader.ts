@@ -1,4 +1,4 @@
-import { personaVersionRefsFromDocuments, type InternalFault } from "@t3tools/contracts/exodus";
+import { personaVersionRefsFromDocuments, type InternalFault } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

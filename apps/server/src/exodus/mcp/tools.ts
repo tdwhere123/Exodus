@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@exodus/contracts";
 import {
   PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
   PersonaDocumentWriteResult,
@@ -6,7 +6,7 @@ import {
   SourceId,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";

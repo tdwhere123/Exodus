@@ -10,7 +10,7 @@ import {
   type ServerProvider,
   ThreadId,
   WorkspaceFoldersError,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -19,12 +19,12 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { ExecutionSnapshot, ExecutionSnapshotId } from "@t3tools/contracts/exodus";
+import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
 import {
   resolveExecutionWorkspace,
   validateExecutionStart,
 } from "../../exodus/runtime/executionStart.ts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";

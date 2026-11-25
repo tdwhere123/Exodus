@@ -12,14 +12,14 @@ import {
   resolveProviderInstanceEnabled,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
-import type { IdAllocatorV2 } from "@t3tools/provider-core/server/IdAllocator";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+} from "@exodus/contracts";
+import { makeProviderFailure } from "@exodus/provider-core/server/failure";
+import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
+import { modelSelectionsEqual } from "@exodus/shared/model";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
-} from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";

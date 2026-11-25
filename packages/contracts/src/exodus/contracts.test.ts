@@ -30,7 +30,7 @@ import {
   TurnRef,
   WorkAttemptId,
   WorkItemId,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 const timestamp = "2025-03-04T00:00:00.000Z";
 

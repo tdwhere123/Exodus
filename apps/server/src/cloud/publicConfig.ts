@@ -1,7 +1,7 @@
-import { connectLoopbackRedirectUri, CONNECT_OAUTH_SCOPES } from "@t3tools/shared/connectAuth";
-import { clerkFrontendApiUrlFromPublishableKey } from "@t3tools/shared/relayAuth";
-import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
-import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { connectLoopbackRedirectUri, CONNECT_OAUTH_SCOPES } from "@exodus/shared/connectAuth";
+import { clerkFrontendApiUrlFromPublishableKey } from "@exodus/shared/relayAuth";
+import { isRelayTracingEnabled } from "@exodus/shared/otelEnvironment";
+import { normalizeSecureRelayUrl } from "@exodus/shared/relayUrl";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

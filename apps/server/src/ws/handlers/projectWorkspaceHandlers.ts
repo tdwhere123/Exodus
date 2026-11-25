@@ -21,8 +21,8 @@ import {
   SOURCE_CONTROL_MEDIA_ASSET,
   type ThreadId,
   WS_METHODS,
-} from "@t3tools/contracts";
-import { isNetworkPath } from "@t3tools/shared/path";
+} from "@exodus/contracts";
+import { isNetworkPath } from "@exodus/shared/path";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

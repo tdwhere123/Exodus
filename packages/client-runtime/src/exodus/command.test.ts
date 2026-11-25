@@ -5,8 +5,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { CommandEnvelope, RequestId } from "@t3tools/contracts/exodus";
+import { AuthOrchestrationOperateScope } from "@exodus/contracts";
+import { CommandEnvelope, RequestId } from "@exodus/contracts/exodus";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./index.ts";

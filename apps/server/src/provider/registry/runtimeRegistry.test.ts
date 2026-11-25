@@ -8,8 +8,8 @@ import {
   isUnconfiguredDefaultInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
-} from "@t3tools/contracts";
-import { PiSettings } from "@t3tools/provider-pi/settings";
+} from "@exodus/contracts";
+import { PiSettings } from "@exodus/provider-pi/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -22,14 +22,14 @@ const RETIRED_RUNTIME_PACKAGES = [
   "@anthropic-ai/claude-agent-sdk",
   "@cursor/sdk",
   "@muse-code/sdk",
-  "@t3tools/provider-acp",
-  "@t3tools/provider-acp-registry",
-  "@t3tools/provider-cursor",
-  "@t3tools/provider-fx",
-  "@t3tools/provider-grok",
-  "@t3tools/provider-kiro",
-  "@t3tools/provider-muse",
-  "@t3tools/provider-opencode",
+  "@exodus/provider-acp",
+  "@exodus/provider-acp-registry",
+  "@exodus/provider-cursor",
+  "@exodus/provider-fx",
+  "@exodus/provider-grok",
+  "@exodus/provider-kiro",
+  "@exodus/provider-muse",
+  "@exodus/provider-opencode",
 ] as const;
 
 const RETIRED_RUNTIME_DRIVERS = [

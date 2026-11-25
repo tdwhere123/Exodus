@@ -12,7 +12,7 @@ import {
   ProviderTurnId,
   ThreadId,
   type OrchestrationV2DomainEvent,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { PiProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -26,7 +26,7 @@ import * as CommandReceiptStore from "../orchestration-v2/journal/CommandReceipt
 import * as EffectWorker from "../orchestration-v2/effects/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/threads/ThreadLaunchService.ts";
 import * as UsageLimitRecoveryWorker from "../orchestration-v2/reactions/UsageLimitRecoveryWorker.ts";
@@ -34,7 +34,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
-import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/registry/ProviderRegistry.ts";

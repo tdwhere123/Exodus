@@ -9,10 +9,10 @@ import type {
   OrchestrationV2Subagent,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+} from "@exodus/contracts";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -128,7 +128,7 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
 }
 
 export class OrchestratorV2 extends Context.Service<OrchestratorV2, OrchestratorV2Shape>()(
-  "t3/orchestration-v2/commands/Orchestrator/OrchestratorV2",
+  "@exodus/server/orchestration-v2/commands/Orchestrator/OrchestratorV2",
 ) {}
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {

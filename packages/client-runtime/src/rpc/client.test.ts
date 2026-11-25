@@ -5,13 +5,13 @@ import {
   type ServerConfig,
   type ServerLifecycleStreamEvent,
   WS_METHODS,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   DomainProjectionStreamItem,
   EXODUS_WS_METHODS,
   ProjectionCursor,
   type DomainProjectionSubscribeRequest,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

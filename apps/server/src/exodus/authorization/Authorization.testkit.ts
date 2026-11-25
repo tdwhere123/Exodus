@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
   BotId,
@@ -10,7 +10,7 @@ import {
   RevokeBotProjectCommand,
   type CommandEnvelope,
   type ExecutionCallerContext,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";

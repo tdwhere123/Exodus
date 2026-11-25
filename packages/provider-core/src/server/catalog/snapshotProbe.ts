@@ -11,9 +11,9 @@ import type {
   ServerProviderUpdateRequiredModel,
   ServerProviderState,
   ServerProviderUsageLimits,
-} from "@t3tools/contracts";
-import { readCustomModelEntries } from "@t3tools/shared/model";
-import type { CommandResult } from "@t3tools/shared/spawnAndCollect";
+} from "@exodus/contracts";
+import { readCustomModelEntries } from "@exodus/shared/model";
+import type { CommandResult } from "@exodus/shared/spawnAndCollect";
 import { createProviderVersionAdvisory } from "../maintenance/maintenanceResolver.ts";
 
 export const DEFAULT_TIMEOUT_MS = 4_000;

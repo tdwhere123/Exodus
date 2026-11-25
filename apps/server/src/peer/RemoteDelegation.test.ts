@@ -20,10 +20,10 @@ import {
   type ServerProvider,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/testkit/testProviderCapabilities.ts";
 import { expect, it } from "@effect/vitest";
-import { BindingId } from "@t3tools/contracts/exodus";
+import { BindingId } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -50,9 +50,9 @@ import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.test
 import * as EventSink from "../orchestration-v2/commit/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as ThreadLaunch from "../orchestration-v2/threads/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";

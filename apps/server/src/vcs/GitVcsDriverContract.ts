@@ -25,7 +25,7 @@ import type {
   VcsSwitchRefInput,
   VcsSwitchRefResult,
   WorktreeSubmodules,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 
 export interface ExecuteGitInput {
   readonly operation: string;
@@ -321,14 +321,17 @@ export interface GitRemoteStatusOptions {
  * slow status fetch land. Its status read waits for a running fetch instead of using the last
  * fetched references after five seconds. The fetch keeps its own safety limit.
  */
-export const AwaitStatusFetch = Context.Reference<boolean>("t3/vcs/AwaitStatusFetch", {
+export const AwaitStatusFetch = Context.Reference<boolean>("@exodus/server/vcs/AwaitStatusFetch", {
   defaultValue: () => false,
 });
 
 /** Set by background discovery so its Git commands run in their own small lane, not the user's. */
-export const BackgroundGitWork = Context.Reference<boolean>("t3/vcs/BackgroundGitWork", {
-  defaultValue: () => false,
-});
+export const BackgroundGitWork = Context.Reference<boolean>(
+  "@exodus/server/vcs/BackgroundGitWork",
+  {
+    defaultValue: () => false,
+  },
+);
 
 export class GitVcsDriver extends Context.Service<
   GitVcsDriver,
@@ -483,4 +486,4 @@ export class GitVcsDriver extends Context.Service<
     readonly invalidateRefs: (cwd: string) => Effect.Effect<void>;
     readonly listLocalBranchNames: (cwd: string) => Effect.Effect<string[], GitCommandError>;
   }
->()("t3/vcs/GitVcsDriverContract/GitVcsDriver") {}
+>()("@exodus/server/vcs/GitVcsDriverContract/GitVcsDriver") {}

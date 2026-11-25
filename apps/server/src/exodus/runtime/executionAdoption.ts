@@ -1,5 +1,5 @@
-import type { RunId } from "@t3tools/contracts";
-import type { ProviderAdapterV2SessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { RunId } from "@exodus/contracts";
+import type { ProviderAdapterV2SessionRuntime } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -12,7 +12,7 @@ import {
   type ExecutionSnapshot,
   type SkillId,
   type WorkspaceIdentity,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import { readExecutionSnapshot } from "./executionSnapshots.ts";
 import { sameWorkspace } from "./executionStart.ts";
 

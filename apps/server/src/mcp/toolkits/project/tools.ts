@@ -21,7 +21,7 @@ import {
   OrchestratorMcpFailure,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../attachments/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";

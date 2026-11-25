@@ -1,4 +1,4 @@
-import type { RunId } from "@t3tools/contracts";
+import type { RunId } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -8,7 +8,7 @@ import type {
   AuthorizationDenyReason,
   PersonaVersionRefs,
   SourceRevisionRef,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 import type { ContextReferenceMaterial } from "./contextMaterial.ts";
 

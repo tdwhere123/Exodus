@@ -7,9 +7,9 @@ import {
   type ServerSettings,
   SimlockDeviceHostConfig,
   TextGeneratorConfig,
-} from "@t3tools/contracts";
-import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+} from "@exodus/contracts";
+import { getProviderClient } from "@exodus/client-runtime/provider-clients";
+import { sourceControlClients } from "@exodus/client-runtime/source-control-clients";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";

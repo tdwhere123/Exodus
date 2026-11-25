@@ -1,4 +1,4 @@
-import { BotId, Revision } from "@t3tools/contracts/exodus";
+import { BotId, Revision } from "@exodus/contracts/exodus";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

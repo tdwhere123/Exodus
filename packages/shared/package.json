@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/shared",
+  "name": "@exodus/shared",
   "private": true,
   "type": "module",
   "exports": {
@@ -661,9 +661,9 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@exodus/contracts": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
-    "@t3tools/contracts": "workspace:*",
     "effect": "catalog:",
     "get-east-asian-width": "^1.6.0",
     "gt-i18n": "1.0.40",

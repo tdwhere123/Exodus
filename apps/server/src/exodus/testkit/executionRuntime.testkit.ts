@@ -1,8 +1,8 @@
-import { EnvironmentId, type ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, type ProviderInstanceId } from "@exodus/contracts";
 import type { makePiTestHarness } from "./piTestHarness.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { HttpRouter } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

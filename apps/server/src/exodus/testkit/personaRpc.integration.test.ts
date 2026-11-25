@@ -3,7 +3,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   RpcScopeAuthorization,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   EditAboutMeCommand,
   EXODUS_PERSONA_QUERY_METHODS,
@@ -14,7 +14,7 @@ import {
   RevertPersonaDocumentCommand,
   Revision,
   type CommandEnvelope,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";

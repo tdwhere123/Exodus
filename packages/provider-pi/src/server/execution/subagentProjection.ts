@@ -2,7 +2,7 @@ import {
   ProviderDriverKind,
   type OrchestrationV2Subagent,
   type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

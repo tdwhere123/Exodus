@@ -18,7 +18,7 @@ import {
   type OrchestrationV2ProviderThread,
   OrchestrationV2UserInputQuestion,
   type OrchestrationV2ProviderTurn,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as PlatformError from "effect/PlatformError";
 import * as DateTime from "effect/DateTime";
@@ -39,16 +39,16 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { handoffBudget } from "@t3tools/provider-core/server/handoffBudget";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { toolOutputImages, compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
+import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
+import { handoffBudget } from "@exodus/provider-core/server/handoffBudget";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { AgentScope } from "@exodus/shared/AgentScope";
+import { toolOutputImages, compactDynamicToolOutput } from "@exodus/shared/toolOutput";
 import {
   makePiAdapterV2,
   PiAdapterV2Driver,

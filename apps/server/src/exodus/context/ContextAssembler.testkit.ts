@@ -1,4 +1,4 @@
-import { Revision, SourceId, type InternalFault, type SourceRef } from "@t3tools/contracts/exodus";
+import { Revision, SourceId, type InternalFault, type SourceRef } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";

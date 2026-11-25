@@ -4,7 +4,7 @@ import {
   type PersonaDocumentSelector,
   type PersonaDocumentView,
   type PersonaHistoryEntry,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 import type { VersionRow } from "./PersonaStore.ts";
 

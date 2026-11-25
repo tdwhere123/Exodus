@@ -18,7 +18,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@exodus/contracts";
 import {
   CodexProviderCapabilitiesV2,
   ClaudeProviderCapabilitiesV2,
@@ -35,7 +35,7 @@ import * as EventSink from "../commit/EventSink.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
 const forkCases = (
   [

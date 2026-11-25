@@ -4,7 +4,7 @@ import {
   type PersonaBotDocuments,
   type PersonaDocumentView,
   type PersonaMutationReceipt,
-} from "@t3tools/contracts/exodus";
+} from "@exodus/contracts/exodus";
 
 export { emptyPersonaDocument, personaVersionRefsFromDocuments };
 

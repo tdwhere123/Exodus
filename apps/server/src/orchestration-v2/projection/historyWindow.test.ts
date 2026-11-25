@@ -8,8 +8,8 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
-import { readOnly } from "@t3tools/shared/nodeSqliteClient";
+} from "@exodus/contracts";
+import { readOnly } from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

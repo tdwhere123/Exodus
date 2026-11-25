@@ -1,6 +1,6 @@
-import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@t3tools/contracts/exodus";
+import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
-import { isT3McpToolAllowed } from "@t3tools/provider-pi/server/toolCeiling";
+import { isT3McpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";

@@ -5,9 +5,9 @@ import {
   ThreadId,
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
-import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { threadErrorSummary } from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@exodus/contracts";
+import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
+import { threadErrorSummary } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";

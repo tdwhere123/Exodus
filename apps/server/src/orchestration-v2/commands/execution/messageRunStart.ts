@@ -13,15 +13,15 @@ import {
   type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+} from "@exodus/contracts";
+import { modelSelectionsEqual } from "@exodus/shared/model";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
-import { notificationTurnItem } from "@t3tools/provider-core/server/notification";
+import { notificationTurnItem } from "@exodus/provider-core/server/notification";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import {

@@ -4,14 +4,14 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { ProviderDriverKind, TextGenerationError } from "@t3tools/contracts";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { ProviderDriverKind, TextGenerationError } from "@exodus/contracts";
+import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,
   type ProviderCompatibilityLookup,
-} from "@t3tools/provider-core/server/compatibility";
-import { parseGenericCliVersion } from "@t3tools/provider-core/server/snapshotProbe";
+} from "@exodus/provider-core/server/compatibility";
+import { parseGenericCliVersion } from "@exodus/provider-core/server/snapshotProbe";
 import type { PiSettings } from "../../settings.ts";
 
 import {
@@ -21,7 +21,7 @@ import {
   resolvePiModelSlug,
 } from "../protocol/rpc.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
-import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
+import * as TextGenerationOperations from "@exodus/provider-core/server/textGenerationOperations";
 import { isPiThinkingLevel } from "./modelCapabilities.ts";
 import { runPiVersionCommand } from "./status.ts";
 

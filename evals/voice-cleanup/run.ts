@@ -1,8 +1,8 @@
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT, ProviderInstanceId } from "@t3tools/contracts";
-import { PiSettings } from "@t3tools/provider-pi/settings";
-import { makePiTextGeneration } from "@t3tools/provider-pi/server";
+import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT, ProviderInstanceId } from "@exodus/contracts";
+import { PiSettings } from "@exodus/provider-pi/settings";
+import { makePiTextGeneration } from "@exodus/provider-pi/server";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
