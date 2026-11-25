@@ -17,7 +17,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../../config.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
+import { openSourceReader } from "../sources/SourceReader.ts";
 import { seedExecutionRun } from "../testkit/executionHttpTestkit.ts";
+import {
+  appendRetryAttemptInTx,
+  createWorkItemWithInitialAttemptInTx,
+  recordAttemptTerminalInTx,
+} from "../work/workStore.ts";
 import {
   botId,
   caller,
@@ -28,6 +34,7 @@ import {
   layer,
   layerWithManagedFolders,
   mainCaller,
+  otherCaller,
   privateSourceId,
   projectA,
   projectB,
@@ -35,9 +42,12 @@ import {
   roomCaller,
   roomId,
   seedMainBot,
+  seedOtherBot,
   seedRoomMember,
+  seedWorker,
   sourceId,
   threadId,
+  workerCaller,
 } from "./Authorization.testkit.ts";
 import * as SourceAuthorization from "./SourceAuthorization.ts";
 
@@ -288,7 +298,7 @@ it.effect("treats a native T3 caller thread as unconstrained and an Exodus peer 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("scopes a Room source to that Room and denies restricted work sources", () =>
+it.effect("scopes a Room source to that Room and denies sources for unknown work", () =>
   Effect.gen(function* () {
     yield* seedMainBot();
     yield* seedRoomMember();
@@ -340,5 +350,177 @@ it.effect("scopes a Room source to that Room and denies restricted work sources"
       decision: "deny",
       reason: "source_scope_denied",
     });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("scopes Worker sources to the frozen origin conversation and attempts of that work", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedOtherBot();
+    yield* seedRoomMember();
+    yield* seedWorker();
+    yield* grantProject("grant-origin-project");
+    yield* grantProject("grant-unrelated-bot-project", { botId: otherCaller.botId });
+    const sql = yield* SqlClient.SqlClient;
+    const retry = {
+      ...workerCaller,
+      bindingId: BindingId.make("binding:retry"),
+      threadId: ThreadId.make("thread:retry"),
+    };
+    yield* insertBinding(retry);
+    const { workItem, attempt } = yield* createWorkItemWithInitialAttemptInTx({
+      goal: "Produce a result",
+      completionCondition: "Result produced",
+      origin: {
+        conversationId: mainCaller.conversationId,
+        bindingId: mainCaller.bindingId,
+        messageId: null,
+        initiator: { kind: "user" },
+        audience: { kind: "bot_private", botId },
+      },
+      responsibleBotId: botId,
+      projectId: projectA,
+      bindingId: workerCaller.bindingId,
+      childThreadId: workerCaller.threadId,
+      launchMode: "idle_standalone",
+      parentRunId: null,
+      delegatedTaskId: null,
+    });
+    const failed = yield* recordAttemptTerminalInTx({
+      attemptId: attempt.attemptId,
+      outcome: "failed",
+      result: null,
+    });
+    yield* sql.withTransaction(
+      appendRetryAttemptInTx({
+        workItemId: workItem.workItemId,
+        expectedVersion: failed.workItem.version,
+        bindingId: retry.bindingId,
+        childThreadId: retry.threadId,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+      }),
+    );
+    const result = {
+      sourceId: SourceId.make("source:worker-result"),
+      revision: Revision.make(1),
+      owner: { kind: "restricted_work", workItemId: workItem.workItemId },
+      locator: {
+        kind: "thread_message",
+        threadId: workerCaller.threadId,
+        messageId: MessageId.make("result"),
+      },
+      digest: "digest",
+      author: { kind: "bot", botId },
+      publicationStatus: "committed",
+      createdAt: "2026-11-20T00:00:00.000Z",
+      deletedAt: null,
+    } as const;
+    const authorization = yield* SourceAuthorization.SourceAuthorization;
+    const allowed = { decision: "allow", subject: "exodus" } as const;
+    const denied = { decision: "deny", reason: "source_scope_denied" } as const;
+    yield* insertSource({
+      sourceId: result.sourceId,
+      ownerKind: "restricted_work",
+      ownerId: workItem.workItemId,
+      nativeKind: "thread_message",
+      scopeId: result.locator.threadId,
+      nativeId: result.locator.messageId,
+      authorKind: "bot",
+      authorBotId: botId,
+    });
+    const request = {
+      sourceRef: result.sourceId,
+      revision: result.revision,
+      cursor: null,
+      limit: 100,
+    };
+    const open = (identity: typeof mainCaller) =>
+      openSourceReader({
+        caller: identity,
+        readBodyPage: () => Effect.succeed({ kind: "page", text: "Worker output", hasMore: false }),
+      });
+    const originReader = yield* open(mainCaller);
+    const retryReader = yield* open(retry);
+    const otherReader = yield* open(otherCaller);
+    assert.equal((yield* originReader.read(request)).kind, "page");
+    assert.equal((yield* retryReader.read(request)).kind, "page");
+    assert.equal((yield* otherReader.read(request)).kind, "unauthorized");
+    assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, result), allowed);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(retry, result), allowed);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, result), denied);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, result), denied);
+    assert.deepEqual(
+      yield* authorization.authorizeSourceRead(mainCaller, {
+        ...result,
+        locator: { ...result.locator, threadId: otherCaller.threadId },
+      }),
+      denied,
+    );
+
+    yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'test' WHERE binding_id = ${retry.bindingId}`;
+    assert.deepEqual(yield* authorization.authorizeSourceRead(retry, result), denied);
+    yield* sql`UPDATE exodus_bot_project_grants SET status = 'revoked' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
+    assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, result), denied);
+    yield* sql`UPDATE exodus_bot_project_grants SET status = 'active' WHERE bot_id = ${botId} AND project_id = ${projectA}`;
+    yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${botId}`;
+    assert.deepEqual(yield* authorization.authorizeSourceRead(mainCaller, result), denied);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a Room Worker result with live members of its origin Room", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedOtherBot();
+    yield* seedRoomMember();
+    yield* seedWorker();
+    yield* grantProject("grant-room-origin");
+    yield* grantProject("grant-peer-room-origin", { botId: otherCaller.botId });
+    const member = caller({
+      ...roomCaller,
+      bindingId: BindingId.make("binding:room-peer"),
+      threadId: ThreadId.make("thread:room-peer"),
+      botId: otherCaller.botId,
+    });
+    yield* insertBinding(member);
+    const { workItem } = yield* createWorkItemWithInitialAttemptInTx({
+      goal: "Produce a Room result",
+      completionCondition: "Result produced",
+      origin: {
+        conversationId: roomCaller.conversationId,
+        bindingId: roomCaller.bindingId,
+        messageId: null,
+        initiator: { kind: "bot", botId },
+        audience: { kind: "room", roomId },
+      },
+      responsibleBotId: botId,
+      projectId: projectA,
+      bindingId: workerCaller.bindingId,
+      childThreadId: workerCaller.threadId,
+      launchMode: "parent_run_delegation",
+      parentRunId: RunId.make("room-parent"),
+      delegatedTaskId: null,
+    });
+    const result = {
+      sourceId: SourceId.make("source:room-worker-result"),
+      revision: Revision.make(1),
+      owner: { kind: "restricted_work", workItemId: workItem.workItemId },
+      locator: { kind: "work_artifact", workItemId: workItem.workItemId, artifactId: "result" },
+      digest: "digest",
+      author: { kind: "bot", botId },
+      publicationStatus: "committed",
+      createdAt: "2026-11-20T00:00:00.000Z",
+      deletedAt: null,
+    } as const;
+    const authorization = yield* SourceAuthorization.SourceAuthorization;
+    const allowed = { decision: "allow", subject: "exodus" } as const;
+    const denied = { decision: "deny", reason: "source_scope_denied" } as const;
+    assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, result), allowed);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(member, result), allowed);
+    assert.deepEqual(yield* authorization.authorizeSourceRead(otherCaller, result), denied);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'test' WHERE binding_id = ${member.bindingId}`;
+    assert.deepEqual(yield* authorization.authorizeSourceRead(member, result), denied);
   }).pipe(Effect.provide(layer)),
 );

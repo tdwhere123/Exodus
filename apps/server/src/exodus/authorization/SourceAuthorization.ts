@@ -12,6 +12,7 @@ import {
   type SourceRef,
   type ThreadOrProjectTarget,
   type ToolId,
+  type WorkItemId,
 } from "@exodus/contracts/exodus";
 import { canonicalizeToolId } from "@exodus/provider-pi/server/toolCeiling";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -23,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../work/workStore.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 
 const decodeCaller = Schema.decodeUnknownEffect(ExecutionCallerContext);
@@ -204,6 +206,63 @@ const authorizeRoomSource = Effect.fn("ExodusSourceAuthorization.authorizeRoomSo
   return allowExodus;
 });
 
+const authorizeRestrictedWorkSource = Effect.fn(
+  "ExodusSourceAuthorization.authorizeRestrictedWorkSource",
+)(function* (identity: ExecutionCallerContext, workItemId: WorkItemId, source: SourceRef) {
+  const denied = deny("source_scope_denied");
+  const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
+  if (!live.ok) return denied;
+
+  const work = yield* readWorkItemInTx(workItemId);
+  if (work === undefined) return denied;
+  const { caller } = live;
+  if (caller.kind === "ephemeral_worker") {
+    const attempt = yield* readWorkAttemptByChildThreadInTx(caller.threadId);
+    if (attempt?.workItemId !== workItemId || attempt.bindingId !== caller.bindingId) return denied;
+  } else {
+    const { audience, conversationId } = work.origin;
+    if (caller.conversationId !== conversationId) return denied;
+    switch (audience.kind) {
+      case "bot_private":
+        if (
+          caller.botId !== audience.botId ||
+          (caller.kind !== "bot_main" && caller.kind !== "bot_fork")
+        )
+          return denied;
+        break;
+      case "room":
+        if ((yield* authorizeRoomSource(caller, audience.roomId)).decision === "deny")
+          return denied;
+        break;
+      default:
+        return denied;
+    }
+  }
+
+  if (
+    caller.projectId !== null &&
+    (yield* authorizeGrant(caller.botId, caller.projectId)).decision === "deny"
+  ) {
+    return denied;
+  }
+  const { locator } = source;
+  switch (locator.kind) {
+    case "work_artifact":
+      return locator.workItemId === workItemId ? allowExodus : denied;
+    case "thread_message": {
+      const resultAttempt = yield* readWorkAttemptByChildThreadInTx(locator.threadId);
+      return resultAttempt?.workItemId === workItemId ? allowExodus : denied;
+    }
+    case "project_file":
+      return locator.projectId === work.projectId &&
+        (yield* authorizeProjectScope(caller, locator.projectId)).decision === "allow"
+        ? allowExodus
+        : denied;
+    case "room_message":
+      return denied;
+  }
+});
+
 const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSourceRead")(function* (
   identity: ExecutionCallerContext,
   source: SourceRef,
@@ -216,7 +275,7 @@ const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSource
     case "room":
       return yield* authorizeRoomSource(identity, source.owner.roomId);
     case "restricted_work":
-      return deny("source_scope_denied");
+      return yield* authorizeRestrictedWorkSource(identity, source.owner.workItemId, source);
   }
 });
 
