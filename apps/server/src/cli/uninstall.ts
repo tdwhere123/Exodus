@@ -64,7 +64,7 @@ export const findOwnedLauncher = Effect.fn("cli.uninstall.find_launcher")(functi
   return yield* findPosixLauncher({ launchedAs: input.launchedAs, versionsDir: input.versionsDir });
 });
 
-/** Whether `launcher` is a link, unedited `t3` script, or unedited `t3.cmd` into this home's runtime/versions. */
+/** Whether `launcher` is an unedited `exodus` script or unedited `exodus.cmd` into this home's runtime/versions. */
 const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
   launcher: string,
   versionsDir: string,
@@ -75,34 +75,25 @@ const ownsLauncher = Effect.fn("cli.uninstall.owns_launcher")(function* (
   const realVersionsDir = yield* fs
     .realPath(versionsDir)
     .pipe(Effect.orElseSucceed(() => versionsDir));
-  // The link's own text keeps a pruned (dangling) target; the real path sees through a
-  // symlinked T3 home.
-  const targets =
+  const target =
     platform === "win32"
-      ? [
-          yield* fs.readFileString(launcher).pipe(
-            Effect.map(generatedWindowsShimTarget),
-            Effect.orElseSucceed(() => undefined),
-          ),
-        ]
-      : [
-          yield* fs.readLink(launcher).pipe(
-            Effect.map((link) => path.resolve(path.dirname(launcher), link)),
-            Effect.orElseSucceed(() => undefined),
-          ),
-          yield* fs.realPath(launcher).pipe(Effect.orElseSucceed(() => undefined)),
-          yield* readPosixLauncherTarget(launcher),
-        ];
-  return targets.some(
-    (target) =>
-      target !== undefined &&
-      (isVersionExecutable(path, versionsDir, target) ||
-        isVersionExecutable(path, realVersionsDir, target)),
+      ? yield* fs.readFileString(launcher).pipe(
+          Effect.map(generatedWindowsShimTarget),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : yield* readPosixLauncherTarget(launcher);
+  if (target === undefined) return false;
+  const resolved = yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
+  return (
+    isVersionExecutable(path, versionsDir, target) ||
+    isVersionExecutable(path, realVersionsDir, target) ||
+    isVersionExecutable(path, versionsDir, resolved) ||
+    isVersionExecutable(path, realVersionsDir, resolved)
   );
 });
 
 /**
- * Launchers recorded in `runtime/launchers` by the install scripts and `t3 install` that still
+ * Launchers recorded in `runtime/launchers` by the install scripts and `exodus install` that still
  * point into this home's runtime/versions. npx can run a different version than the installed
  * one, so the launcher this process started from does not always name them.
  */

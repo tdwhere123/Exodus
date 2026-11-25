@@ -30,7 +30,7 @@ export class CliInstallError extends Schema.TaggedError<CliInstallError>()("CliI
   }
 }
 
-/** `<T3 home>/runtime/versions/<version>/t3`: the layout the install scripts and npm launcher share. */
+/** `<Exodus home>/runtime/versions/<version>/t3`: the layout the install scripts and npm launcher share. */
 const standaloneRuntime = Effect.gen(function* () {
   const path = yield* Path.Path;
   if (!(yield* HostProcess.IsExecutable)) return Option.none();
@@ -75,36 +75,36 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const link = path.join(binDir, name);
   const failed = (reason: string) => (cause: unknown) => new CliInstallError({ reason, cause });
 
-  // Resolve fully so a link through a symlinked Exodus home still counts as ours; a dangling one
-  // (a pruned version) falls back to its own text.
+  // Resolve fully so a script that execs through a symlinked Exodus home still counts as ours.
   const realVersionsDir = yield* fs
     .realPath(versionsDir)
     .pipe(Effect.orElseSucceed(() => versionsDir));
+  const posixTarget = windows ? undefined : yield* readPosixLauncherTarget(link);
+  const resolvedPosixTarget =
+    posixTarget === undefined
+      ? undefined
+      : yield* fs.realPath(posixTarget).pipe(Effect.orElseSucceed(() => posixTarget));
   const current = windows
     ? yield* fs.readFileString(link).pipe(Effect.map(generatedWindowsShimTarget), Effect.option)
-    : yield* fs.readLink(link).pipe(
-        Effect.flatMap((target) =>
-          fs.realPath(link).pipe(Effect.orElseSucceed(() => path.resolve(binDir, target))),
-        ),
-        // Not a link: the script this command and the install scripts write.
-        Effect.catch(() => readPosixLauncherTarget(link)),
-        Effect.option,
-        Effect.map(Option.filter((target) => target !== undefined)),
-      );
+    : posixTarget === undefined
+      ? Option.none<string>()
+      : Option.some(posixTarget);
   // A dangling symlink is occupied too: writing the shim would follow it.
   const occupied =
     Option.isSome(current) ||
     (yield* fs.exists(link)) ||
     Option.isSome(yield* fs.readLink(link).pipe(Effect.option));
+  const ours = (target: string) =>
+    isVersionExecutable(path, versionsDir, target) ||
+    isVersionExecutable(path, realVersionsDir, target) ||
+    // This home's desktop launcher, which install.sh also replaces.
+    target === path.join(path.dirname(runtimeDir), "bin", name);
   if (
     occupied &&
     !(
       Option.isSome(current) &&
       current.value !== undefined &&
-      (isVersionExecutable(path, versionsDir, current.value) ||
-        isVersionExecutable(path, realVersionsDir, current.value) ||
-        // This home's desktop launcher, which install.sh also replaces.
-        current.value === path.join(path.dirname(runtimeDir), "bin", name))
+      (ours(current.value) || (resolvedPosixTarget !== undefined && ours(resolvedPosixTarget)))
     )
   ) {
     return yield* new CliInstallError({

@@ -27,14 +27,9 @@ import {
   compareExactServiceVersions,
   serviceStateActiveVersion,
 } from "../../cloud/serviceProtocol.ts";
-import {
-  legacyOwnerStartedBeforeRecord,
-  legacyOwnerStartTimeCommand,
-} from "./legacyServerOwner.ts";
 import * as ProcessRunner from "../../process/processRunner.ts";
 import {
   clearPersistedServerRuntimeState,
-  isProcessAlive,
   persistServerRuntimeState,
   readPersistedServerRuntimeState,
   type PersistedServerRuntimeState,
@@ -77,30 +72,7 @@ const isSqliteBusy = (cause: unknown) =>
   (("errcode" in cause && cause.errcode === 5) ||
     ("code" in cause && cause.code === "SQLITE_BUSY"));
 
-// Pre-lock servers publish only runtime state; require start-time proof of PID reuse before treating it as stale.
-const legacyOwnerIsLive = Effect.fn("legacyOwnerIsLive")(function* (
-  state: PersistedServerRuntimeState,
-) {
-  if (!isProcessAlive(state.pid)) return false;
-  const recordedAt = Date.parse(state.startedAt);
-  if (!Number.isFinite(recordedAt)) return true;
-  const platform = yield* HostProcess.Platform;
-  const runner = yield* ProcessRunner.ProcessRunner;
-  const result = yield* runner
-    .run({
-      ...legacyOwnerStartTimeCommand(state.pid, platform),
-      timeout: Duration.seconds(2),
-      maxOutputBytes: 16_384,
-    })
-    .pipe(Effect.option);
-  return legacyOwnerStartedBeforeRecord(
-    Option.isSome(result) && result.value.code === 0 ? result.value.stdout : undefined,
-    recordedAt,
-    platform,
-  );
-});
-
-// Pre-lock services become invisible when another server replaces their runtime
+// Older boot services become invisible when another server replaces their runtime
 // record. Unreadable configuration or an unavailable manager allows startup.
 const olderBootServiceHome = Effect.fn("olderBootServiceHome")(
   function* (stateDir: string) {
@@ -255,16 +227,6 @@ export const acquireServerOwnership = Effect.fn("acquireServerOwnership")(functi
     ),
   );
 
-  const previous = yield* readPersistedServerRuntimeState(statePath).pipe(
-    Effect.orElseSucceed(() => Option.none<PersistedServerRuntimeState>()),
-  );
-  if (
-    Option.isSome(previous) &&
-    previous.value.ownerId === undefined &&
-    (yield* legacyOwnerIsLive(previous.value))
-  ) {
-    return yield* new ServerAlreadyRunningError({ stateDir });
-  }
   const olderServiceHome = yield* olderBootServiceHome(stateDir);
   if (olderServiceHome !== undefined) {
     return yield* new OlderBootServiceError({ baseDir: olderServiceHome });

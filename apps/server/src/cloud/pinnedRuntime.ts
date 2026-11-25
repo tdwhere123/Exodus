@@ -597,8 +597,9 @@ export const generatedWindowsShimTarget = (contents: string) =>
   /^@echo off\r?\n"([^"]+)" %\*\s*$/.exec(contents)?.[1];
 
 /**
- * The `t3` script the install scripts and `t3 update` write on macOS and Linux. Exec by absolute
- * path: through a symlink, argv0 is the link, and the Cursor SDK looks for its helpers beside it.
+ * The `exodus` script the install scripts and `exodus update` write on macOS and Linux. Exec by
+ * absolute path: argv0 names the versioned executable, and the Cursor SDK looks for its helpers
+ * beside it.
  */
 export const posixLauncherScript = (executable: string) =>
   `#!/bin/sh\nexec '${executable.replaceAll("'", "'\\''")}' "$@"\n`;
@@ -620,28 +621,38 @@ export const readPosixLauncherTarget = Effect.fn("cloud.pinned_runtime.read_posi
 );
 
 /**
- * The `t3` this executable was started through on macOS or Linux: a legacy symlink into this
- * home's runtime/versions, or, since a script execs the executable and argv0 names it, an unedited
- * {@link posixLauncherScript} that runs it.
+ * The `exodus` this executable was started through on macOS or Linux: an unedited
+ * {@link posixLauncherScript} that runs a versioned executable in this home. A script execs the
+ * executable, so argv0 names it; PATH and recorded launchers are searched for that script.
  */
 export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_launcher")(
   function* (input: { readonly launchedAs: string; readonly versionsDir: string }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const environment = yield* HostProcess.Environment;
-    const linkTarget = yield* fs.readLink(input.launchedAs).pipe(Effect.option);
-    if (Option.isSome(linkTarget)) {
-      const resolved = path.resolve(path.dirname(input.launchedAs), linkTarget.value);
-      return isVersionExecutable(path, input.versionsDir, resolved) ? input.launchedAs : undefined;
-    }
     const realPath = (file: string) =>
       fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
+    const ownsExecutable = (candidate: string, versionsDir: string) =>
+      isVersionExecutable(path, versionsDir, candidate);
+    const launchedTarget = yield* readPosixLauncherTarget(input.launchedAs);
+    if (launchedTarget !== undefined) {
+      const realVersionsDir = (yield* realPath(input.versionsDir)) ?? input.versionsDir;
+      const resolvedTarget = (yield* realPath(launchedTarget)) ?? launchedTarget;
+      if (
+        ownsExecutable(launchedTarget, input.versionsDir) ||
+        ownsExecutable(launchedTarget, realVersionsDir) ||
+        ownsExecutable(resolvedTarget, input.versionsDir) ||
+        ownsExecutable(resolvedTarget, realVersionsDir)
+      ) {
+        return input.launchedAs;
+      }
+    }
     const executable = yield* realPath(input.launchedAs);
     const realVersionsDir = yield* realPath(input.versionsDir);
     if (
       executable === undefined ||
       realVersionsDir === undefined ||
-      !isVersionExecutable(path, realVersionsDir, executable)
+      !ownsExecutable(executable, realVersionsDir)
     ) {
       return undefined;
     }
@@ -675,7 +686,7 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
   },
 );
 
-/** Writes {@link posixLauncherScript} at `launcher` in one rename, replacing a legacy symlink rather than writing through it. */
+/** Writes {@link posixLauncherScript} at `launcher` in one rename, replacing whatever is there rather than writing through a symlink. */
 export const writePosixLauncher = Effect.fn("cloud.pinned_runtime.write_posix_launcher")(
   function* (input: {
     readonly launcher: string;
