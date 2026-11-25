@@ -39,6 +39,14 @@ import * as Ref from "effect/Ref";
 import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerConfig from "../../config.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import { seedMainBot } from "../../exodus/authorization/Authorization.testkit.ts";
+import * as ProjectStore from "../projects/ProjectStore.ts";
 import * as GitManager from "../../git/GitManager.ts";
 import * as ProcessRunner from "../../process/processRunner.ts";
 import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
@@ -2367,5 +2375,131 @@ describe("PullRequestSyncReactor", () => {
         assert.strictEqual(links[0]!.commandId, links[1]!.commandId);
       }).pipe(Effect.provide(fixture.layer));
     }),
+  );
+
+  it.effect(
+    "skips sweeping, polling, and PR event linking for managed scratch and projectless threads",
+    () => {
+      const scratchThreadId = ThreadId.make("thread-scratch-pr-skip");
+      const boundMainThreadId = ThreadId.make("thread-main-pr-skip");
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const fixture = yield* makeHarness({
+          snapshot: {
+            ...makeSnapshot([
+              ...mergingSnapshot().threads,
+              makeThread(scratchThreadId, {
+                projectId: ProjectId.make("project-scratch-root"),
+                pullRequests: [makeLink(201, null)],
+              }),
+              makeThread(boundMainThreadId, {
+                projectId: PROJECT_ID,
+                pullRequests: [makeLink(202, null)],
+              }),
+            ]),
+          },
+          summary: (input) =>
+            input.number === 7
+              ? Effect.succeed(makeSummary(input))
+              : Effect.die("PullRequestService.summary must not run for projectless threads"),
+          stack: (input) =>
+            input.number === 7
+              ? Effect.succeed(null)
+              : Effect.die("PullRequestService.stack must not run for projectless threads"),
+        });
+
+        const dbLayer = Layer.mergeAll(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-pr-sync-scratch-" }).pipe(
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+          ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+          NodeServices.layer,
+          NodeCrypto.layer,
+        );
+
+        yield* Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`
+            INSERT INTO projection_projects (
+              project_id, title, workspace_root, has_custom_title, auto_pull,
+              scripts_json, tracked_folders_json, created_at, updated_at
+            ) VALUES (
+              'project-scratch-root', 'Scratch', ${`${config.baseDir}/scratch`}, 0, 0,
+              '[]', '[]', ${NOW}, ${NOW}
+            )
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_threads (
+              thread_id, project_id, title, default_provider, runtime_mode,
+              interaction_mode, active_provider_thread_id, created_at, updated_at,
+              archived_at, deleted_at, payload_json, provider_instance_id
+            ) VALUES (
+              ${scratchThreadId}, 'project-scratch-root', 'Scratch Thread', 'codex', 'full-access',
+              'default', NULL, ${NOW}, ${NOW}, NULL, NULL, '{}', 'codex'
+            )
+          `;
+          yield* seedMainBot();
+          yield* sql`
+            UPDATE exodus_execution_bindings
+            SET thread_id = ${boundMainThreadId}, project_id = NULL
+          `;
+
+          yield* Effect.gen(function* () {
+            const reactor = yield* startAndSweep(fixture);
+            assert.strictEqual(
+              (yield* Ref.get(fixture.summaryCalls)).every((input) => input.number === 7),
+              true,
+            );
+            assert.strictEqual(
+              (yield* Ref.get(fixture.stackCalls)).every((input) => input.number === 7),
+              true,
+            );
+            assert.strictEqual(
+              (yield* Ref.get(fixture.syncCommands)).every((command) => command.number === 7),
+              true,
+            );
+            const links = yield* linksFrom(fixture, reactor, [
+              commandRan(
+                boundMainThreadId,
+                "gh pr create --fill",
+                "https://github.com/owner/repository/pull/301",
+              ),
+              commandRan(
+                scratchThreadId,
+                "gh pr create --fill",
+                "https://github.com/owner/repository/pull/302",
+              ),
+              {
+                type: "thread.settled",
+                eventId: EventId.make("event-settled-scratch"),
+                sequence: 20,
+                occurredAt: NOW,
+                threadId: boundMainThreadId,
+                aggregateKind: "thread",
+                commandId: null,
+                causationEventId: null,
+                metadata: {},
+                payload: { threadId: boundMainThreadId },
+              } as unknown as OrchestrationV2DomainEvent,
+            ]);
+            assert.deepStrictEqual(links, []);
+          }).pipe(Effect.provide(fixture.layer));
+
+          assert.strictEqual(
+            (yield* Ref.get(fixture.summaryCalls)).every((input) => input.number === 7),
+            true,
+          );
+          assert.strictEqual(
+            (yield* Ref.get(fixture.stackCalls)).every((input) => input.number === 7),
+            true,
+          );
+          assert.strictEqual(
+            (yield* Ref.get(fixture.syncCommands)).every((command) => command.number === 7),
+            true,
+          );
+        }).pipe(Effect.provide(dbLayer));
+      }).pipe(Effect.scoped);
+    },
   );
 });

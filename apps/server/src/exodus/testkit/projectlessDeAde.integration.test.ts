@@ -1,0 +1,755 @@
+// @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify real boundary isolation with pinned Pi and native search index.
+import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
+import {
+  CheckpointScopeId,
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  type PullRequestRef,
+  type ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts";
+import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
+import * as FeatureFlags from "@exodus/shared/FeatureFlags";
+import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
+import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
+import type * as FileFinderModule from "@ff-labs/fff-node";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import { HttpRouter } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+
+import * as DocumentText from "../../attachments/DocumentText.ts";
+import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
+import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
+import { CloudManagedEndpointRuntime } from "../../cloud/ManagedEndpointRuntime.ts";
+import * as ServerConfig from "../../config.ts";
+import * as Device from "../../device/DeviceService.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import * as GitManager from "../../git/GitManager.ts";
+import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
+import * as ServerActivation from "../../host/startup/serverActivation.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import * as CheckpointCapture from "../../orchestration-v2/checkpoints/CheckpointCaptureService.ts";
+import * as CheckpointService from "../../orchestration-v2/checkpoints/CheckpointService.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
+import * as RunFinalizationService from "../../orchestration-v2/execution/RunFinalizationService.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
+import * as RuntimePolicy from "../../orchestration-v2/projects/RuntimePolicy.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as PullRequestSyncReactor from "../../orchestration-v2/reactions/PullRequestSyncReactor.ts";
+import * as RuntimeLayer from "../../orchestration-v2/runtimeLayer.ts";
+import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
+import * as Preview from "../../preview/Manager.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
+import * as ProjectEnrichment from "../../project/ProjectEnrichmentService.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
+import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
+import * as ModelManifest from "../../provider/catalog/ModelManifest.ts";
+import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
+import * as PullRequestService from "../../pullRequest/PullRequestService.ts";
+import * as DesktopTelemetryReceiver from "../../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import * as NativeTelemetryClient from "../../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ResourceAttribution from "../../resourceTelemetry/ResourceAttribution.ts";
+import * as ResourceTelemetry from "../../resourceTelemetry/ResourceTelemetry.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
+import * as SourceControlBuiltInDrivers from "../../sourceControl/builtInDrivers.ts";
+import * as SourceControlProviderRegistry from "../../sourceControl/SourceControlProviderRegistry.ts";
+import * as Terminals from "../../terminal/Manager.ts";
+import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
+import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as VcsAutomaticFetchInterval from "../../vcs/VcsAutomaticFetchInterval.ts";
+import * as VcsDriverRegistry from "../../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../../vcs/VcsProcess.ts";
+import * as VcsProjectConfig from "../../vcs/VcsProjectConfig.ts";
+import * as VcsStatusBroadcaster from "../../vcs/VcsStatusBroadcaster.ts";
+import * as WorkflowForge from "../../workflows/WorkflowForge.ts";
+import * as TaskFolders from "../../workspace/TaskFolders.ts";
+import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
+import * as WorkspaceEntries from "../../workspace/WorkspaceEntries.ts";
+import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
+import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
+import * as WorkspaceSearchIndex from "../../workspace/WorkspaceSearchIndex.ts";
+import {
+  grantProject,
+  mainCaller,
+  seedMainBot,
+  threadId,
+} from "../authorization/Authorization.testkit.ts";
+import * as ExecutionPermitHttp from "../authorization/ExecutionPermitHttp.ts";
+import { executionDispatchSelection } from "../runtime/executionStart.ts";
+import {
+  DispatchExecutionSnapshot,
+  freezeExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../runtime/executionSnapshots.ts";
+import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
+
+const decodeSnapshot = Schema.decodeSync(
+  ExecutionSnapshot.mapFields(({ personaVersionRefs: _refs, ...fields }) => fields),
+);
+
+requirePinnedPiExecutable(NodeFS.existsSync);
+
+const requireNativeFinder = NodeModule.createRequire(import.meta.url);
+const { FileFinder } = requireNativeFinder("@ff-labs/fff-node") as typeof FileFinderModule;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime")(function* (
+  pi: Effect.Success<ReturnType<typeof makePiTestHarness>>,
+) {
+  const vcsExecuteCalls = yield* Ref.make<Array<string>>([]);
+  const vcsRemoteCalls = yield* Ref.make<Array<string>>([]);
+  const vcsDetectCalls = yield* Ref.make<Array<string>>([]);
+  const broadcastProbes = yield* Ref.make<Array<string>>([]);
+  const prRefreshAfterTurnCalls = yield* Ref.make<Array<ProjectId>>([]);
+  const prSummaryCalls = yield* Ref.make<Array<string>>([]);
+  const prStackCalls = yield* Ref.make<Array<string>>([]);
+  const enrichmentCalls = yield* Ref.make<Array<string>>([]);
+  const enrichmentRefreshed = yield* Deferred.make<string>();
+  const telemetrySampleCalls = yield* Ref.make(0);
+
+  const layerSpyProjectEnrichment = Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+    getAvailable: () =>
+      Effect.succeed({
+        repositoryIdentity: null,
+        repositoryIdentityResolved: false,
+        faviconPath: null,
+      }),
+    readRepositoryIdentity: (root) =>
+      Ref.update(enrichmentCalls, (all) => [...all, `read:${root}`]).pipe(Effect.as(null)),
+    refreshRepositoryIdentity: (root) =>
+      Ref.update(enrichmentCalls, (all) => [...all, `refresh:${root}`]).pipe(
+        Effect.andThen(Deferred.succeed(enrichmentRefreshed, root).pipe(Effect.ignore)),
+        Effect.as(null),
+      ),
+    invalidate: () => Effect.void,
+  });
+
+  const layerBaseInfra = Layer.mergeAll(
+    ModelManifest.layerTest,
+    ServerSettings.layerTest({
+      providerInstances: { [pi.instanceId]: { driver: "pi", enabled: true } },
+    }),
+    ServerConfig.layerTest(process.cwd(), { prefix: "exodus-projectless-deade-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+    FeatureFlags.layer,
+    Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+      shouldRunScopeWork: () => Effect.succeed(true),
+      shouldRunOpportunisticWork: Effect.succeed(true),
+    }),
+    Layer.succeed(ServerActivation.ServerActivation, Effect.void),
+    Layer.mock(CloudManagedEndpointRuntime)({}),
+    Layer.mock(Device.DeviceService)({}),
+    Layer.mock(DocumentText.DocumentText)({}),
+    Layer.mock(Preview.PreviewManager)({}),
+    Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+    Layer.mock(SecretResolver.SecretResolver)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("projectless-deade-test")),
+    }),
+    Layer.mock(Terminals.TerminalManager)({}),
+    Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
+    layerSpyProjectEnrichment,
+    Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+      getInstance: (id: ProviderInstanceId) =>
+        Effect.succeed(id === pi.instanceId ? pi.instance : undefined),
+      listInstances: Effect.succeed([pi.instance]),
+      listUnavailable: Effect.succeed([]),
+      streamChanges: Stream.empty,
+      subscribeChanges: Effect.never,
+    }),
+  ).pipe(Layer.provideMerge(Layer.merge(NodeCrypto.layer, layerReaderDatabase)));
+
+  const layerPersistenceAndPaths = Layer.mergeAll(
+    ProjectStore.layer,
+    ProjectionStore.layer,
+    ServerSecretStore.layer,
+    WorkspacePaths.layer,
+    TaskFolderStore.layer,
+    VcsProcess.layer,
+    RuntimeLayer.layerEventSink,
+  ).pipe(Layer.provideMerge(layerBaseInfra));
+
+  const layerSpyGitVcsDriver = Layer.effect(
+    GitVcsDriver.GitVcsDriver,
+    Effect.gen(function* () {
+      const base = yield* GitVcsDriver.GitVcsDriver;
+      return {
+        ...base,
+        execute: (input) =>
+          Ref.update(vcsExecuteCalls, (all) => [...all, `${input.operation}:${input.cwd}`]).pipe(
+            Effect.andThen(base.execute(input)),
+          ),
+        statusDetailsRemote: (cwd, options) =>
+          Ref.update(vcsRemoteCalls, (all) => [
+            ...all,
+            `${cwd}:${options?.refreshUpstream ?? true}`,
+          ]).pipe(Effect.andThen(base.statusDetailsRemote(cwd, options))),
+        readLocalStatusRefSnapshot: (cwd) =>
+          Ref.update(vcsExecuteCalls, (all) => [...all, `readLocalStatusRefSnapshot:${cwd}`]).pipe(
+            Effect.andThen(base.readLocalStatusRefSnapshot(cwd)),
+          ),
+        readRefSnapshot: (cwd, refs) =>
+          Ref.update(vcsExecuteCalls, (all) => [...all, `readRefSnapshot:${cwd}`]).pipe(
+            Effect.andThen(base.readRefSnapshot(cwd, refs)),
+          ),
+      };
+    }),
+  ).pipe(
+    Layer.provide(
+      GitVcsDriver.layer.pipe(
+        Layer.provide(VcsProcess.layer),
+        Layer.provide(VcsAutomaticFetchInterval.layer),
+      ),
+    ),
+  );
+
+  const layerSpyVcsDriverRegistry = Layer.effect(
+    VcsDriverRegistry.VcsDriverRegistry,
+    Effect.gen(function* () {
+      const base = yield* VcsDriverRegistry.VcsDriverRegistry;
+      return VcsDriverRegistry.VcsDriverRegistry.of({
+        ...base,
+        detect: (input) =>
+          (input.requestedKind === undefined
+            ? Ref.update(vcsDetectCalls, (all) => [...all, input.cwd])
+            : Effect.void
+          ).pipe(Effect.andThen(base.detect(input))),
+      });
+    }),
+  ).pipe(
+    Layer.provide(
+      VcsDriverRegistry.layer.pipe(
+        Layer.provide(VcsProjectConfig.layer),
+        Layer.provide(layerSpyGitVcsDriver),
+      ),
+    ),
+  );
+
+  const layerSourceControl = SourceControlProviderRegistry.layer.pipe(
+    Layer.provideMerge(SourceControlBuiltInDrivers.layer),
+    Layer.provideMerge(layerSpyGitVcsDriver),
+    Layer.provideMerge(layerSpyVcsDriverRegistry),
+    Layer.provideMerge(SourceControlRateLimit.layer),
+  );
+
+  const layerSpyPullRequestService = Layer.succeed(
+    PullRequestService.PullRequestService,
+    PullRequestService.PullRequestService.of({
+      withSharedProjectReads: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
+      batchesReads: () => Effect.succeed(true),
+      servesProject: () => Effect.succeed(false),
+      subscribeStateChanges: Effect.succeed(Stream.empty),
+      invalidate: () => Effect.void,
+      summary: (input: PullRequestRef) =>
+        Ref.update(prSummaryCalls, (all) => [...all, `${input.projectId}:${input.number}`]).pipe(
+          Effect.andThen(
+            Effect.die(`Unexpected PullRequestService.summary for ${input.projectId}`),
+          ),
+        ),
+      stack: (input: PullRequestRef) =>
+        Ref.update(prStackCalls, (all) => [...all, `${input.projectId}:${input.number}`]).pipe(
+          Effect.andThen(Effect.succeed(null)),
+        ),
+      refreshAfterTurn: (projectId: ProjectId) =>
+        Ref.update(prRefreshAfterTurnCalls, (all) => [...all, projectId]),
+    } as unknown as PullRequestService.PullRequestService["Service"]),
+  );
+
+  const layerVcsCore = Layer.mergeAll(
+    layerSpyGitVcsDriver,
+    layerSpyVcsDriverRegistry,
+    layerSourceControl,
+    layerSpyPullRequestService,
+    WorkspaceEntries.layer,
+    CheckpointStore.layer.pipe(Layer.provide(layerSpyVcsDriverRegistry)),
+    RuntimeLayer.layerProjectService,
+  ).pipe(Layer.provideMerge(layerPersistenceAndPaths));
+
+  const layerGitManagerReal = GitManager.layer.pipe(
+    Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
+    Layer.provideMerge(WorktreeSetupTracker.layer),
+    Layer.provideMerge(Layer.mock(TextGeneration.TextGeneration)({})),
+    Layer.provideMerge(layerVcsCore),
+  );
+
+  const layerGitWorkflowReal = GitWorkflowService.layer.pipe(
+    Layer.provideMerge(layerGitManagerReal),
+  );
+
+  const layerFoldersAndVcs = Layer.mergeAll(WorkspaceFolders.layer, TaskFolders.layer).pipe(
+    Layer.provideMerge(layerGitWorkflowReal),
+  );
+
+  const layerVcsBroadcasterBase = VcsStatusBroadcaster.layer.pipe(
+    Layer.provide(layerFoldersAndVcs),
+    Layer.provide(VcsStatusBroadcaster.layerAutoPullPolicy.pipe(Layer.provide(layerFoldersAndVcs))),
+  );
+
+  const layerSpyVcsBroadcaster = Layer.effect(
+    VcsStatusBroadcaster.VcsStatusBroadcaster,
+    Effect.gen(function* () {
+      const base = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+      return VcsStatusBroadcaster.VcsStatusBroadcaster.of({
+        ...base,
+        refreshLocalStatus: (cwd) =>
+          Ref.update(broadcastProbes, (all) => [...all, `refreshLocalStatus:${cwd}`]).pipe(
+            Effect.andThen(base.refreshLocalStatus(cwd)),
+          ),
+        refreshStatus: (cwd, options) =>
+          Ref.update(broadcastProbes, (all) => [...all, `refreshStatus:${cwd}`]).pipe(
+            Effect.andThen(base.refreshStatus(cwd, options)),
+          ),
+        refreshPullRequestStatus: (cwd) =>
+          Ref.update(broadcastProbes, (all) => [...all, `refreshPullRequestStatus:${cwd}`]).pipe(
+            Effect.andThen(base.refreshPullRequestStatus(cwd)),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(layerVcsBroadcasterBase));
+
+  const layerObserverReal = RunFinalizationService.layerObserver.pipe(
+    Layer.provideMerge(layerSpyVcsBroadcaster),
+    Layer.provideMerge(layerFoldersAndVcs),
+    Layer.provideMerge(RuntimePolicy.layerFromProjectStore.pipe(Layer.provide(layerFoldersAndVcs))),
+  );
+
+  const layerResourceTelemetry = ResourceTelemetry.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NativeTelemetryClient.layerTest({
+          sampleNow: Ref.updateAndGet(telemetrySampleCalls, (count) => count + 1).pipe(
+            Effect.map((sequence) => ({
+              generation: 1,
+              snapshot: {
+                version: 3,
+                type: "snapshot",
+                sequence,
+                sampledAtUnixMs: 1_700_000_000_000 + sequence * 1_000,
+                collectionDurationMicros: 300,
+                scannedProcessCount: 1,
+                retainedProcessCount: 0,
+                inaccessibleProcessCount: 0,
+                processes: [],
+              },
+            })),
+          ),
+          health: Effect.succeed({
+            status: "healthy",
+            hello: Option.none(),
+            lastSampleAt: Option.none(),
+            lastError: Option.none(),
+            restartCount: 0,
+            sampleIntervalMs: 1_000,
+          }),
+        }),
+        DesktopTelemetryReceiver.layerTest({ changes: Stream.empty }),
+        Layer.succeed(
+          ResourceAttribution.ResourceAttribution,
+          ResourceAttribution.ResourceAttribution.of({
+            record: () => Effect.void,
+            snapshot: Effect.map(DateTime.now, (readAt) => ({
+              readAt,
+              entries: [],
+            })),
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const layerRuntimeServices = HttpRouter.serve(
+    Layer.merge(McpHttpServer.layerMcpTransport(Layer.empty), ExecutionPermitHttp.layer),
+    { disableListenLog: true, disableLogger: true },
+  ).pipe(
+    Layer.provideMerge(Layer.merge(RuntimeLayer.layerProduction, RuntimeLayer.layerEventSink)),
+    Layer.provideMerge(McpSessionRegistry.layer),
+    Layer.provide(NodeHttpServer.layerTest),
+    Layer.provideMerge(layerObserverReal),
+  );
+
+  const layerFull = Layer.mergeAll(
+    RunFinalizationService.layer.pipe(
+      Layer.provide(
+        CheckpointCapture.layer.pipe(
+          Layer.provide(CheckpointService.layer),
+          Layer.provide(layerObserverReal),
+        ),
+      ),
+    ),
+    PullRequestSyncReactor.layer,
+    layerResourceTelemetry,
+  ).pipe(Layer.provideMerge(layerRuntimeServices));
+
+  return {
+    layer: layerFull,
+    counters: {
+      vcsExecuteCalls,
+      vcsRemoteCalls,
+      vcsDetectCalls,
+      broadcastProbes,
+      prRefreshAfterTurnCalls,
+      prSummaryCalls,
+      prStackCalls,
+      enrichmentCalls,
+      enrichmentRefreshed,
+      telemetrySampleCalls,
+    },
+  };
+});
+
+describe("projectless Main de-ADE runtime behavior", () => {
+  it.live(
+    "runs projectless Main turn and settlement with zero VCS/PR probes, zero search index, and dormant telemetry, while running real-project flows on demand",
+    () =>
+      Effect.gen(function* () {
+        const pi = yield* makePiTestHarness({
+          replies: [
+            { chunks: [{ text: "Main reply complete." }] },
+            { chunks: [{ text: "Real project reply complete." }] },
+          ],
+        });
+        const runtime = yield* wrapTrackedServices(pi);
+
+        yield* Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          const path = yield* Path.Path;
+          const fs = yield* FileSystem.FileSystem;
+          const sql = yield* SqlClient.SqlClient;
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projects = yield* ProjectService.ProjectService;
+          const policy = yield* RuntimePolicy.RuntimePolicyV2;
+          const finalization = yield* RunFinalizationService.RunFinalizationService;
+          const prSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
+          const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
+          const gitManager = yield* GitManager.GitManager;
+          const vcsBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+
+          const createFinderSpy = vi.spyOn(FileFinder, "create");
+          yield* prSync.start();
+          yield* EffectWorker.runDaemon.pipe(Effect.forkScoped);
+
+          // Telemetry stays completely dormant with zero background polling when zero subscribers exist.
+          expect(yield* telemetry.retainCount!).toBe(0);
+          expect(yield* Ref.get(runtime.counters.telemetrySampleCalls)).toBe(0);
+
+          // 1. Negative control: projectless Main on managed scratch
+          const scratchRoot = ManagedProjectFolders.scratchFolderRoot(config.baseDir, path);
+          yield* fs.makeDirectory(scratchRoot, { recursive: true });
+          const scratchProjectId = ProjectId.make("project:managed-scratch-main");
+          yield* projects.create({
+            commandId: CommandId.make("create-managed-scratch"),
+            projectId: scratchProjectId,
+            workspaceRoot: scratchRoot,
+            title: "Scratch",
+          });
+
+          yield* seedMainBot();
+          const selection = { instanceId: pi.instanceId, model: pi.model, effort: "high" } as const;
+          const modelSelection = executionDispatchSelection(selection);
+          const caller = { ...mainCaller, projectId: null };
+          yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${caller.bindingId}`;
+
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create-main-scratch-thread"),
+            threadId,
+            projectId: scratchProjectId,
+            title: "Main",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+
+          const threadShell = yield* orchestrator.getThreadShell(threadId);
+          expect(threadShell).not.toBeNull();
+
+          const mainAppThread = {
+            createdBy: "user" as const,
+            creationSource: "web" as const,
+            id: threadId,
+            projectId: scratchProjectId,
+            title: "Main",
+            providerInstanceId: pi.instanceId,
+            modelSelection,
+            runtimeMode: "full-access" as const,
+            interactionMode: "default" as const,
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: threadShell!.createdAt,
+            updatedAt: threadShell!.updatedAt,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          };
+
+          const resolvedMainPolicy = yield* policy.resolve({
+            thread: mainAppThread,
+            modelSelection,
+          });
+          expect(resolvedMainPolicy.cwd).toBe(scratchRoot);
+          expect(resolvedMainPolicy.workspace).toBeUndefined();
+          expect(resolvedMainPolicy.workspaceResolution?.multiRootDegraded).toBe(false);
+
+          const workspaceIdentity =
+            yield* RuntimePolicy.resolveWorkspaceIdentity(resolvedMainPolicy);
+          expect(workspaceIdentity).toBeDefined();
+
+          const now = DateTime.formatIso(yield* DateTime.now);
+          const snapshot = decodeSnapshot({
+            snapshotId: ExecutionSnapshotId.make("snapshot-projectless-main"),
+            bindingId: caller.bindingId,
+            bindingGeneration: caller.generation,
+            conversationId: caller.conversationId,
+            projectId: null,
+            t3ThreadId: threadId,
+            workspaceIdentity: workspaceIdentity!,
+            modelSelection: selection,
+            allowedToolIds: [],
+            allowedSkillIds: [],
+            toolPolicyRevision: 1,
+            createdAt: now,
+          });
+          expect(yield* freezeExecutionSnapshot(snapshot)).toBe(true);
+
+          // Prime the server's one-time baseDir repository safety check before timing turn probes.
+          const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
+          expect(yield* managedFolders.isScratchProject(scratchProjectId)).toBe(true);
+
+          // Reset probe counters cleanly before executing the turn and post-turn settlement.
+          yield* Ref.set(runtime.counters.vcsExecuteCalls, []);
+          yield* Ref.set(runtime.counters.vcsRemoteCalls, []);
+          yield* Ref.set(runtime.counters.vcsDetectCalls, []);
+          yield* Ref.set(runtime.counters.broadcastProbes, []);
+          yield* Ref.set(runtime.counters.prRefreshAfterTurnCalls, []);
+          yield* Ref.set(runtime.counters.prSummaryCalls, []);
+          yield* Ref.set(runtime.counters.prStackCalls, []);
+          yield* Ref.set(runtime.counters.enrichmentCalls, []);
+
+          const dispatched = yield* orchestrator
+            .dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make("dispatch-projectless-main"),
+              threadId,
+              messageId: MessageId.make("msg-projectless-main"),
+              text: "Say hello",
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+              dispatchMode: { type: "start_immediately" },
+            })
+            .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshot.snapshotId));
+
+          const createdRunEvent = dispatched.storedEvents.find(
+            ({ event }) => event.type === "run.created",
+          )?.event;
+          if (createdRunEvent?.type !== "run.created") {
+            return yield* Effect.die("Expected run.created event for projectless Main dispatch");
+          }
+          const mainRunId: RunId = createdRunEvent.payload.id;
+
+          yield* orchestrator
+            .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+            .pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "run.updated" &&
+                  event.payload.id === mainRunId &&
+                  event.payload.status === "completed",
+              ),
+              Stream.runHead,
+              Effect.timeout("20 seconds"),
+            );
+
+          const frozenMain = yield* readExecutionSnapshot({ runId: mainRunId });
+          expect(frozenMain?.projectId).toBeNull();
+
+          const scopeRows = yield* sql<{ readonly scopeId: string }>`
+            SELECT scope_id AS scopeId
+            FROM orchestration_v2_projection_checkpoint_scopes
+            WHERE run_id = ${mainRunId}
+            LIMIT 1
+          `;
+          expect(scopeRows.length).toBeGreaterThan(0);
+          const scopeId = CheckpointScopeId.make(scopeRows[0]!.scopeId);
+
+          const observer = yield* RunFinalizationService.RunFinalizationObserver;
+          yield* observer.refreshAfterTurn(scratchProjectId);
+          yield* observer.refresh({
+            threadId,
+            runId: mainRunId,
+            cwd: scratchRoot,
+          });
+          yield* finalization.finalize({ threadId, runId: mainRunId, scopeId });
+          yield* prSync.drain;
+          expect((yield* gitWorkflow.localStatus({ cwd: scratchRoot })).isRepo).toBe(false);
+          expect(yield* gitWorkflow.remoteStatus({ cwd: scratchRoot })).toBeNull();
+          expect(yield* gitWorkflow.repositoryRoot(scratchRoot)).toBeNull();
+          expect(
+            yield* gitManager.branchPullRequest({ cwd: scratchRoot, branch: "main" }),
+          ).toBeNull();
+          expect(
+            yield* gitManager.checkedOutPullRequest({
+              cwd: scratchRoot,
+              branch: "main",
+              url: "https://github.com/owner/repository/pull/1",
+            }),
+          ).toBe(false);
+          expect((yield* vcsBroadcaster.getStatus({ cwd: scratchRoot })).isRepo).toBe(false);
+          yield* workspaceEntries.refresh(scratchRoot);
+          const scratchSearchError = yield* Effect.flip(WorkspaceSearchIndex.make(scratchRoot));
+          expect(scratchSearchError._tag).toBe("WorkspaceSearchIndexCreateFailed");
+
+          // Assert zero negative-control probes/instantiations and dormant telemetry!
+          expect(yield* Ref.get(runtime.counters.vcsExecuteCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.vcsRemoteCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.vcsDetectCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.prRefreshAfterTurnCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.prSummaryCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.prStackCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.enrichmentCalls)).toEqual([]);
+          expect(yield* Ref.get(runtime.counters.broadcastProbes)).toEqual([]);
+          expect(createFinderSpy).toHaveBeenCalledTimes(0);
+          expect(yield* telemetry.retainCount!).toBe(0);
+          expect(yield* Ref.get(runtime.counters.telemetrySampleCalls)).toBe(0);
+          expect(frozenMain).toBeDefined();
+          expect(frozenMain!.projectId).toBeNull();
+
+          // 2. Positive control: real authorized project git repo executes VCS/PR refresh, opens WorkspaceSearchIndex on demand, and retains telemetry cleanly
+          const realProjectDir = yield* fs.makeTempDirectoryScoped({
+            prefix: "exodus-real-project-",
+          });
+          for (const args of [
+            ["init", "-b", "main"],
+            [
+              "-c",
+              "user.email=test@example.com",
+              "-c",
+              "user.name=Test",
+              "commit",
+              "--allow-empty",
+              "-m",
+              "init",
+            ],
+          ]) {
+            yield* driver.execute({ operation: "test.initRealRepo", cwd: realProjectDir, args });
+          }
+          yield* fs.makeDirectory(path.join(realProjectDir, "src"), { recursive: true });
+          yield* fs.writeFileString(
+            path.join(realProjectDir, "src", "index.ts"),
+            "export const ok = true;\n",
+          );
+
+          const realProjectId = ProjectId.make("project:authorized-real-repo");
+          yield* projects.create({
+            commandId: CommandId.make("create-real-project"),
+            projectId: realProjectId,
+            workspaceRoot: realProjectDir,
+            title: "RealRepo",
+          });
+          yield* grantProject("grant-authorized-real-project", { projectId: realProjectId });
+
+          const realThreadId = ThreadId.make("thread:real-repo");
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create-real-thread"),
+            threadId: realThreadId,
+            projectId: realProjectId,
+            title: "Real Repo Thread",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: "main",
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+
+          expect(createFinderSpy).toHaveBeenCalledTimes(0);
+
+          const repoStatus = yield* gitWorkflow.status({ cwd: realProjectDir });
+          expect(repoStatus.isRepo).toBe(true);
+          expect(repoStatus.refName).toBe("main");
+          expect(
+            (yield* Ref.get(runtime.counters.vcsDetectCalls)).some((cwd) => cwd === realProjectDir),
+          ).toBe(true);
+
+          yield* observer.refreshAfterTurn(realProjectId);
+          expect(yield* Ref.get(runtime.counters.prRefreshAfterTurnCalls)).toContain(realProjectId);
+
+          yield* observer.refresh({
+            threadId: realThreadId,
+            runId: RunId.make("run:real-repo"),
+            cwd: realProjectDir,
+          });
+          expect(
+            yield* Deferred.await(runtime.counters.enrichmentRefreshed).pipe(
+              Effect.timeout("5 seconds"),
+            ),
+          ).toBe(realProjectDir);
+          expect(
+            (yield* Ref.get(runtime.counters.broadcastProbes)).some((probe) =>
+              probe.includes(realProjectDir),
+            ),
+          ).toBe(true);
+          expect(
+            (yield* Ref.get(runtime.counters.enrichmentCalls)).some((call) =>
+              call.includes(realProjectDir),
+            ),
+          ).toBe(true);
+
+          const searchResult = yield* workspaceEntries.search({
+            cwd: realProjectDir,
+            query: "index",
+            limit: 10,
+          });
+          expect(searchResult.entries.some((entry) => entry.path === "src/index.ts")).toBe(true);
+          expect(createFinderSpy).toHaveBeenCalledTimes(1);
+
+          yield* Effect.gen(function* () {
+            yield* telemetry.subscribe;
+            expect(yield* telemetry.retainCount!).toBe(1);
+          }).pipe(Effect.scoped);
+          expect(yield* telemetry.retainCount!).toBe(0);
+        }).pipe(Effect.provide(runtime.layer));
+      }).pipe(Effect.provide(piTestServices), Effect.scoped),
+  );
+});

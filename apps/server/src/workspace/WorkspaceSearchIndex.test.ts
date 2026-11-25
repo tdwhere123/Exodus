@@ -6,7 +6,9 @@ import {
   type GrepResult,
   type WatchEvent,
 } from "@ff-labs/fff-node";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ProjectId } from "@exodus/contracts";
 import { afterEach, expect, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@exodus/shared/projectFavicon";
@@ -20,6 +22,8 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
+import * as ServerConfig from "../config.ts";
+import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
 
@@ -814,4 +818,65 @@ it.live.each([
         .toSorted(),
     ).toEqual(expected);
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.live(
+  "refuses to instantiate FileFinder or spawn git checks for unpromoted scratch directories",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const scratchRoot = path.join(config.baseDir, "scratch");
+      const scratchDir = path.join(scratchRoot, "unpromoted-chat");
+      const promotedDir = path.join(scratchRoot, "promoted-project");
+      yield* fileSystem.makeDirectory(scratchDir, { recursive: true });
+      yield* fileSystem.makeDirectory(promotedDir, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(promotedDir, "note.txt"), "hello\n");
+
+      const createFinderSpy = vi.spyOn(FileFinder, "create");
+      const scratchError = yield* Effect.flip(WorkspaceSearchIndex.make(scratchDir));
+      expect(scratchError._tag).toBe("WorkspaceSearchIndexCreateFailed");
+      expect(createFinderSpy).toHaveBeenCalledTimes(0);
+
+      const promotedLayer = Layer.mock(ProjectStore.ProjectStoreV2)({
+        list: () =>
+          Effect.succeed([
+            {
+              projectId: ProjectId.make("promoted-proj"),
+              title: "Promoted",
+              hasCustomTitle: false,
+              workspaceRoot: promotedDir,
+              defaultModelSelection: null,
+              defaultThreadEnvMode: null,
+              autoPull: false,
+              faviconPath: null,
+              projectIcon: null,
+              scripts: [],
+              trackedFolders: [],
+              pinnedAt: null,
+              archivedAt: null,
+              createdAt: "2026-08-01T00:00:00.000Z",
+              updatedAt: "2026-08-01T00:00:00.000Z",
+              deletedAt: null,
+            },
+          ]),
+      });
+      const promotedIndex = yield* WorkspaceSearchIndex.make(promotedDir).pipe(
+        Effect.provide(promotedLayer),
+      );
+      const search = yield* promotedIndex.search("note", 10);
+      expect(search.entries).toEqual([{ kind: "file", path: "note.txt" }]);
+      expect(createFinderSpy).toHaveBeenCalledTimes(1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          testLayer,
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-scratch-search-" }).pipe(
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      ),
+    ),
 );

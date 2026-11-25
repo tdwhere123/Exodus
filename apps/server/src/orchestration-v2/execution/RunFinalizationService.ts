@@ -14,6 +14,7 @@ import * as VcsStatusBroadcaster from "../../vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "../../workspace/WorkspaceEntries.ts";
 import * as CheckpointCapture from "../checkpoints/CheckpointCaptureService.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
+import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
 
 const REPOSITORY_REFRESH_CONCURRENCY = 4;
 
@@ -68,6 +69,7 @@ const make = Effect.gen(function* () {
   const checkpointCapture = yield* CheckpointCapture.CheckpointCaptureServiceV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const observer = yield* RunFinalizationObserver;
+  const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
   const refreshes = yield* FiberSet.make<void>();
 
   const finalize: RunFinalizationService["Service"]["finalize"] = Effect.fn(
@@ -88,7 +90,14 @@ const make = Effect.gen(function* () {
         ),
       );
     const cwd = projection.checkpointScopes.find((scope) => scope.id === input.scopeId)?.cwd;
-    if (cwd !== undefined) {
+    const threadProjectless = yield* RuntimePolicy.isProjectlessSession(
+      {
+        threadId: input.threadId,
+        cwd,
+      },
+      scopeServices,
+    );
+    if (cwd !== undefined && !threadProjectless) {
       // The refresh only updates the display, so the thread's next turn must not wait for it.
       // Never replaced by a newer one: back-to-back turns would interrupt each before it publishes.
       yield* observer.refresh({ cwd, threadId: input.threadId, runId: input.runId }).pipe(
@@ -107,10 +116,20 @@ const make = Effect.gen(function* () {
         checkpoint.runId === input.runId ? [checkpoint.scopeId] : [],
       ),
     );
-    const cwds = projection.checkpointScopes.flatMap((scope) =>
-      typeof scope.repositoryPath === "string" && repositoryScopeIds.has(scope.id)
-        ? [scope.cwd]
-        : [],
+    const rawCwds = threadProjectless
+      ? []
+      : projection.checkpointScopes.flatMap((scope) =>
+          typeof scope.repositoryPath === "string" && repositoryScopeIds.has(scope.id)
+            ? [scope.cwd]
+            : [],
+        );
+    const cwds = yield* RuntimePolicy.filterProjectScoped(
+      rawCwds,
+      (repoCwd) => ({
+        threadId: input.threadId,
+        cwd: repoCwd,
+      }),
+      scopeServices,
     );
     if (cwds.length > 0) yield* observer.refreshRepositories({ threadId: input.threadId, cwds });
   });
@@ -128,6 +147,7 @@ export const layerObserver = Layer.effect(
     const pullRequests = yield* PullRequestService.PullRequestService;
     const projects = yield* ProjectService.ProjectService;
     const enrichment = yield* ProjectEnrichment.ProjectEnrichmentService;
+    const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
     const pullRequestLookups = yield* FiberMap.make<string>();
     const repositoryRefreshes = yield* FiberMap.make<ThreadId>();
     const identityRefreshes = yield* FiberMap.make<ProjectId>();
@@ -154,15 +174,46 @@ export const layerObserver = Layer.effect(
         ),
     );
     return {
-      refreshAfterTurn: pullRequests.refreshAfterTurn,
+      refreshAfterTurn: Effect.fn("RunFinalizationObserver.refreshAfterTurn")(
+        function* (projectId) {
+          yield* RuntimePolicy.whenProjectScoped(
+            { projectId },
+            () => pullRequests.refreshAfterTurn(projectId),
+            scopeServices,
+          );
+        },
+      ),
       // A project can track dozens of repositories, so the next turn must not wait for them all.
       // A newer turn's refresh replaces a running one.
       refreshRepositories: Effect.fn("RunFinalizationService.refreshRepositories")(function* ({
         threadId,
         cwds,
       }) {
-        yield* Effect.forEach(
+        const thread = yield* projections
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (
+          yield* RuntimePolicy.isProjectlessSession(
+            {
+              threadId,
+              projectId: thread?.projectId,
+            },
+            scopeServices,
+          )
+        ) {
+          return;
+        }
+        const scopedCwds = yield* RuntimePolicy.filterProjectScoped(
           cwds,
+          (cwd) => ({
+            threadId,
+            projectId: thread?.projectId,
+            cwd,
+          }),
+          scopeServices,
+        );
+        yield* Effect.forEach(
+          scopedCwds,
           (cwd) =>
             vcsStatus.refreshLocalStatus(cwd).pipe(
               Effect.catch((error) =>
@@ -178,11 +229,23 @@ export const layerObserver = Layer.effect(
       }),
       refresh: Effect.fn("RunFinalizationService.refresh")(
         function* ({ cwd, threadId, runId }) {
+          const thread = yield* projections.getThreadShell(threadId);
+          if (
+            yield* RuntimePolicy.isProjectlessSession(
+              {
+                threadId,
+                projectId: thread?.projectId,
+                cwd,
+              },
+              scopeServices,
+            )
+          ) {
+            return;
+          }
           const [, local] = yield* Effect.all(
             [workspaceEntries.refresh(cwd), vcsStatus.refreshLocalStatus(cwd)],
             { concurrency: "unbounded" },
           );
-          const thread = yield* projections.getThreadShell(threadId);
           if (!thread) return;
           // Forge discovery probes can take seconds; like the PR lookup, the next turn must not wait.
           yield* refreshMissingRepositoryIdentity(thread.projectId).pipe(

@@ -41,6 +41,7 @@ import { forkParked } from "../../host/startup/serverActivation.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
+import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
 import { isTerminalRunStatus } from "../threads/ThreadManagementService.ts";
 
 const SLOW_SYNC_INTERVAL_MS = 15 * 60 * 1_000;
@@ -361,6 +362,9 @@ export const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
   const random = yield* SecureRandom.SecureRandom;
+  const scopedThreads = yield* RuntimePolicy.scopedThreadReader(
+    projections.getThreadsWithPullRequests,
+  );
 
   const lastSyncedAt = new Map<string, number>();
   const requested = new Set<string>();
@@ -410,7 +414,7 @@ export const make = Effect.gen(function* () {
       Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.logWarning(message, fields);
 
   const sweep = Effect.fn("PullRequestSyncReactor.sweep")(function* (scope: "all" | "requested") {
-    const threads = yield* projections.getThreadsWithPullRequests();
+    const threads = yield* scopedThreads();
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
     const nowIso = DateTime.formatIso(now);
@@ -436,11 +440,8 @@ export const make = Effect.gen(function* () {
     }
     pendingRequests.clear();
 
-    for (const key of lastSyncedAt.keys()) if (!groups.has(key)) lastSyncedAt.delete(key);
-    for (const key of retryStacks) if (!groups.has(key)) retryStacks.delete(key);
-    for (const key of failedReads.keys()) if (!groups.has(key)) failedReads.delete(key);
-    for (const key of missing) if (!groups.has(key)) missing.delete(key);
-    for (const key of requested.keys()) if (!groups.has(key)) requested.delete(key);
+    for (const cache of [lastSyncedAt, retryStacks, failedReads, missing, requested])
+      for (const key of cache.keys()) if (!groups.has(key)) cache.delete(key);
 
     const linkedThisSweep = new Set<string>();
     // Fresh stack reads by group, so a member flagged by a sibling is compared against what the
@@ -724,12 +725,12 @@ export const make = Effect.gen(function* () {
   // Threads that ran a close command this run, with the commands already read for.
   const closeCommands = new Map<ThreadId, Set<string>>();
   const refreshUnmergedLinks = (threadId: ThreadId) =>
-    projections.getThreadsWithPullRequests(threadId).pipe(
+    scopedThreads(threadId).pipe(
       Effect.flatMap((threads) =>
         Effect.forEach(
-          threads.flatMap((thread) =>
-            visibleThreadPullRequests(thread.pullRequests ?? []).filter(
-              (link) => link.snapshot?.state === "open" || link.snapshot?.state === "closed",
+          threads.flatMap((t) =>
+            visibleThreadPullRequests(t.pullRequests ?? []).filter(
+              (l) => l.snapshot?.state === "open" || l.snapshot?.state === "closed",
             ),
           ),
           requestSync,
@@ -745,15 +746,9 @@ export const make = Effect.gen(function* () {
     function* (threadId: ThreadId, links: ReadonlyArray<ThreadPullRequestLink>) {
       const unsynced = links.filter((link) => link.snapshot === null);
       if (unsynced.length === 0) return;
-      const [thread] =
-        missing.size === 0 ? [] : yield* projections.getThreadsWithPullRequests(threadId);
+      const [thread] = missing.size === 0 ? [] : yield* scopedThreads(threadId);
       for (const link of unsynced) {
-        if (
-          thread !== undefined &&
-          missing.has(`${thread.projectId}\0${threadPullRequestKeyOf(link)}`)
-        ) {
-          continue;
-        }
+        if (thread && missing.has(`${thread.projectId}\0${threadPullRequestKeyOf(link)}`)) continue;
         yield* requestSync(link);
       }
     },
@@ -794,7 +789,7 @@ export const make = Effect.gen(function* () {
   const reopenWatchedChecks = Effect.fn("PullRequestSyncReactor.reopenWatchedChecks")(
     function* (threadId: ThreadId, item: CommandExecution) {
       if (isOrchestrationV2WorkActive(item.status) || !isPushCommand(item.input)) return;
-      const threads = yield* projections.getThreadsWithPullRequests(threadId);
+      const threads = yield* scopedThreads(threadId);
       const answered = threads.some((thread) =>
         (thread.pullRequests ?? []).some((link) => link.watch?.checksPending !== undefined),
       );
@@ -817,7 +812,7 @@ export const make = Effect.gen(function* () {
   const start: PullRequestSyncReactor["Service"]["start"] = Effect.fn(
     "PullRequestSyncReactor.start",
   )(function* () {
-    const events = engine.streamDomainEvents;
+    const events = engine.streamDomainEvents.pipe(Stream.filterEffect(scopedThreads.isEventScoped));
     // Linking and reopening dispatch under the thread's lock, so a busy thread delays only its
     // own reactions. Refreshes queue with them, so each thread's reactions keep event order.
     const threadReactions = yield* KeyedLock.makeRunner<ThreadId>();
@@ -896,9 +891,11 @@ export const make = Effect.gen(function* () {
   const requestSync: PullRequestSyncReactor["Service"]["requestSync"] = (key) =>
     Effect.suspend(() => {
       pendingRequests.add(threadPullRequestKeyOf(key));
-      if (requestedSweepQueued) return Effect.void;
-      requestedSweepQueued = true;
-      return worker.enqueue("requested");
+      if (!requestedSweepQueued) {
+        requestedSweepQueued = true;
+        return worker.enqueue("requested");
+      }
+      return Effect.void;
     });
 
   return { start, drain: worker.drain, requestSync } satisfies PullRequestSyncReactor["Service"];

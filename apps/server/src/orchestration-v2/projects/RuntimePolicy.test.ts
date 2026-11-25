@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -17,9 +18,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../../config.ts";
 import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/exodus";
+import { seedMainBot } from "../../exodus/authorization/Authorization.testkit.ts";
 import {
   resolveExecutionWorkspace,
   validateExecutionStart,
@@ -383,3 +387,110 @@ it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
     }),
   );
 });
+
+it.effect(
+  "resolves managed scratch and projectless execution bindings to null while preserving scratch cwd",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const sql = yield* SqlClient.SqlClient;
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const scratchRoot = path.resolve(config.baseDir, "scratch");
+      const scratchChatDir = path.join(scratchRoot, "chat-session");
+      const promotedDir = path.join(scratchRoot, "promoted-project");
+      yield* fs.makeDirectory(scratchChatDir, { recursive: true });
+      yield* fs.makeDirectory(promotedDir, { recursive: true });
+
+      const scratchProjectId = ProjectId.make("project:managed-scratch");
+      const promotedProjectId = ProjectId.make("project:promoted");
+      yield* sql`
+      INSERT INTO projection_projects (
+        project_id, title, workspace_root, has_custom_title, auto_pull,
+        scripts_json, tracked_folders_json, created_at, updated_at
+      ) VALUES (
+        ${scratchProjectId}, 'Scratch', ${scratchRoot}, 0, 0,
+        '[]', '[]', '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:00.000Z'
+      ), (
+        ${promotedProjectId}, 'Promoted', ${promotedDir}, 0, 0,
+        '[]', '[]', '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:00.000Z'
+      )
+    `;
+
+      const now = yield* DateTime.now;
+      const scratchThread: OrchestrationV2AppThread = {
+        ...makeThread({ now, worktreePath: null }),
+        projectId: scratchProjectId,
+      };
+      const resolved = yield* policy.resolve({ thread: scratchThread, modelSelection });
+      assert.strictEqual(resolved.cwd, scratchRoot);
+      assert.isUndefined(resolved.workspace);
+      assert.isFalse(resolved.workspaceResolution?.multiRootDegraded);
+
+      assert.isNull(
+        yield* RuntimePolicy.resolveBusinessProjectId({
+          threadId: scratchThread.id,
+          projectId: scratchProjectId,
+        }),
+      );
+      assert.isTrue(yield* RuntimePolicy.isProjectlessCwd(scratchRoot));
+      assert.isTrue(yield* RuntimePolicy.isProjectlessCwd(scratchChatDir));
+      assert.isFalse(yield* RuntimePolicy.isProjectlessCwd(promotedDir));
+
+      yield* seedMainBot();
+      const mainThread = ThreadId.make("thread:main-bot-runtime-test");
+      const boundThread: OrchestrationV2AppThread = {
+        ...scratchThread,
+        id: mainThread,
+      };
+      const rows = yield* sql<{ readonly threadId: string }>`
+      SELECT thread_id AS threadId FROM exodus_execution_bindings LIMIT 1
+    `;
+      const seededThreadId = ThreadId.make(rows[0]!.threadId);
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE thread_id = ${seededThreadId}`;
+      assert.isNull(
+        yield* RuntimePolicy.resolveBusinessProjectId({
+          threadId: seededThreadId,
+          projectId: promotedProjectId,
+        }),
+      );
+      assert.strictEqual(
+        yield* RuntimePolicy.resolveBusinessProjectId({
+          threadId: boundThread.id,
+          projectId: promotedProjectId,
+          cwd: promotedDir,
+        }),
+        promotedProjectId,
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        RuntimePolicy.layerFromProjectStore.pipe(
+          Layer.provide(
+            Layer.mock(WorkspaceFolders.WorkspaceFolders)({
+              forThread: () =>
+                Effect.die("workspaceFolders.forThread must not run for scratch threads"),
+            }),
+          ),
+          Layer.provide(
+            Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              getInstance: (instanceId) => Effect.succeed(providerInstanceFor(instanceId)),
+              listInstances: Effect.succeed([]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.empty,
+              subscribeChanges: Effect.never,
+            }),
+          ),
+          Layer.provideMerge(ProjectStore.layer),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-scratch-" }).pipe(
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+          Layer.provideMerge(SqlitePersistence.layerMemory),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);

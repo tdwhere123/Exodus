@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
+import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { createdPullRequestKey } from "../pullRequest/createdPullRequestKey.ts";
@@ -38,6 +39,15 @@ export const linkCreatedPullRequest: <E>(input: {
       .getThreadShell(input.threadId)
       .pipe(Effect.map(Option.fromNullishOr));
     if (Option.isNone(thread)) return;
+    if (
+      yield* RuntimePolicy.isProjectlessSession({
+        threadId: input.threadId,
+        projectId: thread.value.projectId,
+        cwd: input.cwd,
+      })
+    ) {
+      return;
+    }
     const project = Option.getOrUndefined(yield* projects.getShell(thread.value.projectId));
     const key = createdPullRequestKey(
       input.result,

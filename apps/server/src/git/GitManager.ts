@@ -80,6 +80,7 @@ import {
 } from "../textGeneration/TextGenerationPresets.ts";
 import * as ProjectionStore from "../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
+import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { createdPullRequestKey } from "../pullRequest/createdPullRequestKey.ts";
@@ -812,6 +813,8 @@ export const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
+  const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
+  const isProjectlessCwd = (cwd: string) => RuntimePolicy.isProjectlessCwd(cwd, scopeServices);
   const projectSettingsFor = Effect.fnUntraced(function* (input: {
     readonly cwd: string;
     readonly threadId?: ThreadId | undefined;
@@ -827,13 +830,18 @@ export const make = Effect.gen(function* () {
             Effect.map((thread) => thread?.projectId ?? null),
             Effect.orElseSucceed(() => null),
           );
-    const projectId =
+    const rawProjectId =
       threadProjectId ??
       input.projectId ??
       (yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
         Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
         Effect.orElseSucceed(() => null),
       ));
+    const projectId =
+      (yield* RuntimePolicy.resolveBusinessProjectId(
+        { threadId: input.threadId, projectId: rawProjectId, cwd: input.cwd },
+        scopeServices,
+      )) ?? null;
     return { settings: resolveProjectSettings(settings, projectId).settings, projectId };
   });
   const readThreadContext = Effect.fnUntraced(
@@ -1277,6 +1285,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     includeBranchChanges: boolean,
   ) {
+    if (yield* isProjectlessCwd(cwd)) return RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS;
     const details = yield* gitCore
       .statusDetailsLocal(cwd, { includeDivergence: false, includeBranchChanges })
       .pipe(
@@ -1628,6 +1637,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     options?: GitRemoteStatusOptions,
   ) {
+    if (yield* isProjectlessCwd(cwd)) return null;
     const details =
       options?.statusDetails ??
       (yield* gitCore
@@ -3108,6 +3118,7 @@ export const make = Effect.gen(function* () {
 
   const localStatus: GitManager["Service"]["localStatus"] = Effect.fn("localStatus")(
     function* (input, options) {
+      if (yield* isProjectlessCwd(input.cwd)) return RuntimePolicy.NON_REPOSITORY_LOCAL_STATUS;
       const cacheKey = yield* normalizeStatusCacheKey(input.cwd);
       return yield* Cache.get(
         options?.includeBranchChanges === false
@@ -3119,11 +3130,11 @@ export const make = Effect.gen(function* () {
   );
   const remoteStatus: GitManager["Service"]["remoteStatus"] = Effect.fn("remoteStatus")(
     function* (input, options) {
+      if (yield* RuntimePolicy.isProjectlessCwd(input.cwd)) return null;
       const cacheKey = yield* normalizeStatusCacheKey(input.cwd);
-      if (options?.refreshUpstream === false || options?.refreshMissingPullRequest) {
-        return yield* readRemoteStatus(cacheKey, options);
-      }
-      return yield* Cache.get(remoteStatusResultCache, cacheKey);
+      return yield* options?.refreshUpstream === false || options?.refreshMissingPullRequest
+        ? readRemoteStatus(cacheKey, options)
+        : Cache.get(remoteStatusResultCache, cacheKey);
     },
   );
   const status: GitManager["Service"]["status"] = Effect.fn("status")(function* (input) {
@@ -3459,6 +3470,7 @@ export const make = Effect.gen(function* () {
   const branchPullRequest: GitManager["Service"]["branchPullRequest"] = Effect.fn(
     "branchPullRequest",
   )(function* ({ cwd, branch }, options) {
+    if (yield* isProjectlessCwd(cwd)) return null;
     const cacheCwd = yield* normalizeStatusCacheKey(cwd);
     const refresh = options?.refresh === true;
     const freshGitState = refresh || options?.freshGitState === true;
@@ -3513,6 +3525,7 @@ export const make = Effect.gen(function* () {
   const checkedOutPullRequest: GitManager["Service"]["checkedOutPullRequest"] = Effect.fn(
     "checkedOutPullRequest",
   )(function* ({ cwd, branch, url }) {
+    if (yield* isProjectlessCwd(cwd)) return false;
     const checkedOutUrl = yield* gitCore
       .readConfigValue(cwd, checkedOutPullRequestKey(branch))
       .pipe(Effect.orElseSucceed(() => null));

@@ -79,4 +79,64 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
       ),
     ),
   );
+
+  it.effect("returns non-repository results without probing Git for managed scratch folders", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const scratchRoot = `${config.baseDir}/scratch`;
+      const scratchFolder = `${scratchRoot}/chat-1`;
+      yield* fileSystem.makeDirectory(`${scratchFolder}/.git`, { recursive: true });
+      const workflow = yield* GitWorkflowService.GitWorkflowService;
+      assert.strictEqual(yield* workflow.repositoryRoot(scratchRoot), null);
+      assert.strictEqual(yield* workflow.repositoryRoot(scratchFolder), null);
+      assert.isFalse((yield* workflow.status({ cwd: scratchFolder })).isRepo);
+      assert.isFalse((yield* workflow.localStatus({ cwd: scratchFolder })).isRepo);
+      assert.strictEqual(yield* workflow.currentBranch(scratchFolder), null);
+      assert.strictEqual(yield* workflow.upstreamDivergence(scratchFolder), null);
+      assert.strictEqual(yield* workflow.remoteStatus({ cwd: scratchFolder }), null);
+      assert.strictEqual(yield* workflow.headPath(scratchFolder), null);
+      assert.strictEqual(yield* workflow.readLocalStatusRefSnapshot(scratchFolder), null);
+      assert.strictEqual(yield* workflow.readRefSnapshot(scratchFolder), null);
+      assert.isFalse((yield* workflow.listRefs({ cwd: scratchFolder })).isRepo);
+      assert.strictEqual(yield* workflow.repositoryRoot(config.baseDir), "parent-root");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        GitWorkflowService.layer.pipe(
+          Layer.provide(
+            Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+              detect: ({ cwd }) =>
+                cwd.includes("/scratch")
+                  ? Effect.die(`probed VCS registry for scratch cwd: ${cwd}`)
+                  : Effect.succeed({
+                      kind: "git",
+                      repository: { rootPath: "parent-root" },
+                    } as VcsDriverRegistry.VcsDriverHandle),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(GitManager.GitManager)({
+              status: () => Effect.die("probed GitManager.status for scratch cwd"),
+              localStatus: () => Effect.die("probed GitManager.localStatus for scratch cwd"),
+              remoteStatus: () => Effect.die("probed GitManager.remoteStatus for scratch cwd"),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(GitVcsDriver.GitVcsDriver)({
+              execute: (input) => Effect.die(`spawned Git in ${input.cwd}`),
+              statusDetailsRemote: (cwd) => Effect.die(`probed remote status in ${cwd}`),
+              readLocalStatusRefSnapshot: (cwd) => Effect.die(`read local ref snapshot in ${cwd}`),
+              readRefSnapshot: (cwd) => Effect.die(`read ref snapshot in ${cwd}`),
+            }),
+          ),
+          Layer.provideMerge(
+            ServerConfig.layerTest(process.cwd(), { prefix: "t3-scratch-git-" }).pipe(
+              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 });
