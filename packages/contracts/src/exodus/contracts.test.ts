@@ -180,6 +180,23 @@ describe("Exodus contracts", () => {
         conversations: [],
         bindings: [],
         currentBindings: [],
+        skillConfigs: [
+          {
+            botId: "bot-1",
+            skillId: "pi_global:/skills/review/SKILL.md",
+            enabled: false,
+            version: 1,
+            updatedAt: timestamp,
+          },
+        ],
+        botReadiness: [
+          {
+            botId: "bot-1",
+            status: "unready",
+            model: null,
+            reason: "unconfigured",
+          },
+        ],
       },
     });
     const event = {
@@ -189,6 +206,28 @@ describe("Exodus contracts", () => {
       change: { kind: "remove", key: { entity: "bot", botId: "bot-1" }, version: 2 },
     } as const;
     expectRoundTrip(DomainProjectionStreamItem, { kind: "delta", delta: { cursor, event } });
+    expectRoundTrip(DomainProjectionStreamItem, {
+      kind: "delta",
+      delta: {
+        cursor,
+        event: {
+          ...event,
+          change: {
+            kind: "upsert",
+            entity: {
+              entity: "skill_config",
+              value: {
+                botId: "bot-1",
+                skillId: "pi_global:/skills/review/SKILL.md",
+                enabled: true,
+                version: 2,
+                updatedAt: timestamp,
+              },
+            },
+          },
+        },
+      },
+    });
     expectRoundTrip(DomainProjectionStreamItem, { kind: "synchronized", cursor });
     expectRoundTrip(DomainProjectionStreamItem, {
       kind: "snapshot_required",

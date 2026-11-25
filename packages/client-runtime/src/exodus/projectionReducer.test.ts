@@ -3,7 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   Bot,
+  BotModelReadiness,
   BotProjectGrant,
+  BotSkillConfig,
   Conversation,
   CurrentExecutionBinding,
   DomainProjectionStreamItem,
@@ -18,6 +20,7 @@ import {
   emptyDomainProjectionState,
   foldDomainProjectionStream,
   grantKey,
+  skillConfigKey,
 } from "./index.ts";
 
 const timestamp = "2025-03-04T00:00:00.000Z";
@@ -28,6 +31,8 @@ const decodeGrant = Schema.decodeUnknownSync(BotProjectGrant);
 const decodeConversation = Schema.decodeUnknownSync(Conversation);
 const decodeBinding = Schema.decodeUnknownSync(ExecutionBindingProjection);
 const decodeCurrent = Schema.decodeUnknownSync(CurrentExecutionBinding);
+const decodeSkillConfig = Schema.decodeUnknownSync(BotSkillConfig);
+const decodeReadiness = Schema.decodeUnknownSync(BotModelReadiness);
 
 const cursor = (sequence: number, streamId = "stream-1") => decodeCursor({ streamId, sequence });
 
@@ -90,6 +95,15 @@ const currentBinding = (version: number, bindingId = "binding-1") =>
     updatedAt: timestamp,
   });
 
+const skillConfig = (version: number, enabled = true) =>
+  decodeSkillConfig({
+    botId: "bot-1",
+    skillId: "pi_global:/skills/review/SKILL.md",
+    enabled,
+    version,
+    updatedAt: timestamp,
+  });
+
 const snapshot = (
   sequence: number,
   entities: {
@@ -98,6 +112,8 @@ const snapshot = (
     readonly conversations?: ReadonlyArray<Conversation>;
     readonly bindings?: ReadonlyArray<ExecutionBindingProjection>;
     readonly currentBindings?: ReadonlyArray<CurrentExecutionBinding>;
+    readonly skillConfigs?: ReadonlyArray<BotSkillConfig>;
+    readonly botReadiness?: ReadonlyArray<BotModelReadiness>;
   } = {},
 ) =>
   decodeItem({
@@ -111,6 +127,8 @@ const snapshot = (
       conversations: entities.conversations ?? [],
       bindings: entities.bindings ?? [],
       currentBindings: entities.currentBindings ?? [],
+      ...(entities.skillConfigs === undefined ? {} : { skillConfigs: entities.skillConfigs }),
+      ...(entities.botReadiness === undefined ? {} : { botReadiness: entities.botReadiness }),
     },
   });
 
@@ -354,4 +372,38 @@ it("adopts the cursor and entities atomically after the final snapshot page", ()
   const missing = applyDomainProjectionStreamItem(start, { ...last, page: 1 });
   expect(missing.resync).toEqual({ reason: "gap" });
   expect(missing.cursor).toEqual(cursor(1));
+});
+
+it("indexes skill configs and readiness and enforces skill config watermarks", () => {
+  const readiness = decodeReadiness({
+    botId: "bot-1",
+    status: "ready",
+    model: { instanceId: "pi", model: "local/model", effort: null },
+    reason: null,
+  });
+  const state = foldDomainProjectionStream([
+    snapshot(1, {
+      bots: [bot(1)],
+      skillConfigs: [skillConfig(2, false)],
+      botReadiness: [readiness],
+    }),
+    delta(2, { kind: "upsert", entity: { entity: "skill_config", value: skillConfig(1, true) } }),
+    delta(3, { kind: "upsert", entity: { entity: "skill_config", value: skillConfig(3, true) } }),
+  ]);
+  const key = skillConfigKey("bot-1", "pi_global:/skills/review/SKILL.md");
+  expect(state.skillConfigs[key]?.version).toBe(3);
+  expect(state.skillConfigs[key]?.enabled).toBe(true);
+  expect(state.botReadiness["bot-1"]).toEqual(readiness);
+
+  // When defaultModel resets to null via bot delta, readiness immediately updates to unconfigured.
+  const unconfigured = applyDomainProjectionStreamItem(
+    state,
+    delta(4, { kind: "upsert", entity: { entity: "bot", value: bot(2) } }),
+  );
+  expect(unconfigured.botReadiness["bot-1"]).toEqual({
+    botId: "bot-1",
+    status: "unready",
+    model: null,
+    reason: "unconfigured",
+  });
 });

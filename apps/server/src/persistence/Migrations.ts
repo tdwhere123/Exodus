@@ -10,11 +10,13 @@ import {
 import EngineBaseline from "./Migrations/001_EngineBaseline.ts";
 import WorkflowsBaseline from "./Migrations/002_WorkflowsBaseline.ts";
 import ExodusBaseline from "./Migrations/003_ExodusBaseline.ts";
+import BotSkillsConfig from "./Migrations/004_BotSkillsConfig.ts";
 
 const migrationEntries = [
   [1, "EngineBaseline", EngineBaseline],
   [2, "WorkflowsBaseline", WorkflowsBaseline],
   [3, "ExodusBaseline", ExodusBaseline],
+  [4, "BotSkillsConfig", BotSkillsConfig],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

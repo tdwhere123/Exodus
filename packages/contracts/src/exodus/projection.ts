@@ -8,6 +8,7 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
+import { BotModelReadiness, BotSkillConfig } from "./bots/bots.ts";
 import {
   Bot,
   BotProjectGrant,
@@ -16,6 +17,7 @@ import {
   CurrentExecutionBinding,
   ExecutionBindingProjection,
 } from "./domain.ts";
+import { SkillId } from "./execution.ts";
 import { BindingId, BotId, ConversationId, RequestId } from "./ids.ts";
 
 export const ProjectionCursor = Schema.Struct({
@@ -32,6 +34,8 @@ export const DomainProjectionSnapshot = Schema.Struct({
   conversations: Schema.Array(Conversation),
   bindings: Schema.Array(ExecutionBindingProjection),
   currentBindings: Schema.Array(CurrentExecutionBinding),
+  skillConfigs: Schema.optionalKey(Schema.Array(BotSkillConfig)),
+  botReadiness: Schema.optionalKey(Schema.Array(BotModelReadiness)),
 });
 export type DomainProjectionSnapshot = typeof DomainProjectionSnapshot.Type;
 
@@ -41,6 +45,7 @@ export const DomainProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("conversation"), conversationId: ConversationId }),
   Schema.Struct({ entity: Schema.Literal("binding"), bindingId: BindingId }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), scope: CurrentBindingScope }),
+  Schema.Struct({ entity: Schema.Literal("skill_config"), botId: BotId, skillId: SkillId }),
 ]);
 export type DomainProjectionKey = typeof DomainProjectionKey.Type;
 
@@ -50,6 +55,7 @@ const DomainProjectionUpsert = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("conversation"), value: Conversation }),
   Schema.Struct({ entity: Schema.Literal("binding"), value: ExecutionBindingProjection }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), value: CurrentExecutionBinding }),
+  Schema.Struct({ entity: Schema.Literal("skill_config"), value: BotSkillConfig }),
 ]);
 
 export const DomainProjectionChange = Schema.Union([

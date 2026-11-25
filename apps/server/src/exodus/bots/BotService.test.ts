@@ -1,0 +1,913 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, expect, it } from "@effect/vitest";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  MessageId,
+  OrchestrationV2ConversationMessageJson,
+  PI_DRIVER_KIND,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  ThreadId,
+  type ServerProvider,
+} from "@exodus/contracts";
+import {
+  BindingId,
+  BotId,
+  BotUserCommands,
+  ConversationId,
+  CreateBotCommand,
+  PERSONA_DOCUMENT_MAX_BYTES,
+  RenameBotCommand,
+  RequestId,
+  RetryFailedBotBatchCommand,
+  RoomId,
+  SetBotSkillEnabledCommand,
+  SetBotSkillsConfigCommand,
+  SetMainBotCommand,
+  SkillId,
+  SourceId,
+  UpdateBotAvatarCommand,
+  UpdateBotDefaultModelCommand,
+  deriveBotSkillId,
+  type BotBatchCreateResultCard,
+  type CommandEnvelope,
+  type CreateBotResult,
+  type SetMainBotResult,
+} from "@exodus/contracts/exodus";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+
+import * as ServerConfig from "../../config.ts";
+import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
+import { admissionLayer } from "../admission/Admission.testkit.ts";
+import {
+  CommandHandlers,
+  layerCommandHandlers,
+  makeCommandDispatch,
+} from "../admission/CommandDispatch.ts";
+import {
+  caller,
+  grantProject,
+  insertBinding,
+  insertConversation,
+  insertSource,
+  projectA,
+  projectB,
+} from "../authorization/Authorization.testkit.ts";
+import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
+import { makeProjectionSubscription } from "../projections/ProjectionStream.ts";
+import * as BotService from "./BotService.ts";
+import { resolveBotSkills } from "./botSkills.ts";
+
+const piInstance = ProviderInstanceId.make("pi");
+const readyModel = {
+  instanceId: piInstance,
+  model: "anthropic/claude-sonnet",
+  effort: "high",
+} as const;
+
+const makePiProvider = (overrides: Partial<ServerProvider> = {}): ServerProvider => ({
+  instanceId: piInstance,
+  driver: PI_DRIVER_KIND,
+  enabled: true,
+  installed: true,
+  version: "1.6.0",
+  status: "ready",
+  auth: { status: "authenticated", type: "pi" },
+  checkedAt: "2026-11-25T00:00:00.000Z",
+  models: [
+    { slug: "default", name: "Pi default", isCustom: false, capabilities: null },
+    {
+      slug: "anthropic/claude-sonnet",
+      name: "Claude Sonnet",
+      isCustom: false,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "thinking",
+            label: "Thinking",
+            type: "select",
+            role: "reasoning",
+            options: [
+              { id: "off", label: "Off" },
+              { id: "high", label: "High" },
+            ],
+          },
+        ],
+      },
+    },
+  ],
+  slashCommands: [],
+  skills: [],
+  ...overrides,
+});
+
+const makeTestLayer = (initialProviders: ReadonlyArray<ServerProvider> = [makePiProvider()]) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-bots-test-" });
+      const providersRef = yield* Ref.make(initialProviders);
+      const registryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
+        getProviders: Ref.get(providersRef),
+        refresh: () => Ref.get(providersRef),
+        refreshInstance: () => Ref.get(providersRef),
+        reloadSecretsAndRefresh: () => Ref.get(providersRef),
+        applySecretAndRefresh: () => Ref.get(providersRef),
+        refreshAfterUpdate: () => Ref.get(providersRef),
+        refreshWorkspaceSnapshot: () => Ref.get(providersRef),
+        invalidateModelCaches: () => Effect.void,
+        refreshModelCatalog: Effect.void,
+        getProviderMaintenanceCapabilitiesForInstance: () =>
+          Effect.die("Unused maintenance capabilities"),
+        setProviderMaintenanceActionState: () => Ref.get(providersRef),
+        streamChanges: Stream.empty,
+      });
+      const foldersLayer = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        namedProjectsRoot: "/fixture",
+        isScratchProject: () => Effect.succeed(false),
+      });
+      const documentsLayer = PersonaDocuments.layer;
+      const authLayer = SourceAuthorization.layer.pipe(Layer.provide(foldersLayer));
+      const configLayer = Layer.mock(ServerConfig.ServerConfig)({
+        stateDir,
+        settings: DEFAULT_SERVER_SETTINGS,
+      } as unknown as ServerConfig.ServerConfig["Service"]);
+      const dbLayer = Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"));
+      return Layer.mergeAll(
+        documentsLayer,
+        authLayer,
+        registryLayer,
+        admissionLayer,
+        layerCommandHandlers.pipe(Layer.provide(documentsLayer)),
+        BotService.layer.pipe(
+          Layer.provide(documentsLayer),
+          Layer.provide(authLayer),
+          Layer.provide(registryLayer),
+          Layer.provide(EventStore.layer),
+        ),
+      ).pipe(
+        Layer.provideMerge(EventStore.layer),
+        Layer.provideMerge(dbLayer),
+        Layer.provideMerge(configLayer),
+      );
+    }),
+  ).pipe(Layer.provideMerge(NodeServices.layer));
+
+const env = (
+  requestId: string,
+  command: string,
+  payload: CommandEnvelope["payload"],
+  expectedVersion: number | null = null,
+): CommandEnvelope => ({
+  requestId: RequestId.make(requestId),
+  expectedVersion,
+  command,
+  payload,
+});
+
+const persistUserMessageSource = Effect.fn("BotTest.persistUserMessageSource")(function* (input: {
+  readonly sourceId: string;
+  readonly botId: BotId;
+  readonly threadId: ThreadId;
+  readonly messageId: string;
+  readonly createdBy?: "user" | "agent";
+  readonly role?: "user" | "assistant";
+  readonly scheduledTaskId?: string;
+  readonly ownerKind?: "bot_private" | "project" | "room";
+  readonly ownerId?: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* DateTime.now;
+  const timestamp = DateTime.formatIso(now);
+  const projectId = input.ownerKind === "project" ? input.ownerId! : projectA;
+  yield* sql`
+    INSERT OR IGNORE INTO orchestration_v2_projection_threads (
+      thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+      active_provider_thread_id, created_at, updated_at, archived_at, deleted_at,
+      payload_json, provider_instance_id
+    ) VALUES (
+      ${input.threadId}, ${projectId}, 'Test Thread', 'pi', 'full-access', 'default',
+      NULL, ${timestamp}, ${timestamp}, NULL, NULL, '{}', 'pi'
+    )
+  `;
+  const encodeMsg = Schema.encodeEffect(
+    Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+  );
+  const msgJson = yield* encodeMsg({
+    id: MessageId.make(input.messageId),
+    threadId: input.threadId,
+    createdBy: input.createdBy ?? "user",
+    creationSource: "web",
+    role: input.role ?? "user",
+    text: "Please create helper bots.",
+    streaming: false,
+    createdAt: now,
+    updatedAt: now,
+    attachments: [],
+    runId: null,
+    nodeId: null,
+    ...(input.scheduledTaskId === undefined
+      ? {}
+      : { scheduledTaskId: ScheduledTaskId.make(input.scheduledTaskId) }),
+  });
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_messages (
+      message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+    ) VALUES (
+      ${input.messageId}, ${input.threadId}, ${input.role ?? "user"}, 0,
+      ${timestamp}, ${timestamp}, ${msgJson}
+    )
+  `;
+  const sourceId = SourceId.make(input.sourceId);
+  yield* insertSource({
+    sourceId,
+    ownerKind: input.ownerKind ?? "bot_private",
+    ownerId: input.ownerId ?? input.botId,
+    nativeKind: "thread_message",
+    scopeId: input.threadId,
+    nativeId: input.messageId,
+    authorKind: input.createdBy === "agent" ? "bot" : "user",
+    ...(input.createdBy === "agent" ? { authorBotId: input.botId } : {}),
+  });
+  return sourceId;
+});
+
+it.effect(
+  "creates first Bot as Main with main conversation and persona seed, supports CRUD and atomic setMain",
+  () =>
+    Effect.gen(function* () {
+      const dispatch = yield* makeCommandDispatch();
+      const documents = yield* PersonaDocuments.PersonaDocuments;
+      const bots = yield* BotService.BotService;
+      const sql = yield* SqlClient.SqlClient;
+
+      const firstReceipt = yield* dispatch(
+        env("req:create-1", CreateBotCommand, {
+          name: "Orchid",
+          identityColor: "sage",
+          personaSeed: "Be direct and concise.",
+        }),
+      );
+      assert.equal(firstReceipt.outcome.kind, "success");
+      const first = (firstReceipt.outcome as { kind: "success"; value: CreateBotResult }).value;
+      assert.isTrue(first.bot.isMain);
+      assert.equal(first.bot.defaultModel, null);
+      assert.equal(first.mainConversation.kind, "main");
+      if (first.mainConversation.kind === "main") {
+        assert.equal(first.mainConversation.botId, first.bot.botId);
+      }
+      assert.equal(first.personaSeedRevision, 1);
+
+      const seededDoc = yield* documents.readDocument({
+        kind: "self_agreement",
+        botId: first.bot.botId,
+      });
+      assert.equal(seededDoc.content, "Be direct and concise.");
+      assert.equal(seededDoc.triggerSource, "seed");
+
+      // Binding is not eagerly created during Bot creation.
+      assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_execution_bindings`, [
+        { count: 0 },
+      ]);
+
+      const secondReceipt = yield* dispatch(
+        env("req:create-2", CreateBotCommand, {
+          name: "Cedar",
+          avatar: "cedar.png",
+          identityColor: "blue",
+          defaultModel: readyModel,
+        }),
+      );
+      assert.equal(secondReceipt.outcome.kind, "success");
+      const second = (secondReceipt.outcome as { kind: "success"; value: CreateBotResult }).value;
+      assert.isFalse(second.bot.isMain);
+      assert.isNull(second.personaSeedRevision);
+
+      const renamed = yield* dispatch(
+        env("req:rename-2", RenameBotCommand, { botId: second.bot.botId, name: "Cedar Pro" }, 1),
+      );
+      assert.equal(renamed.outcome.kind, "success");
+      const staleRename = yield* dispatch(
+        env("req:rename-stale", RenameBotCommand, { botId: second.bot.botId, name: "Old" }, 1),
+      );
+      assert.deepEqual(staleRename.outcome, {
+        kind: "error",
+        error: { _tag: "version_conflict", expectedVersion: 1, actualVersion: 2 },
+      });
+
+      const avatarUpdated = yield* dispatch(
+        env("req:avatar-2", UpdateBotAvatarCommand, { botId: second.bot.botId, avatar: null }, 2),
+      );
+      assert.equal(avatarUpdated.outcome.kind, "success");
+
+      const modelUpdated = yield* dispatch(
+        env(
+          "req:model-1",
+          UpdateBotDefaultModelCommand,
+          {
+            botId: first.bot.botId,
+            defaultModel: { instanceId: piInstance, model: "missing/m", effort: null },
+          },
+          1,
+        ),
+      );
+      assert.equal(modelUpdated.outcome.kind, "success");
+
+      // Transfer main atomically from first -> second.
+      const promoted = yield* dispatch(
+        env("req:set-main-2", SetMainBotCommand, { botId: second.bot.botId }, 3),
+      );
+      assert.equal(promoted.outcome.kind, "success");
+      const setMainVal = (promoted.outcome as { kind: "success"; value: SetMainBotResult }).value;
+      assert.isTrue(setMainVal.mainBot.isMain);
+      assert.equal(setMainVal.mainBot.botId, second.bot.botId);
+      assert.equal(setMainVal.mainBot.version, 4);
+      assert.equal(setMainVal.demotedBot?.botId, first.bot.botId);
+      assert.isFalse(setMainVal.demotedBot?.isMain);
+      assert.equal(setMainVal.demotedBot?.version, 3);
+
+      // Archived target cannot become main.
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${first.bot.botId}`;
+      const archivedMain = yield* bots.setMainBot({ botId: first.bot.botId }).pipe(Effect.flip);
+      assert.deepEqual(archivedMain, { _tag: "target_invalidated" });
+
+      // Ensure no Bot-to-Bot private session command exists anywhere.
+      const handlers = yield* CommandHandlers;
+      for (const cmd of handlers.keys()) {
+        assert.isFalse(cmd.includes("bot_to_bot") || cmd.includes("private_session"));
+      }
+      assert.isFalse(BotUserCommands.some((cmd) => cmd.includes("private")));
+    }).pipe(Effect.provide(makeTestLayer())),
+);
+
+it.effect(
+  "evaluates model readiness honestly without fabricating ready state and projects into snapshot",
+  () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const subscribe = yield* makeProjectionSubscription();
+
+      const unconfigured = (yield* bots.createBot({
+        name: "Unconfigured",
+        identityColor: "gray",
+        defaultModel: null,
+      })).bot;
+      const badModel = (yield* bots.createBot({
+        name: "BadModel",
+        identityColor: "amber",
+        defaultModel: { instanceId: piInstance, model: "anthropic/absent", effort: null },
+      })).bot;
+      const badInstance = (yield* bots.createBot({
+        name: "BadInstance",
+        identityColor: "red",
+        defaultModel: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "openai/gpt",
+          effort: null,
+        },
+      })).bot;
+      const defaultPlaceholder = (yield* bots.createBot({
+        name: "Placeholder",
+        identityColor: "teal",
+        defaultModel: { instanceId: piInstance, model: "default", effort: null },
+      })).bot;
+      const good = (yield* bots.createBot({
+        name: "Ready",
+        identityColor: "green",
+        defaultModel: readyModel,
+      })).bot;
+
+      assert.deepEqual(yield* bots.getModelReadiness(unconfigured.botId), {
+        botId: unconfigured.botId,
+        status: "unready",
+        model: null,
+        reason: "unconfigured",
+      });
+      assert.deepEqual(yield* bots.getModelReadiness(badModel.botId), {
+        botId: badModel.botId,
+        status: "unready",
+        model: badModel.defaultModel,
+        reason: "model_unavailable",
+      });
+      assert.deepEqual(yield* bots.getModelReadiness(badInstance.botId), {
+        botId: badInstance.botId,
+        status: "unready",
+        model: badInstance.defaultModel,
+        reason: "provider_unavailable",
+      });
+      assert.deepEqual(yield* bots.getModelReadiness(defaultPlaceholder.botId), {
+        botId: defaultPlaceholder.botId,
+        status: "unready",
+        model: defaultPlaceholder.defaultModel,
+        reason: "model_unavailable",
+      });
+      assert.deepEqual(yield* bots.getModelReadiness(good.botId), {
+        botId: good.botId,
+        status: "ready",
+        model: readyModel,
+        reason: null,
+      });
+
+      const [snapshotItem] = yield* subscribe({ after: null }).pipe(
+        Stream.take(1),
+        Stream.runCollect,
+      );
+      if (snapshotItem?.kind !== "snapshot") return yield* Effect.die("Expected snapshot");
+      const readinessMap = new Map(
+        (snapshotItem.snapshot.botReadiness ?? []).map((item) => [item.botId, item]),
+      );
+      expect(readinessMap.get(good.botId)).toEqual({
+        botId: good.botId,
+        status: "ready",
+        model: readyModel,
+        reason: null,
+      });
+      expect(readinessMap.get(unconfigured.botId)).toEqual({
+        botId: unconfigured.botId,
+        status: "unready",
+        model: null,
+        reason: "unconfigured",
+      });
+      expect(readinessMap.get(badModel.botId)).toEqual({
+        botId: badModel.botId,
+        status: "unready",
+        model: badModel.defaultModel,
+        reason: "model_unavailable",
+      });
+    }).pipe(
+      Effect.provide(
+        makeTestLayer([
+          makePiProvider(),
+          makePiProvider({
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: ProviderDriverKind.make("codex"),
+          }),
+        ]),
+      ),
+    ),
+);
+
+it.effect(
+  "enforces Main-Bot non-Worker authorization + user sourceRef on batchCreateBots and retries failed items without duplicating succeeded Bots",
+  () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatch = yield* makeCommandDispatch();
+      const sql = yield* SqlClient.SqlClient;
+
+      const main = yield* bots.createBot({ name: "Main", identityColor: "green" });
+      const other = yield* bots.createBot({ name: "Helper", identityColor: "blue" });
+
+      const mainThreadId = ThreadId.make("thread:main-bot");
+      const workerThreadId = ThreadId.make("thread:main-worker");
+      const otherThreadId = ThreadId.make("thread:other-bot");
+
+      const mainBinding = caller({
+        bindingId: BindingId.make("binding:main"),
+        conversationId: main.mainConversation.conversationId,
+        botId: main.bot.botId,
+        kind: "bot_main",
+        projectId: null,
+        threadId: mainThreadId,
+      });
+      yield* insertBinding(mainBinding);
+
+      const workerConvId = ConversationId.make("conv:worker");
+      yield* insertConversation(workerConvId, "fork", main.bot.botId, null);
+      const workerBinding = caller({
+        bindingId: BindingId.make("binding:worker"),
+        conversationId: workerConvId,
+        botId: main.bot.botId,
+        kind: "ephemeral_worker",
+        projectId: null,
+        threadId: workerThreadId,
+      });
+      yield* insertBinding(workerBinding);
+
+      const otherBinding = caller({
+        bindingId: BindingId.make("binding:other"),
+        conversationId: other.mainConversation.conversationId,
+        botId: other.bot.botId,
+        kind: "bot_main",
+        projectId: null,
+        threadId: otherThreadId,
+      });
+      yield* insertBinding(otherBinding);
+
+      const validUserSource = yield* persistUserMessageSource({
+        sourceId: "source:user-valid",
+        botId: main.bot.botId,
+        threadId: mainThreadId,
+        messageId: "msg:user-valid",
+      });
+      const botAuthoredSource = yield* persistUserMessageSource({
+        sourceId: "source:bot-authored",
+        botId: main.bot.botId,
+        threadId: mainThreadId,
+        messageId: "msg:bot-authored",
+        createdBy: "agent",
+      });
+      const scheduledSource = yield* persistUserMessageSource({
+        sourceId: "source:scheduled",
+        botId: main.bot.botId,
+        threadId: mainThreadId,
+        messageId: "msg:scheduled",
+        scheduledTaskId: "sched-1",
+      });
+      const otherUserSource = yield* persistUserMessageSource({
+        sourceId: "source:other-user",
+        botId: other.bot.botId,
+        threadId: otherThreadId,
+        messageId: "msg:other-user",
+      });
+
+      const sampleItems = [{ itemKey: "k1", name: "Scout", identityColor: "teal" }] as const;
+
+      // Reject non-main Bot, Worker binding, missing sourceRef, and non-user / scheduled / cross-bot sourceRefs.
+      for (const bad of [
+        { batchRequestId: "b:non-main", caller: otherBinding, sourceRef: otherUserSource },
+        { batchRequestId: "b:worker", caller: workerBinding, sourceRef: validUserSource },
+        { batchRequestId: "b:missing-src", caller: mainBinding, sourceRef: null },
+        { batchRequestId: "b:bot-src", caller: mainBinding, sourceRef: botAuthoredSource },
+        { batchRequestId: "b:sched-src", caller: mainBinding, sourceRef: scheduledSource },
+        { batchRequestId: "b:cross-bot-src", caller: mainBinding, sourceRef: otherUserSource },
+      ] as const) {
+        const err = yield* bots
+          .batchCreateBots({
+            batchRequestId: RequestId.make(bad.batchRequestId),
+            caller: bad.caller,
+            sourceRef: bad.sourceRef,
+            items: sampleItems,
+          })
+          .pipe(Effect.flip);
+        assert.deepEqual(err, { _tag: "permission_denied" });
+      }
+
+      // Partial batch success: item 1 & 3 succeed, item 2 fails (oversized seed).
+      const batchId = RequestId.make("batch:mixed");
+      const firstCard = yield* bots.batchCreateBots({
+        batchRequestId: batchId,
+        caller: mainBinding,
+        sourceRef: validUserSource,
+        items: [
+          { itemKey: "alpha", name: "Alpha", identityColor: "emerald", personaSeed: "Be brief." },
+          {
+            itemKey: "beta",
+            name: "Beta",
+            identityColor: "blue",
+            personaSeed: "x".repeat(PERSONA_DOCUMENT_MAX_BYTES + 1),
+          },
+          { itemKey: "gamma", name: "Gamma", identityColor: "violet" },
+        ],
+      });
+      assert.equal(firstCard.status, "partial_failure");
+      assert.isTrue(firstCard.canRetryFailed);
+      assert.equal(firstCard.succeededCount, 2);
+      assert.equal(firstCard.failedCount, 1);
+      const alphaItem = firstCard.items[0]!;
+      const betaItem = firstCard.items[1]!;
+      const gammaItem = firstCard.items[2]!;
+      assert.equal(alphaItem.status, "succeeded");
+      assert.equal(betaItem.status, "failed");
+      assert.equal(gammaItem.status, "succeeded");
+      if (betaItem.status === "failed") {
+        assert.equal(betaItem.error.code, "persona_seed_too_large");
+      }
+
+      const [countAfterPartial] = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM exodus_bots
+      `;
+      assert.equal(countAfterPartial?.count, 4); // Main + Helper + Alpha + Gamma
+
+      // Non-user actor cannot call retryFailedBatch.
+      const deniedRetry = yield* dispatch(
+        env("req:retry-bot-denied", RetryFailedBotBatchCommand, {
+          batchRequestId: batchId,
+          actor: { kind: "bot" },
+        }),
+      );
+      assert.deepEqual(deniedRetry.outcome, {
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
+
+      // Retry failed items only with fixed beta item: Alpha and Gamma are NOT duplicated!
+      const retriedReceipt = yield* dispatch(
+        env("req:retry-user", RetryFailedBotBatchCommand, {
+          batchRequestId: batchId,
+          items: [
+            { itemKey: "beta", name: "Beta", identityColor: "blue", personaSeed: "Short seed." },
+          ],
+          actor: { kind: "user" },
+        }),
+      );
+      assert.equal(retriedReceipt.outcome.kind, "success");
+      const retriedCard = (
+        retriedReceipt.outcome as { kind: "success"; value: BotBatchCreateResultCard }
+      ).value;
+      assert.equal(retriedCard.status, "succeeded");
+      assert.isFalse(retriedCard.canRetryFailed);
+      assert.equal(retriedCard.succeededCount, 3);
+      assert.equal(retriedCard.failedCount, 0);
+
+      if (
+        alphaItem.status === "succeeded" &&
+        gammaItem.status === "succeeded" &&
+        retriedCard.items[0]?.status === "succeeded" &&
+        retriedCard.items[1]?.status === "succeeded" &&
+        retriedCard.items[2]?.status === "succeeded"
+      ) {
+        assert.equal(retriedCard.items[0].botId, alphaItem.botId);
+        assert.isTrue(retriedCard.items[0].reusedExisting);
+        assert.isFalse(retriedCard.items[1].reusedExisting);
+        assert.equal(retriedCard.items[2].botId, gammaItem.botId);
+        assert.isTrue(retriedCard.items[2].reusedExisting);
+      }
+
+      const [countAfterRetry] = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM exodus_bots
+      `;
+      assert.equal(countAfterRetry?.count, 5); // Main + Helper + Alpha + Gamma + Beta
+    }).pipe(Effect.provide(makeTestLayer())),
+);
+
+it.effect(
+  "enforces user-only Bot Skills config and Pi collision precedence (disabling project winner never exposes shadowed global skill)",
+  () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatch = yield* makeCommandDispatch();
+      const events = yield* EventStore.OrchestrationEventStore;
+
+      const bot = (yield* bots.createBot({ name: "SkillBot", identityColor: "sage" })).bot;
+      const globalDeploy = deriveBotSkillId({
+        scope: "pi_global",
+        projectId: null,
+        path: "/home/.pi/skills/deploy/SKILL.md",
+      });
+      const projectDeploy = deriveBotSkillId({
+        scope: "project",
+        projectId: projectA,
+        path: "/repo-a/.agents/skills/deploy/SKILL.md",
+      });
+      const globalNotes = deriveBotSkillId({
+        scope: "pi_global",
+        projectId: null,
+        path: "/home/.pi/skills/notes/SKILL.md",
+      });
+      const otherProjectOnly = deriveBotSkillId({
+        scope: "project",
+        projectId: projectB,
+        path: "/repo-b/.agents/skills/other/SKILL.md",
+      });
+
+      // Intentionally place pi_global BEFORE project in discovery order to prove project-local wins regardless.
+      const discovered = [
+        {
+          skillId: globalDeploy,
+          name: "deploy",
+          scope: "pi_global" as const,
+          projectId: null,
+          path: "/home/.pi/skills/deploy/SKILL.md",
+        },
+        {
+          skillId: globalNotes,
+          name: "notes",
+          scope: "pi_global" as const,
+          projectId: null,
+          path: "/home/.pi/skills/notes/SKILL.md",
+        },
+        {
+          skillId: projectDeploy,
+          name: "deploy",
+          scope: "project" as const,
+          projectId: projectA,
+          path: "/repo-a/.agents/skills/deploy/SKILL.md",
+        },
+        {
+          skillId: otherProjectOnly,
+          name: "other",
+          scope: "project" as const,
+          projectId: projectB,
+          path: "/repo-b/.agents/skills/other/SKILL.md",
+        },
+      ];
+
+      // Default: all winning skills in scope enabled, projectB excluded, globalDeploy shadowed by projectDeploy.
+      const initial = yield* bots.listAvailableSkills({
+        botId: bot.botId,
+        projectId: projectA,
+        discovered,
+      });
+      assert.deepEqual(initial.allowedSkillIds, [globalNotes, projectDeploy]);
+      assert.deepEqual(
+        initial.entries.map((entry) => ({
+          skillId: entry.skillId,
+          scope: entry.scope,
+          enabled: entry.enabled,
+          effective: entry.effective,
+          shadowedById: entry.shadowedBy?.skillId ?? null,
+        })),
+        [
+          {
+            skillId: globalDeploy,
+            scope: "pi_global",
+            enabled: true,
+            effective: false,
+            shadowedById: projectDeploy,
+          },
+          {
+            skillId: globalNotes,
+            scope: "pi_global",
+            enabled: true,
+            effective: true,
+            shadowedById: null,
+          },
+          {
+            skillId: projectDeploy,
+            scope: "project",
+            enabled: true,
+            effective: true,
+            shadowedById: null,
+          },
+        ],
+      );
+
+      // Non-user actors MUST be denied when mutating skill config (both RPC command and service).
+      for (const actorKind of ["bot", "model", "system"] as const) {
+        const deniedCmd = yield* dispatch(
+          env(`req:skill-deny-${actorKind}`, SetBotSkillEnabledCommand, {
+            botId: bot.botId,
+            skillId: projectDeploy,
+            enabled: false,
+            actor: { kind: actorKind },
+          }),
+        );
+        assert.deepEqual(deniedCmd.outcome, {
+          kind: "error",
+          error: { _tag: "permission_denied" },
+        });
+
+        const deniedSvc = yield* bots
+          .setSkillEnabled({
+            botId: bot.botId,
+            skillId: projectDeploy,
+            enabled: false,
+            actor: { kind: actorKind },
+          })
+          .pipe(Effect.flip);
+        assert.deepEqual(deniedSvc, { _tag: "permission_denied" });
+      }
+
+      // User disables winning project-local "deploy": shadowed global "deploy" MUST NOT become effective!
+      const disabled = yield* dispatch(
+        env("req:skill-disable", SetBotSkillEnabledCommand, {
+          botId: bot.botId,
+          skillId: projectDeploy,
+          enabled: false,
+          actor: { kind: "user" },
+        }),
+      );
+      assert.equal(disabled.outcome.kind, "success");
+
+      const afterDisable = yield* bots.listAvailableSkills({
+        botId: bot.botId,
+        projectId: projectA,
+        discovered,
+      });
+      assert.deepEqual(afterDisable.allowedSkillIds, [globalNotes]);
+      assert.isFalse(
+        afterDisable.entries.find((entry) => entry.skillId === globalDeploy)?.effective ?? true,
+      );
+      assert.isFalse(
+        afterDisable.entries.find((entry) => entry.skillId === projectDeploy)?.effective ?? true,
+      );
+
+      // In a projectless session (projectId: null), no project skills exist so globalDeploy is unshadowed.
+      const projectless = yield* bots.listAvailableSkills({
+        botId: bot.botId,
+        projectId: null,
+        discovered,
+      });
+      assert.deepEqual(projectless.allowedSkillIds, [globalDeploy, globalNotes]);
+
+      // Batch skills update command works for user and emits skill_config domain event.
+      const batchSkills = yield* dispatch(
+        env("req:skills-batch", SetBotSkillsConfigCommand, {
+          botId: bot.botId,
+          skills: [
+            { skillId: projectDeploy, enabled: true },
+            { skillId: globalNotes, enabled: false },
+          ],
+          actor: { kind: "user" },
+        }),
+      );
+      assert.equal(batchSkills.outcome.kind, "success");
+      const afterBatch = yield* bots.listAvailableSkills({
+        botId: bot.botId,
+        projectId: projectA,
+        discovered,
+      });
+      assert.deepEqual(afterBatch.allowedSkillIds, [projectDeploy]);
+
+      // Verify same-scope discovery order collision winner also blocks shadowed sibling.
+      const firstLocal = SkillId.make("project:a:first");
+      const secondLocal = SkillId.make("project:a:second");
+      const sameScope = resolveBotSkills({
+        discovered: [
+          {
+            skillId: firstLocal,
+            name: "lint",
+            scope: "project",
+            projectId: projectA,
+            path: "/a/1",
+          },
+          {
+            skillId: secondLocal,
+            name: "lint",
+            scope: "project",
+            projectId: projectA,
+            path: "/a/2",
+          },
+        ],
+        configs: [{ skillId: firstLocal, enabled: false }],
+        targetProjectId: projectA,
+      });
+      assert.deepEqual(sameScope.allowedSkillIds, []);
+      assert.equal(sameScope.entries[1]?.shadowedBy?.skillId, firstLocal);
+
+      // Verify skill_config domain events were emitted.
+      const log = yield* events.readExodusEventsPage({
+        afterSequence: 0,
+        throughSequence: yield* events.latestExodusSequence,
+        limit: 50,
+      });
+      const entities = log.map(({ event }) =>
+        event.change.kind === "upsert" ? event.change.entity.entity : event.change.key.entity,
+      );
+      expect(entities).toContain("skill_config");
+    }).pipe(Effect.provide(makeTestLayer())),
+);
+
+it.effect("allows Main Bot room_member binding with granted project user sourceRef", () =>
+  Effect.gen(function* () {
+    const bots = yield* BotService.BotService;
+    const main = yield* bots.createBot({ name: "Main", identityColor: "green" });
+    const roomConvId = ConversationId.make("conv:room-main");
+    yield* insertConversation(roomConvId, "room", null, RoomId.make("room:main"));
+    const roomBinding = caller({
+      bindingId: BindingId.make("binding:main-room"),
+      conversationId: roomConvId,
+      botId: main.bot.botId,
+      kind: "room_member",
+      projectId: projectA,
+      threadId: ThreadId.make("thread:main-room"),
+    });
+    yield* insertBinding(roomBinding);
+    const projectUserSource = yield* persistUserMessageSource({
+      sourceId: "source:room-project-user",
+      botId: main.bot.botId,
+      threadId: roomBinding.threadId,
+      messageId: "msg:room-project-user",
+      ownerKind: "project",
+      ownerId: ProjectId.make(projectA),
+    });
+
+    // Without project grant, Main Bot cannot read project sourceRef.
+    const deniedNoGrant = yield* bots
+      .batchCreateBots({
+        batchRequestId: RequestId.make("batch:room-no-grant"),
+        caller: roomBinding,
+        sourceRef: projectUserSource,
+        items: [{ itemKey: "a", name: "Alpha", identityColor: "blue" }],
+      })
+      .pipe(Effect.flip);
+    assert.deepEqual(deniedNoGrant, { _tag: "permission_denied" });
+
+    // Once project is granted, Main Bot's non-Worker binding succeeds.
+    yield* grantProject("req:grant-room-main", { botId: main.bot.botId, projectId: projectA });
+    const card = yield* bots.batchCreateBots({
+      batchRequestId: RequestId.make("batch:room-granted"),
+      caller: roomBinding,
+      sourceRef: projectUserSource,
+      items: [{ itemKey: "a", name: "Alpha", identityColor: "blue" }],
+    });
+    assert.equal(card.status, "succeeded");
+    assert.equal(card.succeededCount, 1);
+  }).pipe(Effect.provide(makeTestLayer())),
+);

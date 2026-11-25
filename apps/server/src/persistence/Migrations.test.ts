@@ -55,7 +55,10 @@ describe("runMigrations", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`PRAGMA foreign_keys = ON`;
-      assert.deepStrictEqual(yield* runMigrations(), migrationManifest);
+      assert.deepStrictEqual(
+        yield* runMigrations({ toMigrationInclusive: 3 }),
+        migrationManifest.slice(0, 3),
+      );
       const schema = yield* sql<SchemaEntry>`
         SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name
       `;
@@ -77,12 +80,74 @@ describe("runMigrations", () => {
 
       // query_only rejects write transactions, including an unnecessary BEGIN IMMEDIATE.
       yield* sql`PRAGMA query_only = ON`;
-      assert.deepStrictEqual(yield* runMigrations(), []);
-      assert.deepStrictEqual(yield* readHistory, migrationManifest);
+      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 3 }), []);
+      assert.deepStrictEqual(yield* readHistory, migrationManifest.slice(0, 3));
       assert.deepStrictEqual(
         yield* sql<SchemaEntry>`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`,
         schema,
       );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("applies migration 4 cleanly, enforces constraints, and stays idempotent", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      assert.deepStrictEqual(yield* runMigrations(), migrationManifest);
+      assert.deepStrictEqual(yield* readHistory, migrationManifest);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+
+      const now = "2026-11-25T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO exodus_bots (
+          bot_id, name, identity_color, lifecycle, version, created_at, updated_at
+        ) VALUES ('bot:m4', 'Orchid', 'green', 'active', 1, ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+        VALUES ('bot:m4', 'pi_global:/skills/review/SKILL.md', 0, 1, ${now})
+      `;
+      const badSkillFk = yield* Effect.flip(sql`
+        INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+        VALUES ('bot:missing', 'skill-1', 1, 1, ${now})
+      `);
+      assert.isDefined(badSkillFk);
+      const badSkillBlank = yield* Effect.flip(sql`
+        INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+        VALUES ('bot:m4', '   ', 1, 1, ${now})
+      `);
+      assert.isDefined(badSkillBlank);
+      const badSkillEnabled = yield* Effect.flip(sql`
+        INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+        VALUES ('bot:m4', 'skill-2', 2, 1, ${now})
+      `);
+      assert.isDefined(badSkillEnabled);
+
+      yield* sql`
+        INSERT INTO exodus_bot_batches (
+          batch_request_id, initiator_kind, initiator_bot_id, initiator_binding_id, source_ref,
+          created_at, updated_at
+        ) VALUES ('batch-1', 'user', NULL, NULL, NULL, ${now}, ${now})
+      `;
+      yield* sql`
+        INSERT INTO exodus_bot_batch_items (
+          batch_request_id, item_key, item_index, item_digest, item_payload_json,
+          status, bot_id, error_code, error_message, created_at, updated_at
+        ) VALUES (
+          'batch-1', 'item-1', 0, 'digest-1', '{}',
+          'succeeded', 'bot:m4', NULL, NULL, ${now}, ${now}
+        )
+      `;
+      const revertSucceeded = yield* Effect.flip(sql`
+        UPDATE exodus_bot_batch_items
+        SET status = 'failed', bot_id = NULL, error_code = 'internal_error', error_message = 'err'
+        WHERE batch_request_id = 'batch-1' AND item_key = 'item-1'
+      `);
+      assert.isDefined(revertSucceeded);
+
+      yield* sql`PRAGMA query_only = ON`;
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* readHistory, migrationManifest);
     }).pipe(Effect.provide(sqlite)),
   );
 

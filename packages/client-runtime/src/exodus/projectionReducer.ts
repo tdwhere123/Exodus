@@ -1,6 +1,8 @@
 import type {
   Bot,
+  BotModelReadiness,
   BotProjectGrant,
+  BotSkillConfig,
   Conversation,
   CurrentBindingScope,
   CurrentExecutionBinding,
@@ -27,10 +29,12 @@ export interface DomainProjectionState {
     readonly reason: "cursor_expired" | "stream_changed" | "gap";
   };
   readonly bots: Readonly<Record<string, Bot>>;
+  readonly botReadiness: Readonly<Record<string, BotModelReadiness>>;
   readonly grants: Readonly<Record<string, BotProjectGrant>>;
   readonly conversations: Readonly<Record<string, Conversation>>;
   readonly bindings: Readonly<Record<string, ExecutionBindingProjection>>;
   readonly currentBindings: Readonly<Record<string, CurrentExecutionBinding>>;
+  readonly skillConfigs: Readonly<Record<string, BotSkillConfig>>;
   /** Highest applied entity version or tombstone, so a later stale event cannot regress state. */
   readonly watermarks: Readonly<Record<string, number>>;
 }
@@ -40,10 +44,12 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   pendingSnapshot: null,
   resync: null,
   bots: {},
+  botReadiness: {},
   grants: {},
   conversations: {},
   bindings: {},
   currentBindings: {},
+  skillConfigs: {},
   watermarks: {},
 };
 
@@ -90,6 +96,10 @@ export function grantKey(botId: string, projectId: string): string {
   return JSON.stringify([botId, projectId]);
 }
 
+export function skillConfigKey(botId: string, skillId: string): string {
+  return JSON.stringify([botId, skillId]);
+}
+
 function requireSnapshot(
   state: DomainProjectionState,
   reason: NonNullable<DomainProjectionState["resync"]>["reason"],
@@ -133,11 +143,15 @@ function applySnapshotPage(
     conversations: pages.flatMap((snapshot) => snapshot.conversations),
     bindings: pages.flatMap((snapshot) => snapshot.bindings),
     currentBindings: pages.flatMap((snapshot) => snapshot.currentBindings),
+    skillConfigs: pages.flatMap((snapshot) => snapshot.skillConfigs ?? []),
+    botReadiness: pages.flatMap((snapshot) => snapshot.botReadiness ?? []),
   });
 }
 
 function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjectionState {
   const bots = indexBy(snapshot.bots, (bot) => bot.botId, versionOf);
+  const botReadinessEntries = snapshot.botReadiness ?? [];
+  const botReadiness = Object.fromEntries(botReadinessEntries.map((entry) => [entry.botId, entry]));
   const grants = indexBy(
     snapshot.grants,
     (grant) => grantKey(grant.botId, grant.projectId),
@@ -154,21 +168,29 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     (binding) => currentBindingKey(binding.scope),
     versionOf,
   );
+  const skillConfigs = indexBy(
+    snapshot.skillConfigs ?? [],
+    (config) => skillConfigKey(config.botId, config.skillId),
+    versionOf,
+  );
   return {
     cursor: snapshot.cursor,
     pendingSnapshot: null,
     resync: null,
     bots,
+    botReadiness,
     grants,
     conversations,
     bindings,
     currentBindings,
+    skillConfigs,
     watermarks: {
       ...watermarkMap("bot", bots, versionOf),
       ...watermarkMap("grant", grants, (grant) => grant.revision),
       ...watermarkMap("conversation", conversations, versionOf),
       ...watermarkMap("binding", bindings, versionOf),
       ...watermarkMap("current_binding", currentBindings, versionOf),
+      ...watermarkMap("skill_config", skillConfigs, versionOf),
     },
   };
 }
@@ -198,6 +220,39 @@ function applyDelta(
   return { ...applyChange(state, change), cursor };
 }
 
+function updateReadinessOnBotChange(
+  botReadiness: Readonly<Record<string, BotModelReadiness>>,
+  id: string,
+  change: DomainProjectionChange,
+): Readonly<Record<string, BotModelReadiness>> {
+  if (change.kind === "remove") {
+    if (!(id in botReadiness)) return botReadiness;
+    const next = { ...botReadiness };
+    delete next[id];
+    return next;
+  }
+  if (change.entity.entity !== "bot") return botReadiness;
+  const bot = change.entity.value;
+  if (bot.defaultModel === null) {
+    return {
+      ...botReadiness,
+      [id]: { botId: bot.botId, status: "unready", model: null, reason: "unconfigured" },
+    };
+  }
+  const existing = botReadiness[id];
+  if (
+    existing !== undefined &&
+    existing.model?.instanceId === bot.defaultModel.instanceId &&
+    existing.model?.model === bot.defaultModel.model &&
+    existing.model?.effort === bot.defaultModel.effort
+  ) {
+    return botReadiness;
+  }
+  const next = { ...botReadiness };
+  delete next[id];
+  return next;
+}
+
 function applyChange(
   state: DomainProjectionState,
   change: DomainProjectionChange,
@@ -212,9 +267,14 @@ function applyChange(
   const records =
     change.kind === "upsert" ? { ...state[table], [id]: change.entity.value } : { ...state[table] };
   if (change.kind === "remove") delete records[id];
+  const botReadiness =
+    entity.entity === "bot"
+      ? updateReadinessOnBotChange(state.botReadiness, id, change)
+      : state.botReadiness;
   return {
     ...state,
     [table]: records,
+    botReadiness,
     watermarks: { ...state.watermarks, [key]: version },
   };
 }
@@ -225,6 +285,7 @@ const projectionTables = {
   conversation: "conversations",
   binding: "bindings",
   current_binding: "currentBindings",
+  skill_config: "skillConfigs",
 } as const;
 
 function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string {
@@ -241,6 +302,10 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       return ("value" in entity ? entity.value : entity).bindingId;
     case "current_binding":
       return currentBindingKey(("value" in entity ? entity.value : entity).scope);
+    case "skill_config": {
+      const { botId, skillId } = "value" in entity ? entity.value : entity;
+      return skillConfigKey(botId, skillId);
+    }
   }
 }
 

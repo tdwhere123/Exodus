@@ -307,6 +307,10 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       VALUES ('binding:main', 'main:1', 'bot:001', 'bot_main', NULL, 1, ${now}),
              ('binding:member', 'room:conversation', 'bot:001', 'room_member', 'project:1', 1, ${now})
     `;
+    yield* sql`
+      INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
+      VALUES ('bot:001', 'pi_global:/skills/review/SKILL.md', 0, 1, ${now})
+    `;
     const obsolete = ProjectionCursor.make({ streamId: "obsolete-stream", sequence: 0 });
     assert.deepEqual(yield* subscribe({ after: obsolete }).pipe(Stream.runCollect), [
       { kind: "snapshot_required", reason: "stream_changed" },
@@ -371,5 +375,27 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       { kind: "conversation", conversationId: "main:1" },
       { kind: "room_member", roomId: "room:1", botId: "bot:001", scopeProjectId: "project:1" },
     ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.skillConfigs ?? [])).toEqual([
+      {
+        botId: "bot:001",
+        skillId: "pi_global:/skills/review/SKILL.md",
+        enabled: false,
+        version: 1,
+        updatedAt: now,
+      },
+    ]);
+    const readiness = pages.flatMap(({ snapshot }) => snapshot.botReadiness ?? []);
+    expect(readiness.find((entry) => entry.botId === "bot:001")).toEqual({
+      botId: "bot:001",
+      status: "unready",
+      model: { instanceId: "pi", model: "example", effort: null },
+      reason: "provider_unavailable",
+    });
+    expect(readiness.find((entry) => entry.botId === "bot:002")).toEqual({
+      botId: "bot:002",
+      status: "unready",
+      model: null,
+      reason: "unconfigured",
+    });
   }).pipe(Effect.provide(testLayer)),
 );

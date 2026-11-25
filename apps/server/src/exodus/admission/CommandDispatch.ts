@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import { projectGrantCommandHandlers } from "../authorization/ProjectGrants.ts";
+import { makeBotCommandHandlers } from "../bots/botCommands.ts";
 import { makePersonaCommandHandlers } from "../persona/PersonaCommands.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
@@ -21,7 +22,11 @@ export const layerCommandHandlers = Layer.effect(
   CommandHandlers,
   Effect.gen(function* () {
     const documents = yield* PersonaDocuments;
-    return new Map([...projectGrantCommandHandlers, ...makePersonaCommandHandlers(documents)]);
+    return new Map([
+      ...projectGrantCommandHandlers,
+      ...makePersonaCommandHandlers(documents),
+      ...makeBotCommandHandlers(documents),
+    ]);
   }),
 );
 

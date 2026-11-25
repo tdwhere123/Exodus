@@ -1,0 +1,246 @@
+import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+
+import { ProjectId } from "../../identity/baseSchemas.ts";
+import {
+  AvailableSkillEntry,
+  BatchCreateBotsCommand,
+  BatchCreateBotsPayload,
+  BotBatchCreateResultCard,
+  BotModelReadiness,
+  BotSkillConfig,
+  BotUserCommands,
+  CreateBotCommand,
+  CreateBotPayload,
+  CreateBotResult,
+  RenameBotCommand,
+  RenameBotPayload,
+  RetryFailedBotBatchCommand,
+  RetryFailedBotBatchPayload,
+  SetBotSkillEnabledCommand,
+  SetBotSkillEnabledPayload,
+  SetBotSkillsConfigCommand,
+  SetBotSkillsConfigPayload,
+  SetMainBotCommand,
+  SetMainBotPayload,
+  SetMainBotResult,
+  UpdateBotAvatarCommand,
+  UpdateBotAvatarPayload,
+  UpdateBotDefaultModelCommand,
+  UpdateBotDefaultModelPayload,
+  deriveBotSkillId,
+} from "./bots.ts";
+
+const timestamp = "2026-11-25T00:00:00.000Z";
+const decodeCreateBotPayload = Schema.decodeSync(CreateBotPayload);
+
+function expectRoundTrip<S extends Schema.Constraint>(
+  schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
+  encoded: S["Encoded"],
+) {
+  expect(Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema)(encoded))).toEqual(encoded);
+}
+
+describe("Bot and Skills contracts", () => {
+  it("publishes stable Bot user command names", () => {
+    expect(BotUserCommands).toEqual([
+      CreateBotCommand,
+      RenameBotCommand,
+      UpdateBotAvatarCommand,
+      UpdateBotDefaultModelCommand,
+      SetMainBotCommand,
+      RetryFailedBotBatchCommand,
+      SetBotSkillEnabledCommand,
+      SetBotSkillsConfigCommand,
+    ]);
+    expect(BotUserCommands).not.toContain(BatchCreateBotsCommand);
+  });
+
+  it("round-trips Bot CRUD payloads and results", () => {
+    expectRoundTrip(CreateBotPayload, {
+      name: "Orchid",
+      avatar: "orchid.png",
+      identityColor: "sage",
+      defaultModel: { instanceId: "pi", model: "local/fixture", effort: "high" },
+      personaSeed: "Prefer concise summaries.",
+    });
+    expectRoundTrip(CreateBotPayload, {
+      name: "Cedar",
+      identityColor: "blue",
+    });
+    expect(() => decodeCreateBotPayload({ name: "  ", identityColor: "blue" })).toThrow();
+
+    const bot = {
+      botId: "bot-1",
+      name: "Orchid",
+      avatar: null,
+      identityColor: "sage",
+      defaultModel: null,
+      lifecycle: "active",
+      deletionBarrierAt: null,
+      isMain: true,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    } as const;
+    expectRoundTrip(CreateBotResult, {
+      bot,
+      mainConversation: {
+        conversationId: "conv-1",
+        kind: "main",
+        botId: "bot-1",
+        version: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      personaSeedRevision: 1,
+    });
+    expectRoundTrip(RenameBotPayload, { botId: "bot-1", name: "Willow" });
+    expectRoundTrip(UpdateBotAvatarPayload, { botId: "bot-1", avatar: null });
+    expectRoundTrip(UpdateBotDefaultModelPayload, {
+      botId: "bot-1",
+      defaultModel: { instanceId: "pi", model: "local/fixture", effort: null },
+    });
+    expectRoundTrip(SetMainBotPayload, { botId: "bot-2" });
+    expectRoundTrip(SetMainBotResult, { mainBot: bot, demotedBot: null });
+  });
+
+  it("enforces honest model readiness states", () => {
+    const decodeReadiness = Schema.decodeUnknownSync(BotModelReadiness);
+    expectRoundTrip(BotModelReadiness, {
+      botId: "bot-1",
+      status: "ready",
+      model: { instanceId: "pi", model: "local/fixture", effort: "high" },
+      reason: null,
+    });
+    expectRoundTrip(BotModelReadiness, {
+      botId: "bot-1",
+      status: "unready",
+      model: null,
+      reason: "unconfigured",
+    });
+    expectRoundTrip(BotModelReadiness, {
+      botId: "bot-1",
+      status: "unready",
+      model: { instanceId: "pi", model: "missing/model", effort: null },
+      reason: "model_unavailable",
+    });
+    expect(() =>
+      decodeReadiness({
+        botId: "bot-1",
+        status: "ready",
+        model: null,
+        reason: null,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeReadiness({
+        botId: "bot-1",
+        status: "unready",
+        model: null,
+        reason: null,
+      }),
+    ).toThrow();
+  });
+
+  it("round-trips batch creation payloads and deterministic result cards", () => {
+    expectRoundTrip(BatchCreateBotsPayload, {
+      batchRequestId: "batch-1",
+      items: [
+        { itemKey: "researcher", name: "Researcher", identityColor: "emerald" },
+        { itemKey: "coder", name: "", identityColor: "blue" },
+      ],
+      retryFailedOnly: true,
+    });
+    expectRoundTrip(RetryFailedBotBatchPayload, {
+      batchRequestId: "batch-1",
+      actor: { kind: "user" },
+    });
+    expectRoundTrip(BotBatchCreateResultCard, {
+      kind: "bot_batch_create_result",
+      batchRequestId: "batch-1",
+      status: "partial_failure",
+      canRetryFailed: true,
+      succeededCount: 1,
+      failedCount: 1,
+      items: [
+        {
+          itemKey: "researcher",
+          name: "Researcher",
+          status: "succeeded",
+          botId: "bot-2",
+          bot: {
+            botId: "bot-2",
+            name: "Researcher",
+            avatar: null,
+            identityColor: "emerald",
+            defaultModel: null,
+            lifecycle: "active",
+            deletionBarrierAt: null,
+            isMain: false,
+            version: 1,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          },
+          reusedExisting: false,
+        },
+        {
+          itemKey: "coder",
+          name: "",
+          status: "failed",
+          error: { code: "invalid_input", message: "Bot name must not be empty." },
+        },
+      ],
+    });
+  });
+
+  it("round-trips Skill config contracts and distinguishes global vs project Skills", () => {
+    const projectId = ProjectId.make("proj-1");
+    const globalId = deriveBotSkillId({
+      scope: "pi_global",
+      projectId: null,
+      path: "/home/.agents/skills/review/SKILL.md",
+    });
+    const projectSkillId = deriveBotSkillId({
+      scope: "project",
+      projectId,
+      path: "/repo/.agents/skills/review/SKILL.md",
+    });
+    expect(globalId).not.toBe(projectSkillId);
+
+    expectRoundTrip(BotSkillConfig, {
+      botId: "bot-1",
+      skillId: projectSkillId,
+      enabled: false,
+      version: 1,
+      updatedAt: timestamp,
+    });
+    expectRoundTrip(SetBotSkillEnabledPayload, {
+      botId: "bot-1",
+      skillId: projectSkillId,
+      enabled: false,
+      actor: { kind: "user" },
+    });
+    expectRoundTrip(SetBotSkillsConfigPayload, {
+      botId: "bot-1",
+      skills: [{ skillId: projectSkillId, enabled: false }],
+    });
+    expectRoundTrip(AvailableSkillEntry, {
+      skillId: globalId,
+      name: "review",
+      scope: "pi_global",
+      projectId: null,
+      path: "/home/.agents/skills/review/SKILL.md",
+      providerEnabled: true,
+      enabled: true,
+      effective: false,
+      shadowedBy: {
+        skillId: projectSkillId,
+        name: "review",
+        scope: "project",
+        projectId,
+        path: "/repo/.agents/skills/review/SKILL.md",
+      },
+    });
+  });
+});
