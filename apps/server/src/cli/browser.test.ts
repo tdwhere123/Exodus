@@ -16,7 +16,7 @@ import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 import { browserCommand } from "./browser.ts";
 
 const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
-const BROWSER_ROOT = "/home/me/.t3/tools/chrome-headless-shell";
+const BROWSER_ROOT = "/home/me/.exodus/tools/chrome-headless-shell";
 const BROWSER = `${BROWSER_ROOT}/linux64/154/chrome-headless-shell`;
 
 const notFound = (method: string, path: string) =>
@@ -56,6 +56,8 @@ const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
         : Effect.succeed(entries);
     },
     writeFileString: (path, content) => Effect.sync(() => void files.set(path, content)),
+    realPath: (path) => Effect.succeed(path),
+    lstat: (path) => Effect.fail(notFound("lstat", path)),
   });
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
@@ -85,7 +87,7 @@ const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
     yield* Command.runWith(browserCommand, { version: packageJson.version })([
       "setup",
       "--base-dir",
-      "/home/me/.t3",
+      "/home/me/.exodus",
     ]);
     return {
       output: (yield* TestConsole.logLines).join("\n"),
@@ -94,6 +96,7 @@ const runSetupAsRoot = (input: { readonly profile: string | undefined }) => {
     };
   }).pipe(
     Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(HostProcess.HomeDirectory, "/home/me"),
     Effect.provideService(HostProcess.UserId, 0),
     Effect.provideService(HostProcess.Environment, { SUDO_USER: "me" }),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

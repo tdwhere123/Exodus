@@ -950,11 +950,12 @@ it.live("loads session services only for authorized scan and import RPCs", () =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const serverConfig = yield* ServerConfigModule.ServerConfig;
     const root = yield* files.makeTempDirectoryScoped({ prefix: "t3-session-rpc-test-" });
-    const sessions = path.join(root, "sessions");
+    const sessions = path.join(serverConfig.baseDir, "pi", "agent", "sessions");
     const candidateRoot = path.join(root, "candidate");
     const workspaceRoot = path.join(root, "project");
-    yield* files.makeDirectory(sessions);
+    yield* files.makeDirectory(sessions, { recursive: true });
     yield* files.makeDirectory(candidateRoot);
     yield* files.makeDirectory(workspaceRoot);
     yield* files.writeFileString(
@@ -987,7 +988,7 @@ it.live("loads session services only for authorized scan and import RPCs", () =>
                   : Effect.succeedNone,
             }),
             Layer.succeed(HostProcess.HomeDirectory, root),
-            Layer.succeed(HostProcess.Environment, { PI_CODING_AGENT_SESSION_DIR: sessions }),
+            Layer.succeed(HostProcess.Environment, {}),
           ),
         ),
       ),

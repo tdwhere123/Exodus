@@ -54,6 +54,8 @@ vi.mock("node:fs", () => ({
   writeFileSync: writeFileSyncMock,
   copyFileSync: copyFileSyncMock,
   symlinkSync: symlinkSyncMock,
+  realpathSync: (path: string) => path,
+  lstatSync: () => undefined,
 }));
 
 vi.mock("node:child_process", () => ({
@@ -120,6 +122,7 @@ describe("DesktopPreReadyPlatform", () => {
       }
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.HomeDirectory, "/isolated-home"),
       Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
     );
   });

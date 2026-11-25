@@ -138,8 +138,17 @@ function startsTurn(entry: ProviderReplayEntryType): boolean {
 }
 
 function processStartFrame(command: ChildProcess.Command) {
-  const args = ChildProcess.isStandardCommand(command) ? command.args : [];
-  return { type: "process_start", args: [...args] };
+  if (!ChildProcess.isStandardCommand(command)) {
+    return { type: "process_start", args: [] };
+  }
+  const [firstArg, ...restArgs] = command.args;
+  const args =
+    command.command === "node" &&
+    typeof firstArg === "string" &&
+    /[\\/]dist[\\/]bundle[\\/]cli\.js$/u.test(firstArg)
+      ? restArgs
+      : [...command.args];
+  return { type: "process_start", args };
 }
 
 function entryProcess(entry: ProviderReplayEntryType): number {
