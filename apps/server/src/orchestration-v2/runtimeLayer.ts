@@ -6,6 +6,7 @@ import * as WorkerService from "../exodus/work/workService.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as BotService from "../exodus/bots/BotService.ts";
 import * as ChapterService from "../exodus/chapters/chapterService.ts";
+import { RichContentService } from "../exodus/rich-content/richContentService.ts";
 import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../exodus/context/personaLoader.ts";
 import * as ForkService from "../exodus/fork/forkService.ts";
@@ -475,6 +476,7 @@ export const layerProduction = Layer.mergeAll(
   layerForkService,
   layerExodusMain,
   BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
+  RichContentService.layer,
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),

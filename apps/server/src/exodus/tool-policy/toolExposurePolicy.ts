@@ -54,7 +54,7 @@ const TOOL_GROUPS: Readonly<Record<ToolCategory, ReadonlyArray<string>>> = {
     "exodus_submit_output",
     "exodus_pending_request",
   ],
-  conversation_rich: ["html_preview", "html_render"],
+  conversation_rich: ["html_preview", "html_render", "exodus_ui"],
   conversation_attachment: [
     "exodus_attachment_prepare_upload",
     "exodus_attachment_discard",

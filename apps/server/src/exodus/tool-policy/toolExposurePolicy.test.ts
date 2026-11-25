@@ -128,6 +128,21 @@ describe("toolExposurePolicy", () => {
     expect(resolvePolicyTier(mainProjectless, "send_to_user")).toBe("direct");
     expect(resolvePolicyTier(mainProjectless, "exodus_start_worker")).toBe("deferred");
     expect(resolvePolicyTier(mainProjectless, "html_render")).toBe("deferred");
+    expect(resolvePolicyTier(mainProjectless, "html_preview")).toBe("deferred");
+    expect(resolvePolicyTier(mainProjectless, "exodus_ui")).toBe("deferred");
+    expect(isToolSearchableByPolicy(mainProjectless, "exodus_ui")).toBe(true);
+    expect(
+      isToolListedByPolicy(mainProjectless, "exodus_ui", {
+        mode: "deferred",
+        isDeferredLoaded: false,
+      }),
+    ).toBe(false);
+    expect(
+      isToolListedByPolicy(mainProjectless, "exodus_ui", {
+        mode: "deferred",
+        isDeferredLoaded: true,
+      }),
+    ).toBe(true);
 
     const listedDeferred = ALL_REGISTERED_TOOLS.filter((tool) =>
       isToolListedByPolicy(mainProjectless, tool, { mode: "deferred", isDeferredLoaded: false }),
@@ -169,6 +184,15 @@ describe("toolExposurePolicy", () => {
     expect(resolvePolicyTier(grantedMain, "preview_snapshot")).toBe("deferred");
     expect(resolvePolicyTier(grantedMain, "device_list")).toBe("deferred");
     expect(resolvePolicyTier(grantedMain, "exodus_start_worker")).toBe("deferred");
+    expect(resolvePolicyTier(grantedMain, "exodus_ui")).toBe("deferred");
+    expect(resolvePolicyTier(grantedMain, "html_render")).toBe("deferred");
+    expect(isToolSearchableByPolicy(grantedMain, "exodus_ui")).toBe(true);
+    expect(
+      isToolListedByPolicy(grantedMain, "exodus_ui", {
+        mode: "deferred",
+        isDeferredLoaded: false,
+      }),
+    ).toBe(false);
     expect(
       isToolListedByPolicy(grantedMain, "pull_request_list", {
         mode: "deferred",

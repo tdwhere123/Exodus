@@ -2,11 +2,15 @@ import { OrchestratorMcpFailure } from "@exodus/contracts";
 import {
   CreateBotsToolName,
   type BotBatchCreateItem,
+  type ExecutionCallerContext,
   type RequestId,
   PersonaDocumentTooLargeError,
   type Revision,
+  RichViewCreateError,
+  RoomId,
   type SourceId,
   StartWorkerResult,
+  WorkItemId,
   WorkStartWorkerCommand,
   RequestId as WorkRequestId,
 } from "@exodus/contracts/exodus";
@@ -25,10 +29,18 @@ import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { BotService } from "../bots/BotService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { requireHumanSourceRef, requirePersonaCaller } from "./personaAccess.ts";
-import { ExodusToolkit, StartWorkerToolName, WorkerGrantRequired } from "./tools.ts";
+import { RichContentService } from "../rich-content/richContentService.ts";
+import { readConversationState } from "../rich-content/richContentStore.ts";
+import {
+  ExodusToolkit,
+  ExodusUiToolName,
+  StartWorkerToolName,
+  WorkerGrantRequired,
+} from "./tools.ts";
 import { WorkService } from "../work/workService.ts";
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
+const isCreateViewError = Schema.is(RichViewCreateError);
 const decodeWorkerReceipt = Schema.decodeUnknownEffect(
   Schema.Union([StartWorkerResult, WorkerGrantRequired]),
 );
@@ -122,6 +134,92 @@ const createBots = Effect.fn("ExodusMcp.createBots")(function* (input: {
   return yield* bots.batchCreateBots({ ...input, caller });
 });
 
+const uiDenied = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message: "Creating a structured view requires a live authorized Bot Run.",
+});
+
+const resolveViewAudience = Effect.fn("ExodusMcp.resolveViewAudience")(function* (
+  caller: ExecutionCallerContext,
+) {
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(sql)) return { roomId: null, workItemId: null };
+  let roomId: RoomId | null = null;
+  let workItemId: WorkItemId | null = null;
+  if (caller.kind === "room_member") {
+    const conversation = yield* readConversationState(caller.conversationId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql.value),
+    );
+    roomId = conversation?.roomId == null ? null : RoomId.make(conversation.roomId);
+  }
+  if (caller.kind === "ephemeral_worker") {
+    const [row] = yield* sql.value<{ readonly workItemId: string }>`
+      SELECT work_item_id AS workItemId
+      FROM exodus_work_attempts
+      WHERE child_thread_id = ${caller.threadId}
+      LIMIT 1
+    `;
+    if (row !== undefined) workItemId = WorkItemId.make(row.workItemId);
+  }
+  return { roomId, workItemId };
+});
+
+const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
+  readonly title: string | null;
+  readonly components: ReadonlyArray<unknown>;
+}) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const { thread } = yield* McpInvocationContext.requireThreadScope(scope, ExodusUiToolName);
+  const execution = thread.execution;
+  if (execution === undefined) return yield* uiDenied;
+  const auth = yield* SourceAuthorization;
+  const ids = yield* auth
+    .readAuthorizedToolIds({ ...thread, execution })
+    .pipe(Effect.mapError(() => uiDenied));
+  if (ids === undefined) return yield* uiDenied;
+  const ceiling = yield* Effect.try({
+    try: () => resolvePiToolCeiling({ allowedToolIds: ids }),
+    catch: () => uiDenied,
+  });
+  if (!isExodusMcpToolAllowed(ceiling, ExodusUiToolName)) return yield* uiDenied;
+  const caller = yield* auth
+    .readLiveCallerByThread(thread.threadId)
+    .pipe(Effect.mapError(() => uiDenied));
+  if (
+    caller === undefined ||
+    caller.bindingId !== execution.bindingId ||
+    caller.generation !== execution.bindingGeneration
+  ) {
+    return yield* uiDenied;
+  }
+  const rich = yield* Effect.serviceOption(RichContentService);
+  if (Option.isNone(rich)) return yield* failWrite("Structured views are unavailable.");
+  const audience = yield* resolveViewAudience(caller);
+  const created = yield* rich.value.createView({
+    author: { kind: "bot", botId: caller.botId, originBindingId: caller.bindingId },
+    conversationId: caller.conversationId,
+    roomId: audience.roomId,
+    workItemId: audience.workItemId,
+    projectId: caller.projectId,
+    title: input.title,
+    components: input.components,
+  });
+  return {
+    viewId: created.view.viewId,
+    version: created.view.sourceVersion,
+    status: created.view.status,
+    components: created.view.components,
+    degradedCount: created.degradedComponentIds.length,
+    view: {
+      viewId: created.view.viewId,
+      title: created.view.title,
+      conversationId: created.view.conversationId,
+      sourceVersion: created.view.sourceVersion,
+      status: created.view.status,
+    },
+  };
+});
+
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
   [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, ...input }) =>
     Effect.gen(function* () {
@@ -185,6 +283,20 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
         Effect.mapError(() => failWrite("Worker admission returned an invalid receipt.")),
       );
     }),
+  ),
+  [ExodusUiToolName]: McpToolAccess.actsAsCaller((input) =>
+    createUiView({ title: input.title ?? null, components: input.components }).pipe(
+      Effect.mapError((error) => {
+        if (isMcpFailure(error)) return error;
+        if (isCreateViewError(error) && error._tag === "invalid_view") {
+          return new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: `The view is invalid (${error.reason}).`,
+          });
+        }
+        return failWrite("Structured view creation failed.");
+      }),
+    ),
   ),
   [CreateBotsToolName]: McpToolAccess.actsAsCaller((input) =>
     createBots(input).pipe(
