@@ -6,6 +6,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import * as GitWorkflowService from "./GitWorkflowService.ts";
+import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 
@@ -43,16 +44,21 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
   operation: string,
   cwd: string,
 ) {
+  if (yield* RuntimePolicy.isProjectlessCwd(cwd)) return;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const projectService = yield* ProjectService.ProjectService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   // `git checkout` from a subdirectory moves the whole checkout; records may hold either spelling.
   const root = yield* gitWorkflow.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null));
   const checkoutPaths = [...new Set([cwd, ...(root === null ? [] : [root])])];
-  const projects = yield* projectService.snapshot.pipe(
+  const rawProjects = yield* projectService.snapshot.pipe(
     Effect.map((snapshot) => snapshot.projects),
     Effect.orElseSucceed(() => []),
   );
+  const projects = yield* RuntimePolicy.filterProjectScoped(rawProjects, (project) => ({
+    projectId: project.id,
+    cwd: project.workspaceRoot,
+  }));
   // A project rooted inside the checkout shares it, as in a monorepo package, unless it is its
   // own repository nested there.
   const nested = yield* Effect.forEach(

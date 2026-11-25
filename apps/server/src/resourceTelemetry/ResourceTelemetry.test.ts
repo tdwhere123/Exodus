@@ -395,4 +395,63 @@ describe("ResourceTelemetry", () => {
       }).pipe(Effect.provide(layerTelemetry));
     }),
   );
+
+  it.effect(
+    "keeps retainCount at 0 without sampling while unsubscribed and releases on unsubscribe",
+    () =>
+      Effect.gen(function* () {
+        const sampleCount = yield* Ref.make(0);
+        const layerNative = NativeTelemetryClient.layerTest({
+          sampleNow: Ref.updateAndGet(sampleCount, (n) => n + 1).pipe(
+            Effect.map((sequence) =>
+              nativeGeneration(
+                nativeSnapshot({
+                  sequence,
+                  sampledAtUnixMs: 1_700_000_000_000 + sequence * 1_000,
+                  childCpuTimeMs: 0,
+                  childWriteBytes: 0,
+                }),
+                1,
+              ),
+            ),
+          ),
+          health: Effect.succeed({
+            status: "healthy",
+            hello: Option.none(),
+            lastSampleAt: Option.none(),
+            lastError: Option.none(),
+            restartCount: 0,
+            sampleIntervalMs: 1_000,
+          }),
+        });
+        const layerDesktop = DesktopTelemetryReceiver.layerTest({ changes: Stream.empty });
+        const layerAttribution = Layer.succeed(
+          ResourceAttribution.ResourceAttribution,
+          ResourceAttribution.ResourceAttribution.of({
+            record: () => Effect.void,
+            snapshot: Effect.succeed({
+              readAt: DateTime.makeUnsafe(1_700_000_000_000),
+              entries: [],
+            }),
+          }),
+        );
+        const layerTelemetry = ResourceTelemetry.layer.pipe(
+          Layer.provide(Layer.mergeAll(layerNative, layerDesktop, layerAttribution)),
+        );
+
+        yield* Effect.gen(function* () {
+          const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
+          yield* Effect.yieldNow;
+          expect(yield* telemetry.retainCount!).toBe(0);
+          expect(yield* Ref.get(sampleCount)).toBe(0);
+
+          yield* Effect.gen(function* () {
+            yield* telemetry.subscribe;
+            expect(yield* telemetry.retainCount!).toBe(1);
+          }).pipe(Effect.scoped);
+
+          expect(yield* telemetry.retainCount!).toBe(0);
+        }).pipe(Effect.provide(layerTelemetry));
+      }),
+  );
 });

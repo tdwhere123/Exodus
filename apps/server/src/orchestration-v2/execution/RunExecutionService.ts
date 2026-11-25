@@ -56,6 +56,7 @@ import {
   makeProviderFailureTurnItem,
 } from "@exodus/provider-core/server/failure";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
+import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
 import { userFacingDatabaseErrorMessage } from "../policy/messages/UserFacingErrors.ts";
@@ -715,6 +716,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
 
     const writeFinalRunEvents = Effect.fn("RunExecutionService.writeFinalRunEvents")(
       function* (input: {
@@ -1097,7 +1099,11 @@ export const layer: Layer.Layer<
       startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input) {
         // Startup failure and stream shutdown can report the same attempt.
         const refreshAfterTurn = yield* Effect.cached(
-          finalizationObserver.refreshAfterTurn(input.appThread.projectId).pipe(
+          RuntimePolicy.whenProjectScoped(
+            { threadId: input.run.threadId, projectId: input.appThread.projectId },
+            () => finalizationObserver.refreshAfterTurn(input.appThread.projectId),
+            scopeServices,
+          ).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("failed to refresh pull requests after run termination", {
                 threadId: input.run.threadId,

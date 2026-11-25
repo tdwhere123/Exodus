@@ -1,4 +1,10 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as ServerConfig from "../../config.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import { seedMainBot } from "../../exodus/authorization/Authorization.testkit.ts";
+import * as ProjectStore from "../projects/ProjectStore.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointRef,
@@ -466,3 +472,132 @@ it.effect("returns from the post-turn refresh while the identity resolver is sti
     assert.strictEqual(change.enrichment.repositoryIdentity?.canonicalKey, identity.canonicalKey);
   }).pipe(Effect.scoped, Effect.provide(layerIdentityRefresh(workspaceRoot, resolver)));
 });
+
+it.effect(
+  "skips workspace, VCS, identity, and PR probes for managed scratch and projectless threads",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const sql = yield* SqlClient.SqlClient;
+      const scratchRoot = `${config.baseDir}/scratch`;
+      const scratchDir = `${scratchRoot}/chat-1`;
+      const scratchProjectId = ProjectId.make("project-scratch-finalize");
+      const scratchThreadId = ThreadId.make("thread-scratch-finalize");
+      const boundThreadId = ThreadId.make("thread-main-finalize");
+      const scopeId = CheckpointScopeId.make("scope-scratch-finalize");
+      const runId = RunId.make("run-scratch-finalize");
+      yield* sql`
+      INSERT INTO projection_projects (
+        project_id, title, workspace_root, has_custom_title, auto_pull,
+        scripts_json, tracked_folders_json, created_at, updated_at
+      ) VALUES (
+        ${scratchProjectId}, 'Scratch', ${scratchRoot}, 0, 0,
+        '[]', '[]', '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:00.000Z'
+      )
+    `;
+      yield* seedMainBot();
+      yield* sql`
+      UPDATE exodus_execution_bindings
+      SET thread_id = ${boundThreadId}, project_id = NULL
+    `;
+
+      const checkpointed: string[] = [];
+      const observerLayer = RunFinalization.layerObserver.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ProjectService.ProjectService)({
+              getById: () =>
+                Effect.die("ProjectService.getById must not run for projectless finalize"),
+            }),
+            Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
+              readRepositoryIdentity: () => Effect.die("enrichment read must not run"),
+              refreshRepositoryIdentity: () => Effect.die("enrichment refresh must not run"),
+            }),
+            Layer.mock(WorkspaceEntries.WorkspaceEntries)({
+              refresh: () => Effect.die("WorkspaceEntries.refresh must not run"),
+            }),
+            Layer.mock(PullRequestService.PullRequestService)({
+              refreshAfterTurn: () =>
+                Effect.die("PullRequestService.refreshAfterTurn must not run"),
+            }),
+            Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+              refreshLocalStatus: () =>
+                Effect.die("VcsStatusBroadcaster.refreshLocalStatus must not run"),
+              refreshPullRequestStatus: () =>
+                Effect.die("VcsStatusBroadcaster.refreshPullRequestStatus must not run"),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadShell: (id) =>
+                Effect.succeed({
+                  id,
+                  projectId: scratchProjectId,
+                  branch: "feature",
+                  activeRunId: null,
+                } as OrchestrationV2ThreadShell),
+            }),
+          ),
+        ),
+      );
+      const serviceLayer = RunFinalization.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(CheckpointCapture.CheckpointCaptureServiceV2)({
+              execute: (input) =>
+                Effect.sync(() => {
+                  checkpointed.push(`${input.threadId}:${input.runId}`);
+                }),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getCheckpointContext: () =>
+                Effect.succeed({
+                  runs: [],
+                  checkpointScopes: [
+                    {
+                      id: scopeId,
+                      runId,
+                      kind: "root_run" as const,
+                      cwd: scratchDir,
+                      repositoryPath: scratchDir,
+                    },
+                  ],
+                  checkpoints: [
+                    {
+                      scopeId,
+                      runId,
+                      ordinalWithinScope: 1,
+                      appRunOrdinal: null,
+                      status: "ready" as const,
+                      ref: CheckpointRef.make("refs/t3/test/scratch"),
+                    },
+                  ],
+                }),
+            }),
+            observerLayer,
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const observer = yield* RunFinalization.RunFinalizationObserver;
+        const service = yield* RunFinalization.RunFinalizationService;
+        yield* observer.refreshAfterTurn(scratchProjectId);
+        yield* observer.refresh({ cwd: scratchDir, threadId: boundThreadId, runId });
+        yield* observer.refreshRepositories({ threadId: boundThreadId, cwds: [scratchDir] });
+        yield* service.finalize({ threadId: scratchThreadId, runId, scopeId });
+      }).pipe(Effect.provide(Layer.mergeAll(observerLayer, serviceLayer)));
+
+      assert.deepEqual(checkpointed, [`${scratchThreadId}:${runId}`]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-finalization-scratch-" }).pipe(
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+          ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+);

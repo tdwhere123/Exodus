@@ -53,6 +53,7 @@ export class ResourceTelemetry extends Context.Service<
   ResourceTelemetry,
   {
     readonly latest: Effect.Effect<ResourceTelemetrySnapshot>;
+    readonly retainCount?: Effect.Effect<number>;
     readonly changes: Stream.Stream<ResourceTelemetrySnapshot>;
     readonly subscribe: Effect.Effect<
       {
@@ -463,6 +464,7 @@ export const make = Effect.fn("resourceTelemetry.resourceTelemetry.make")(functi
 
   return ResourceTelemetry.of({
     latest,
+    retainCount: Ref.get(liveState).pipe(Effect.map((current) => current.retainCount)),
     changes: liveChanges,
     subscribe,
     readHistory,

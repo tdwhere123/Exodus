@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
@@ -19,6 +21,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -30,6 +33,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Exit from "effect/Exit";
@@ -47,6 +51,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
+import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as ServerConfig from "../../config.ts";
+import { seedMainBot } from "../../exodus/authorization/Authorization.testkit.ts";
+import * as ProjectStore from "../projects/ProjectStore.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as CheckpointService from "../checkpoints/CheckpointService.ts";
 import type { PendingOrchestrationEffectV2 } from "../journal/EffectOutbox.ts";
@@ -3847,6 +3855,49 @@ it.effect("keeps completed runs completed when pull request refresh fails", () =
     });
     assert.deepEqual(observed, ["run:waiting", "pull-requests-refreshed"]);
   }),
+);
+
+it.effect("skips post-turn pull request refresh for projectless managed scratch sessions", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
+    const scratchRoot = `${config.baseDir}/scratch`;
+    const scratchProjectId = ProjectId.make("project:scratch-execution");
+    const ids = backgroundScenarioIds("scratch-pr-skip");
+    yield* sql`
+      INSERT INTO projection_projects (
+        project_id, title, workspace_root, has_custom_title, auto_pull,
+        scripts_json, tracked_folders_json, created_at, updated_at
+      ) VALUES (
+        ${scratchProjectId}, 'Scratch', ${scratchRoot}, 0, 0,
+        '[]', '[]', '2026-08-01T00:00:00.000Z', '2026-08-01T00:00:00.000Z'
+      )
+    `;
+    yield* seedMainBot();
+    yield* sql`
+      UPDATE exodus_execution_bindings
+      SET thread_id = ${ids.threadId}, project_id = NULL
+    `;
+    const { observed } = yield* captureRootRunTermination({
+      key: "scratch-pr-skip",
+      shouldFinalizeRun: () => Effect.succeed(true),
+      events: (eventIds) => Stream.make(rootTerminalEvent(eventIds, "completed")),
+      refreshAfterTurn: Effect.die("post-turn PR refresh must not run for projectless session"),
+    });
+    assert.deepEqual(observed, ["run:waiting"]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-run-execution-scratch-" }).pipe(
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+        ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    ),
+  ),
 );
 
 it.effect.each(["completed", "failed"] as const)(

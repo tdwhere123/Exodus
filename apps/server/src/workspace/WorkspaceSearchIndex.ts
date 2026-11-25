@@ -35,6 +35,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@exodus/shared/projectFavicon";
 import { scoreSubsequenceMatch } from "@exodus/shared/searchRanking";
 
+import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from "./IgnorePatterns.ts";
 
@@ -631,6 +632,12 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
   cwd: string,
   variant: WorkspaceSearchIndexVariant = "paths",
 ) {
+  if (yield* RuntimePolicy.isProjectlessCwd(cwd)) {
+    return yield* new WorkspaceSearchIndexCreateFailed({
+      cwd,
+      reason: "Workspace search index is disabled for projectless workspaces.",
+    });
+  }
   const hostIsWindows = yield* HostProcess.isWindows;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -693,12 +700,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     yield* waitForIndexReady(
       cwd,
       finder,
-      ({ reason, cause }) =>
-        new WorkspaceSearchIndexCreateFailed({
-          cwd,
-          reason,
-          cause,
-        }),
+      ({ reason, cause }) => new WorkspaceSearchIndexCreateFailed({ cwd, reason, cause }),
     ).pipe(
       Effect.catchTags({
         WorkspaceSearchIndexScanTimedOut: () =>
@@ -1414,21 +1416,13 @@ export type WorkspaceSearchIndexVariant = (typeof WORKSPACE_SEARCH_INDEX_VARIANT
 export const workspaceSearchIndexKey = (cwd: string, variant: WorkspaceSearchIndexVariant) =>
   `${variant}\n${cwd}`;
 
-function parseWorkspaceSearchIndexKey(key: string): {
-  readonly cwd: string;
-  readonly variant: WorkspaceSearchIndexVariant;
-} {
-  const separatorIndex = key.indexOf("\n");
-  return {
-    variant: key.slice(0, separatorIndex) as WorkspaceSearchIndexVariant,
-    cwd: key.slice(separatorIndex + 1),
-  };
-}
-
 /** @public */
 export const layer = (key: string) => {
-  const { cwd, variant } = parseWorkspaceSearchIndexKey(key);
-  return Layer.effect(WorkspaceSearchIndex, make(cwd, variant));
+  const sep = key.indexOf("\n");
+  return Layer.effect(
+    WorkspaceSearchIndex,
+    make(key.slice(sep + 1), key.slice(0, sep) as WorkspaceSearchIndexVariant),
+  );
 };
 
 export class WorkspaceSearchIndexMap extends LayerMap.Service<WorkspaceSearchIndexMap>()(

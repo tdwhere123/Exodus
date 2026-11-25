@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 
 import * as OrchestratorV2 from "../orchestration-v2/commands/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/projects/ProjectStore.ts";
+import * as RuntimePolicy from "../orchestration-v2/projects/RuntimePolicy.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 
 export const refreshPushedPullRequests = Effect.fn("refreshPushedPullRequests")(
@@ -11,22 +12,39 @@ export const refreshPushedPullRequests = Effect.fn("refreshPushedPullRequests")(
     result: Pick<GitRunStackedActionResult, "push">,
   ) {
     if (result.push.status !== "pushed") return;
+    if (yield* RuntimePolicy.isProjectlessCwd(input.cwd)) return;
     const pullRequests = yield* PullRequestService.PullRequestService;
     if (input.threadId !== undefined) {
       const engine = yield* OrchestratorV2.OrchestratorV2;
       const thread = yield* engine.getThreadShell(input.threadId);
       if (thread !== null) {
-        yield* pullRequests.refreshAfterTurn(thread.projectId, { pushed: true });
+        const businessProjectId = yield* RuntimePolicy.resolveBusinessProjectId({
+          threadId: input.threadId,
+          projectId: thread.projectId,
+          cwd: input.cwd,
+        });
+        if (businessProjectId != null) {
+          yield* pullRequests.refreshAfterTurn(businessProjectId, { pushed: true });
+        }
         return;
       }
     }
     if (input.projectId !== undefined) {
-      yield* pullRequests.refreshAfterTurn(input.projectId, { pushed: true });
+      const businessProjectId = yield* RuntimePolicy.resolveBusinessProjectId({
+        projectId: input.projectId,
+        cwd: input.cwd,
+      });
+      if (businessProjectId != null) {
+        yield* pullRequests.refreshAfterTurn(businessProjectId, { pushed: true });
+      }
       return;
     }
     const projects = yield* (yield* ProjectStore.ProjectStoreV2).listShells();
     yield* Effect.forEach(
-      projects.filter((project) => project.workspaceRoot === input.cwd),
+      yield* RuntimePolicy.filterProjectScoped(
+        projects.filter((project) => project.workspaceRoot === input.cwd),
+        (project) => ({ projectId: project.id, cwd: project.workspaceRoot }),
+      ),
       (project) => pullRequests.refreshAfterTurn(project.id, { pushed: true }),
       { discard: true },
     );
