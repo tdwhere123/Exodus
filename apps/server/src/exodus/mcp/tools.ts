@@ -2,10 +2,15 @@ import { OrchestratorMcpFailure, ProjectId } from "@exodus/contracts";
 import {
   BatchCreateBotsPayload,
   BotBatchCreateResultCard,
+  ConversationId,
   CreateBotsToolName,
+  EntityVersion,
   PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
   PersonaDocumentWriteResult,
   Revision,
+  RichUiPersistedComponent,
+  RichViewId,
+  RichViewStatus,
   SourceId,
   SourceRevisionRef,
   StartWorkerPayload,
@@ -26,6 +31,7 @@ import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadM
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import { RICH_CONTENT_CHANNEL_SELECTION } from "../../mcp/toolkits/html/tools.ts";
 import { BotService } from "../bots/BotService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 
@@ -102,6 +108,7 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
     }),
   );
 
+export const ExodusUiToolName = "exodus_ui";
 export const StartWorkerToolName = "exodus_start_worker";
 export const WorkerGrantRequired = Schema.Struct({
   kind: Schema.Literal("project_grant_required"),
@@ -149,9 +156,67 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     }),
   );
 
+const ExodusUiTool = Tool.make(ExodusUiToolName, {
+  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} Components are one of table, metric_compare, excerpt, choice_checklist, form, and artifact_preview. Each malformed component degrades independently without rejecting valid siblings.`,
+  parameters: Schema.Struct({
+    title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
+      description: "Optional view title, at most 160 characters.",
+    }),
+    components: Schema.Array(
+      Schema.Unknown.annotate({
+        description:
+          "One component object. kind must be table, metric_compare, excerpt, choice_checklist, form, or artifact_preview.",
+      }),
+    ).annotate({
+      description:
+        "Ordered list of the six fixed component kinds: table, metric_compare, excerpt, choice_checklist, form, artifact_preview. A malformed component degrades in place. Empty or non-array payloads are rejected.",
+    }),
+  }),
+  success: Schema.Struct({
+    viewId: RichViewId,
+    version: EntityVersion,
+    status: RichViewStatus,
+    components: Schema.Array(RichUiPersistedComponent),
+    degradedCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    view: Schema.Struct({
+      viewId: RichViewId,
+      title: Schema.NullOr(Schema.String),
+      conversationId: ConversationId,
+      sourceVersion: EntityVersion,
+      status: RichViewStatus,
+    }),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SourceAuthorization.SourceAuthorization,
+  ],
+})
+  .annotate(Tool.Title, "Create structured UI view")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(
+    McpSchema.EnabledWhen,
+    McpToolAccess.onlyFromCallingThreadWhen(() => {
+      const fiber = Fiber.getCurrent();
+      const scope =
+        fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+      return (
+        scope?.thread?.execution !== undefined &&
+        scope.executionToolIds !== undefined &&
+        isExodusMcpToolAllowed(scope.executionToolIds, ExodusUiToolName)
+      );
+    }),
+  );
+
 export const ExodusToolkit = Toolkit.make(
   UpdateSelfAgreementTool,
   UpdateSelfHabitsTool,
   CreateBotsTool,
   StartWorkerTool,
+  ExodusUiTool,
 );

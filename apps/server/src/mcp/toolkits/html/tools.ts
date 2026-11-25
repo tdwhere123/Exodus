@@ -28,8 +28,11 @@ const HtmlPath = Schema.String.annotate({
 const PAGE_RULES =
   "Use self-contained HTML with inline styles and scripts, SVG, and data URLs. Network requests, external assets and CDN imports are blocked. Absolute local image paths require full access and a live grant to the binding's project. Projectless threads must pass inline HTML and data URLs.";
 
+export const RICH_CONTENT_CHANNEL_SELECTION =
+  "Use exodus_ui whenever the user needs to choose options, fill out a form, inspect bounded structured tables/metrics/excerpts/artifact previews, or trigger a follow-up backend action. Use html_render for read-only freeform visualizations (charts, diagrams, architecture mockups, long visual reports, self-contained local demos). Use plain Markdown for ordinary lists and small tables.";
+
 export const HtmlPreviewTool = Tool.make("html_preview", {
-  description: `Check an HTML page before html_render. Returns PNG, contentHeight, and console output. ${PAGE_RULES} Theme and layout rules are in html_render.`,
+  description: `Check an HTML page before html_render. Returns PNG, contentHeight, and console output. ${RICH_CONTENT_CHANNEL_SELECTION} ${PAGE_RULES} Theme and layout rules are in html_render.`,
   parameters: Schema.Struct({
     path: Schema.optional(HtmlPath),
     html: Schema.optional(Html),
@@ -78,7 +81,7 @@ export const HtmlPreviewTool = Tool.make("html_preview", {
 
 // This affects only the caller's thread, not its workspace, so read-only sandboxes and plan mode may use it.
 const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
-  description: `Show a finished HTML page (chart, diagram, mockup) inline in this thread, above your final reply. Do not announce or restate the page. ${PAGE_RULES} Frame fits height to ${HTML_RENDER_MAX_FIT_HEIGHT}px. On mobile, content past the given height scrolls. ${HTML_RENDER_LAYOUT_GUIDE} ${HTML_RENDER_THEME_GUIDE}`,
+  description: `Show a finished HTML page (chart, diagram, mockup) inline in this thread, above your final reply. Do not announce or restate the page. ${RICH_CONTENT_CHANNEL_SELECTION} ${PAGE_RULES} Frame fits height to ${HTML_RENDER_MAX_FIT_HEIGHT}px. On mobile, content past the given height scrolls. ${HTML_RENDER_LAYOUT_GUIDE} ${HTML_RENDER_THEME_GUIDE}`,
   parameters: Schema.Struct({
     path: Schema.optional(HtmlPath),
     html: Schema.optional(Html),

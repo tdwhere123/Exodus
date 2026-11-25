@@ -485,6 +485,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     "exodus_start_worker",
     "html_preview",
     "html_render",
+    "exodus_ui",
   ]);
   const TOOL_PREFIX = "mcp__exodus__";
   let serverDirectTools: ReadonlySet<string> | undefined;

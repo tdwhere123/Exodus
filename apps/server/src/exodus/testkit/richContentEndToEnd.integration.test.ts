@@ -1,0 +1,1108 @@
+// @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - exercise real pinned Pi, SQLite, HtmlRender, and AssetAccess.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeFS from "node:fs";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2AppThread,
+} from "@exodus/contracts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  ExecutionCallerContext,
+  Revision,
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  SourceId,
+  type SourceResourceMetadata,
+} from "@exodus/contracts/exodus";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+
+import {
+  makeFilterTableEnvelope,
+  makeOpenArtifactPreviewEnvelope,
+  makeSortTableEnvelope,
+} from "../../../../../packages/client-runtime/src/exodus/rich-content/envelopes.ts";
+import {
+  applyRichViewLocalAction,
+  INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
+  selectActiveArtifactPreview,
+  selectComponentLocalState,
+  selectTableDisplayRows,
+  upsertRichViewInLocalState,
+} from "../../../../../packages/client-runtime/src/exodus/rich-content/selectors.ts";
+import { issueAssetUrl, resolveAsset } from "../../assets/AssetAccess.ts";
+import * as NativeAppIconResolver from "../../assets/NativeAppIconResolver.ts";
+import * as AssetSignerLive from "../../assets/AssetSigner.ts";
+import * as WorkspacePreviewRevisions from "../../assets/WorkspacePreviewRevisions.ts";
+import { createAttachmentId } from "../../attachments/attachmentStore.ts";
+import { DocumentText } from "../../attachments/DocumentText.ts";
+import * as ServerSecretStoreLive from "../../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../../config.ts";
+import { DeviceService } from "../../device/DeviceService.ts";
+import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
+import { GitManager } from "../../git/GitManager.ts";
+import { GitWorkflowService } from "../../git/GitWorkflowService.ts";
+import * as HtmlRender from "../../htmlRender/HtmlRender.ts";
+import { HtmlRenderPathDeniedError } from "../../htmlRender/projectFiles.ts";
+import { IssueService } from "../../issue/IssueService.ts";
+import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
+import { liveThreadShell } from "../../mcp/McpToolAccess.testkit.ts";
+import { PreviewAutomationBroker } from "../../mcp/PreviewAutomationBroker.ts";
+import {
+  HtmlPreviewToolkit,
+  HtmlRenderToolkit,
+  RICH_CONTENT_CHANNEL_SELECTION,
+} from "../../mcp/toolkits/html/tools.ts";
+import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
+import { ProviderAdapterRegistryV2 } from "../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import * as ThreadSearch from "../../orchestration-v2/streams/ThreadSearch.ts";
+import { ThreadIssueService } from "../../orchestration-v2/threads/ThreadIssueService.ts";
+import { ThreadLaunchService } from "../../orchestration-v2/threads/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import { PeerForwarding } from "../../peer/PeerForwarding.ts";
+import { PeerLinkRequests } from "../../peer/PeerLinkRequests.ts";
+import { PeerLinks } from "../../peer/PeerLinks.ts";
+import { RemoteDelegation } from "../../peer/RemoteDelegation.ts";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
+import { PreviewManager } from "../../preview/Manager.ts";
+import { PreviewBrowser } from "../../preview/PreviewBrowser.ts";
+import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
+import * as ProjectFaviconResolver from "../../project/ProjectFaviconResolver.ts";
+import { ProjectCloneTracker } from "../../project/ProjectCloneTracker.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
+import { ProjectSetupScriptRunner } from "../../project/ProjectSetupScriptRunner.ts";
+import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
+import { PullRequestReviewGuideService } from "../../pullRequest/PullRequestReviewGuideService.ts";
+import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
+import { SecretRequests } from "../../secrets/SecretRequests.ts";
+import { EnvironmentThemeService } from "../../settings/environmentTheme.ts";
+import { SourceControlRepositoryService } from "../../sourceControl/SourceControlRepositoryService.ts";
+import { GitVcsDriver } from "../../vcs/GitVcsDriver.ts";
+import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
+import { Workflows } from "../../workflows/Workflows.ts";
+import { TaskFolders } from "../../workspace/TaskFolders.ts";
+import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
+import { admissionLayer } from "../admission/Admission.testkit.ts";
+import { layerCommandHandlers } from "../admission/CommandDispatch.ts";
+import {
+  botId,
+  grantProject,
+  insertBot,
+  insertConversation,
+  layer as authorizationLayer,
+  layerNoScratchProjects,
+  mainCaller,
+  otherBotId,
+  projectA,
+  projectB,
+  revokeProject,
+  roomCaller,
+  roomId,
+  seedMainBot,
+  seedOtherBot,
+  seedRoomMember,
+} from "../authorization/Authorization.testkit.ts";
+import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { BotService } from "../bots/BotService.ts";
+import * as ContextAssembler from "../context/ContextAssembler.ts";
+import * as PersonaLoader from "../context/personaLoader.ts";
+import { bindExodusTurnSession, getExodusTurnServices } from "../context/turnSession.ts";
+import { ExodusToolkit, ExodusUiToolName } from "../mcp/tools.ts";
+import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
+import { RichContentService } from "../rich-content/richContentService.ts";
+import { executionDispatchSelection } from "../runtime/executionStart.ts";
+import { lookupFormalSource, openSourceReader } from "../sources/SourceReader.ts";
+import {
+  createFormalSource,
+  reviseFormalSource,
+  tombstoneFormalSource,
+} from "../sources/sourceStore.ts";
+import { makeExecutionHttp, seedExecutionRun } from "./executionHttpTestkit.ts";
+import type { ModelReply } from "./localModelEndpoint.ts";
+import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
+
+requirePinnedPiExecutable(NodeFS.existsSync);
+
+const timestamp = "2026-11-26T00:00:00.000Z";
+const scratchProjectId = ProjectId.make("project:scratch");
+const excerptSourceId = SourceId.make("source:excerpt-notes");
+const previewSourceId = SourceId.make("source:preview-report");
+const decodeCaller = Schema.decodeUnknownSync(ExecutionCallerContext);
+const dbServiceLayer = RichContentService.layer.pipe(Layer.provideMerge(authorizationLayer));
+
+const call = (id: string, name: string, args: Readonly<Record<string, unknown>> = {}) => ({
+  id,
+  name,
+  arguments: args,
+});
+const toolReply = (...toolCalls: ReadonlyArray<ReturnType<typeof call>>): ModelReply => ({
+  chunks: [{ toolCalls }],
+});
+const done: ModelReply = { chunks: [{ text: "Done" }] };
+const declaredToolNames = (body: unknown): ReadonlyArray<string> =>
+  (
+    (body as { tools?: ReadonlyArray<{ function?: { name?: string }; name?: string }> })?.tools ??
+    []
+  )
+    .map((entry) => entry.name ?? entry.function?.name ?? "")
+    .filter((name) => name.length > 0);
+
+const sampleTable = {
+  kind: "table" as const,
+  componentId: RichComponentId.make("tbl-main"),
+  columns: [
+    { key: "item", label: "Item", valueType: "text" as const, sortable: true },
+    { key: "score", label: "Score", valueType: "number" as const, sortable: true },
+  ],
+  rows: [
+    { rowId: "row-a", cells: { item: "alpha", score: 10 } },
+    { rowId: "row-b", cells: { item: "beta", score: 20 } },
+  ],
+};
+const sampleMetrics = {
+  kind: "metric_compare" as const,
+  componentId: RichComponentId.make("metrics-main"),
+  items: [{ label: "Throughput", value: 120, unit: "req/s", trend: "up" as const }],
+};
+const sampleChecklist = {
+  kind: "choice_checklist" as const,
+  componentId: RichComponentId.make("choice-main"),
+  selectionMode: "single" as const,
+  minSelections: 1,
+  maxSelections: 1,
+  allowContinue: true,
+  options: [
+    { optionId: "opt-a", label: "Use WAL", selected: true },
+    { optionId: "opt-b", label: "Keep Rollback" },
+  ],
+};
+const sampleForm = {
+  kind: "form" as const,
+  componentId: RichComponentId.make("form-main"),
+  fields: [
+    {
+      name: "branchName",
+      label: "Branch",
+      fieldKind: "text" as const,
+      required: true,
+      minLength: 2,
+    },
+  ],
+};
+
+const mixedViewComponents = (excerptRef: unknown, previewRef: unknown) => [
+  sampleTable,
+  sampleMetrics,
+  {
+    kind: "excerpt" as const,
+    componentId: RichComponentId.make("excerpt-main"),
+    sourceRef: excerptRef,
+    author: { kind: "user" as const },
+    snippet: "Ship the structured view behind tool_search.",
+  },
+  sampleChecklist,
+  sampleForm,
+  {
+    kind: "artifact_preview" as const,
+    componentId: RichComponentId.make("preview-main"),
+    title: "Verification Report",
+    sourceRef: previewRef,
+    previewMode: "file" as const,
+  },
+  { kind: "jsx_widget", componentId: "bad-jsx", html: "<script>alert(1)</script>" },
+];
+
+const RICH_SESSION_TOOLS = [
+  "read",
+  "tool_search",
+  "mcp__exodus__tool_search",
+  "mcp__exodus__update_self_agreement",
+  "mcp__exodus__update_self_habits",
+  "mcp__exodus__exodus_create_bots",
+  "mcp__exodus__exodus_ui",
+  "mcp__exodus__html_render",
+  "mcp__exodus__html_preview",
+] as const;
+
+const richRuntimeLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-rich-content-" });
+    const managedLayer = Layer.mock(ManagedProjectFolders)({
+      namedProjectsRoot: "/fixture",
+      isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
+    });
+    const sourceAuthorization = SourceAuthorization.layer.pipe(Layer.provide(managedLayer));
+    const documents = PersonaDocuments.layer;
+    const commands = layerCommandHandlers.pipe(
+      Layer.provideMerge(documents),
+      Layer.provideMerge(admissionLayer),
+    );
+    const contextLayer = ContextAssembler.layer.pipe(
+      Layer.provide(PersonaLoader.layer),
+      Layer.provide(NodeCrypto.layer),
+      Layer.provideMerge(sourceAuthorization),
+      Layer.provideMerge(documents),
+    );
+    return Layer.mergeAll(
+      commands,
+      contextLayer,
+      RichContentService.layer.pipe(Layer.provide(sourceAuthorization)),
+    ).pipe(
+      Layer.provideMerge(piTestServices),
+      Layer.provideMerge(Sqlite.layerFromPath(path.join(stateDir, "state.sqlite"))),
+      Layer.provideMerge(ServerConfig.layerTest(stateDir, { prefix: "exodus-rich-content-" })),
+    );
+  }),
+).pipe(Layer.provideMerge(NodeServices.layer));
+
+const makeFullMcpRegistrations = (
+  projectForThread: (threadId: ThreadId) => ProjectId,
+  providerInstanceId: ProviderInstanceId,
+) => {
+  const mockThreadShell = (id: ThreadId) =>
+    Effect.succeed({
+      ...liveThreadShell(id),
+      projectId: projectForThread(id),
+      providerInstanceId,
+      modelSelection: { instanceId: providerInstanceId, model: "local/fixture" },
+    });
+  return Layer.mergeAll(McpHttpServer.layerTools, McpHttpServer.layerToolSearch).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(AssetSignerLive.AssetSigner)({}),
+        Layer.mock(BotService)({}),
+        Layer.mock(DeviceService)({}),
+        Layer.mock(DocumentText)({}),
+        Layer.mock(EnvironmentThemeService)({}),
+        Layer.mock(GitManager)({}),
+        Layer.mock(GitVcsDriver)({}),
+        Layer.mock(GitWorkflowService)({}),
+        Layer.mock(IssueService)({}),
+        Layer.mock(ManagedProjectFolders)({
+          namedProjectsRoot: "/fixture",
+          isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
+        }),
+        Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: mockThreadShell }),
+        Layer.mock(PeerForwarding)({}),
+        Layer.mock(PeerLinkRequests)({}),
+        Layer.mock(PeerLinks)({}),
+        Layer.mock(PreviewAutomationBroker)({}),
+        Layer.mock(PreviewBrowser)({}),
+        Layer.mock(PreviewManager)({}),
+        Layer.mock(ProjectCloneTracker)({}),
+        Layer.mock(ProjectService)({}),
+        Layer.mock(ProjectSetupScriptRunner)({}),
+        Layer.mock(ProviderAdapterRegistryV2)({}),
+        Layer.mock(ProviderRegistry)({}),
+        Layer.mock(PullRequestReviewGuideService)({}),
+        Layer.mock(PullRequestService)({
+          list: () =>
+            Effect.succeed({
+              viewers: {},
+              providers: [],
+              entries: [],
+              errors: [],
+              truncated: false,
+              nextCursors: {},
+            }),
+        }),
+        Layer.mock(RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService)({}),
+        Layer.mock(SecretRequests)({}),
+        Layer.mock(ServerSecretStoreLive.ServerSecretStore)({}),
+        Layer.mock(ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("rich-content-env")),
+        }),
+        Layer.mock(SourceControlRepositoryService)({}),
+        Layer.mock(TaskFolders)({}),
+        Layer.mock(ThreadIssueService)({}),
+        Layer.mock(ThreadLaunchService)({}),
+        Layer.mock(ThreadManagement.ThreadManagementService)({ getThreadShell: mockThreadShell }),
+        Layer.mock(ThreadSearch.ThreadSearch)({}),
+        Layer.mock(VcsStatusBroadcaster)({}),
+        Layer.mock(Workflows)({}),
+        NodeCrypto.layer,
+        NodeServices.layer,
+      ),
+    ),
+  );
+};
+
+const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
+  readonly replies: ReadonlyArray<ModelReply>;
+}) {
+  const harness = yield* makePiTestHarness({ replies: input.replies });
+  yield* seedMainBot();
+  yield* grantProject("grant-rich-content");
+  const config = yield* ServerConfig.ServerConfig;
+  const sql = yield* SqlClient.SqlClient;
+  const documents = yield* PersonaDocuments.PersonaDocuments;
+  const sourceAuth = yield* SourceAuthorization.SourceAuthorization;
+  const providerSessions = yield* McpProviderSessions.McpProviderSessions;
+  const richContent = yield* RichContentService;
+  const registrationServices = Layer.mergeAll(
+    Layer.succeed(ServerConfig.ServerConfig, config),
+    Layer.succeed(SqlClient.SqlClient, sql),
+    Layer.succeed(PersonaDocuments.PersonaDocuments, documents),
+    Layer.succeed(SourceAuthorization.SourceAuthorization, sourceAuth),
+    Layer.succeed(McpProviderSessions.McpProviderSessions, providerSessions),
+    Layer.succeed(RichContentService, richContent),
+  );
+  const http = yield* makeExecutionHttp(
+    Layer.mergeAll(
+      makeFullMcpRegistrations(() => projectA, harness.instanceId).pipe(
+        Layer.provide(registrationServices),
+      ),
+      Layer.succeed(RichContentService, richContent),
+    ),
+  );
+  const runTurn = Effect.fn("RichContent.runTurn")(function* (turnInput: {
+    readonly ordinal: number;
+    readonly caller: ExecutionCallerContext;
+    readonly allowedToolIds: ReadonlyArray<string>;
+    readonly text: string;
+  }) {
+    const runId = RunId.make(`${turnInput.caller.threadId}-run-${turnInput.ordinal}`);
+    const snapshot = yield* seedExecutionRun({
+      runId,
+      ordinal: turnInput.ordinal,
+      cwd: harness.cwd,
+      caller: turnInput.caller,
+      allowedToolIds: turnInput.allowedToolIds,
+      modelSelection: { instanceId: harness.instanceId, model: harness.model, effort: "high" },
+    });
+    const issued = yield* http.issue(runId, harness.instanceId, turnInput.caller);
+    yield* providerSessions.set(issued.config);
+    const modelSelection = executionDispatchSelection(snapshot.modelSelection);
+    const runtimePolicy = {
+      cwd: harness.cwd,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+    } as const;
+    const runtime = yield* harness.adapter.openSession({
+      threadId: turnInput.caller.threadId,
+      providerSessionId: ProviderSessionId.make(
+        `local-pi-${turnInput.caller.threadId}-${turnInput.ordinal}`,
+      ),
+      modelSelection,
+      runtimePolicy,
+      execution: {
+        identity: {
+          runId,
+          bindingId: snapshot.bindingId,
+          bindingGeneration: snapshot.bindingGeneration,
+        },
+        projectId: turnInput.caller.projectId,
+        allowedToolIds: snapshot.allowedToolIds,
+        skills: [],
+      },
+    });
+    const thread = yield* runtime.ensureThread({
+      threadId: turnInput.caller.threadId,
+      modelSelection,
+      runtimePolicy,
+    });
+    const now = yield* DateTime.now;
+    const appThread: OrchestrationV2AppThread = {
+      id: turnInput.caller.threadId,
+      projectId: turnInput.caller.projectId ?? scratchProjectId,
+      title: "Structured view scenario",
+      createdBy: "user",
+      creationSource: "web",
+      providerInstanceId: runtime.instanceId,
+      modelSelection,
+      runtimeMode: runtimePolicy.runtimeMode,
+      interactionMode: runtimePolicy.interactionMode,
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: thread.id,
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: turnInput.caller.threadId,
+      },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    };
+    const bound = bindExodusTurnSession(runtime, {
+      services: yield* getExodusTurnServices(),
+      snapshot,
+      threadId: turnInput.caller.threadId,
+    });
+    yield* bound.startTurn({
+      appThread,
+      threadId: turnInput.caller.threadId,
+      providerThread: thread,
+      runId,
+      runOrdinal: turnInput.ordinal,
+      providerTurnOrdinal: turnInput.ordinal,
+      attemptId: RunAttemptId.make(`${runId}-attempt`),
+      rootNodeId: NodeId.make(`${runId}-root`),
+      message: {
+        messageId: MessageId.make(`${runId}-message`),
+        text: turnInput.text,
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+      },
+      modelSelection,
+      runtimePolicy,
+    });
+    const terminal = yield* runtime.events.pipe(
+      Stream.takeUntil((event) => event.type === "turn.terminal"),
+      Stream.runCollect,
+      Effect.map((events) => events.at(-1)),
+    );
+    expect(terminal).toMatchObject({ type: "turn.terminal", status: "completed" });
+  });
+  return { harness, runTurn };
+});
+
+const layerHtmlRender = HtmlRender.layer.pipe(
+  Layer.provide(
+    Layer.succeed(
+      PreviewBrowser,
+      PreviewBrowser.of({
+        executable: Effect.die("This test has no preview browser."),
+        installed: Effect.succeed(Option.none<string>()),
+      }),
+    ),
+  ),
+  Layer.provideMerge(McpProviderSessions.layer),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "exodus-html-render-" })),
+  Layer.provideMerge(NodeServices.layer),
+  Layer.provideMerge(
+    Layer.mergeAll(SourceAuthorization.layer, ProjectStore.layer).pipe(
+      Layer.provideMerge(layerNoScratchProjects),
+      Layer.provideMerge(layerReaderDatabase),
+    ),
+  ),
+);
+
+const layerAssetConfig = ServerConfig.layerTest(process.cwd(), { prefix: "exodus-asset-access-" });
+const layerAssetAccess = Layer.mergeAll(
+  layerReaderDatabase,
+  layerAssetConfig,
+  WorkspacePaths.layer,
+  Layer.mock(Orchestrator.OrchestratorV2)({}),
+  Layer.mock(NativeAppIconResolver.NativeAppIconResolver)({}),
+  Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
+  Layer.mock(WorkspacePreviewRevisions.WorkspacePreviewRevisions)({}),
+  AssetSignerLive.layer.pipe(
+    Layer.provideMerge(ServerSecretStoreLive.layer.pipe(Layer.provide(layerAssetConfig))),
+  ),
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+it("advertises the structured-view versus visualization channel-selection rule", () => {
+  expect(ExodusToolkit.tools[ExodusUiToolName].description).toContain(
+    RICH_CONTENT_CHANNEL_SELECTION,
+  );
+  expect(HtmlRenderToolkit.tools.html_render.description).toContain(RICH_CONTENT_CHANNEL_SELECTION);
+  expect(HtmlPreviewToolkit.tools.html_preview.description).toContain(
+    RICH_CONTENT_CHANNEL_SELECTION,
+  );
+});
+
+it.live(
+  "discovers structured views via tool_search in a projectless Main session, persists mixed components, and replays locally without model requests",
+  () =>
+    Effect.gen(function* () {
+      const excerptRef = { sourceId: excerptSourceId, revision: 1 };
+      const previewRef = { sourceId: previewSourceId, revision: 1 };
+      const scenario = yield* startRealPiScenario({
+        replies: [
+          toolReply(
+            call("search-ui", "tool_search", { query: "exodus_ui" }),
+            call("search-html", "tool_search", { query: "html_render" }),
+          ),
+          toolReply(
+            call("create-view", "mcp__exodus__exodus_ui", {
+              title: "Release Decision",
+              components: mixedViewComponents(excerptRef, previewRef),
+            }),
+          ),
+          done,
+        ],
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const config = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      yield* sql`UPDATE exodus_bots SET is_main = 1 WHERE bot_id = ${mainCaller.botId}`;
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE binding_id = ${mainCaller.bindingId}`;
+      yield* sql`
+        INSERT OR REPLACE INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, provider_instance_id, runtime_mode,
+          interaction_mode, created_at, updated_at, payload_json
+        ) VALUES (${mainCaller.threadId}, ${scratchProjectId}, 'Scratch Main', 'pi', ${scenario.harness.instanceId},
+          'full-access', 'default', ${timestamp}, ${timestamp}, '{}')
+      `;
+      yield* createFormalSource({
+        sourceId: excerptSourceId,
+        revision: Revision.make(1),
+        owner: { kind: "bot_private", botId },
+        locator: {
+          kind: "thread_message",
+          threadId: mainCaller.threadId,
+          messageId: MessageId.make("message:excerpt"),
+        },
+        digest: "excerpt-digest",
+        author: { kind: "user" },
+        publicationStatus: "committed",
+        createdAt: timestamp,
+      });
+      yield* createFormalSource({
+        sourceId: previewSourceId,
+        revision: Revision.make(1),
+        owner: { kind: "bot_private", botId },
+        locator: {
+          kind: "thread_message",
+          threadId: mainCaller.threadId,
+          messageId: MessageId.make("message:preview"),
+        },
+        digest: "preview-digest",
+        author: { kind: "bot", botId },
+        publicationStatus: "committed",
+        createdAt: timestamp,
+      });
+      const projectlessCaller: ExecutionCallerContext = { ...mainCaller, projectId: null };
+      yield* scenario.runTurn({
+        ordinal: 1,
+        caller: projectlessCaller,
+        allowedToolIds: RICH_SESSION_TOOLS,
+        text: "Show a structured release decision",
+      });
+
+      const turn1Tools = declaredToolNames(scenario.harness.endpoint.requests[0]?.body);
+      expect(turn1Tools).toContain("tool_search");
+      expect(turn1Tools).not.toContain("mcp__exodus__exodus_ui");
+      expect(turn1Tools).not.toContain("mcp__exodus__html_render");
+      const discovered = JSON.stringify(scenario.harness.endpoint.requests[1]?.body);
+      expect(discovered).toContain("mcp__exodus__exodus_ui");
+      expect(discovered).toContain("mcp__exodus__html_render");
+      expect(discovered).toContain("Use exodus_ui whenever");
+      expect(discovered).toContain("Use html_render for read-only freeform");
+      expect(discovered).toContain("Use plain Markdown");
+
+      const service = yield* RichContentService;
+      const listed = yield* service.listConversationViews(mainCaller.conversationId);
+      expect(listed).toHaveLength(1);
+      const view = listed[0]!;
+      expect(view.components.map((component) => component.kind)).toEqual([
+        "table",
+        "metric_compare",
+        "excerpt",
+        "choice_checklist",
+        "form",
+        "artifact_preview",
+        "degraded",
+      ]);
+      expect(view.components[6]).toMatchObject({
+        kind: "degraded",
+        componentId: RichComponentId.make("bad-jsx"),
+        originalKind: "jsx_widget",
+        reason: "unsupported_kind",
+      });
+
+      const requestCount = scenario.harness.endpoint.requests.length;
+      const cwd = scenario.harness.cwd;
+      const processCwd = process.cwd();
+      const dbPath = path.join(config.cwd, "state.sqlite");
+      const restartLayer = RichContentService.layer.pipe(
+        Layer.provide(SourceAuthorization.layer.pipe(Layer.provide(layerNoScratchProjects))),
+        Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
+      );
+      yield* Effect.gen(function* () {
+        const restarted = yield* RichContentService;
+        const replayed = yield* restarted.replayView({ viewId: view.viewId });
+        expect(replayed.kind).toBe("ready");
+        if (replayed.kind !== "ready") return;
+        const table = replayed.view.components.find((component) => component.kind === "table");
+        expect(table?.kind).toBe("table");
+        if (table?.kind !== "table") return;
+        let local = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, replayed.view);
+        local = applyRichViewLocalAction(
+          local,
+          makeSortTableEnvelope({
+            viewId: view.viewId,
+            componentId: table.componentId,
+            columnKey: "score",
+            direction: "desc",
+          }),
+        );
+        local = applyRichViewLocalAction(
+          local,
+          makeFilterTableEnvelope({
+            viewId: view.viewId,
+            componentId: table.componentId,
+            query: "alpha",
+          }),
+        );
+        local = applyRichViewLocalAction(
+          local,
+          makeOpenArtifactPreviewEnvelope({
+            viewId: view.viewId,
+            componentId: RichComponentId.make("preview-main"),
+            sourceRef: { sourceId: previewSourceId, revision: Revision.make(1) },
+            previewMode: "file",
+          }),
+        );
+        expect(
+          selectTableDisplayRows(
+            table,
+            selectComponentLocalState(local, view.viewId, table.componentId),
+          ).map((row) => row.rowId),
+        ).toEqual(["row-a"]);
+        expect(selectActiveArtifactPreview(local)?.componentId).toBe(
+          RichComponentId.make("preview-main"),
+        );
+      }).pipe(Effect.provide(restartLayer));
+      expect(scenario.harness.endpoint.requests.length).toBe(requestCount);
+      expect(scenario.harness.cwd).toBe(cwd);
+      expect(process.cwd()).toBe(processCwd);
+    }).pipe(Effect.provide(richRuntimeLayer)),
+);
+
+it.effect(
+  "rechecks live authorization and keeps action receipts idempotent across payload, version, author, and Room membership",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      yield* grantProject("grant-actions");
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-actions");
+      yield* service.createView({
+        viewId,
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        projectId: projectA,
+        components: [sampleChecklist, sampleForm],
+      });
+      const choiceActionId = RichActionId.make("act-choice-1");
+      const envelope = {
+        channel: "server" as const,
+        actionId: choiceActionId,
+        viewId,
+        sourceVersion: EntityVersion.make(1),
+        componentId: RichComponentId.make("choice-main"),
+        actionKind: "choice_submit" as const,
+        payload: { selectedOptionIds: ["opt-a"] },
+      };
+      const first = yield* service.submitAction({ envelope });
+      expect(first.status).toBe("committed");
+      expect(yield* service.submitAction({ envelope })).toEqual(first);
+      expect(
+        (yield* service.submitAction({
+          envelope: {
+            channel: "server",
+            actionId: RichActionId.make("act-form-ok"),
+            viewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId: RichComponentId.make("form-main"),
+            actionKind: "form_submit",
+            payload: { values: { branchName: "feat/rich-ui" } },
+          },
+        })).status,
+      ).toBe("committed");
+      expect(
+        (yield* Effect.flip(
+          service.submitAction({
+            envelope: { ...envelope, payload: { selectedOptionIds: ["opt-b"] } },
+          }),
+        ))._tag,
+      ).toBe("action_payload_conflict");
+      yield* service.reviseView({ viewId, components: [sampleChecklist, sampleForm] });
+      expect(
+        (yield* Effect.flip(
+          service.submitAction({
+            envelope: { ...envelope, actionId: RichActionId.make("act-stale") },
+          }),
+        ))._tag,
+      ).toBe("version_conflict");
+
+      const roomConvId = ConversationId.make("conv-room-actions");
+      const roomBindId = BindingId.make("bind-room-actions");
+      const roomThreadId = ThreadId.make("thread-room-actions");
+      const coordinator = BotId.make("bot-room-coord");
+      yield* insertBot(coordinator);
+      yield* insertConversation(roomConvId, "room", null, roomId);
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+        ) VALUES (${roomId}, ${roomConvId}, 'Action Room', ${coordinator}, NULL, 1, 1, ${timestamp}, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_execution_bindings (
+          binding_id, conversation_id, bot_id, kind, generation, project_id,
+          cwd, thread_id, status, version, created_at, updated_at
+        ) VALUES (
+          ${roomBindId}, ${roomConvId}, ${botId}, 'room_member', 1, NULL,
+          '/scratch', ${roomThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES
+          (${roomId}, ${coordinator}, 'active', 1, ${timestamp}, NULL, ${timestamp}),
+          (${roomId}, ${botId}, 'active', 1, ${timestamp}, NULL, ${timestamp})
+      `;
+      const roomViewId = RichViewId.make("view-room-actions");
+      const roomActor = decodeCaller({
+        bindingId: roomBindId,
+        conversationId: roomConvId,
+        botId,
+        kind: "room_member",
+        generation: 1,
+        projectId: null,
+        threadId: roomThreadId,
+      });
+      yield* service.createView({
+        viewId: roomViewId,
+        author: { kind: "bot", botId, originBindingId: roomBindId },
+        conversationId: roomConvId,
+        roomId,
+        components: [sampleChecklist],
+      });
+      yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${timestamp} WHERE room_id = ${roomId} AND bot_id = ${botId}`;
+      expect(
+        yield* Effect.flip(
+          service.submitAction({
+            caller: roomActor,
+            envelope: {
+              channel: "server",
+              actionId: RichActionId.make("act-room-removed"),
+              viewId: roomViewId,
+              sourceVersion: EntityVersion.make(1),
+              componentId: RichComponentId.make("choice-main"),
+              actionKind: "choice_submit",
+              payload: { selectedOptionIds: ["opt-a"] },
+            },
+          }),
+        ),
+      ).toMatchObject({ _tag: "permission_denied", reason: "room_membership_denied" });
+
+      yield* sql`UPDATE exodus_bots SET lifecycle = 'deleted', deletion_barrier_at = ${timestamp} WHERE bot_id = ${botId}`;
+      expect(yield* service.replayView({ viewId })).toEqual({
+        kind: "invalidated",
+        viewId,
+        reason: "author_bot_deleted",
+      });
+      expect(
+        (yield* Effect.flip(
+          service.submitAction({
+            envelope: {
+              ...envelope,
+              actionId: RichActionId.make("act-deleted"),
+              sourceVersion: EntityVersion.make(2),
+            },
+          }),
+        ))._tag,
+      ).toBe("view_invalidated");
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "writes SourceRef resource metadata, denies private and revoked audiences, and blocks tombstoned readback",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainBot();
+      yield* grantProject("grant-media");
+      yield* sql`CREATE TABLE formal_body (id TEXT PRIMARY KEY, revision INTEGER, digest TEXT, body TEXT) STRICT`;
+      const sourceId = SourceId.make("source:media-diagram");
+      const metadata = {
+        resourceKind: "image",
+        mimeType: "image/png",
+        byteSize: 1024,
+        location: { kind: "managed_attachment", attachmentId: "attachment:diagram" },
+      } satisfies SourceResourceMetadata;
+      const source = {
+        sourceId,
+        revision: Revision.make(1),
+        owner: { kind: "project" as const, projectId: projectA },
+        locator: { kind: "project_file" as const, projectId: projectA, path: "diagram.png" },
+        digest: "image-digest",
+        author: { kind: "user" as const },
+        publicationStatus: "committed" as const,
+        createdAt: timestamp,
+        metadata,
+      };
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* createFormalSource(source);
+          yield* sql`INSERT INTO formal_body VALUES ('diagram.png', 1, 'image-digest', 'Original caption')`;
+        }),
+      );
+      expect(yield* lookupFormalSource(sourceId)).toEqual({ ...source, deletedAt: null });
+      const reader = yield* openSourceReader({
+        caller: mainCaller,
+        readBodyPage: Effect.fn("RichContent.formalBody")(function* (ref, { offset, limit }) {
+          if (ref.locator.kind !== "project_file") return { kind: "not_found" } as const;
+          const [row] = yield* sql<{ readonly body: string }>`
+            SELECT body FROM formal_body WHERE id = ${ref.locator.path}
+              AND revision = ${ref.revision} AND digest = ${ref.digest}
+          `.pipe(Effect.orDie);
+          return row === undefined
+            ? ({ kind: "revision_mismatch" } as const)
+            : {
+                kind: "page" as const,
+                text: row.body.slice(offset, offset + limit),
+                hasMore: offset + limit < row.body.length,
+              };
+        }),
+      });
+      const request = { sourceRef: sourceId, revision: source.revision, cursor: null, limit: 32 };
+      expect(yield* reader.read(request)).toMatchObject({ kind: "page", metadata });
+      const updatedMetadata = { ...metadata, byteSize: 2048 };
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          expect(
+            yield* reviseFormalSource({
+              ...source,
+              digest: "next-digest",
+              metadata: updatedMetadata,
+            }),
+          ).toBe(true);
+          yield* sql`UPDATE formal_body SET revision = 2, digest = 'next-digest', body = 'Updated caption' WHERE id = 'diagram.png'`;
+        }),
+      );
+      expect(yield* reader.read({ ...request, revision: Revision.make(2) })).toMatchObject({
+        kind: "page",
+        metadata: updatedMetadata,
+      });
+
+      const privateSource = {
+        sourceId: SourceId.make("source:user-private"),
+        revision: Revision.make(1),
+        owner: { kind: "user_private" as const },
+        locator: { kind: "environment_event" as const, subscriptionId: "sub", eventId: "private" },
+        digest: "private-digest",
+        author: { kind: "system" as const },
+        publicationStatus: "committed" as const,
+        createdAt: timestamp,
+      };
+      yield* createFormalSource(privateSource);
+      const auth = yield* SourceAuthorization.SourceAuthorization;
+      expect(
+        yield* auth.authorizeSourceRead(mainCaller, { ...privateSource, deletedAt: null }),
+      ).toEqual({
+        decision: "deny",
+        reason: "source_scope_denied",
+      });
+      const privateReader = yield* openSourceReader({
+        caller: mainCaller,
+        readBodyPage: () => Effect.die("user-private content reached a Bot"),
+      });
+      expect(
+        yield* privateReader.read({
+          sourceRef: privateSource.sourceId,
+          revision: privateSource.revision,
+          cursor: null,
+          limit: 16,
+        }),
+      ).toEqual({ kind: "unauthorized" });
+
+      yield* grantProject("grant-b", { projectId: projectB });
+      const projectSourceId = SourceId.make("source:project-b");
+      yield* createFormalSource({
+        sourceId: projectSourceId,
+        revision: Revision.make(1),
+        owner: { kind: "project", projectId: projectB },
+        locator: { kind: "project_file", projectId: projectB, path: "notes.md" },
+        digest: "notes-digest",
+        author: { kind: "user" },
+        publicationStatus: "committed",
+        createdAt: timestamp,
+      });
+      yield* revokeProject("revoke-b", { projectId: projectB });
+      expect(
+        yield* reader.read({
+          sourceRef: projectSourceId,
+          revision: Revision.make(1),
+          cursor: null,
+          limit: 16,
+        }),
+      ).toEqual({ kind: "unauthorized" });
+
+      expect(
+        yield* tombstoneFormalSource({
+          sourceId,
+          revision: Revision.make(2),
+          deletedAt: timestamp,
+        }),
+      ).toBe(true);
+      expect(yield* reader.read({ ...request, revision: Revision.make(2) })).toEqual({
+        kind: "deleted",
+      });
+    }).pipe(Effect.provide(authorizationLayer)),
+);
+
+it.effect(
+  "injects zero-egress CSP, rejects projectless and escaped disk paths, and revokes Room attachment URLs",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const config = yield* ServerConfig.ServerConfig;
+      const render = yield* HtmlRender.HtmlRender;
+      const project = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-render-project-" });
+      const outside = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-render-outside-" });
+      yield* seedMainBot();
+      yield* sql`
+        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES (${projectA}, 'Render fixture', ${project}, '[]', ${timestamp}, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+        VALUES (${botId}, ${projectA}, 'active', 1, ${timestamp}, ${timestamp})
+      `;
+      const writePage = Effect.fn("RichContent.writePage")(function* (root: string, name: string) {
+        const file = path.join(root, name);
+        yield* fs.writeFileString(file, "<!doctype html><p>Authorized page</p>");
+        return file;
+      });
+      const insidePage = yield* writePage(project, "page.html");
+      const outsidePage = yield* writePage(outside, "page.html");
+      const insideImage = path.join(project, "shot.png");
+      yield* fs.writeFile(
+        insideImage,
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      );
+      const caller = { threadId: mainCaller.threadId, fullAccess: true };
+      const prepared = yield* render.prepare(
+        '<!doctype html><html><head><title>Chart</title></head><body><img src="data:image/png;base64,AAAA"></body></html>',
+        caller,
+      );
+      const csp = prepared.match(
+        /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/,
+      )?.[1];
+      expect(csp?.split("; ")).toEqual([
+        "default-src 'none'",
+        "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline'",
+        "img-src data: blob:",
+        "font-src data:",
+        "media-src data: blob:",
+        "connect-src 'none'",
+        "frame-src 'none'",
+        "form-action 'none'",
+        "base-uri 'none'",
+        "object-src 'none'",
+      ]);
+      const published = yield* render.publish({
+        ...caller,
+        html: '<!doctype html><p>inline</p><img src="data:image/png;base64,AAAA">',
+        title: "Inline",
+        height: 200,
+      });
+      expect(published.title).toBe("Inline");
+
+      const denied = Effect.fn("RichContent.expectDenied")(function* (
+        source: HtmlRender.HtmlRenderSource,
+      ) {
+        expect(
+          yield* render
+            .publish({ ...source, ...caller, title: "X", height: 200 })
+            .pipe(Effect.flip),
+        ).toBeInstanceOf(HtmlRenderPathDeniedError);
+        expect(yield* render.preview({ ...source, caller }).pipe(Effect.flip)).toBeInstanceOf(
+          HtmlRenderPathDeniedError,
+        );
+      });
+      yield* denied({ path: outsidePage });
+      yield* denied({ path: path.resolve(project, "../escape/page.html") });
+      const internal = path.join(config.secretsDir, "page.html");
+      yield* fs.makeDirectory(config.secretsDir, { recursive: true });
+      yield* fs.writeFileString(internal, "<!doctype html><p>internal</p>");
+      yield* denied({ path: internal });
+      if (symlinksSupported) {
+        const linkedDir = path.join(project, "linked");
+        yield* fs.symlink(outside, linkedDir);
+        yield* denied({ path: path.join(linkedDir, "page.html") });
+      }
+
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL WHERE thread_id = ${mainCaller.threadId}`;
+      yield* denied({ path: insidePage });
+      expect(
+        yield* render.prepare(`<img src="${insideImage}">`, caller).pipe(Effect.flip),
+      ).toBeInstanceOf(HtmlRenderPathDeniedError);
+      expect(yield* render.prepare('<img src="data:image/png;base64,AAAA">', caller)).toContain(
+        "data:image/png",
+      );
+    }).pipe(Effect.provide(layerHtmlRender)),
+);
+
+it.effect("rejects a Room attachment URL immediately after the member is removed", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* seedOtherBot();
+    yield* seedRoomMember();
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const config = yield* ServerConfig.ServerConfig;
+    yield* sql`
+      INSERT INTO exodus_rooms (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
+      VALUES (${roomId}, ${roomCaller.conversationId}, 'Asset Room', ${otherBotId}, ${projectA}, 1, ${timestamp}, ${timestamp})
+    `;
+    yield* sql`
+      INSERT INTO exodus_room_members (room_id, bot_id, status, revision, joined_at, updated_at)
+      VALUES (${roomId}, ${botId}, 'active', 1, ${timestamp}, ${timestamp}),
+             (${roomId}, ${otherBotId}, 'active', 1, ${timestamp}, ${timestamp})
+    `;
+    yield* sql`
+      INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+      VALUES (${botId}, ${projectA}, 'active', 1, ${timestamp}, ${timestamp})
+    `;
+    const attachmentId = createAttachmentId(roomCaller.threadId, "html")!;
+    yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(config.attachmentsDir, `${attachmentId}.html`),
+      "<!doctype html><p>Room attachment</p>",
+    );
+    const signed = yield* issueAssetUrl({
+      resource: { _tag: "attachment", attachmentId, disposition: "inline" },
+    });
+    const [, , , token, name] = signed.relativeUrl.split("/");
+    expect(yield* resolveAsset(token!, name!)).toMatchObject({ attachment: true, protected: true });
+    yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${timestamp} WHERE room_id = ${roomId} AND bot_id = ${botId}`;
+    expect(yield* resolveAsset(token!, name!)).toBeNull();
+  }).pipe(Effect.provide(layerAssetAccess)),
+);
