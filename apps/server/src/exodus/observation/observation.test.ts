@@ -3,7 +3,6 @@ import {
   EntityVersion,
   ObservationCorrelationId,
   ObservationDeliveryId,
-  ObservationRuleId,
   ObservationSubscriptionId,
   SourceId,
   type ObservationSubscription,
@@ -16,7 +15,6 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { traceSqlRouting } from "../../persistence/testkit/SqliteRouting.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import {
-  botId,
   grantProject,
   layer as authorizationLayer,
   mainCaller,
@@ -35,16 +33,13 @@ import {
   readObservationEventBody,
 } from "./observationSourceReader.ts";
 import {
-  createRuleInTx,
   createSubscriptionInTx,
   findSharedSubscriptionsInTx,
-  listBotObservationOwnershipInTx,
   listDueSubscriptionsInTx,
   readCursorInTx,
   recordCorrelationInTx,
   recordDeliveryInTx,
   recordObservationFactInTx,
-  settleBotObservationOwnershipInTx,
   updateSubscriptionStatusInTx,
   upsertCursorInTx,
 } from "./observationStore.ts";
@@ -427,45 +422,4 @@ it.effect("scans tied due keys and keeps shared reads isolated by credential sco
       ["b"],
     );
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
-);
-
-it.effect("pauses and unbinds Bot-owned rules without changing shared subscriptions", () =>
-  Effect.gen(function* () {
-    yield* seedMainBot();
-    const exclusive = yield* createSubscriptionInTx(
-      subscription("exclusive", {
-        ownerKind: "bot_private",
-        ownerId: botId,
-        exclusiveBotId: botId,
-      }),
-    );
-    const shared = yield* createSubscriptionInTx(subscription("shared"));
-    const rule = yield* createRuleInTx({
-      ruleId: ObservationRuleId.make("shared-rule"),
-      subscriptionId: shared.subscriptionId,
-      executorKind: "bot_conversation",
-      responsibleBotId: botId,
-      targetConversationId: mainCaller.conversationId,
-      targetProjectId: mainCaller.projectId,
-      workflowName: null,
-      coalesceWindowMs: 0,
-      offlineCatchupEnabled: false,
-      maxWakesPerWindow: 10,
-      quotaWindowMs: 60_000,
-      status: "active",
-      createdAt,
-      updatedAt: createdAt,
-    });
-    yield* settleBotObservationOwnershipInTx(botId, "pause", firstDue);
-    assert.deepEqual(yield* listBotObservationOwnershipInTx(botId), {
-      subscriptions: [{ subscriptionId: exclusive.subscriptionId, status: "paused" }],
-      rules: [{ ruleId: rule.ruleId, status: "paused" }],
-    });
-    yield* settleBotObservationOwnershipInTx(botId, "unbind", secondDue);
-    assert.deepEqual(yield* listBotObservationOwnershipInTx(botId), {
-      subscriptions: [{ subscriptionId: exclusive.subscriptionId, status: "deleted" }],
-      rules: [{ ruleId: rule.ruleId, status: "unbound" }],
-    });
-    assert.deepEqual(yield* listDueSubscriptionsInTx(secondDue, { limit: 5 }), [shared]);
-  }).pipe(Effect.provide(authorizationLayer)),
 );

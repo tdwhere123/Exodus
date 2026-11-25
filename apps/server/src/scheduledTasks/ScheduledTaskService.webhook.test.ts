@@ -22,6 +22,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { createSubscriptionInTx } from "../exodus/observation/observationStore.ts";
+import { scheduledTaskSubscriptionId } from "../exodus/observation/webhookObservation.ts";
 import * as ThreadLaunchService from "../orchestration-v2/threads/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/threads/ThreadManagementService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -426,6 +428,128 @@ it.effect("checks the configured signature and keeps the secret write-only", () 
         ["accepted", true],
         ["rejected_signature", false],
       ]);
+    }),
+  ),
+);
+
+it.effect("records signed observation-backed webhooks without waking a model", () =>
+  withService(({ service, launches, sql }) =>
+    Effect.gen(function* () {
+      const { task } = yield* service.upsert(
+        yield* webhookTaskInput({
+          schedule: {
+            type: "webhook",
+            signature: {
+              header: "x-hub-signature-256",
+              encoding: "hex",
+              prefix: "sha256=",
+              secret: "fixture",
+            },
+            maxDeliveryAgeMinutes: 5,
+            dedupe: { replayKey: "{{headers.x-event-id}}" },
+          },
+        }),
+      );
+      const subscriptionId = scheduledTaskSubscriptionId(task);
+      yield* createSubscriptionInTx({
+        subscriptionId,
+        sourceKind: "webhook",
+        targetKey: task.id,
+        credentialScopeKey: subscriptionId,
+        filterDigest: "all",
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: task.createdAt,
+        updatedAt: task.createdAt,
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const signature = `sha256=${NodeCrypto.createHmac("sha256", "fixture").update(pullRequestBody).digest("hex")}`;
+      const signed = { "x-hub-signature-256": signature, "x-event-id": "event-one" };
+      yield* TestClock.adjust("10 minutes");
+      assert.equal((yield* service.triggerWebhook(requestFor(task)))._tag, "rejected_signature");
+      assert.equal(
+        (yield* service.triggerWebhook(
+          requestFor(task, {
+            headers: signed,
+            relayDeliveryId: "expired",
+            receivedAt: task.createdAt,
+          }),
+        ))._tag,
+        "expired",
+      );
+      assert.deepInclude(
+        yield* service.triggerWebhook(
+          requestFor(task, {
+            headers: signed,
+            relayDeliveryId: "first",
+          }),
+        ),
+        { _tag: "accepted", outcome: "accepted" },
+      );
+      assert.deepInclude(
+        yield* service.triggerWebhook(
+          requestFor(task, {
+            headers: signed,
+            relayDeliveryId: "retry",
+          }),
+        ),
+        { _tag: "accepted", outcome: "duplicate" },
+      );
+      assert.lengthOf(
+        yield* sql`SELECT * FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}`,
+        1,
+      );
+      assert.lengthOf(
+        yield* sql`SELECT * FROM exodus_source_refs WHERE native_scope_id = ${subscriptionId}`,
+        1,
+      );
+      assert.deepEqual(
+        yield* sql`SELECT channel FROM exodus_observation_deliveries WHERE subscription_id = ${subscriptionId}`,
+        [{ channel: "notification_view" }],
+      );
+      assert.deepEqual(
+        yield* sql`SELECT coverage_mode FROM exodus_observation_cursors WHERE subscription_id = ${subscriptionId}`,
+        [{ coverage_mode: "history_gap" }],
+      );
+      assert.equal(yield* Queue.size(launches), 0);
+    }),
+  ),
+);
+
+it.effect("keeps the previous webhook audience isolated when the task moves projects", () =>
+  withService(({ service, sql }) =>
+    Effect.gen(function* () {
+      const { task } = yield* service.upsert(yield* webhookTaskInput());
+      const subscriptionId = scheduledTaskSubscriptionId(task);
+      yield* createSubscriptionInTx({
+        subscriptionId,
+        sourceKind: "webhook",
+        targetKey: task.id,
+        credentialScopeKey: subscriptionId,
+        filterDigest: "all",
+        ownerKind: "project",
+        ownerId: task.projectId,
+        projectId: task.projectId,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: task.createdAt,
+        updatedAt: task.createdAt,
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      assert.equal((yield* service.triggerWebhook(requestFor(task)))._tag, "accepted");
+      const { task: moved } = yield* service.upsert(
+        yield* webhookTaskInput({ projectId: "moved-project" }),
+      );
+      assert.equal((yield* service.triggerWebhook(requestFor(moved)))._tag, "disabled");
+      assert.lengthOf(
+        yield* sql`SELECT * FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}`,
+        1,
+      );
     }),
   ),
 );

@@ -108,7 +108,10 @@ interface ScheduledTasksDependencies {
     "getThreadShell" | "getThreadRecords" | "dispatch"
   >;
   readonly callerContext: ReturnType<typeof makeCallerContext>;
-  readonly scheduledTasks: Pick<ScheduledTaskService["Service"], "list" | "upsert" | "delete">;
+  readonly scheduledTasks: Pick<
+    ScheduledTaskService["Service"],
+    "list" | "upsert" | "delete" | "readObservation"
+  >;
   readonly gitDriver: Pick<
     GitVcsDriver["Service"],
     "resolveCommit" | "resolvePrimaryRemoteName" | "resolveDefaultBranchName"
@@ -122,8 +125,196 @@ interface ScheduledTasksDependencies {
   readonly requestKey: (clientRequestId: string | undefined) => Effect.Effect<string>;
 }
 
+const readSecretRecords = <K extends "runs" | "turnItems">(
+  threadManagement: ScheduledTasksDependencies["threadManagement"],
+  threadId: ThreadId,
+  fields: ReadonlyArray<K>,
+) =>
+  threadManagement
+    .getThreadRecords(threadId, fields, { turnItemTypes: ["secret_request"], messageRoles: [] })
+    .pipe(orchestrationFailure("Unable to read the secret request"));
+
+// Shares OrchestratorMcpService.requestSecret's span while waiting for a user decision.
+const awaitSecretRequestCard = Effect.fnUntraced(function* (
+  threadManagement: ScheduledTasksDependencies["threadManagement"],
+  threadId: ThreadId,
+  runId: RunId,
+  nodeId: NonNullable<OrchestrationV2ThreadProjection["runs"][number]["rootNodeId"]>,
+  turnItemId: TurnItemId,
+  requestedTimeoutMs: number | undefined,
+  record: (status: "pending" | "cancelled") => Effect.Effect<unknown, OrchestratorMcpFailure>,
+) {
+  const closeCard = record("cancelled").pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Could not close a secret request card", { error: error.message }),
+    ),
+  );
+  const timeoutMs = Math.min(
+    requestedTimeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
+    MAX_SECRET_REQUEST_TIMEOUT_MS,
+  );
+  const answered = yield* Effect.gen(function* () {
+    while (true) {
+      const projection = yield* readSecretRecords(threadManagement, threadId, [
+        "runs",
+        "turnItems",
+      ]);
+      const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
+      if (item?.type === "secret_request" && item.secretStatus !== "pending") {
+        return item.secretStatus;
+      }
+      const current = projection.runs.find((candidate) => candidate.id === runId);
+      // Stop waiting when the run finishes or a steering restart replaces its root node.
+      if (
+        current === undefined ||
+        ThreadManagementService.isTerminalRunStatus(current.status) ||
+        current.rootNodeId !== nodeId
+      ) {
+        yield* record("cancelled");
+        return "cancelled" as const;
+      }
+      yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+    }
+  }).pipe(
+    Effect.timeoutOption(Duration.millis(timeoutMs)),
+    Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : closeCard)),
+  );
+  if (Option.isSome(answered)) return answered.value;
+  yield* closeCard;
+  return yield* readSecretRecords(threadManagement, threadId, ["turnItems"]).pipe(
+    Effect.map((records) => {
+      const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
+      return item?.type === "secret_request" &&
+        (item.secretStatus === "saved" || item.secretStatus === "declined")
+        ? item.secretStatus
+        : ("timed_out" as const);
+    }),
+    Effect.orElseSucceed(() => "timed_out" as const),
+  );
+});
+
+/** Only status (plus file path or secretRef when saved) reaches the agent, never the secret value. */
+const makeRequestSecret = (
+  deps: Pick<
+    ScheduledTasksDependencies,
+    "threadManagement" | "callerContext" | "secretRequests" | "requestKey"
+  >,
+) => {
+  const { threadManagement, callerContext, secretRequests } = deps;
+  const requestSecret = Effect.fn("OrchestratorMcpService.requestSecret")(function* (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpRequestSecretInput,
+  ) {
+    const { scope: threadScope, parent } = yield* callerContext.loadThreadCaller(
+      scope,
+      "request_secret",
+    );
+    const threadId = threadScope.thread.threadId;
+    const run = ThreadManagementService.latestActiveRun(parent);
+    if (
+      run === undefined ||
+      run.rootNodeId === null ||
+      run.providerInstanceId !== threadScope.thread.providerInstanceId
+    ) {
+      return yield* failure(
+        "parent_not_active",
+        "Asking for a secret requires an active run owned by this MCP provider session.",
+      );
+    }
+    if (
+      input.fields !== undefined &&
+      (input.value !== undefined || input.delivery === "secretRef")
+    ) {
+      return yield* failure(
+        "invalid_request",
+        '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
+      );
+    }
+    const delivery = input.fields === undefined ? input.delivery : "file";
+    // A secret the user already pasted needs no card: it goes straight to a file.
+    if (input.value !== undefined) {
+      if (input.delivery === "secretRef") {
+        return yield* failure(
+          "invalid_request",
+          'A pasted `value` is saved as a file. Leave out `delivery: "secretRef"`.',
+        );
+      }
+      const file = yield* secretRequests
+        .savePasted({
+          threadId,
+          requestNamespace: scope.requestNamespace,
+          requestKey: yield* deps.requestKey(input.clientRequestId),
+          value: input.value,
+        })
+        .pipe(orchestrationFailure());
+      yield* Effect.annotateCurrentSpan({ "secret_request.status": "saved_pasted" });
+      yield* Metrics.increment(Metrics.secretRequestsTotal, { status: "saved_pasted" });
+      return { status: "saved" as const, file };
+    }
+    const runId = run.id;
+    const nodeId = run.rootNodeId;
+    const key = `${runId}:${yield* deps.requestKey(input.clientRequestId)}`;
+    const turnItemId = TurnItemId.make(
+      `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
+    );
+    const record = (secretStatus: "pending" | "cancelled") =>
+      threadManagement
+        .dispatch({
+          type: "secret_request.record",
+          commandId: stableCommandId({
+            scope,
+            requestKey: key,
+            operation: `secret-${secretStatus}`,
+          }),
+          threadId,
+          runId,
+          nodeId,
+          turnItemId,
+          label: input.label,
+          reason: input.reason,
+          ...(input.url === undefined ? {} : { url: input.url }),
+          ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
+          ...(delivery === "file" ? { delivery: "file" as const } : {}),
+          ...(input.fields === undefined ? {} : { fields: input.fields }),
+          secretStatus,
+        })
+        .pipe(orchestrationFailure("Could not record the secret request"));
+    yield* record("pending");
+    // Only this call can hand the agent its ref, so the card must not
+    // outlive it: a timeout, a failed wait or an aborted call closes it as cancelled.
+    const status = yield* awaitSecretRequestCard(
+      threadManagement,
+      threadId,
+      runId,
+      nodeId,
+      turnItemId,
+      input.timeoutMs,
+      record,
+    );
+    yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
+    yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
+    if (status !== "saved") return { status, note: SECRET_REQUEST_UNSAVED_NOTE[status] };
+    if (delivery === "file") {
+      const saved = yield* secretRequests
+        .saveToFile({ threadId, turnItemId })
+        .pipe(orchestrationFailure());
+      return { status, ...saved };
+    }
+    const secretRef = yield* secretRequests.savedRef({ threadId, turnItemId });
+    if (Option.isNone(secretRef)) {
+      return yield* failure(
+        "orchestration_error",
+        "The user saved the secret, but it could not be read. Ask again with a new clientRequestId.",
+      );
+    }
+    return { status, secretRef: secretRef.value };
+  });
+
+  return requestSecret;
+};
+
 export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
-  const { threadManagement, callerContext, scheduledTasks, gitDriver, secretRequests } = deps;
+  const { threadManagement, callerContext, scheduledTasks, gitDriver } = deps;
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
@@ -239,19 +430,23 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     if (task === undefined) {
       return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
     }
-    yield* ExodusMcpAccess.authorizeScheduledTask(scope, task);
+    const owner = yield* ExodusMcpAccess.authorizeScheduledTask(
+      scope,
+      task,
+      scheduledTasks.readObservation,
+    );
     for (const modes of yield* scheduledTaskRunModes(task)) {
       yield* resolveRuntimeMode(limits.runtimeMode, modes.runtimeMode);
       yield* resolveInteractionMode(limits.interactionMode, modes.interactionMode);
     }
-    return task;
+    return { task, owner };
   });
 
   const scheduleTask = Effect.fn("OrchestratorMcpService.scheduleTask")(function* (
     scope: McpInvocationScope,
     input: OrchestratorMcpScheduleTaskInput,
   ) {
-    yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
+    const owner = yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
     const { parent, limits } = yield* callerContext.loadCaller(scope, ["runs"]);
     const projectId = yield* callerContext.resolveProjectTarget(parent, input.projectId);
     const bindToCurrentThread =
@@ -261,6 +456,18 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     const project = yield* deps.requireProject(projectId);
     yield* assertBindableToCurrentThread(bindToCurrentThread, parent, projectId);
     const threadId = bindToCurrentThread && parent !== undefined ? parent.thread.id : null;
+    if (
+      owner !== undefined &&
+      (owner.kind !== "bot_main" ||
+        owner.projectId !== projectId ||
+        threadId !== owner.threadId ||
+        input.freshSession === true)
+    ) {
+      return yield* failure(
+        "capability_denied",
+        "Bot schedules must bind to the caller's current project conversation.",
+      );
+    }
     if (threadId !== null) yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId });
     const modelSelection =
       parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
@@ -299,7 +506,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       ...(commandId === undefined ? {} : { commandId }),
     };
     const { task } = yield* scheduledTasks
-      .upsert(upsertInput)
+      .upsert(upsertInput, undefined, owner)
       .pipe(orchestrationFailure("Could not schedule task"));
     return yield* summarizeScheduledTask(scope, parent, limits, task);
   });
@@ -308,8 +515,11 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     scope: McpInvocationScope,
     input: OrchestratorMcpListScheduledTasksInput,
   ) {
+    yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
     const { parent } = yield* callerContext.loadCaller(scope, []);
-    const projectId = input.projectId ?? parent?.thread.projectId;
+    const projectId =
+      input.projectId ??
+      (input.scheduledTaskId === undefined ? parent?.thread.projectId : undefined);
     if (projectId !== undefined) yield* ExodusMcpAccess.authorizeTarget(scope, { projectId });
     const { tasks } = yield* scheduledTasks
       .list()
@@ -320,10 +530,10 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
         (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
     );
     const visible = yield* Effect.filter(matching, (task) =>
-      ExodusMcpAccess.authorizeScheduledTask(scope, task).pipe(
+      ExodusMcpAccess.authorizeScheduledTask(scope, task, scheduledTasks.readObservation).pipe(
         Effect.as(true),
         Effect.catchIf(
-          (error) => error.code === "capability_denied",
+          (error) => error.code === "capability_denied" && input.scheduledTaskId === undefined,
           () => Effect.succeed(false),
         ),
       ),
@@ -335,9 +545,13 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     scope: McpInvocationScope,
     input: OrchestratorMcpUpdateScheduledTaskInput,
   ) {
-    yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
+    yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
     const { parent, limits } = yield* callerContext.loadCaller(scope, ["runs"]);
-    const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
+    const { task: existing, owner } = yield* loadScheduledTask(
+      scope,
+      input.scheduledTaskId,
+      limits,
+    );
     yield* callerContext.assertLiveCallerForOtherProject(scope, parent, existing.projectId);
     yield* assertBindableToCurrentThread(input.bindToCurrentThread, parent, existing.projectId);
     // A save keeps a bound thread unless the task goes back to new threads, so this pair
@@ -358,6 +572,12 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
         : input.bindToCurrentThread && parent !== undefined
           ? parent.thread.id
           : null;
+    if (owner !== undefined && (threadId !== owner.threadId || input.freshSession === true)) {
+      return yield* failure(
+        "capability_denied",
+        "A Bot schedule must keep its authorized conversation.",
+      );
+    }
     if (threadId !== null && threadId !== existing.threadId) {
       yield* ExodusMcpAccess.authorizeTarget(scope, { threadId, projectId: existing.projectId });
     }
@@ -394,7 +614,7 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
       creationSource: existing.creationSource,
     };
     const { task } = yield* scheduledTasks
-      .upsert(upsertInput, existing)
+      .upsert(upsertInput, existing, owner)
       .pipe(orchestrationFailure("Could not update scheduled task"));
     return scheduledTaskSummary(task, false);
   });
@@ -403,9 +623,9 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     scope: McpInvocationScope,
     input: OrchestratorMcpDeleteScheduledTaskInput,
   ) {
-    yield* ExodusMcpAccess.requireNativeScheduledTaskMutation(scope);
+    yield* ExodusMcpAccess.readScheduledTaskCaller(scope);
     const { parent, limits } = yield* callerContext.loadCaller(scope, ["runs"]);
-    const existing = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
+    const { task: existing } = yield* loadScheduledTask(scope, input.scheduledTaskId, limits);
     yield* callerContext.assertLiveCallerForOtherProject(scope, parent, existing.projectId);
     yield* scheduledTasks
       .delete({ id: existing.id }, existing)
@@ -413,183 +633,11 @@ export const makeScheduledTasks = (deps: ScheduledTasksDependencies) => {
     return { scheduledTaskId: existing.id, deleted: true };
   });
 
-  const readSecretRecords = <K extends "runs" | "turnItems">(
-    threadId: ThreadId,
-    fields: ReadonlyArray<K>,
-  ) =>
-    threadManagement
-      .getThreadRecords(threadId, fields, { turnItemTypes: ["secret_request"], messageRoles: [] })
-      .pipe(orchestrationFailure("Unable to read the secret request"));
-
-  // Shares OrchestratorMcpService.requestSecret's span while waiting for a user decision.
-  const awaitSecretRequestCard = Effect.fnUntraced(function* (
-    threadId: ThreadId,
-    runId: RunId,
-    nodeId: NonNullable<OrchestrationV2ThreadProjection["runs"][number]["rootNodeId"]>,
-    turnItemId: TurnItemId,
-    requestedTimeoutMs: number | undefined,
-    record: (status: "pending" | "cancelled") => Effect.Effect<unknown, OrchestratorMcpFailure>,
-  ) {
-    const closeCard = record("cancelled").pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not close a secret request card", { error: error.message }),
-      ),
-    );
-    const timeoutMs = Math.min(
-      requestedTimeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
-      MAX_SECRET_REQUEST_TIMEOUT_MS,
-    );
-    const answered = yield* Effect.gen(function* () {
-      while (true) {
-        const projection = yield* readSecretRecords(threadId, ["runs", "turnItems"]);
-        const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-        if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-          return item.secretStatus;
-        }
-        const current = projection.runs.find((candidate) => candidate.id === runId);
-        // Stop waiting when the run finishes or a steering restart replaces its root node.
-        if (
-          current === undefined ||
-          ThreadManagementService.isTerminalRunStatus(current.status) ||
-          current.rootNodeId !== nodeId
-        ) {
-          yield* record("cancelled");
-          return "cancelled" as const;
-        }
-        yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
-      }
-    }).pipe(
-      Effect.timeoutOption(Duration.millis(timeoutMs)),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : closeCard)),
-    );
-    if (Option.isSome(answered)) return answered.value;
-    yield* closeCard;
-    return yield* readSecretRecords(threadId, ["turnItems"]).pipe(
-      Effect.map((records) => {
-        const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-        return item?.type === "secret_request" &&
-          (item.secretStatus === "saved" || item.secretStatus === "declined")
-          ? item.secretStatus
-          : ("timed_out" as const);
-      }),
-      Effect.orElseSucceed(() => "timed_out" as const),
-    );
-  });
-
-  /** Only status (plus file path or secretRef when saved) reaches the agent, never the secret value. */
-  const requestSecret = Effect.fn("OrchestratorMcpService.requestSecret")(function* (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpRequestSecretInput,
-  ) {
-    const { scope: threadScope, parent } = yield* callerContext.loadThreadCaller(
-      scope,
-      "request_secret",
-    );
-    const threadId = threadScope.thread.threadId;
-    const run = ThreadManagementService.latestActiveRun(parent);
-    if (
-      run === undefined ||
-      run.rootNodeId === null ||
-      run.providerInstanceId !== threadScope.thread.providerInstanceId
-    ) {
-      return yield* failure(
-        "parent_not_active",
-        "Asking for a secret requires an active run owned by this MCP provider session.",
-      );
-    }
-    if (
-      input.fields !== undefined &&
-      (input.value !== undefined || input.delivery === "secretRef")
-    ) {
-      return yield* failure(
-        "invalid_request",
-        '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
-      );
-    }
-    const delivery = input.fields === undefined ? input.delivery : "file";
-    // A secret the user already pasted needs no card: it goes straight to a file.
-    if (input.value !== undefined) {
-      if (input.delivery === "secretRef") {
-        return yield* failure(
-          "invalid_request",
-          'A pasted `value` is saved as a file. Leave out `delivery: "secretRef"`.',
-        );
-      }
-      const file = yield* secretRequests
-        .savePasted({
-          threadId,
-          requestNamespace: scope.requestNamespace,
-          requestKey: yield* deps.requestKey(input.clientRequestId),
-          value: input.value,
-        })
-        .pipe(orchestrationFailure());
-      yield* Effect.annotateCurrentSpan({ "secret_request.status": "saved_pasted" });
-      yield* Metrics.increment(Metrics.secretRequestsTotal, { status: "saved_pasted" });
-      return { status: "saved" as const, file };
-    }
-    const runId = run.id;
-    const nodeId = run.rootNodeId;
-    const key = `${runId}:${yield* deps.requestKey(input.clientRequestId)}`;
-    const turnItemId = TurnItemId.make(
-      `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
-    );
-    const record = (secretStatus: "pending" | "cancelled") =>
-      threadManagement
-        .dispatch({
-          type: "secret_request.record",
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: `secret-${secretStatus}`,
-          }),
-          threadId,
-          runId,
-          nodeId,
-          turnItemId,
-          label: input.label,
-          reason: input.reason,
-          ...(input.url === undefined ? {} : { url: input.url }),
-          ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
-          ...(delivery === "file" ? { delivery: "file" as const } : {}),
-          ...(input.fields === undefined ? {} : { fields: input.fields }),
-          secretStatus,
-        })
-        .pipe(orchestrationFailure("Could not record the secret request"));
-    yield* record("pending");
-    // Only this call can hand the agent its ref, so the card must not
-    // outlive it: a timeout, a failed wait or an aborted call closes it as cancelled.
-    const status = yield* awaitSecretRequestCard(
-      threadId,
-      runId,
-      nodeId,
-      turnItemId,
-      input.timeoutMs,
-      record,
-    );
-    yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
-    yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
-    if (status !== "saved") return { status, note: SECRET_REQUEST_UNSAVED_NOTE[status] };
-    if (delivery === "file") {
-      const saved = yield* secretRequests
-        .saveToFile({ threadId, turnItemId })
-        .pipe(orchestrationFailure());
-      return { status, ...saved };
-    }
-    const secretRef = yield* secretRequests.savedRef({ threadId, turnItemId });
-    if (Option.isNone(secretRef)) {
-      return yield* failure(
-        "orchestration_error",
-        "The user saved the secret, but it could not be read. Ask again with a new clientRequestId.",
-      );
-    }
-    return { status, secretRef: secretRef.value };
-  });
-
   return {
     scheduleTask,
     listScheduledTasks,
     updateScheduledTask,
     deleteScheduledTask,
-    requestSecret,
+    requestSecret: makeRequestSecret(deps),
   };
 };
