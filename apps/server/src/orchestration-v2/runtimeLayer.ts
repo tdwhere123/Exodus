@@ -11,6 +11,10 @@ import * as PersonaLoader from "../exodus/context/personaLoader.ts";
 import * as MainService from "../exodus/main/MainService.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
 import * as ExodusRuntimeAdapter from "../exodus/runtime/ExodusRuntimeAdapter.ts";
+import { RoomContextProvider } from "../exodus/rooms/context/roomContextProvider.ts";
+import * as RoomCrudService from "../exodus/rooms/crud/roomCrudService.ts";
+import * as RoomRecoveryService from "../exodus/rooms/recovery/roomRecoveryService.ts";
+import * as RoomEventObserver from "../exodus/rooms/runtime/roomEventObserver.ts";
 import * as CompactionSink from "../exodus/segments/compactionSink.ts";
 import * as TimelineQuery from "../exodus/timeline/timelineQuery.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -191,6 +195,10 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
       ThreadCommandExecutor.layer,
     ),
   ),
+);
+
+const layerRoomContextProvider = RoomContextProvider.layer.pipe(
+  Layer.provide(layerSourceAuthorization),
 );
 
 const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
@@ -413,6 +421,16 @@ const layerWorkService = WorkerService.layer.pipe(
     ),
   ),
 );
+const layerRoomDeliveryDispatch = CommandDispatch.layerRoomDeliveryDispatch.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerCommandAdmission,
+      layerThreadManagementProvided,
+      layerRuntimePolicyProvided,
+      ProjectStore.layer,
+    ),
+  ),
+);
 const layerExodusMain = MainService.layer.pipe(
   Layer.provideMerge(
     ExodusRuntimeAdapter.layer.pipe(
@@ -433,6 +451,10 @@ export const layerProduction = Layer.mergeAll(
   layerCommandAdmission,
   layerPersonaDocuments,
   layerCommandHandlers,
+  layerRoomDeliveryDispatch,
+  RoomCrudService.layer.pipe(Layer.provide(layerThreadManagementProvided)),
+  RoomRecoveryService.layer.pipe(Layer.provide(EffectOutbox.layer)),
+  RoomEventObserver.layer,
   ChapterService.layer,
   TimelineQuery.layer,
   CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
@@ -463,10 +485,13 @@ export const layerProduction = Layer.mergeAll(
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
   // Cleanup constructs the scheduler and its orchestration dependencies in the same MemoMap.
+  Layer.provideMerge(layerRoomContextProvider),
   Layer.provideMerge(layerSourceAuthorization),
   Layer.provideMerge(layerContextAssembler),
   Layer.provideMerge(layerManagedProjectFoldersProvided),
   Layer.provideMerge(layerProjectService),
+  Layer.provideMerge(layerRuntimePolicyProvided),
+  Layer.provideMerge(ProjectStore.layer),
   // External session imports share the live orchestration services, including its thread locks.
   Layer.provideMerge(
     Layer.mergeAll(

@@ -4,7 +4,7 @@ import {
   PositiveInt,
   type RunAttemptId,
   type RunId,
-  type ThreadId,
+  ThreadId,
 } from "@exodus/contracts";
 import {
   CancelRoomDeliveryPayload,
@@ -360,6 +360,42 @@ const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
   );
 });
 
+const resumePausedRoomThreads = Effect.fn("RoomDeliveryCommands.resumePausedThreads")(function* (
+  envelope: CommandEnvelope,
+) {
+  const rawRoomId =
+    typeof envelope.payload === "object" &&
+    envelope.payload !== null &&
+    "roomId" in envelope.payload &&
+    typeof envelope.payload.roomId === "string"
+      ? envelope.payload.roomId
+      : undefined;
+  if (rawRoomId === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const threads = yield* ThreadManagementService;
+  const paused = yield* sql<{ readonly threadId: string }>`
+    SELECT b.thread_id AS threadId
+    FROM exodus_execution_bindings AS b
+    JOIN exodus_rooms AS r ON r.conversation_id = b.conversation_id
+    JOIN orchestration_v2_projection_threads AS t ON t.thread_id = b.thread_id
+    WHERE r.room_id = ${rawRoomId}
+      AND b.kind = 'room_member'
+      AND b.status = 'valid'
+      AND json_type(t.payload_json, '$.queuePause.hold') = 'object'
+      AND COALESCE(json_extract(t.payload_json, '$.queuePause.hold.steerClear.status'), 'none')
+          NOT IN ('pending', 'returning')
+  `.pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
+  for (const row of paused) {
+    yield* threads
+      .dispatch({
+        type: "queue.resume",
+        commandId: CommandId.make(`room-resume:${envelope.requestId}:${row.threadId}`),
+        threadId: ThreadId.make(row.threadId),
+      })
+      .pipe(Effect.ignore);
+  }
+});
+
 type RoomCommandHandler =
   | typeof admitRoomMessage
   | typeof retryRoomDelivery
@@ -377,6 +413,9 @@ export const roomDeliveryCommandHandlers = new Map(
     Effect.fn("RoomDeliveryCommands.dispatch")(function* (envelope: CommandEnvelope) {
       const replay = yield* readRoomCommandReplay(envelope);
       if (replay !== undefined) return replay;
+      if (command === RoomSendMessageCommand || command === RoomRetryDeliveryCommand) {
+        yield* resumePausedRoomThreads(envelope);
+      }
       return yield* handler(envelope);
     }),
   ]),
