@@ -1,8 +1,8 @@
 # B8 — Worker、子执行解耦与完成零唤醒
 
-| 状态    | 依赖 | 实现                                                        | 评审                                      |
-| ------- | ---- | ----------------------------------------------------------- | ----------------------------------------- |
-| planned | B5   | AGY2 Gemini 4 Hydrogen xhigh + GPT-6.2 Sol high（三波四片） | 单评审一轮（Astra，零唤醒与权限红线快检） |
+| 状态 | 依赖 | 实现                                    | 评审                                |
+| ---- | ---- | --------------------------------------- | ----------------------------------- |
+| done | B5   | AGY1 Gemini 4 Hydrogen xhigh + Sol high | Astra 单评审一轮 + 9 P0/P1 实测收口 |
 
 **规范**：[conversations §8](../../specs/conversations.md#8-worker)、[conversations §10](../../specs/conversations.md#10-workitem-与结果归属)、[architecture §2–§4](../../specs/architecture.md#2-事实权威与正交边界)；产品决定 D14、D18、D19、D27。
 
@@ -51,4 +51,15 @@
 
 ## 完成记录
 
-（待填写）
+已完成并封板于本地 `main`（合流与红线修复提交：`7a76d396`、`31f37563`、`ccbe909d`、`e5450ba9`、`effc9027`、`06341b2b`、`0df5cebd` → 合流点 `4267093f`）：
+
+- **实现摘要**：
+  - `B8a`（`31f37563`）：迁移 `005_ExodusWorkItems.ts`（`exodus_work_items`、`exodus_work_attempts`、`exodus_work_deliveries` 及不可变 origin/取消不可复活/禁止 `observed_by_run_id = NULL` 冒充已读约束）、`packages/contracts/src/exodus/work/work.ts`（含 L1 委派行与独立交付/已查看回执合同）、`apps/server/src/exodus/work/{workState,workStore}.ts`、`ProjectionSnapshot.ts` 与 `packages/client-runtime/src/exodus/work/`。
+  - `B8b`（`7a76d396`）：删除 `packages/provider-core/src/server/sessions/subagentProjection.ts` 隐式父线程继承并改为显式目标范围构造；落地不可变 `completionWake: "never"` 契约及 `completionCohort`/`delegationRequests`/`subagentFinalization` 预规划处置与混合 sibling（`always` / `settled_only`）双向隔离。
+  - `B8c`（`ccbe909d`）：将 `completionWake: "never"` 贯通 `DelegatedTaskQuestionReactor`、`RestartBackgroundNote`、`RestartContinuation`、`ProviderRuntimeRecoveryService`、`ProviderContinuationService`、`RemoteDelegation`（不支持远端显式拒绝）、MCP `wait`/超时/follow-up/`threadRead`，并在 `runtimeRequests.ts` 与 `mcp/toolkits/thread/handlers.ts` 落地 D19 仅人类可回答校验与幂等重放。
+  - `B8d`（`e5450ba9` + `effc9027` + `06341b2b`）：开放单事务 `work.startWorker` 唯一接纳器（UI 与 `exodus_start_worker` MCP 共用，Exodus binding 下封堵裸 `delegate_task` 旁路，有父 Run 走原子附带冻结 `ExecutionSnapshot` 的 `delegated_task.request`，空闲 Main 零父 Run 经 `ThreadLaunchService` 独立启动），开放 `SourceAuthorization` `restricted_work` 授权，接入 `DispatchEffect`/`EffectWorker`/`workReconciler`/`CommandDispatch`/`runtimeLayer` 与默认 Main 工具白名单，完成真实固定 Pi `1.6.0` E2E（`workerExecution.integration.test.ts`）。
+  - **Astra 单评审一轮红线复核 + 9 项 P0/P1 修复收口（`0df5cebd`）**：修复跨项目 Worker 撤权后 `restricted_work` 实时重验与项目依赖登记、无线程 MCP `threadRead`/`threadTimeline` 隐藏 Worker 仅人类可见请求正文、重启恢复后人类回答延续原 Attempt 冻结快照与后继 Run 追踪、并发冲突 `work.answerRuntimeRequest` 事务内预占 + outbox 派发、相同回答重放穿过 `dispatchPlan` 成功幂等空操作、跨项目委派按目标项目校验 provider 启用、旧 Attempt 迟到归档后补检全失败转 `waiting`、取消早于 outbox 派发时持久写入 Attempt `cancelled` 终态、以及禁止公开非接纳原生委派传入 `completionWake: "never"`。
+- **协调者最终分层门禁（`4267093f`，WSL2 Linux x64 / Node `26.13.1` / 固定 Pi `1.6.0` / 空临时 `HOME` / `TMPDIR=/tmp`）**：
+  - 18/18 测试套件 **302/302 全部通过**（含 `workerExecution.integration.test.ts`、`SourceAuthorization.test.ts`、`runtimeRequests.test.ts`、`OrchestratorMcpService.test.ts`、`RemoteDelegation.test.ts`、`DelegatedTaskQuestionReactor.test.ts`、`RestartContinuation.test.ts`、`RestartBackgroundNote.test.ts`、`handlers.test.ts`、`005_ExodusWorkItems.test.ts`、`workStore`/`workService`、`subagentProjection`、`client-runtime/exodus/work`、`contracts/exodus/work` 与 `orchestration/v2`）；
+  - `pnpm typecheck`（28/28）、`pnpm lint`（0 errors）、`pnpm check:structure`（6,887 files / 28 workspaces，`errors=0 staleRatchets=0`）、`pnpm run knip:check`（3/3，0 issues）全绿。
+  - **验收状态**：**S23、S24、S25 正式关闭**；**S26（Worker 部分）**与 **S34（Worker Skills 交集部分）**已交付并登记。
