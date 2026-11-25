@@ -21,9 +21,9 @@ import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInsta
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
-const driver = ProviderDriverKind.make("codex");
-const personalId = ProviderInstanceId.make("codex_personal");
-const workId = ProviderInstanceId.make("codex_work");
+const driver = ProviderDriverKind.make("pi");
+const personalId = ProviderInstanceId.make("pi_personal");
+const workId = ProviderInstanceId.make("pi_work");
 
 const makeAdapter = (
   instanceId: ProviderInstanceId,
@@ -46,7 +46,7 @@ const makeInstance = (
   driverKind: driver,
   continuationIdentity: {
     driverKind: driver,
-    continuationKey: `codex:test:${instanceId}`,
+    continuationKey: `pi:test:${instanceId}`,
   },
   displayName: String(instanceId),
   enabled: true,
@@ -112,15 +112,15 @@ const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
 it.effect("refuses a session only when a fresh probe still rates the version broken", () =>
   Effect.gen(function* () {
     const opened = { ...personalAdapter, openSession: () => Effect.succeed({} as never) };
-    const refused = yield* openOn(makeInstance(personalId, opened, "0.100.0"));
-    assert.include(JSON.stringify(refused), "0.100.0 does not work with this T3 Code release");
+    const refused = yield* openOn(makeInstance(personalId, opened, "0.50.0"));
+    assert.include(JSON.stringify(refused), "0.50.0 does not work with this Exodus release");
     // Updated since the last probe.
     assert.isTrue(
-      Exit.isSuccess(yield* openOn(makeInstance(personalId, opened, "0.100.0", "0.200.0"))),
+      Exit.isSuccess(yield* openOn(makeInstance(personalId, opened, "0.50.0", "1.6.0"))),
     );
     // An adapter that rates the handshake version is not judged on the probe.
     const handshake = { ...opened, checksVersionAtHandshake: true };
-    assert.isTrue(Exit.isSuccess(yield* openOn(makeInstance(personalId, handshake, "0.100.0"))));
+    assert.isTrue(Exit.isSuccess(yield* openOn(makeInstance(personalId, handshake, "0.50.0"))));
   }),
 );
 

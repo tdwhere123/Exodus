@@ -71,24 +71,8 @@ links, so a context link is never mistaken for a mention.
 Attachment bytes travel on the existing attachment channel; the envelope only carries metadata.
 Text without references or citations is returned unchanged.
 
-## Legacy messages
-
-Messages sent before this feature carry trailing `<terminal_context>`, `<element_context>`, and
-`<preview_annotation>` blocks, `<review_comment>` blocks, and U+FFFC terminal placeholders.
-[`composerContextLegacy.ts`][legacy] upgrades them in memory:
-
-- Review blocks become references in place. Blocks that trailed the original text are appended
-  last, matching the old send order.
-- Trailing blocks peel off the end in reverse send order (preview, element, terminal).
-- Placeholders bind to terminal entries in order; entries without a placeholder are appended.
-- Ids are deterministic (`legacy_<kind>_<n>`) so re-running the upgrade is idempotent.
-
-Event history is never rewritten. Existing web parsers in `apps/web/src/lib/` stay until the
-transcript renderer moves to records.
-
 [contract]: ../../packages/contracts/src/content/composerContext.ts
 [shared]: ../../packages/shared/src/orchestration/composer/composerContextReferences.ts
-[legacy]: ../../packages/shared/src/orchestration/composer/composerContextLegacy.ts
 
 ## Editor model (web and desktop)
 
