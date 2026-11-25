@@ -78,6 +78,13 @@ import {
   endRunlessRootTurns,
 } from "@exodus/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import {
+  cancelIdleFiber,
+  makeIdleCompactionSession,
+  observeSessionActivity as observeActivity,
+  sessionKey,
+  type CompactIdleThread,
+} from "./IdleCompactionSession.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -263,6 +270,7 @@ export interface ProviderSessionManagerV2Shape {
     Option.Option<ProviderAdapter.ProviderAdapterV2SessionRuntime>,
     ProviderSessionManagerV2Error
   >;
+  readonly compactIdleThread?: CompactIdleThread;
   readonly isLive: (providerSessionId: ProviderSessionId) => Effect.Effect<boolean>;
   readonly close: (
     providerSessionId: ProviderSessionId,
@@ -380,10 +388,6 @@ function releasedRuntimeRequestStatusFor(
   reason: ProviderSessionReleaseReason,
 ): OrchestrationV2RuntimeRequest["status"] {
   return reason === "manual_shutdown" || reason === "server_shutdown" ? "cancelled" : "expired";
-}
-
-function sessionKey(providerSessionId: ProviderSessionId): string {
-  return String(providerSessionId);
 }
 
 function sessionScopedArtifactThreadId(
@@ -783,9 +787,6 @@ export const layerWithOptions = (
           { discard: true },
         );
       });
-
-      const cancelIdleFiber = (fiber: Fiber.Fiber<void, never> | null) =>
-        fiber === null ? Effect.void : Fiber.interrupt(fiber).pipe(Effect.ignore);
 
       const writeProviderSessionEvents = Effect.fn(
         "ProviderSessionManager.writeProviderSessionEvents",
@@ -2448,19 +2449,6 @@ export const layerWithOptions = (
         }).pipe(logReleaseFailure(providerSessionId));
       });
 
-      const observeActivity = (
-        providerSessionId: ProviderSessionId,
-        activity: Effect.Effect<void, ProviderSessionActivityError>,
-      ) =>
-        activity.pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("orchestration-v2.driver-session.activity-failed", {
-              providerSessionId,
-              cause,
-            }),
-          ),
-        );
-
       const makeEventSubscription = Effect.fn("ProviderSessionManager.makeEventSubscription")(
         function* (
           subscribers: Ref.Ref<
@@ -3197,6 +3185,18 @@ export const layerWithOptions = (
 
       return ProviderSessionManagerV2.of({
         shutdown,
+        compactIdleThread: yield* makeIdleCompactionSession({
+          registry,
+          mcpSessionRegistry,
+          mcpSessions,
+          clearMcpSession,
+          idAllocator,
+          installationGate,
+          sessionOpen,
+          configureMcp: options.configureMcp !== false,
+          liveSessions: Ref.get(sessions),
+          touch: (id) => observeActivity(id, touchActivity(id)),
+        }),
         open: (input) =>
           sessionOpen.withLock(
             input.providerSessionId,

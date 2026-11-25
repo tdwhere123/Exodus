@@ -1,4 +1,4 @@
-import { ProviderInstanceId, ThreadId } from "@exodus/contracts";
+import { ProviderInstanceId, ThreadId, type RunId } from "@exodus/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -20,6 +20,7 @@ export interface McpCredentialRequest {
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
   readonly execution?: McpProviderSession.ExecutionRunIdentity;
+  readonly maintenanceOperationId?: string;
   /** False omits the preview capability wherever the token is honored. Defaults to full access. */
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
@@ -43,6 +44,20 @@ export interface McpSessionRegistryShape {
     caller: McpInvocationContext.McpThreadCaller,
     requestedSteerAssemblyIds: readonly string[] | undefined,
     authorize: (assemblyIds: readonly string[]) => Effect.Effect<boolean>,
+  ) => Effect.Effect<boolean>;
+  readonly armMaintenance?: (
+    providerSessionId: string,
+    settledRunId: RunId,
+    operationId: string,
+  ) => Effect.Effect<boolean>;
+  readonly revokeMaintenance?: (
+    providerSessionId: string,
+    operationId: string,
+  ) => Effect.Effect<void>;
+  readonly authorizeMaintenance?: (
+    caller: McpInvocationContext.McpThreadCaller,
+    operationId: string,
+    authorize: Effect.Effect<boolean>,
   ) => Effect.Effect<boolean>;
   readonly getExecutionContext?: (
     caller: McpInvocationContext.McpThreadCaller,
@@ -84,6 +99,7 @@ interface CredentialRecord {
   /** Set when a request finds the token idle; only `touch` clears it, whatever the clocks do. */
   readonly expired: boolean;
   readonly context?: RunContext;
+  readonly maintenanceOperationId?: string | undefined;
 }
 
 interface RegistryState {
@@ -118,18 +134,82 @@ const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
     ? "127.0.0.1"
     : NetAddress.formatUrlHostString(NetAddress.formatIp(address));
 
-const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
-  options: McpSessionRegistryOptions = {},
-) {
-  const random = yield* SecureRandom.SecureRandom;
-  const digest = yield* Digest.Digest;
-  const environment = yield* ServerEnvironment.ServerEnvironment;
-  const environmentId = yield* environment.getEnvironmentId;
-  const httpServer = yield* HttpServer.HttpServer;
-  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-  const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
-  const { now } = options;
-  const currentAliveMark: Effect.Effect<AliveMark> = now
+const matching = (record: CredentialRecord, caller: McpInvocationContext.McpThreadCaller) =>
+  record.scope.thread.providerSessionId === caller.providerSessionId &&
+  caller.execution !== undefined &&
+  record.scope.thread.execution?.runId === caller.execution.runId &&
+  record.scope.thread.execution.bindingId === caller.execution.bindingId &&
+  record.scope.thread.execution.bindingGeneration === caller.execution.bindingGeneration;
+
+function makeMaintenancePermits(
+  state: SynchronizedRef.SynchronizedRef<RegistryState>,
+): Pick<McpSessionRegistryShape, "armMaintenance" | "revokeMaintenance" | "authorizeMaintenance"> {
+  return {
+    armMaintenance: Effect.fn("McpSessionRegistry.armMaintenance")(
+      (providerSessionId, settledRunId, operationId) =>
+        SynchronizedRef.modify(state, (current) => {
+          const record = Array.from(current.records.values()).find(
+            (value) =>
+              value.purpose === "barrier" &&
+              !value.expired &&
+              value.scope.thread.providerSessionId === providerSessionId &&
+              value.scope.thread.execution?.runId === settledRunId,
+          );
+          if (
+            record === undefined ||
+            record.maintenanceOperationId !== undefined ||
+            record.context?.active === true
+          )
+            return [false, current] as const;
+          return [
+            true,
+            {
+              records: new Map(current.records).set(record.tokenHash, {
+                ...record,
+                maintenanceOperationId: operationId,
+              }),
+            },
+          ] as const;
+        }),
+    ),
+    revokeMaintenance: Effect.fn("McpSessionRegistry.revokeMaintenance")(
+      (providerSessionId, operationId) =>
+        SynchronizedRef.update(state, (current) => {
+          const record = Array.from(current.records.values()).find(
+            (value) =>
+              value.purpose === "barrier" &&
+              value.scope.thread.providerSessionId === providerSessionId &&
+              value.maintenanceOperationId === operationId,
+          );
+          if (record === undefined) return current;
+          return {
+            records: new Map(current.records).set(record.tokenHash, {
+              ...record,
+              maintenanceOperationId: undefined,
+            }),
+          };
+        }),
+    ),
+    authorizeMaintenance: Effect.fn("McpSessionRegistry.authorizeMaintenance")(
+      (caller, operationId, authorize) =>
+        SynchronizedRef.modifyEffect(state, (current) => {
+          const armed = Array.from(current.records.values()).some(
+            (record) =>
+              record.purpose === "barrier" &&
+              !record.expired &&
+              record.maintenanceOperationId === operationId &&
+              matching(record, caller),
+          );
+          return (armed ? authorize : Effect.succeed(false)).pipe(
+            Effect.map((allowed) => [allowed, current] as const),
+          );
+        }),
+    ),
+  };
+}
+
+const aliveMark = (now: McpSessionRegistryOptions["now"]): Effect.Effect<AliveMark> =>
+  now
     ? Effect.sync(() => {
         const timestamp = now();
         return { wallMs: timestamp, monotonicMs: timestamp };
@@ -140,6 +220,18 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           Effect.map((nanos) => Number(nanos / 1_000_000n)),
         ),
       });
+
+const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
+  options: McpSessionRegistryOptions = {},
+) {
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const environmentId = yield* environment.getEnvironmentId;
+  const httpServer = yield* HttpServer.HttpServer;
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
+  const currentAliveMark = aliveMark(options.now);
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
   const endpoint = NetAddress.isInetAddress(httpServer.address)
     ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
@@ -151,13 +243,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     digest
       .digest(Digest.sha256, new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
-
-  const matching = (record: CredentialRecord, caller: McpInvocationContext.McpThreadCaller) =>
-    record.scope.thread.providerSessionId === caller.providerSessionId &&
-    caller.execution !== undefined &&
-    record.scope.thread.execution?.runId === caller.execution.runId &&
-    record.scope.thread.execution.bindingId === caller.execution.bindingId &&
-    record.scope.thread.execution.bindingGeneration === caller.execution.bindingGeneration;
 
   const setContext = Effect.fn("McpSessionRegistry.setExecutionContext")(function* (
     caller: McpInvocationContext.McpThreadCaller,
@@ -263,9 +348,16 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
         const record = { scope, lastAlive: issuedAlive, expired: false };
-        next.set(tokenHash, { ...record, tokenHash, purpose: "mcp" });
+        if (request.maintenanceOperationId === undefined) {
+          next.set(tokenHash, { ...record, tokenHash, purpose: "mcp" });
+        }
         if (barrier !== undefined) {
-          next.set(barrier.hash, { ...record, tokenHash: barrier.hash, purpose: "barrier" });
+          next.set(barrier.hash, {
+            ...record,
+            tokenHash: barrier.hash,
+            purpose: "barrier",
+            maintenanceOperationId: request.maintenanceOperationId,
+          });
         }
         return { records: next };
       });
@@ -377,7 +469,12 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
             (record) => record.purpose === "barrier" && !record.expired && matching(record, caller),
           );
           const context = record?.context;
-          if (context?.active !== true || !context.acked) return Effect.succeed([false, current]);
+          if (
+            record?.maintenanceOperationId !== undefined ||
+            context?.active !== true ||
+            !context.acked
+          )
+            return Effect.succeed([false, current]);
           const assemblyIds =
             requestedSteerAssemblyIds === undefined
               ? []
@@ -388,6 +485,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           return authorize(assemblyIds).pipe(Effect.map((allowed) => [allowed, current] as const));
         }),
     ),
+    ...makeMaintenancePermits(state),
     getExecutionContext,
     acknowledgeExecutionContext: Effect.fn("McpSessionRegistry.acknowledgeExecutionContext")(
       (caller, deliveryId) =>

@@ -81,6 +81,9 @@ const loopbackOptions = new Map([mcp.href,
   new URL(${JSON.stringify(EXECUTION_CONTEXT_ACK_PATH)}, mcp).href,
 ].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
+let promptCache;
+const idleCompaction = new AsyncLocalStorage();
+const maintenanceAtStartup = takeProcessEnv("EXODUS_PI_MAINTENANCE_OPERATION_ID");
 
 async function permit(url, signal, body) {
   const timeout = signalTimeout(5_000);
@@ -119,6 +122,7 @@ async function guardedFetch(input, init) {
 }
 
 async function withManualCompactionContext(instructions, signal) {
+  if (idleCompaction.getStore() !== undefined) return instructions;
   const request = (path, deliveryId) => guardedFetch(new URL(path, mcp), {
     method: "POST",
     headers: { authorization: mcpAuthorization, "content-type": "application/json" },
@@ -296,6 +300,13 @@ const guard = Object.freeze({
   },
   async permit(signal, assemblies) {
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
+    const maintenance = idleCompaction.getStore();
+    if (maintenance !== undefined) {
+      if (Date.now() >= maintenance.cacheExpiresAtMs) throw new Error("The Pi idle cache window closed.");
+      return permit(endpoint, signal, JSON.stringify({
+        phase: "maintenance", operationId: maintenance.operationId,
+      }));
+    }
     const pending = assemblies?.filter(({ id }) => id !== undefined);
     const body = pending === undefined
       ? { phase: "authorize" }
@@ -322,6 +333,62 @@ const guard = Object.freeze({
     bridgeReady = true;
   },
   bridgeToken: () => context.mcpToken,
+  isMaintenanceSession: () => maintenanceAtStartup !== undefined,
+  notePromptCache(sessionId, model, ttlMs) {
+    promptCache = { sessionId, provider: model.provider, modelId: model.id, ttlMs, startedAtMs: Date.now(), winner: undefined };
+  },
+  promptCacheFor(session) {
+    const { sessionId, model } = session;
+    if (promptCache?.sessionId !== sessionId ||
+        promptCache.provider !== model?.provider || promptCache.modelId !== model?.id) return undefined;
+    const { ttlMs, startedAtMs } = promptCache;
+    return { ttlMs, startedAtMs };
+  },
+  compactionReserveFor(session) {
+    try {
+      return session.settingsManager.getCompactionReserveTokens(session.model);
+    } catch {
+      return undefined;
+    }
+  },
+  async claimIdleCacheWarm(sessionId) {
+    const cache = promptCache;
+    if (cache?.sessionId !== sessionId || cache.winner === "maintenance") return false;
+    try {
+      await permit(endpoint, undefined, '{"phase":"authorize"}');
+    } catch {
+      return false;
+    }
+    if (cache !== promptCache || cache.winner === "maintenance") return false;
+    cache.winner = "warming";
+    return true;
+  },
+  isIdleCompaction: () => idleCompaction.getStore() !== undefined,
+  withRpcCompaction(command, session, compact) {
+    const claim = command.exodusMaintenance;
+    if (claim === undefined) {
+      return guard.withCompactionAssembly(command.assemblyId, compact);
+    }
+    const manager = session.sessionManager;
+    const cache = promptCache?.sessionId === manager.getSessionId() ? promptCache : undefined;
+    if (typeof claim.operationId !== "string" || !claim.operationId ||
+        !Number.isSafeInteger(claim.cacheExpiresAtMs) || Date.now() >= claim.cacheExpiresAtMs ||
+        (maintenanceAtStartup !== undefined && claim.operationId !== maintenanceAtStartup) ||
+        manager.getLeafId() !== claim.previousLeafId ||
+        session.isStreaming || session.isCompacting || session.pendingMessageCount !== 0 ||
+        cache?.winner !== undefined ||
+        manager.getEntries().some((entry) => entry.type === "custom" &&
+          entry.customType === "exodus_idle_compaction" && entry.data === context.runId)) {
+      return { exodusSkipped: true };
+    }
+    if (cache !== undefined) cache.winner = "maintenance";
+    manager.appendCustomEntry("exodus_idle_compaction", context.runId);
+    return idleCompaction.run({
+      operationId: claim.operationId,
+      cacheExpiresAtMs: claim.cacheExpiresAtMs,
+      modelRequestStarted: false,
+    }, compact);
+  },
   withPromptContext(framing, assemblyId, send) {
     const assembly = assemblyId === undefined ? undefined : { id: assemblyId };
     return promptContext.run({ framing, assembly }, send);
@@ -363,7 +430,17 @@ const guard = Object.freeze({
     if (!bridgeReady || !Object.hasOwn(modelApiPaths, model.api) || model.provider + "/" + model.id !== context.model) {
       throw new Error("Pi execution does not permit this model or transport.");
     }
-    return { ...options, reasoning: context.effort === "off" ? undefined : context.effort, fetch: guardedFetch };
+    const maintenance = idleCompaction.getStore();
+    if (maintenance !== undefined) {
+      if (maintenance.modelRequestStarted) throw new Error("Pi idle compaction already requested a summary.");
+      maintenance.modelRequestStarted = true;
+    }
+    return {
+      ...options,
+      ...(maintenance === undefined ? {} : { maxRetries: 0 }),
+      reasoning: context.effort === "off" ? undefined : context.effort,
+      fetch: guardedFetch,
+    };
   },
   skillPath(path) {
     return skillPaths.has(path) && realpathSync(path, { throwIfNoEntry: false }) === path;
@@ -425,6 +502,13 @@ const codingAgent = (source) => {
     "updateSkillsFromPaths(skillPaths,metadataByPath){skillPaths=skillPaths.filter(globalThis.__exodusTransportGuard.skillPath);let skillsResult;");
   patched = patchPromptFraming(patched);
   patched = patchAssemblyTracking(patched);
+  // Observe the exact request options that Pi passes to its own cache warmer.
+  patched = replaceOnce(patched,
+    "options2?.sessionId===sessionManager.getSessionId()&&cacheWarmer.start({model:model2,context,options:requestOptions},cacheContextIsCurrent(model2))",
+    "options2?.sessionId===sessionManager.getSessionId()&&(globalThis.__exodusTransportGuard.notePromptCache(sessionManager.getSessionId(),model2,getPromptCacheTtlMs(model2,requestOptions)),cacheWarmer.start({model:model2,context,options:requestOptions},cacheContextIsCurrent(model2)))");
+  patched = replaceOnce(patched,
+    'case"get_state":{let state2={model:session.model,',
+    'case"get_state":{let state2={model:session.model,exodusSessionLeafId:session.sessionManager.getLeafId(),exodusPromptCache:globalThis.__exodusTransportGuard.promptCacheFor(session),exodusCompactionReserveTokens:globalThis.__exodusTransportGuard.compactionReserveFor(session),');
   // A standalone native /compact starts without before_agent_start. Assemble its
   // instructions before acknowledging this Run; automatic compaction uses the agent turn's ack.
   return replaceOnce(patched,
@@ -466,7 +550,7 @@ function patchAssemblyTracking(source) {
     'globalThis.__exodusTransportGuard.inheritSummaryAssemblies(buildSummarizationContext(promptText),llmMessages),completionOptions,streamFn,retry,callbacks)');
   return replaceOnce(patched,
     'await session.compact(command.customInstructions)',
-    'await globalThis.__exodusTransportGuard.withCompactionAssembly(command.assemblyId,()=>session.compact(command.customInstructions))');
+    'await globalThis.__exodusTransportGuard.withRpcCompaction(command,session,()=>session.compact(command.customInstructions))');
 }
 const codex = (source) => replaceOnce(
   replaceOnce(source,
@@ -489,5 +573,7 @@ registerHooks({
 });
 
 // Refuse to initialize Pi or its extensions until the Run credential works.
-await permit(new URL(${JSON.stringify(EXECUTION_BOOTSTRAP_PATH)}, endpoint));
+await permit(new URL(${JSON.stringify(EXECUTION_BOOTSTRAP_PATH)}, endpoint), undefined,
+  maintenanceAtStartup === undefined ? undefined :
+    JSON.stringify({ phase: "maintenance", operationId: maintenanceAtStartup }));
 `;

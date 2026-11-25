@@ -1,0 +1,28 @@
+import type { OrchestrationV2ProviderThread, RunId } from "@exodus/contracts";
+import type * as DateTime from "effect/DateTime";
+import type * as Effect from "effect/Effect";
+
+interface MaintenanceCompactionInput {
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly settledRunId: RunId;
+  readonly operationId: string;
+  readonly cacheExpiresAtMs: number;
+}
+
+export type MaintenanceCompactionOutcome =
+  | {
+      readonly status: "completed";
+      readonly sessionFile: string;
+      readonly entryId: string;
+      readonly firstKeptEntryId: string | null;
+      readonly summaryText: string;
+      readonly beforeTokenCount: number;
+      readonly afterTokenCount: number | null;
+      readonly coveredUserEntryIds: readonly string[];
+      readonly completedAt: DateTime.Utc;
+    }
+  | { readonly status: "skipped" | "cancelled" | "failed" | "unknown"; readonly reason: string };
+
+export type CompactIdle = (
+  input: MaintenanceCompactionInput,
+) => Effect.Effect<MaintenanceCompactionOutcome>;

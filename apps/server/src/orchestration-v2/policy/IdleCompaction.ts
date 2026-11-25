@@ -1,7 +1,9 @@
 import { isListedThreadLineage, type OrchestrationV2ThreadProjection } from "@exodus/contracts";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
+import { modelSelectionsEqual } from "@exodus/shared/model";
 import { derivePendingBackgroundWork } from "@exodus/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
+import { isActiveRun } from "./CommandPolicy.ts";
 
 // Start this long before the cache expires: enough for the session to resume
 // and send the compaction while the cache is still warm.
@@ -52,9 +54,21 @@ export function idleCompactionWindow(
 } | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
   if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
+  if (thread.queuePause !== undefined) return null;
   if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
     return null;
   if (!isListedThreadLineage(thread.lineage)) return null;
+  if (
+    runs.some(
+      (run) =>
+        run.status === "queued" ||
+        isActiveRun(run) ||
+        (run.delegatedCompletion?.disposition === "open" &&
+          run.delegatedCompletion.delivery !== null &&
+          !messages.some((message) => message.id === run.delegatedCompletion?.delivery?.messageId)),
+    )
+  )
+    return null;
   // A removed or steered queued message leaves a cancelled run that never started.
   const latestRun = runs
     .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
@@ -64,7 +78,6 @@ export function idleCompactionWindow(
     );
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
-  // Never compact a compaction, so one idle spell compacts at most once.
   if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
   if (
     runtimeRequests.some((request) => request.status === "pending") ||
@@ -95,11 +108,18 @@ export function idleCompactionWindow(
     providerThread?.driver !== "pi" ||
     providerThread.id !== latestRun.providerThreadId ||
     providerThread.providerInstanceId !== thread.providerInstanceId ||
-    latestRun.providerInstanceId !== thread.providerInstanceId
+    latestRun.providerInstanceId !== thread.providerInstanceId ||
+    !modelSelectionsEqual(thread.modelSelection, latestRun.modelSelection)
   )
     return null;
   const usages = providerTurns
-    .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
+    .filter(
+      (turn) =>
+        turn.providerThreadId === providerThread.id &&
+        turn.nodeId === latestRun.rootNodeId &&
+        turn.status === "completed" &&
+        turn.tokenUsage !== undefined,
+    )
     .map((turn) => turn.tokenUsage!)
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
   const latestUsage = usages[0];

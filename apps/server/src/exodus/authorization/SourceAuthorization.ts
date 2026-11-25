@@ -298,6 +298,11 @@ type ExecutionCredential = {
   readonly execution?: ExecutionRunIdentity;
 };
 
+type MaintenanceCredential = ExecutionCredential & {
+  readonly execution: ExecutionRunIdentity;
+  readonly maintenanceOperationId: string;
+};
+
 const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecution")(function* (
   { threadId, providerInstanceId, execution }: ExecutionCredential,
   isScratchProject: ScratchProjectCheck,
@@ -342,6 +347,53 @@ const authorizeExecution = Effect.fn("ExodusSourceAuthorization.authorizeExecuti
     : yield* authorizeGrant(caller.botId, caller.projectId);
 });
 
+const authorizeMaintenance = Effect.fn("ExodusSourceAuthorization.authorizeMaintenance")(function* (
+  { threadId, providerInstanceId, execution, maintenanceOperationId }: MaintenanceCredential,
+  isScratchProject: ScratchProjectCheck,
+) {
+  if (providerInstanceId === undefined || maintenanceOperationId.length === 0) {
+    return deny("binding_invalidated");
+  }
+  const active = requireLiveCaller(yield* loadLiveCallerByThread(threadId));
+  if (!active.ok) return active.decision;
+  const { caller } = active;
+  if (
+    caller.bindingId !== execution.bindingId ||
+    caller.generation !== execution.bindingGeneration
+  ) {
+    return deny("binding_invalidated");
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [run] = yield* sql<{ readonly run_id: string }>`
+    SELECT run.run_id
+    FROM orchestration_v2_projection_runs AS run
+    JOIN exodus_execution_snapshots AS snapshot ON snapshot.run_id = run.run_id
+    JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+    WHERE run.run_id = ${execution.runId}
+      AND run.thread_id = ${threadId}
+      AND run.status = 'completed' AND run.completed_at IS NOT NULL
+      AND thread.deleted_at IS NULL AND thread.archived_at IS NULL
+      AND snapshot.binding_id = ${execution.bindingId}
+      AND snapshot.binding_generation = ${execution.bindingGeneration}
+      AND snapshot.thread_id = ${threadId}
+      AND json_extract(snapshot.snapshot_json, '$.projectId') IS ${caller.projectId}
+      AND run.provider_instance_id = ${providerInstanceId}
+      AND json_extract(snapshot.snapshot_json, '$.modelSelection.instanceId') = ${providerInstanceId}
+      AND NOT EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs AS contender
+        WHERE contender.thread_id = run.thread_id
+          AND (contender.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+            OR (contender.ordinal > run.ordinal
+              AND (contender.status <> 'cancelled'
+                OR json_extract(contender.payload_json, '$.startedAt') IS NOT NULL)))
+      )
+  `;
+  if (run === undefined) return deny("binding_invalidated");
+  return caller.projectId === null
+    ? yield* authorizeScratchBinding(threadId, isScratchProject)
+    : yield* authorizeGrant(caller.botId, caller.projectId);
+});
+
 export class SourceAuthorization extends Context.Service<
   SourceAuthorization,
   {
@@ -360,6 +412,9 @@ export class SourceAuthorization extends Context.Service<
     ) => Effect.Effect<AuthorizationDecision, InternalFault>;
     readonly authorizeExecution: (
       credential: ExecutionCredential,
+    ) => Effect.Effect<AuthorizationDecision, InternalFault>;
+    readonly authorizeMaintenance?: (
+      credential: MaintenanceCredential,
     ) => Effect.Effect<AuthorizationDecision, InternalFault>;
     readonly readAuthorizedToolIds: (
       credential: ExecutionCredential & { readonly execution: ExecutionRunIdentity },
@@ -402,6 +457,9 @@ const make = Effect.gen(function* () {
     ),
     authorizeExecution: Effect.fn("SourceAuthorization.authorizeExecution")((credential) =>
       run(authorizeExecution(credential, isScratchProject)).pipe(NodeSqliteClient.readOnly),
+    ),
+    authorizeMaintenance: Effect.fn("SourceAuthorization.authorizeMaintenance")((credential) =>
+      run(authorizeMaintenance(credential, isScratchProject)).pipe(NodeSqliteClient.readOnly),
     ),
     readAuthorizedToolIds: Effect.fn("SourceAuthorization.readAuthorizedToolIds")((credential) =>
       run(

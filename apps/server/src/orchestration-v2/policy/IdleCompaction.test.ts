@@ -26,6 +26,8 @@ import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as IdleCompactionService from "../reactions/IdleCompactionService.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
+import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 
 import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
 
@@ -37,6 +39,18 @@ const runId = RunId.make("run-1");
 const instanceId = ProviderInstanceId.make("pi");
 const providerThreadId = ProviderThreadId.make("provider-thread");
 const modelSelection = { instanceId, model: "pi-default" };
+
+const maintenanceSessions = (compact: (run: RunId) => void) =>
+  Layer.merge(
+    ThreadCommandExecutor.layer,
+    Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+      compactIdleThread: ({ settledRunId }) =>
+        Effect.sync(() => {
+          compact(settledRunId);
+          return { status: "skipped", reason: "No session in policy fixture." } as const;
+        }),
+    }),
+  );
 
 function records(
   usage: {
@@ -348,6 +362,7 @@ describe("IdleCompactionService", () => {
           },
         });
         const dependencies = Layer.mergeAll(
+          maintenanceSessions(() => dispatches++),
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.make({
               id: EventId.make("idle-completed"),
@@ -357,11 +372,6 @@ describe("IdleCompactionService", () => {
               occurredAt: at(),
               payload: data.runs[0]!,
             }),
-            dispatch: () =>
-              Effect.sync(() => {
-                dispatches++;
-                return { sequence: 1, storedEvents: [] };
-              }),
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getThread: () => Effect.succeed(data.thread),
@@ -400,7 +410,7 @@ describe("IdleCompactionService", () => {
           yield* service.start();
           yield* Deferred.await(done);
         }).pipe(Effect.provide(dependencies), Effect.withTracer(tracer));
-        expect(historyReads).toBe(test.reads);
+        expect(historyReads).toBe(test.reads * 2);
         expect(dispatches).toBe(test.reads);
       });
     },
@@ -441,6 +451,7 @@ describe("IdleCompactionService", () => {
           },
         });
         const dependencies = Layer.mergeAll(
+          maintenanceSessions(() => dispatches++),
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.make({
               id: EventId.make("idle-completed"),
@@ -450,11 +461,6 @@ describe("IdleCompactionService", () => {
               occurredAt: at(),
               payload: data.runs[0]!,
             }),
-            dispatch: () =>
-              Effect.sync(() => {
-                dispatches++;
-                return { sequence: 1, storedEvents: [] };
-              }),
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getThread: () => Effect.succeed(data.thread),
@@ -532,16 +538,14 @@ describe("IdleCompactionService", () => {
       const dispatched: Array<string> = [];
       const streamDone = yield* Deferred.make<void>();
       const dependencies = Layer.mergeAll(
+        maintenanceSessions((run) => dispatched.push(run)),
         Layer.mock(Orchestrator.OrchestratorV2)({
           // A delegated completion on the earlier run lands after the later run completed.
-          streamDomainEvents: Stream.make(completed(laterRun), completed(earlierRun)).pipe(
-            Stream.ensuring(Deferred.succeed(streamDone, undefined)),
-          ),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command.commandId);
-              return { sequence: 1, storedEvents: [] };
-            }),
+          streamDomainEvents: Stream.make(
+            completed(laterRun),
+            completed(laterRun),
+            completed(earlierRun),
+          ).pipe(Stream.ensuring(Deferred.succeed(streamDone, undefined))),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThread: () => Effect.succeed(data.thread),
@@ -568,7 +572,7 @@ describe("IdleCompactionService", () => {
         yield* Deferred.await(streamDone);
         yield* TestClock.adjust(9 * MINUTE_MS);
       }).pipe(Effect.provide(dependencies));
-      expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
+      expect(dispatched).toEqual([laterRunId]);
     }),
   );
 });

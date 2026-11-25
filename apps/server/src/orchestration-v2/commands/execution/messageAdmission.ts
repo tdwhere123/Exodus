@@ -23,7 +23,6 @@ import * as Option from "effect/Option";
 import {
   type CommandPolicyV2,
   goalCommandStopsActiveRun,
-  isActiveRun,
   isNativeMaintenanceCommand,
 } from "../../policy/CommandPolicy.ts";
 import {
@@ -104,26 +103,19 @@ export function makeMessageAdmission({
     command: MessageDispatchCommand,
     events: CommandDispatchContext["events"],
   ) {
-    // An idle compaction reads in full to check delegated results from older runs.
-    let projection = yield* getProjectionWithPendingEvents(
-      command.threadId,
-      events,
-      command.idleCompaction === undefined
-        ? {
-            keepRunIds: [
-              command.manualContinuationOfRunId,
-              command.restartContinuationOfRunId,
-              command.usageLimitContinuationOfRunId,
-              command.steerFollowUpOfRunId,
-              ...(command.dispatchMode.type === "steer_active" ||
-              command.dispatchMode.type === "restart_active"
-                ? [command.dispatchMode.targetRunId]
-                : []),
-            ].flatMap((runId) => (runId === undefined ? [] : [runId])),
-            keepMessageId: command.messageId,
-          }
-        : undefined,
-    );
+    let projection = yield* getProjectionWithPendingEvents(command.threadId, events, {
+      keepRunIds: [
+        command.manualContinuationOfRunId,
+        command.restartContinuationOfRunId,
+        command.usageLimitContinuationOfRunId,
+        command.steerFollowUpOfRunId,
+        ...(command.dispatchMode.type === "steer_active" ||
+        command.dispatchMode.type === "restart_active"
+          ? [command.dispatchMode.targetRunId]
+          : []),
+      ].flatMap((runId) => (runId === undefined ? [] : [runId])),
+      keepMessageId: command.messageId,
+    });
     if (command.steerFollowUpOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
       if (
@@ -272,21 +264,8 @@ export function makeMessageAdmission({
       }
     }
 
-    // The service checked idleness before this command; a run or a delegated result that landed
-    // since makes the thread busy, and that turn refreshes the cache anyway.
-    if (
-      command.idleCompaction === "beforeCacheExpires" &&
-      projection.runs.some(
-        (run) =>
-          run.status === "queued" ||
-          isActiveRun(run) ||
-          (run.delegatedCompletion?.disposition === "open" &&
-            run.delegatedCompletion.delivery !== null &&
-            !projection.messages.some(
-              (message) => message.id === run.delegatedCompletion?.delivery?.messageId,
-            )),
-      )
-    ) {
+    // Previously queued maintenance commands can still be replayed from a receipt.
+    if (command.idleCompaction === "beforeCacheExpires") {
       yield* emit(
         events,
         command,

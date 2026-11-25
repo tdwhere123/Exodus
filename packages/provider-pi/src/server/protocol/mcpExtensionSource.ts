@@ -279,7 +279,13 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const endpoint = env(URL_ENV);
   const requiresGuard = env(REQUIRE_GUARD_ENV) === "1";
   const guard = (globalThis as typeof globalThis & {
-    __exodusTransportGuard?: { enableBridge(token: string): void; bridgeToken(): string };
+    __exodusTransportGuard?: {
+      enableBridge(token: string): void;
+      bridgeToken(): string;
+      claimIdleCacheWarm?(sessionId: string): Promise<boolean>;
+      isIdleCompaction?(): boolean;
+      isMaintenanceSession?(): boolean;
+    };
   }).__exodusTransportGuard;
   const token = guard?.bridgeToken() ?? env(TOKEN_ENV);
   if (requiresGuard && !guard) {
@@ -296,6 +302,36 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const ceiling = env(TOOL_CEILING_ENV);
   const allowedToolIds = ceiling === undefined ? undefined : new Set<string>(JSON.parse(ceiling));
   const allows = (name: string) => allowedToolIds === undefined || isToolAllowed(allowedToolIds, name);
+
+  pi.on("cache_warming_decision", async (event, ctx) => {
+    if (
+      event.action === "warm" &&
+      ctx.isIdle() &&
+      (await guard?.claimIdleCacheWarm?.(ctx.sessionManager.getSessionId())) === false
+    ) {
+      return { action: "stop" };
+    }
+  });
+  pi.on("session_before_compact", ({ preparation }) => {
+    if (
+      guard?.isIdleCompaction?.() &&
+      preparation.isSplitTurn &&
+      preparation.turnPrefixMessages.length > 0 &&
+      preparation.messagesToSummarize.length > 0
+    ) {
+      // Keep Pi's cut and file coverage. Send one checkpoint for both portions of the history.
+      preparation.messagesToSummarize = [
+        ...preparation.messagesToSummarize,
+        ...preparation.turnPrefixMessages,
+      ];
+      preparation.turnPrefixMessages = [];
+      preparation.isSplitTurn = false;
+    }
+  });
+  if (guard?.isMaintenanceSession?.() && token !== undefined) {
+    guard.enableBridge(token);
+    return;
+  }
 
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
