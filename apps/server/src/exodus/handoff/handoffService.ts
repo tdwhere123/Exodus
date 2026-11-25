@@ -24,7 +24,7 @@ import {
 import type { ContextReferenceMaterial } from "../context/contextMaterial.ts";
 import { authorizePinnedSource, authorizeSummaryOriginBinding } from "../context/dynamicContext.ts";
 import { readObservationEventBody } from "../observation/observationSourceReader.ts";
-import { lookupFormalSource, openSourceReader } from "../sources/SourceReader.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { mainMessageDigest, mainMessageSourceId } from "../sources/mainMessageSources.ts";
 import { readHandoffIntents, type PreparedHandoff } from "./handoffEvidence.ts";
 import {
@@ -120,17 +120,15 @@ const readThreadMessageBodyPage = Effect.fn("SegmentHandoff.readThreadMessagePag
   }
   const [row] = yield* sql<{
     readonly text: string;
-    readonly role: string;
-    readonly status: string | null;
   }>`
-    SELECT json_extract(m.payload_json, '$.text') AS text, m.role, b.status
+    SELECT json_extract(m.payload_json, '$.text') AS text
     FROM orchestration_v2_projection_messages AS m
-    LEFT JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id
+    JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id AND b.status = 'valid'
     WHERE m.thread_id = ${source.locator.threadId} AND m.message_id = ${source.locator.messageId}
       AND m.streaming = 0 AND json_type(m.payload_json, '$.text') = 'text'
       AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND ${MAX_VERIFIED_REFERENCE_CHARS}
   `.pipe(Effect.orDie);
-  if (row === undefined || (row.role === "assistant" && row.status !== "valid")) {
+  if (row === undefined) {
     return { kind: "not_found" } as const;
   }
   if (source.digest !== mainMessageDigest(row.text)) {
@@ -258,12 +256,11 @@ const previewSource = Effect.fn("SegmentHandoff.previewSource")(function* (
   caller: ExecutionCallerContext,
   authorization: Authorization,
   source: SourceRevisionRef,
-  derivedFromBot = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql
     .withTransaction(
-      authorizePinnedSource(caller, authorization, source, true, derivedFromBot).pipe(
+      authorizePinnedSource(caller, authorization, source, true).pipe(
         Effect.flatMap((preview) => Effect.fail({ _tag: "preview_rollback", preview } as const)),
       ),
     )
@@ -326,7 +323,7 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
     }
     const pinned = [];
     for (const source of record.constituentSources) {
-      const live = yield* previewSource(caller, authorization, source, true);
+      const live = yield* previewSource(caller, authorization, source);
       if (typeof live === "string") {
         excluded.push({ source, reason: live });
         summaryDroppedReason ??= live;
@@ -422,47 +419,34 @@ const readAuthorizedFormalSource = Effect.fn("SegmentHandoff.readAuthorizedForma
     return yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          const reader = yield* openSourceReader({
+          const authorized = yield* authorizePinnedSource(
             caller,
-            readBodyPage: (source, range) =>
-              readFormalSourceBodyPage(sql, fsOpt, pathOpt, source, range),
-          }).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(SourceAuthorization, authorization),
-          );
-          const page = yield* reader.read({
-            sourceRef: planned.sourceId,
-            revision: planned.revision,
-            cursor: null,
-            limit: MAX_VERIFIED_REFERENCE_CHARS,
-          });
-          let preview: PreviewResult;
-          if (page.kind === "page") {
-            preview =
-              page.nextCursor !== null
-                ? { ok: false, reason: "source_unavailable", live }
-                : { ok: true, text: page.text, source: live };
-          } else if (page.kind === "unauthorized") {
-            const auth = yield* authorization.authorizeSourceRead(caller, live);
-            preview = {
+            authorization,
+            planned,
+            true,
+          ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          if (typeof authorized === "string") {
+            const preview: PreviewResult = {
               ok: false,
-              reason: auth.decision === "deny" ? auth.reason : "source_unavailable",
+              reason: authorized,
               authDenied: true,
               live,
             };
-          } else if (page.kind === "deleted") {
-            preview = { ok: false, reason: "deleted", live };
-          } else if (page.kind === "revision_mismatch") {
-            const current = yield* lookupFormalSource(planned.sourceId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            );
-            preview =
-              current?.revision === planned.revision
-                ? { ok: false, reason: "digest_mismatch", live }
-                : { ok: false, reason: "revision_mismatch", live: current ?? live };
-          } else {
-            preview = { ok: false, reason: "source_unavailable", live };
+            return yield* Effect.fail({ _tag: "preview_rollback", preview } as const);
           }
+          const page = yield* readFormalSourceBodyPage(sql, fsOpt, pathOpt, authorized, {
+            offset: 0,
+            limit: MAX_VERIFIED_REFERENCE_CHARS,
+          });
+          const preview: PreviewResult =
+            page.kind === "page" && !page.hasMore
+              ? { ok: true, text: page.text, source: authorized }
+              : {
+                  ok: false,
+                  reason:
+                    page.kind === "revision_mismatch" ? "digest_mismatch" : "source_unavailable",
+                  live: authorized,
+                };
           return yield* Effect.fail({ _tag: "preview_rollback", preview } as const);
         }),
       )
@@ -540,13 +524,9 @@ const verifyForkCrossConversationCompaction = Effect.fn("SegmentHandoff.verifyFo
           }
           if (allowed) {
             for (const source of plan.constituentSources) {
-              const live = yield* authorizePinnedSource(
-                caller,
-                authorization,
-                source,
-                true,
-                true,
-              ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+              const live = yield* authorizePinnedSource(caller, authorization, source, true).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              );
               if (typeof live === "string") {
                 allowed = false;
                 break;

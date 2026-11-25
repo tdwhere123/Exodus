@@ -24,10 +24,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { readBotById } from "../bots/botStore.ts";
+import { authorizePinnedSource } from "../context/dynamicContext.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { mainMessageDigest } from "../sources/mainMessageSources.ts";
 import {
   type ForkBindingRow,
+  readFailedNativeForkTransferInTx,
   readForkAndBindingInTx,
   readOriginBindingInTx,
   readOriginConversationMetaInTx,
@@ -77,13 +79,9 @@ const previewSourceRead = Effect.fn("ExodusForkBringBack.previewSourceRead")(fun
 ) {
   return yield* sql
     .withTransaction(
-      authorization
-        .authorizeSourceRead(caller, source)
-        .pipe(
-          Effect.flatMap((decision) =>
-            Effect.fail({ _tag: "preview_decision", decision } as const),
-          ),
-        ),
+      authorizePinnedSource(caller, authorization, source, true).pipe(
+        Effect.flatMap((decision) => Effect.fail({ _tag: "preview_decision", decision } as const)),
+      ),
     )
     .pipe(Effect.catchTags({ preview_decision: ({ decision }) => Effect.succeed(decision) }));
 });
@@ -149,6 +147,11 @@ const ensureForkReplySourceInTx = Effect.fn("ExodusForkBringBack.ensureForkReply
         AND r.status = 'completed'
         AND json_type(m.payload_json, '$.text') = 'text'
         AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND 12000
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_source_refs AS source
+          WHERE source.native_kind = 'thread_message' AND source.native_scope_id = m.thread_id
+            AND source.native_id = m.message_id
+        )
       LIMIT 1
     `;
     if (reply === undefined) return;
@@ -162,7 +165,7 @@ const ensureForkReplySourceInTx = Effect.fn("ExodusForkBringBack.ensureForkReply
         ${citedSource.sourceId}, ${ownerKind}, ${ownerId}, 'thread_message',
         ${forkBinding.threadId}, ${messageId}, 'bot', ${forkBinding.botId}, 1,
         ${mainMessageDigest(reply.text)}, 'committed', ${reply.updatedAt}
-      ) ON CONFLICT (source_id) DO NOTHING
+      )
     `;
   },
   Effect.mapError(() => internalFault),
@@ -192,21 +195,24 @@ const verifyCitedSourceInTx = Effect.fn("ExodusForkBringBack.verifyCitedSource")
   ) {
     return yield* Effect.fail(targetInvalidated);
   }
-  if (formal.owner.kind === "room") {
+  if (
+    formal.owner.kind === "room" ||
+    (formal.locator.kind === "thread_message" && formal.locator.threadId !== forkBinding.threadId)
+  ) {
     return yield* Effect.fail(permissionDenied);
   }
   const forkCaller = toCallerContext(forkBinding);
   const forkDecision = yield* previewSourceRead(sql, forkCaller, authorization, formal).pipe(
     Effect.mapError(() => internalFault),
   );
-  if (forkDecision.decision === "deny") {
+  if (forkDecision === "internal_fault") return yield* Effect.fail(internalFault);
+  if (typeof forkDecision === "string") {
     return yield* Effect.fail(permissionDenied);
   }
   const targetCaller = toCallerContext(targetBinding);
-  const targetDecision = yield* authorization
-    .authorizeSourceRead(targetCaller, formal)
-    .pipe(Effect.mapError(() => internalFault));
-  if (targetDecision.decision === "deny") {
+  const targetDecision = yield* authorizePinnedSource(targetCaller, authorization, formal, true);
+  if (targetDecision === "internal_fault") return yield* Effect.fail(internalFault);
+  if (typeof targetDecision === "string") {
     return yield* Effect.fail(permissionDenied);
   }
   return formal;
@@ -327,7 +333,11 @@ export const writeBringBackConclusionInTx = Effect.fn("ExodusForkBringBack.write
     if (
       forkContext === undefined ||
       forkContext.fork.status !== "active" ||
-      forkContext.binding.status !== "valid"
+      forkContext.binding.status !== "valid" ||
+      (forkContext.fork.mode === "native_fork" &&
+        (yield* readFailedNativeForkTransferInTx(sql, forkContext.binding.threadId).pipe(
+          Effect.mapError(() => internalFault),
+        )) !== undefined)
     ) {
       return yield* Effect.fail(targetInvalidated);
     }

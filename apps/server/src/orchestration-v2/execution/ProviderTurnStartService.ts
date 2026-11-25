@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { getExodusTurnServices } from "../../exodus/context/turnSession.ts";
+import { makeNativeForkSettlement } from "../../exodus/fork/forkNativeSettlement.ts";
 import * as RoomContext from "../../exodus/rooms/context/roomContextProvider.ts";
 import { readExecutionSnapshot } from "../../exodus/runtime/executionSnapshots.ts";
 import {
@@ -291,7 +292,7 @@ export const layer: Layer.Layer<
     const managedFolders = Option.getOrUndefined(
       yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders),
     );
-    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    const { sql, settleNativeFork } = yield* makeNativeForkSettlement(eventSink);
     const instances = yield* Effect.serviceOption(
       ProviderInstanceRegistry.ProviderInstanceRegistry,
     );
@@ -1477,17 +1478,14 @@ export const layer: Layer.Layer<
           if (strict._tag === "Success") {
             return strict.success;
           }
-          const failedTransfer =
-            incomingFork?.targetRunId === run.id && incomingFork.status !== "failed"
-              ? incomingFork
-              : undefined;
+          // Persist the failed transfer and its binding invalidation in the same transaction.
           yield* settleStartFailure({
             signal: "strict-native-fork-failed",
             title: "Strict native Fork failed",
             error: strict.failure,
             message: strict.failure.message,
-            ...(failedTransfer === undefined ? {} : { forkTransfer: failedTransfer }),
-          });
+            ...(nativeForkTransfer === undefined ? {} : { forkTransfer: nativeForkTransfer }),
+          }).pipe(settleNativeFork(run.threadId, true));
           return undefined;
         }
         if (nativeForkTransfer !== undefined) {
@@ -2102,13 +2100,15 @@ export const layer: Layer.Layer<
           payload: runningRootNode,
         },
       ];
-      const runningWrite = yield* eventSink.writeIfRunCurrent({
-        threadId: projection.thread.id,
-        runId: run.id,
-        activeAttemptId: attempt.id,
-        expectedStatus: "starting",
-        events,
-      });
+      const runningWrite = yield* eventSink
+        .writeIfRunCurrent({
+          threadId: projection.thread.id,
+          runId: run.id,
+          activeAttemptId: attempt.id,
+          expectedStatus: "starting",
+          events,
+        })
+        .pipe(settleNativeFork(run.threadId, nativeForkTransfer?.basePoint != null));
       if (!runningWrite.committed) {
         return;
       }

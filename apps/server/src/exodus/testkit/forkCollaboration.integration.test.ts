@@ -40,11 +40,14 @@ import {
 } from "@exodus/contracts/exodus";
 import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Result from "effect/Result";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -64,7 +67,8 @@ import {
 } from "../chapters/chapterStore.ts";
 import { ForkService } from "../fork/forkService.ts";
 import { MainService } from "../main/MainService.ts";
-import { mainMessageSourceId } from "../sources/mainMessageSources.ts";
+import { makeProjectionSubscription } from "../projections/ProjectionStream.ts";
+import { mainMessageDigest, mainMessageSourceId } from "../sources/mainMessageSources.ts";
 import { TimelineQuery } from "../timeline/timelineQuery.ts";
 import { initializeMcp, mcpRequest } from "./executionHttpTestkit.ts";
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
@@ -388,9 +392,9 @@ it.live(
           (yield* awaitRunStatus(send2.threadId, send2.messageId, terminalStatuses)).status,
         ).toBe("completed");
 
-        // Create native Fork via root CommandDispatch at Run 1 cut point.
+        // The native plan survives a failed Exodus commit and replays for the same request.
         const requestsBeforeFork = pi.endpoint.requestCount;
-        const createForkReceipt = yield* dispatch({
+        const createFork = {
           requestId: RequestId.make("req-native-fork-cut-1"),
           expectedVersion: null,
           command: ForkCreateNativeCommand,
@@ -400,14 +404,40 @@ it.live(
             originCutRunId: run1.id,
             title: "Lexer cut-point investigation",
           },
-        } satisfies CommandEnvelope);
+        } satisfies CommandEnvelope;
+        yield* sql`
+          CREATE TEMP TRIGGER fail_native_fork_receipt
+          BEFORE INSERT ON exodus_command_receipts
+          WHEN NEW.request_id = 'req-native-fork-cut-1'
+          BEGIN SELECT RAISE(ABORT, 'interrupted native fork admission'); END
+        `;
+        expect(yield* Effect.flip(main.dispatch(createFork))).toEqual({ _tag: "internal_fault" });
+        yield* sql`DROP TRIGGER fail_native_fork_receipt`;
+        expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
+        const [nativePlan] = yield* sql<{ readonly aggregate_id: string }>`
+          SELECT aggregate_id FROM orchestration_command_receipts
+          WHERE command_type = 'thread.fork' AND status = 'accepted'
+        `;
+        expect(nativePlan).toBeDefined();
+        expect(
+          yield* Effect.flip(
+            main.dispatch({
+              ...createFork,
+              payload: { ...createFork.payload, title: "A different request" },
+            }),
+          ),
+        ).toEqual({ _tag: "request_conflict", requestId: createFork.requestId });
+
+        const createForkReceipt = yield* main.dispatch(createFork);
         expect(createForkReceipt.outcome.kind).toBe("success");
         const created = decodeCreateResult(
           (createForkReceipt.outcome as { readonly kind: "success"; readonly value: unknown })
             .value,
         );
         assert(created.kind === "created");
-        expect(created.fork.status).toBe("active");
+        expect(created.fork.status).toBe("pending_native_fork");
+        expect(created.fork.threadId).toBe(nativePlan?.aggregate_id);
+        expect((yield* main.dispatch(createFork)).receiptId).toBe(createForkReceipt.receiptId);
         expect(created.fork.botId).toBe(bot.botId);
         expect(created.fork.originCutRunId).toBe(run1.id);
         expect(created.fork.projectId).toBe(projA);
@@ -420,10 +450,21 @@ it.live(
         expect(forkBeforeSend.contextTransfers).toMatchObject([
           { status: "pending", resolution: null, targetRunId: null },
         ]);
+        const pendingRuler = yield* timeline.readRuler({ conversationId: switched.conversationId });
+        expect(pendingRuler.anchors).toContainEqual(
+          expect.objectContaining({
+            kind: "fork_cut_point",
+            forkConversationId: created.fork.forkConversationId,
+            status: "pending_native_fork",
+          }),
+        );
         expect((yield* orchestrator.getThreadProjection(send1.threadId)).runs.at(-1)?.status).toBe(
           "queued",
         );
 
+        const exodusEvents = yield* OrchestrationEventStore;
+        const beforeActivation = yield* exodusEvents.latestExodusSequence;
+        const activation = yield* exodusEvents.subscribeExodusCommits;
         // Send first Fork message via root CommandDispatch.
         const forkSend1Receipt = yield* dispatch({
           requestId: RequestId.make("req-fork-send-1"),
@@ -443,6 +484,29 @@ it.live(
 
         // While Fork Run 1 is open at model endpoint, verify MCP exposes Bot tools without create_bots.
         yield* forkFirst.reached;
+        yield* PubSub.take(activation.commits).pipe(Effect.timeout("5 seconds"));
+        const activationEvents = yield* exodusEvents.readExodusEventsPage({
+          afterSequence: beforeActivation,
+          throughSequence: yield* exodusEvents.latestExodusSequence,
+          limit: 20,
+        });
+        expect(activationEvents.map(({ event }) => event.change)).toContainEqual(
+          expect.objectContaining({
+            kind: "upsert",
+            entity: expect.objectContaining({
+              entity: "fork",
+              value: expect.objectContaining({
+                forkConversationId: created.fork.forkConversationId,
+                status: "active",
+              }),
+            }),
+          }),
+        );
+        const activated = (yield* main.dispatch(createFork)).outcome;
+        assert(activated.kind === "success");
+        const activeFork = decodeCreateResult(activated.value);
+        assert(activeFork.kind === "created");
+        expect(activeFork.fork.status).toBe("active");
         const forkRun1Running = (yield* orchestrator.getThreadProjection(
           created.fork.threadId,
         )).runs.find((r) => r.userMessageId === forkSent1.messageId)!;
@@ -514,12 +578,12 @@ it.live(
         // Independent model override changes Fork runs without mutating Bot default model.
         const overrideReceipt = yield* dispatch({
           requestId: RequestId.make("req-fork-model-override"),
-          expectedVersion: created.fork.version,
+          expectedVersion: activeFork.fork.version,
           command: ForkUpdateModelOverrideCommand,
           payload: {
             forkConversationId: created.fork.forkConversationId,
             modelOverride: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
-            expectedVersion: created.fork.version,
+            expectedVersion: activeFork.fork.version,
           },
         } satisfies CommandEnvelope);
         expect(overrideReceipt.outcome.kind).toBe("success");
@@ -608,7 +672,8 @@ it.live(
             (anchor) =>
               anchor.kind === "fork_cut_point" &&
               anchor.forkConversationId === created.fork.forkConversationId &&
-              anchor.originCutRunId === run1.id,
+              anchor.originCutRunId === run1.id &&
+              anchor.status === "active",
           ),
         ).toBe(true);
       }).pipe(Effect.provide(productionPiLayer(pi, { provider: makeDualModelProvider(pi) })));
@@ -641,6 +706,7 @@ it.live(
         const orchestrator = yield* OrchestratorV2;
         const forks = yield* ForkService;
         const eventStore = yield* OrchestrationEventStore;
+        const timeline = yield* TimelineQuery;
         const sql = yield* SqlClient.SqlClient;
 
         const projA = ProjectId.make("strict-fail-proj-a");
@@ -792,15 +858,28 @@ it.live(
             SELECT thread_id AS threadId FROM orchestration_v2_projection_threads
           `).length;
         const requestsBeforePlanFail = pi.endpoint.requestCount;
-        const planFailErr = yield* Effect.flip(
-          forks.createNative({
-            requestId: RequestId.make("req-strict-plan-fail-active"),
+        const invalidCut = {
+          requestId: RequestId.make("req-strict-plan-fail-active"),
+          expectedVersion: null,
+          command: ForkCreateNativeCommand,
+          payload: {
             originConversationId: switched.conversationId,
             originBindingId: switched.binding.bindingId,
             originCutRunId: run1.id,
-          }),
-        );
-        expect(planFailErr.reason).toBe("native_fork_unavailable");
+          },
+        } satisfies CommandEnvelope;
+        const planFailed = yield* main.dispatch(invalidCut);
+        expect(planFailed.outcome).toEqual({
+          kind: "error",
+          error: { _tag: "target_invalidated" },
+        });
+        expect(yield* main.dispatch(invalidCut)).toEqual(planFailed);
+        expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
+        expect(
+          (yield* timeline.readRuler({ conversationId: switched.conversationId })).anchors.filter(
+            (anchor) => anchor.kind === "fork_cut_point",
+          ),
+        ).toEqual([]);
         expect(pi.endpoint.requestCount).toBe(requestsBeforePlanFail);
         expect(
           (yield* sql<{ readonly threadId: ThreadId }>`
@@ -834,6 +913,7 @@ it.live(
             .value,
         );
         assert(activeFork.kind === "created");
+        expect(activeFork.fork.status).toBe("pending_native_fork");
 
         const forkProjection = yield* orchestrator.getThreadProjection(activeFork.fork.threadId);
         const parentSessionPath =
@@ -841,6 +921,30 @@ it.live(
         expect(parentSessionPath).toEqual(expect.any(String));
         yield* fs.writeFileString(parentSessionPath!, "corrupted-native-session\n");
 
+        const subscribe = yield* makeProjectionSubscription();
+        const synchronized = yield* Deferred.make<void>();
+        const notifications = yield* eventStore.subscribeExodusCommits;
+        const subscriber = yield* subscribe({ after: null }).pipe(
+          Stream.tap((item) =>
+            item.kind === "synchronized" ? Deferred.succeed(synchronized, undefined) : Effect.void,
+          ),
+          Stream.filterMap((item) => {
+            if (item.kind !== "delta") return Result.failVoid;
+            const change = item.delta.event.change;
+            if (change.kind !== "upsert") return Result.failVoid;
+            const { entity } = change;
+            return (entity.entity === "fork" &&
+              entity.value.forkConversationId === activeFork.fork.forkConversationId) ||
+              (entity.entity === "binding" &&
+                entity.value.bindingId === activeFork.binding.bindingId)
+              ? Result.succeed(entity)
+              : Result.failVoid;
+          }),
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(synchronized);
         const requestsBeforeRuntimeFail = pi.endpoint.requestCount;
         const forkSendReceipt = yield* dispatch({
           requestId: RequestId.make("req-strict-runtime-fail-send"),
@@ -863,14 +967,47 @@ it.live(
         );
         expect(failedForkRun.status).toBe("failed");
         expect(pi.endpoint.requestCount).toBe(requestsBeforeRuntimeFail);
-
         const afterFailProj = yield* orchestrator.getThreadProjection(activeFork.fork.threadId);
         expect(afterFailProj.contextHandoffs).toEqual([]);
         expect(afterFailProj.contextTransfers).toMatchObject([
           { status: "failed", resolution: null },
         ]);
+        expect(
+          yield* sql`
+          SELECT f.status, b.status AS binding_status, b.invalidation_reason
+          FROM exodus_forks AS f JOIN exodus_execution_bindings AS b ON b.binding_id = f.binding_id
+          WHERE f.fork_conversation_id = ${activeFork.fork.forkConversationId}
+        `,
+        ).toEqual([
+          {
+            status: "failed",
+            binding_status: "invalidated",
+            invalidation_reason: "native_fork_failed",
+          },
+        ]);
+        yield* PubSub.take(notifications.commits).pipe(Effect.timeout("5 seconds"));
+        expect(yield* Fiber.join(subscriber).pipe(Effect.timeout("5 seconds"))).toEqual([
+          expect.objectContaining({
+            entity: "binding",
+            value: expect.objectContaining({
+              status: "invalidated",
+              invalidationReason: "native_fork_failed",
+            }),
+          }),
+          expect.objectContaining({
+            entity: "fork",
+            value: expect.objectContaining({ status: "failed" }),
+          }),
+        ]);
 
-        // Reconciled Fork state marks the Fork failed and rejects subsequent sends.
+        const failureRuler = yield* timeline.readRuler({ conversationId: switched.conversationId });
+        expect(failureRuler.anchors).toContainEqual(
+          expect.objectContaining({
+            kind: "fork_cut_point",
+            forkConversationId: activeFork.fork.forkConversationId,
+            status: "failed",
+          }),
+        );
         const reconciledState = yield* forks.getFork(activeFork.fork.forkConversationId);
         expect(reconciledState?.fork.status).toBe("failed");
         expect(reconciledState?.binding.status).toBe("invalidated");
@@ -902,6 +1039,8 @@ it.live(
           { chunks: [{ text: "Project B filtered explicit-file reply." }] },
           { chunks: [{ text: "Project B summary continuation reply." }] },
           { chunks: [{ text: "Post-tombstone continuation reply." }] },
+          { chunks: [{ text: "Same-project references read." }] },
+          { chunks: [{ text: "Personal fork while Project A is granted." }] },
           { chunks: [{ text: "Personal fork survives grant revocation." }] },
         ],
       });
@@ -1039,6 +1178,33 @@ it.live(
           .result;
         const runA = yield* awaitRunStatus(sendA.threadId, sendA.messageId, terminalStatuses);
         expect(runA.status).toBe("completed");
+        const [replyA] = yield* sql<{ readonly message_id: string }>`
+          SELECT message_id FROM orchestration_v2_projection_messages
+          WHERE thread_id = ${sendA.threadId} AND run_id = ${runA.id}
+            AND role = 'assistant' AND streaming = 0
+        `;
+        assert(replyA !== undefined);
+        const privateReplyId = SourceId.make(`main-reply:${replyA.message_id}`);
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+            author_kind, author_bot_id, revision, digest, publication_status, created_at
+          ) VALUES (
+            ${privateReplyId}, 'bot_private', ${bot.botId}, 'thread_message', ${sendA.threadId},
+            ${replyA.message_id}, 'bot', ${bot.botId}, 1,
+            ${mainMessageDigest("PROJECT_A_SECRET_REPLY_TOKEN")}, 'committed',
+            ${DateTime.formatIso(yield* DateTime.now)}
+          )
+        `;
+        const privateReferencesA = [
+          { sourceId: mainMessageSourceId(sendA.messageId), revision: Revision.make(1) },
+          { sourceId: privateReplyId, revision: Revision.make(1) },
+        ] as const;
+        const expectNoProjectA = (body: unknown) => {
+          const request = JSON.stringify(body);
+          expect(request).not.toContain("PROJECT_A_ORIGIN_PROMPT");
+          expect(request).not.toContain("PROJECT_A_SECRET_REPLY_TOKEN");
+        };
 
         const projASecretPath = path.join(projADir, "secret-a.md");
         const projASecretBody = "PROJECT_A_SECRET_FILE";
@@ -1176,7 +1342,10 @@ it.live(
               payload: {
                 forkConversationId: cleanCont.fork.forkConversationId,
                 text: "Use authorized summary and explicit file.",
-                explicitSources: [{ sourceId: specSourceId, revision: Revision.make(1) }],
+                explicitSources: [
+                  { sourceId: specSourceId, revision: Revision.make(1) },
+                  ...privateReferencesA,
+                ],
               },
             } satisfies CommandEnvelope)).outcome as {
               readonly kind: "success";
@@ -1194,6 +1363,7 @@ it.live(
         const reqB2 = JSON.stringify(pi.endpoint.requests[3]?.body);
         expect(reqB2).toContain("PERSONAL_COMPACTION_SAFE_SUMMARY");
         expect(reqB2).toContain(specBody);
+        expectNoProjectA(reqB2);
         expect(yield* readHandoffEvidenceByBinding(sql, cleanCont.binding.bindingId)).toMatchObject(
           [
             {
@@ -1285,6 +1455,74 @@ it.live(
         );
         assert(personalCont.kind === "created");
 
+        const forks = yield* ForkService;
+        const scopedA = yield* forks.createSummaryContinuation({
+          originConversationId: personalSend.conversationId,
+          originBindingId: personalSend.bindingId,
+          targetProjectId: projA,
+          confirmedCompactionId: null,
+        });
+        assert(scopedA.result.kind === "created");
+        const sendScopedA = yield* forks.sendMessage({
+          forkConversationId: scopedA.result.fork.forkConversationId,
+          text: "Check access within Project A.",
+          explicitSources: privateReferencesA,
+        });
+        assert(sendScopedA.result.kind === "accepted");
+        expect(
+          (yield* awaitRunStatus(
+            scopedA.result.fork.threadId,
+            sendScopedA.result.messageId,
+            terminalStatuses,
+          )).status,
+        ).toBe("completed");
+        const scopedBody = JSON.stringify(pi.endpoint.requests[5]?.body);
+        expect(scopedBody).toContain("PROJECT_A_ORIGIN_PROMPT");
+        expect(scopedBody).toContain("PROJECT_A_SECRET_REPLY_TOKEN");
+
+        const personalBeforeRevocation = yield* forks.sendMessage({
+          forkConversationId: personalCont.fork.forkConversationId,
+          text: "Check Personal scope while A is granted.",
+          explicitSources: privateReferencesA,
+        });
+        assert(personalBeforeRevocation.result.kind === "accepted");
+        expect(
+          (yield* awaitRunStatus(
+            personalCont.fork.threadId,
+            personalBeforeRevocation.result.messageId,
+            terminalStatuses,
+          )).status,
+        ).toBe("completed");
+        expectNoProjectA(pi.endpoint.requests[6]?.body);
+
+        const revokeA = yield* dispatch({
+          requestId: RequestId.make("req-cont-revoke-a"),
+          expectedVersion: 1,
+          command: RevokeBotProjectCommand,
+          payload: {
+            botId: bot.botId,
+            projectId: projA,
+            reason: "Revoke A access",
+            actor: { kind: "user" },
+          },
+        });
+        expect(revokeA.outcome.kind).toBe("success");
+        const requestsBeforeBlockedA = pi.endpoint.requestCount;
+        const blockedA = yield* forks.sendMessage({
+          forkConversationId: scopedA.result.fork.forkConversationId,
+          text: "Check Project A references after revocation.",
+          explicitSources: privateReferencesA,
+        });
+        expect(blockedA.result).toMatchObject({ kind: "project_grant_required", projectId: projA });
+        const foreignConclusion = yield* Effect.flip(
+          forks.bringBackConclusion({
+            forkConversationId: personalCont.fork.forkConversationId,
+            citedSource: privateReferencesA[1],
+          }),
+        );
+        expect(foreignConclusion.reason).toBe("permission_denied");
+        expect(pi.endpoint.requestCount).toBe(requestsBeforeBlockedA);
+
         const revokeB = yield* dispatch({
           requestId: RequestId.make("req-cont-revoke-b"),
           expectedVersion: 1,
@@ -1327,6 +1565,7 @@ it.live(
               payload: {
                 forkConversationId: personalCont.fork.forkConversationId,
                 text: "Personal fork works independently.",
+                explicitSources: privateReferencesA,
               },
             } satisfies CommandEnvelope)).outcome as {
               readonly kind: "success";
@@ -1342,6 +1581,7 @@ it.live(
             terminalStatuses,
           )).status,
         ).toBe("completed");
+        expectNoProjectA(pi.endpoint.requests[7]?.body);
       }).pipe(Effect.provide(productionPiLayer(pi, { provider: makeDualModelProvider(pi) })));
     }).pipe(Effect.provide(piTestServices)),
 );

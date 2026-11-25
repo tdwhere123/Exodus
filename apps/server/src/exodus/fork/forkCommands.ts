@@ -7,7 +7,6 @@ import {
   ConversationId,
   type DomainProjectionChange,
   ForkBringBackConclusionCommand,
-  ForkCreateNativeCommand,
   ForkCreateNativePayload,
   ForkCreateResult,
   ForkCreateSummaryContinuationCommand,
@@ -25,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isSqlError } from "effect/sql/SqlError";
 
 import type { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { requireExpectedVersion } from "../admission/CommandPreconditions.ts";
@@ -42,6 +42,7 @@ import {
 } from "./forkSendContext.ts";
 import {
   type ForkBindingRow,
+  hasPendingNativeForkPlanInTx,
   insertForkConversationAndBindingInTx,
   insertForkRowAndBuildChangesInTx,
   readFailedNativeForkTransferInTx,
@@ -91,19 +92,17 @@ const isPrecondition = (err: unknown): err is PreconditionFailure =>
     err._tag === "PersonaDocumentTooLargeError" ||
     err._tag === "internal_fault");
 
-const mapWriteErrors = <A, E>(
-  effect: Effect.Effect<A, E, SqlClient.SqlClient>,
-): ForkCommandWrite extends Effect.Effect<infer _W, infer Err, SqlClient.SqlClient>
-  ? Effect.Effect<A, Err, SqlClient.SqlClient>
-  : never =>
+const mapWriteErrors = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
   effect.pipe(
     Effect.tapError((error) =>
       isPrecondition(error)
         ? Effect.void
         : Effect.logError("Exodus fork command write failed", error),
     ),
-    Effect.mapError((error) => (isPrecondition(error) ? error : internalFault)),
-  ) as never;
+    Effect.mapError((error) =>
+      isPrecondition(error) || isSqlError(error) ? error : internalFault,
+    ),
+  );
 
 function toOutcome<A>(
   value: A,
@@ -141,71 +140,100 @@ const validateOriginAdmission = Effect.fn("ExodusForkCommands.validateOriginAdmi
     : { kind: "ok" as const, bot, originBinding };
 });
 
-export const handleCreateNativeFork = (envelope: CommandEnvelope): ForkCommandWrite =>
+export const prepareNativeForkInTx = Effect.fn("ExodusForkCommands.prepareNativeFork")(function* (
+  envelope: CommandEnvelope,
+) {
+  const payload = yield* decodeCreateNative(envelope.payload).pipe(
+    Effect.mapError(() => targetInvalidated),
+  );
+  const sql = yield* SqlClient.SqlClient;
+  const originCheck = yield* validateOriginAdmission(
+    sql,
+    payload.originConversationId,
+    payload.originBindingId,
+  );
+  if (originCheck.kind === "room") {
+    return {
+      kind: "room_fork_not_supported",
+      conversationId: originCheck.conversationId,
+      message: "Room conversations do not support forked timelines.",
+    } as const satisfies ForkCreateResult;
+  }
+  const { bot, originBinding } = originCheck;
+  const targetProjectId =
+    payload.targetProjectId === undefined ? originBinding.projectId : payload.targetProjectId;
+  if (targetProjectId !== originBinding.projectId) {
+    return {
+      kind: "cross_project_requires_summary_continuation",
+      originConversationId: payload.originConversationId,
+      originBindingId: payload.originBindingId,
+      originProjectId: originBinding.projectId,
+      targetProjectId,
+      suggestedCommand: ForkCreateSummaryContinuationCommand,
+      message:
+        "Cross-project native fork is not supported; use explicit summary continuation instead.",
+    } as const satisfies ForkCreateResult;
+  }
+  if (targetProjectId !== null && !(yield* hasActiveProjectGrantInTx(bot.botId, targetProjectId))) {
+    return {
+      kind: "project_grant_required",
+      botId: bot.botId,
+      projectId: targetProjectId,
+      message: `Bot ${bot.botId} lacks an active grant for project ${targetProjectId}.`,
+    } as const satisfies ForkCreateResult;
+  }
+  const [cutRun] = yield* sql<{ readonly status: string }>`
+        SELECT r.status FROM orchestration_v2_projection_runs AS r
+        JOIN orchestration_v2_projection_threads AS t ON t.thread_id = r.thread_id
+        WHERE r.run_id = ${payload.originCutRunId} AND r.thread_id = ${originBinding.threadId}
+          AND t.deleted_at IS NULL
+          AND (${targetProjectId} IS NULL OR t.project_id = ${targetProjectId})
+        LIMIT 1
+      `;
+  if (cutRun === undefined || cutRun.status !== "completed") {
+    return yield* Effect.fail(targetInvalidated);
+  }
+  return {
+    kind: "ready",
+    payload,
+    bot,
+    originBinding,
+    targetProjectId,
+    title: payload.title ?? `Fork of ${bot.name}`,
+  } as const;
+});
+
+type NativeForkPreparation = Effect.Success<ReturnType<typeof prepareNativeForkInTx>>;
+
+export const writeNativeForkInTx = (
+  envelope: CommandEnvelope,
+  prepared: NativeForkPreparation,
+  forkThreadId: ThreadId,
+): ForkCommandWrite =>
   mapWriteErrors(
     Effect.gen(function* () {
-      const payload = yield* decodeCreateNative(envelope.payload).pipe(
-        Effect.mapError(() => targetInvalidated),
-      );
-      const sql = yield* SqlClient.SqlClient;
-      const originCheck = yield* validateOriginAdmission(
-        sql,
-        payload.originConversationId,
-        payload.originBindingId,
-      );
-      if (originCheck.kind === "room") {
-        return yield* toOutcome(
-          {
-            kind: "room_fork_not_supported",
-            conversationId: originCheck.conversationId,
-            message: "Room conversations do not support forked timelines.",
-          },
-          encodeCreateResult,
-        );
-      }
-      const { bot, originBinding } = originCheck;
-      const targetProjectId =
-        payload.targetProjectId === undefined ? originBinding.projectId : payload.targetProjectId;
-      if (targetProjectId !== originBinding.projectId) {
-        return yield* toOutcome(
-          {
-            kind: "cross_project_requires_summary_continuation",
-            originConversationId: payload.originConversationId,
-            originBindingId: payload.originBindingId,
-            originProjectId: originBinding.projectId,
-            targetProjectId,
-            suggestedCommand: ForkCreateSummaryContinuationCommand,
-            message:
-              "Cross-project native fork is not supported; use explicit summary continuation instead.",
-          },
-          encodeCreateResult,
-        );
-      }
+      if (prepared.kind !== "ready") return yield* toOutcome(prepared, encodeCreateResult);
+      const live = yield* prepareNativeForkInTx(envelope);
+      if (live.kind !== "ready") return yield* toOutcome(live, encodeCreateResult);
+      const { payload, bot, originBinding, targetProjectId } = live;
       if (
-        targetProjectId !== null &&
-        !(yield* hasActiveProjectGrantInTx(bot.botId, targetProjectId))
+        originBinding.threadId !== prepared.originBinding.threadId ||
+        targetProjectId !== prepared.targetProjectId
       ) {
-        return yield* toOutcome(
-          {
-            kind: "project_grant_required",
-            botId: bot.botId,
-            projectId: targetProjectId,
-            message: `Bot ${bot.botId} lacks an active grant for project ${targetProjectId}.`,
-          },
-          encodeCreateResult,
-        );
-      }
-      const [cutRun] = yield* sql<{ readonly status: string }>`
-        SELECT status FROM orchestration_v2_projection_runs
-        WHERE run_id = ${payload.originCutRunId} AND thread_id = ${originBinding.threadId} LIMIT 1
-      `;
-      if (cutRun === undefined || cutRun.status !== "completed") {
         return yield* Effect.fail(targetInvalidated);
       }
+      const sql = yield* SqlClient.SqlClient;
+      if (
+        !(yield* hasPendingNativeForkPlanInTx(sql, {
+          originThreadId: originBinding.threadId,
+          originCutRunId: payload.originCutRunId,
+          forkThreadId,
+        }))
+      )
+        return yield* Effect.fail(targetInvalidated);
       const now = DateTime.formatIso(yield* DateTime.now);
       const forkConversationId = ConversationId.make(`fork-${uuidV4Unsafe()}`);
       const forkBindingId = BindingId.make(`bot-fork-${uuidV4Unsafe()}`);
-      const forkThreadId = ThreadId.make(`thread-${uuidV4Unsafe()}`);
       const coordinate = yield* resolveOriginAnchorCoordinateInTx(
         sql,
         payload.originConversationId,
@@ -237,7 +265,7 @@ export const handleCreateNativeFork = (envelope: CommandEnvelope): ForkCommandWr
         threadId: forkThreadId,
         modelOverride: payload.modelOverride ?? null,
         handoffId: null,
-        title: payload.title ?? `Fork of ${bot.name}`,
+        title: prepared.title,
         status: "pending_native_fork",
         failureReason: null,
         now,
@@ -467,7 +495,7 @@ export const handleForkSendMessage = (envelope: CommandEnvelope): ForkCommandWri
       const loaded = yield* readForkAndBindingInTx(sql, payload.forkConversationId);
       if (
         loaded === undefined ||
-        loaded.fork.status !== "active" ||
+        (loaded.fork.status !== "active" && loaded.fork.status !== "pending_native_fork") ||
         (loaded.fork.mode === "native_fork" &&
           (yield* readFailedNativeForkTransferInTx(sql, loaded.fork.threadId)) !== undefined)
       ) {
@@ -494,6 +522,15 @@ export const handleForkSendMessage = (envelope: CommandEnvelope): ForkCommandWri
       if (loaded.binding.status !== "valid") {
         return yield* Effect.fail(targetInvalidated);
       }
+      if (
+        loaded.fork.status === "pending_native_fork" &&
+        !(yield* hasPendingNativeForkPlanInTx(sql, {
+          originThreadId: loaded.fork.originThreadId,
+          originCutRunId: loaded.fork.originCutRunId,
+          forkThreadId: loaded.fork.threadId,
+        }))
+      )
+        return yield* Effect.fail(targetInvalidated);
       const context = yield* resolveForkSendContext(
         sql,
         bot,
@@ -536,7 +573,6 @@ export const forkCommandHandlers: ReadonlyMap<
   string,
   (envelope: CommandEnvelope) => ForkCommandWrite
 > = new Map<string, (envelope: CommandEnvelope) => ForkCommandWrite>([
-  [ForkCreateNativeCommand, handleCreateNativeFork],
   [ForkCreateSummaryContinuationCommand, handleCreateSummaryContinuation],
   [ForkUpdateModelOverrideCommand, handleUpdateForkModelOverride],
   [ForkSendMessageCommand, handleForkSendMessage],

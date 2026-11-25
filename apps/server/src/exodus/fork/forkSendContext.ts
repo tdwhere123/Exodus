@@ -85,7 +85,8 @@ export const resolveForkTargetWorkspace = Effect.fn("ExodusForkSend.resolveTarge
       const project = yield* readSegmentProjectInTx(targetProjectId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      return { cwd: project?.cwd ?? originCwd, threadProjectId: targetProjectId };
+      if (project === undefined) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+      return { cwd: project.cwd, threadProjectId: targetProjectId };
     }
     const managedFolders = Option.getOrUndefined(
       yield* Effect.serviceOption(ManagedProjectFolders),

@@ -59,17 +59,15 @@ const readVerifiedMessageBody = Effect.fn("ExodusForkHandoff.readVerifiedMessage
   }
   const [row] = yield* sql<{
     readonly text: string;
-    readonly role: string;
-    readonly status: string | null;
   }>`
-    SELECT json_extract(m.payload_json, '$.text') AS text, m.role, b.status
+    SELECT json_extract(m.payload_json, '$.text') AS text
     FROM orchestration_v2_projection_messages AS m
-    LEFT JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id
+    JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id AND b.status = 'valid'
     WHERE m.thread_id = ${source.locator.threadId} AND m.message_id = ${source.locator.messageId}
       AND m.streaming = 0 AND json_type(m.payload_json, '$.text') = 'text'
       AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND 12000
   `;
-  if (row === undefined || (row.role === "assistant" && row.status !== "valid")) return undefined;
+  if (row === undefined) return undefined;
   return source.digest === mainMessageDigest(row.text) ? row.text : undefined;
 });
 
@@ -193,11 +191,16 @@ const selectContinuationExchanges = Effect.fn("ExodusForkHandoff.selectExchanges
         INSERT INTO exodus_source_refs (
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id, author_kind,
           author_bot_id, revision, digest, publication_status, created_at
-        ) VALUES (
+        ) SELECT
           ${sourceId}, ${exchange.projectId === null ? "bot_private" : "project"},
           ${exchange.projectId ?? targetCaller.botId}, 'thread_message', ${exchange.threadId}, ${exchange.messageId},
           'bot', ${targetCaller.botId}, 1, ${mainMessageDigest(exchange.text)}, 'committed', ${exchange.completedAt}
-        ) ON CONFLICT (source_id) DO NOTHING
+        WHERE NOT EXISTS (
+          SELECT 1 FROM exodus_source_refs
+          WHERE source_id = ${sourceId}
+            OR (native_kind = 'thread_message' AND native_scope_id = ${exchange.threadId}
+                AND native_id = ${exchange.messageId})
+        )
       `;
     }
     const candidate = yield* lookupFormalSource(sourceId);

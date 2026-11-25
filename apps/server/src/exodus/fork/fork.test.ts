@@ -12,8 +12,6 @@ import {
   CreateBotsToolName,
   EntityVersion,
   ExecutionSnapshotId,
-  ForkBringBackConclusionCommand,
-  ForkCreateNativeCommand,
   ForkCreateSummaryContinuationCommand,
   ForkSendMessageCommand,
   ForkUpdateModelOverrideCommand,
@@ -62,7 +60,6 @@ import { prepareSegmentHandoffDelivery } from "../handoff/handoffService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { ExecutionSkillCatalog } from "../runtime/skillResolution.ts";
-import { forkCommandHandlers } from "./forkCommands.ts";
 import * as ForkServiceModule from "./forkService.ts";
 
 const decodeModel = Schema.decodeUnknownSync(PiModelSelection);
@@ -199,17 +196,19 @@ const seedMainOrigin = Effect.fn("ForkTest.seedMainOrigin")(function* (options?:
   return { runId, now };
 });
 
-it.effect("exports all Fork command handlers for root dispatch registration", () =>
-  Effect.sync(() => {
-    expect([...forkCommandHandlers.keys()]).toEqual([
-      ForkCreateNativeCommand,
-      ForkCreateSummaryContinuationCommand,
-      ForkUpdateModelOverrideCommand,
-      ForkSendMessageCommand,
-      ForkBringBackConclusionCommand,
-    ]);
-    expect(ForkUserCommands).toHaveLength(5);
-  }),
+it.effect("fails closed on every Fork command when ForkService is unavailable", () =>
+  Effect.gen(function* () {
+    const dispatch = yield* makeCommandDispatch();
+    const requestId = RequestId.make("fork-without-service");
+    for (const command of ForkUserCommands) {
+      const error = yield* Effect.flip(
+        dispatch({ command, requestId, expectedVersion: null, payload: {} }),
+      );
+      expect(error).toEqual({ _tag: "configuration_unavailable" });
+    }
+    const sql = yield* SqlClient.SqlClient;
+    expect(yield* sql`SELECT request_id FROM exodus_command_receipts`).toEqual([]);
+  }).pipe(Effect.provide(forkServicesLayer)),
 );
 
 it.effect(
@@ -307,6 +306,15 @@ it.effect(
       expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
 
       yield* grantProject("grant-b", { projectId: projectB });
+      const missingProject = yield* Effect.flip(
+        forks.createSummaryContinuation({
+          originConversationId: mainCaller.conversationId,
+          originBindingId: mainCaller.bindingId,
+          targetProjectId: projectB,
+        }),
+      );
+      expect(missingProject.reason).toBe("target_invalidated");
+      expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toEqual([]);
       yield* sql`
         INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
         VALUES (${projectB}, 'Project B', '/repo/project-b', '[]', ${now}, ${now})
@@ -545,6 +553,25 @@ it.effect(
         }),
       );
       expect(mismatchErr.reason).toBe("target_invalidated");
+
+      const foreignReply = SourceId.make("src-main-reply");
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at
+        ) VALUES (
+          ${foreignReply}, 'bot_private', ${botId}, 'thread_message', ${mainCaller.threadId},
+          'msg-main-conclusion', 'bot', ${botId}, 1, ${digestText("Reply from Main.")}, 'committed', ${now}
+        )
+      `;
+      const foreignCitation = yield* Effect.flip(
+        forks.bringBackConclusion({
+          forkConversationId: fork.forkConversationId,
+          citedSource: { sourceId: foreignReply, revision: Revision.make(1) },
+        }),
+      );
+      expect(foreignCitation.reason).toBe("permission_denied");
+      expect(yield* sql`SELECT bring_back_id FROM exodus_fork_bring_backs`).toEqual([]);
 
       const runsBefore = yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`;
       const outboxBefore = yield* sql`SELECT effect_id FROM orchestration_v2_effect_outbox`;

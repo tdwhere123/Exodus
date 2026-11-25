@@ -1,4 +1,5 @@
 import {
+  EventId,
   NonNegativeInt,
   PositiveInt,
   type ProjectId,
@@ -26,8 +27,10 @@ import {
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type * as SqlClient from "effect/sql/SqlClient";
 
+import type { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
 import {
   type ConversationBindingMeta,
   type ConversationTimelineEntry,
@@ -361,12 +364,12 @@ export const insertForkRowAndBuildChangesInTx = Effect.fn("ExodusForkStore.inser
   },
 );
 
-export const updateForkStatusInTx = Effect.fn("ExodusForkStore.updateStatus")(function* (
+const updateForkStatusInTx = Effect.fn("ExodusForkStore.updateStatus")(function* (
   sql: SqlClient.SqlClient,
   input: {
     readonly forkConversationId: ConversationId;
     readonly expectedVersion: EntityVersion;
-    readonly status: ForkStatus;
+    readonly status: "active" | "failed";
     readonly failureReason: string | null;
     readonly now: string;
   },
@@ -382,8 +385,9 @@ export const updateForkStatusInTx = Effect.fn("ExodusForkStore.updateStatus")(fu
   `;
   const updated = rows[0];
   if (updated === undefined) return undefined;
+  const changes: DomainProjectionChange[] = [];
   if (input.status === "failed") {
-    yield* sql`
+    const invalidated = yield* sql`
       UPDATE exodus_execution_bindings
       SET status = 'invalidated',
           invalidation_reason = 'native_fork_failed',
@@ -391,48 +395,118 @@ export const updateForkStatusInTx = Effect.fn("ExodusForkStore.updateStatus")(fu
           updated_at = ${input.now}
       WHERE binding_id = ${updated.bindingId}
         AND status = 'valid'
+      RETURNING binding_id
     `;
+    if (invalidated.length > 0) {
+      const binding = yield* readForkBindingByIdInTx(sql, updated.bindingId);
+      changes.push({
+        kind: "upsert",
+        entity: { entity: "binding", value: yield* decodeBindingProjection(binding) },
+      });
+    }
   }
   const loaded = yield* readForkAndBindingInTx(sql, input.forkConversationId);
-  return loaded === undefined
-    ? undefined
-    : { fork: loaded.fork, changes: [forkProjectionChange(loaded.fork)] };
+  if (loaded === undefined) return yield* Effect.die("Updated fork missing within transaction");
+  changes.push(forkProjectionChange(loaded.fork));
+  return changes;
 });
 
-export const readFailedNativeForkTransferInTx = Effect.fn(
-  "ExodusForkStore.readFailedNativeForkTransfer",
-)(function* (sql: SqlClient.SqlClient, threadId: ThreadId) {
-  const [transfer] = yield* sql<{ readonly status: string; readonly error: string | null }>`
-    SELECT status, json_extract(payload_json, '$.error') AS error
+const readNativeForkTransferInTx = Effect.fn("ExodusForkStore.readNativeForkTransfer")(function* (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+) {
+  const [transfer] = yield* sql<{
+    readonly status: string;
+    readonly error: string | null;
+    readonly strategy: string | null;
+  }>`
+    SELECT status, json_extract(payload_json, '$.error') AS error,
+           json_extract(payload_json, '$.resolution.strategy') AS strategy
     FROM orchestration_v2_projection_context_transfers
     WHERE target_thread_id = ${threadId} AND type = 'fork'
     ORDER BY updated_at DESC, context_transfer_id DESC
     LIMIT 1
   `;
+  return transfer;
+});
+
+export const hasPendingNativeForkPlanInTx = Effect.fn("ExodusForkStore.hasPendingNativeForkPlan")(
+  function* (
+    sql: SqlClient.SqlClient,
+    input: {
+      readonly originThreadId: ThreadId;
+      readonly originCutRunId: RunId | null;
+      readonly forkThreadId: ThreadId;
+    },
+  ) {
+    const [row] = yield* sql`
+      SELECT 1
+      FROM orchestration_v2_projection_context_transfers AS transfer
+      JOIN orchestration_v2_projection_threads AS target ON target.thread_id = transfer.target_thread_id
+      JOIN orchestration_v2_projection_threads AS origin ON origin.thread_id = transfer.source_thread_id
+      WHERE transfer.type = 'fork' AND transfer.status = 'pending'
+        AND transfer.target_thread_id = ${input.forkThreadId}
+        AND transfer.source_thread_id = ${input.originThreadId}
+        AND json_extract(transfer.payload_json, '$.sourcePoint.runId') = ${input.originCutRunId}
+        AND json_type(transfer.payload_json, '$.basePoint') = 'object'
+        AND target.deleted_at IS NULL AND origin.deleted_at IS NULL
+        AND target.project_id = origin.project_id
+      LIMIT 1
+    `;
+    return row !== undefined;
+  },
+);
+
+export const readFailedNativeForkTransferInTx = Effect.fn(
+  "ExodusForkStore.readFailedNativeForkTransfer",
+)(function* (sql: SqlClient.SqlClient, threadId: ThreadId) {
+  const transfer = yield* readNativeForkTransferInTx(sql, threadId);
   return transfer?.status === "failed" ? (transfer.error ?? "native_fork_failed") : undefined;
 });
 
 export const reconcileNativeForkStatusInTx = Effect.fn("ExodusForkStore.reconcileNativeForkStatus")(
-  function* (sql: SqlClient.SqlClient, forkConversationId: ConversationId, now: string) {
-    const loaded = yield* readForkAndBindingInTx(sql, forkConversationId);
-    if (
-      loaded === undefined ||
-      loaded.fork.mode !== "native_fork" ||
-      loaded.fork.status === "failed" ||
-      loaded.fork.status === "archived"
-    ) {
-      return loaded;
-    }
-    const failureReason = yield* readFailedNativeForkTransferInTx(sql, loaded.fork.threadId);
-    if (failureReason === undefined) return loaded;
-    yield* updateForkStatusInTx(sql, {
-      forkConversationId: loaded.fork.forkConversationId,
-      expectedVersion: loaded.fork.version,
-      status: "failed",
-      failureReason,
+  function* (
+    sql: SqlClient.SqlClient,
+    events: OrchestrationEventStore["Service"],
+    threadId: ThreadId,
+    now: string,
+  ) {
+    const [fork] = yield* sql<{
+      readonly forkConversationId: ConversationId;
+      readonly version: EntityVersion;
+      readonly status: ForkStatus;
+    }>`
+      SELECT f.fork_conversation_id AS forkConversationId, f.version, f.status
+      FROM exodus_forks AS f
+      JOIN exodus_execution_bindings AS b ON b.binding_id = f.binding_id
+      WHERE b.thread_id = ${threadId} AND f.mode = 'native_fork'
+        AND f.status IN ('pending_native_fork', 'active')
+    `;
+    if (fork === undefined) return false;
+    const transfer = yield* readNativeForkTransferInTx(sql, threadId);
+    const failed = transfer?.status === "failed";
+    const activated =
+      fork.status === "pending_native_fork" &&
+      transfer?.status === "consumed" &&
+      transfer.strategy === "native_fork";
+    if (!failed && !activated) return false;
+    const changes = yield* updateForkStatusInTx(sql, {
+      forkConversationId: fork.forkConversationId,
+      expectedVersion: fork.version,
+      status: failed ? "failed" : "active",
+      failureReason: failed ? (transfer.error ?? "native_fork_failed") : null,
       now,
     });
-    return yield* readForkAndBindingInTx(sql, forkConversationId);
+    if (changes === undefined) return false;
+    yield* events.appendExodusEvents(
+      changes.map((change) => ({
+        eventId: EventId.make(uuidV4Unsafe()),
+        requestId: null,
+        occurredAt: now,
+        change,
+      })),
+    );
+    return true;
   },
 );
 
