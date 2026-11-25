@@ -1,6 +1,10 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+import * as Statement from "effect/sql/Statement";
 import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
@@ -15,6 +19,7 @@ import ExodusWorkItems from "./Migrations/005_ExodusWorkItems.ts";
 import ExodusChaptersAndCompaction from "./Migrations/006_ExodusChaptersAndCompaction.ts";
 import ExodusRooms from "./Migrations/007_ExodusRooms.ts";
 import ExodusForks from "./Migrations/008_ExodusForks.ts";
+import ExodusSourceExtensions from "./Migrations/009_ExodusSourceExtensions.ts";
 
 const migrationEntries = [
   [1, "EngineBaseline", EngineBaseline],
@@ -25,6 +30,7 @@ const migrationEntries = [
   [6, "ExodusChaptersAndCompaction", ExodusChaptersAndCompaction],
   [7, "ExodusRooms", ExodusRooms],
   [8, "ExodusForks", ExodusForks],
+  [9, "ExodusSourceExtensions", ExodusSourceExtensions],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -59,6 +65,52 @@ export const hasPendingMigrations = readMigrationHistory().pipe(
 );
 
 const migrate = Migrator.make({});
+
+const migrateWithSourceTableRebuild = Effect.fn("migrateWithSourceTableRebuild")(function* (
+  migration: Effect.Effect<
+    ReadonlyArray<readonly [number, string]>,
+    Migrator.MigrationError | SqlError,
+    SqlClient.SqlClient
+  >,
+) {
+  const client = yield* SqlClient.SqlClient;
+  if (Option.isSome(yield* Effect.serviceOption(client.transactionService))) {
+    return yield* new Migrator.MigrationError({
+      kind: "BadState",
+      message: "Source table migration requires a connection outside any transaction",
+    });
+  }
+  // Keep the writer exclusively reserved while connection-local pragmas differ from startup defaults.
+  const writer = yield* client.reserve;
+  const sql = yield* SqlClient.make({
+    driver: client.driver,
+    acquirer: Effect.succeed(writer),
+    compiler: Statement.makeCompilerSqlite(),
+    beginTransaction: "BEGIN IMMEDIATE",
+    spanAttributes: [],
+  }).pipe(Effect.provide(Reactivity.layer));
+  const [foreignKeys] = yield* sql<{ readonly foreign_keys: number }>`PRAGMA foreign_keys`;
+  const [legacyAlter] = yield* sql<{
+    readonly legacy_alter_table: number;
+  }>`PRAGMA legacy_alter_table`;
+  return yield* Effect.gen(function* () {
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    // The Room source trigger still names the original table during the drop/rename.
+    yield* sql`PRAGMA legacy_alter_table = ON`;
+    return yield* migration.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  }).pipe(
+    Effect.ensuring(
+      Effect.andThen(
+        foreignKeys?.foreign_keys === 1
+          ? sql`PRAGMA foreign_keys = ON`
+          : sql`PRAGMA foreign_keys = OFF`,
+        legacyAlter?.legacy_alter_table === 1
+          ? sql`PRAGMA legacy_alter_table = ON`
+          : sql`PRAGMA legacy_alter_table = OFF`,
+      ).pipe(Effect.orDie),
+    ),
+  );
+}, Effect.scoped);
 
 export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
@@ -99,9 +151,10 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
         }),
       );
     }
-    executed.push(
-      ...(yield* migrate({ loader: Migrator.fromRecord({ [`${id}_${name}`]: migration }) })),
-    );
+    const apply = migrate({ loader: Migrator.fromRecord({ [`${id}_${name}`]: migration }) });
+    const step =
+      migration === ExodusSourceExtensions ? migrateWithSourceTableRebuild(apply) : apply;
+    executed.push(...(yield* step));
   }
   yield* Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(
     Effect.annotateLogs({ migrations: executed.map(([id, name]) => `${id}_${name}`) }),

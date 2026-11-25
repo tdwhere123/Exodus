@@ -96,6 +96,7 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(yield* runMigrations(), migrationManifest);
       assert.deepStrictEqual(yield* readHistory, migrationManifest);
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
+      assert.deepStrictEqual(yield* sql`PRAGMA foreign_keys`, [{ foreign_keys: 1 }]);
 
       const now = "2026-11-25T00:00:00.000Z";
       yield* sql`

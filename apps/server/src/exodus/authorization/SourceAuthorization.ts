@@ -199,18 +199,29 @@ const authorizeBotPrivateSource = Effect.fn("ExodusSourceAuthorization.authorize
 const authorizeRoomSource = Effect.fn("ExodusSourceAuthorization.authorizeRoomSource")(function* (
   identity: ExecutionCallerContext,
   roomId: RoomId,
+  requireMembership: boolean,
 ) {
   const live = requireLiveCaller(yield* loadLiveCallerByBinding(identity.bindingId), identity);
   if (!live.ok) return live.decision;
   if (live.caller.kind !== "room_member") return deny("room_membership_denied");
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly roomId: string | null }>`
-    SELECT room_id AS roomId FROM exodus_conversations
-    WHERE conversation_id = ${live.caller.conversationId}
+  const [row] = yield* sql`
+    SELECT 1 FROM exodus_conversations AS conversation
+    WHERE conversation.conversation_id = ${live.caller.conversationId}
+      AND conversation.room_id = ${roomId}
+      AND (${requireMembership ? 1 : 0} = 0 OR EXISTS (
+        SELECT 1 FROM exodus_room_members AS member
+        WHERE member.room_id = conversation.room_id
+          AND member.bot_id = ${live.caller.botId} AND member.status = 'active'
+      ))
   `;
-  if (row?.roomId !== roomId) return deny("room_membership_denied");
+  if (row === undefined) return deny("room_membership_denied");
   return allowExodus;
 });
+
+// New resources can outlive the Room delivery binding that originally made them visible.
+const requiresRoomMembership = (source: SourceRef) =>
+  source.locator.kind === "environment_event" || source.metadata !== undefined;
 
 const authorizeRestrictedWorkSource = Effect.fn(
   "ExodusSourceAuthorization.authorizeRestrictedWorkSource",
@@ -238,7 +249,8 @@ const authorizeRestrictedWorkSource = Effect.fn(
         break;
       case "room":
         if (
-          (yield* authorizeRoomSource(caller, audience.roomId)).decision === "deny" ||
+          (yield* authorizeRoomSource(caller, audience.roomId, requiresRoomMembership(source)))
+            .decision === "deny" ||
           (work.projectId !== null && caller.projectId !== work.projectId)
         )
           return denied;
@@ -271,6 +283,8 @@ const authorizeRestrictedWorkSource = Effect.fn(
         : denied;
     case "room_message":
       return denied;
+    case "environment_event":
+      break;
   }
   if (work.projectId !== null) {
     if (
@@ -284,20 +298,42 @@ const authorizeRestrictedWorkSource = Effect.fn(
   return allowExodus;
 });
 
-const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSourceRead")(function* (
+const authorizeSourceOwner = Effect.fn("ExodusSourceAuthorization.authorizeSourceOwner")(function* (
   identity: ExecutionCallerContext,
   source: SourceRef,
 ) {
   switch (source.owner.kind) {
+    case "user_private":
+      return deny("source_scope_denied");
     case "bot_private":
       return yield* authorizeBotPrivateSource(identity, source.owner.botId);
     case "project":
       return yield* authorizeProjectAccess(identity, source.owner.projectId);
     case "room":
-      return yield* authorizeRoomSource(identity, source.owner.roomId);
+      return yield* authorizeRoomSource(
+        identity,
+        source.owner.roomId,
+        requiresRoomMembership(source),
+      );
     case "restricted_work":
       return yield* authorizeRestrictedWorkSource(identity, source.owner.workItemId, source);
   }
+});
+
+const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSourceRead")(function* (
+  identity: ExecutionCallerContext,
+  source: SourceRef,
+) {
+  const audience = yield* authorizeSourceOwner(identity, source);
+  const location = source.metadata?.location;
+  if (
+    audience.decision === "deny" ||
+    location?.kind !== "project_relative" ||
+    (source.owner.kind === "project" && source.owner.projectId === location.projectId)
+  ) {
+    return audience;
+  }
+  return yield* authorizeProjectAccess(identity, location.projectId);
 });
 
 type ScratchProjectCheck =

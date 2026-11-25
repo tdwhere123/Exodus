@@ -27,6 +27,7 @@ import {
   SourceReadRequest,
   SourceReadResult,
   SourceRef,
+  SourceResourceMetadata,
   TurnRef,
   WorkAttemptId,
   WorkItemId,
@@ -271,6 +272,72 @@ describe("Exodus contracts", () => {
     });
     for (const kind of ["not_found", "revision_mismatch", "deleted", "unauthorized"] as const) {
       expectRoundTrip(SourceReadResult, { kind });
+    }
+  });
+
+  it("round-trips private environment sources and rejects unbounded or unscoped metadata", () => {
+    const metadata = {
+      resourceKind: "event",
+      mimeType: "application/json",
+      byteSize: 42,
+      location: { kind: "inline_data" },
+    } as const;
+    const source = {
+      sourceId: "observation",
+      revision: 1,
+      owner: { kind: "user_private" },
+      locator: { kind: "environment_event", subscriptionId: "subscription", eventId: "event" },
+      digest: "observation-digest",
+      author: { kind: "system" },
+      publicationStatus: "committed",
+      createdAt: timestamp,
+      deletedAt: null,
+      metadata,
+    } as const;
+    expectRoundTrip(SourceRef, source);
+    expectRoundTrip(SourceReadResult, {
+      kind: "page",
+      source: { sourceId: source.sourceId, revision: source.revision },
+      text: "",
+      nextCursor: null,
+      metadata,
+    });
+    expect(() =>
+      decodeSource({ ...source, locator: { ...source.locator, eventId: " " } }),
+    ).toThrow();
+
+    const decodeMetadata = Schema.decodeUnknownSync(SourceResourceMetadata);
+    const location = {
+      kind: "project_relative",
+      projectId: "project",
+      relativePath: "reports/plan.md",
+    } as const;
+    expectRoundTrip(SourceResourceMetadata, { ...metadata, location });
+    for (const relativePath of [
+      "/etc/passwd",
+      "../secret",
+      "a/../b",
+      "a/.. /b",
+      "a/..",
+      "C:/host",
+      "\\\\host\\share",
+      "a\0b",
+      "x".repeat(1025),
+    ]) {
+      expect(() =>
+        decodeMetadata({ ...metadata, location: { ...location, relativePath } }),
+      ).toThrow();
+    }
+    for (const invalid of [
+      { resourceKind: "custom" },
+      { mimeType: "*/*" },
+      { mimeType: "text/plain; charset=utf-8" },
+      { mimeType: `text/${"x".repeat(129)}` },
+      { byteSize: -1 },
+      { byteSize: 1_073_741_825 },
+      { location: { kind: "managed_attachment", attachmentId: "/home/file" } },
+    ]) {
+      expect(() => decodeMetadata({ ...metadata, ...invalid })).toThrow();
     }
   });
 

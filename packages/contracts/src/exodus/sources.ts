@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
   MessageId as NativeMessageId,
+  NonNegativeInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -16,6 +17,7 @@ export const SourceOwner = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("room"), roomId: RoomId }),
   Schema.Struct({ kind: Schema.Literal("project"), projectId: ProjectId }),
   Schema.Struct({ kind: Schema.Literal("restricted_work"), workItemId: WorkItemId }),
+  Schema.Struct({ kind: Schema.Literal("user_private") }),
 ]);
 export type SourceOwner = typeof SourceOwner.Type;
 
@@ -36,8 +38,59 @@ export const SourceLocator = Schema.Union([
     workItemId: WorkItemId,
     artifactId: TrimmedNonEmptyString,
   }),
+  Schema.Struct({
+    kind: Schema.Literal("environment_event"),
+    subscriptionId: TrimmedNonEmptyString,
+    eventId: TrimmedNonEmptyString,
+  }),
 ]);
 export type SourceLocator = typeof SourceLocator.Type;
+
+const ProjectRelativePath = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(1024),
+  Schema.makeFilter(
+    (path) =>
+      !/[:\\]/.test(path) &&
+      !path.includes("\0") &&
+      path.split("/").every((segment) => segment !== "" && !/[. ]$/.test(segment)),
+    { expected: "a project-relative path without traversal" },
+  ),
+);
+
+export const SourceResourceMetadata = Schema.Struct({
+  resourceKind: Schema.Literals([
+    "text",
+    "image",
+    "audio",
+    "video",
+    "document",
+    "table",
+    "binary",
+    "artifact",
+    "event",
+  ]),
+  mimeType: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(128),
+    Schema.isPattern(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i),
+  ),
+  byteSize: NonNegativeInt.check(Schema.isLessThanOrEqualTo(1_073_741_824)),
+  location: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("managed_attachment"),
+      attachmentId: TrimmedNonEmptyString.check(
+        Schema.isMaxLength(256),
+        Schema.isPattern(/^[a-z0-9_:-][a-z0-9_.:-]*$/i),
+      ),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("project_relative"),
+      projectId: ProjectId.check(Schema.isMaxLength(256)),
+      relativePath: ProjectRelativePath,
+    }),
+    Schema.Struct({ kind: Schema.Literal("inline_data") }),
+  ]),
+});
+export type SourceResourceMetadata = typeof SourceResourceMetadata.Type;
 
 export const SourceAuthor = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("bot"), botId: BotId }),
@@ -63,6 +116,7 @@ export const SourceRef = Schema.Struct({
   publicationStatus: FormalSourceStatus,
   createdAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
+  metadata: Schema.optionalKey(SourceResourceMetadata),
 }).check(
   Schema.makeFilter(
     ({ owner, locator }) =>
@@ -89,6 +143,7 @@ export const SourceReadResult = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("page"),
     source: SourceRevisionRef,
+    metadata: Schema.optionalKey(SourceResourceMetadata),
     text: Schema.String,
     nextCursor: Schema.NullOr(SourcePageCursor),
   }),
