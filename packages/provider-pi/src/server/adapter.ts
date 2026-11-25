@@ -83,7 +83,9 @@ import {
   emitProviderRetry,
   emitSystemNotice,
   PI_COMPACTING_PROMPT_REJECTION,
+  makePiIdleCompaction,
   readPiCompactionOutcome,
+  readPiSettledUsage,
   readPiProviderRetry,
   readPiProviderRetryRecovery,
   type PiCompactionState,
@@ -112,7 +114,6 @@ import {
   projectPiAssistantMessageDelta,
   providerRef,
   reportLiveUsage,
-  tokenUsageFromStats,
   type PiMessageTokenUsage,
   type PiStreamItemState,
   type PiStreamProjectionContext,
@@ -124,6 +125,7 @@ import {
   type PiSubagentProjectionContext,
 } from "./execution/subagentProjection.ts";
 import { emitToolItem } from "./execution/toolProjection.ts";
+import { readPiExecutionAdoption } from "./session/modelCapabilities.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
 const PI_DRIVER_KIND = PI_PROVIDER;
@@ -467,6 +469,25 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         readonly assemblyId?: string;
       }> = [];
       const compactionPrompts = new PiCompactionPromptQueue();
+      const idleCompaction = makePiIdleCompaction({
+        getConnection: () => connection,
+        isIdle: (providerThread) =>
+          threadState?.providerThread.id === providerThread.id &&
+          threadState.providerThread.nativeThreadRef?.nativeId ===
+            providerThread.nativeThreadRef?.nativeId &&
+          threadState.activeTurn === null &&
+          pendingWake === null &&
+          pendingPromptResponsesDrained === null &&
+          !compactionPrompts.compacting &&
+          !registrationInProgress &&
+          rollbackBarrier === null &&
+          !closed &&
+          !stopRequested,
+        eventPermit: sessionEventPermit,
+        fileSystem,
+        settledRunId: execution?.identity.runId,
+      });
+      const sessionTransitionInProgress = () => registrationInProgress || idleCompaction.isActive();
 
       const sendPrompt = Effect.fnUntraced(function* (prompt: PiPromptSend) {
         if (compactionPrompts.hold(prompt)) return;
@@ -685,18 +706,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           ),
       );
 
-      const readTokenUsage = (turn: ActivePiTurn, updatedAt: DateTime.Utc) =>
-        request({ type: "get_session_stats" }, 2_000).pipe(
-          Effect.map((stats) =>
-            tokenUsageFromStats(
-              stats,
-              turn.latestCompactionAfterTokens,
-              turn.lastMessageUsage,
-              updatedAt,
-            ),
-          ),
-          Effect.orElseSucceed(() => undefined),
-        );
+      const readTokenUsage = (turn: ActivePiTurn, at: DateTime.Utc) =>
+        readPiSettledUsage(request, turn, at, execution !== undefined);
 
       const settlePrompt = Effect.fnUntraced(function* (
         pending: PendingPiPrompt,
@@ -1673,6 +1684,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 );
                 if (reply !== undefined) return yield* Effect.asVoid(reply);
               }
+              if (threadState?.activeTurn === null && idleCompaction.observe(event)) return;
               yield* handleSessionEvent(event).pipe(
                 Effect.ensuring(Effect.sync(() => (releasedPromptTurnId = null))),
               );
@@ -1944,26 +1956,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         ...(execution === undefined
           ? {}
           : {
-              observeExecution: Effect.gen(function* () {
-                yield* applySelection(selectionCtx, selectionState, input.modelSelection);
-                const state = yield* request({ type: "get_state" });
-                const model = recordField(state, "model");
-                const commands = recordField(yield* request({ type: "get_commands" }), "commands");
-                const skills = (Array.isArray(commands) ? commands : []).flatMap((command) => {
-                  if (recordString(command, "source") !== "skill") return [];
-                  const name = recordString(command, "name")?.slice("skill:".length);
-                  const path = recordString(recordField(command, "sourceInfo"), "path");
-                  return name === undefined || path === undefined ? [] : [{ name, path }];
-                });
-                return {
-                  model: `${recordString(model, "provider")}/${recordString(model, "id")}`,
-                  effort: recordString(state, "thinkingLevel") ?? "",
-                  skills,
-                };
-              }).pipe(
-                Effect.mapError(() => protocolError("Pi did not report execution adoption")),
-                Effect.withSpan("PiAdapter.observeExecution"),
-              ),
+              observeExecution: readPiExecutionAdoption(
+                applySelection(selectionCtx, selectionState, input.modelSelection),
+                request,
+              ).pipe(Effect.mapError(() => protocolError("Pi did not report execution adoption"))),
             }),
         hasPendingBackgroundWork: Effect.sync(() => pendingWake !== null),
         hasPendingBackgroundWorkForThread: (providerThread) =>
@@ -2014,6 +2010,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   : turnInput.message.text,
             },
           }),
+        ...(execution === undefined ? {} : { compactIdle: idleCompaction.compact }),
         startTurn: Effect.fn("PiAdapter.startTurn")(
           function* (turnInput) {
             if (
@@ -2022,7 +2019,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 !modelSelectionsEqual(turnInput.modelSelection, input.modelSelection))
             )
               return yield* protocolError("A protected Pi session can only start its frozen Run");
-            if (registrationInProgress)
+            if (sessionTransitionInProgress())
               return yield* protocolError("Cannot start a Pi turn during registration");
             if (rollbackBarrier !== null)
               return yield* protocolError("Cannot start a Pi turn during rollback");
@@ -2126,7 +2123,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               const pendingAck = yield* Effect.gen(function* () {
                 if (
                   threadState !== state ||
-                  registrationInProgress ||
+                  sessionTransitionInProgress() ||
                   state.activeTurn !== null ||
                   closed ||
                   stopRequested ||

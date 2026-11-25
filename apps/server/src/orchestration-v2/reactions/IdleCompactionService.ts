@@ -1,12 +1,11 @@
 import {
-  CommandId,
-  IDLE_COMPACTION_TEXT,
-  MessageId,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
+  type ProviderThreadId,
   type RunId,
   type ThreadId,
 } from "@exodus/contracts";
+import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -15,106 +14,155 @@ import * as Stream from "effect/Stream";
 
 import { forkParked } from "../../host/startup/serverActivation.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
-import { idleCompactionWindow } from "../policy/IdleCompaction.ts";
+import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
+import { idleCompactionWindow } from "../policy/IdleCompaction.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
+import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 
-/**
- * Compacts idle Pi sessions shortly before prompt-cache expiry when context
- * usage meets the model's compaction threshold. Timers are in-memory.
- */
-export const make = Effect.gen(function* () {
+export interface IdleCompactionRecord extends Omit<
+  Extract<MaintenanceCompactionOutcome, { status: "completed" }>,
+  "status" | "coveredUserEntryIds"
+> {
+  readonly threadId: ThreadId;
+  readonly settledRunId: RunId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly coveredRunOrdinalFrom: number | null;
+  readonly coveredRunOrdinalTo: number | null;
+}
+
+const readCompactionRecord = Effect.fn("IdleCompactionService.readCompactionRecord")(function* (
+  projections: ProjectionStore.ProjectionStoreV2["Service"],
+  threadId: ThreadId,
+  settledRunId: RunId,
+  providerThreadId: ProviderThreadId,
+  outcome: Extract<MaintenanceCompactionOutcome, { status: "completed" }>,
+) {
+  const history = yield* projections.getThreadRecords(threadId, ["runs", "providerTurns"], {
+    providerTurnThreadIds: [providerThreadId],
+  });
+  const { status: _status, coveredUserEntryIds, ...summary } = outcome;
+  const coveredEntries = new Set(coveredUserEntryIds);
+  const coveredNodes = new Set(
+    history.providerTurns.flatMap((turn) =>
+      turn.nativeTurnRef?.strength === "strong" &&
+      turn.nativeTurnRef.nativeId !== null &&
+      coveredEntries.has(turn.nativeTurnRef.nativeId)
+        ? [turn.nodeId]
+        : [],
+    ),
+  );
+  const coveredRuns = history.runs.filter(
+    (run) => run.rootNodeId !== null && coveredNodes.has(run.rootNodeId),
+  );
+  return {
+    ...summary,
+    threadId,
+    settledRunId,
+    providerThreadId,
+    coveredRunOrdinalFrom: coveredRuns.at(0)?.ordinal ?? null,
+    coveredRunOrdinalTo: coveredRuns.at(-1)?.ordinal ?? null,
+  } satisfies IdleCompactionRecord;
+});
+
+export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
+  onCompleted?: (record: IdleCompactionRecord) => Effect.Effect<void>,
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+
+  const readCandidate = Effect.fn("IdleCompactionService.readCandidate")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    const current = yield* settings.getSettings;
+    const thread = yield* projections.getThread(threadId);
+    if (
+      resolveIdleCompaction(current, thread.providerInstanceId) !== "beforeCacheExpires" ||
+      !resolveProjectProviderInstanceEnabled(
+        current,
+        thread.projectId,
+        thread.providerInstanceId,
+      ) ||
+      thread.activeProviderThreadId === null
+    )
+      return undefined;
+
+    const records = yield* projections.getThreadRecords(
+      threadId,
+      [
+        "runs",
+        "messages",
+        "providerThreads",
+        "providerTurns",
+        "runtimeRequests",
+        "turnItems",
+        "contextTransfers",
+      ],
+      {
+        messageRunIds: [runId],
+        providerThreadIds: [thread.activeProviderThreadId],
+        providerTurnThreadIds: [thread.activeProviderThreadId],
+        latestProviderTurnUsageOnly: true,
+        runStatuses: ["queued", "preparing", "starting", "running", "waiting", "rolled_back"],
+        includeLatestExecutedRun: true,
+        turnItemStatuses: ["pending", "running", "waiting"],
+        runtimeRequestStatuses: ["pending"],
+        contextTransferStatuses: ["pending"],
+      },
+    );
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const window = idleCompactionWindow(records, nowMs);
+    const providerThread = records.providerThreads.find(
+      (candidate) => candidate.id === records.thread.activeProviderThreadId,
+    );
+    if (window?.runId !== runId || providerThread === undefined) return undefined;
+    return { providerThread, window, nowMs };
+  });
 
   const compactWhenDue = Effect.fn("IdleCompactionService.compactWhenDue")(
-    function* (threadId: ThreadId, completedRunId: RunId) {
-      let runId = completedRunId;
-      // Loops after the wait or a retarget: the thread may have moved on.
-      while (true) {
-        const current = yield* settings.getSettings;
-        const thread = yield* projections.getThread(threadId);
-        if (
-          resolveIdleCompaction(current, thread.providerInstanceId) !== "beforeCacheExpires" ||
-          !resolveProjectProviderInstanceEnabled(
-            current,
-            thread.projectId,
-            thread.providerInstanceId,
-          )
-        )
-          return;
-        const activeProviderThreadIds =
-          thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
-        const records = yield* projections.getThreadRecords(
-          threadId,
-          [
-            "runs",
-            "messages",
-            "providerThreads",
-            "providerTurns",
-            "runtimeRequests",
-            "turnItems",
-            "contextTransfers",
-          ],
-          {
-            messageRunIds: [runId],
-            turnItemStatuses: ["pending", "running", "waiting"],
-            // The latest run, active runs that hold background work, and rolled-back runs whose
-            // items it ignores.
-            runStatuses: ["preparing", "starting", "running", "rolled_back"],
-            includeLatestRun: true,
-            // Without an active provider thread there is no session to compact.
-            providerThreadIds: activeProviderThreadIds,
-            providerTurnThreadIds: activeProviderThreadIds,
-            latestProviderTurnUsageOnly: true,
-            runtimeRequestStatuses: ["pending"],
-            contextTransferStatuses: ["pending"],
-          },
-        );
-        if (
-          resolveIdleCompaction(current, records.thread.providerInstanceId) !==
-            "beforeCacheExpires" ||
-          !resolveProjectProviderInstanceEnabled(
-            current,
-            records.thread.projectId,
-            records.thread.providerInstanceId,
-          )
-        )
-          return;
-        const latestRun = records.runs
-          .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
-          .reduce<(typeof records.runs)[number] | undefined>(
-            (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
-            undefined,
+    function* (threadId: ThreadId, runId: RunId) {
+      const candidate = yield* readCandidate(threadId, runId);
+      if (candidate === undefined) return;
+      const attempt = threadCommands.withLock(
+        threadId,
+        Effect.gen(function* () {
+          const current = yield* readCandidate(threadId, runId);
+          if (current === undefined) return;
+          if (current.nowMs < current.window.startMs) return current.window.startMs - current.nowMs;
+          const { providerThread, window } = current;
+          const outcome = yield* (
+            sessions.compactIdleThread?.({
+              providerThread,
+              settledRunId: runId,
+              cacheExpiresAtMs: window.endMs,
+            }) ?? Effect.undefined
           );
-        // A late update for an earlier run replaced the latest run's timer, so take it over.
-        if (latestRun?.status === "completed" && latestRun.id !== runId) {
-          runId = latestRun.id;
-          continue;
-        }
-        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const window = idleCompactionWindow(records, nowMs);
-        if (window?.runId !== runId) return;
-        if (nowMs < window.startMs) {
-          yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
-          continue;
-        }
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          // One compaction per completed run, even across duplicate events.
-          commandId: CommandId.make(`server:idle-compact:${threadId}:${runId}`),
-          messageId: MessageId.make(`idle-compact:${threadId}:${runId}`),
-          threadId,
-          text: IDLE_COMPACTION_TEXT,
-          attachments: [],
-          createdBy: "agent",
-          creationSource: "server",
-          idleCompaction: "beforeCacheExpires",
-          dispatchMode: { type: "start_immediately" },
-        });
-        return;
-      }
+          if (outcome?.status !== "completed") {
+            if (outcome?.status === "unknown" || outcome?.status === "failed") {
+              yield* Effect.logWarning("Pi idle compaction could not be confirmed", {
+                threadId,
+                runId,
+                status: outcome.status,
+                reason: outcome.reason,
+              });
+            }
+            return;
+          }
+          if (onCompleted === undefined) return;
+          yield* onCompleted(
+            yield* readCompactionRecord(projections, threadId, runId, providerThread.id, outcome),
+          );
+        }),
+      );
+      let delay: number | undefined = candidate.window.startMs - candidate.nowMs;
+      do {
+        if (delay > 0) yield* Effect.sleep(Duration.millis(delay));
+        delay = yield* attempt;
+      } while (delay !== undefined);
     },
     (effect, threadId) =>
       effect.pipe(
@@ -122,16 +170,26 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  const start = Effect.fn("IdleCompactionService.start")(function* () {
-    // Keyed by thread: a newer completed run replaces the waiting timer.
-    const timers = yield* FiberMap.make<ThreadId>();
-    yield* forkParked(
-      Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-        event.type === "run.updated" && event.payload.status === "completed"
-          ? FiberMap.run(timers, event.threadId, compactWhenDue(event.threadId, event.payload.id))
-          : Effect.void,
-      ),
-    );
-  });
-  return { start };
+  return {
+    start: () => startIdleCompactionWorker(orchestrator.streamDomainEvents, compactWhenDue),
+    compactWhenDue,
+  };
 });
+
+const startIdleCompactionWorker = Effect.fn("IdleCompactionService.start")(function* (
+  events: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"],
+  compact: (threadId: ThreadId, runId: RunId) => Effect.Effect<void>,
+) {
+  const timers = yield* FiberMap.make<RunId>();
+  yield* forkParked(
+    Stream.runForEach(events, (event) =>
+      event.type === "run.updated" && event.payload.status === "completed"
+        ? FiberMap.run(timers, event.payload.id, compact(event.threadId, event.payload.id), {
+            onlyIfMissing: true,
+          })
+        : Effect.void,
+    ),
+  );
+});
+
+export const make = makeWithSink();

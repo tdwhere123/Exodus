@@ -4,7 +4,9 @@ import {
   type ProviderOptionDescriptor,
 } from "@exodus/contracts";
 import { createModelCapabilities } from "@exodus/shared/model";
+import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import { piRecordString as recordString, type PiRpcRecord } from "../protocol/rpc.ts";
 
 // xhigh/max require per-model thinkingLevelMap opt-in; global advertising makes set_thinking_level fail.
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -44,6 +46,27 @@ export function piModelCapabilities(
     ? EMPTY_PI_MODEL_CAPABILITIES
     : createModelCapabilities({ optionDescriptors });
 }
+
+export const readPiExecutionAdoption = Effect.fn("PiAdapter.observeExecution")(function* <E, E2>(
+  applyModel: Effect.Effect<void, E>,
+  request: (record: PiRpcRecord) => Effect.Effect<unknown, E2>,
+) {
+  yield* applyModel;
+  const state = yield* request({ type: "get_state" });
+  const model = recordField(state, "model");
+  const commands = recordField(yield* request({ type: "get_commands" }), "commands");
+  const skills = (Array.isArray(commands) ? commands : []).flatMap((command) => {
+    if (recordString(command, "source") !== "skill") return [];
+    const name = recordString(command, "name")?.slice("skill:".length);
+    const path = recordString(recordField(command, "sourceInfo"), "path");
+    return name === undefined || path === undefined ? [] : [{ name, path }];
+  });
+  return {
+    model: `${recordString(model, "provider")}/${recordString(model, "id")}`,
+    effort: recordString(state, "thinkingLevel") ?? "",
+    skills,
+  };
+});
 
 function thinkingDescriptor(
   model: unknown,

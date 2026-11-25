@@ -38,6 +38,7 @@ interface PiSessionConnectionOptions {
   readonly input: Pick<
     ProviderAdapterV2OpenSessionInput,
     | "execution"
+    | "maintenanceOperationId"
     | "initialNativeThreadId"
     | "modelSelection"
     | "providerSessionId"
@@ -154,6 +155,11 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         env: rpcLaunch.env,
         ...(yield* resolvePiLaunchCommand(binary, rpcLaunch.args)),
       };
+      if (input.maintenanceOperationId === undefined) {
+        delete launch.env.EXODUS_PI_MAINTENANCE_OPERATION_ID;
+      } else {
+        launch.env.EXODUS_PI_MAINTENANCE_OPERATION_ID = input.maintenanceOperationId;
+      }
       const scopedLaunch = yield* agentScope.wrap({
         command: launch.command,
         args: launch.args,
