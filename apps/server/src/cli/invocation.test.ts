@@ -299,18 +299,18 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       // The install script's launcher names ~/.t3, which here links to a home elsewhere.
       const executable = path.join(root, "data/t3/runtime/versions/1.0.0/t3");
-      const launcher = path.join(root, "bin/t3");
-      const copy = path.join(root, "bin/t3-copy");
+      const launcher = path.join(root, "bin/exodus");
+      const copy = path.join(root, "bin/exodus-copy");
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.writeFileString(executable, "", { mode: 0o755 });
       yield* fs.writeFileString(copy, "", { mode: 0o755 });
       yield* fs.symlink(path.join(root, "data/t3"), path.join(root, ".t3"));
       yield* fs.symlink(path.join(root, ".t3/runtime/versions/1.0.0/t3"), launcher);
-      // Earlier PATH entries hold a directory and a non-executable file named t3.
-      yield* fs.makeDirectory(path.join(root, "shadow-dir/t3"), { recursive: true });
+      // Earlier PATH entries hold a directory and a non-executable file named exodus.
+      yield* fs.makeDirectory(path.join(root, "shadow-dir/exodus"), { recursive: true });
       yield* fs.makeDirectory(path.join(root, "shadow-file"));
-      yield* fs.writeFileString(path.join(root, "shadow-file/t3"), "");
+      yield* fs.writeFileString(path.join(root, "shadow-file/exodus"), "");
       const resolve = (invokedAs: string, PATH = "shadow-dir:shadow-file:bin") =>
         resolveServerInstallation.pipe(
           Effect.provideService(HostProcess.ExecutablePath, executable),
@@ -323,10 +323,20 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
         );
       const baseDir = path.join(root, ".t3");
 
-      expect(yield* resolve("t3")).toEqual({ kind: "t3-launcher", launcher, baseDir });
+      expect(yield* resolve("exodus")).toEqual({ kind: "t3-launcher", launcher, baseDir });
       expect(yield* resolve(launcher)).toEqual({ kind: "t3-launcher", launcher, baseDir });
       expect(yield* resolve(executable)).toBeNull();
       expect(yield* resolve(copy)).toBeNull();
+
+      // An upstream `t3` script launcher on PATH is ignored; only `exodus` counts.
+      const upstreamDir = path.join(root, "upstream-bin");
+      yield* fs.makeDirectory(upstreamDir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(upstreamDir, "t3"),
+        posixLauncherScript(path.join(root, ".t3/runtime/versions/1.0.0/t3")),
+        { mode: 0o755 },
+      );
+      expect(yield* resolve(executable, upstreamDir)).toBeNull();
 
       // The script launcher execs the runtime by absolute path, so argv0 names the runtime.
       yield* fs.remove(launcher);

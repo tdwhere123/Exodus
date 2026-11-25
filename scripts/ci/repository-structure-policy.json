@@ -1189,18 +1189,8 @@
       "scripts/ci/check-repository-structure.test.ts",
       "LICENSE",
       "NOTICE",
-      ".env",
-      ".do-it/plans/backend/B14-exodus-naming-unification.md"
+      ".env"
     ],
-    "ignoreMarkdownSections": {
-      ".do-it/plans/backend/B1-pi-only-runtime.md": ["## 完成记录"],
-      ".do-it/plans/backend/B2-domain-skeleton-and-admission.md": ["## 完成记录"],
-      ".do-it/plans/backend/B3-execution-boundary.md": ["## 完成记录"],
-      ".do-it/plans/backend/B4-persona.md": ["## 完成记录"],
-      ".do-it/plans/backend/B4R1-dead-module-and-legacy-purge.md": ["## 完成记录"],
-      ".do-it/plans/backend/B4R2-core-decomposition-and-layout.md": ["## 完成记录"],
-      ".do-it/plans/backend/B4R3-monorepo-packages-and-root-cleanup.md": ["## 完成记录"]
-    },
     "ignoreMarkdownSectionLinePatterns": {
       "docs/handbook/fork-baseline.md": {
         "headings": [
@@ -1214,12 +1204,66 @@
           "### B4R3"
         ],
         "patterns": [
-          "^\\|.*\\|$",
           "`[0-9a-f]{40}`",
           "pingdotgg/t3code@[0-9a-f]{40}",
           "^`T3CODE_HOME`\\); env `EXODUS_HOME` preferred over `T3CODE_HOME`; production$",
           "^Removed 10 standalone non-Pi packages .*`@t3tools/shared/claudeCompaction`",
-          "^`--seed` / `T3CODE_DEV_SEED` remain as flags and are ignored\\.$"
+          "^`--seed` / `T3CODE_DEV_SEED` remain as flags and are ignored\\.$",
+          "^Mobile release checks use `EXPO_PUBLIC_T3CODE_RELEASES_PAGE_URL` and an optional$",
+          "^`EXPO_PUBLIC_T3CODE_RELEASE_REPOSITORY` for GitHub index pagination\\. Both are$",
+          "^\\| `apps/server/src/cli/browser\\.ts`, `cli/config\\.ts`\\s*\\| `EXODUS_HOME` then `T3CODE_HOME` then `~/.exodus`\\s*\\| CLI serve / browser open\\s*\\| `cli/config\\.test\\.ts`\\s*\\|$",
+          "^\\| `apps/server/src/provider/ModelManifest\\.ts`\\s*\\| Empty `T3CODE_MODEL_MANIFEST_URL`; no pingdotgg GitHub fetch\\s*\\| Catalog refresh on server start\\s*\\| `ModelManifest\\.test\\.ts`\\s*\\|$",
+          "^\\| `apps/marketing/src/lib/stats\\.ts`\\s*\\| Do not fetch `pingdotgg/t3code` GitHub stars unless `T3CODE_MARKETING_GITHUB_REPO` is set\\s*\\| Marketing static build\\s*\\| `pnpm build`\\s*\\|$",
+          "^\\| `packages/provider-pi/src/server\\.ts`, `evals/\\{package\\.json,pr-content,thread-titles,voice-cleanup\\}`\\s*\\| Export `makePiTextGeneration` .*\\| `@t3tools/evals`\\s*\\| `pnpm --filter @t3tools/evals test` \\(496/496\\)\\s*\\|$",
+          "^\\| `packages/contracts/package\\.json`, `packages/client-runtime/package\\.json`\\s*\\| Export public `@t3tools/contracts/exodus` and `@t3tools/client-runtime/exodus` subpaths\\s*\\| All Exodus contract and client-runtime consumers\\s*\\| `packages/contracts/src/exodus/contracts\\.test\\.ts`, `packages/client-runtime/src/exodus/\\*\\.test\\.ts`\\s*\\|$",
+          "^\\| `packages/shared/src/streams/collectStreamText\\.ts`, `packages/shared/src/host/process/spawnAndCollect\\.ts`, `packages/source-control-\\{github,forgejo,bitbucket\\}/`, `packages/secret-provider-onepassword/` \\| Move pure Web-API `collectStreamText` and generic `spawnAndCollect`/`isWindowsCommandNotFound` into `@t3tools/shared`; drop all `@t3tools/provider-core` imports and manifest dependencies from pluggable providers\\s*\\| Pluggable forges, 1Password secret provider, provider probes\\s*\\| `collectStreamText\\.test\\.ts`, `spawnAndCollect\\.test\\.ts`, `github`/`forgejo`/`bitbucket`/`onepassword` suites, `pnpm check:structure`\\s*\\|$"
+        ]
+      },
+      ".do-it/plans/backend/B1-pi-only-runtime.md": {
+        "headings": ["## 完成记录"],
+        "patterns": [
+          "^\\s*-\\s+单元测试（分包串行）：24 个未改包在 `[0-9a-f]{7}` 全绿 \\+ 5 个修复包在 `[0-9a-f]{7}` 全绿（`@t3tools/evals` .*`@t3tools/client-runtime` .*`@t3tools/mobile` .*`@t3tools/web` unit .*17 条主机/平台条件跳过）。$"
+        ]
+      },
+      ".do-it/plans/backend/B2-domain-skeleton-and-admission.md": {
+        "headings": ["## 完成记录"],
+        "patterns": [
+          "^\\s*-\\s+`[0-9a-f]{7}`（B2a）：`@t3tools/contracts/exodus` 独立合同子路径与 SQLite 迁移 `111_ExodusDomainFoundation\\.ts`。$",
+          "^\\s*-\\s+全 workspace 分包串行单测/集成测试全绿（含 `@t3tools/contracts` 213/213、`@t3tools/client-runtime` 2424/2424 .*）。$"
+        ]
+      },
+      ".do-it/plans/backend/B3-execution-boundary.md": {
+        "headings": ["## 完成记录"],
+        "patterns": [
+          "^\\s*-\\s+`pnpm install --frozen-lockfile`（0）、`build` 8/8（0，源码与 `dist/` 零 `\\.do-it/` 引用）、`typecheck` 33/33 \\+ `t3` & `@t3tools/desktop` `effect-tsgo`（0）、`pnpm lint`（0 errors，7045 文件）、`vp run knip:check` 3/3（0）、`graphqlgen --check`（0）。$",
+          "^\\s*-\\s+全仓串行测试（`--maxWorkers 2`）：\\*\\*1,928 文件，26,192 通过，0 失败，23 跳过\\*\\*（含 .*`@t3tools/provider-pi` .*`@t3tools/contracts` .*`@t3tools/client-runtime` .*`@t3tools/web` .*`@t3tools/mobile` .*`@t3tools/desktop` 126 文件 1,257 通过）。$"
+        ]
+      },
+      ".do-it/plans/backend/B4-persona.md": {
+        "headings": ["## 完成记录"],
+        "patterns": [
+          "^\\s*-\\s+`pnpm install --frozen-lockfile`（0）、`pnpm build`（8/8 通过，零 `\\.do-it/` 导入）、`pnpm typecheck`（33/33 通过，0 TS 错误）\\+ `t3` / `@t3tools/desktop` `effect-tsgo tsrs --noEmit`（0 错误）、`pnpm lint`（0 错误，7094 文件）、`pnpm run knip:check`（3/3 通过）、`vp fmt --check`（102 个 B4 非文档文件全过）。$"
+        ]
+      },
+      ".do-it/plans/backend/B4R1-dead-module-and-legacy-purge.md": {
+        "headings": ["## 完成记录"],
+        "patterns": [
+          "^\\s*-\\s+`pnpm install --frozen-lockfile`（0）、`pnpm build`（6/6 退出 0，零 `\\.do-it/` 生产导入）、`pnpm typecheck`（29/29 退出 0）\\+ `t3`/`@t3tools/desktop` `effect-tsgo tsrs --noEmit`（退出 0）、`pnpm lint`（0 error）、串行 `pnpm run knip:check:files` & `knip:check:exports`（均 0 问题）；$"
+        ]
+      },
+      ".do-it/plans/backend/B4R2-core-decomposition-and-layout.md": {
+        "headings": ["## 完成记录"],
+        "patterns": [
+          "^\\s*-\\s+`pnpm install --frozen-lockfile`、`pnpm build`（6/6，0 `\\.do-it/` 导入）、`pnpm typecheck`（29/29 \\+ `t3` / `@t3tools/desktop` `effect-tsgo`）、`pnpm lint`（7,012 文件，0 errors / 13 warnings）、`pnpm check:structure`（`errors=0 staleRatchets=0`）、`pnpm run knip:check:files` & `knip:check:exports`（均 0 issues）全部通过；$"
+        ]
+      },
+      ".do-it/plans/backend/B4R3-monorepo-packages-and-root-cleanup.md": {
+        "headings": ["## 完成记录"],
+        "patterns": [
+          "^\\s*-\\s+迁出纯浏览器安全 `collectStreamText` → .*`@t3tools/provider-core` 的全部源码导入与 manifest 依赖（`0 deps, 0 imports`）。$",
+          "^\\s*-\\s+`pnpm install --frozen-lockfile`：\\*\\*exit 0\\*\\*；.*`vp run --filter @t3tools/desktop typecheck`、`pnpm --filter @t3tools/scripts typecheck`）；.*`6,782 code files across 29 workspaces \\| errors=0 staleRatchets=0`）；.*核查均通过。$",
+          "^\\s*-\\s+`@t3tools/shared` 首次门禁下 `src/host/process/spawnAndCollect\\.test\\.ts:189`.*在 `[0-9a-f]{7}` 复跑隔离单测.*`pnpm --filter @t3tools/shared exec vp test run --maxWorkers 2` 全部 \\*\\*111/111 files、1,896 passed \\| 4 skipped \\| 0 failed\\*\\*。$",
+          "^\\s*-\\s+\\*\\*`NOT_VERIFIED`\\*\\*：`@t3tools/web --project browser`（247 份 Playwright Chromium 套件）、真机/模拟器移动端 E2E 与真实场景全执行、原生 Windows 执行。$"
         ]
       }
     },
@@ -1227,7 +1271,18 @@
       ".do-it/plans/README.md": [
         "^\\s*-\\s+\\*\\*静默窗口 Exodus 品牌与命名统一（`B14`，前置立基线）\\*\\*："
       ],
-      ".do-it/plans/acceptance.md": ["^\\| S35\\s+\\| Exodus 命名统一与安全边界回归\\s+\\|"]
+      ".do-it/plans/acceptance.md": ["^\\| S35\\s+\\| Exodus 命名统一与安全边界回归\\s+\\|"],
+      ".do-it/plans/backend/B14-exodus-naming-unification.md": [
+        "^  - 将根仓库、所有保留 workspace 包、.*`release\\.yml` 中的 `--filter @t3tools/\\*`）与文档中的现行 `@t3tools/\\*` 统一重命名为 `@exodus/\\*`.*$",
+        "^  1\\. \\*\\*协议族 ① — MCP Server 与工具名/前缀生产者、规范化器、发现及全仓调用/提示消费方同步切换\\*\\*：`t3-code` → `exodus`；`mcp__t3-code__` / `mcp__t3_code__` → `mcp__exodus__`；.*$",
+        "^  2\\. \\*\\*协议族 ② — 全部 `T3_MCP_\\*` 与 `T3_PI_\\*` 运行时环境变量族同步切换\\*\\*：将 .*一次性切换为 `EXODUS_\\*`.*$",
+        "^  3\\. \\*\\*协议族 ③ — Prompt 标签与全仓宿主/桌面/开发容器/技能脚本/CI 配置及指标前缀切换\\*\\*：`orchestrationInstructions` 中的 `<t3_code_instructions>` .*（禁止新代码再引入 `@t3tools/\\*`、`mcp__t3-code__`、`<t3_code_`、`T3CODE_\\*`/`T3_MCP_\\*`/`T3_PI_\\*`）。$",
+        "^- \\*\\*桌面与移动原生桥接符号/二进制\\*\\*：.*（仅切换其上层 JS 包名 `@t3tools/\\*` → `@exodus/\\*`）。$",
+        "^阶段 1 为全仓 Git 跟踪文件中（除历史证据白名单外）的确定性 `@t3tools/\\*` 包名/filter codemod.*与 `\\.env\\.example`。$",
+        "^\\| Wave 1（串行原子片） \\| `B14a`  \\| Grok 4\\.6 xhigh\\s*\\| .*`@t3tools/\\*` → `@exodus/\\*` Codemod \\+ lockfile \\+ `repository-structure-policy\\.json`\\s*\\| .*\\|$",
+        "^  - 包名残留检查：`git grep '@t3tools/'` 除上述行级历史/审计豁免外为 0 命中；$",
+        "^  - MCP Server、已注册工具名与 Prompt 标签检查：① 全仓扫描 `git grep -E 'mcp__t3\\[-_\\]code__\\|<t3_code_'` 为 0 命中；.*除历史记录豁免外为 0 命中；$"
+      ]
     },
     "rules": [
       {
@@ -1288,7 +1343,7 @@
       {
         "id": "legacy-t3-env-prefix",
         "description": "Runtime env vars must use the Exodus environment variable names",
-        "pattern": "\\b(?:(?:VITE_)?(?:T3CODE|T3_MCP|T3_PI|T3_ACP|T3_WORKTREE|T3_SCENARIO|T3_SERVICE_LAUNCHER|T3_BOOT_SERVICE|T3_MOBILE_TEST|T3_SHOWCASE_CAPTURE|T3_NATIVE_CLIENT|T3_EVAL|T3_E2E)_[A-Z0-9_]+|T3_PROJECT_ROOT|T3_SSH_AUTH_SECRET|T3_UNINSTALL_RUNTIME|T3_SET|T3_PATH)\\b",
+        "pattern": "\\b(?:(?:(?:VITE|EXPO_PUBLIC)_)?(?:T3CODE|T3_MCP|T3_PI|T3_ACP|T3_WORKTREE|T3_SCENARIO|T3_SERVICE_LAUNCHER|T3_BOOT_SERVICE|T3_MOBILE_TEST|T3_SHOWCASE_CAPTURE|T3_NATIVE_CLIENT|T3_EVAL|T3_E2E|T3_TEST)_[A-Z0-9_]+|EXPO_PUBLIC_T3_[A-Z0-9_]+|T3_PROJECT_ROOT|T3_SSH_AUTH_SECRET|T3_UNINSTALL_RUNTIME|T3_SET|T3_PATH)\\b",
         "excludePaths": [
           "packages/shared/src/host/process/subprocessEnvironment.ts",
           "packages/shared/src/testing/subprocessEnvironment.ts",

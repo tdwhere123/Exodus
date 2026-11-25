@@ -811,6 +811,9 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const t3mcpEnv = ["T3", "_MCP", "_TOKEN"].join("");
     const t3piEnv = ["T3", "_PI", "_HOME"].join("");
     const viteT3codeEnv = ["VITE", "T3CODE", "RELAY_URL"].join("_");
+    const expoT3codeEnv = ["EXPO_PUBLIC", "T3CODE", "RELEASES_PAGE_URL"].join("_");
+    const expoT3Env = ["EXPO_PUBLIC", "T3", "RENDER_COUNTER"].join("_");
+    const t3TestEnv = ["T3", "TEST", "ORIGIN"].join("_");
     const mcpToolName = ["t3", "thread", "read"].join("_");
     const metricCall = ["Metric.", "counter(", '"', "t3_", 'rpc_requests_total"'].join("");
 
@@ -829,6 +832,9 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         `export const t3mcp = "${t3mcpEnv}";`,
         `export const t3pi = "${t3piEnv}";`,
         `export const viteT3code = "${viteT3codeEnv}";`,
+        `export const expoT3code = "${expoT3codeEnv}";`,
+        `export const expoT3 = "${expoT3Env}";`,
+        `export const t3Test = "${t3TestEnv}";`,
         `export const mcpTool = "${mcpToolName}";`,
         `export const metric = ${metricCall};`,
       ].join("\n"),
@@ -851,10 +857,18 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         "legacy-t3-env-prefix",
         "legacy-t3-env-prefix",
         "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
+        "legacy-t3-env-prefix",
         "legacy-t3-mcp-tool-name",
         "legacy-t3-metric-name",
       ].sort(),
     );
+    expect(
+      namingFindings
+        .filter((f) => f.ruleId === "legacy-t3-env-prefix")
+        .map((f) => f.details?.token),
+    ).toEqual(expect.arrayContaining([expoT3codeEnv, expoT3Env, t3TestEnv]));
   });
 
   it("checks tracked root configuration and live docs around the historical ledger", async () => {
@@ -869,6 +883,8 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const scenario = ["T3", "SCENARIO_APP_DIR"].join("_");
     const context = ["<", "t3", "_context>"].join("");
     const mcpToolName = ["t3", "thread", "read"].join("_");
+    const preservedBaselineRow = `| \`apps/server/src/cli/browser.ts\`, \`cli/config.ts\` | \`EXODUS_HOME\` then \`${["T3CODE", "HOME"].join("_")}\` then \`~/.exodus\` | CLI serve / browser open | \`cli/config.test.ts\` |`;
+    const newTableRow = `| new-file.ts | calls ${mcpToolName} | runtime | test |`;
     using fixture = createFixture({
       ".env.example": `${serviceContext}=example\n`,
       ".pnpmfile.cjs": `module.exports = { retired: "${packageName}" };\n`,
@@ -881,13 +897,14 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         `See ${packageName}.`,
         "## Change ledger",
         "### B0 — local isolation",
-        `| \`a.ts\` | ${packageName} | x | y |`,
+        preservedBaselineRow,
         `Closed on (\`0123456789abcdef0123456789abcdef01234567\`) mentioning ${packageName}.`,
         `Ordinary non-SHA prose under B0 calling ${mcpToolName}.`,
         "```md",
         "## Example heading inside the historical section",
         `| \`b.ts\` | ${serviceUnit} | x | y |`,
         "```",
+        newTableRow,
         "### B14 — naming unification",
         `| \`c.ts\` | ${packageName} | x | y |`,
         "## Current behavior",
@@ -911,8 +928,9 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         [".env.example", 1],
         [".pnpmfile.cjs", 1],
         ["docs/handbook/fork-baseline.md", 10],
-        ["docs/handbook/fork-baseline.md", 13],
-        ["docs/handbook/fork-baseline.md", 15],
+        ["docs/handbook/fork-baseline.md", 12],
+        ["docs/handbook/fork-baseline.md", 14],
+        ["docs/handbook/fork-baseline.md", 16],
         ["docs/handbook/fork-baseline.md", 2],
         ["docs/handbook/fork-baseline.md", 7],
         ["docs/user/install.md", 1],
@@ -939,6 +957,9 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
     const t3SetEnv = ["T3", "SET"].join("_");
     const t3PathEnv = ["T3", "PATH"].join("_");
     const bareMcpName = ["'", "t3", "-code", "'"].join("");
+    const t3toolsScope = ["@", "t3tools", "/"].join("");
+    const preservedB1Line = `  - 单元测试（分包串行）：24 个未改包在 \`3345186\` 全绿 + 5 个修复包在 \`0a54447\` 全绿（\`${t3toolsScope}evals\` 496/496、\`${t3toolsScope}client-runtime\` 2424/2424、\`${t3toolsScope}mobile\` 3735/3735、\`${t3toolsScope}web\` unit 5810/5810、\`apps/server\` 479 文件 7167/7167 通过、17 条主机/平台条件跳过）。`;
+    const preservedB14AuditLine = `  - 包名残留检查：\`git grep '${t3toolsScope}'\` 除上述行级历史/审计豁免外为 0 命中；`;
     using fixture = createFixture({
       ".gitignore": "*.ignored.md\n.do-it/worklog/\n",
       "apps/server/src/replay.ndjson": `{"tool":"${mcpToolName}"}\n`,
@@ -952,9 +973,13 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
         "# B1",
         "Active spec line.",
         "## 完成记录",
-        `- Historical completion ledger ${viteT3codeEnv}.`,
+        preservedB1Line,
+        `Use ${mcpToolName} here.`,
       ].join("\n"),
-      ".do-it/plans/backend/B14-exodus-naming-unification.md": `B14 mapping mentions ${viteT3codeEnv} and ${mcpToolName}.\n`,
+      ".do-it/plans/backend/B14-exodus-naming-unification.md": [
+        preservedB14AuditLine,
+        `Use ${mcpToolName} in the next step.`,
+      ].join("\n"),
       ".do-it/worklog/notes.md": `Worklog mentions ${mcpToolName}.\n`,
       "docs/scratch.ignored.md": `Ignored doc mentions ${mcpToolName}.\n`,
     });
@@ -1031,12 +1056,18 @@ describe("Rules 4, 5, and 6: Directories, retired paths, budgets, root allowlist
       ),
     ).toBe(true);
     expect(
+      namingFindings
+        .filter((f) => f.file === ".do-it/plans/backend/B1-pi-only-runtime.md")
+        .map((f) => [f.line, f.ruleId]),
+    ).toEqual([[5, "legacy-t3-mcp-tool-name"]]);
+    expect(
+      namingFindings
+        .filter((f) => f.file === ".do-it/plans/backend/B14-exodus-naming-unification.md")
+        .map((f) => [f.line, f.ruleId]),
+    ).toEqual([[2, "legacy-t3-mcp-tool-name"]]);
+    expect(
       namingFindings.some(
-        (f) =>
-          f.file === ".do-it/plans/backend/B1-pi-only-runtime.md" ||
-          f.file === ".do-it/plans/backend/B14-exodus-naming-unification.md" ||
-          f.file === ".do-it/worklog/notes.md" ||
-          f.file === "docs/scratch.ignored.md",
+        (f) => f.file === ".do-it/worklog/notes.md" || f.file === "docs/scratch.ignored.md",
       ),
     ).toBe(false);
   });

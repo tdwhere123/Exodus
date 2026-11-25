@@ -175,6 +175,8 @@ it.layer(NodeServices.layer)("exodus install", (it) => {
       );
       assert.notInclude(nonStandalone.message, "t3.codes");
       assert.include(nonStandalone.message, "./scripts/distribution/install.sh");
+      assert.include(nonStandalone.message, "EXODUS_RELEASE_BASE_URL");
+      assert.include(nonStandalone.message, "EXODUS_VERSION");
     }),
   );
 

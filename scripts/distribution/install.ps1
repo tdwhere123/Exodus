@@ -1,12 +1,12 @@
-# Installs the T3 Code CLI from a GitHub Release archive on Windows. Needs
+# Installs the Exodus CLI from a release archive on Windows. Needs
 # only PowerShell 5.1+; no Node, npm, or compiler.
 #
-#   EXODUS_RELEASE_BASE_URL=<mirror-url> .\scripts\distribution\install.ps1
+#   $env:EXODUS_RELEASE_BASE_URL = "<mirror-url>"; $env:EXODUS_VERSION = "<version>"; .\scripts\distribution\install.ps1
 #
 # Environment:
-#   EXODUS_CHANNEL           release train to follow: stable, nightly, or preview
+#   EXODUS_CHANNEL           release train to check: stable, nightly, or preview
 #                            (default: stable; preview is a maintainers' test train)
-#   EXODUS_VERSION           exact version to install (overrides EXODUS_CHANNEL)
+#   EXODUS_VERSION           required exact version to install
 #   EXODUS_HOME               Exodus home directory (default: ~\.exodus)
 #   EXODUS_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~\.local\bin)
 #   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
@@ -17,7 +17,7 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Fail([string] $message) {
-  Write-Error "t3 install: $message"
+  Write-Error "exodus install: $message"
   exit 1
 }
 
@@ -131,7 +131,7 @@ if ($interactive) {
   [Console]::Error.WriteLine()
   for ($i = 0; $i -lt $mark.Length; $i++) {
     $row = $mark[$i].Replace('#', [char]0x2588).Replace('^', [char]0x2580).Replace('_', [char]0x2584)
-    $label = if ($i -eq 1) { "     ${bold}T3 Code$reset" } elseif ($i -eq 2) { "     ${muted}CLI installer$reset" } else { "" }
+    $label = if ($i -eq 1) { "     ${bold}Exodus$reset" } elseif ($i -eq 2) { "     ${muted}CLI installer$reset" } else { "" }
     [Console]::Error.WriteLine("  $bold$row$reset$label")
   }
   [Console]::Error.WriteLine()
@@ -152,10 +152,10 @@ if (@("stable", "nightly", "preview") -notcontains $channel) {
 }
 $version = $env:EXODUS_VERSION
 if (-not $version) {
-  Fail "EXODUS_VERSION is not set; Exodus does not query T3 Code GitHub releases."
+  Fail "EXODUS_VERSION is not set; set EXODUS_VERSION alongside EXODUS_RELEASE_BASE_URL (Exodus does not query GitHub releases)."
 }
 if ($version -match '-preview\.') {
-  Write-Warning "t3 $version is a preview build. Preview builds are cut by maintainers from unreleased branches to exercise the release pipeline. They can be broken, receive no fixes, and are never offered as updates. Set EXODUS_CHANNEL=stable (the default) for a supported build."
+  Write-Warning "exodus $version is a preview build. Preview builds are cut by maintainers from unreleased branches to exercise the release pipeline. They can be broken, receive no fixes, and are never offered as updates. Set EXODUS_CHANNEL=stable (the default) for a supported build."
   if ($channel -ne "preview" -and -not $env:EXODUS_VERSION) {
     Fail "refusing a preview build that was not explicitly requested"
   }
@@ -175,7 +175,7 @@ if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
   New-Item -ItemType Directory -Path $staging | Out-Null
   try {
     if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
-    [Console]::Error.WriteLine("  ${muted}Installing$reset T3 Code $bold$version$reset`n")
+    [Console]::Error.WriteLine("  ${muted}Installing$reset Exodus $bold$version$reset`n")
     Step "Downloading..."
     try {
       Fetch "$baseUrl/v$version/SHA256SUMS" (Join-Path $staging "SHA256SUMS")
@@ -196,7 +196,7 @@ if ((Test-Path $marker) -and ((Get-Content $marker -Raw).Trim() -eq $version)) {
     $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $staging $archive)).Hash.ToLowerInvariant()
     if ($actual -ne $expected) { Fail "checksum mismatch for $archive" }
 
-    Step "Extracting T3 Code..."
+    Step "Extracting Exodus..."
     # The archive module reads the global preference, not the caller's local scope.
     $savedProgress = $global:ProgressPreference
     try {
@@ -248,7 +248,7 @@ if (-not ((Test-Path $launchers) -and ((Get-Content $launchers) -contains $shimP
   [System.IO.File]::AppendAllText($launchers, "$shimPath`r`n", (New-Object System.Text.UTF8Encoding $false))
 }
 if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
-[Console]::Error.WriteLine("  ${green}Installed T3 Code $version$reset`n")
+[Console]::Error.WriteLine("  ${green}Installed Exodus $version$reset`n")
 if ($binDir.Contains(";")) {
   # PATH would split the folder at the `;`, so name the command in full instead.
   Write-Host "  Run ${bold}& '$($shim.Replace("'", "''"))'$reset to get started.`n"
@@ -265,6 +265,6 @@ if ($binDir.Contains(";")) {
   } elseif ($added) {
     Write-Host "  Run ${bold}exodus$reset to get started. For new windows, add $binDir to your PATH.`n"
   } else {
-    Write-Host "  Run ${bold}exodus$reset to use T3 Code here, or ${bold}exodus up$reset to use it from your other devices.`n"
+    Write-Host "  Run ${bold}exodus$reset to use Exodus here, or ${bold}exodus up$reset to use it from your other devices.`n"
   }
 }

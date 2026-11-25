@@ -19,6 +19,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "../cloud/serviceProtocol.ts";
 import {
+  generatedWindowsShimTarget,
   pinnedRuntimePaths,
   posixLauncherScript,
   prunePinnedRuntimes,
@@ -26,7 +27,7 @@ import {
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
 import * as ProcessRunner from "../process/processRunner.ts";
-import { repointLauncher, resolveNewestVersion, runUpdate } from "./update.ts";
+import { findWindowsShim, repointLauncher, resolveNewestVersion, runUpdate } from "./update.ts";
 
 // lsof listing one process, so prune sees a process list in which no runtime is running.
 const unrelatedLsof = ProcessRunner.ProcessRunner.of({
@@ -138,6 +139,73 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       Effect.provideService(HostProcess.Platform, "win32"),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
+  );
+
+  it.effect("rejects a user-edited exodus.cmd at discovery and never overwrites it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const baseDir = path.join(root, "home");
+      const runtimeDir = path.join(baseDir, "runtime");
+      const binDir = path.join(root, "bin");
+      const shim = path.join(binDir, "exodus.cmd");
+      const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "t3.exe");
+      const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "t3.exe");
+      yield* fs.makeDirectory(runtimeDir, { recursive: true });
+      yield* fs.makeDirectory(binDir, { recursive: true });
+      yield* fs.writeFileString(path.join(runtimeDir, "launchers"), `${shim}\r\n`);
+
+      for (const edited of [
+        `@echo off\r\nset "EXODUS_HOME=D:\\other"\r\n"${launchedAs}" %*`,
+        `@echo off\r\n"${launchedAs}" %*\r\necho extra`,
+      ]) {
+        assert.isUndefined(generatedWindowsShimTarget(edited));
+        yield* fs.writeFileString(shim, edited);
+
+        const discovered = yield* findWindowsShim(launchedAs, path.join(runtimeDir, "versions"));
+        assert.isUndefined(discovered);
+
+        const repointed = yield* repointLauncher({ launchedAs, baseDir, targetEntryPath });
+        assert.isTrue(Option.isNone(repointed));
+        assert.equal(yield* fs.readFileString(shim), edited);
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+    ),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "ignores an installed upstream t3 launcher on PATH when repointing",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.realPath(
+          yield* fs.makeTempDirectoryScoped({ prefix: "exodus-update-ignore-t3-" }),
+        );
+        const entry = (version: string) => path.join(root, "runtime/versions", version, "t3");
+        for (const version of ["1.0.0", "2.0.0"]) {
+          yield* fs.makeDirectory(path.dirname(entry(version)), { recursive: true });
+          yield* fs.writeFileString(entry(version), "#!/bin/sh\n", { mode: 0o755 });
+        }
+        const upstreamBin = path.join(root, "upstream-bin");
+        const upstreamT3 = path.join(upstreamBin, "t3");
+        const upstreamScript = posixLauncherScript(entry("1.0.0"));
+        yield* fs.makeDirectory(upstreamBin, { recursive: true });
+        yield* fs.writeFileString(upstreamT3, upstreamScript, { mode: 0o755 });
+
+        const repointed = yield* repointLauncher({
+          launchedAs: entry("1.0.0"),
+          baseDir: root,
+          targetEntryPath: entry("2.0.0"),
+        }).pipe(Effect.provideService(HostProcess.Environment, { PATH: upstreamBin }));
+
+        assert.isTrue(Option.isNone(repointed));
+        assert.equal(yield* fs.readFileString(upstreamT3), upstreamScript);
+      }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(

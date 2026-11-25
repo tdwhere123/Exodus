@@ -53,11 +53,11 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const runtime = yield* standaloneRuntime;
   const windows = platform === "win32";
   if (Option.isNone(runtime)) {
-    const script = windows
-      ? ".\\scripts\\distribution\\install.ps1"
-      : "./scripts/distribution/install.sh";
+    const command = windows
+      ? '$env:EXODUS_RELEASE_BASE_URL = "<mirror-url>"; $env:EXODUS_VERSION = "<version>"; .\\scripts\\distribution\\install.ps1'
+      : "EXODUS_RELEASE_BASE_URL=<mirror-url> EXODUS_VERSION=<version> ./scripts/distribution/install.sh";
     return yield* new CliInstallError({
-      reason: `Only the standalone exodus can install itself. Set EXODUS_RELEASE_BASE_URL and run \`${script}\`, or use Settings in the desktop app.`,
+      reason: `Only the standalone exodus can install itself. Run \`${command}\`, or use Settings in the desktop app.`,
     });
   }
   const { executable, versionsDir, runtimeDir } = runtime.value;

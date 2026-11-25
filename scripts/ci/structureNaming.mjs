@@ -14,6 +14,7 @@ const lineNumberFromOffset = (text, index) => {
 const markdownSectionLines = (lines, headings, options = {}) => {
   const ignored = new Set();
   if (!headings?.length) return ignored;
+  const hasPatterns = options.patterns !== undefined;
   const patternRegexes = (options.patterns ?? []).map((p) => new RegExp(p));
   let sectionLevel = 0;
   let fence = "";
@@ -40,7 +41,7 @@ const markdownSectionLines = (lines, headings, options = {}) => {
       }
     }
     if (sectionLevel) {
-      if (patternRegexes.length === 0) {
+      if (!hasPatterns) {
         ignored.add(index + 1);
       } else if (!fence && !isFenceMarker && patternRegexes.some((re) => re.test(line))) {
         ignored.add(index + 1);

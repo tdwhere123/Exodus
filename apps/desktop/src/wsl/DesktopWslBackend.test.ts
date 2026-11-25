@@ -149,7 +149,17 @@ describe("DesktopWslBackend", () => {
 
       yield* recordOwnershipFailure();
       const refusal = yield* backend.lastPreflightError;
-      assert.include(Option.getOrThrow(refusal), "Another T3 Code server");
+      const refusalText = Option.getOrThrow(refusal);
+      assert.include(refusalText, "Another Exodus server");
+      assert.include(refusalText, "`exodus update`");
+      assert.include(refusalText, "`exodus service uninstall`");
+      assert.include(refusalText, "`exodus service install`");
+      assert.include(refusalText, "`npx @exodus/cli@latest`");
+      assert.include(refusalText, "Exodus home");
+      assert.notInclude(refusalText, "T3 Code");
+      assert.notInclude(refusalText, "t3 update");
+      assert.notInclude(refusalText, "t3 service");
+      assert.notInclude(refusalText, "npx t3@latest");
       yield* backend.reconcile;
       assert.equal(startCount, 1);
       assert.deepEqual(yield* backend.lastPreflightError, refusal);

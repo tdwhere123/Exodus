@@ -10,17 +10,20 @@ launch Exodus and configure providers afterwards.
 
 ## Command line
 
-From this repository, after setting `EXODUS_RELEASE_BASE_URL` to a release
-mirror (Exodus does not download from t3.codes):
+From this repository, set `EXODUS_RELEASE_BASE_URL` to a release mirror and
+`EXODUS_VERSION` to the exact version to install (Exodus does not download from
+t3.codes or query GitHub release feeds):
 
 ```bash
-./scripts/distribution/install.sh
+EXODUS_RELEASE_BASE_URL=<mirror-url> EXODUS_VERSION=<version> ./scripts/distribution/install.sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-./scripts/distribution/install.ps1
+$env:EXODUS_RELEASE_BASE_URL = "<mirror-url>"
+$env:EXODUS_VERSION = "<version>"
+.\scripts\distribution\install.ps1
 ```
 
 This installs the `exodus` command to `~/.local/bin`. If that folder is not on your
@@ -28,8 +31,8 @@ This installs the `exodus` command to `~/.local/bin`. If that folder is not on y
 a command to add it. On Windows, `exodus` works in the same PowerShell window right
 away; add the folder to your `PATH` for new windows. If an `exodus` that the
 installer or the desktop app did not create is already there, it leaves that
-one alone and stops. Set `EXODUS_CHANNEL=nightly` to install the nightly train, or
-`EXODUS_VERSION` to pin an exact version.
+one alone and stops. Both `EXODUS_RELEASE_BASE_URL` and `EXODUS_VERSION` are
+required (pass `EXODUS_CHANNEL=preview` when installing a `-preview.` build).
 
 | Task                                  | Command                                                                     |
 | ------------------------------------- | --------------------------------------------------------------------------- |

@@ -18,6 +18,8 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 
 import * as ProcessRunner from "../process/processRunner.ts";
 import {
+  findPosixLauncher,
+  generatedWindowsShimTarget,
   isVersionExecutable,
   ensurePinnedRuntimeInstalled,
   isUnpublishedRelease,
@@ -25,6 +27,7 @@ import {
   pinnedRuntimePaths,
   PinnedRuntimeInstallError,
   type PinnedRuntimeProgress,
+  posixLauncherScript,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
@@ -639,6 +642,15 @@ it("isVersionExecutable accepts only <version>/t3, never another drive or progra
   );
 });
 
+it("generatedWindowsShimTarget accepts only unedited shims and rejects extra commands", () => {
+  const target = "C:\\Users\\test\\.exodus\\runtime\\versions\\1.0.0\\t3.exe";
+  assert.equal(generatedWindowsShimTarget(`@echo off\r\n"${target}" %*`), target);
+  assert.isUndefined(
+    generatedWindowsShimTarget(`@echo off\r\nset "EXODUS_HOME=D:\\other"\r\n"${target}" %*`),
+  );
+  assert.isUndefined(generatedWindowsShimTarget(`@echo off\r\n"${target}" %*\r\necho extra`));
+});
+
 it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
   const lsofRunner = (stdout: string) =>
     ProcessRunner.ProcessRunner.of({
@@ -877,6 +889,10 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         );
       } else {
         const linkedDir = path.join(via === "linked dir" ? baseDir : versionsDir, "current");
+        yield* fs.symlink(
+          path.join(versionsDir, "1.0.0", "t3"),
+          path.join(versionsDir, "1.0.0", "exodus"),
+        );
         yield* fs.symlink(path.join(versionsDir, "1.0.0"), linkedDir);
         pathDirs = `${linkedDir}:${pathDirs}`;
       }
@@ -1015,6 +1031,72 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
           Effect.provide(ProcessRunner.layer),
         );
         assert.deepEqual(removed, ["1.1.0"]);
+      }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "ignores upstream t3 launchers on PATH during launcher lookup and prune",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
+        const realBaseDir = yield* fs.realPath(baseDir);
+        const realVersionsDir = path.join(realBaseDir, "runtime", "versions");
+        const exe100 = path.join(realVersionsDir, "1.0.0", "t3");
+        const exe110 = path.join(realVersionsDir, "1.1.0", "t3");
+        yield* fs.chmod(exe100, 0o755);
+        yield* fs.chmod(exe110, 0o755);
+
+        const binDir = path.join(realBaseDir, "bin");
+        const upstreamT3 = path.join(binDir, "t3");
+        const exodusLauncher = path.join(binDir, "exodus");
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.writeFileString(upstreamT3, posixLauncherScript(exe100), { mode: 0o755 });
+
+        const foundWithoutExodus = yield* findPosixLauncher({
+          launchedAs: exe100,
+          versionsDir,
+        }).pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.HomeDirectory, realBaseDir),
+          Effect.provideService(HostProcess.WorkingDirectory, realBaseDir),
+          Effect.provideService(HostProcess.Environment, {
+            PATH: binDir,
+            EXODUS_INSTALL_BIN_DIR: binDir,
+          }),
+        );
+        assert.isUndefined(foundWithoutExodus);
+
+        yield* fs.writeFileString(exodusLauncher, posixLauncherScript(exe110), { mode: 0o755 });
+        const foundWithExodus = yield* findPosixLauncher({
+          launchedAs: exe110,
+          versionsDir,
+        }).pipe(
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.HomeDirectory, realBaseDir),
+          Effect.provideService(HostProcess.WorkingDirectory, realBaseDir),
+          Effect.provideService(HostProcess.Environment, {
+            PATH: binDir,
+            EXODUS_INSTALL_BIN_DIR: binDir,
+          }),
+        );
+        assert.equal(foundWithExodus, exodusLauncher);
+
+        // Upstream `t3` on PATH neither preserves 1.0.0 nor enters runtime/launchers.
+        const removed = yield* prunePinnedRuntimes({ baseDir: realBaseDir, keep: ["2.0.0"] }).pipe(
+          Effect.provideService(ProcessRunner.ProcessRunner, lsofRunner("p1\nftxt\nn/bin/sh\n")),
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.HomeDirectory, realBaseDir),
+          Effect.provideService(HostProcess.Environment, {
+            PATH: binDir,
+            EXODUS_INSTALL_BIN_DIR: binDir,
+          }),
+        );
+        assert.deepEqual(removed, ["1.0.0"]);
+        const recorded = yield* fs.readFileString(path.join(realBaseDir, "runtime", "launchers"));
+        assert.include(recorded, exodusLauncher);
+        assert.notInclude(recorded, upstreamT3);
       }),
   );
 });

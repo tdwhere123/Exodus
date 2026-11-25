@@ -1,11 +1,11 @@
 ---
 name: test-exodus-app
-description: Test T3 Code's web and desktop UI through its built-in Browser panel against isolated development state. Use for browser verification, browser pairing recovery, and test fixtures. Use test-exodus-mobile for native mobile verification.
+description: Test Exodus's web and desktop UI through its built-in Browser panel against isolated development state. Use for browser verification, browser pairing recovery, and test fixtures. Use test-exodus-mobile for native mobile verification.
 ---
 
-# Test T3 web and desktop
+# Test Exodus web and desktop
 
-Use T3's built-in Browser panel for verification. Follow the recovery steps
+Use Exodus's built-in Browser panel for verification. Follow the recovery steps
 below before declaring it unavailable. Do not install or switch to another
 automation system. For native mobile testing, use
 [test-exodus-mobile](../test-exodus-mobile/SKILL.md).
@@ -43,7 +43,7 @@ Stop verification and explain the blocker only if the tools are absent or
 `preview_open` reports unavailable or fails.
 
 Navigate to the complete startup pairing URL once with
-`preview_navigate`, then use `preview_snapshot` and T3's interaction tools.
+`preview_navigate`, then use `preview_snapshot` and Exodus's interaction tools.
 If the token was consumed or expired, run `node apps/server/src/bin.ts pair`
 for a fresh one. Keep using the same tab.
 

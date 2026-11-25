@@ -32,7 +32,6 @@ import {
   prunePinnedRuntimes,
   recordPinnedRuntimeLauncher,
   resolveLauncherPath,
-  windowsShimTarget,
   writePosixLauncher,
 } from "../cloud/pinnedRuntime.ts";
 import {
@@ -149,7 +148,7 @@ export const repointLauncher = Effect.fn("cli.update.repoint_launcher")(function
     const shimPath = yield* findWindowsShim(input.launchedAs, versionsDir);
     if (shimPath === undefined) return Option.none<string>();
     const current = yield* fs.readFileString(shimPath).pipe(Effect.option);
-    const quoted = Option.isSome(current) ? windowsShimTarget(current.value) : undefined;
+    const quoted = Option.isSome(current) ? generatedWindowsShimTarget(current.value) : undefined;
     if (quoted === undefined || !ownsTarget(quoted)) return Option.none<string>();
     yield* remember(shimPath);
     yield* fs
@@ -197,7 +196,7 @@ export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(functio
     .filter((entry) => entry.trim().length > 0)
     .map((directory) => ({
       shimPath: path.join(directory, "exodus.cmd"),
-      parseTarget: windowsShimTarget,
+      parseTarget: generatedWindowsShimTarget,
     }));
   if (versionsDir !== undefined) {
     const recorded = yield* fs
