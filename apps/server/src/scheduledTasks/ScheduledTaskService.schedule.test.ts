@@ -27,6 +27,42 @@ import * as ScheduledTasksTestkit from "./ScheduledTaskService.testkit.ts";
 
 const decodeUpsertInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 
+it.effect("advances the due keyset across tied timestamps and undecodable page boundaries", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const dueAt = "2026-11-26T00:01:00.000Z";
+    const later = "2026-11-26T00:02:00.000Z";
+    for (const [id, next, schedule, status] of [
+      ["c", dueAt, '{"type":"interval","everyMs":60000}', "never"],
+      [null, dueAt, "bad", "never"],
+      ["a", dueAt, '{"type":"interval","everyMs":60000}', "never"],
+      ["b", dueAt, "bad", "never"],
+      ["d", later, '{"type":"interval","everyMs":60000}', "never"],
+      ["running", dueAt, '{"type":"interval","everyMs":60000}', "running"],
+    ] as const) {
+      yield* sql`
+        INSERT INTO scheduled_tasks (
+          task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
+          model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
+          created_at, updated_at, next_run_at, last_run_status, run_count
+        ) VALUES (${id}, 'Task', 'Review', 1, ${schedule}, 'project', '{"type":"root"}',
+                  '{"instanceId":"codex","model":"gpt-5"}', 'full-access', 'default', 'user', 'web',
+                  ${dueAt}, ${dueAt}, ${next}, ${status}, 0)
+      `;
+    }
+    const now = DateTime.makeUnsafe(later);
+    const first = yield* ScheduledTaskService.listDueTasks(now, { limit: 1 });
+    expect(first.tasks).toEqual([]);
+    expect(first.next).toEqual({ afterNextRunAt: dueAt, afterTaskId: null });
+    const second = yield* ScheduledTaskService.listDueTasks(now, { limit: 2, after: first.next! });
+    expect(second.tasks.map((task) => task.id)).toEqual(["a"]);
+    expect(second.next).toEqual({ afterNextRunAt: dueAt, afterTaskId: "b" });
+    const third = yield* ScheduledTaskService.listDueTasks(now, { limit: 2, after: second.next! });
+    expect(third.tasks.map((task) => task.id)).toEqual(["c", "d"]);
+    expect(third.next).toBeUndefined();
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("rejects a stale form save after deletion while preserving explicit-id creates", () =>
   Effect.gen(function* () {
     const layerDependencies = Layer.mergeAll(
@@ -174,6 +210,12 @@ it.effect("keeps the task list order when a toggle or edit rewrites updated_at",
       const edit = { ...input(older.task.id), requireExisting: true, title: "Edited" };
       yield* service.upsert(yield* decodeUpsertInput({ ...edit, enabled: false }));
       expect(yield* listedIds).toEqual(order);
+
+      const tied = Array.from({ length: 65 }, (_, i) => `tied-${String(i).padStart(2, "0")}`);
+      for (const id of tied.toReversed()) {
+        yield* service.upsert(yield* decodeUpsertInput({ ...input(id), enabled: false }));
+      }
+      expect(yield* listedIds).toEqual([...tied, ...order]);
     }).pipe(Effect.provide(ScheduledTasksTestkit.layer.pipe(Layer.provide(layerDependencies))));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
