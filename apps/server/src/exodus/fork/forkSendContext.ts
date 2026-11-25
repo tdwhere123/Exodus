@@ -79,6 +79,7 @@ export const resolveForkTargetWorkspace = Effect.fn("ExodusForkSend.resolveTarge
     targetProjectId: ProjectId | null,
     forkThreadId: ThreadId,
     originCwd: string,
+    allocateScratchFolder = true,
   ) {
     if (targetProjectId !== null) {
       const project = yield* readSegmentProjectInTx(targetProjectId).pipe(
@@ -98,6 +99,12 @@ export const resolveForkTargetWorkspace = Effect.fn("ExodusForkSend.resolveTarge
     const scratch = yield* managedFolders.ensureScratchProject.pipe(
       Effect.mapError(() => unavailable),
     );
+    if (!allocateScratchFolder) {
+      return {
+        cwd: originCwd,
+        threadProjectId: scratch.projectId,
+      };
+    }
     const folder = yield* managedFolders
       .folderForThread({ projectId: scratch.projectId, threadId: forkThreadId, text: "Fork" })
       .pipe(Effect.mapError(() => unavailable));
@@ -243,7 +250,8 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
   const threadProjectId =
     nativeThread?.projectId ??
     projectId ??
-    (yield* resolveForkTargetWorkspace(sql, null, binding.threadId, binding.cwd)).threadProjectId;
+    (yield* resolveForkTargetWorkspace(sql, null, binding.threadId, binding.cwd, false))
+      .threadProjectId;
   const utcNow = yield* DateTime.now;
   const snapshotId = ExecutionSnapshotId.make(`fork-snap-${uuidV4Unsafe()}`);
   const workspaceIdentity = yield* resolveWorkspaceIdentityForSend({

@@ -5,10 +5,13 @@ import { expect, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, MessageId, RunId, ThreadId } from "@exodus/contracts";
 import {
   BindingId,
+  BotId,
+  type CommandEnvelope,
   CompactionId,
   ConversationId,
   CreateBotsToolName,
   EntityVersion,
+  ExecutionSnapshotId,
   ForkBringBackConclusionCommand,
   ForkCreateNativeCommand,
   ForkCreateSummaryContinuationCommand,
@@ -23,9 +26,11 @@ import {
   SourceId,
   ToolId,
 } from "@exodus/contracts/exodus";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -34,6 +39,7 @@ import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
 import * as EventStore from "../../persistence/OrchestrationEventStore.ts";
 import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
 import * as CommandAdmission from "../admission/CommandAdmission.ts";
+import { layerCommandHandlers, makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import {
   botId,
   grantProject,
@@ -51,6 +57,8 @@ import {
   readHandoffEvidenceByBinding,
 } from "../chapters/chapterStore.ts";
 import { readBotById } from "../bots/botStore.ts";
+import { persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
+import { prepareSegmentHandoffDelivery } from "../handoff/handoffService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import { ExecutionSkillCatalog } from "../runtime/skillResolution.ts";
@@ -624,4 +632,215 @@ it.effect("uses RequestId idempotency across replay for summary continuation and
     expect(yield* sql`SELECT fork_conversation_id FROM exodus_forks`).toHaveLength(1);
     void now;
   }).pipe(Effect.provide(forkTestLayer)),
+);
+
+const rootDispatchTestLayer = Layer.mergeAll(
+  layerCommandHandlers.pipe(Layer.provide(personaLayer)),
+  forkTestLayer,
+  NodeServices.layer,
+).pipe(Layer.provideMerge(forkServicesLayer));
+
+it.effect(
+  "routes Fork commands through root CommandDispatch and delivers verified project_file explicit sources and cross-conversation compactions only while authorized",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const authorization = yield* SourceAuthorization.SourceAuthorization;
+      const dispatch = yield* makeCommandDispatch();
+      const { now } = yield* seedMainOrigin({ projectId: null, cwd: "/scratch/personal-main" });
+
+      const projDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-fork-project-file-" });
+      const specFile = path.join(projDir, "architecture-notes.md");
+      const specBody = "Verified Project B file content for continuation.";
+      yield* fs.writeFileString(specFile, specBody);
+      yield* grantProject("grant-b-dispatch", { projectId: projectB });
+      yield* sql`
+      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      VALUES (${projectB}, 'Project B', ${projDir}, '[]', ${now}, ${now})
+    `;
+
+      const personalSourceId = SourceId.make("src-personal-msg-1");
+      const personalMsgId = MessageId.make("msg-personal-1");
+      yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, author_bot_id, revision, digest, publication_status, created_at
+      ) VALUES (
+        ${personalSourceId}, 'bot_private', ${botId}, 'thread_message', ${mainCaller.threadId}, ${personalMsgId},
+        'user', NULL, 1, ${digestText("Safe private origin fact")}, 'committed', ${now}
+      )
+    `;
+      yield* sql`
+      INSERT INTO orchestration_v2_projection_messages (
+        message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json
+      ) VALUES (
+        ${personalMsgId}, ${mainCaller.threadId}, NULL, NULL, 'user', 0, ${now}, ${now},
+        ${JSON.stringify({ id: personalMsgId, threadId: mainCaller.threadId, role: "user", text: "Safe private origin fact", createdBy: "user" })}
+      )
+    `;
+
+      const projectFileSourceId = SourceId.make("src-project-b-file-1");
+      yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, author_bot_id, revision, digest, publication_status, created_at
+      ) VALUES (
+        ${projectFileSourceId}, 'project', ${projectB}, 'project_file', ${projectB}, 'architecture-notes.md',
+        'user', NULL, 1, ${digestText(specBody)}, 'committed', ${now}
+      )
+    `;
+
+      const compactionId = CompactionId.make("comp-personal-origin-1");
+      yield* insertCompactionRecordInTx(sql, {
+        compactionId,
+        conversationId: mainCaller.conversationId,
+        bindingId: mainCaller.bindingId,
+        threadId: mainCaller.threadId,
+        settledRunId: RunId.make("run-origin-1"),
+        providerThreadId: "pi-thread-1" as never,
+        sessionFile: null,
+        piEntryId: "entry-personal-ok",
+        firstKeptEntryId: null,
+        summaryText: "Safe personal origin summary.",
+        coveredRunOrdinalFrom: 1,
+        coveredRunOrdinalTo: 1,
+        constituentSources: [{ sourceId: personalSourceId, revision: Revision.make(1) }],
+        beforeTokenCount: 1500,
+        afterTokenCount: 150,
+        createdAt: now,
+      });
+
+      const createReceipt = yield* dispatch({
+        requestId: RequestId.make("req-dispatch-cont-1"),
+        expectedVersion: null,
+        command: ForkCreateSummaryContinuationCommand,
+        payload: {
+          originConversationId: mainCaller.conversationId,
+          originBindingId: mainCaller.bindingId,
+          targetProjectId: projectB,
+          title: "Root dispatched continuation",
+          confirmedCompactionId: compactionId,
+          explicitSources: [{ sourceId: projectFileSourceId, revision: Revision.make(1) }],
+        },
+      } satisfies CommandEnvelope);
+      expect(createReceipt.outcome.kind).toBe("success");
+      if (createReceipt.outcome.kind !== "success") return;
+      const createdValue = createReceipt.outcome.value as {
+        readonly kind: string;
+        readonly droppedMixedSummary: boolean;
+        readonly fork: {
+          readonly forkConversationId: ConversationId;
+          readonly bindingId: BindingId;
+          readonly threadId: ThreadId;
+        };
+      };
+      expect(createdValue.kind).toBe("created");
+      expect(createdValue.droppedMixedSummary).toBe(false);
+
+      const updateReceipt = yield* dispatch({
+        requestId: RequestId.make("req-dispatch-model-1"),
+        expectedVersion: EntityVersion.make(1),
+        command: ForkUpdateModelOverrideCommand,
+        payload: {
+          forkConversationId: createdValue.fork.forkConversationId,
+          modelOverride: OVERRIDE_MODEL,
+          expectedVersion: EntityVersion.make(1),
+        },
+      } satisfies CommandEnvelope);
+      expect(updateReceipt.outcome.kind).toBe("success");
+
+      const sendReceipt = yield* dispatch({
+        requestId: RequestId.make("req-dispatch-send-1"),
+        expectedVersion: null,
+        command: ForkSendMessageCommand,
+        payload: {
+          forkConversationId: createdValue.fork.forkConversationId,
+          text: "Continue using the file and summary.",
+        },
+      } satisfies CommandEnvelope);
+      expect(sendReceipt.outcome.kind).toBe("success");
+
+      const forkCaller = yield* authorization.readLiveCallerByThread(createdValue.fork.threadId);
+      expect(forkCaller).toBeDefined();
+      const delivery = yield* prepareSegmentHandoffDelivery(forkCaller!, RunId.make("fork-run-1"), {
+        snapshotId: ExecutionSnapshotId.make("fork-snap-1"),
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      expect(delivery.references.map((item) => item.category)).toEqual([
+        "handoff_summary",
+        "explicit_reference",
+      ]);
+      expect(delivery.references[0]?.text).toBe("Safe personal origin summary.");
+      expect(delivery.references[1]?.text).toBe(specBody);
+
+      // Non-fork caller with cross-conversation compaction must still be rejected as unverified_handoff_source.
+      const otherBotId = BotId.make("bot-other-main");
+      yield* insertBot(otherBotId);
+      const otherMainConv = ConversationId.make("conv-other-main");
+      const otherMainBinding = BindingId.make("bind-other-main");
+      const otherMainThread = ThreadId.make("thread-other-main");
+      yield* insertConversation(otherMainConv, "main", otherBotId, null);
+      yield* sql`
+      INSERT INTO exodus_execution_bindings (
+        binding_id, conversation_id, bot_id, kind, generation, project_id,
+        cwd, thread_id, status, version, created_at, updated_at
+      ) VALUES (
+        ${otherMainBinding}, ${otherMainConv}, ${otherBotId}, 'bot_main', 1, ${projectB},
+        ${projDir}, ${otherMainThread}, 'valid', 1, ${now}, ${now}
+      )
+    `;
+      const forgedCaller = yield* authorization.readLiveCallerByThread(otherMainThread);
+      expect(forgedCaller).toBeDefined();
+      yield* persistHandoffIntentInTx({
+        conversationId: otherMainConv,
+        sourceBindingId: mainCaller.bindingId,
+        targetBindingId: otherMainBinding,
+        reason: "restart_with_summary",
+        selection: {
+          compaction: {
+            compactionId,
+            conversationId: mainCaller.conversationId,
+            bindingId: mainCaller.bindingId,
+            threadId: mainCaller.threadId,
+            settledRunId: RunId.make("run-origin-1"),
+            providerThreadId: "pi-thread-1" as never,
+            sessionFile: null,
+            piEntryId: "entry-personal-ok",
+            firstKeptEntryId: null,
+            summaryText: "Safe personal origin summary.",
+            coveredRunOrdinalFrom: 1,
+            coveredRunOrdinalTo: 1,
+            constituentSources: [{ sourceId: personalSourceId, revision: Revision.make(1) }],
+            beforeTokenCount: 1500,
+            afterTokenCount: 150,
+            createdAt: now,
+          },
+          plan: {
+            constituentSources: [
+              {
+                sourceId: personalSourceId,
+                revision: Revision.make(1),
+                digest: digestText("Safe private origin fact"),
+              },
+            ],
+            references: [],
+          },
+          excluded: [],
+          summaryDroppedReason: null,
+        },
+        now,
+      });
+      const forgedDelivery = yield* prepareSegmentHandoffDelivery(
+        forgedCaller!,
+        RunId.make("other-main-run-1"),
+        {
+          snapshotId: ExecutionSnapshotId.make("other-snap-1"),
+          createdAt: "2026-11-26T00:00:01.000Z",
+        },
+      );
+      expect(forgedDelivery.references).toEqual([]);
+      expect(forgedDelivery.handoffs[0]?.summaryDroppedReason).toBe("unverified_handoff_source");
+    }).pipe(Effect.provide(rootDispatchTestLayer)),
 );

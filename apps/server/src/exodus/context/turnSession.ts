@@ -2,7 +2,9 @@ import { hasLeadingProviderCommand, withMessageSenderNote, type ThreadId } from 
 import type { BotId, ExecutionSnapshot } from "@exodus/contracts/exodus";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -30,6 +32,8 @@ export const getExodusTurnServices = Effect.fn("ExodusTurnContext.getServices")(
       yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
     ),
     sql: Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient)),
+    fileSystem: Option.getOrUndefined(yield* Effect.serviceOption(FileSystem.FileSystem)),
+    path: Option.getOrUndefined(yield* Effect.serviceOption(Path.Path)),
   };
 });
 
@@ -103,7 +107,7 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
   }
   const message = currentRequest(turn.message);
   const source =
-    caller.kind === "bot_main" && message.author.kind === "user"
+    (caller.kind === "bot_main" || caller.kind === "bot_fork") && message.author.kind === "user"
       ? yield* readMainUserMessageSource(caller.botId, turn).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         )

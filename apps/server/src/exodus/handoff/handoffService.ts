@@ -2,6 +2,7 @@ import { type MessageId, type ProjectId, type RunId, type ThreadId } from "@exod
 import {
   type BotId,
   type CompactionId,
+  type CompactionRecord,
   type ExecutionCallerContext,
   type ExecutionSnapshot,
   type HandoffExcludedSource,
@@ -10,16 +11,20 @@ import {
   SourceId,
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import {
   readCompactionRecordByIdInTx,
   readCompactionRecordsByBinding,
 } from "../chapters/chapterStore.ts";
 import type { ContextReferenceMaterial } from "../context/contextMaterial.ts";
 import { authorizePinnedSource, authorizeSummaryOriginBinding } from "../context/dynamicContext.ts";
-import { lookupFormalSource } from "../sources/SourceReader.ts";
+import { readObservationEventBody } from "../observation/observationSourceReader.ts";
+import { lookupFormalSource, openSourceReader } from "../sources/SourceReader.ts";
 import { mainMessageDigest, mainMessageSourceId } from "../sources/mainMessageSources.ts";
 import { readHandoffIntents, type PreparedHandoff } from "./handoffEvidence.ts";
 import {
@@ -103,11 +108,16 @@ const exchangeSource = Effect.fn("SegmentHandoff.exchangeSource")(function* (
   return sourceId;
 });
 
-const readVerifiedBody = Effect.fn("SegmentHandoff.readBody")(function* (source: SourceRef) {
+const MAX_VERIFIED_REFERENCE_CHARS = 12_000;
+
+const readThreadMessageBodyPage = Effect.fn("SegmentHandoff.readThreadMessagePage")(function* (
+  sql: SqlClient.SqlClient,
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
   if (source.locator.kind !== "thread_message" || source.publicationStatus !== "committed") {
-    return undefined;
+    return { kind: "not_found" } as const;
   }
-  const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
     readonly text: string;
     readonly role: string;
@@ -118,10 +128,129 @@ const readVerifiedBody = Effect.fn("SegmentHandoff.readBody")(function* (source:
     LEFT JOIN exodus_execution_bindings AS b ON b.thread_id = m.thread_id
     WHERE m.thread_id = ${source.locator.threadId} AND m.message_id = ${source.locator.messageId}
       AND m.streaming = 0 AND json_type(m.payload_json, '$.text') = 'text'
-      AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND 12000
-  `;
-  if (row === undefined || (row.role === "assistant" && row.status !== "valid")) return undefined;
-  return source.digest === mainMessageDigest(row.text) ? row.text : undefined;
+      AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND ${MAX_VERIFIED_REFERENCE_CHARS}
+  `.pipe(Effect.orDie);
+  if (row === undefined || (row.role === "assistant" && row.status !== "valid")) {
+    return { kind: "not_found" } as const;
+  }
+  if (source.digest !== mainMessageDigest(row.text)) {
+    return { kind: "revision_mismatch" } as const;
+  }
+  return {
+    kind: "page",
+    text: row.text.slice(range.offset, range.offset + range.limit),
+    hasMore: range.offset + range.limit < row.text.length,
+  } as const;
+});
+
+const readRoomMessageBodyPage = Effect.fn("SegmentHandoff.readRoomMessagePage")(function* (
+  sql: SqlClient.SqlClient,
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (source.locator.kind !== "room_message" || source.publicationStatus !== "committed") {
+    return { kind: "not_found" } as const;
+  }
+  const [row] = yield* sql<{
+    readonly bodyText: string;
+    readonly revision: number;
+  }>`
+    SELECT body_text AS bodyText, revision
+    FROM exodus_room_messages
+    WHERE room_id = ${source.locator.roomId}
+      AND message_id = ${source.locator.messageId}
+      AND publication_status = 'committed'
+      AND length(body_text) BETWEEN 1 AND ${MAX_VERIFIED_REFERENCE_CHARS}
+    LIMIT 1
+  `.pipe(Effect.orDie);
+  if (row === undefined) return { kind: "not_found" } as const;
+  if (row.revision !== source.revision || mainMessageDigest(row.bodyText) !== source.digest) {
+    return { kind: "revision_mismatch" } as const;
+  }
+  return {
+    kind: "page",
+    text: row.bodyText.slice(range.offset, range.offset + range.limit),
+    hasMore: range.offset + range.limit < row.bodyText.length,
+  } as const;
+});
+
+const readProjectFileBodyPage = Effect.fn("SegmentHandoff.readProjectFilePage")(function* (
+  sql: SqlClient.SqlClient,
+  fsOpt: Option.Option<FileSystem.FileSystem>,
+  pathOpt: Option.Option<Path.Path>,
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (
+    source.locator.kind !== "project_file" ||
+    source.publicationStatus !== "committed" ||
+    Option.isNone(fsOpt) ||
+    Option.isNone(pathOpt)
+  ) {
+    return { kind: "not_found" } as const;
+  }
+  const [project] = yield* sql<{ readonly workspaceRoot: string }>`
+    SELECT workspace_root AS workspaceRoot
+    FROM projection_projects
+    WHERE project_id = ${source.locator.projectId}
+    LIMIT 1
+  `.pipe(Effect.orDie);
+  if (project === undefined) return { kind: "not_found" } as const;
+  const path = pathOpt.value;
+  const fs = fsOpt.value;
+  const root = path.resolve(project.workspaceRoot);
+  const candidate = path.resolve(root, source.locator.path);
+  const relative = path.relative(root, candidate);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+    return { kind: "not_found" } as const;
+  }
+  const text = yield* fs.readFileString(candidate).pipe(Effect.orElseSucceed(() => undefined));
+  if (text === undefined || text.length === 0 || text.length > MAX_VERIFIED_REFERENCE_CHARS) {
+    return { kind: "not_found" } as const;
+  }
+  if (mainMessageDigest(text) !== source.digest) {
+    return { kind: "revision_mismatch" } as const;
+  }
+  return {
+    kind: "page",
+    text: text.slice(range.offset, range.offset + range.limit),
+    hasMore: range.offset + range.limit < text.length,
+  } as const;
+});
+
+const readFormalSourceBodyPage = Effect.fn("SegmentHandoff.readFormalBodyPage")(function* (
+  sql: SqlClient.SqlClient,
+  fsOpt: Option.Option<FileSystem.FileSystem>,
+  pathOpt: Option.Option<Path.Path>,
+  source: SourceRef,
+  range: { readonly offset: number; readonly limit: number },
+) {
+  if (source.publicationStatus !== "committed") return { kind: "not_found" } as const;
+  switch (source.locator.kind) {
+    case "thread_message":
+      return yield* readThreadMessageBodyPage(sql, source, range);
+    case "room_message":
+      return yield* readRoomMessageBodyPage(sql, source, range);
+    case "project_file":
+      return yield* readProjectFileBodyPage(sql, fsOpt, pathOpt, source, range);
+    case "environment_event":
+      return yield* readObservationEventBody(source, range).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+    case "work_artifact":
+      return { kind: "not_found" } as const;
+  }
+});
+
+const readVerifiedBody = Effect.fn("SegmentHandoff.readBody")(function* (source: SourceRef) {
+  const sql = yield* SqlClient.SqlClient;
+  const fsOpt = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const pathOpt = yield* Effect.serviceOption(Path.Path);
+  const page = yield* readFormalSourceBodyPage(sql, fsOpt, pathOpt, source, {
+    offset: 0,
+    limit: MAX_VERIFIED_REFERENCE_CHARS,
+  }).pipe(Effect.orElseSucceed(() => ({ kind: "not_found" }) as const));
+  return page.kind === "page" && !page.hasMore ? page.text : undefined;
 });
 
 // Authorization records project dependencies. Previewing candidates must not make them replay dependencies.
@@ -256,12 +385,197 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
   return { ...selection, recentTurnCount: new Set(recent.map(({ runId }) => runId)).size };
 });
 
+const readAuthorizedFormalSource = Effect.fn("SegmentHandoff.readAuthorizedFormalSource")(
+  function* (
+    sql: SqlClient.SqlClient,
+    caller: ExecutionCallerContext,
+    authorization: Authorization,
+    fsOpt: Option.Option<FileSystem.FileSystem>,
+    pathOpt: Option.Option<Path.Path>,
+    planned: SourceRevisionRef & { readonly digest?: string },
+  ) {
+    const live = yield* lookupFormalSource(planned.sourceId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    if (live === undefined) {
+      return { ok: false as const, reason: "source_unavailable" as const };
+    }
+    if (live.deletedAt !== null) {
+      return { ok: false as const, reason: "deleted" as const, live };
+    }
+    if (live.revision !== planned.revision) {
+      return { ok: false as const, reason: "revision_mismatch" as const, live };
+    }
+    if (planned.digest !== undefined && live.digest !== planned.digest) {
+      return { ok: false as const, reason: "digest_mismatch" as const, live };
+    }
+
+    type PreviewResult =
+      | { readonly ok: true; readonly text: string; readonly source: SourceRef }
+      | {
+          readonly ok: false;
+          readonly reason: string;
+          readonly authDenied?: true;
+          readonly live: SourceRef;
+        };
+
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const reader = yield* openSourceReader({
+            caller,
+            readBodyPage: (source, range) =>
+              readFormalSourceBodyPage(sql, fsOpt, pathOpt, source, range),
+          }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(SourceAuthorization, authorization),
+          );
+          const page = yield* reader.read({
+            sourceRef: planned.sourceId,
+            revision: planned.revision,
+            cursor: null,
+            limit: MAX_VERIFIED_REFERENCE_CHARS,
+          });
+          let preview: PreviewResult;
+          if (page.kind === "page") {
+            preview =
+              page.nextCursor !== null
+                ? { ok: false, reason: "source_unavailable", live }
+                : { ok: true, text: page.text, source: live };
+          } else if (page.kind === "unauthorized") {
+            const auth = yield* authorization.authorizeSourceRead(caller, live);
+            preview = {
+              ok: false,
+              reason: auth.decision === "deny" ? auth.reason : "source_unavailable",
+              authDenied: true,
+              live,
+            };
+          } else if (page.kind === "deleted") {
+            preview = { ok: false, reason: "deleted", live };
+          } else if (page.kind === "revision_mismatch") {
+            const current = yield* lookupFormalSource(planned.sourceId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            );
+            preview =
+              current?.revision === planned.revision
+                ? { ok: false, reason: "digest_mismatch", live }
+                : { ok: false, reason: "revision_mismatch", live: current ?? live };
+          } else {
+            preview = { ok: false, reason: "source_unavailable", live };
+          }
+          return yield* Effect.fail({ _tag: "preview_rollback", preview } as const);
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          preview_rollback: ({ preview }) => Effect.succeed(preview),
+        }),
+        Effect.tapError((cause) =>
+          Effect.logWarning("SegmentHandoff authorized formal source read failed", {
+            sourceId: planned.sourceId,
+            revision: planned.revision,
+            cause,
+          }),
+        ),
+        Effect.orElseSucceed(() => ({
+          ok: false as const,
+          reason: "source_unavailable" as const,
+          live,
+        })),
+      );
+  },
+);
+
+const verifyForkCrossConversationCompaction = Effect.fn("SegmentHandoff.verifyForkCompaction")(
+  function* (
+    sql: SqlClient.SqlClient,
+    caller: ExecutionCallerContext,
+    authorization: Authorization,
+    record: PreparedHandoff["record"],
+    plan: NonNullable<PreparedHandoff["plan"]>,
+    compaction: CompactionRecord,
+  ) {
+    if (
+      caller.kind !== "bot_fork" ||
+      record.reason !== "fork_summary_continuation" ||
+      record.sourceBindingId !== compaction.bindingId ||
+      compaction.constituentSources.length === 0 ||
+      compaction.summaryText.trim() === ""
+    ) {
+      return false;
+    }
+    const [forkRow] = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present
+    FROM exodus_forks
+    WHERE fork_conversation_id = ${caller.conversationId}
+      AND origin_conversation_id = ${compaction.conversationId}
+      AND binding_id = ${caller.bindingId}
+      AND bot_id = ${caller.botId}
+      AND project_id IS ${caller.projectId}
+      AND mode = 'summary_continuation'
+      AND status = 'active'
+      AND handoff_id = ${record.handoffId}
+    LIMIT 1
+  `;
+    if (forkRow === undefined) return false;
+
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          let allowed = true;
+          if (caller.projectId !== null) {
+            const targetDecision = yield* authorization.authorizeProjectAccess(
+              caller,
+              caller.projectId,
+            );
+            if (targetDecision.decision !== "allow") allowed = false;
+          }
+          if (allowed) {
+            const originStatus = yield* authorizeSummaryOriginBinding(
+              caller,
+              authorization,
+              compaction.bindingId,
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            if (originStatus !== "ok") allowed = false;
+          }
+          if (allowed) {
+            for (const source of plan.constituentSources) {
+              const live = yield* authorizePinnedSource(
+                caller,
+                authorization,
+                source,
+                true,
+                true,
+              ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+              if (typeof live === "string") {
+                allowed = false;
+                break;
+              }
+            }
+          }
+          return yield* Effect.fail({ _tag: "preview_rollback", allowed } as const);
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          preview_rollback: ({ allowed }) => Effect.succeed(allowed),
+        }),
+        Effect.orElseSucceed(() => false),
+      );
+  },
+);
+
 export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDelivery")(function* (
   caller: ExecutionCallerContext,
   runId: RunId,
-  admission: Pick<ExecutionSnapshot, "snapshotId" | "createdAt">,
+  admission: Pick<ExecutionSnapshot, "snapshotId" | "createdAt"> & {
+    readonly explicitSources?: ReadonlyArray<SourceRevisionRef>;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const authorization = yield* SourceAuthorization;
+  const fsOpt = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const pathOpt = yield* Effect.serviceOption(Path.Path);
   const references: ContextReferenceMaterial[] = [];
   const handoffs: PreparedHandoff[] = [];
   for (const { record, plan } of yield* readHandoffIntents(caller.bindingId, runId, admission)) {
@@ -272,17 +586,29 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
       (plan === undefined ? record.summaryDroppedReason : null);
     if (record.compactionId !== null) {
       const compaction = yield* readCompactionRecordByIdInTx(sql, record.compactionId);
-      if (
+      const constituentMatch =
         compaction !== undefined &&
-        compaction.conversationId === caller.conversationId &&
         plan !== undefined &&
         compaction.constituentSources.length === plan.constituentSources.length &&
         compaction.constituentSources.every(
           (source, index) =>
             source.sourceId === plan.constituentSources[index]?.sourceId &&
             source.revision === plan.constituentSources[index]?.revision,
-        )
-      ) {
+        );
+      const authorizedCompaction =
+        compaction !== undefined &&
+        plan !== undefined &&
+        constituentMatch &&
+        (compaction.conversationId === caller.conversationId ||
+          (yield* verifyForkCrossConversationCompaction(
+            sql,
+            caller,
+            authorization,
+            record,
+            plan,
+            compaction,
+          )));
+      if (authorizedCompaction) {
         references.push({
           handoffId,
           category: "handoff_summary",
@@ -296,29 +622,57 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
       }
     }
     for (const planned of plan?.references ?? []) {
-      const source = yield* lookupFormalSource(planned.sourceId);
-      const reason =
-        source === undefined
-          ? "source_unavailable"
-          : source.deletedAt !== null
-            ? "deleted"
-            : source.revision !== planned.revision
-              ? "revision_mismatch"
-              : source.digest !== planned.digest
-                ? "digest_mismatch"
-                : undefined;
-      const text =
-        source === undefined || reason !== undefined ? undefined : yield* readVerifiedBody(source);
-      if (source === undefined || text === undefined) {
-        excluded.push({
-          source: { sourceId: planned.sourceId, revision: planned.revision },
-          reason: reason ?? "source_unavailable",
+      const readResult = yield* readAuthorizedFormalSource(
+        sql,
+        caller,
+        authorization,
+        fsOpt,
+        pathOpt,
+        planned,
+      );
+      if (readResult.ok) {
+        references.push({
+          handoffId,
+          category: planned.category,
+          text: readResult.text,
+          source: readResult.source,
         });
       } else {
-        references.push({ handoffId, category: planned.category, text, source });
+        excluded.push({
+          source: { sourceId: planned.sourceId, revision: planned.revision },
+          reason: readResult.reason,
+        });
       }
     }
     handoffs.push({ record, plan, excluded, summaryDroppedReason });
+  }
+  for (const explicit of admission.explicitSources ?? []) {
+    const readResult = yield* readAuthorizedFormalSource(
+      sql,
+      caller,
+      authorization,
+      fsOpt,
+      pathOpt,
+      explicit,
+    );
+    if (readResult.ok) {
+      references.push({
+        category: "explicit_reference",
+        text: readResult.text,
+        source: readResult.source,
+      });
+    } else if (
+      "live" in readResult &&
+      (readResult.reason === "deleted" ||
+        readResult.reason === "revision_mismatch" ||
+        ("authDenied" in readResult && readResult.authDenied === true))
+    ) {
+      references.push({
+        category: "explicit_reference",
+        text: "",
+        source: { ...readResult.live, revision: explicit.revision },
+      });
+    }
   }
   return { references, handoffs };
 });

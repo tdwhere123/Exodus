@@ -2,10 +2,12 @@ import type {
   OrchestrationV2ContextHandoff,
   OrchestrationV2ProviderThread,
 } from "@exodus/contracts";
-import type { ExecutionSnapshot } from "@exodus/contracts/exodus";
+import type { ExecutionSnapshot, SourceRevisionRef } from "@exodus/contracts/exodus";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@exodus/provider-core/server/failure";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
@@ -14,6 +16,7 @@ import {
   selectHistory,
 } from "@exodus/provider-core/server/handoffBudget";
 
+import { SourceAuthorization } from "../../exodus/authorization/SourceAuthorization.ts";
 import type { ContextReferenceMaterial } from "../../exodus/context/contextMaterial.ts";
 import { ExodusTurnPrepareError } from "../../exodus/context/turnContext.ts";
 import {
@@ -29,7 +32,9 @@ import { prepareSegmentHandoffDelivery } from "../../exodus/handoff/handoffServi
 
 export function protectedSegmentDelivery(
   services: Effect.Success<ReturnType<typeof getExodusTurnServices>>,
-  snapshot: ExecutionSnapshot | undefined,
+  snapshot:
+    | (ExecutionSnapshot & { readonly explicitSources?: ReadonlyArray<SourceRevisionRef> })
+    | undefined,
   { threadId, runId }: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "threadId" | "runId">,
 ) {
   type Session = ProviderAdapter.ProviderAdapterV2SessionRuntime;
@@ -49,17 +54,30 @@ export function protectedSegmentDelivery(
           ]
         : delivery.protectedReferences,
     });
-  const { authorization, sql } = services;
+  const { authorization, sql, fileSystem, path } = services;
   if (snapshot === undefined || authorization === undefined || sql === undefined) {
     return { options: {}, bind, accepted: Effect.void };
   }
   let handoffs: ReadonlyArray<PreparedHandoff> = [];
   const references = Effect.gen(function* () {
     const caller = yield* authorization.readLiveCallerByThread(threadId);
-    if (caller?.bindingId !== snapshot.bindingId || caller.kind !== "bot_main") return [];
-    const prepared = yield* prepareSegmentHandoffDelivery(caller, runId, snapshot).pipe(
+    if (
+      caller?.bindingId !== snapshot.bindingId ||
+      (caller.kind !== "bot_main" && caller.kind !== "bot_fork")
+    ) {
+      return [];
+    }
+    let deliver = prepareSegmentHandoffDelivery(caller, runId, snapshot).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(SourceAuthorization, authorization),
     );
+    if (fileSystem !== undefined) {
+      deliver = deliver.pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+    }
+    if (path !== undefined) {
+      deliver = deliver.pipe(Effect.provideService(Path.Path, path));
+    }
+    const prepared = yield* deliver;
     handoffs = prepared.handoffs;
     return prepared.references;
   });
