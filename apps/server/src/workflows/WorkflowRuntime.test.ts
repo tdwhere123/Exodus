@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -20,6 +21,7 @@ import * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowRuntime from "./WorkflowRuntime.ts";
 import { engineTag, type WorkflowDefinition } from "./workflow.ts";
 import * as Workflows from "./Workflows.ts";
+import * as WorkflowStore from "./WorkflowStore.ts";
 
 /** Waits to be let go. */
 const hold = `T3.workflow("hold", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
@@ -49,20 +51,33 @@ const setup = Effect.fn("setup")(function* (
   yield* fileSystem.writeFileString(at("hold.ts"), hold);
   const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
   yield* Effect.provide(WorkflowsMigration, database);
+  const storeLayer = WorkflowStore.layer.pipe(Layer.provideMerge(database));
+  const storeContext = yield* Layer.build(storeLayer);
+  const store = Context.get(storeContext, WorkflowStore.WorkflowStore);
   const made = WorkflowRuntime.make(
     Effect.succeed(
       (definitions: ReadonlyArray<WorkflowDefinition>) =>
         engine?.(definitions) ??
-        WorkflowEngine.layer(definitions).pipe(
+        WorkflowEngine.layer(definitions, Layer.succeed(WorkflowStore.WorkflowStore, store)).pipe(
           Layer.provide(Layer.mock(WorkflowAgents)({})),
-          Layer.provide(database),
+          Layer.provide(Layer.succeedContext(storeContext)),
           Layer.provide(NodeCrypto.layer),
         ),
     ),
     directory,
-    Effect.succeed(true),
-  ).pipe(Effect.provideService(FileSystem.FileSystem, wrap(fileSystem)));
-  return { fileSystem, at, directory, made, runtime: Layer.effectContext(made) };
+  ).pipe(
+    Effect.provideService(FileSystem.FileSystem, wrap(fileSystem)),
+    Effect.provideContext(storeContext),
+  );
+  return {
+    fileSystem,
+    at,
+    directory,
+    made,
+    database,
+    storeLayer,
+    runtime: Layer.effectContext(made),
+  };
 });
 
 it.effect(
@@ -460,5 +475,286 @@ it.effect(
         const freed = yield* workflows.waitFor(held.runId, (run) => run.status === "completed");
         assert.equal(freed.result, "go on");
       }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "stays dormant with zero engine boots when historical runs exist and serves read-only history from WorkflowStore",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-dormant-" });
+      const directory = path.join(home, "workflows");
+      yield* fileSystem.makeDirectory(directory);
+      const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
+      yield* Effect.provide(WorkflowsMigration, database);
+      const storeLayer = WorkflowStore.layer.pipe(Layer.provideMerge(database));
+      const storeContext = yield* Layer.build(storeLayer);
+
+      yield* Effect.gen(function* () {
+        const store = yield* WorkflowStore.WorkflowStore;
+        yield* store.runStarted({
+          runId: "r-done",
+          workflow: "greet",
+          version: 1,
+          engineTag: "greet@1",
+          idempotencyKey: "k-done",
+          input: {},
+        });
+        yield* store.stepStarted("r-done", "say", "step");
+        yield* store.stepResult("r-done", "say", "hi");
+        yield* store.stepEnded("r-done", "say", "completed", null);
+        yield* store.referenceNoted("r-done", "say", {
+          kind: "issue",
+          key: "i-1",
+          address: { key: "1" },
+          title: "Seeded issue",
+          url: "https://github.com/me/app/issues/1",
+          state: "open",
+        });
+        yield* store.runEnded("r-done", "completed", null, "hi");
+
+        yield* store.runStarted({
+          runId: "r-stop",
+          workflow: "greet",
+          version: 1,
+          engineTag: "greet@1",
+          idempotencyKey: "k-stop",
+          input: {},
+        });
+        yield* store.runEnded("r-stop", "stopped", "done early", null);
+
+        // A cancelled run with no pending onEnd step is historical and does not wake the engine.
+        yield* store.runStarted({
+          runId: "r-cancel",
+          workflow: "greet",
+          version: 1,
+          engineTag: "greet@1",
+          idempotencyKey: "k-cancel",
+          input: {},
+        });
+        yield* store.runEnded("r-cancel", "cancelled", "never mind", null);
+
+        yield* store.triggerSet("triage/issues", "2026-01-01T00:00:00.000Z", {
+          watermarkAt: "2026-01-01T00:00:00.000Z",
+          coverageMode: "latest_snapshot",
+          gapReason: null,
+          coveredFromAt: "2026-01-01T00:00:00.000Z",
+          coveredToAt: "2026-01-01T00:00:00.000Z",
+          gapFromAt: null,
+          gapToAt: null,
+          observedCount: 0,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        });
+      }).pipe(Effect.provideContext(storeContext));
+
+      yield* Effect.provideContext(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) =>
+            sql`INSERT INTO workflow_store (key, value_json, updated_at) VALUES ('prefs/mode', '"quiet"', '2026-01-01T00:00:00.000Z')`,
+        ),
+        storeContext,
+      );
+
+      let engineBoots = 0;
+      const made = WorkflowRuntime.make(
+        Effect.sync(() => () => {
+          engineBoots++;
+          return Layer.succeed(Workflows.Workflows, Workflows.disabled);
+        }),
+        directory,
+      ).pipe(Effect.provideContext(storeContext));
+
+      yield* Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const store = yield* WorkflowStore.WorkflowStore;
+        assert.equal(engineBoots, 0);
+
+        const all = yield* workflows.list();
+        assert.sameMembers(
+          all.map((run) => run.runId),
+          ["r-done", "r-stop", "r-cancel"],
+        );
+        assert.deepStrictEqual(
+          (yield* workflows.list({ status: "completed" })).map((run) => run.runId),
+          ["r-done"],
+        );
+        const detail = yield* workflows.get("r-done");
+        assert.equal(detail.run.result, "hi");
+        assert.equal(detail.steps[0]?.name, "say");
+        assert.equal(detail.references[0]?.title, "Seeded issue");
+        assert.deepStrictEqual(yield* workflows.stored("prefs/"), [
+          { key: "prefs/mode", value: "quiet" },
+        ]);
+        assert.equal(
+          (yield* workflows.triggerCursorCoverage("triage/issues"))[0]?.coverageMode,
+          "latest_snapshot",
+        );
+        assert.equal(
+          (yield* workflows.waitFor("r-done", (run) => run.status === "completed")).runId,
+          "r-done",
+        );
+
+        const snapshot = Option.getOrThrow(yield* Stream.runHead(workflows.watch));
+        assert.deepStrictEqual(snapshot.workflows, []);
+        assert.equal(snapshot.runs.length, 3);
+        const counts = Option.getOrThrow(yield* Stream.runHead(workflows.counts));
+        assert.deepStrictEqual(counts, { needsYou: 0, active: 0, total: 3 });
+
+        assert.equal((yield* store.run("r-stop"))?.status, "stopped");
+        assert.equal((yield* store.runs(undefined)).length, 3);
+        assert.equal((yield* store.runsWhere({ workflow: "greet", keyPrefix: "k-" })).length, 3);
+        assert.equal(engineBoots, 0);
+      }).pipe(
+        Effect.provide(Layer.effectContext(made)),
+        Effect.provideContext(storeContext),
+        Effect.scoped,
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "drops dormancy cleanly when the last definition is removed after an import and keeps active runs alive until settled",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-retire-" });
+      const directory = path.join(home, "workflows");
+      const at = (name: string) => path.join(directory, name);
+      yield* fileSystem.makeDirectory(directory);
+      yield* fileSystem.writeFileString(at("hold.ts"), hold);
+      const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
+      yield* Effect.provide(WorkflowsMigration, database);
+      const storeLayer = WorkflowStore.layer.pipe(Layer.provideMerge(database));
+      const storeContext = yield* Layer.build(storeLayer);
+      const store = Context.get(storeContext, WorkflowStore.WorkflowStore);
+
+      let boots = 0;
+      let closes = 0;
+      const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
+      const buildRuntime = (watchQueue?: Queue.Queue<FileSystem.WatchEvent>) =>
+        WorkflowRuntime.make(
+          Effect.succeed((definitions: ReadonlyArray<WorkflowDefinition>) =>
+            Layer.merge(
+              WorkflowEngine.layer(
+                definitions,
+                Layer.succeed(WorkflowStore.WorkflowStore, store),
+              ).pipe(
+                Layer.provide(Layer.mock(WorkflowAgents)({})),
+                Layer.provide(Layer.succeedContext(storeContext)),
+                Layer.provide(NodeCrypto.layer),
+              ),
+              Layer.effectDiscard(
+                Effect.acquireRelease(
+                  Effect.sync(() => {
+                    boots++;
+                  }),
+                  () =>
+                    Effect.sync(() => {
+                      closes++;
+                    }),
+                ),
+              ),
+            ),
+          ),
+          directory,
+        ).pipe(
+          watchQueue === undefined
+            ? Effect.map((ctx) => ctx)
+            : Effect.provideService(FileSystem.FileSystem, {
+                ...fileSystem,
+                watch: () => Stream.fromQueue(watchQueue),
+              }),
+          Effect.provideContext(storeContext),
+        );
+
+      const heldRunId = yield* Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+        assert.deepStrictEqual((yield* definitions.read).problems, []);
+        assert.equal(boots, 1);
+        assert.equal(closes, 0);
+
+        const held = yield* workflows.start("hold", {}, { idempotencyKey: "h-active" });
+        yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
+
+        // Removing via API is refused while the active run needs it.
+        const refused = yield* definitions.remove("hold.ts");
+        assert.isFalse(refused.changed);
+        assert.equal(closes, 0);
+
+        // Deleting on disk is held back while the active run executes.
+        yield* fileSystem.remove(at("hold.ts"));
+        yield* Queue.offer(changed, { _tag: "Remove", path: at("hold.ts") });
+        yield* workflows.watch.pipe(
+          Stream.filter((snapshot) => snapshot.definition?.problem != null),
+          Stream.runHead,
+        );
+        assert.equal(closes, 0);
+
+        // Once the active run completes, the held removal takes effect and the engine retires.
+        yield* workflows.signal({ runId: held.runId, wait: "go" }, "settled", { id: "s-go" });
+        const completed = yield* workflows.waitFor(held.runId, (run) => run.status === "completed");
+        assert.equal(completed.result, "settled");
+        yield* workflows.watch.pipe(
+          Stream.filter(
+            (snapshot) => snapshot.workflows.length === 0 && snapshot.definition?.problem == null,
+          ),
+          Stream.runHead,
+        );
+        assert.equal(boots, 1);
+        assert.equal(closes, 1);
+
+        // History remains readable directly from WorkflowStore while dormant (no second boot).
+        assert.equal((yield* workflows.get(held.runId)).run.result, "settled");
+        assert.equal(boots, 1);
+        return held.runId;
+      }).pipe(
+        Effect.provide(Layer.effectContext(buildRuntime(changed))),
+        Effect.scoped,
+        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+      );
+
+      // Restarting with 0 definitions and only the completed historical run never boots the engine.
+      const bootsBeforeRestart = boots;
+      yield* Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        assert.equal(boots, bootsBeforeRestart);
+        assert.equal((yield* workflows.get(heldRunId)).run.status, "completed");
+        assert.equal(boots, bootsBeforeRestart);
+      }).pipe(Effect.provide(Layer.effectContext(buildRuntime())), Effect.scoped);
+
+      // An unfinished run present on diskless restart keeps the engine alive until cancelled, then retires.
+      yield* store.runStarted({
+        runId: "r-orphan",
+        workflow: "hold",
+        version: 1,
+        engineTag: "hold@1",
+        idempotencyKey: "k-orphan",
+        input: {},
+      });
+      yield* Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        assert.equal(boots, bootsBeforeRestart + 1);
+        const closesBeforeCancel = closes;
+        yield* workflows.cancel("r-orphan", "aborted");
+        yield* workflows.watch.pipe(
+          Stream.filter(
+            (snapshot) =>
+              snapshot.runs.some((run) => run.runId === "r-orphan" && run.status === "cancelled") &&
+              closes > closesBeforeCancel,
+          ),
+          Stream.runHead,
+        );
+        assert.equal(closes, closesBeforeCancel + 1);
+        assert.equal((yield* workflows.get("r-orphan")).run.status, "cancelled");
+      }).pipe(
+        Effect.provide(Layer.effectContext(buildRuntime())),
+        Effect.scoped,
+        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+      );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

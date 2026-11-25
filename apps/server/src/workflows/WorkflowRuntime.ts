@@ -1,7 +1,7 @@
 // Workflows in the running server: every file in one folder defines some, and the folder can
 // change while the server runs. A file that loads replaces what it defined before; one that does
-// not keeps its last good version running. With no definitions there is no engine, unless runs
-// from before are kept: then one with nothing registered serves their history.
+// not keeps its last good version running. With no enabled definitions and no unfinished runs the
+// engine stays dormant and read-only history is served straight from WorkflowStore.
 import * as NodeAsyncHooks from "node:async_hooks";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the CommonJS cache is cleared in the same tick as the import.
 import * as NodeFS from "node:fs";
@@ -23,20 +23,21 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
-import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
+import { END_STEP, engineTag, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import * as Workflows from "./Workflows.ts";
+import * as WorkflowStore from "./WorkflowStore.ts";
 
 /** A folder of definition files, or one file, in place of the folder in the T3 home. */
 const definitionsOverride = Config.String("EXODUS_WORKFLOWS").pipe(Config.option);
@@ -284,32 +285,39 @@ const definitionProblems = (
 };
 
 /**
- * `engine` gives the layer that runs a set of definitions. It is asked for only once there is
- * something to run or `kept` says there are runs to read, since the engine's modules are not worth
- * loading for nothing. `where` is the folder of definition files, or one file.
+ * `engine` gives the layer that runs a set of definitions. It is started only while there is at
+ * least one registered definition or an unfinished run in `WorkflowStore`; otherwise the runtime
+ * stays dormant and serves read-only history directly from `WorkflowStore`. `where` is the folder
+ * of definition files, or one file.
  */
-export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
+export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R, R2 = never>(
   engine: Effect.Effect<
-    (definitions: ReadonlyArray<WorkflowDefinition>) => Layer.Layer<Workflows.Workflows, E, R>
+    (definitions: ReadonlyArray<WorkflowDefinition>) => Layer.Layer<Workflows.Workflows, E, R>,
+    never,
+    R2
   >,
   where: string,
-  kept: Effect.Effect<boolean>,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const store = yield* WorkflowStore.WorkflowStore;
+  const dormant = Workflows.dormant(store);
   const target = path.resolve(where);
   const single = DEFINITION_FILE.test(path.basename(target));
   const directory = single ? path.dirname(target) : target;
   yield* Effect.ignore(fileSystem.makeDirectory(directory, { recursive: true }));
   const outer = yield* Scope.Scope;
-  const services = yield* Effect.context<R | Path.Path>();
+  const services = yield* Effect.context<R | R2 | Path.Path>();
 
   // One reload at a time, and callers during one wait for the engine that comes out of it.
   const lock = yield* Semaphore.make(1);
   let ready = Deferred.makeUnsafe<Workflows.Workflows["Service"]>();
   let engineScope: Scope.Closeable | undefined;
   let running: ReadonlyArray<WorkflowDefinition> = [];
-  let imported = false;
+  const hasActiveRuns = Effect.map(
+    Effect.all([store.unfinished, store.cancelsCutShort(END_STEP)]),
+    ([open, cutShort]) => open.length > 0 || cutShort.length > 0,
+  );
   /** Each file as it was last looked at, so one that did not change is not loaded again. */
   const seen = new Map<string, string>();
   /** The last version of each file that loaded, which runs while a newer one does not. */
@@ -357,8 +365,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     definitions: ReadonlyArray<WorkflowDefinition>,
   ) {
     const scope = yield* Scope.fork(outer);
-    const layerEngine = yield* engine;
-    imported = true;
+    const layerEngine = yield* engine.pipe(Effect.provideContext(services));
     const built = yield* Effect.suspend(() =>
       Layer.buildWithScope(layerEngine(definitions), scope),
     ).pipe(Effect.provideContext(services), Effect.exit);
@@ -375,8 +382,8 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       if (engineScope !== undefined) yield* Scope.close(engineScope, Exit.void);
       engineScope = undefined;
       running = [];
-      if (definitions.length === 0 && !imported && !(yield* kept)) {
-        yield* Deferred.succeed(next, Workflows.disabled);
+      if (definitions.length === 0 && !(yield* hasActiveRuns)) {
+        yield* Deferred.succeed(next, dormant);
         return null;
       }
       const built = yield* build(definitions);
@@ -392,13 +399,14 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         return null;
       }
       // What ran before comes back, so definitions that cannot start take nothing down.
-      const restored = yield* build(previous);
-      if (Exit.isSuccess(restored)) {
+      const restored =
+        previous.length > 0 || (yield* hasActiveRuns) ? yield* build(previous) : undefined;
+      if (restored !== undefined && Exit.isSuccess(restored)) {
         running = previous;
         yield* Deferred.succeed(next, Context.get(restored.value, Workflows.Workflows));
       } else {
         // Nobody may be left waiting on an engine that never came up.
-        yield* Deferred.succeed(next, Workflows.disabled);
+        yield* Deferred.succeed(next, dormant);
       }
       return `The workflow engine did not start: ${text(Cause.squash(built.cause))}`;
     },
@@ -554,9 +562,44 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     );
   });
 
+  const storeChanges = yield* PubSub.subscribe(store.changes);
+
   yield* lock.withPermits(1)(reload());
-  // No file defines anything yet, though runs kept from before may still be read.
+  // No file defines anything yet: stay dormant unless unfinished runs need the engine.
   if (!(yield* Deferred.isDone(ready))) yield* boot([]);
+
+  // Apply held removals or retire an engine kept alive only by an active run as soon as it ends.
+  yield* Stream.fromSubscription(storeChanges).pipe(
+    Stream.runForEach(() =>
+      Effect.gen(function* () {
+        if (held.size === 0 && (engineScope === undefined || running.length > 0)) return;
+        const busy = Effect.flatMap(Deferred.await(ready), (live) =>
+          running.length > 0
+            ? Effect.map(live.unfinished, (runs) => runs.length > 0)
+            : Effect.map(
+                Effect.all([hasActiveRuns, live.unfinished]),
+                ([active, pendingEnd]) => active || pendingEnd.length > 0,
+              ),
+        );
+        if (yield* busy) return;
+        yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            if (yield* busy) return;
+            if (held.size > 0) {
+              yield* reload();
+            } else if (engineScope !== undefined && running.length === 0) {
+              yield* boot([]);
+              yield* report;
+            }
+          }),
+        );
+      }),
+    ),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Checking workflow dormancy failed", Cause.pretty(cause)),
+    ),
+    Effect.forkIn(outer),
+  );
 
   // The folder, not a file: an editor that saves by renaming replaces the file it was watching.
   yield* fileSystem.watch(directory).pipe(
@@ -595,28 +638,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         Stream.unwrap(Effect.map(current, pick)).pipe(Stream.map((value) => [value, at] as const)),
       ),
     );
-  const service = Workflows.Workflows.of({
-    start: Effect.fn("Workflows.start")(function* (...input) {
-      return yield* (yield* current).start(...input);
-    }),
-    signal: Effect.fn("Workflows.signal")(function* (...input) {
-      return yield* (yield* current).signal(...input);
-    }),
-    answer: Effect.fn("Workflows.answer")(function* (...input) {
-      return yield* (yield* current).answer(...input);
-    }),
-    resume: Effect.fn("Workflows.resume")(function* (...input) {
-      return yield* (yield* current).resume(...input);
-    }),
-    cancel: Effect.fn("Workflows.cancel")(function* (...input) {
-      return yield* (yield* current).cancel(...input);
-    }),
-    get: Effect.fn("Workflows.get")(function* (...input) {
-      return yield* (yield* current).get(...input);
-    }),
-    list: Effect.fn("Workflows.list")(function* (...input) {
-      return yield* (yield* current).list(...input);
-    }),
+  const service = Workflows.forward(current, {
     waitFor: Effect.fn("Workflows.waitFor")(function* (...input) {
       // A reload replaces the engine, and a wait on the old one would never hear of the run again.
       while (true) {
@@ -633,26 +655,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         if (Option.isSome(waited)) return waited.value;
       }
     }),
-    questions: Effect.flatMap(current, (live) => live.questions),
-    unfinished: Effect.flatMap(current, (live) => live.unfinished),
-    hooks: Effect.flatMap(current, (live) => live.hooks),
-    deliver: Effect.fn("Workflows.deliver")(function* (...input) {
-      return yield* (yield* current).deliver(...input);
-    }),
-    stored: Effect.fn("Workflows.stored")(function* (...input) {
-      return yield* (yield* current).stored(...input);
-    }),
-    storeSet: Effect.fn("Workflows.storeSet")(function* (...input) {
-      return yield* (yield* current).storeSet(...input);
-    }),
-    storeDelete: Effect.fn("Workflows.storeDelete")(function* (...input) {
-      return yield* (yield* current).storeDelete(...input);
-    }),
     watch: followed((live) => live.watch).pipe(
       Stream.map(([snapshot, at]) => ({ ...snapshot, definition: at })),
     ),
     counts: followed((live) => live.counts).pipe(Stream.map(([counts]) => counts)),
-    sweep: Effect.flatMap(current, (live) => live.sweep),
   });
 
   const alone = { message: `This server reads its workflows from ${target} alone.` };
@@ -856,28 +862,7 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
     SubscriptionRef.changes(turns).pipe(
       Stream.switchMap(() => Stream.unwrap(Effect.map(current, pick))),
     );
-  const service = Workflows.Workflows.of({
-    start: Effect.fn("Workflows.start")(function* (...input) {
-      return yield* (yield* current).start(...input);
-    }),
-    signal: Effect.fn("Workflows.signal")(function* (...input) {
-      return yield* (yield* current).signal(...input);
-    }),
-    answer: Effect.fn("Workflows.answer")(function* (...input) {
-      return yield* (yield* current).answer(...input);
-    }),
-    resume: Effect.fn("Workflows.resume")(function* (...input) {
-      return yield* (yield* current).resume(...input);
-    }),
-    cancel: Effect.fn("Workflows.cancel")(function* (...input) {
-      return yield* (yield* current).cancel(...input);
-    }),
-    get: Effect.fn("Workflows.get")(function* (...input) {
-      return yield* (yield* current).get(...input);
-    }),
-    list: Effect.fn("Workflows.list")(function* (...input) {
-      return yield* (yield* current).list(...input);
-    }),
+  const service = Workflows.forward(current, {
     waitFor: Effect.fn("Workflows.waitFor")(function* (...input) {
       // Off, nothing changes a run; a wait goes on once workflows are on again.
       while (true) {
@@ -893,24 +878,8 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
         if (Option.isSome(waited)) return waited.value;
       }
     }),
-    questions: Effect.flatMap(current, (service) => service.questions),
-    unfinished: Effect.flatMap(current, (service) => service.unfinished),
-    hooks: Effect.flatMap(current, (service) => service.hooks),
-    deliver: Effect.fn("Workflows.deliver")(function* (...input) {
-      return yield* (yield* current).deliver(...input);
-    }),
-    stored: Effect.fn("Workflows.stored")(function* (...input) {
-      return yield* (yield* current).stored(...input);
-    }),
-    storeSet: Effect.fn("Workflows.storeSet")(function* (...input) {
-      return yield* (yield* current).storeSet(...input);
-    }),
-    storeDelete: Effect.fn("Workflows.storeDelete")(function* (...input) {
-      return yield* (yield* current).storeDelete(...input);
-    }),
     watch: followed((service) => service.watch),
     counts: followed((service) => service.counts),
-    sweep: Effect.flatMap(current, (service) => service.sweep),
   });
 
   return {
@@ -942,7 +911,8 @@ export const layer = Layer.effectContext(
     const override = yield* definitionsOverride;
     const config = yield* ServerConfig.ServerConfig;
     const forge = Layer.succeed(WorkflowForge.WorkflowForge, yield* WorkflowForge.WorkflowForge);
-    const sql = yield* SqlClient.SqlClient;
+    const store = yield* WorkflowStore.make;
+    const storeLayer = Layer.succeed(WorkflowStore.WorkflowStore, store);
     const settings = yield* ServerSettings.ServerSettingsService;
     const where = Option.getOrElse(override, () => config.workflowsDir);
     const changes = yield* settings.subscribeChanges;
@@ -952,15 +922,11 @@ export const layer = Layer.effectContext(
           Effect.promise((): Promise<typeof WorkflowEngine> => import("./WorkflowEngine.ts")),
           (engine) => (definitions) =>
             engine
-              .layer(definitions)
+              .layer(definitions, storeLayer)
               .pipe(Layer.provide(WorkflowAgentThreads.layer), Layer.provide(forge)),
         ),
         where,
-        sql`SELECT 1 FROM workflow_runs LIMIT 1`.pipe(
-          Effect.map((rows) => rows.length > 0),
-          Effect.orElseSucceed(() => true),
-        ),
-      ),
+      ).pipe(Effect.provideService(WorkflowStore.WorkflowStore, store)),
       where,
     );
     const enabled = yield* settings.getSettings.pipe(

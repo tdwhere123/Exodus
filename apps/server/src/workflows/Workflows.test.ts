@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { ProjectId } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -22,12 +23,24 @@ import * as TestClock from "effect/testing/TestClock";
 import { daily, every, Tick, webhook, WebhookRequest } from "./triggers.ts";
 import { issues, pullRequests } from "./forgeApi.ts";
 import { cancel, runs, signal, signalAll, start, store } from "./stepServices.ts";
-import { type InRun, invoke, skip, sleep, step, stop, title, wait, workflow } from "./workflow.ts";
+import {
+  type InRun,
+  invoke,
+  skip,
+  sleep,
+  step,
+  stop,
+  title,
+  wait,
+  workflow,
+  type WorkflowDefinition,
+} from "./workflow.ts";
 import { type AgentResult, WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
 import WorkflowsMigration from "../persistence/Migrations/002_WorkflowsBaseline.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import {
   Issue,
+  PullRequest,
   pullRequestReferenceOf,
   unavailable,
   WorkflowForge,
@@ -668,6 +681,17 @@ const triage = workflow(
   }),
 );
 const decodeIssue = Schema.decodeSync(Issue);
+const decodePullRequest = Schema.decodeSync(PullRequest);
+const prOpened = workflow(
+  "prOpened",
+  {
+    version: 1,
+    payload: PullRequest,
+    returns: Schema.Number,
+    triggers: [pullRequests.opened({ project: PROJECT })],
+  },
+  (pr) => Effect.succeed(pr.number),
+);
 const land = workflow(
   "land",
   { version: 1, payload: Schema.Struct({ url: Schema.String }), returns: Schema.String },
@@ -700,6 +724,29 @@ const issueAt = (key: string, createdAt: string) =>
     labels: [],
     commentCount: 0,
   });
+const pullRequestAt = (number: number, createdAt: string) =>
+  decodePullRequest({
+    provider: "github",
+    host: "github.com",
+    projectId: "project-1",
+    projectTitle: "app",
+    repository: "me/app",
+    number,
+    title: `PR ${number}`,
+    url: `https://github.com/me/app/pull/${number}`,
+    author: null,
+    headBranch: `feat-${number}`,
+    baseBranch: "main",
+    state: "open",
+    isDraft: false,
+    mergeability: "mergeable",
+    additions: 1,
+    deletions: 0,
+    createdAt,
+    updatedAt: createdAt,
+    viewerReviewRequested: false,
+    labels: [],
+  });
 /** A tracker that lists what the test put in it and remembers what was said. */
 // The real trackers read the server's own tables, which do not decode under the engine's BigInts.
 const asTheServerReads = <A>(answer: () => A) =>
@@ -711,7 +758,10 @@ const asTheServerReads = <A>(answer: () => A) =>
 
 const fakeForge = () => {
   const open: Array<Issue> = [];
+  const openPullRequests: Array<PullRequest> = [];
   const asked: Array<Parameters<WorkflowForge["Service"]["issues"]["list"]>[0]> = [];
+  const askedPullRequests: Array<Parameters<WorkflowForge["Service"]["pullRequests"]["list"]>[0]> =
+    [];
   const comments: Array<string> = [];
   const pullRequest = {
     state: "open",
@@ -721,13 +771,20 @@ const fakeForge = () => {
   };
   return {
     open,
+    openPullRequests,
     asked,
+    askedPullRequests,
     comments,
     pullRequest,
     service: WorkflowForge.of({
       ...unavailable,
       pullRequests: {
         ...unavailable.pullRequests,
+        list: (query) =>
+          asTheServerReads(() => {
+            askedPullRequests.push(query);
+            return openPullRequests.slice(0, query.limit ?? 100);
+          }),
         // Only what a wait looks at; the rest of a pull request is the host's business.
         read: () =>
           asTheServerReads(() => structuredClone(pullRequest)).pipe(
@@ -784,6 +841,7 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer)
   const forge = fakeForge();
   const all = [
     triage,
+    prOpened,
     land,
     ...definitions(counts, failures, latch),
     fix,
@@ -2426,4 +2484,199 @@ it.effect("a workflow can take an agent's failure as an answer and go on", () =>
       }),
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+const firstTriggerId = (def: WorkflowDefinition) => {
+  const trigger = def.triggers[0]!;
+  if (trigger.kind === "webhook")
+    throw new Error(`Expected polled or scheduled trigger for ${def.name}`);
+  return `${def.name}/${trigger.id}`;
+};
+
+it.effect(
+  "records 3-state trigger cursor coverage for issues.opened and pullRequests.opened including history_gap when >100 items saturate a poll page",
+  () =>
+    Effect.gen(function* () {
+      const { boot, forge } = yield* harness();
+      const isoAt = (seconds: number) => DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000));
+
+      // Seed existing items before first sweep: baseline seed records latest_snapshot with 0 runs.
+      forge.open.push(issueAt("pre-1", "1969-12-31T23:59:00.000Z"));
+      forge.openPullRequests.push(pullRequestAt(1, "1969-12-31T23:59:00.000Z"));
+
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const triageTriggerId = firstTriggerId(triage);
+          const prTriggerId = firstTriggerId(prOpened);
+
+          yield* workflows.sweep;
+          const [seedIssueCursor] = yield* workflows.triggerCursorCoverage(triageTriggerId);
+          const [seedPrCursor] = yield* workflows.triggerCursorCoverage(prTriggerId);
+          assert.equal(seedIssueCursor?.coverageMode, "latest_snapshot");
+          assert.isNull(seedIssueCursor?.gapReason);
+          assert.equal(seedIssueCursor?.observedCount, 0);
+          assert.equal(seedPrCursor?.coverageMode, "latest_snapshot");
+          assert.isNull(seedPrCursor?.gapReason);
+          assert.equal(seedPrCursor?.observedCount, 0);
+          assert.deepStrictEqual(
+            (yield* workflows.list()).filter(
+              (r) => r.workflow === "triage" || r.workflow === "prOpened",
+            ),
+            [],
+          );
+
+          // Incremental poll reaching watermark records full_catchup.
+          const t1 = isoAt(125);
+          forge.open.unshift(issueAt("inc-1", t1));
+          forge.openPullRequests.unshift(pullRequestAt(2, t1));
+          yield* TestClock.adjust("1 minute");
+          yield* workflows.sweep;
+
+          const [incIssueCursor] = yield* workflows.triggerCursorCoverage(triageTriggerId);
+          const [incPrCursor] = yield* workflows.triggerCursorCoverage(prTriggerId);
+          assert.equal(incIssueCursor?.coverageMode, "full_catchup");
+          assert.isNull(incIssueCursor?.gapReason);
+          assert.isNull(incIssueCursor?.gapFromAt);
+          assert.equal(incIssueCursor?.watermarkAt, t1);
+          assert.equal(incPrCursor?.coverageMode, "full_catchup");
+          assert.isNull(incPrCursor?.gapReason);
+          assert.equal(incPrCursor?.watermarkAt, t1);
+
+          // >100 new issues & PRs saturate LOOK_AT_MOST (100) without reaching watermark t1 -> history_gap.
+          // Feed newest-100 page (seconds 206..305) while seconds 201..205 were truncated.
+          const newestHundredIssues = Array.from({ length: 100 }, (_, i) =>
+            issueAt(`sat-${206 + i}`, isoAt(305 - i)),
+          );
+          const newestHundredPrs = Array.from({ length: 100 }, (_, i) =>
+            pullRequestAt(206 + i, isoAt(305 - i)),
+          );
+          forge.open.splice(0, forge.open.length, ...newestHundredIssues);
+          forge.openPullRequests.splice(0, forge.openPullRequests.length, ...newestHundredPrs);
+          yield* TestClock.adjust("1 minute");
+          yield* workflows.sweep;
+          const [gapIssueCursor] = yield* workflows.triggerCursorCoverage(triageTriggerId);
+          const [gapPrCursor] = yield* workflows.triggerCursorCoverage(prTriggerId);
+          assert.deepStrictEqual(
+            {
+              coverageMode: gapIssueCursor?.coverageMode,
+              gapReason: gapIssueCursor?.gapReason,
+              gapFromAt: gapIssueCursor?.gapFromAt,
+              gapToAt: gapIssueCursor?.gapToAt,
+              coveredFromAt: gapIssueCursor?.coveredFromAt,
+              coveredToAt: gapIssueCursor?.coveredToAt,
+              watermarkAt: gapIssueCursor?.watermarkAt,
+              observedCount: gapIssueCursor?.observedCount,
+            },
+            {
+              coverageMode: "history_gap",
+              gapReason: "poll_page_saturated",
+              gapFromAt: t1,
+              gapToAt: isoAt(206),
+              coveredFromAt: isoAt(206),
+              coveredToAt: isoAt(305),
+              watermarkAt: isoAt(305),
+              observedCount: 100,
+            },
+          );
+          assert.deepStrictEqual(
+            {
+              coverageMode: gapPrCursor?.coverageMode,
+              gapReason: gapPrCursor?.gapReason,
+              gapFromAt: gapPrCursor?.gapFromAt,
+              gapToAt: gapPrCursor?.gapToAt,
+              coveredFromAt: gapPrCursor?.coveredFromAt,
+              coveredToAt: gapPrCursor?.coveredToAt,
+              watermarkAt: gapPrCursor?.watermarkAt,
+              observedCount: gapPrCursor?.observedCount,
+            },
+            {
+              coverageMode: "history_gap",
+              gapReason: "poll_page_saturated",
+              gapFromAt: t1,
+              gapToAt: isoAt(206),
+              coveredFromAt: isoAt(206),
+              coveredToAt: isoAt(305),
+              watermarkAt: isoAt(305),
+              observedCount: 100,
+            },
+          );
+
+          // Truncated older items (e.g. 201..205) must never be silently backfilled even when listed later.
+          const allRuns = yield* workflows.list();
+          assert.equal(allRuns.filter((r) => r.workflow === "triage").length, 101);
+          assert.equal(allRuns.filter((r) => r.workflow === "prOpened").length, 101);
+
+          // A subsequent 100-item page that DOES reach the watermark recovers to full_catchup.
+          forge.open.splice(
+            0,
+            forge.open.length,
+            issueAt("after-gap", isoAt(400)),
+            ...newestHundredIssues.slice(0, 99),
+          );
+          forge.openPullRequests.splice(
+            0,
+            forge.openPullRequests.length,
+            pullRequestAt(400, isoAt(400)),
+            ...newestHundredPrs.slice(0, 99),
+          );
+          yield* TestClock.adjust("1 minute");
+          yield* workflows.sweep;
+          const [recoveredIssue] = yield* workflows.triggerCursorCoverage(triageTriggerId);
+          const [recoveredPr] = yield* workflows.triggerCursorCoverage(prTriggerId);
+          assert.equal(recoveredIssue?.coverageMode, "full_catchup");
+          assert.isNull(recoveredIssue?.gapReason);
+          assert.equal(recoveredPr?.coverageMode, "full_catchup");
+          assert.isNull(recoveredPr?.gapReason);
+        }),
+        [triage, prOpened],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "records 3-state trigger cursor coverage for scheduled interval and fixed-time catchup",
+  () =>
+    Effect.gen(function* () {
+      const { boot } = yield* harness();
+      const nightlyTriggerId = firstTriggerId(triggered[0]!);
+      const morningTriggerId = firstTriggerId(triggered[1]!);
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          yield* workflows.sweep;
+          assert.equal(
+            (yield* workflows.triggerCursorCoverage(nightlyTriggerId))[0]?.coverageMode,
+            "latest_snapshot",
+          );
+          assert.equal(
+            (yield* workflows.triggerCursorCoverage(morningTriggerId))[0]?.coverageMode,
+            "latest_snapshot",
+          );
+
+          yield* TestClock.adjust("61 minutes");
+          yield* workflows.sweep;
+          const [nightlyCatchup] = yield* workflows.triggerCursorCoverage(nightlyTriggerId);
+          assert.equal(nightlyCatchup?.coverageMode, "full_catchup");
+          assert.isNull(nightlyCatchup?.gapReason);
+        }),
+        triggered,
+      );
+
+      // Multi-hour downtime misses intermediate hourly intervals and misses fixed-time grace window.
+      yield* TestClock.adjust("36 hours");
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          yield* workflows.sweep;
+          const [nightlyGap] = yield* workflows.triggerCursorCoverage(nightlyTriggerId);
+          const [morningGap] = yield* workflows.triggerCursorCoverage(morningTriggerId);
+          assert.equal(nightlyGap?.coverageMode, "history_gap");
+          assert.equal(nightlyGap?.gapReason, "missed_schedule_intervals");
+          assert.equal(morningGap?.coverageMode, "history_gap");
+          assert.equal(morningGap?.gapReason, "missed_fixed_time_window");
+        }),
+        triggered,
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

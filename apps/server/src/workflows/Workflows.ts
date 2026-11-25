@@ -4,17 +4,23 @@ import {
   WorkflowQuestion,
   type WorkflowRunReference,
   type WorkflowRunsSnapshot,
+  type WorkflowSummary,
 } from "@exodus/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import type { WebhookRequest } from "./triggers.ts";
-import type * as WorkflowStore from "./WorkflowStore.ts";
+import * as WorkflowStore from "./WorkflowStore.ts";
+import type { TriggerCoverageMode, TriggerCursorCoverage } from "./WorkflowStore.ts";
+
+export type { TriggerCoverageMode, TriggerCursorCoverage };
 
 /** Hook ids of workflows start with this; a scheduled task's hook id never does. */
 export const HOOK_PREFIX = "wf-";
@@ -141,6 +147,10 @@ export class Workflows extends Context.Service<
     /** Set a key of the store from outside a run, as a person flipping a switch does. */
     readonly storeSet: (key: string, value: Schema.Json) => Effect.Effect<void, WorkflowInputError>;
     readonly storeDelete: (key: string) => Effect.Effect<void, WorkflowInputError>;
+    /** Persisted cursor coverage records for workflow triggers (`full_catchup`, `latest_snapshot`, `history_gap`). */
+    readonly triggerCursorCoverage: (
+      triggerId?: string,
+    ) => Effect.Effect<ReadonlyArray<TriggerCursorCoverage>, WorkflowInputError>;
     /** Recent runs and open questions, now and again after every change. */
     readonly watch: Stream.Stream<WorkflowRunsSnapshot>;
     /** How much is going on, now and again whenever a count changes. */
@@ -152,6 +162,212 @@ export class Workflows extends Context.Service<
     readonly sweep: Effect.Effect<void>;
   }
 >()("@exodus/server/workflows/Workflows") {}
+
+const WATCH_SETTLE = "100 millis";
+
+const toRunRow = (
+  row: WorkflowStore.RunRow,
+  hasTag: (engineTag: string) => boolean,
+  resumesAt: (row: WorkflowStore.RunRow) => string | null,
+): WorkflowStore.WorkflowRun => ({
+  runId: row.run_id,
+  workflow: row.workflow,
+  version: Number(row.version),
+  title: row.title,
+  status: row.status,
+  detail: row.detail,
+  result: row.result_json === null ? null : WorkflowStore.jsonValue(row.result_json),
+  pauses: Number(row.pauses),
+  retired: row.ended_at === null && !hasTag(row.engine_tag),
+  resumesAt: resumesAt(row),
+  parentRunId: row.parent_run_id,
+  parentStep: row.parent_wait,
+  startedAt: row.started_at,
+  updatedAt: row.updated_at,
+  endedAt: row.ended_at,
+});
+
+export interface StoreReadOptions {
+  readonly workflows?: ReadonlyArray<WorkflowSummary>;
+  readonly hasTag?: (engineTag: string) => boolean;
+  readonly resumesAt?: (row: WorkflowStore.RunRow) => string | null;
+}
+
+/** Shared read-only workflow queries and change streams backed directly by `WorkflowStore`. */
+export const readFromStore = (
+  store: WorkflowStore.WorkflowStore["Service"],
+  options?: StoreReadOptions,
+) => {
+  const hasTag = options?.hasTag ?? (() => false);
+  const resumesAt = options?.resumesAt ?? (() => null);
+  const workflows = options?.workflows ?? [];
+  const toRun = (row: WorkflowStore.RunRow) => toRunRow(row, hasTag, resumesAt);
+  const questions = Effect.flatMap(store.requests, (waits) =>
+    Effect.forEach(
+      waits.filter((wait) => wait.request_json !== null),
+      (wait) =>
+        Effect.map(store.latestThread(wait.run_id), (thread) => ({
+          runId: wait.run_id,
+          name: wait.name,
+          request: WorkflowStore.jsonValue(wait.request_json ?? "null"),
+          askedAt: wait.opened_at,
+          thread,
+        })),
+    ),
+  );
+  const snapshot = Effect.all({
+    workflows: Effect.succeed(workflows),
+    runs: Effect.map(store.runs(undefined), (rows) => rows.map(toRun)),
+    questions,
+  });
+  const watch: Workflows["Service"]["watch"] = Stream.unwrap(
+    Effect.gen(function* () {
+      // Subscribed before the first look, so a change in between is not missed.
+      const changes = yield* PubSub.subscribe(store.changes);
+      return Stream.concat(
+        Stream.fromEffect(snapshot),
+        // A run writes several rows per step; one list answers a burst of them.
+        Stream.fromSubscription(changes).pipe(
+          Stream.debounce(WATCH_SETTLE),
+          Stream.mapEffect(() => snapshot),
+        ),
+      );
+    }),
+  );
+  const counts: Workflows["Service"]["counts"] = Stream.unwrap(
+    Effect.gen(function* () {
+      const changes = yield* PubSub.subscribe(store.changes);
+      return Stream.concat(
+        Stream.fromEffect(store.counts),
+        Stream.fromSubscription(changes).pipe(
+          Stream.debounce(WATCH_SETTLE),
+          Stream.mapEffect(() => store.counts),
+        ),
+        // Most changes move no count, and a badge has no use for hearing of those.
+      ).pipe(Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)));
+    }),
+  );
+  return {
+    toRun,
+    get: Effect.fn("Workflows.get")(function* (runId: string) {
+      const row = yield* store.run(runId);
+      if (row === undefined) return yield* new WorkflowRunNotFoundError({ runId });
+      const steps = yield* store.steps(runId);
+      return {
+        run: toRun(row),
+        references: yield* store.references(runId),
+        steps: steps.map((step) => ({
+          name: step.name,
+          kind: step.kind,
+          status: step.status,
+          attempts: Number(step.attempts),
+          detail: step.detail,
+          threadId: step.thread_id,
+          environmentId: step.environment_id,
+          result: step.result_json === null ? null : WorkflowStore.jsonValue(step.result_json),
+          said: step.said,
+          startedAt: step.started_at,
+          endedAt: step.ended_at,
+        })),
+      };
+    }),
+    list: Effect.fn("Workflows.list")(function* (filter?: {
+      readonly status?: WorkflowStore.WorkflowRunStatus;
+    }) {
+      return (yield* store.runs(filter?.status)).map(toRun);
+    }),
+    waitFor: Effect.fn("Workflows.waitFor")(function* (
+      runId: string,
+      done: (run: WorkflowStore.WorkflowRun) => boolean,
+    ) {
+      // Subscribed before the first look, so a change in between is not missed.
+      const changes = yield* PubSub.subscribe(store.changes);
+      while (true) {
+        const row = yield* store.run(runId);
+        if (row !== undefined) {
+          const mapped = toRun(row);
+          if (done(mapped)) return mapped;
+        }
+        yield* Effect.repeat(PubSub.take(changes), { until: (changed) => changed === runId });
+      }
+    }, Effect.scoped),
+    questions,
+    stored: Effect.fn("Workflows.stored")(function* (prefix: string) {
+      return yield* store.stored(prefix);
+    }),
+    triggerCursorCoverage: Effect.fn("Workflows.triggerCursorCoverage")(function* (
+      triggerId?: string,
+    ) {
+      return yield* store.triggerCursorCoverage(triggerId);
+    }),
+    watch,
+    counts,
+  };
+};
+
+export const initialOpenedCursorCoverage = (
+  nowIso: string,
+): WorkflowStore.TriggerCursorCoverageInput => ({
+  watermarkAt: nowIso,
+  coverageMode: "latest_snapshot",
+  gapReason: null,
+  coveredFromAt: nowIso,
+  coveredToAt: nowIso,
+  gapFromAt: null,
+  gapToAt: null,
+  observedCount: 0,
+  updatedAt: nowIso,
+});
+
+const millisOf = (at: string) =>
+  Option.match(DateTime.make(at), { onNone: () => undefined, onSome: DateTime.toEpochMillis });
+
+export const analyzeOpenedPoll = <Entry extends { readonly createdAt: string }>(
+  entries: ReadonlyArray<Entry>,
+  since: string,
+  sinceMillis: number,
+  nowIso: string,
+  pageLimit: number,
+) => {
+  const dated = entries.flatMap((entry) => {
+    const created = millisOf(entry.createdAt);
+    return created === undefined ? [] : [{ entry, created }];
+  });
+  const oldestCreated = dated.reduce<number | undefined>(
+    (min, item) => (min === undefined || item.created < min ? item.created : min),
+    undefined,
+  );
+  // From the mark on, not after it: two items can share a moment. As times, since a
+  // host writes them in its own format and the mark is ours.
+  const fresh = dated
+    .filter((item) => item.created >= sinceMillis)
+    .toSorted((a, b) => a.created - b.created);
+  const saturated =
+    entries.length >= pageLimit && (oldestCreated === undefined || oldestCreated > sinceMillis);
+  const oldestIso =
+    oldestCreated === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(oldestCreated));
+  const coveredFromAt = saturated ? oldestIso : since;
+  const makeCoverage = (
+    watermarkAt: string,
+    coveredToAt: string | null,
+  ): WorkflowStore.TriggerCursorCoverageInput => ({
+    watermarkAt,
+    coverageMode: saturated ? "history_gap" : "full_catchup",
+    gapReason: saturated ? "poll_page_saturated" : null,
+    coveredFromAt,
+    coveredToAt,
+    gapFromAt: saturated ? since : null,
+    gapToAt: saturated ? (oldestIso ?? nowIso) : null,
+    observedCount: entries.length,
+    updatedAt: nowIso,
+  });
+  return {
+    fresh,
+    saturated,
+    emptyCoverage: makeCoverage(since, saturated ? coveredFromAt : nowIso),
+    coverageFor: (createdIso: string) => makeCoverage(createdIso, createdIso),
+  };
+};
 
 const refuse = Effect.fn("Workflows.disabled")(function* () {
   return yield* new WorkflowInputError({
@@ -187,11 +403,73 @@ export const disabled = Workflows.of({
   }),
   storeSet: refuse,
   storeDelete: refuse,
+  triggerCursorCoverage: Effect.fn("Workflows.triggerCursorCoverage")(function* () {
+    return yield* Effect.succeed<ReadonlyArray<TriggerCursorCoverage>>([]);
+  }),
   watch: Stream.concat(Stream.make({ workflows: [], runs: [], questions: [] }), Stream.never),
   counts: Stream.concat(Stream.make({ needsYou: 0, active: 0, total: 0 }), Stream.never),
   sweep: Effect.void,
 });
 export const layerDisabled = Layer.succeed(Workflows, disabled);
+
+/** Read-only dormant service backed by `WorkflowStore` when no definitions or active runs need an engine. */
+export const dormant = (store: WorkflowStore.WorkflowStore["Service"]): Workflows["Service"] =>
+  Workflows.of({
+    ...disabled,
+    ...readFromStore(store),
+    unfinished: store.unfinished,
+  });
+
+/** Delegate all `Workflows` methods to `current` except the caller's own `waitFor`, `watch`, and `counts`. */
+export const forward = (
+  current: Effect.Effect<Workflows["Service"]>,
+  streams: Pick<Workflows["Service"], "waitFor" | "watch" | "counts">,
+): Workflows["Service"] =>
+  Workflows.of({
+    start: Effect.fn("Workflows.start")(function* (...input) {
+      return yield* (yield* current).start(...input);
+    }),
+    signal: Effect.fn("Workflows.signal")(function* (...input) {
+      return yield* (yield* current).signal(...input);
+    }),
+    answer: Effect.fn("Workflows.answer")(function* (...input) {
+      return yield* (yield* current).answer(...input);
+    }),
+    resume: Effect.fn("Workflows.resume")(function* (...input) {
+      return yield* (yield* current).resume(...input);
+    }),
+    cancel: Effect.fn("Workflows.cancel")(function* (...input) {
+      return yield* (yield* current).cancel(...input);
+    }),
+    get: Effect.fn("Workflows.get")(function* (...input) {
+      return yield* (yield* current).get(...input);
+    }),
+    list: Effect.fn("Workflows.list")(function* (...input) {
+      return yield* (yield* current).list(...input);
+    }),
+    waitFor: streams.waitFor,
+    questions: Effect.flatMap(current, (live) => live.questions),
+    unfinished: Effect.flatMap(current, (live) => live.unfinished),
+    hooks: Effect.flatMap(current, (live) => live.hooks),
+    deliver: Effect.fn("Workflows.deliver")(function* (...input) {
+      return yield* (yield* current).deliver(...input);
+    }),
+    stored: Effect.fn("Workflows.stored")(function* (...input) {
+      return yield* (yield* current).stored(...input);
+    }),
+    storeSet: Effect.fn("Workflows.storeSet")(function* (...input) {
+      return yield* (yield* current).storeSet(...input);
+    }),
+    storeDelete: Effect.fn("Workflows.storeDelete")(function* (...input) {
+      return yield* (yield* current).storeDelete(...input);
+    }),
+    triggerCursorCoverage: Effect.fn("Workflows.triggerCursorCoverage")(function* (...input) {
+      return yield* (yield* current).triggerCursorCoverage(...input);
+    }),
+    watch: streams.watch,
+    counts: streams.counts,
+    sweep: Effect.flatMap(current, (live) => live.sweep),
+  });
 
 export const OFF =
   'Workflows are off on this server. Turn them on in its Settings → Labs → Workflows, or without a desktop, set "workflowsEnabled": true in userdata/settings.json in its Exodus home (~/.exodus by default).';
@@ -218,4 +496,5 @@ export const off = Workflows.of({
   stored: refuseOff,
   storeSet: refuseOff,
   storeDelete: refuseOff,
+  triggerCursorCoverage: refuseOff,
 });
