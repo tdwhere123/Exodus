@@ -42,7 +42,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       yield* runMigrations({ toMigrationInclusive: 10 });
-      const applied = yield* runMigrations();
+      const applied = yield* runMigrations({ toMigrationInclusive: 11 });
       assert.deepStrictEqual(applied, [[11, "ExodusRichContent"]]);
 
       const sql = yield* SqlClient.SqlClient;

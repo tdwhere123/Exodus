@@ -105,7 +105,9 @@ it.effect(
       const before = yield* references;
       expect(before).toHaveLength(1);
 
-      expect(yield* runMigrations()).toEqual([[9, "ExodusSourceExtensions"]]);
+      expect(yield* runMigrations({ toMigrationInclusive: 9 })).toEqual([
+        [9, "ExodusSourceExtensions"],
+      ]);
       expect(yield* sql`SELECT * FROM exodus_source_refs ORDER BY source_id`).toEqual(
         sources.map((source) => ({ ...source, metadata_json: null })),
       );

@@ -40,8 +40,10 @@ it.effect("replaces the earlier due index during upgrade and preserves scheduled
       ) VALUES ('task', 'Task', 'Review', 1, '{}', 'project', '{}', '{}', 'full-access', 'default',
                 'user', 'web', ${now}, ${now}, ${now}, 'never', 0)
     `;
-    assert.deepEqual(yield* runMigrations(), [[10, "ExodusObservation"]]);
-    assert.deepEqual(yield* runMigrations(), []);
+    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 10 }), [
+      [10, "ExodusObservation"],
+    ]);
+    assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 10 }), []);
     assert.deepEqual(yield* sql`SELECT task_id, next_run_at FROM scheduled_tasks`, [
       { task_id: "task", next_run_at: now },
     ]);
