@@ -16,11 +16,13 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   authorizeScheduledTask,
-  requireNativeScheduledTaskMutation,
+  readScheduledTaskCaller,
   authorizeTarget,
   targetVisible,
 } from "../../../exodus/authorization/McpAccess.ts";
 import {
+  assertFullAccess,
+  assertTargetWithinLimits,
   dispatchFailure,
   newCommandId,
   readCaller,
@@ -157,10 +159,17 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
-  run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
+  run_scheduled_task_now: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      yield* requireNativeScheduledTaskMutation(scope);
+      const caller = yield* readCaller();
+      const { scope } = caller;
+      const owner = yield* readScheduledTaskCaller(scope);
+      if (owner === undefined) {
+        yield* assertFullAccess(
+          caller,
+          "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.",
+        );
+      }
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
       const { tasks } = yield* scheduler.list().pipe(Effect.mapError(unavailable));
       const target = tasks.find((task) => task.id === input.taskId);
@@ -169,7 +178,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           code: "invalid_request",
           message: "The scheduled task was not found.",
         });
-      yield* authorizeScheduledTask(scope, target);
+      yield* authorizeScheduledTask(scope, target, scheduler.readObservation);
+      if (owner !== undefined) {
+        yield* assertTargetWithinLimits(caller.limits, { ...target, id: owner.threadId });
+      }
       const { task, threadId } = yield* scheduler
         .runNow({ id: input.taskId }, target)
         .pipe(

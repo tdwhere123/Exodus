@@ -15,6 +15,7 @@ import {
   readCursorInTx,
   recordObservationFactInTx,
 } from "./observationStore.ts";
+import { queueObservationExecutionInTx } from "./observationExecution.ts";
 
 const PAGE_SIZE = 64;
 const DEFAULT_CATCHUP_LIMIT = 64;
@@ -49,12 +50,12 @@ function latestOccurrence(
   return latest;
 }
 
-function planOccurrences(
+export function planScheduledOccurrences(
   schedule: TimedSchedule,
   first: DateTime.DateTime,
   now: DateTime.DateTime,
-  catchup: "full_catchup" | "latest_snapshot",
-  limit: number,
+  catchup: "full_catchup" | "latest_snapshot" = "full_catchup",
+  limit = DEFAULT_CATCHUP_LIMIT,
 ) {
   const due: DateTime.DateTime[] = [];
   let next: DateTime.DateTime | null = first;
@@ -83,13 +84,14 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
   now: DateTime.Zoned,
   policy: "full_catchup" | "latest_snapshot",
   limit: number,
+  startupAt: string | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
   if (sub.schedule === null || sub.schedule.type === "webhook") {
     return yield* Effect.die("Timed observation requires a timed schedule");
   }
   const first = DateTime.makeZonedUnsafe(sub.nextDueAt, { timeZone: now.zone });
-  const plan = planOccurrences(sub.schedule, first, now, policy, limit);
+  const plan = planScheduledOccurrences(sub.schedule, first, now, policy, limit);
   const receivedAt = iso(now);
   yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -127,7 +129,14 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
           },
           notificationView: true,
         });
-        if (result.kind === "recorded") cursor = result.cursor;
+        if (result.kind === "recorded") {
+          cursor = result.cursor;
+          yield* queueObservationExecutionInTx(
+            result.event,
+            "schedule",
+            startupAt !== undefined && occurredAt < startupAt ? startupAt : undefined,
+          );
+        }
       }
       yield* advanceScheduledSubscriptionInTx(
         sub,
@@ -141,6 +150,7 @@ const settleDueSubscription = Effect.fn("ScheduledObservation.settleDueSubscript
 export function makeScheduledObservation(options?: {
   readonly catchup?: "full_catchup" | "latest_snapshot";
   readonly maxCatchupOccurrences?: number;
+  readonly startupAt?: string;
 }) {
   const dueHint = DueHint.make();
   const policy = options?.catchup ?? "full_catchup";
@@ -164,7 +174,7 @@ export function makeScheduledObservation(options?: {
       yield* Effect.forEach(
         page,
         (sub) =>
-          settleDueSubscription(sub, now, policy, limit).pipe(
+          settleDueSubscription(sub, now, policy, limit, options?.startupAt).pipe(
             Effect.catch((cause) =>
               Effect.logWarning("Scheduled observation failed", {
                 subscriptionId: sub.subscriptionId,

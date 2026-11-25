@@ -14,7 +14,6 @@ import {
   Revision,
   RoomId,
   SourceId,
-  type ObservationRuleId,
   type ObservationSubscriptionId,
   type SourceOwner,
 } from "@exodus/contracts/exodus";
@@ -98,7 +97,7 @@ export const createSubscriptionInTx = Effect.fn("ObservationStore.createSubscrip
   return sub;
 });
 
-const readSubscriptionInTx = Effect.fn("ObservationStore.readSubscription")(function* (
+export const readSubscriptionInTx = Effect.fn("ObservationStore.readSubscription")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -380,6 +379,25 @@ export const createRuleInTx = Effect.fn("ObservationStore.createRule")(function*
   return rule;
 });
 
+export const listObservationRulesInTx = Effect.fn("ObservationStore.listRules")(function* (
+  subscriptionId: ObservationSubscriptionId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`
+    SELECT rule_id AS ruleId, subscription_id AS subscriptionId, executor_kind AS executorKind,
+      responsible_bot_id AS responsibleBotId, target_conversation_id AS targetConversationId,
+      target_project_id AS targetProjectId, workflow_name AS workflowName,
+      coalesce_window_ms AS coalesceWindowMs, offline_catchup_enabled AS offlineCatchupEnabled,
+      max_wakes_per_window AS maxWakesPerWindow, quota_window_ms AS quotaWindowMs,
+      status, version, created_at AS createdAt, updated_at AS updatedAt
+    FROM exodus_observation_rules WHERE subscription_id = ${subscriptionId}
+    ORDER BY rule_id
+  `.pipe(NodeSqliteClient.readOnly);
+  return yield* Effect.forEach(rows, (row) =>
+    decodeRule({ ...row, offlineCatchupEnabled: row.offlineCatchupEnabled === 1 }),
+  );
+});
+
 export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(function* (
   input: ObservationDelivery,
 ) {
@@ -399,45 +417,6 @@ export const recordDeliveryInTx = Effect.fn("ObservationStore.recordDelivery")(f
   `;
   return rows.length > 0;
 });
-
-export const listBotObservationOwnershipInTx = Effect.fn("ObservationStore.listBotOwnership")(
-  function* (botId: BotId) {
-    const sql = yield* SqlClient.SqlClient;
-    const subscriptions = yield* sql<Pick<ObservationSubscription, "subscriptionId" | "status">>`
-      SELECT subscription_id AS subscriptionId, status FROM exodus_observation_subscriptions
-      WHERE exclusive_bot_id = ${botId} ORDER BY subscription_id
-    `.pipe(NodeSqliteClient.readOnly);
-    const rules = yield* sql<{ ruleId: ObservationRuleId; status: ObservationRule["status"] }>`
-      SELECT rule_id AS ruleId, status FROM exodus_observation_rules
-      WHERE responsible_bot_id = ${botId} ORDER BY rule_id
-    `.pipe(NodeSqliteClient.readOnly);
-    return { subscriptions, rules };
-  },
-);
-
-export const settleBotObservationOwnershipInTx = Effect.fn("ObservationStore.settleBotOwnership")(
-  function* (botId: BotId, action: "pause" | "unbind", now: string) {
-    const sql = yield* SqlClient.SqlClient;
-    const updatedAt = yield* decodeInstant(now);
-    const pause = action === "pause";
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        yield* sql`
-        UPDATE exodus_observation_subscriptions
-        SET status = ${pause ? "paused" : "deleted"}, updated_at = ${updatedAt}, version = version + 1
-        WHERE exclusive_bot_id = ${botId}
-          AND ${pause ? sql`status = 'active'` : sql`status <> 'deleted'`}
-      `;
-        yield* sql`
-        UPDATE exodus_observation_rules
-        SET status = ${pause ? "paused" : "unbound"}, updated_at = ${updatedAt}, version = version + 1
-        WHERE responsible_bot_id = ${botId}
-          AND ${pause ? sql`status = 'active'` : sql`status IN ('active', 'paused')`}
-      `;
-      }),
-    );
-  },
-);
 
 export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.advanceSchedule")(
   function* (
