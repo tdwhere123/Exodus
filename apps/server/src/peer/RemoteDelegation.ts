@@ -12,6 +12,7 @@ import {
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadTimelineItem,
   type OrchestrationV2RemoteTaskChild,
+  type OrchestrationV2StoredEvent,
   type OrchestrationV2Subagent,
   type ProjectId,
   type ProviderInstanceId,
@@ -262,8 +263,47 @@ const make = Effect.gen(function* () {
     return chosen.providerInstanceId;
   });
 
+  const logAndFailOrchestration =
+    (event: string, context: Record<string, unknown>, message: string) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.tapError((cause) => Effect.logWarning(event, { ...context, cause })),
+        Effect.mapError(() => new OrchestratorMcpFailure({ code: "orchestration_error", message })),
+      );
+
+  const resolveRecordedTaskId = (
+    parentThreadId: ThreadId,
+    recorded: { readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> },
+    matchTask: (task: OrchestrationV2Subagent) => boolean,
+  ) => {
+    const taskEvent = recorded.storedEvents.find((s) => s.event.type === "subagent.updated");
+    if (taskEvent?.event.type === "subagent.updated") {
+      return Effect.succeed(taskEvent.event.payload.id);
+    }
+    // A replayed request recorded the task the first time.
+    return threads.getThreadRecords(parentThreadId, ["subagents"]).pipe(
+      Effect.map(({ subagents }) => subagents.find(matchTask)?.id),
+      Effect.orElseSucceed(() => undefined),
+    );
+  };
+
+  const invalidRequest = (message: string) =>
+    new OrchestratorMcpFailure({ code: "invalid_request", message });
+
+  const assertRemoteWorkerSupported = (unsupported: boolean) =>
+    unsupported
+      ? Effect.fail(
+          invalidRequest(
+            "Remote delegation does not support non-waking workers (completionWake: never).",
+          ),
+        )
+      : Effect.void;
+
   const delegate: RemoteDelegation["Service"]["delegate"] = Effect.fn("RemoteDelegation.delegate")(
     function* (scope, input) {
+      yield* assertRemoteWorkerSupported(
+        (input as { readonly completionWake?: string }).completionWake === "never",
+      );
       yield* PeerForwarding.assertForwardable(scope);
       const parent = yield* threads.getThreadRecords(scope.thread.threadId, ["runs"]).pipe(
         Effect.mapError(
@@ -278,7 +318,7 @@ const make = Effect.gen(function* () {
         .filter(ThreadManagement.isActiveRun)
         .toSorted((left, right) => right.ordinal - left.ordinal)[0];
       if (
-        parentRun === undefined ||
+        !parentRun ||
         parentRun.rootNodeId === null ||
         parentRun.providerInstanceId !== scope.thread.providerInstanceId
       ) {
@@ -292,11 +332,9 @@ const make = Effect.gen(function* () {
       // A worktree there would branch from a commit this checkout has and the
       // other may not, so a remote task runs in that project's checkout.
       if (input.isolation === "worktree") {
-        return yield* new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message:
-            'A task in a linked environment runs in that project\'s checkout; isolation "worktree" is not supported there. Omit isolation, or use exodus_thread_launch with environmentId and a worktree workspaceStrategy.',
-        });
+        return yield* invalidRequest(
+          'A task in a linked environment runs in that project\'s checkout; isolation "worktree" is not supported there. Omit isolation, or use exodus_thread_launch with environmentId and a worktree workspaceStrategy.',
+        );
       }
       // The provider and model inherit as they do for a task here. Another
       // provider there has no model to inherit, so the caller names one.
@@ -395,19 +433,10 @@ const make = Effect.gen(function* () {
           completionWake: input.mode === "wait" ? "settled_only" : "always",
         })
         .pipe(
-          // The cause goes to the log; the caller learns only that recording failed.
-          Effect.tapError((cause) =>
-            Effect.logWarning("remote-delegation.record-failed", {
-              parentThreadId: scope.thread.threadId,
-              cause,
-            }),
-          ),
-          Effect.mapError(
-            () =>
-              new OrchestratorMcpFailure({
-                code: "orchestration_error",
-                message: "Unable to record the delegated task.",
-              }),
+          logAndFailOrchestration(
+            "remote-delegation.record-failed",
+            { parentThreadId: scope.thread.threadId },
+            "Unable to record the delegated task.",
           ),
           // Nothing here follows a thread the task was never recorded for, so stop it there.
           // A crash between the launch and this record still leaves it running there
@@ -418,20 +447,11 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
-      const taskEvent = recorded.storedEvents.find(
-        (stored) => stored.event.type === "subagent.updated",
+      const taskId = yield* resolveRecordedTaskId(
+        scope.thread.threadId,
+        recorded,
+        (task) => task.remoteChild?.threadId === launched.threadId,
       );
-      const taskId =
-        taskEvent?.event.type === "subagent.updated"
-          ? taskEvent.event.payload.id
-          : // A replayed request recorded the task the first time.
-            yield* threads.getThreadRecords(scope.thread.threadId, ["subagents"]).pipe(
-              Effect.map(
-                ({ subagents }) =>
-                  subagents.find((task) => task.remoteChild?.threadId === launched.threadId)?.id,
-              ),
-              Effect.orElseSucceed(() => undefined),
-            );
       if (taskId === undefined) {
         return yield* new OrchestratorMcpFailure({
           code: "orchestration_error",
@@ -456,16 +476,20 @@ const make = Effect.gen(function* () {
       const isThere = (task: OrchestrationV2Subagent) =>
         task.remoteChild?.environmentId === environmentId &&
         task.remoteChild.threadId === sent.threadId;
+      yield* assertRemoteWorkerSupported(
+        parent?.subagents.some((task) => isThere(task) && task.completionWake === "never") ?? false,
+      );
       const finished = parent?.subagents.find((task) => isThere(task) && task.result !== null);
       // Bound as a follow-up here is: a background caller's foreground run may have ended.
       const parentRun = parent === undefined ? null : followUpOwnerRun(parent.runs);
       if (
-        finished?.remoteChild === undefined ||
+        !finished?.remoteChild ||
         finished.model === null ||
-        parentRun === null ||
+        !parentRun ||
         parentRun.rootNodeId === null
-      )
+      ) {
         return sent;
+      }
       // The message id there is the send's, so a retry that reached the same send records once.
       const commandId = CommandId.make(
         `command:remote-followup:${encodeURIComponent(parentThreadId)}:${encodeURIComponent(environmentId)}:${encodeURIComponent(sent.messageId)}`,
@@ -487,41 +511,23 @@ const make = Effect.gen(function* () {
             label: finished.remoteChild.label,
             runId: sent.runId,
           },
-          completionWake: "always",
+          completionWake:
+            finished.completionWake === "settled_only" ? "always" : finished.completionWake,
         })
         .pipe(
-          Effect.tapError((cause) =>
-            Effect.logWarning("remote-delegation.followup-record-failed", {
-              parentThreadId,
-              cause,
-            }),
-          ),
-          Effect.mapError(
-            () =>
-              new OrchestratorMcpFailure({
-                code: "orchestration_error",
-                message:
-                  request.clientRequestId === undefined
-                    ? "The message was sent, but its task was not recorded; read the thread for its answer instead of sending it again."
-                    : "The message was sent, but its task was not recorded; send it again with the same clientRequestId to record it.",
-              }),
+          logAndFailOrchestration(
+            "remote-delegation.followup-record-failed",
+            { parentThreadId },
+            request.clientRequestId === undefined
+              ? "The message was sent, but its task was not recorded; read the thread for its answer instead of sending it again."
+              : "The message was sent, but its task was not recorded; send it again with the same clientRequestId to record it.",
           ),
         );
-      const taskEvent = recorded.storedEvents.find(
-        (stored) => stored.event.type === "subagent.updated",
+      const taskId = yield* resolveRecordedTaskId(
+        parentThreadId,
+        recorded,
+        (task) => isThere(task) && task.remoteChild?.runId === sent.runId,
       );
-      const taskId =
-        taskEvent?.event.type === "subagent.updated"
-          ? taskEvent.event.payload.id
-          : // A replayed request recorded the task the first time.
-            yield* threads.getThreadRecords(parentThreadId, ["subagents"]).pipe(
-              Effect.map(
-                ({ subagents }) =>
-                  subagents.find((task) => isThere(task) && task.remoteChild?.runId === sent.runId)
-                    ?.id,
-              ),
-              Effect.orElseSucceed(() => undefined),
-            );
       if (taskId === undefined) return sent;
       yield* followOne(parentThreadId, taskId).pipe(Effect.forkIn(followers));
       return { ...sent, taskId };
@@ -638,16 +644,8 @@ const make = Effect.gen(function* () {
         afterPosition,
       });
       run ??= read.recentRuns.find((candidate) => candidate.runId === runId);
-      reply =
-        read.items.findLast(
-          (item) => item.type === "assistant_message" && (runId === null || item.runId === runId),
-        ) ?? reply;
-      if (failed) {
-        error =
-          read.items.findLast(
-            (item) => item.type === "error" && (runId === null || item.runId === runId),
-          ) ?? error;
-      }
+      reply = lastRunItem(read.items, "assistant_message", runId) ?? reply;
+      if (failed) error = lastRunItem(read.items, "error", runId) ?? error;
       if (!read.hasMore || read.nextPosition === null) break;
       if (!failed && probeSuccess && !tailProbed) {
         tailProbed = true;
@@ -660,9 +658,7 @@ const make = Effect.gen(function* () {
             maxCharsPerItem: 20_000,
             afterPosition: tailPosition,
           });
-          const tailReply = tail.items.findLast(
-            (item) => item.type === "assistant_message" && (runId === null || item.runId === runId),
-          );
+          const tailReply = lastRunItem(tail.items, "assistant_message", runId);
           if (!tail.hasMore && tailReply !== undefined) {
             reply = tailReply;
             break;
@@ -1011,15 +1007,10 @@ const make = Effect.gen(function* () {
         unstopped === undefined ? "stopped" : undefined,
         remote.stopCount,
       ).pipe(
-        Effect.tapError((cause) =>
-          Effect.logWarning("remote-delegation.cancel-record-failed", { taskId: task.id, cause }),
-        ),
-        Effect.mapError(
-          () =>
-            new OrchestratorMcpFailure({
-              code: "orchestration_error",
-              message: "Unable to record the cancellation.",
-            }),
+        logAndFailOrchestration(
+          "remote-delegation.cancel-record-failed",
+          { taskId: task.id },
+          "Unable to record the cancellation.",
         ),
       );
       return {
@@ -1092,5 +1083,11 @@ const isTerminal = (status: string) =>
 
 const terminalStatus = (status: string): "completed" | "failed" | "cancelled" | "interrupted" =>
   status === "completed" || status === "failed" || status === "interrupted" ? status : "cancelled";
+
+const lastRunItem = (
+  items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>,
+  type: "assistant_message" | "error",
+  runId: RunId | null,
+) => items.findLast((item) => item.type === type && (runId === null || item.runId === runId));
 
 export const layer = Layer.effect(RemoteDelegation, make);

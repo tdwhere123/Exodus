@@ -2865,3 +2865,89 @@ it.effect("a local task runs in this thread's project", () =>
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
+
+it.effect(
+  "rejects non-waking worker delegation and follow-up on remote peers without dispatching requests",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const offers = yield* SubscriptionRef.make<
+          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+        >([]);
+        const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+        const a = yield* makeLaptop(database, offers);
+        yield* seedParent(a);
+
+        const rejectedDelegate = yield* a.remote
+          .delegate(
+            parentScope as never,
+            {
+              task: "Non-waking worker on peer.",
+              target: { environmentId: box.environmentId },
+              completionWake: "never",
+            } as never,
+          )
+          .pipe(Effect.flip);
+        expect(rejectedDelegate.code).toBe("invalid_request");
+
+        const remoteChildId = ThreadId.make("thread:remote-never-worker");
+        const now = yield* DateTime.now;
+        yield* a.sink.write({
+          commandId: CommandId.make("command:seed-remote-never-subagent"),
+          events: [
+            {
+              id: EventId.make("event:seed-remote-never-subagent"),
+              threadId: parentThreadId,
+              runId: parentRunId,
+              nodeId: NodeId.make("node:remote-never-worker"),
+              driver,
+              providerInstanceId: instanceId,
+              occurredAt: now,
+              type: "subagent.updated",
+              payload: {
+                id: NodeId.make("node:remote-never-worker"),
+                threadId: parentThreadId,
+                runId: parentRunId,
+                parentNodeId: parentRootNode,
+                origin: "app_owned",
+                createdBy: "agent",
+                driver,
+                providerInstanceId: instanceId,
+                providerThreadId: null,
+                childThreadId: null,
+                remoteChild: {
+                  environmentId: box.environmentId,
+                  threadId: remoteChildId,
+                  label: "box worker",
+                  runId: RunId.make("run:remote-never-worker"),
+                },
+                nativeTaskRef: null,
+                prompt: "Original worker task",
+                title: "Worker",
+                model: "gpt-5.4",
+                modelSelection,
+                completionWake: "never",
+                status: "completed",
+                result: "Done.",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+
+        const rejectedFollowUp = yield* a.remote
+          .followUp(parentScope, box.environmentId, { message: "Follow up on remote worker" }, {
+            threadId: remoteChildId,
+            messageId: MessageId.make("msg:remote-never-followup"),
+            runId: RunId.make("run:remote-never-followup"),
+            delivery: "started",
+          } as never)
+          .pipe(Effect.flip);
+        expect(rejectedFollowUp.code).toBe("invalid_request");
+        const after = yield* a.projections.getThreadProjection(parentThreadId);
+        expect(after.subagents).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);

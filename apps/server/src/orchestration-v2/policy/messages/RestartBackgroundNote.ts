@@ -188,6 +188,7 @@ export function pendingStoppedDelegatedTasks(input: {
   return input.subagents.filter(
     (task) =>
       task.origin === "app_owned" &&
+      task.completionWake !== "never" &&
       task.runId !== null &&
       stoppedRunIds.has(task.runId) &&
       task.status === "interrupted" &&

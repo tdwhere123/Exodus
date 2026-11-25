@@ -1,21 +1,31 @@
 import {
   MessageId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2InternalCommand,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
   resolveProjectProviderInstanceEnabled,
+  type RunId,
+  type ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "@exodus/contracts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type * as ServerSettings from "../../../settings/serverSettings.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
+import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../context.ts";
@@ -26,21 +36,140 @@ import {
   type OrchestratorV2Error,
 } from "../errors.ts";
 
+export type RuntimeRequestResponseActor = "user" | "agent" | "system";
+
+export const RuntimeRequestActor = Context.Reference<RuntimeRequestResponseActor>(
+  "@exodus/server/orchestration-v2/commands/thread/RuntimeRequestActor",
+  { defaultValue: () => "user" },
+);
+
+export const hasEphemeralWorkerExecutionBinding = Effect.fn(
+  "Orchestrator.hasEphemeralWorkerExecutionBinding",
+)(function* (threadId: ThreadId) {
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(sql)) return false;
+  const hasTable = yield* sql.value<{ readonly present: number }>`
+    SELECT 1 AS present
+    FROM sqlite_master
+    WHERE type = 'table' AND name = 'exodus_execution_bindings'
+    LIMIT 1
+  `;
+  if (hasTable.length === 0) return false;
+  const rows = yield* sql.value<{ readonly present: number }>`
+    SELECT 1 AS present
+    FROM exodus_execution_bindings
+    WHERE thread_id = ${threadId} AND kind = 'ephemeral_worker'
+    LIMIT 1
+  `;
+  return rows.length > 0;
+});
+
+export const isNonWakingWorkerSubagent = (input: {
+  readonly childThreadId: ThreadId;
+  readonly forkedFrom: OrchestrationV2AppThread["forkedFrom"];
+  readonly parentSubagents: ReadonlyArray<
+    Pick<OrchestrationV2Subagent, "id" | "origin" | "completionWake" | "childThreadId">
+  >;
+  readonly taskIds?: Iterable<string>;
+}) => {
+  const forkedTaskId = input.forkedFrom?.type === "node" ? input.forkedFrom.nodeId : undefined;
+  const taskIdSet = input.taskIds === undefined ? undefined : new Set(input.taskIds);
+  return input.parentSubagents.some(
+    (candidate) =>
+      candidate.origin === "app_owned" &&
+      candidate.completionWake === "never" &&
+      (candidate.id === forkedTaskId ||
+        candidate.childThreadId === input.childThreadId ||
+        taskIdSet?.has(candidate.id) === true),
+  );
+};
+
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
 );
 
-// Validate before resolving the request: adapters may otherwise coerce unusable answers.
-const decodeUserInputAnswers = Schema.decodeUnknownEffect(
-  Schema.Record(
+const UserInputAnswersRecord = Schema.Record(
+  Schema.String,
+  Schema.Union([
     Schema.String,
-    Schema.Union([
-      Schema.String,
-      Schema.Array(Schema.String),
-      Schema.Struct({ answers: Schema.Array(Schema.String) }),
-    ]),
-  ),
+    Schema.Array(Schema.String),
+    Schema.Struct({ answers: Schema.Array(Schema.String) }),
+  ]),
 );
+
+// Validate before resolving the request: adapters may otherwise coerce unusable answers.
+const decodeUserInputAnswers = Schema.decodeUnknownEffect(UserInputAnswersRecord);
+
+function normalizeDecodedUserInputAnswers(decoded: typeof UserInputAnswersRecord.Type) {
+  return Object.fromEntries(
+    Object.entries(decoded).map(([questionId, answer]) => [
+      questionId,
+      typeof answer === "object" && "answers" in answer ? answer.answers : answer,
+    ]),
+  );
+}
+
+function areJsonValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => areJsonValuesEqual(item, right[index]))
+    );
+  }
+  const leftKeys = Object.keys(left).filter(
+    (key) => (left as Record<string, unknown>)[key] !== undefined,
+  );
+  const rightKeys = Object.keys(right).filter(
+    (key) => (right as Record<string, unknown>)[key] !== undefined,
+  );
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key) =>
+        Object.hasOwn(right, key) &&
+        areJsonValuesEqual(
+          (left as Record<string, unknown>)[key],
+          (right as Record<string, unknown>)[key],
+        ),
+    )
+  );
+}
+
+function normalizeAttachmentsRecord(
+  value: Record<string, ReadonlyArray<unknown>> | undefined,
+): Record<string, ReadonlyArray<unknown>> | undefined {
+  if (value === undefined) return undefined;
+  return Object.keys(value).length === 0 ? undefined : value;
+}
+
+function isSameResolvedRuntimeResponse(
+  runtimeRequest: OrchestrationV2RuntimeRequest,
+  item: OrchestrationV2TurnItem | undefined,
+  command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+  normalizedAnswers: unknown,
+): boolean {
+  if ((runtimeRequest.decision ?? undefined) !== command.decision) return false;
+  if ((runtimeRequest.feedback ?? undefined) !== command.feedback) return false;
+  const existingAnswers = runtimeRequest.answers;
+  const answersMatch =
+    (existingAnswers === undefined && normalizedAnswers === undefined) ||
+    (existingAnswers !== undefined &&
+      normalizedAnswers !== undefined &&
+      areJsonValuesEqual(existingAnswers, normalizedAnswers));
+  if (!answersMatch) return false;
+  const existingAttachments =
+    item?.type === "user_input_request" ? item.questionAnswer?.attachmentsByQuestionId : undefined;
+  return areJsonValuesEqual(
+    normalizeAttachmentsRecord(existingAttachments),
+    normalizeAttachmentsRecord(command.attachmentsByQuestionId),
+  );
+}
 
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
   "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
@@ -60,6 +189,70 @@ export interface RuntimeRequestCommandDeps {
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
 }
+
+const enforceHumanOnlyWorkerActor = Effect.fn("Orchestrator.enforceHumanOnlyWorkerActor")(
+  function* (
+    projectionStore: ProjectionStoreV2["Service"],
+    thread: OrchestrationV2AppThread,
+    nodeRunId: RunId | null | undefined,
+    command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+  ) {
+    let humanOnly = false;
+    if (thread.lineage.parentThreadId !== null) {
+      let runTaskId: string | undefined;
+      if (nodeRunId !== undefined && nodeRunId !== null) {
+        const childRecords = yield* projectionStore
+          .getThreadRecords(thread.id, ["runs"], { runIds: [nodeRunId] })
+          .pipe(mapProjectionError(thread.id));
+        runTaskId = childRecords.runs.find((run) => run.id === nodeRunId)?.delegatedTaskId;
+      }
+      const parentRecords = yield* projectionStore
+        .getThreadRecords(thread.lineage.parentThreadId, ["subagents"])
+        .pipe(mapProjectionError(thread.lineage.parentThreadId));
+      humanOnly = isNonWakingWorkerSubagent({
+        childThreadId: thread.id,
+        forkedFrom: thread.forkedFrom,
+        parentSubagents: parentRecords.subagents,
+        ...(runTaskId === undefined ? {} : { taskIds: [runTaskId] }),
+      });
+    }
+    if (!humanOnly) {
+      humanOnly = yield* hasEphemeralWorkerExecutionBinding(thread.id).pipe(
+        mapProjectionError(thread.id),
+      );
+    }
+    if (!humanOnly) return;
+    const actor = yield* RuntimeRequestActor;
+    const modeLimit = yield* DispatchModeLimit;
+    const commandActor = (command as { readonly createdBy?: unknown }).createdBy;
+    if (
+      actor !== "user" ||
+      modeLimit !== undefined ||
+      (commandActor !== undefined && commandActor !== "user")
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Only a human user can answer runtime requests for a worker thread.",
+      });
+    }
+  },
+);
+
+const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalResolvedReplay")(function* (
+  runtimeRequest: OrchestrationV2RuntimeRequest,
+  item: OrchestrationV2TurnItem | undefined,
+  command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+) {
+  if (runtimeRequest.status !== "resolved") return false;
+  let replayAnswers: unknown = command.answers;
+  if (runtimeRequest.kind === "user_input" && command.answers !== undefined) {
+    const decoded = yield* Effect.result(decodeUserInputAnswers(command.answers));
+    if (Result.isFailure(decoded)) return false;
+    replayAnswers = normalizeDecodedUserInputAnswers(decoded.success);
+  }
+  return isSameResolvedRuntimeResponse(runtimeRequest, item, command, replayAnswers);
+});
 
 export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
   const {
@@ -87,6 +280,14 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
           commandType: command.type,
           cause: `Runtime request ${command.requestId} was not found.`,
         });
+      }
+      const thread = yield* projectionStore
+        .getThread(command.threadId)
+        .pipe(mapProjectionError(command.threadId));
+      const requestNode = context.node;
+      yield* enforceHumanOnlyWorkerActor(projectionStore, thread, requestNode?.runId, command);
+      if (yield* isIdenticalResolvedReplay(runtimeRequest, context.item, command)) {
+        return;
       }
       if (runtimeRequest.status !== "pending") {
         return yield* new OrchestratorDispatchError({
@@ -131,12 +332,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
       let answers = command.answers;
       if (runtimeRequest.kind === "user_input" && answers !== undefined) {
         const decoded = yield* decodeUserInputAnswers(answers).pipe(mapDispatchError(command));
-        answers = Object.fromEntries(
-          Object.entries(decoded).map(([questionId, answer]) => [
-            questionId,
-            typeof answer === "object" && "answers" in answer ? answer.answers : answer,
-          ]),
-        );
+        answers = normalizeDecodedUserInputAnswers(decoded);
       }
 
       const approvalTurnItem = context.item;
@@ -156,9 +352,6 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
             cause: "The question for this request was not found.",
           });
         }
-        const thread = yield* projectionStore
-          .getThread(command.threadId)
-          .pipe(mapDispatchError(command));
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         if (
           !resolveProjectProviderInstanceEnabled(
@@ -220,7 +413,6 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
         ...(answers === undefined ? {} : { answers }),
       };
       const emitEvent = emitCommandEvent(idAllocator, events, command);
-      const requestNode = context.node;
       if (command.feedback !== undefined) {
         const messageId = MessageId.make(`approval-feedback:${command.requestId}`);
         // Record the reply for every client without dispatching a prompt to the parent agent.
@@ -392,9 +584,6 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
       }
       if (providerSessionId === null) return;
       if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {
-        const thread = yield* projectionStore
-          .getThread(command.threadId)
-          .pipe(mapDispatchError(command));
         if (thread.snoozedUntil != null) {
           yield* emitEvent({
             type: "thread.unsnoozed",

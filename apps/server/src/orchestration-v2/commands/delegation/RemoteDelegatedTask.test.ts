@@ -16,6 +16,7 @@ import { CodexProviderCapabilitiesV2 } from "../../testkit/testProviderCapabilit
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
@@ -419,5 +420,102 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       assert.equal(offered.length, 1);
       assert.equal(offered[0]?.threadId, parent.threadId);
     }),
+  );
+
+  it.effect(
+    "rejects non-waking completionWake: never on initial and follow-up remote delegation requests",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const parent = yield* seedLiveParent("remote-never-reject");
+        const environmentId = EnvironmentId.make("env:remote-never");
+        const remoteThreadId = ThreadId.make("thread:remote-never-box");
+        const initialSequence = yield* orchestrator.getThreadEventSequence(parent.threadId);
+
+        const rejectedInitial = yield* Effect.exit(
+          orchestrator.dispatch({
+            type: "delegated_task.remote.request",
+            commandId: CommandId.make("command:remote-never-initial"),
+            parentThreadId: parent.threadId,
+            parentRunId: parent.runId,
+            parentNodeId: parent.rootNodeId,
+            task: "Non-waking worker on remote peer",
+            driver,
+            modelSelection,
+            remoteChild: { environmentId, threadId: remoteThreadId, label: "Box" },
+            completionWake: "never",
+          }),
+        );
+        assert.isTrue(Exit.isFailure(rejectedInitial));
+        assert.equal(yield* orchestrator.getThreadEventSequence(parent.threadId), initialSequence);
+        const afterInitial = yield* orchestrator.getThreadProjection(parent.threadId);
+        assert.equal(afterInitial.subagents.length, 0);
+
+        const now = yield* DateTime.now;
+        const workerTaskId = NodeId.make("node:seeded-remote-never");
+        yield* sink.write({
+          commandId: CommandId.make("command:seed-remote-never-follow-check"),
+          events: [
+            {
+              id: EventId.make("evt:seed-remote-never"),
+              threadId: parent.threadId,
+              runId: parent.runId,
+              nodeId: workerTaskId,
+              driver,
+              providerInstanceId: instanceId,
+              occurredAt: now,
+              type: "subagent.updated",
+              payload: {
+                id: workerTaskId,
+                threadId: parent.threadId,
+                runId: parent.runId,
+                parentNodeId: parent.rootNodeId,
+                origin: "app_owned",
+                createdBy: "agent",
+                driver,
+                providerInstanceId: instanceId,
+                providerThreadId: null,
+                childThreadId: null,
+                remoteChild: { environmentId, threadId: remoteThreadId, label: "Box" },
+                nativeTaskRef: null,
+                prompt: "Original",
+                title: "Worker",
+                model: modelSelection.model,
+                modelSelection,
+                completionWake: "never",
+                status: "completed",
+                result: "Done.",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+              },
+            },
+          ],
+        });
+
+        const beforeFollowUpSeq = yield* orchestrator.getThreadEventSequence(parent.threadId);
+        const rejectedFollowUp = yield* Effect.exit(
+          orchestrator.dispatch({
+            type: "delegated_task.remote.request",
+            commandId: CommandId.make("command:remote-never-followup"),
+            parentThreadId: parent.threadId,
+            parentRunId: parent.runId,
+            parentNodeId: parent.rootNodeId,
+            task: "Follow up should also reject",
+            driver,
+            modelSelection,
+            remoteChild: { environmentId, threadId: remoteThreadId, label: "Box" },
+            completionWake: "always",
+          }),
+        );
+        assert.isTrue(Exit.isFailure(rejectedFollowUp));
+        assert.equal(
+          yield* orchestrator.getThreadEventSequence(parent.threadId),
+          beforeFollowUpSeq,
+        );
+        const afterFollowUp = yield* orchestrator.getThreadProjection(parent.threadId);
+        assert.equal(afterFollowUp.subagents.length, 1);
+      }),
   );
 });

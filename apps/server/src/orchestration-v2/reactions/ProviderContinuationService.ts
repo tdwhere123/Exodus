@@ -1,6 +1,7 @@
 import {
   CommandId,
   type MessageId,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type ThreadId,
 } from "@exodus/contracts";
@@ -27,7 +28,9 @@ function delegatedCompletionText(taskIds: ReadonlyArray<string>): string {
 }
 
 function currentDelegatedCompletionDelivery(
-  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns">,
+  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns"> & {
+    readonly subagents?: ReadonlyArray<Pick<OrchestrationV2Subagent, "id" | "completionWake">>;
+  },
   completion: NonNullable<
     ProviderContinuationRequests.ProviderContinuationRequest["delegatedCompletion"]
   >,
@@ -47,7 +50,13 @@ function currentDelegatedCompletionDelivery(
   ) {
     return undefined;
   }
-  return delivery;
+  const neverWakeTaskIds = new Set(
+    (projection.subagents ?? [])
+      .filter((task) => task.completionWake === "never")
+      .map((task) => task.id),
+  );
+  const taskIds = delivery.taskIds.filter((taskId) => !neverWakeTaskIds.has(taskId));
+  return taskIds.length === 0 ? undefined : { ...delivery, taskIds };
 }
 
 function delegatedCompletionRetryKey(
@@ -133,16 +142,16 @@ export const layer = Layer.effectDiscard(
 
     const dispatchContinuation = Effect.fn("ProviderContinuationService.dispatchContinuation")(
       function* (request: ProviderContinuationRequests.ProviderContinuationRequest) {
-        const projection = yield* threads.getThreadRecords(
-          request.threadId,
-          ["messages", "runs", "providerTurns"],
-          {
-            messageIds:
-              request.delegatedCompletion === undefined
-                ? []
-                : [request.delegatedCompletion.messageId],
-          },
-        );
+        const fields =
+          request.delegatedCompletion === undefined
+            ? (["messages", "runs", "providerTurns"] as const)
+            : (["messages", "runs", "providerTurns", "subagents"] as const);
+        const projection = yield* threads.getThreadRecords(request.threadId, fields, {
+          messageIds:
+            request.delegatedCompletion === undefined
+              ? []
+              : [request.delegatedCompletion.messageId],
+        });
         if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
           yield* Effect.logInfo("orchestration-v2.provider-continuation.thread-archived", {
             threadId: request.threadId,
@@ -309,16 +318,16 @@ export const layer = Layer.effectDiscard(
                 const retryDelay = yield* nextRetryDelay(retryKey);
                 yield* Effect.gen(function* () {
                   yield* Effect.sleep(`${retryDelay} millis`);
-                  const projection = yield* threads.getThreadRecords(
-                    request.threadId,
-                    ["messages", "runs", "providerTurns"],
-                    {
-                      messageIds:
-                        request.delegatedCompletion === undefined
-                          ? []
-                          : [request.delegatedCompletion.messageId],
-                    },
-                  );
+                  const fields =
+                    request.delegatedCompletion === undefined
+                      ? (["messages", "runs", "providerTurns"] as const)
+                      : (["messages", "runs", "providerTurns", "subagents"] as const);
+                  const projection = yield* threads.getThreadRecords(request.threadId, fields, {
+                    messageIds:
+                      request.delegatedCompletion === undefined
+                        ? []
+                        : [request.delegatedCompletion.messageId],
+                  });
                   if (currentDelegatedCompletionDelivery(projection, completion) !== undefined) {
                     yield* requests.offer(request);
                   } else {

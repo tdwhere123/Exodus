@@ -1683,3 +1683,123 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
     assert.deepEqual(noted, [`subagent ${nativeSubagentId}`]);
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "preserves non-waking delegated tasks across restart recovery while promoting settled_only siblings",
+  () => {
+    const threadId = ThreadId.make("thread_recovery_mixed_wake");
+    const activeRunId = RunId.make("run_recovery_mixed_wake");
+    const activeAttemptId = RunAttemptId.make("attempt_recovery_mixed_wake");
+    const activeRootNodeId = NodeId.make("node_recovery_mixed_wake");
+    const activeProviderThreadId = ProviderThreadId.make("provider_thread_recovery_mixed_wake");
+    const claudeInstanceId = ProviderInstanceId.make("claude");
+    const settledOnlyTaskId = NodeId.make("task_recovery_settled_only");
+    const neverTaskId = NodeId.make("task_recovery_never");
+    const settledOnlyChildId = ThreadId.make("thread_recovery_child_settled_only");
+    const neverChildId = ThreadId.make("thread_recovery_child_never");
+    let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
+      null;
+    const projection = {
+      thread: { id: threadId },
+      runtimeRequests: [],
+      providerSessions: [],
+      providerThreads: [
+        {
+          id: activeProviderThreadId,
+          driver: ProviderDriverKind.make("claude"),
+          providerInstanceId: claudeInstanceId,
+          status: "active",
+          pendingBackgroundTasks: [],
+        },
+      ],
+      providerTurns: [{ runAttemptId: activeAttemptId, status: "running" }],
+      runs: [
+        {
+          id: activeRunId,
+          status: "running",
+          activeAttemptId,
+          providerInstanceId: claudeInstanceId,
+        },
+      ],
+      attempts: [
+        {
+          id: activeAttemptId,
+          runId: activeRunId,
+          rootNodeId: activeRootNodeId,
+          status: "running",
+        },
+      ],
+      nodes: [{ id: activeRootNodeId, runId: activeRunId, status: "running" }],
+      subagents: [
+        {
+          id: settledOnlyTaskId,
+          threadId,
+          runId: activeRunId,
+          origin: "app_owned",
+          driver: claudeInstanceId,
+          providerInstanceId: claudeInstanceId,
+          childThreadId: settledOnlyChildId,
+          completionWake: "settled_only",
+          status: "running",
+          title: "Settled-only task",
+        },
+        {
+          id: neverTaskId,
+          threadId,
+          runId: activeRunId,
+          origin: "app_owned",
+          driver: claudeInstanceId,
+          providerInstanceId: claudeInstanceId,
+          childThreadId: neverChildId,
+          completionWake: "never",
+          status: "running",
+          title: "Non-waking worker",
+        },
+      ],
+      messages: [],
+      turnItems: [],
+    } as unknown as OrchestrationV2ThreadProjection;
+    const layer = ProviderRuntimeRecovery.layer.pipe(
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getRecoveryThreadIds: () => Effect.succeed([threadId]),
+            getRuntimeRecoveryProjection: () => Effect.succeed(projection),
+          }),
+          Layer.mock(EventSink.EventSinkV2)({
+            commitCommand: (input) => {
+              committedInput = input;
+              return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
+            },
+          }),
+          IdAllocator.layer,
+          Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
+            runRecoveryOnce: Effect.succeed(false),
+          }),
+          Layer.mock(EffectOutbox.EffectOutboxV2)({
+            listByCommandId: () => Effect.succeed([]),
+            reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
+          }),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).reconcile("startup");
+      const events = committedInput?.events ?? [];
+      const promoted = events.filter(
+        (event) => event.type === "subagent.updated" && event.payload.completionWake === "always",
+      );
+      assert.deepEqual(
+        promoted.map((event) => (event.type === "subagent.updated" ? event.payload.id : undefined)),
+        [settledOnlyTaskId],
+      );
+      assert.isFalse(
+        events.some(
+          (event) => event.type === "subagent.updated" && event.payload.id === neverTaskId,
+        ),
+      );
+      assert.isFalse(events.some((event) => event.type === "run.background-work-cancelled"));
+    }).pipe(Effect.provide(layer));
+  },
+);

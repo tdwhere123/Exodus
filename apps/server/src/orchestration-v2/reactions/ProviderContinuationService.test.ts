@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -660,5 +661,102 @@ describe("ProviderContinuationService", () => {
         );
       });
     },
+  );
+
+  it.effect(
+    "filters out non-waking taskIds from delegated completion continuations and skips when none remain",
+    () =>
+      Effect.gen(function* () {
+        const base = delegatedProjection("open");
+        const sourceRun = base.runs.find((run) => run.id === parentRunId)!;
+        const alwaysTaskId = NodeId.make("task_continuation_always");
+        const neverTaskId = NodeId.make("task_continuation_never");
+        const withDelivery = (
+          taskIds: ReadonlyArray<NodeId>,
+          subagents: Array<{ readonly id: NodeId; readonly completionWake: "always" | "never" }>,
+        ) =>
+          ({
+            ...base,
+            runs: base.runs.map((run) =>
+              run.id === parentRunId && run.delegatedCompletion?.delivery
+                ? {
+                    ...run,
+                    delegatedCompletion: {
+                      ...run.delegatedCompletion,
+                      delivery: { ...run.delegatedCompletion.delivery, taskIds },
+                    },
+                  }
+                : run,
+            ),
+            subagents,
+          }) as unknown as OrchestrationV2ThreadProjection;
+
+        // Run both mixed-task and all-never scenarios through ProviderContinuationService.layer.
+        for (const scenario of [
+          {
+            name: "mixed",
+            projection: withDelivery(
+              [neverTaskId, alwaysTaskId],
+              [
+                { id: neverTaskId, completionWake: "never" },
+                { id: alwaysTaskId, completionWake: "always" },
+              ],
+            ),
+            expectedDispatches: 1,
+          },
+          {
+            name: "all-never",
+            projection: withDelivery([neverTaskId], [{ id: neverTaskId, completionWake: "never" }]),
+            expectedDispatches: 0,
+          },
+        ]) {
+          const scenarioDispatched: Array<{ readonly text: string }> = [];
+          const readChecked = yield* Deferred.make<void>();
+          const done = yield* Deferred.make<void>();
+          const layerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: () =>
+              Deferred.succeed(readChecked, undefined).pipe(Effect.as(scenario.projection)),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "message.dispatch") {
+                  scenarioDispatched.push({ text: command.text });
+                }
+              }).pipe(
+                Effect.andThen(Deferred.succeed(done, undefined)),
+                Effect.as({ sequence: 1, storedEvents: [] } as never),
+              ),
+          });
+          const layerWorker = ProviderContinuationService.layer.pipe(
+            Layer.provideMerge(ProviderContinuationRequests.layer),
+            Layer.provide(Layer.mergeAll(IdAllocator.layer, layerThreads)),
+          );
+          yield* Effect.gen(function* () {
+            const reqs = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+            yield* reqs.offer({
+              threadId,
+              providerThreadId,
+              driver,
+              detail: null,
+              delegatedCompletion: {
+                parentRunId,
+                generation: sourceRun.delegatedCompletion!.delivery!.generation,
+                messageId: delegatedMessageId,
+              },
+            });
+            yield* Deferred.await(readChecked);
+            if (scenario.expectedDispatches === 0) {
+              yield* Effect.yieldNow;
+              yield* Effect.yieldNow;
+            } else {
+              yield* Deferred.await(done);
+            }
+          }).pipe(Effect.provide(layerWorker), Effect.scoped);
+          assert.equal(scenarioDispatched.length, scenario.expectedDispatches, scenario.name);
+          if (scenario.expectedDispatches === 1) {
+            assert.include(scenarioDispatched[0]!.text, alwaysTaskId);
+            assert.notInclude(scenarioDispatched[0]!.text, neverTaskId);
+          }
+        }
+      }),
   );
 });

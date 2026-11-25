@@ -108,7 +108,7 @@ export function endsTaskWait(result: OrchestratorMcpDelegateTaskResult): boolean
 
 const isApprovalRequestKind = Schema.is(ProviderRequestKind);
 
-function pendingTaskApproval(
+export function pendingTaskApproval(
   child: Pick<OrchestrationV2ThreadProjection, "runs" | "nodes" | "runtimeRequests">,
   taskId: NodeId,
   originalRun: OrchestrationV2Run | undefined,
@@ -311,6 +311,30 @@ function canExposeTaskRunResult(run: OrchestrationV2Run | undefined): run is Orc
   );
 }
 
+function pendingVisibleApproval(
+  task: OrchestrationV2Subagent,
+  status: OrchestratorMcpDelegateTaskResult["status"],
+  childControls: Parameters<typeof pendingTaskApproval>[0],
+  childRun: OrchestrationV2Run | undefined,
+) {
+  return isTerminalTaskStatus(status) ||
+    task.completionDelivery?.state === "disposed" ||
+    task.completionWake === "never"
+    ? null
+    : pendingTaskApproval(childControls, task.id, childRun);
+}
+
+function finalizeTaskWaitResult(
+  result: OrchestratorMcpDelegateTaskResult,
+  task: OrchestrationV2Subagent,
+): OrchestratorMcpDelegateTaskResult {
+  return endsTaskWait(result) ||
+    task.completionDelivery?.state === "disposed" ||
+    task.completionWake === "never"
+    ? result
+    : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+}
+
 export function projectLocalTaskResult(input: {
   readonly scope: McpThreadInvocationScope;
   readonly task: OrchestrationV2Subagent;
@@ -452,13 +476,8 @@ export function projectLocalTaskResult(input: {
           request.status === "pending" &&
           request.responseCapability.type === "live",
       ),
-    pendingApproval:
-      isTerminalTaskStatus(status) || task.completionDelivery?.state === "disposed"
-        ? null
-        : pendingTaskApproval(childControls, task.id, childRun),
+    pendingApproval: pendingVisibleApproval(task, status, childControls, childRun),
     waitTimedOut,
   } satisfies OrchestratorMcpDelegateTaskResult;
-  return endsTaskWait(result) || task.completionDelivery?.state === "disposed"
-    ? result
-    : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+  return finalizeTaskWaitResult(result, task);
 }
