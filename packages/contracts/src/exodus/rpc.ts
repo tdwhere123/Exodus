@@ -21,7 +21,7 @@ import {
   TimelineSearchResponse,
   TimelineWindowAroundRequest,
   TimelineWindowAroundResponse,
-} from "./timeline.ts";
+} from "./timeline/timeline.ts";
 
 export const EXODUS_WS_METHODS = {
   dispatchCommand: "exodus.command.dispatch",

@@ -10,10 +10,10 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
-} from "../identity/baseSchemas.ts";
-import { OrchestrationV2TurnItem } from "../orchestration/v2/v2TurnItems.ts";
-import { AnchorId, BindingId, ConversationId, EntityVersion } from "./ids.ts";
-import { CompactionId, HandoffId } from "./segments.ts";
+} from "../../identity/baseSchemas.ts";
+import { OrchestrationV2TurnItem } from "../../orchestration/v2/v2TurnItems.ts";
+import { AnchorId, BindingId, ConversationId, EntityVersion } from "../ids.ts";
+import { CompactionId, HandoffId } from "../segments/segments.ts";
 
 export const ChapterCreateMarkCommand = "chapter.createMark";
 export const ChapterRenameMarkCommand = "chapter.renameMark";

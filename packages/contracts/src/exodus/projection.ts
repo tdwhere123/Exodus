@@ -28,8 +28,8 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "./ids.ts";
-import { ChapterAnchorProjection } from "./timeline.ts";
-import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "./work.ts";
+import { ChapterAnchorProjection } from "./timeline/timeline.ts";
+import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "./work/work.ts";
 
 export const ProjectionCursor = Schema.Struct({
   // An opaque token identifying this server's replay stream.

@@ -9,14 +9,14 @@ import {
   RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "../identity/baseSchemas.ts";
+} from "../../identity/baseSchemas.ts";
 import {
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
   UserInputAttachments,
-} from "../providers/providerPolicy.ts";
-import { PiModelSelection } from "./domain.ts";
-import { ExecutionSnapshotId, SkillId, ToolId } from "./execution.ts";
+} from "../../providers/providerPolicy.ts";
+import { PiModelSelection } from "../domain.ts";
+import { ExecutionSnapshotId, SkillId, ToolId } from "../execution.ts";
 import {
   BindingId,
   BotId,
@@ -26,8 +26,8 @@ import {
   MessageId,
   WorkAttemptId,
   WorkItemId,
-} from "./ids.ts";
-import { SourceOwner, SourceRevisionRef } from "./sources.ts";
+} from "../ids.ts";
+import { SourceOwner, SourceRevisionRef } from "../sources.ts";
 
 export const WorkStartWorkerCommand = "work.startWorker";
 export const WorkCancelCommand = "work.cancel";

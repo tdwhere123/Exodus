@@ -13,9 +13,9 @@ export {
 export * from "./bots/bots.ts";
 export * from "./states.ts";
 export * from "./room.ts";
-export * from "./work.ts";
-export * from "./segments.ts";
-export * from "./timeline.ts";
+export * from "./work/work.ts";
+export * from "./segments/segments.ts";
+export * from "./timeline/timeline.ts";
 export * from "./command.ts";
 export * from "./projection.ts";
 export * from "./evidence.ts";

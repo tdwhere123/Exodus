@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ThreadId, TurnItemId } from "../identity/baseSchemas.ts";
+import { ThreadId, TurnItemId } from "../../identity/baseSchemas.ts";
 import {
   BindingId,
   ChapterAnchor,

@@ -9,9 +9,9 @@ import {
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
-} from "../identity/baseSchemas.ts";
-import { BindingId, BotId, ConversationId, EntityVersion } from "./ids.ts";
-import { SourceRevisionRef } from "./sources.ts";
+} from "../../identity/baseSchemas.ts";
+import { BindingId, BotId, ConversationId, EntityVersion } from "../ids.ts";
+import { SourceRevisionRef } from "../sources.ts";
 
 export const CompactionId = TrimmedNonEmptyString.pipe(Schema.brand("ExodusCompactionId"));
 export type CompactionId = typeof CompactionId.Type;
