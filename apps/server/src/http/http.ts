@@ -57,88 +57,12 @@ import {
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { assetResponseHeaders, RESTRICTED_ASSET_CSP } from "./assetResponseHeaders.ts";
+
+export { assetResponseHeaders } from "./assetResponseHeaders.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
-const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-// Opaque origin blocks cookies, storage and API access while allowing scripts.
-// Agent HTML can open without a click, so disallow blocking modals.
-const HTML_CONTENT_SECURITY_POLICY =
-  "sandbox allow-scripts allow-forms allow-popups allow-downloads";
-
-// Proxies may strip disposition; force document-capable downloads to octet-stream.
-const DOWNLOAD_MIME_TYPE_PATTERN = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/;
-const isSafeDownloadMimeType = (mimeType: string): boolean =>
-  DOWNLOAD_MIME_TYPE_PATTERN.test(mimeType) &&
-  !/(?:^text\/html$|\/xml(?:$|-)|\+xml$)/i.test(mimeType.trim().toLowerCase());
-const isSafeInlineMediaMimeType = (mimeType: string): boolean =>
-  DOWNLOAD_MIME_TYPE_PATTERN.test(mimeType) && /^(?:audio|video)\//i.test(mimeType);
-const isSafeInlineDocumentMimeType = (mimeType: string): boolean =>
-  mimeType.toLowerCase() === "application/pdf" || mimeType.toLowerCase() === "text/html";
-
-export function downloadContentDisposition(fileName?: string): string {
-  if (fileName === undefined) {
-    return "attachment";
-  }
-  // toWellFormed: encodeURIComponent throws URIError on unpaired surrogates.
-  const sanitized = fileName.toWellFormed().replace(/[\p{Cc}"\\]/gu, "_");
-  const asciiFallback = sanitized.replace(/[^\u0020-\u007e]/g, "_");
-  const needsExtended = asciiFallback !== sanitized;
-  const extendedName = encodeURIComponent(sanitized).replace(
-    /['()*]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `attachment; filename="${asciiFallback}"${
-    needsExtended ? `; filename*=UTF-8''${extendedName}` : ""
-  }`;
-}
-
-export function assetResponseHeaders(
-  filePath: string,
-  options?: {
-    readonly download?: boolean;
-    readonly fileName?: string;
-    readonly mimeType?: string;
-  },
-): Record<string, string> {
-  const lowerPath = filePath.toLowerCase();
-  const inlineMimeType = options?.mimeType?.split(";", 1)[0]?.trim();
-  return {
-    "Cache-Control": "private, max-age=3600",
-    "X-Content-Type-Options": "nosniff",
-    ...(options?.download
-      ? {
-          "Content-Disposition": downloadContentDisposition(options.fileName),
-          "Content-Security-Policy": "default-src 'none'; sandbox",
-          "Content-Type":
-            options.mimeType !== undefined && isSafeDownloadMimeType(options.mimeType)
-              ? options.mimeType
-              : "application/octet-stream",
-        }
-      : inlineMimeType !== undefined && isSafeInlineMediaMimeType(inlineMimeType)
-        ? { "Content-Type": inlineMimeType }
-        : inlineMimeType !== undefined && isSafeInlineDocumentMimeType(inlineMimeType)
-          ? {
-              "Content-Type":
-                inlineMimeType.toLowerCase() === "text/html"
-                  ? "text/html; charset=utf-8"
-                  : "application/pdf",
-              ...(inlineMimeType.toLowerCase() === "text/html"
-                ? { "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY }
-                : {}),
-            }
-          : lowerPath.endsWith(".html") || lowerPath.endsWith(".htm")
-            ? {
-                "Content-Type": "text/html; charset=utf-8",
-                "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
-              }
-            : {}),
-    ...(!options?.download && lowerPath.endsWith(".svg")
-      ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
-      : {}),
-  };
-}
-
 function assetByteRange(header: string, size: bigint) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
   if (!match || (!match[1] && !match[2])) return null;
@@ -169,6 +93,8 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly mimeType?: string;
     readonly file?: OpenMediaFile;
     readonly renderIntent?: "file-preview";
+    readonly protected?: boolean;
+    readonly attachment?: boolean;
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -231,7 +157,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       () => "application/octet-stream",
     );
     headers["Content-Length"] = String(size);
-    if (!isMedia) {
+    if (!isMedia && !asset.protected && !asset.attachment) {
       headers["Last-Modified"] = mediaInfo.mtime.toUTCString();
       headers.ETag = `W/"${mediaInfo.size.toString(16)}-${mediaInfo.mtimeMs.toString(16)}"`;
     }
@@ -466,7 +392,10 @@ export const layerAssetRoute = HttpRouter.add(
     const suffix = url.value.pathname.slice(`${ASSET_ROUTE_PREFIX}/`.length);
     const separatorIndex = suffix.indexOf("/");
     if (separatorIndex <= 0) {
-      return HttpServerResponse.text("Not Found", { status: 404 });
+      return HttpServerResponse.text("Not Found", {
+        status: 404,
+        headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+      });
     }
 
     const asset = yield* resolveAsset(
@@ -474,12 +403,20 @@ export const layerAssetRoute = HttpRouter.add(
       suffix.slice(separatorIndex + 1),
     );
     if (!asset) {
-      return HttpServerResponse.text("Not Found", { status: 404 });
+      return HttpServerResponse.text("Not Found", {
+        status: 404,
+        headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+      });
     }
     if (asset.kind === "bytes") {
+      const protectedAsset = "protected" in asset && asset.protected;
       return HttpServerResponse.uint8Array(asset.bytes, {
         contentType: asset.mimeType,
-        headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
+        headers: {
+          "cache-control": protectedAsset ? "private, no-store" : "private, max-age=3600",
+          "x-content-type-options": "nosniff",
+          ...(protectedAsset ? { "content-security-policy": RESTRICTED_ASSET_CSP } : {}),
+        },
       });
     }
     if (asset.kind === "source-control-media") {

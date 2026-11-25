@@ -11,7 +11,8 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { publicProxy } from "./publicProxy.ts";
+import { closedNetworkProxy } from "./closedNetworkProxy.ts";
+import { HTML_RENDER_RESPONSE_CSP } from "./documentPolicy.ts";
 
 export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowserError>()(
   "HtmlRenderBrowserError",
@@ -46,11 +47,16 @@ const MAX_CONSOLE_TEXT_CHARS = 500;
 const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4_000;
 const CAPTURE_TIMEOUT = "20 seconds";
-// Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
-// publicProxy blocks local networks; pinning the main frame and forbidding popups keeps captures on the page.
+// CDP fulfills this synthetic URL. Every other request is blocked.
 const PAGE_ORIGIN = "http://t3-page.localhost";
 const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
 const PAGE_NAME = "page.html";
+const PAGE_HEADERS = JSON.stringify([
+  { name: "Content-Type", value: "text/html; charset=utf-8" },
+  { name: "Content-Security-Policy", value: HTML_RENDER_RESPONSE_CSP },
+  { name: "X-Content-Type-Options", value: "nosniff" },
+  { name: "Referrer-Policy", value: "no-referrer" },
+]);
 const MEASURE_CONCURRENCY = 3;
 
 const textEncoder = new TextEncoder();
@@ -182,7 +188,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly profileDirectory: string;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const proxy = yield* publicProxy.pipe(
+  const proxy = yield* closedNetworkProxy.pipe(
     Effect.mapError(
       (cause) => new HtmlRenderBrowserError({ reason: "the preview proxy could not start", cause }),
     ),
@@ -201,6 +207,9 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--hide-scrollbars",
           "--mute-audio",
           "--block-new-web-contents",
+          "--disable-background-networking",
+          "--dns-prefetch-disable",
+          "--host-resolver-rules=MAP * ~NOTFOUND",
           `--proxy-server=socks5://127.0.0.1:${proxy.port}`,
           // Loopback would otherwise skip the proxy.
           "--proxy-bypass-list=<-loopback>",
@@ -268,7 +277,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   const fulfillPage = (sessionId: string, requestId: string, body: Uint8Array) =>
     Queue.offerAll(outgoing, [
       textEncoder.encode(
-        `{"id":${++nextId},"sessionId":${JSON.stringify(sessionId)},"method":"Fetch.fulfillRequest","params":{"requestId":${JSON.stringify(requestId)},"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/html; charset=utf-8"}],"body":"`,
+        `{"id":${++nextId},"sessionId":${JSON.stringify(sessionId)},"method":"Fetch.fulfillRequest","params":{"requestId":${JSON.stringify(requestId)},"responseCode":200,"responseHeaders":${PAGE_HEADERS},"body":"`,
       ),
       body,
       textEncoder.encode('"}}\0'),
@@ -302,21 +311,19 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       if (!paused) return yield* Effect.void;
       const body = page.body;
       const url = paused.request.url.split("#", 1)[0]!;
-      if (url === PAGE_URL && body !== undefined) {
+      if (
+        url === PAGE_URL &&
+        body !== undefined &&
+        paused.frameId === page.mainFrameId &&
+        paused.resourceType === "Document"
+      ) {
         return yield* fulfillPage(sessionId, paused.requestId, body);
       }
-      // Subframes may show other sites covered by Local Network Access; the main frame stays on T3's page.
-      const otherSiteFrame =
-        paused.resourceType === "Document" &&
-        paused.frameId !== page.mainFrameId &&
-        !url.startsWith(`${PAGE_ORIGIN}/`);
-      return yield* otherSiteFrame
-        ? post("Fetch.continueRequest", { requestId: paused.requestId }, sessionId)
-        : post(
-            "Fetch.failRequest",
-            { requestId: paused.requestId, errorReason: "AccessDenied" },
-            sessionId,
-          );
+      return yield* post(
+        "Fetch.failRequest",
+        { requestId: paused.requestId, errorReason: "AccessDenied" },
+        sessionId,
+      );
     }
     const consoleMessage = consoleMessageFromEvent(message.method, message.params);
     if (!consoleMessage) return yield* Effect.void;
@@ -465,14 +472,11 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Ignored,
       sessionId,
     );
-    // Intercept T3's page and all document navigations to keep the main frame on it.
+    // Intercept navigations and other network requests before the browser resolves them.
     yield* send(
       "Fetch.enable",
       {
-        patterns: [
-          { urlPattern: `${PAGE_ORIGIN}/*` },
-          { urlPattern: "*", resourceType: "Document" },
-        ],
+        patterns: [{ urlPattern: "*" }],
       },
       Ignored,
       sessionId,
@@ -544,16 +548,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     return { load, screenshot, consoleMessages, close };
   });
 
-  // Each capture opens one page per browser, so this note belongs to that page alone.
-  const fakeIpNote = (): ReadonlyArray<ConsoleMessage> =>
-    [...proxy.fakeIpHosts].map(([host, address]) => ({
-      level: "warning",
-      text: clipConsoleText(
-        `DNS returned blocked 198.18.0.0/15 addresses, which may come from Clash or Mihomo fake-IP DNS. Inline the resource, add its host to fake-ip-filter, or switch DNS to redir-host. Affected host: ${host} (${address})`,
-      ),
-    }));
-
-  return { openPage, fakeIpNote };
+  return { openPage };
 });
 
 const scratchDirectory = Effect.gen(function* () {
@@ -593,7 +588,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       png,
       contentHeight,
       capturedHeight,
-      consoleMessages: [...page.consoleMessages(), ...browser.fakeIpNote()],
+      consoleMessages: page.consoleMessages(),
     };
   },
   Effect.scoped,
