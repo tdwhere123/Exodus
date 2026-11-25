@@ -1667,15 +1667,19 @@ const queueCompletionWakeBesideRunningSibling = (key: string) =>
 
 it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
   it.effect.each([
-    { name: "an interrupt keeps", holdQueue: false, siblingFinishesFirst: false },
-    { name: "Stop disposes", holdQueue: true, siblingFinishesFirst: false },
-    { name: "an interrupt reserves", holdQueue: false, siblingFinishesFirst: true },
-  ])("$name a completion wake's other siblings", ({ holdQueue, siblingFinishesFirst }) =>
+    { name: "an interrupt keeps", stopsThread: false, siblingFinishesFirst: false },
+    { name: "Stop disposes", stopsThread: true, siblingFinishesFirst: false },
+    {
+      name: "a targeted interrupt preserves an already-finished",
+      stopsThread: false,
+      siblingFinishesFirst: true,
+    },
+  ])("$name a completion wake's other siblings", ({ stopsThread, siblingFinishesFirst }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
-      const key = holdQueue
+      const key = stopsThread
         ? "sibling-stop"
         : siblingFinishesFirst
           ? "sibling-finished-interrupt"
@@ -1809,14 +1813,12 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
           "pending",
         );
       }
-      const beforeInterrupt = yield* sink.latestSequence();
-      const interrupted = yield* orchestrator.dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make(`${key}-interrupt`),
-        threadId,
-        runId: wake.id,
-        ...(holdQueue ? { holdQueue } : {}),
-      });
+      const commandId = CommandId.make(`${key}-interrupt`);
+      const interrupted = yield* orchestrator.dispatch(
+        stopsThread
+          ? { type: "thread.stop", commandId, threadId }
+          : { type: "run.interrupt", commandId, threadId, runId: wake.id },
+      );
       // The wake's terminal may claim the sibling right after commit, so read what the interrupt
       // itself wrote rather than a later projection.
       const interruptDelivery = new Map(
@@ -1831,81 +1833,18 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
           ? [event.payload.delegatedCompletion]
           : [],
       );
-      assert.equal(interruptDelivery.get(incomingTaskId), "disposed");
-      assert.equal(interruptCohort.at(-1)?.disposition, holdQueue ? "stopped" : "open");
-      if (holdQueue) {
+      if (stopsThread) {
+        assert.equal(interruptDelivery.get(incomingTaskId), "disposed");
         assert.equal(interruptDelivery.get(sibling.id), "disposed");
-        return;
+        assert.equal(interruptCohort.at(-1)?.disposition, "stopped");
+      } else {
+        assert.isFalse(interruptDelivery.has(sibling.id));
+        assert.equal(interruptCohort.length, 0);
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause?.hold?.runId,
+          wake.id,
+        );
       }
-      assert.isFalse(interruptDelivery.has(sibling.id));
-
-      const afterSequence = siblingFinishesFirst ? beforeInterrupt : yield* completeSibling;
-      // The wake's terminal, or the sibling's own completion, reserves the successor.
-      yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
-        Stream.filter(
-          (stored) =>
-            stored.event.type === "subagent.updated" &&
-            stored.event.payload.id === sibling.id &&
-            stored.event.payload.completionDelivery?.state === "claimed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-      );
-      const woken = yield* orchestrator.getThreadProjection(threadId);
-      const successor = woken.runs.find((run) => run.id === originRunId)?.delegatedCompletion
-        ?.delivery;
-      assert.equal(successor?.generation, delivery.generation + 1);
-      assert.deepEqual(successor?.taskIds, [sibling.id]);
-      assert.notEqual(successor?.messageId, delivery.messageId);
-
-      // ProviderContinuationService consumes the claim's offer and dispatches the successor.
-      yield* sink.stream({ afterSequence, eventType: "message.updated" }).pipe(
-        Stream.filter(
-          (stored) =>
-            stored.event.type === "message.updated" &&
-            stored.event.payload.id === successor!.messageId,
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-      );
-      // Repeated recovery re-offers every open delivery; none may wake the parent twice.
-      yield* orchestrator.resumeQueuedRuns;
-      yield* orchestrator.recoverDelegatedTasks;
-      yield* orchestrator.recoverDelegatedTasks;
-      yield* orchestrator.resumeQueuedRuns;
-      const delivered = yield* orchestrator.getThreadProjection(threadId);
-      const cohort = delivered.runs.find((run) => run.id === originRunId)?.delegatedCompletion;
-      assert.equal(cohort?.disposition, "open");
-      assert.equal(cohort?.nextGeneration, delivery.generation + 2);
-      assert.deepEqual(cohort?.delivery, successor);
-      assert.deepEqual(
-        delivered.messages
-          .filter((message) => message.delegatedCompletion?.parentRunId === originRunId)
-          .map((message) => [message.id, message.delegatedCompletion]),
-        [
-          [
-            delivery.messageId,
-            {
-              parentRunId: originRunId,
-              generation: delivery.generation,
-              taskIds: [incomingTaskId],
-            },
-          ],
-          [
-            successor!.messageId,
-            { parentRunId: originRunId, generation: successor!.generation, taskIds: [sibling.id] },
-          ],
-        ],
-      );
-      const successorRuns = delivered.runs.filter(
-        (run) => run.userMessageId === successor!.messageId,
-      );
-      assert.equal(successorRuns.length, 1);
-      assert.equal(successorRuns[0]?.status, "starting");
-      assert.equal(
-        delivered.subagents.find((task) => task.id === sibling.id)?.completionDelivery?.state,
-        "claimed",
-      );
     }),
   );
 
@@ -1924,6 +1863,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
       } = yield* queueCompletionWakeBesideRunningSibling("sibling-queued-cancel");
       const cancelled = yield* orchestrator.dispatch({
         type: "queued-run.cancel",
+        expectedRevision: 0,
         commandId: CommandId.make("sibling-queued-cancel-cancel"),
         threadId,
         runId: wake.id,
@@ -2955,6 +2895,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
         const removeSelfQueuedRun = orchestrator.dispatch({
           type: "queued-run.cancel",
+          expectedRevision: 0,
           commandId: CommandId.make(`command:${name}-remove-self-send`),
           threadId: child.childThreadId,
           runId: selfQueuedRun.id,
@@ -3918,48 +3859,6 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           assert.equal(finished.status, "completed");
           assert.equal(finished.result, "HANDOFF-C");
         }),
-    );
-
-    it.effect("waits for every run its child queued when a later one is moved ahead", () =>
-      Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const followup = yield* startSelfQueuedFollowup("self-queued-reordered-followup");
-        const laterMessageId = MessageId.make("message:self-queued-reordered-followup-later");
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          createdBy: "agent",
-          creationSource: "mcp",
-          commandId: CommandId.make("command:self-queued-reordered-followup-later"),
-          threadId: followup.childThreadId,
-          senderThreadId: followup.childThreadId,
-          messageId: laterMessageId,
-          text: "Do this part first.",
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-        });
-        const later = (yield* orchestrator.getThreadProjection(followup.childThreadId)).runs.find(
-          (run) => run.userMessageId === laterMessageId,
-        )!;
-        yield* orchestrator.dispatch({
-          type: "queued-run.reorder",
-          commandId: CommandId.make("command:self-queued-reordered-followup-reorder"),
-          threadId: followup.childThreadId,
-          runId: later.id,
-          beforeRunId: followup.selfQueuedRun.id,
-        });
-        assert.equal((yield* followup.readFollowup).status, "running");
-        yield* followup.finishRun("handoff", followup.followupRun, "HANDOFF-C");
-        yield* followup.finishRun("later", later, "PART-ONE");
-        const waiting = yield* followup.readFollowup;
-        assert.isNull(waiting.result, "the follow-up settled while an earlier queued run waited");
-
-        // Promotion moves a queued run after the runs that started ahead of it.
-        const promoted = { ...followup.selfQueuedRun, ordinal: later.ordinal + 1 };
-        yield* followup.finishRun("final", promoted, "FINAL-D");
-        const finished = yield* followup.readFollowup;
-        assert.equal(finished.status, "completed");
-        assert.equal(finished.result, "FINAL-D");
-      }),
     );
 
     const outcomes = [

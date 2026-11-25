@@ -3,7 +3,6 @@ import type {
   MessageId,
   OrchestrationMessageContext,
   RunId,
-  UploadChatAttachment,
 } from "@exodus/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react-native";
@@ -15,7 +14,6 @@ import {
 } from "@exodus/client-runtime/queued-run-edit";
 
 import { m } from "../i18n/messages";
-import { uploadedComposerContext } from "../lib/composerContext";
 import { appAtomRegistry } from "./atom-registry";
 import { abortComposerDraftOperations } from "./composerDraftOperations";
 import { queuedEditDraftKey } from "./queued-edit-draft-key";
@@ -30,6 +28,7 @@ import {
 
 export interface QueuedRunEdit {
   readonly runId: RunId;
+  readonly expectedRevision: number;
   readonly messageId: MessageId;
   readonly originalText: string;
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
@@ -157,34 +156,3 @@ export function endQueuedRunEdit(
  * edit's fate. Null when there is no edit or a save is already in flight.
  */
 export const startQueuedRunEditSave = queuedRunEdits.startSave;
-
-/** Attachments replace wholesale; resend kept server attachments with uploads in composer order. */
-export function resolveQueuedEditPayload(input: {
-  readonly edit: QueuedRunEdit;
-  readonly draftContext: OrchestrationMessageContext | undefined;
-  readonly draftAttachments: ReadonlyArray<{ readonly id: string }>;
-  readonly uploaded: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-}): {
-  readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-  readonly context: OrchestrationMessageContext | undefined;
-} {
-  const attachments = [...input.edit.existingAttachments, ...input.uploaded];
-  const rebound = uploadedComposerContext(
-    input.draftContext,
-    input.draftAttachments,
-    input.uploaded,
-  );
-  if (rebound === undefined) return { attachments, context: undefined };
-  const liveIds = new Set(
-    attachments.flatMap((attachment) =>
-      "id" in attachment && attachment.id ? [attachment.id] : [],
-    ),
-  );
-  const records = rebound.records.filter(
-    (record) => !("attachmentId" in record) || liveIds.has(record.attachmentId),
-  );
-  return {
-    attachments,
-    context: records.length > 0 ? { version: 1, records } : undefined,
-  };
-}

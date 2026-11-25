@@ -5,7 +5,6 @@ import {
   MessageId,
   ModelSelection,
   NodeId,
-  NonNegativeInt,
   ProviderSessionId,
   RunAttemptId,
   ProviderApprovalDecision,
@@ -75,8 +74,6 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
     messageId: MessageId,
-    modelSelection: Schema.optional(ModelSelection),
-    steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-turn.restart"),
@@ -234,12 +231,8 @@ export interface EffectOutboxV2Shape {
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
-  /** A message's first steer effect: it records which runs were queued before the message. */
-  readonly firstSteer: (
-    threadId: ThreadId,
-    messageId: MessageId,
-  ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
   readonly cancelUnsettled: (input: {
+    readonly runId?: RunId;
     readonly threadId: ThreadId;
     readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
     readonly reason: string;
@@ -479,27 +472,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               : new EffectOutboxError({ operation: "list", cause }),
           ),
         ),
-      firstSteer: (threadId, messageId) =>
-        sql<EffectRow>`
-          SELECT *
-          FROM orchestration_v2_effect_outbox
-          WHERE thread_id = ${threadId}
-            AND effect_type = 'provider-turn.steer'
-            AND json_extract(payload_json, '$.messageId') = ${messageId}
-          ORDER BY rowid ASC
-          LIMIT 1
-        `.pipe(
-          NodeSqliteClient.readOnly,
-          Effect.flatMap((rows) => decodeRows("first-steer", rows)),
-          Effect.map((effects) => Option.fromNullishOr(effects[0])),
-          Effect.mapError((cause) =>
-            isEffectOutboxError(cause)
-              ? cause
-              : new EffectOutboxError({ operation: "first-steer", cause }),
-          ),
-        ),
       cancelUnsettled: Effect.fn("EffectOutbox.cancelUnsettled")(
-        function* ({ threadId, effectTypes, reason }) {
+        function* ({ threadId, runId, effectTypes, reason }) {
           if (effectTypes.length === 0) return [];
           const now = DateTime.formatIso(yield* DateTime.now);
           const rows = yield* sql<{ readonly effect_id: string }>`
@@ -513,6 +487,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             WHERE thread_id = ${threadId}
               AND status IN ('pending', 'running')
               AND effect_type IN ${sql.in(effectTypes)}
+              ${runId === undefined ? sql`` : sql`AND json_extract(payload_json, '$.runId') = ${runId}`}
             RETURNING effect_id
           `;
           return rows.map(({ effect_id }) => effect_id);

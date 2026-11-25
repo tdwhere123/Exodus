@@ -427,6 +427,7 @@ export function materializeFixtureInput(input: {
         case "cancel_queued_run":
           pushDispatch({
             type: "queued-run.cancel",
+            expectedRevision: 0,
             commandId: yield* idAllocator.allocate.command({
               fixtureName: input.scenario,
               commandName: `cancel-queued-run-${step.targetRunIndex}`,
@@ -652,7 +653,6 @@ export function materializeFixtureInput(input: {
               }),
               threadId: ids.threadId,
               runId: runIdFor(step.targetRunIndex),
-              holdQueue: true,
             },
             { advanceClockAfter: false },
           );

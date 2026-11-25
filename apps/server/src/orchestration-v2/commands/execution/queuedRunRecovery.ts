@@ -1,3 +1,4 @@
+import { makeSteerClear, ReturningUserStopSteer } from "../steerClear.ts";
 import {
   CommandId,
   type OrchestrationV2CheckpointScope,
@@ -97,7 +98,7 @@ export function makeQueuedRunRecovery({
     | "getRecoveryThreadIds"
     | "canStartQueuedRun"
   >;
-  readonly effectOutbox: Pick<EffectOutboxV2["Service"], "get" | "firstSteer">;
+  readonly effectOutbox: Pick<EffectOutboxV2["Service"], "get">;
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">;
   readonly prepareQueuedRunContext: (input: QueuedRunClaim) => Effect.Effect<
@@ -162,7 +163,6 @@ export function makeQueuedRunRecovery({
       refreshExecutionIdentity,
       contextEvents,
     } = yield* prepareQueuedRunContext(input);
-    // Resume can clear the hold before the stopped run ends; its Stop marker still makes the drain explicit.
     const queueDelivery =
       endedRunId === undefined ||
       queuedRun.queueHeld === true ||
@@ -183,6 +183,7 @@ export function makeQueuedRunRecovery({
       ordinal,
       status: "starting",
       queuePosition: null,
+      queueRevision: (queuedRun.queueRevision ?? 0) + 1,
       startedAt: null,
       contextHandoffId: activeHandoff?.id ?? null,
       ...wakeWorkStartedAt(
@@ -448,6 +449,7 @@ export function makeQueuedRunRecovery({
     // Only the newest run completing shows the thread moved past the hold; a late or
     // bookkeeping update to an older run, overtaken by a failure or Stop, does not.
     if (
+      projection.thread.queuePause?.hold != null ||
       latestExecutedRun(projection.runs)?.id !== completedRunId ||
       projection.turnItems.length > 0 ||
       worktreeSetupPending(projection)
@@ -474,130 +476,68 @@ export function makeQueuedRunRecovery({
     );
   });
 
-  // A steer still pending after its run ended was never read: the provider marks one it read
-  // completed, and one Stop dropped cancelled. It runs next, in its place among waiting messages.
+  const returnUnreadSteer = (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+    message: OrchestrationV2ConversationMessage,
+    interruptCommandId?: CommandId,
+  ) =>
+    dispatchQueuedSteer({
+      type: "message.dispatch",
+      commandId: CommandId.make(`command:unread-steer:${run.id}:${message.id}`),
+      threadId,
+      messageId: message.id,
+      steerFollowUpOfRunId: run.id,
+      modelSelection: run.modelSelection,
+      text: message.text,
+      ...(message.context ? { context: message.context } : {}),
+      attachments: message.attachments,
+      ...(message.delegatedCompletion === undefined
+        ? {}
+        : { delegatedCompletion: message.delegatedCompletion }),
+      ...(message.notification === undefined ? {} : { notification: message.notification }),
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: message.createdBy,
+      creationSource: message.creationSource,
+      ...(message.scheduledTaskId === undefined
+        ? {}
+        : { scheduledTaskId: message.scheduledTaskId }),
+      ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+      ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+    }).pipe(Effect.provideService(ReturningUserStopSteer, interruptCommandId));
+
   const requeueUnreadSteers = Effect.fn("Orchestrator.requeueUnreadSteers")(function* (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
   ) {
-    const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+    const { thread, turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
       turnItemTypes: ["user_message"],
       turnItemStatuses: ["pending"],
       ...(runIds === undefined ? {} : { turnItemRunIds: runIds }),
     });
+    if (thread.queuePause?.hold != null) return;
     const unread = turnItems.filter(
-      (item) =>
+      (item): item is Extract<OrchestrationV2TurnItem, { type: "user_message" }> =>
         item.type === "user_message" &&
         (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer"),
     );
     if (unread.length === 0) return;
     const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {
-      messageIds: unread.flatMap((item) => (item.type === "user_message" ? [item.messageId] : [])),
+      messageIds: unread.map((item) => item.messageId),
     });
-    const placed = [];
-    for (const item of unread) {
+    for (const item of unread.toSorted((left, right) => left.ordinal - right.ordinal)) {
       const run = projection.runs.find((candidate) => candidate.id === item.runId);
       const message = projection.messages.find(
-        (candidate) =>
-          item.type === "user_message" &&
-          candidate.id === item.messageId &&
-          candidate.runId === item.runId,
+        (candidate) => candidate.id === item.messageId && candidate.runId === item.runId,
       );
-      if (run === undefined || message === undefined || isActiveRun(run)) continue;
-      // Stop drops a steer it reached; say so, as the adapter does for steers it still held.
-      if (yield* projectionStore.hasRunInterruptRequest(threadId, run.id)) {
-        const now = yield* DateTime.now;
-        const scope = {
-          threadId,
-          runId: run.id,
-          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: now,
-        };
-        yield* writeSystemEvents([
-          {
-            ...scope,
-            type: "turn-item.updated",
-            payload: { ...item, status: "cancelled", completedAt: now, updatedAt: now },
-          },
-          {
-            ...scope,
-            type: "turn-item.updated",
-            payload: {
-              id: idAllocator.derive.runSignalTurnItem({
-                runId: run.id,
-                signal: `unread-steer:${message.id}`,
-              }),
-              threadId,
-              runId: run.id,
-              nodeId: item.nodeId,
-              providerThreadId: item.providerThreadId ?? null,
-              providerTurnId: item.providerTurnId ?? null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: item.ordinal,
-              type: "system_notice" as const,
-              status: "completed" as const,
-              title: "Steer delivery not confirmed",
-              message: `The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${message.text}"`,
-              startedAt: now,
-              completedAt: now,
-              updatedAt: now,
-            },
-          },
-        ]);
+      if (
+        run === undefined ||
+        message === undefined ||
+        isActiveRun(run) ||
+        (yield* projectionStore.hasRunInterruptRequest(threadId, run.id))
+      )
         continue;
-      }
-      // The message's first steer effect recorded which runs were queued before it was sent; a
-      // queued message that was promoted also stays behind only the runs queued before its own.
-      const firstSteer = Option.getOrUndefined(
-        yield* effectOutbox.firstSteer(threadId, message.id),
-      )?.request;
-      const steer = firstSteer?.type === "provider-turn.steer" ? firstSteer : undefined;
-      const afterRunOrdinal = Math.max(
-        0,
-        Math.min(
-          steer?.steerFollowUpAfterRunOrdinal ??
-            Math.max(...projection.runs.map((candidate) => candidate.ordinal)),
-          ...projection.runs.flatMap((candidate) =>
-            candidate.userMessageId === message.id ? [candidate.ordinal - 1] : [],
-          ),
-        ),
-      );
-      placed.push({ item, run, message, steer, afterRunOrdinal });
-    }
-    // Each requeue starts the queue once it commits, so earlier places go first.
-    placed.sort(
-      (left, right) =>
-        left.afterRunOrdinal - right.afterRunOrdinal || left.item.ordinal - right.item.ordinal,
-    );
-    for (const { run, message, steer, afterRunOrdinal } of placed) {
-      yield* dispatchQueuedSteer({
-        type: "message.dispatch",
-        commandId: CommandId.make(`command:unread-steer:${run.id}:${message.id}`),
-        threadId,
-        messageId: message.id,
-        steerFollowUpOfRunId: run.id,
-        steerFollowUpAfterRunOrdinal: afterRunOrdinal,
-        ...(message.followsThreadSelection === true
-          ? {}
-          : { modelSelection: steer?.modelSelection ?? run.modelSelection }),
-        text: message.text,
-        ...(message.context ? { context: message.context } : {}),
-        attachments: message.attachments,
-        ...(message.delegatedCompletion === undefined
-          ? {}
-          : { delegatedCompletion: message.delegatedCompletion }),
-        ...(message.notification === undefined ? {} : { notification: message.notification }),
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: message.createdBy,
-        creationSource: message.creationSource,
-        ...(message.scheduledTaskId === undefined
-          ? {}
-          : { scheduledTaskId: message.scheduledTaskId }),
-        ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
-        ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
-      }).pipe(
+      yield* returnUnreadSteer(threadId, run, message).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to requeue an unread steer", {
             threadId,
@@ -644,6 +584,7 @@ export function makeQueuedRunRecovery({
     retryContinuationStart,
     releaseUnattendedHolds,
     requeueUnreadSteers,
+    reconcileSteerClear: makeSteerClear({ projectionStore, writeSystemEvents, returnUnreadSteer }),
     resumeQueuedRuns,
   };
 }

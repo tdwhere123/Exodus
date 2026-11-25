@@ -217,6 +217,9 @@ function metadataForV2Event(event: OrchestrationV2DomainEvent): Record<string, u
     ...(event.type === "run.updated" && event.queuedRunStartTarget === true
       ? { queuedRunStartTarget: true }
       : {}),
+    ...(event.type === "thread.queue-pause-updated" && event.resumedRunIds !== undefined
+      ? { resumedRunIds: event.resumedRunIds }
+      : {}),
   };
 }
 

@@ -206,6 +206,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly bootstrap?: StartThreadBootstrap;
   readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
+  readonly heldQueueDisposition?: "resume_then_send" | "clear_and_send";
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
@@ -213,6 +214,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
 }
 
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
+  readonly expectedVersion?: import("@exodus/contracts").RunAttemptId;
   readonly runId?: RunId;
   readonly subagentId?: NodeId;
   readonly turnId?: string;
@@ -267,11 +269,13 @@ export interface ResumeThreadQueueInput extends ThreadCommandInput {
 }
 
 export interface PromoteQueuedRunInput extends ThreadCommandInput {
+  readonly expectedRevision: number;
   readonly queuedRunId: RunId;
   readonly targetRunId: RunId;
 }
 
 export interface CancelQueuedRunInput extends ThreadCommandInput {
+  readonly expectedRevision: number;
   readonly runId: RunId;
 }
 
@@ -280,17 +284,9 @@ export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
 }
 
 export interface EditQueuedRunInput extends ThreadCommandInput {
+  readonly expectedRevision: number;
   readonly runId: RunId;
   readonly text: string;
-  /**
-   * Full replacement attachment list for the queued message. Omitted =
-   * text-only edit that leaves attachments untouched.
-   */
-  readonly edit?: {
-    readonly messageId: MessageId;
-    readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-    readonly context?: import("@exodus/contracts").OrchestrationMessageContext;
-  };
 }
 
 const allocateCommandId = Effect.fn("EnvironmentCommands.allocateCommandId")(function* (
@@ -810,6 +806,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         creationSource: input.creationSource ?? "web",
         threadId: input.threadId,
         messageId: input.message.messageId,
+        ...(input.heldQueueDisposition === undefined
+          ? {}
+          : { heldQueueDisposition: input.heldQueueDisposition }),
         ...(input.manualContinuationOfRunId === undefined
           ? {}
           : { manualContinuationOfRunId: input.manualContinuationOfRunId }),
@@ -847,6 +846,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       creationSource: input.creationSource ?? "web",
       threadId: input.threadId,
       messageId: input.message.messageId,
+      ...(input.heldQueueDisposition === undefined
+        ? {}
+        : { heldQueueDisposition: input.heldQueueDisposition }),
       text: input.message.text,
       ...(context ? { context } : {}),
       ...(input.message.idleCompaction === undefined
@@ -952,12 +954,15 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
     }
   }
   if (runId === undefined) return { sequence: 0 };
+  const expectedVersion =
+    (threadId === input.threadId ? input.expectedVersion : undefined) ??
+    (yield* getProjection(threadId)).runs.find((run) => run.id === runId)?.activeAttemptId;
   return yield* dispatch({
     type: "run.interrupt",
     commandId: yield* allocateCommandId(input),
     threadId,
     runId,
-    holdQueue: true,
+    ...(expectedVersion == null ? {} : { expectedVersion }),
   });
 });
 
@@ -1139,6 +1144,7 @@ export const promoteQueuedRun = Effect.fn("EnvironmentCommands.promoteQueuedRun"
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       queuedRunId: input.queuedRunId,
+      expectedRevision: input.expectedRevision,
       targetRunId: input.targetRunId,
     }),
   );
@@ -1149,6 +1155,7 @@ export const cancelQueuedRun = Effect.fn("EnvironmentCommands.cancelQueuedRun")(
 ) {
   return yield* dispatch({
     type: "queued-run.cancel",
+    expectedRevision: input.expectedRevision,
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     runId: input.runId,
@@ -1169,26 +1176,13 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,
 ) {
-  const attachments =
-    input.edit === undefined
-      ? undefined
-      : yield* persistAttachments(input.threadId, input.edit.messageId, input.edit.attachments);
   return yield* dispatch({
     type: "queued-run.edit",
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     runId: input.runId,
+    expectedRevision: input.expectedRevision,
     text: input.text,
-    ...(attachments === undefined ? {} : { attachments }),
-    ...(input.edit?.context && attachments
-      ? {
-          context: remapComposerContextAttachments(
-            input.edit.context,
-            input.edit.attachments,
-            attachments,
-          ),
-        }
-      : {}),
   });
 });
 

@@ -1,20 +1,13 @@
 import { remapComposerContextAttachments } from "@exodus/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../../provider/host/userInputAttachments.ts";
-import {
-  AuthProvidersManageScope,
-  type ChatAttachment,
-  type OrchestrationV2Command,
-} from "@exodus/contracts";
+import { type ChatAttachment, type OrchestrationV2Command } from "@exodus/contracts";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../../attachments/attachmentStore.ts";
-import { rpcAuthorizationError } from "../../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../../config.ts";
 import * as Orchestrator from "../commands/Orchestrator.ts";
 
 import * as AttachmentClaims from "../journal/AttachmentClaims.ts";
-import { isProviderSignOutPrompt } from "../policy/CommandPolicy.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -62,50 +55,9 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
   );
 });
 
-/**
- * For a caller without `providers:manage`. An edit that omits `attachments` keeps the queued
- * ones, so `/logout` signs out only when the queued message has none. The edit goes on with
- * the files read here, so an edit racing this one cannot strip them afterwards.
- */
-export const withQueuedAttachmentsOnSignOutText = Effect.fn(
-  "ThreadMessageIntake.withQueuedAttachmentsOnSignOutText",
-)(function* (command: Extract<OrchestrationV2Command, { readonly type: "queued-run.edit" }>) {
-  if (
-    command.attachments !== undefined ||
-    !isProviderSignOutPrompt({ text: command.text, attachments: [] })
-  ) {
-    return command;
-  }
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  // A retry of an accepted edit replays its receipt, even after its run left the queue.
-  if (yield* threads.hasReceipt(command.commandId)) return command;
-  const { runs } = yield* threads.getThreadRecords(command.threadId, ["runs"], {
-    runIds: [command.runId],
-  });
-  const queuedRun = runs.find((run) => run.id === command.runId && run.status === "queued");
-  const attachments =
-    queuedRun === undefined
-      ? []
-      : ((yield* threads.getMessagesById(command.threadId, [queuedRun.userMessageId])).get(
-          queuedRun.userMessageId,
-        )?.attachments ?? []);
-  if (attachments.length === 0) return yield* rpcAuthorizationError(AuthProvidersManageScope);
-  return { ...command, attachments };
-});
-
-/**
- * `sender.managesProviders` is whether the caller holds `providers:manage`. RPC authorization
- * has already checked every command whose payload shows a provider sign-out; a queued edit
- * that keeps its attachments is the one case decided here.
- */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
-  incoming: OrchestrationV2Command,
-  sender: { readonly managesProviders: boolean },
+  command: OrchestrationV2Command,
 ) {
-  const command =
-    incoming.type === "queued-run.edit" && !sender.managesProviders
-      ? yield* withQueuedAttachmentsOnSignOutText(incoming)
-      : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
@@ -171,29 +123,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         ),
       );
   }
-  if (
-    command.type !== "message.dispatch" &&
-    (command.type !== "queued-run.edit" || command.attachments === undefined)
-  )
-    return yield* threads.dispatch(command);
-  // An accepted edit's retry replays its receipt even if a later cleanup removed its files.
-  if (command.type === "queued-run.edit" && !(yield* threads.hasReceipt(command.commandId))) {
-    const config = yield* ServerConfig.ServerConfig;
-    const fileSystem = yield* FileSystem.FileSystem;
-    // A stale view can keep a file that another client's edit dropped and deleted.
-    for (const attachment of command.attachments ?? []) {
-      if (AttachmentClaims.attachmentIsPendingUpload(attachment)) continue;
-      const path = resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment });
-      if (
-        path !== null &&
-        !(yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false)))
-      ) {
-        return yield* new AttachmentClaims.AttachmentClaimError({
-          message: `Attachment '${attachment.name}' cannot be sent: attachment not found.`,
-        });
-      }
-    }
-  }
+  if (command.type !== "message.dispatch") return yield* threads.dispatch(command);
   const claimed = yield* AttachmentClaims.claimPendingAttachments({
     threadId: command.threadId,
     attachments: command.attachments ?? [],

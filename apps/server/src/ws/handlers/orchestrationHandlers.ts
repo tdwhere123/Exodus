@@ -1,5 +1,4 @@
 import {
-  AuthProvidersManageScope,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetTurnDiffError,
@@ -20,7 +19,6 @@ import type { Rpc, RpcGroup } from "effect/rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import type * as EnvironmentAuth from "../../auth/EnvironmentAuth.ts";
 import * as CheckpointDiffQuery from "../../checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "../../config.ts";
 import { makeCommandDispatch } from "../../exodus/admission/CommandDispatch.ts";
@@ -63,9 +61,7 @@ type OrchestrationRpcTag = Extract<
   `exodus.${string}` | `orchestration.${string}` | typeof WS_METHODS.secretsAnswerRequest
 >;
 
-export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* (deps: {
-  readonly currentSession: EnvironmentAuth.AuthenticatedSession;
-}) {
+export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
   const subscribeExodusProjection = yield* makeProjectionSubscription();
   const dispatchExodusCommand = yield* makeCommandDispatch();
   const evidenceQuery = yield* makeEvidenceQuery();
@@ -178,17 +174,12 @@ export const makeOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(
                       createdBy: "user",
                       creationSource: "creationSource" in command ? command.creationSource : "web",
                     }),
-                    {
-                      managesProviders:
-                        deps.currentSession.scopes.includes(AuthProvidersManageScope),
-                    },
                   )
               ).pipe(Effect.provide(intakeContext)),
             )
             .pipe(
               Effect.map((result) => ({ sequence: result.sequence })),
               Effect.mapError((cause) => {
-                if (cause._tag === "EnvironmentAuthorizationError") return cause;
                 const detail = userFacingDispatchErrorMessage(cause);
                 return new OrchestrationV2DispatchCommandError({
                   commandId: command.commandId,

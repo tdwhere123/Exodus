@@ -313,7 +313,6 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
       thread.lastVisitedAt === null ||
       DateTime.toEpochMillis(visitedAt.value) > DateTime.toEpochMillis(thread.lastVisitedAt);
     const occurredAt = yield* DateTime.now;
-    // Opens are timed by the server clock so devices with skewed clocks agree.
     const opens = command.opened
       ? recordThreadOpen(
           thread.opens ?? null,
@@ -422,6 +421,7 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
           commandId: command.commandId,
           threadId: command.threadId,
           runId: run.id,
+          expectedRevision: run.queueRevision ?? 0,
         },
         events,
         "cohort",

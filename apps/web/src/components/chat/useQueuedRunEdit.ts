@@ -7,9 +7,7 @@ import type { ComposerDispatchMode } from "@exodus/client-runtime/state/composer
 import type { ThreadStructure } from "@exodus/client-runtime/state/shell";
 import { deriveThreadQueueWorkflowState } from "@exodus/client-runtime/state/thread-workflows";
 import {
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
-  type ComposerContextRecord,
   type EnvironmentContextRecord,
   type ResponseContextRecord,
   type EnvironmentId,
@@ -22,10 +20,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts";
 import { scopedThreadKey } from "@exodus/client-runtime/environment";
-import {
-  restoreAttachmentOnlyBootstrapPrompt,
-  stripAttachmentOnlyBootstrapPrompt,
-} from "@exodus/shared/composerContextReferences";
+import { stripAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import { Atom } from "effect/reactivity";
 import type { RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -37,24 +32,16 @@ import {
   type ComposerThreadTarget,
 } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import {
-  awaitAttachmentUploads,
-  getUploadedAttachments,
-  refreshExpiredAttachmentUploads,
-  releaseDraftAttachments,
-  startAttachmentUpload,
-} from "../../lib/attachmentUploadQueue";
-import { buildMessageContext, isResponseContextRecord } from "../../lib/composerContextRecords";
+import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
+import { isResponseContextRecord } from "../../lib/composerContextRecords";
 import {
   collectInlineContextIds,
   removeInlineContextReference,
 } from "../../lib/composerContextReferences";
-import { readFileAsDataUrl } from "../../lib/imageCompression";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ComposerSubmissionIntent } from "../../composer-logic";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { environmentServerConfigsAtom } from "../../state/server";
 import {
   environmentThreadDetails,
   environmentThreadShells,
@@ -63,12 +50,10 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ChatComposerHandle } from "./ChatComposer";
-import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import {
   attachmentContextIdsForRecord,
   discardQueuedEditDraft,
-  prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
 } from "./queuedMessageEdit";
 import type { EditQueuedRunRequest } from "./QueuedRunsControl";
@@ -76,6 +61,7 @@ import type { EditQueuedRunRequest } from "./QueuedRunsControl";
 interface EditingQueuedRun {
   readonly threadId: ThreadId;
   readonly runId: RunId;
+  readonly expectedRevision: number;
   readonly messageId: MessageId;
   readonly originalText: string;
   readonly originalAttachments: ReadonlyArray<ChatAttachment>;
@@ -101,93 +87,21 @@ interface QueuedRunEditContent {
   readonly replyTo?: ResponseContextRecord | null;
 }
 
-const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
-
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
-  readonly draftTarget: ComposerThreadTarget;
   readonly editing: EditingQueuedRun;
   readonly content: QueuedRunEditContent;
   readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
-  readonly draftChanged: () => boolean;
 }): Promise<string | null> {
-  const { environmentId, draftTarget, editing, content } = input;
-  const editText = content.prompt.trim();
-  const newAttachments = [...content.images, ...content.files];
-  const uploadFiles = async (files: ReadonlyArray<ComposerFileAttachment>) => {
-    const validateFiles = () => {
-      const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
-      const reason = fileAttachmentCapabilityBlockReason({
-        files,
-        attachmentUploadsCapabilityKnown: config !== null,
-        supportsAttachmentUploads: config !== null,
-        maxFileAttachmentBytes:
-          config?.environment.capabilities.fileAttachments?.maxUploadBytes ?? null,
-      });
-      if (reason !== null) throw new Error(reason);
-    };
-    validateFiles();
-    for (const file of files) startAttachmentUpload({ environmentId, image: file, draftTarget });
-    await awaitAttachmentUploads(files.map((file) => file.id));
-    await refreshExpiredAttachmentUploads({ environmentId, images: files, draftTarget });
-    validateFiles();
-    const uploaded = getUploadedAttachments({ environmentId, images: files });
-    if (uploaded === null) throw new Error(m(msg("Retry or remove failed uploads before saving.")));
-    return uploaded;
-  };
+  const { environmentId, editing, content } = input;
   try {
-    const uploads = await prepareQueuedEditAttachments({
-      existingAttachments: editing.existingAttachments,
-      images: content.images,
-      files: content.files,
-      readImage: readFileAsDataUrl,
-      uploadFiles,
-    });
-    if (input.draftChanged())
-      return m(msg("Draft changed while preparing this message. Review it and save again."));
-    // The edit draft owns thread and machine mentions, so a chip removed while editing is dropped.
-    const keptRecords = (editing.context?.records ?? []).filter(
-      (record) =>
-        !isDraftOwnedRecord(record) &&
-        (!("attachmentId" in record) ||
-          editing.existingAttachments.some((attachment) => attachment.id === record.attachmentId)),
-    );
-    const newRecords =
-      buildMessageContext({
-        terminalContexts: content.terminalContexts.filter(
-          (context) => context.text.trim().length > 0,
-        ),
-        reviewComments: content.reviewComments,
-        previewAnnotations: content.previewAnnotations,
-        threadContexts: content.threadContexts,
-        environmentContexts: content.environmentContexts,
-        replyTo: content.replyTo ?? null,
-        attachments: newAttachments.map((attachment, index) => ({
-          attachment,
-          attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
-        })),
-      })?.records ?? [];
     const result = await input.editQueuedRun({
       environmentId,
       input: {
         threadId: editing.threadId,
         runId: editing.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
-        edit: {
-          messageId: editing.messageId,
-          attachments: uploads,
-          context: {
-            version: 1,
-            records: [
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ],
-          },
-        },
+        expectedRevision: editing.expectedRevision,
+        text: content.prompt.trim(),
       },
     });
     return result._tag === "Failure" ? m(msg("Could not save the edited queued message.")) : null;
@@ -306,6 +220,7 @@ export function useQueuedRunEdit(input: {
       {
         threadId: activeThreadId,
         runId: request.runId,
+        expectedRevision: request.expectedRevision,
         messageId: request.messageId,
         originalText: text,
         originalAttachments: request.attachments,
@@ -417,7 +332,7 @@ export function useQueuedRunEdit(input: {
       queued === undefined ||
       workflow.activeRun === null ||
       !workflow.canPromoteToSteer ||
-      (queued.run.freshContext === true && !workflow.promoteSkipsCompaction)
+      queued.run.freshContext === true
     ) {
       return;
     }
@@ -427,6 +342,7 @@ export function useQueuedRunEdit(input: {
         threadId: edited.threadId,
         queuedRunId: edited.runId,
         targetRunId: workflow.activeRun.id,
+        expectedRevision: edited.expectedRevision + 1,
       },
     });
   };
@@ -442,26 +358,19 @@ export function useQueuedRunEdit(input: {
     if (editing === null || isSaving) return;
     const newAttachments = [...content.images, ...content.files];
     if (
-      editing.existingAttachments.length + newAttachments.length >
-      PROVIDER_SEND_TURN_MAX_ATTACHMENTS
+      editing.existingAttachments.length > 0 ||
+      newAttachments.length > 0 ||
+      content.terminalContexts.length > 0 ||
+      content.reviewComments.length > 0 ||
+      content.previewAnnotations.length > 0 ||
+      content.threadContexts.length > 0 ||
+      content.environmentContexts.length > 0 ||
+      content.replyTo != null
     ) {
-      setThreadError(
-        editing.threadId,
-        m(
-          msg("A message can have at most {max} attachments.", {
-            max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-          }),
-        ),
-      );
+      setThreadError(editing.threadId, m(msg("Queued messages can only be edited as plain text.")));
       return;
     }
-    if (
-      content.prompt.trim().length === 0 &&
-      editing.existingAttachments.length === 0 &&
-      newAttachments.length === 0
-    ) {
-      return;
-    }
+    if (content.prompt.trim().length === 0) return;
     // The save's result decides the edit's fate, even if the run starts meanwhile.
     const finishSave = queuedRunEdits.startSave(editKey);
     if (finishSave === null) return;
@@ -474,11 +383,9 @@ export function useQueuedRunEdit(input: {
       );
     const error = await submitQueuedRunEdit({
       environmentId,
-      draftTarget,
       editing,
       content,
       editQueuedRun: editQueuedRunCommand,
-      draftChanged,
     });
     const changedAfterSave = error === null && draftChanged();
     setThreadError(
@@ -510,7 +417,12 @@ export function useQueuedRunEdit(input: {
       return;
     }
     if (error !== null) return;
-    if (changedAfterSave) return;
+    if (changedAfterSave) {
+      queuedRunEdits.update(editKey, (queued) =>
+        queued === editing ? { ...queued, expectedRevision: queued.expectedRevision + 1 } : queued,
+      );
+      return;
+    }
     releaseDraftAttachments(newAttachments);
     promptRef.current = "";
     clearEditDraft(editing.runId);

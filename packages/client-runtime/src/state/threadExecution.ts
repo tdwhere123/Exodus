@@ -344,12 +344,12 @@ export function formatProviderSubagentStatus(
     : resolve(msg("{label} in {elapsed}", { label, elapsed }));
 }
 
-/** The run a manual continuation resumes; the server holds the queue until it does. */
 export function deriveResumableRunId(
   projection: Pick<
     ThreadStructure,
     "runs" | "turnItems" | "attempts" | "providerTurns" | "providerThreads" | "providerSessions"
-  >,
+  > &
+    Partial<Pick<ThreadStructure, "thread">>,
   runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
 ): RunId | null {
   const run = latestExecutedRun(projection.runs);
@@ -358,7 +358,7 @@ export function deriveResumableRunId(
     (run?.status === "failed" &&
       runtime?.lastErrorClass === "usage_limit" &&
       latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit");
-  if (!resumable) return null;
+  if (!resumable || projection.thread?.queuePause?.hold != null) return null;
   // Without native resume the server can only resend a message the provider never received.
   if (
     runProviderSession(projection, run)?.capabilities.turns.supportsNativeResume === false &&

@@ -1,5 +1,7 @@
+import { isSlashCommand } from "@exodus/shared/composerTrigger";
+import type { makeSteerClear } from "../steerClear.ts";
 import {
-  isCompactionCommandMessage,
+  isPlainTextQueuedMessage,
   type ModelSelection,
   type NodeId,
   type OrchestrationV2Command,
@@ -10,41 +12,27 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-  parseGoalCommand,
-  type ProviderInstanceId,
   type RunId,
   type ThreadId,
 } from "@exodus/contracts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import {
-  type CommandPolicyV2,
-  goalCommandStopsActiveRun,
-  isActiveRun,
-  isNativeMaintenanceCommand,
-} from "../../policy/CommandPolicy.ts";
+import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecords,
   ProjectionStoreV2,
 } from "../../projection/ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
-import {
-  isAutomaticCompletionRun,
-  queuedRunsInDeliveryOrder,
-} from "../../policy/QueuedRunOrder.ts";
-import { outputRequestProblem } from "../../policy/messages/runOutput.ts";
+import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
 import {
   type CommandDispatchContext,
   emitCommandEvent,
   loadCommandProjection,
 } from "../context.ts";
-import type { CancelUnsettledEffectsSpec } from "../dispatchPlan.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,
@@ -74,6 +62,18 @@ type CommandIdentity = Pick<OrchestrationV2ServerCommand, "commandId" | "type">;
 
 const reject = (command: CommandIdentity, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
+
+function requireQueuedRevision(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  runId: RunId,
+  revision: number,
+  command: CommandIdentity,
+) {
+  const run = runs.find((candidate) => candidate.id === runId);
+  return run?.status === "queued" && (run.queueRevision ?? 0) === revision
+    ? Effect.succeed(run)
+    : Effect.fail(reject(command, `Queued item ${runId} revision or status conflict.`));
+}
 
 /**
  * Failed worktree setup keeps the queue held so queued messages cannot start in the project checkout.
@@ -123,7 +123,13 @@ export function queuedRunCancellationEvents(
     {
       type: "run.updated",
       ...scope,
-      payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+      payload: {
+        ...run,
+        status: "cancelled",
+        queuePosition: null,
+        completedAt: now,
+        queueRevision: (run.queueRevision ?? 0) + 1,
+      },
     },
   ];
   if (attempt !== undefined && rootNode !== undefined) {
@@ -148,36 +154,16 @@ export function queuedRunCancellationEvents(
 interface QueueMutationCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
-  readonly commandPolicy: Pick<CommandPolicyV2["Service"], "decideSteeringExecution">;
-  readonly isLiveRun: (run: OrchestrationV2Run) => boolean;
   readonly queuedRunModelSelection: (
     projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
     run: OrchestrationV2Run,
   ) => ModelSelection;
-  readonly goalDriverFor: (
-    command: PromoteToSteer,
-    providerInstanceId: ProviderInstanceId,
-  ) => Effect.Effect<string | undefined, OrchestratorDispatchError>;
+  readonly reconcileSteerClear: ReturnType<typeof makeSteerClear>;
   readonly stopReachedRun: (
     command: OrchestrationV2ServerCommand,
     threadId: ThreadId,
     runId: RunId,
   ) => Effect.Effect<boolean, OrchestratorDispatchError>;
-  readonly stopRunForQueuedCommand: (
-    input: CommandDispatchContext & {
-      readonly command: PromoteToSteer;
-      readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">;
-      readonly queuedRunId: RunId;
-      readonly targetRunId: RunId | undefined;
-      readonly reason: string;
-      readonly now: DateTime.Utc;
-    },
-  ) => Effect.Effect<CancelUnsettledEffectsSpec | undefined, OrchestratorV2Error>;
-  readonly ensureSteeringMessage: (
-    command: PromoteToSteer,
-    message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments" | "context">,
-  ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly steerQueuedMessage: (
     input: CommandDispatchContext & {
       readonly command: PromoteToSteer;
@@ -211,14 +197,9 @@ interface QueueMutationCommandDeps {
 export function makeQueueMutationCommands({
   projectionStore,
   idAllocator,
-  providerAdapters,
-  commandPolicy,
-  isLiveRun,
   queuedRunModelSelection,
-  goalDriverFor,
+  reconcileSteerClear,
   stopReachedRun,
-  stopRunForQueuedCommand,
-  ensureSteeringMessage,
   steerQueuedMessage,
   disposeDelegatedCompletionCohort,
   emitQueuedRunCancellation,
@@ -243,212 +224,38 @@ export function makeQueueMutationCommands({
     if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
       return yield* reject(command, `Thread ${command.threadId} is not active.`);
     }
-    const queuedRun = projection.runs.find((candidate) => candidate.id === command.queuedRunId);
-    if (queuedRun === undefined || queuedRun.status !== "queued") {
-      return yield* reject(command, `Queued run ${command.queuedRunId} is not queued.`);
-    }
-    const queuedRootNode =
-      queuedRun.rootNodeId === null
-        ? undefined
-        : projection.nodes.find((candidate) => candidate.id === queuedRun.rootNodeId);
-    const queuedAttempt =
-      queuedRun.activeAttemptId === null
-        ? undefined
-        : projection.attempts.find((candidate) => candidate.id === queuedRun.activeAttemptId);
+    const queuedRun = yield* requireQueuedRevision(
+      projection.runs,
+      command.queuedRunId,
+      command.expectedRevision,
+      command,
+    );
     const queuedMessage = projection.messages.find(
-      (candidate) => candidate.id === queuedRun.userMessageId,
+      (message) => message.id === queuedRun.userMessageId,
     );
-    if (
-      queuedRootNode === undefined ||
-      queuedAttempt === undefined ||
-      queuedMessage === undefined
-    ) {
-      return yield* reject(
-        command,
-        `Queued run ${queuedRun.id} is missing message or execution state.`,
-      );
-    }
-    if (
-      queuedMessage.delegatedCompletion !== undefined ||
-      queuedMessage.notification !== undefined
-    ) {
-      return yield* reject(command, "Automatic completion deliveries cannot be promoted to Steer.");
-    }
-
-    const now = yield* DateTime.now;
-    const emitEvent = emit(events, command);
-    const scope = runEventScope(command.threadId, queuedRun, now);
-    const stopInput = { command, events, effects, projection, queuedRunId: queuedRun.id, now };
-    const moveRunToFront = () =>
-      emitEvent({
-        type: "run.updated",
-        ...scope,
-        payload: { ...queuedRun, queuePosition: 1 },
-      });
-    // A scheduled delivery steers on the thread's current pick, so /goal must suit that provider.
-    const modelSelection = queuedRunModelSelection(projection, queuedRun);
-    const parsedGoalCommand = parseGoalCommand(queuedMessage);
-    const goalCommand =
-      parsedGoalCommand === null ||
-      (yield* goalDriverFor(command, modelSelection.instanceId)) === undefined
-        ? null
-        : parsedGoalCommand;
     const target = projection.runs.find((run) => run.id === command.targetRunId);
-    const targetMessage = projection.messages.find(
-      (message) => message.id === target?.userMessageId,
-    );
-    // A compacting turn cannot take steering input, so steering skips the compaction instead.
     if (
-      target !== undefined &&
-      targetMessage !== undefined &&
-      isCompactionCommandMessage(targetMessage)
+      projection.thread.queuePause?.hold != null ||
+      queuedMessage === undefined ||
+      queuedMessage.delegatedCompletion !== undefined ||
+      queuedMessage.notification !== undefined ||
+      queuedRun.freshContext === true ||
+      queuedRun.outputSchema !== undefined ||
+      target === undefined
     ) {
-      yield* moveRunToFront();
-      const stops =
-        isLiveRun(target) && !(yield* stopReachedRun(command, command.threadId, target.id));
-      return yield* stopRunForQueuedCommand({
-        ...stopInput,
-        targetRunId: stops ? target.id : undefined,
-        reason: "Skipped compaction to send a queued message",
-      });
+      return yield* reject(command, "The queued message cannot steer the active run.");
     }
-    // Skipping compaction starts the message as its own turn; steering would join the current one.
-    if (queuedRun.freshContext === true) {
-      return yield* reject(
-        command,
-        "A message that starts a fresh session can't steer the current turn.",
-      );
-    }
-    // Steering joins a turn that was not asked for this message's result, so it would be lost.
-    if (queuedRun.outputSchema !== undefined) {
-      return yield* reject(
-        command,
-        "A message that asks for a result can't steer the current turn.",
-      );
-    }
-    // A steered command replaces the turn's task, so promoting one only moves it first.
-    if (goalCommand !== null || isSlashCommand(queuedMessage)) {
-      const goal = projection.providerThreads.find(
-        (candidate) => candidate.id === target?.providerThreadId,
-      )?.goal;
-      yield* moveRunToFront();
-      const stops =
-        goalCommand !== null &&
-        target !== undefined &&
-        isLiveRun(target) &&
-        goalCommandStopsActiveRun(goalCommand, goal?.status ?? null) &&
-        (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
-        !(yield* stopReachedRun(command, command.threadId, target.id));
-      return yield* stopRunForQueuedCommand({
-        ...stopInput,
-        targetRunId: stops ? target.id : undefined,
-        reason: "Stopped to apply /goal",
-      });
-    }
-    if (
-      (target?.status === "preparing" ||
-        target?.status === "starting" ||
-        (target?.status === "running" &&
-          !projection.providerTurns.some(
-            (turn) => turn.runAttemptId === target.activeAttemptId && turn.status === "running",
-          ))) &&
-      !(yield* stopReachedRun(command, command.threadId, target.id))
-    ) {
-      yield* ensureSteeringMessage(command, queuedMessage);
-      const adapter = yield* providerAdapters
-        .get(target.providerInstanceId)
-        .pipe(mapDispatchError(command));
-      const capabilities = yield* adapter.getCapabilities().pipe(mapDispatchError(command));
-      yield* commandPolicy
-        .decideSteeringExecution({
-          commandId: command.commandId,
-          threadId: command.threadId,
-          providerInstanceId: target.providerInstanceId,
-          capabilities,
-        })
-        .pipe(mapDispatchError(command));
-      yield* emitEvent({
-        type: "run.updated",
-        ...scope,
-        payload: { ...queuedRun, steerWhenReadyRunId: target.id },
-      });
-      return;
-    }
-    for (const event of queuedRunCancellationEvents(projection, queuedRun, now, command.threadId)) {
-      yield* emitEvent(event);
-    }
-
     yield* steerQueuedMessage({
       command,
       events,
       effects,
       projection,
-      modelSelection,
+      modelSelection: target.modelSelection,
       message: queuedMessage,
     });
-  });
-
-  const dispatchQueuedRunReorder = Effect.fn("Orchestrator.dispatchQueuedRunReorder")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "queued-run.reorder" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
-    const projection = yield* loadCommandProjection(
-      projectionStore,
-      command,
-      ["runs", "messages"],
-      {
-        messageRoles: ["user"],
-      },
-    );
-    const queuedRuns = queuedRunsInDeliveryOrder(projection);
-    const moving = queuedRuns.find((run) => run.id === command.runId);
-    if (moving === undefined) {
-      return yield* reject(command, `Run ${command.runId} is not queued.`);
-    }
-    const movingMessage = projection.messages.find(
-      (candidate) => candidate.id === moving.userMessageId,
-    );
-    if (
-      movingMessage?.delegatedCompletion !== undefined ||
-      movingMessage?.notification !== undefined
-    ) {
-      return yield* reject(command, "Automatic completion deliveries cannot be reordered.");
-    }
-    const automaticRuns = queuedRuns.filter((run) => isAutomaticCompletionRun(projection, run));
-    if (
-      command.beforeRunId !== null &&
-      automaticRuns.some((run) => run.id === command.beforeRunId)
-    ) {
-      return yield* reject(
-        command,
-        "Queued messages cannot be reordered ahead of automatic completion delivery.",
-      );
-    }
-    const reorderableRuns = queuedRuns.filter((run) => !isAutomaticCompletionRun(projection, run));
-    const withoutMoving = reorderableRuns.filter((run) => run.id !== command.runId);
-    const beforeIndex =
-      command.beforeRunId === null
-        ? withoutMoving.length
-        : withoutMoving.findIndex((run) => run.id === command.beforeRunId);
-    if (beforeIndex === -1) {
-      return yield* reject(command, `Queue target ${command.beforeRunId} is not queued.`);
-    }
-    const reordered = [
-      ...automaticRuns,
-      ...withoutMoving.slice(0, beforeIndex),
-      moving,
-      ...withoutMoving.slice(beforeIndex),
-    ];
     const now = yield* DateTime.now;
-    const emitEvent = emit(events, command);
-    for (const [index, run] of reordered.entries()) {
-      const queuePosition = index + 1;
-      if (run.queuePosition === queuePosition) continue;
-      yield* emitEvent({
-        type: "run.updated",
-        ...runEventScope(command.threadId, run, now),
-        payload: { ...run, queuePosition },
-      });
+    for (const event of queuedRunCancellationEvents(projection, queuedRun, now)) {
+      yield* emit(events, command)(event);
     }
   });
 
@@ -470,10 +277,12 @@ export function makeQueueMutationCommands({
         omitSettledLeafNodes: true,
       },
     );
-    const queuedRun = projection.runs.find((candidate) => candidate.id === command.runId);
-    if (queuedRun === undefined || queuedRun.status !== "queued") {
-      return yield* reject(command, `Run ${command.runId} is not queued.`);
-    }
+    const queuedRun = yield* requireQueuedRevision(
+      projection.runs,
+      command.runId,
+      command.expectedRevision,
+      command,
+    );
     const queuedMessage = projection.messages.find(
       (candidate) => candidate.id === queuedRun.userMessageId,
     );
@@ -540,126 +349,149 @@ export function makeQueueMutationCommands({
   const dispatchQueuedRunEdit = Effect.fn("Orchestrator.dispatchQueuedRunEdit")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "queued-run.edit" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     if (command.text.trim().length === 0) {
-      return yield* reject(
-        command,
-        `Queued run ${command.runId} cannot be edited to an empty message.`,
-      );
+      return yield* reject(command, "A queued message cannot be edited to empty text.");
     }
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
       ["runs", "messages", "turnItems"],
-      {
-        turnItemTypes: ["user_message"],
-        messageRoles: ["user"],
-      },
+      { turnItemTypes: ["user_message"], messageRoles: ["user"], messageRunIds: [command.runId] },
     );
-    const queuedRun = projection.runs.find((candidate) => candidate.id === command.runId);
-    if (queuedRun === undefined || queuedRun.status !== "queued") {
-      return yield* reject(command, `Run ${command.runId} is not queued.`);
-    }
-    const queuedMessage = projection.messages.find(
-      (candidate) => candidate.id === queuedRun.userMessageId,
+    const run = yield* requireQueuedRevision(
+      projection.runs,
+      command.runId,
+      command.expectedRevision,
+      command,
     );
-    if (queuedMessage === undefined) {
-      return yield* reject(command, `Queued run ${queuedRun.id} has no user message.`);
-    }
+    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
     if (
-      queuedMessage.delegatedCompletion !== undefined ||
-      queuedMessage.notification !== undefined
+      message === undefined ||
+      run.startedAt !== null ||
+      !isPlainTextQueuedMessage(message) ||
+      run.outputSchema !== undefined
     ) {
-      return yield* reject(command, "Automatic completion deliveries cannot be edited.");
+      return yield* reject(command, "Only an unstarted plain-text message can be edited.");
     }
-    const editProblem =
-      queuedRun.outputSchema === undefined
-        ? null
-        : outputRequestProblem(queuedRun.outputSchema, {
-            text: command.text,
-            attachments: command.attachments ?? queuedMessage.attachments,
-          });
-    if (editProblem !== null) {
-      return yield* reject(command, editProblem);
-    }
-    const queuedTurnItem = projection.turnItems.find(
-      (candidate) => candidate.type === "user_message" && candidate.messageId === queuedMessage.id,
+    const item = projection.turnItems.find(
+      (candidate) => candidate.type === "user_message" && candidate.messageId === message.id,
     );
-
     const now = yield* DateTime.now;
+    const scope = runEventScope(command.threadId, run, now);
     const emitEvent = emit(events, command);
-    const scope = runEventScope(command.threadId, queuedRun, now);
-    const edit = {
-      text: command.text,
-      ...(command.attachments === undefined ? {} : { attachments: command.attachments }),
-      ...(command.context ? { context: command.context } : {}),
-      updatedAt: now,
-    };
+    const edit = { text: command.text, updatedAt: now };
+    yield* emitEvent({ type: "message.updated", ...scope, payload: { ...message, ...edit } });
+    if (item?.type === "user_message") {
+      yield* emitEvent({ type: "turn-item.updated", ...scope, payload: { ...item, ...edit } });
+    }
+    const { steerWhenReadyRunId, ...queuedRun } = run;
     yield* emitEvent({
-      type: "message.updated",
+      type: "run.updated",
       ...scope,
-      payload: { ...queuedMessage, ...edit },
+      payload: {
+        ...queuedRun,
+        queueRevision: command.expectedRevision + 1,
+        ...(steerWhenReadyRunId !== undefined &&
+        !isSlashCommand({ text: command.text, attachments: [] })
+          ? { steerWhenReadyRunId }
+          : {}),
+      },
     });
-    if (queuedTurnItem !== undefined && queuedTurnItem.type === "user_message") {
-      yield* emitEvent({
-        type: "turn-item.updated",
-        ...scope,
-        payload: { ...queuedTurnItem, ...edit },
-      });
-    }
-    // A command cannot steer, so an edit into one keeps it queued where it is.
-    if (
-      queuedRun.steerWhenReadyRunId !== undefined &&
-      isSlashCommand({
-        text: command.text,
-        attachments: command.attachments ?? queuedMessage.attachments,
-      })
-    ) {
-      const { steerWhenReadyRunId: _, ...queued } = queuedRun;
-      yield* emitEvent({
-        type: "run.updated",
-        ...scope,
-        payload: queued,
-      });
-    }
-    // Thread deletion only cleans files the thread still references.
-    const keptAttachmentIds = new Set(
-      (command.attachments ?? queuedMessage.attachments).map((attachment) => attachment.id),
-    );
-    const droppedAttachmentIds = queuedMessage.attachments
-      .map((attachment) => attachment.id)
-      .filter((id) => !keptAttachmentIds.has(id));
-    if (droppedAttachmentIds.length > 0) {
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        {
-          id: `effect:${command.commandId}:attachment.cleanup`,
-          commandId: command.commandId,
-          threadId: command.threadId,
-          request: {
-            type: "attachment.cleanup",
-            attachmentIds: droppedAttachmentIds,
-            skipReferenced: true,
-          },
-        } satisfies PendingOrchestrationEffectV2,
-      ]);
-    }
   });
 
-  // The enclosing command dispatch owns this handler's span.
-  const dispatchQueueResumeOrStart = Effect.fnUntraced(function* (
+  const releaseUserStopPause = Effect.fn("Orchestrator.releaseUserStopPause")(function* (
     command: Extract<
       OrchestrationV2ServerCommand,
-      { readonly type: "queued-run.start" | "queue.resume" }
+      { readonly type: "message.dispatch" | "queue.resume" | "queue.clear" }
+    >,
+    events: CommandDispatchContext["events"],
+    projection: Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "runs" | "messages" | "nodes" | "attempts" | "subagents"
+    >,
+    clear: boolean,
+  ) {
+    const pause = projection.thread.queuePause;
+    if (pause?.hold == null || pause.hold.steerClear.status !== "reconciled") {
+      return yield* reject(
+        command,
+        "The user-stop pause is unavailable or awaiting steer reconciliation.",
+      );
+    }
+    const now = yield* DateTime.now;
+    const cancelledRuns = new Set<RunId>();
+    if (clear) {
+      for (const run of queuedRunsInDeliveryOrder(projection)) {
+        const completion = projection.messages.find(
+          (message) => message.id === run.userMessageId,
+        )?.delegatedCompletion;
+        if (completion !== undefined) {
+          yield* disposeDelegatedCompletionCohort({
+            command,
+            events,
+            projection,
+            parentRunId: completion.parentRunId,
+            disposition: "disposed",
+            now,
+            cancelQueuedDelivery: false,
+          });
+        }
+        yield* emitQueuedRunCancellation({ command, events, projection, run, now });
+        cancelledRuns.add(run.id);
+      }
+    }
+    const queuePause = { version: pause.version + 1, hold: null };
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.queue-pause-updated",
+      threadId: command.threadId,
+      occurredAt: now,
+      payload: queuePause,
+      ...(clear
+        ? {}
+        : {
+            resumedRunIds: queuedRunsInDeliveryOrder(projection)
+              .filter((run) => run.queueHeld !== true)
+              .map((run) => run.id),
+          }),
+    });
+    return { queuePause, cancelledRuns };
+  });
+
+  const dispatchQueueDisposition = Effect.fn("Orchestrator.dispatchQueueDisposition")(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      {
+        readonly type:
+          | "queued-run.start"
+          | "queue.resume"
+          | "queue.clear"
+          | "queue.reconcile-steer-clear";
+      }
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
+    if (command.type === "queue.reconcile-steer-clear") {
+      const payload = yield* reconcileSteerClear(command);
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.queue-pause-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload,
+      });
+      return;
+    }
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
-      ["runs", "turnItems", "providerSessions", "messages"],
-      { turnItemTypes: ["error"], messageRoles: ["user"] },
+      ["runs", "turnItems", "providerSessions", "messages", "nodes", "attempts", "subagents"],
+      { turnItemTypes: ["error"], messageRoles: ["user"], omitSettledLeafNodes: true },
     );
     if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
@@ -668,30 +500,31 @@ export function makeQueueMutationCommands({
         cause: `Thread ${command.threadId} is not active.`,
       });
     }
-    const selectedRunId = command.type === "queued-run.start" ? command.runId : undefined;
-    const selectedRun =
-      selectedRunId === undefined
-        ? undefined
-        : projection.runs.find((run) => run.id === selectedRunId && run.status === "queued");
-    if (selectedRunId !== undefined) {
-      const selectedMessage = projection.messages.find(
-        (message) => message.id === selectedRun?.userMessageId,
+    if (command.type === "queue.clear") {
+      yield* releaseUserStopPause(command, events, projection, true);
+      return;
+    }
+    const userPaused = projection.thread.queuePause?.hold != null;
+    const queued = queuedRunsInDeliveryOrder(projection);
+    const nextRun = queued[0];
+    if (command.type === "queued-run.start") {
+      const message = projection.messages.find(
+        (candidate) => candidate.id === nextRun?.userMessageId,
       );
       if (
-        selectedRun === undefined ||
-        selectedMessage === undefined ||
-        selectedMessage.delegatedCompletion !== undefined ||
-        selectedMessage.notification !== undefined ||
+        userPaused ||
+        nextRun?.id !== command.runId ||
+        message === undefined ||
+        message.delegatedCompletion !== undefined ||
+        message.notification !== undefined ||
         projection.runs.some(isActiveRun)
       ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: "A queued user message can only be sent now while the thread is stopped.",
-        });
+        return yield* reject(
+          command,
+          "Only the first queued user message can start in an unpaused, idle thread.",
+        );
       }
     }
-    const nextRun = selectedRun ?? queuedRunsInDeliveryOrder(projection)[0];
     if (
       usageLimitHoldsQueue(
         projection,
@@ -713,9 +546,13 @@ export function makeQueueMutationCommands({
         cause: "Retry worktree setup or choose a workspace before resuming the queue.",
       });
     }
+    if (command.type === "queue.resume" && userPaused) {
+      yield* releaseUserStopPause(command, events, projection, false);
+      return;
+    }
     const now = yield* DateTime.now;
-    const queued = projection.runs.filter((run) => run.status === "queued");
-    for (const run of queued) {
+    const acceptedRuns = command.type === "queued-run.start" ? queued.slice(0, 1) : queued;
+    for (const run of acceptedRuns) {
       yield* emit(
         events,
         command,
@@ -725,12 +562,11 @@ export function makeQueueMutationCommands({
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        // Starting one run releases the entire queue. Mark the run the user selected.
-        ...(run.id === selectedRunId ? { queuedRunStartTarget: true as const } : {}),
+        ...(command.type === "queued-run.start" ? { queuedRunStartTarget: true as const } : {}),
         payload: { ...run, queueHeld: false },
       });
     }
-    if (queued.length === 0) {
+    if (acceptedRuns.length === 0) {
       yield* emit(
         events,
         command,
@@ -744,9 +580,9 @@ export function makeQueueMutationCommands({
   });
 
   return {
-    dispatchQueueResumeOrStart,
+    releaseUserStopPause,
+    dispatchQueueDisposition,
     dispatchQueuedMessagePromoteToSteer,
-    dispatchQueuedRunReorder,
     dispatchQueuedRunCancel,
     dispatchRunOutputSubmit,
     dispatchQueuedRunEdit,

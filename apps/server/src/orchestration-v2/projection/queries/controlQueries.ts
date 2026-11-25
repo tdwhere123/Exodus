@@ -650,6 +650,7 @@ export function makeControlQueries(deps: {
           const rows = yield* sql<{ readonly ready: number }>`
           SELECT 1 AS ready FROM orchestration_v2_projection_threads AS thread
           WHERE thread.thread_id = ${threadId} AND thread.archived_at IS NULL AND thread.deleted_at IS NULL
+            AND json_type(thread.payload_json, '$.queuePause.hold') IS NOT 'object'
             AND EXISTS (SELECT 1 FROM orchestration_v2_projection_runs
               WHERE thread_id = ${threadId} AND status = 'queued'
                 AND json_extract(payload_json, '$.queueHeld') IS NOT 1)
@@ -660,7 +661,6 @@ export function makeControlQueries(deps: {
         }),
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
-
   const getHeldQueuedRuns = (threadId: ThreadId) =>
     sql<PayloadRow>`
         SELECT payload_json FROM orchestration_v2_projection_runs

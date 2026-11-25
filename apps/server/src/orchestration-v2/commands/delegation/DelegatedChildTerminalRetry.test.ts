@@ -543,7 +543,6 @@ it.effect("stopping a delegated child with a queued message does not report the 
         commandId: CommandId.make("child-stop"),
         threadId: childThreadId,
         runId: childRun.id,
-        holdQueue: true,
       });
       yield* settle;
 
@@ -572,6 +571,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       // Discarding the held message leaves the stopped run as the task's result.
       yield* orchestrator.dispatch({
         type: "queued-run.cancel",
+        expectedRevision: 0,
         commandId: CommandId.make("child-discard"),
         threadId: childThreadId,
         runId: child.runs[1]!.id,

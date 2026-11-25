@@ -317,6 +317,7 @@ export function compactBeforeSendTokens(input: {
     !provider.slashCommands.some((command) => command.name === "compact") ||
     resolvePendingHandoff(projection, input.selection, input.providers) !== null ||
     projection.runtimeRequests.some((request) => request.status === "pending") ||
+    projection.thread.queuePause?.hold != null ||
     projection.runs.some((run) => run.status === "queued" && run.queueHeld === true) ||
     (!input.visibleTurnItems.some(
       ({ item }) =>

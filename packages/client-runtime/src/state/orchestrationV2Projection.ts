@@ -293,7 +293,14 @@ export function applyOrchestrationV2ProjectionEvent(
   const partialTimeline = options?.partialTimeline === true;
   const latestLocalTurnOrdinal = options?.latestLocalTurnOrdinal;
   const base = { ...projection, updatedAt: event.occurredAt };
+  const { queuePause } = projection.thread;
+  const queuePauseField = queuePause === undefined ? {} : { queuePause };
   switch (event.type) {
+    case "thread.queue-pause-updated":
+      return {
+        ...base,
+        thread: { ...projection.thread, queuePause: event.payload, updatedAt: event.occurredAt },
+      };
     case "thread.pull-request-link-updated":
       return {
         ...base,
@@ -319,12 +326,12 @@ export function applyOrchestrationV2ProjectionEvent(
     case "thread.interaction-mode-updated":
     case "thread.model-selection-updated":
     case "thread.provider-switched":
-      return { ...base, thread: event.payload };
+      return { ...base, thread: { ...event.payload, ...queuePauseField } };
     // Visited tracking and tags are not activity: skip the updatedAt bump.
     case "thread.visited":
     case "thread.tags-updated":
     case "thread.marked-unread":
-      return { ...projection, thread: event.payload };
+      return { ...projection, thread: { ...event.payload, ...queuePauseField } };
     case "thread.visit-recorded":
       return {
         ...projection,

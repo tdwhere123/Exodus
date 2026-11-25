@@ -228,25 +228,24 @@ export function makeShellQueries(deps: {
           latestRunCompletedAt = decodeNullableTimestamp(row.blocking_run_completed_at);
         }
       }
-      const pendingBackgroundTasks = [
-        ...derivePendingBackgroundWork({
-          latestRun:
-            latestRunId === null || latestRunStatus === "idle"
-              ? null
-              : {
-                  id: latestRunId,
-                  ordinal: 0,
-                  status: latestRunStatus,
-                },
-          providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
-          turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
-          activeProviderThreadId: thread.activeProviderThreadId,
-          hasActiveRun: row.active_run_id !== null,
-          pullRequests: thread.pullRequests,
-        }),
-      ];
+      const pendingBackgroundTasks = derivePendingBackgroundWork({
+        latestRun:
+          latestRunId === null || latestRunStatus === "idle"
+            ? null
+            : {
+                id: latestRunId,
+                ordinal: 0,
+                status: latestRunStatus,
+              },
+        providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
+        turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
+        activeProviderThreadId: thread.activeProviderThreadId,
+        hasActiveRun: row.active_run_id !== null,
+        pullRequests: thread.pullRequests,
+      });
       return {
         thread,
+        ...(row.paused_queued_count == null ? {} : { pausedQueuedCount: row.paused_queued_count }),
         latestRunId,
         latestRunStatus,
         latestRunRequestedAt,
@@ -294,7 +293,6 @@ export function makeShellQueries(deps: {
         itemCountByRunId: itemCountsByThreadId.get(ThreadId.make(row.thread_id)) ?? new Map(),
       } satisfies ShellThreadState;
     });
-
   const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
     options: ShellSnapshotOptions | undefined,
   ) {

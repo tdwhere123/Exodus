@@ -122,7 +122,6 @@ import {
   getQueuedRunEdit,
   queuedEditDraftKey,
   removeQueuedRunEditAttachment,
-  resolveQueuedEditPayload,
   startQueuedRunEditSave,
   useQueuedRunEdit,
 } from "./queued-run-edit";
@@ -510,25 +509,18 @@ export function useThreadComposerState(input: {
     if (edit === null) return;
     const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, edit.runId));
     const text = draft.text.trim();
-    if (
-      text.length === 0 &&
-      edit.existingAttachments.length === 0 &&
-      draft.attachments.length === 0
-    ) {
+    if (text.length === 0) {
       Dialog.alert(m(msg("Add a message")), m(msg("A queued message cannot be left empty.")));
       return;
     }
     if (
-      edit.existingAttachments.length + draft.attachments.length >
-      PROVIDER_SEND_TURN_MAX_ATTACHMENTS
+      edit.existingAttachments.length > 0 ||
+      draft.attachments.length > 0 ||
+      (draft.context?.records.length ?? 0) > 0
     ) {
       Dialog.alert(
-        m(msg("Too many attachments")),
-        m(
-          msg("Remove attachments until there are at most {max}.", {
-            max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-          }),
-        ),
+        m(msg("Could not save the queued message")),
+        m(msg("Queued messages can only be edited as plain text.")),
       );
       return;
     }
@@ -549,52 +541,13 @@ export function useThreadComposerState(input: {
     if (finishSave === null) return;
     savingQueuedEditRef.current = true;
     setIsSavingQueuedEdit(true);
-    const capabilities = selectedEnvironmentRuntime?.serverConfig?.environment.capabilities;
-    const prepared = await settlePromise(() =>
-      Effect.runPromise(
-        prepareTurnAttachments({
-          environmentId: thread.environmentId,
-          attachments: draft.attachments,
-          supportsImageUploads: capabilities !== undefined,
-          uploadAttachment: (attachment) =>
-            uploadComposerAttachmentShared(thread.environmentId, attachment),
-        }),
-      ),
-    );
-    if (AsyncResult.isFailure(prepared)) {
-      savingQueuedEditRef.current = false;
-      setIsSavingQueuedEdit(false);
-      finishSave(false);
-      const error = squashAtomCommandFailure(prepared);
-      Dialog.alert(
-        m(msg("Could not save the queued message")),
-        errorDisplayMessage(error, m) ?? m(msg("Your edit is still in the composer.")),
-      );
-      return;
-    }
-    if (prepared.value.status !== "ready") {
-      savingQueuedEditRef.current = false;
-      setIsSavingQueuedEdit(false);
-      finishSave(false);
-      return;
-    }
-    const payload = resolveQueuedEditPayload({
-      edit,
-      draftContext: draft.context,
-      draftAttachments: draft.attachments,
-      uploaded: prepared.value.attachments,
-    });
     const result = await editQueuedRun({
       environmentId: thread.environmentId,
       input: {
         threadId: thread.id,
         runId: edit.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
-        edit: {
-          messageId: edit.messageId,
-          attachments: payload.attachments,
-          ...(payload.context ? { context: payload.context } : {}),
-        },
+        expectedRevision: edit.expectedRevision,
+        text,
       },
     });
     savingQueuedEditRef.current = false;

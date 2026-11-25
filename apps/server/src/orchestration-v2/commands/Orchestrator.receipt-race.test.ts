@@ -9,6 +9,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  RunAttemptId,
   TurnItemId,
 } from "@exodus/contracts";
 import { CodexProviderCapabilitiesV2 } from "../testkit/testProviderCapabilities.ts";
@@ -80,6 +81,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
     text: string,
     dispatchMode: "start_immediately" | "queue_after_active",
     selection?: typeof modelSelection,
+    heldQueueDisposition?: "resume_then_send" | "clear_and_send",
   ) =>
     orchestrator.dispatch({
       type: "message.dispatch",
@@ -89,6 +91,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
       text,
       attachments: [],
       ...(selection === undefined ? {} : { modelSelection: selection }),
+      ...(heldQueueDisposition === undefined ? {} : { heldQueueDisposition }),
       dispatchMode: { type: dispatchMode },
       createdBy: "user",
       creationSource: "web",
@@ -408,8 +411,14 @@ it.effect.each(["queued-run.start", "queue.resume"] as const)(
 
 it.effect("a selected-run receipt only replays for the run selected at acceptance", () =>
   Effect.gen(function* () {
-    const { threadId, orchestrator, projections, readRuns, sibling, selected } =
-      yield* makeHeldQueue();
+    const {
+      threadId,
+      orchestrator,
+      projections,
+      readRuns,
+      sibling: selected,
+      selected: sibling,
+    } = yield* makeHeldQueue();
     const command = {
       type: "queued-run.start",
       commandId: CommandId.make("start:receipt-queue"),
@@ -424,7 +433,7 @@ it.effect("a selected-run receipt only replays for the run selected at acceptanc
     assert.ok(waiting);
     assert.equal(started.status, "starting");
     assert.equal(waiting.status, "queued");
-    assert.equal(waiting.queueHeld, false);
+    assert.equal(waiting.queueHeld, true);
     assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
 
     // Model a later stop and hold without a run-end reaction advancing the queue.
@@ -713,4 +722,150 @@ it.effect(
       assert.deepEqual(yield* readRuns, before);
       assert.equal(yield* eventSink.latestSequence(), sequence);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([0, 2] as const)(
+  "persists a user stop with %s retained items across receipt replay",
+  (count) =>
+    Effect.gen(function* () {
+      const { threadId, orchestrator, projections, send, readRun, readRuns } =
+        yield* makeQueueThread();
+      yield* send("target", "start_immediately");
+      for (let index = 0; index < count; index++) {
+        yield* send(`retained ${index}`, "queue_after_active");
+      }
+      const run = yield* readRun("target");
+      assert.isNotNull(run.activeAttemptId);
+      const stop = {
+        type: "run.interrupt" as const,
+        commandId: CommandId.make("stop:queue"),
+        threadId,
+        runId: run.id,
+        expectedVersion: run.activeAttemptId,
+      };
+      const stale = yield* orchestrator
+        .dispatch({
+          ...stop,
+          commandId: CommandId.make("stop:stale"),
+          expectedVersion: RunAttemptId.make("attempt:stale"),
+        })
+        .pipe(Effect.flip);
+      assert.match(String(stale.cause), /version conflict/);
+      assert.isUndefined((yield* projections.getThread(threadId)).queuePause);
+      const accepted = yield* orchestrator.dispatch(stop);
+      const shell = yield* projections.getThreadShell(threadId);
+      assert.equal(shell?.pausedQueuedCount, count);
+      assert.equal(shell?.queuePause?.hold?.interruptCommandId, stop.commandId);
+      const queuedBefore = yield* readRuns;
+      yield* send("missing disposition", "start_immediately").pipe(Effect.flip);
+      assert.deepEqual(yield* readRuns, queuedBefore);
+      assert.deepEqual(yield* orchestrator.dispatch(stop), { ...accepted, replayed: true });
+      assert.deepEqual(yield* projections.getThreadShell(threadId), shell);
+      const choice = count === 0 ? "clear_and_send" : "resume_then_send";
+      const resumed = yield* send("new", "start_immediately", undefined, choice);
+      assert.equal((yield* projections.getThread(threadId)).queuePause?.hold, null);
+      assert.deepEqual(yield* send("new", "start_immediately", undefined, choice), {
+        ...resumed,
+        replayed: true,
+      });
+      assert.equal((yield* readRun("new")).status, count === 0 ? "starting" : "queued");
+      if (count > 0) {
+        assert.equal((yield* readRun("retained 0")).status, "starting");
+        assert.equal((yield* readRun("retained 1")).status, "queued");
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("clear and send cancels retained runs in the send receipt", () =>
+  Effect.gen(function* () {
+    const { threadId, orchestrator, send, readRun } = yield* makeQueueThread();
+    yield* send("target", "start_immediately");
+    yield* send("retained", "queue_after_active");
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      threadId,
+      commandId: CommandId.make("stop:clear"),
+      runId: (yield* readRun("target")).id,
+    });
+    const receipt = yield* send("replacement", "start_immediately", undefined, "clear_and_send");
+    assert.equal((yield* readRun("retained")).status, "cancelled");
+    assert.equal((yield* readRun("replacement")).status, "starting");
+    assert.isTrue(
+      receipt.storedEvents.some(({ event }) => event.type === "thread.queue-pause-updated"),
+    );
+    assert.isTrue(
+      receipt.storedEvents.some(
+        ({ event }) => event.type === "run.updated" && event.payload.status === "cancelled",
+      ),
+    );
+    assert.isTrue(receipt.storedEvents.some(({ event }) => event.type === "run.created"));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("serializes a queued edit and cancel against the claim of the same item", () =>
+  Effect.gen(function* () {
+    const { threadId, orchestrator, send, readRun, completeRun } = yield* makeQueueThread();
+    yield* send("blocker", "start_immediately");
+    yield* send("queued item", "queue_after_active");
+    const queued = yield* readRun("queued item");
+    const edit = {
+      type: "queued-run.edit",
+      threadId,
+      runId: queued.id,
+      expectedRevision: 0,
+      commandId: CommandId.make("edit:queue"),
+      text: "Edited",
+    } as const;
+    const accepted = yield* orchestrator.dispatch(edit);
+    assert.equal((yield* readRun("queued item")).queueRevision, 1);
+    const staleCancel = yield* orchestrator
+      .dispatch({
+        type: "queued-run.cancel",
+        threadId,
+        runId: queued.id,
+        expectedRevision: 0,
+        commandId: CommandId.make("cancel:stale"),
+      })
+      .pipe(Effect.flip);
+    assert.match(String(staleCancel.cause), /revision or status conflict/);
+    yield* completeRun(yield* readRun("blocker"));
+    const claim = {
+      type: "queued-run.start",
+      threadId,
+      runId: queued.id,
+      commandId: CommandId.make("claim:queue"),
+    } as const;
+    const [claimed, racedEdit] = yield* Effect.all(
+      [
+        orchestrator.dispatch(claim),
+        orchestrator
+          .dispatch({
+            ...edit,
+            commandId: CommandId.make("edit:race"),
+            expectedRevision: 1,
+            text: "Raced",
+          })
+          .pipe(Effect.result),
+      ],
+      { concurrency: 2 },
+    );
+    assert.isAbove(claimed.sequence, accepted.sequence);
+    const current = yield* readRun("queued item");
+    assert.equal(current.status, "starting");
+    assert.isAbove(current.queueRevision ?? 0, 1);
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const text = projection.messages.find((message) => message.id === queued.userMessageId)?.text;
+    assert.equal(text, racedEdit._tag === "Success" ? "Raced" : "Edited");
+    const cancelClaimed = yield* orchestrator
+      .dispatch({
+        type: "queued-run.cancel",
+        threadId,
+        runId: queued.id,
+        expectedRevision: current.queueRevision ?? 0,
+        commandId: CommandId.make("cancel:claimed"),
+      })
+      .pipe(Effect.flip);
+    assert.match(String(cancelClaimed.cause), /revision or status conflict/);
+    assert.deepEqual(yield* orchestrator.dispatch(edit), { ...accepted, replayed: true });
+  }).pipe(Effect.provide(layerTest)),
 );

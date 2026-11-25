@@ -33,6 +33,7 @@ export interface OrchestratorV2DispatchResult {
 }
 
 export interface CancelUnsettledEffectsSpec {
+  readonly runId?: RunId;
   readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
   readonly reason: string;
 }
@@ -124,7 +125,8 @@ export function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId
     case "queued-message.promote-to-steer":
     case "queued-run.start":
     case "queue.resume":
-    case "queued-run.reorder":
+    case "queue.clear":
+    case "queue.reconcile-steer-clear":
     case "queued-run.cancel":
     case "queued-run.edit":
     case "runtime-request.respond":
@@ -293,6 +295,7 @@ export function shouldFlushQueueBeforeMessageDispatch(
 ): command is Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }> {
   return (
     command.type === "message.dispatch" &&
+    command.heldQueueDisposition === undefined &&
     command.restartContinuationOfRunId === undefined &&
     command.steerFollowUpOfRunId === undefined &&
     (command.dispatchMode.type === "start_immediately" ||

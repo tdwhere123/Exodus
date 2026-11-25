@@ -407,8 +407,7 @@ export const makeDelegation = ({
           (run.delegatedTaskId !== input.taskId && run.id !== current.childRunId)
         )
           continue;
-        // Stop preserves the queue for Resume. Cancelling a task must also
-        // remove that task's queued turn, including a previously held one.
+        // Cancel queued work owned by the task after its child stops.
         yield* threadManagement
           .dispatch({
             type: "queued-run.cancel",
@@ -419,6 +418,7 @@ export const makeDelegation = ({
             }),
             threadId: childThreadId,
             runId: run.id,
+            expectedRevision: run.queueRevision ?? 0,
           })
           .pipe(Effect.mapError(threadManagementFailure));
       }

@@ -48,6 +48,26 @@ import {
   OrchestrationV2WorkflowOrigin,
 } from "./v2Primitives.ts";
 
+export const OrchestrationV2QueuePause = Schema.Struct({
+  version: PositiveInt,
+  hold: Schema.NullOr(
+    Schema.Struct({
+      reason: Schema.Literal("user_stop"),
+      runId: RunId,
+      interruptCommandId: CommandId,
+      steerClear: Schema.Union([
+        Schema.Struct({ status: Schema.Literal("pending"), messageIds: Schema.Array(MessageId) }),
+        Schema.Struct({ status: Schema.Literal("returning"), messageIds: Schema.Array(MessageId) }),
+        Schema.Struct({
+          status: Schema.Literal("reconciled"),
+          messageIds: Schema.Array(MessageId),
+        }),
+      ]),
+    }),
+  ),
+});
+export type OrchestrationV2QueuePause = typeof OrchestrationV2QueuePause.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -95,6 +115,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  queuePause: Schema.optionalKey(OrchestrationV2QueuePause),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -303,6 +324,17 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   ),
 });
 export type OrchestrationV2ConversationMessage = typeof OrchestrationV2ConversationMessage.Type;
+
+export function isPlainTextQueuedMessage(message: OrchestrationV2ConversationMessage | undefined) {
+  return (
+    message?.role === "user" &&
+    message.attachments.length === 0 &&
+    (message.context?.records.length ?? 0) === 0 &&
+    message.delegatedCompletion === undefined &&
+    message.notification === undefined &&
+    message.workflowScript !== true
+  );
+}
 
 export const OrchestrationV2PlanStep = Schema.Struct({
   id: TrimmedNonEmptyString,

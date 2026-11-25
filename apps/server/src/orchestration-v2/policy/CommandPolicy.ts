@@ -178,16 +178,14 @@ export function followUpOwnerRun(
 }
 
 /** A provider that cannot restart its turn for new input runs a provider switch after the turn. */
-export function providerSwitchWaitsForTurn(
-  turns: OrchestrationV2ProviderCapabilities["turns"],
-): boolean {
+function providerSwitchWaitsForTurn(turns: OrchestrationV2ProviderCapabilities["turns"]): boolean {
   return (
     turns.supportsQueuedMessages &&
     !(turns.supportsInterrupt && turns.supportsSteeringByInterruptRestart)
   );
 }
 
-export function providerTurnCapabilities(
+function providerTurnCapabilities(
   projection: OrchestrationV2ThreadProjection,
   run: OrchestrationV2Run,
 ) {

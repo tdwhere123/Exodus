@@ -196,6 +196,7 @@ export function makeSteerDispatch({
         cause: `Target run ${input.targetRunId} was not found.`,
       });
     }
+    const modelSelection = input.forceRestart ? input.modelSelection : targetRun.modelSelection;
     yield* ensureSteeringMessage(input.command, input);
     // An explicit restart already gives up the turn, so only steering holds commands back.
     if (!input.forceRestart && isSlashCommand(input)) {
@@ -279,16 +280,15 @@ export function makeSteerDispatch({
     const session = sessionOption.value;
     const now = yield* DateTime.now;
     const emitEvent = emitCommandEvent(idAllocator, input.events, input.command);
-    const selectionChanged = !modelSelectionsEqual(targetRun.modelSelection, input.modelSelection);
-    const providerInstanceChanged =
-      targetRun.providerInstanceId !== input.modelSelection.instanceId;
+    const selectionChanged = !modelSelectionsEqual(targetRun.modelSelection, modelSelection);
+    const providerInstanceChanged = targetRun.providerInstanceId !== modelSelection.instanceId;
     const selectionTransition =
       selectionChanged && !providerInstanceChanged
         ? yield* providerAdapters.get(targetRun.providerInstanceId).pipe(
             Effect.flatMap((adapter) =>
               adapter.planSelectionTransition({
                 current: targetRun.modelSelection,
-                target: input.modelSelection,
+                target: modelSelection,
                 sessionCapabilities: session.providerSession.capabilities,
               }),
             ),
@@ -370,29 +370,6 @@ export function makeSteerDispatch({
     );
 
     if (steeringPolicy === "active_steering") {
-      const instanceChanged =
-        input.projection.thread.providerInstanceId !== input.modelSelection.instanceId;
-      // Only a user's steer carries the picker's selection; the adapter applies it to the live turn.
-      const steerCarriesSelection =
-        input.delegatedCompletion === undefined && input.notification === undefined;
-      if (
-        steerCarriesSelection &&
-        (instanceChanged ||
-          !modelSelectionsEqual(input.projection.thread.modelSelection, input.modelSelection))
-      ) {
-        yield* emitEvent({
-          type: instanceChanged ? "thread.provider-switched" : "thread.model-selection-updated",
-          threadId: input.command.threadId,
-          providerInstanceId: input.modelSelection.instanceId,
-          occurredAt: now,
-          payload: {
-            ...input.projection.thread,
-            providerInstanceId: input.modelSelection.instanceId,
-            modelSelection: input.modelSelection,
-            updatedAt: now,
-          },
-        });
-      }
       yield* appendSteeringMessage({
         runId: targetRun.id,
         nodeId: rootNodeId,
@@ -412,11 +389,6 @@ export function makeSteerDispatch({
             providerThreadId: providerThread.id,
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
-            ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
-            steerFollowUpAfterRunOrdinal: Math.max(
-              0,
-              ...input.projection.runs.map((run) => run.ordinal),
-            ),
           },
         } satisfies PendingOrchestrationEffectV2,
       ]);
@@ -461,7 +433,7 @@ export function makeSteerDispatch({
             ...input.projection,
             thread: { ...input.projection.thread, modelSelection: targetRun.modelSelection },
           },
-          targetModelSelection: input.modelSelection,
+          targetModelSelection: modelSelection,
         })
         .pipe(mapDispatchError(input.command))).transition.type === "restart_and_resume";
     const requiresProviderThreadHandoff =
@@ -470,12 +442,12 @@ export function makeSteerDispatch({
     const requiresProviderSessionRestart =
       canResumeAcrossInstances || selectionTransition?.type === "restart_session";
     if (requiresProviderThreadHandoff) {
-      const targetAdapter = yield* providerAdapters.get(input.modelSelection.instanceId).pipe(
+      const targetAdapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestratorProviderAdapterError({
               commandId: input.command.commandId,
-              providerInstanceId: input.modelSelection.instanceId,
+              providerInstanceId: modelSelection.instanceId,
               cause,
             }),
         ),
@@ -485,7 +457,7 @@ export function makeSteerDispatch({
           (cause) =>
             new OrchestratorProviderAdapterError({
               commandId: input.command.commandId,
-              providerInstanceId: input.modelSelection.instanceId,
+              providerInstanceId: modelSelection.instanceId,
               cause,
             }),
         ),
@@ -494,21 +466,21 @@ export function makeSteerDispatch({
         commandPolicy.ensureContextHandoff({
           commandId: input.command.commandId,
           threadId: input.command.threadId,
-          providerInstanceId: input.modelSelection.instanceId,
+          providerInstanceId: modelSelection.instanceId,
           capabilities: targetCapabilities,
           strategy: "full_thread_summary",
         }),
       );
       const existingTargetProviderThread = rootProviderThreadsForProvider(
         input.projection,
-        input.modelSelection.instanceId,
+        modelSelection.instanceId,
       ).find((candidate) => candidate.id !== providerThread.id);
       const targetProviderSessionId =
         existingTargetProviderThread?.providerSessionId ??
         (yield* mapDispatchError(input.command)(
           providerSessionIdFor({
             adapter: targetAdapter,
-            providerInstanceId: input.modelSelection.instanceId,
+            providerInstanceId: modelSelection.instanceId,
             threadId: input.command.threadId,
           }),
         ));
@@ -520,7 +492,7 @@ export function makeSteerDispatch({
                 nativeThreadId: `pending:${targetRun.id}:attempt:${attemptOrdinal}`,
               }),
               driver: targetAdapter.driver,
-              providerInstanceId: input.modelSelection.instanceId,
+              providerInstanceId: modelSelection.instanceId,
               providerSessionId: targetProviderSessionId,
               appThreadId: input.command.threadId,
               ownerNodeId: null,
@@ -556,7 +528,7 @@ export function makeSteerDispatch({
           fromProviderThreadIds: [providerThread.id],
           toProviderThreadId: targetProviderThreadBase.id,
           fromProviderInstanceId: targetRun.providerInstanceId,
-          toProviderInstanceId: input.modelSelection.instanceId,
+          toProviderInstanceId: modelSelection.instanceId,
           coveredRunOrdinals: { from: Math.max(1, contextBoundary), to: targetRun.ordinal },
           strategy: "full_thread_summary",
           items: yield* readHandoffItems(
@@ -585,7 +557,7 @@ export function makeSteerDispatch({
         sourcePoint: contextSourcePointForRun(input.projection, targetRun),
         basePoint: null,
         sourceProviderInstanceId: targetRun.providerInstanceId,
-        targetProviderInstanceId: input.modelSelection.instanceId,
+        targetProviderInstanceId: modelSelection.instanceId,
         targetRunId: targetRun.id,
         status: "consumed",
         resolution: {
@@ -602,13 +574,13 @@ export function makeSteerDispatch({
     } else if (requiresProviderSessionRestart) {
       const nextProviderSessionId = yield* mapDispatchError(input.command)(
         idAllocator.allocate.providerSession({
-          providerInstanceId: input.modelSelection.instanceId,
+          providerInstanceId: modelSelection.instanceId,
           threadId: input.command.threadId,
         }),
       );
       restartProviderThread = {
         ...providerThread,
-        providerInstanceId: input.modelSelection.instanceId,
+        providerInstanceId: modelSelection.instanceId,
         providerSessionId: nextProviderSessionId,
         status: "not_loaded",
         updatedAt: now,
@@ -619,7 +591,7 @@ export function makeSteerDispatch({
       };
     }
     const resolvedRuntimePolicy = yield* runtimePolicy
-      .resolve({ thread: input.projection.thread, modelSelection: input.modelSelection })
+      .resolve({ thread: input.projection.thread, modelSelection: modelSelection })
       .pipe(mapDispatchError(input.command));
     const checkpointScope = yield* checkpointService
       .prepareRootRunScope({
@@ -641,7 +613,7 @@ export function makeSteerDispatch({
       rootNodeId,
       currentAttempt,
       currentRootNode,
-      modelSelection: input.modelSelection,
+      modelSelection: modelSelection,
       messageId: input.messageId,
       now,
       selectionChanged,
@@ -674,7 +646,7 @@ export function makeSteerDispatch({
           runId: targetRun.id,
           nextRootNodeId,
           providerThreadId: restartProviderThread.id,
-          modelSelection: input.modelSelection,
+          modelSelection: modelSelection,
           restartHandoff,
           runs: input.projection.runs,
           steeringOrdinal,
@@ -691,9 +663,9 @@ export function makeSteerDispatch({
       nodeId: nextRootNodeId,
       providerTurnId: null,
       providerThreadId: restartProviderThread.id,
-      providerInstanceId: input.modelSelection.instanceId,
+      providerInstanceId: modelSelection.instanceId,
       // Measured on the pre-restart projection, so the rewritten run is not its own baseline.
-      ...(restartHandoff === null ? modelSwitchSince(input.projection, input.modelSelection) : {}),
+      ...(restartHandoff === null ? modelSwitchSince(input.projection, modelSelection) : {}),
       ordinal: restartHandoff === null ? steeringOrdinal : steeringOrdinal + 1,
     });
     const interruptedAttemptId = targetRun.activeAttemptId;

@@ -226,7 +226,7 @@ describe("thread workflows", () => {
     },
   );
 
-  it("offers to skip a running compaction even when the provider cannot steer", () => {
+  it("leaves queued messages in place during compaction", () => {
     const state = deriveThreadQueueWorkflowState({
       thread: { id: "thread", activeProviderThreadId: null },
       runs: [
@@ -242,8 +242,7 @@ describe("thread workflows", () => {
       providerSessions: [],
     } as never);
 
-    expect(state.canPromoteToSteer).toBe(true);
-    expect(state.promoteSkipsCompaction).toBe(true);
+    expect(state.canPromoteToSteer).toBe(false);
   });
 
   it("keeps held messages visible and clears the hold when they leave the queue", () => {
@@ -357,7 +356,7 @@ describe("thread workflows", () => {
   });
 
   it.each(["preparing", "starting", "waiting"] as const)(
-    "defers steering during setup and blocks it while waiting (%s)",
+    "offers promotion only once the active turn is running (%s)",
     (status) => {
       const state = deriveThreadQueueWorkflowState({
         thread: { id: "thread", activeProviderThreadId: "provider-thread" },
@@ -395,7 +394,7 @@ describe("thread workflows", () => {
         ],
       } as never);
 
-      expect(state.canPromoteToSteer).toBe(status !== "waiting");
+      expect(state.canPromoteToSteer).toBe(false);
     },
   );
 

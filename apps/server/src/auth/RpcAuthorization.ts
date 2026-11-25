@@ -266,10 +266,6 @@ const requiredScopesForSettingsUpdate = (payload: unknown) => {
 const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 
-/**
- * A queued edit that omits `attachments` keeps the queued ones, which a payload cannot show;
- * ThreadMessageIntake.dispatchCommand decides that case.
- */
 const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean => {
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
     const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
@@ -281,10 +277,7 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
     case "message.dispatch":
       return isProviderSignOutPrompt(command);
     case "queued-run.edit":
-      return (
-        command.attachments !== undefined &&
-        isProviderSignOutPrompt({ text: command.text, attachments: command.attachments })
-      );
+      return isProviderSignOutPrompt({ text: command.text, attachments: [] });
     case "delegated_task.request":
       return isProviderSignOutPrompt({ text: command.task, attachments: [] });
     default:

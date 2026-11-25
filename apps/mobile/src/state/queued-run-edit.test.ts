@@ -4,14 +4,7 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   restoreAttachmentOnlyBootstrapPrompt,
 } from "@exodus/shared/composerContextReferences";
-import {
-  ChatAttachmentId,
-  ComposerContextId,
-  MessageId,
-  RunId,
-  type ChatAttachment,
-  type OrchestrationMessageContext,
-} from "@exodus/contracts";
+import { ChatAttachmentId, MessageId, RunId, type ChatAttachment } from "@exodus/contracts";
 
 import { appAtomRegistry } from "./atom-registry";
 import {
@@ -20,7 +13,6 @@ import {
   getQueuedRunEdit,
   queuedEditDraftKey,
   removeQueuedRunEditAttachment,
-  resolveQueuedEditPayload,
   type QueuedRunEdit,
 } from "./queued-run-edit";
 import { threadComposerErrorsAtom } from "./thread-composer-error";
@@ -57,63 +49,10 @@ function edit(attachments: ReadonlyArray<ChatAttachment>): QueuedRunEdit {
     runId: RunId.make("run-1"),
     messageId: MessageId.make("message-1"),
     originalText: "original",
+    expectedRevision: 0,
     existingAttachments: attachments,
   };
 }
-
-function context(attachmentIds: ReadonlyArray<string>): OrchestrationMessageContext {
-  return {
-    version: 1,
-    records: attachmentIds.map((attachmentId, index) => ({
-      version: 1,
-      kind: "image",
-      contextId: ComposerContextId.make(`ctx-${index}`),
-      label: `${attachmentId}.png`,
-      attachmentId,
-      name: `${attachmentId}.png`,
-      mimeType: "image/png",
-      sizeBytes: 10,
-    })),
-  };
-}
-
-describe("resolveQueuedEditPayload", () => {
-  it("resends the kept server attachments ahead of the newly uploaded ones", () => {
-    const payload = resolveQueuedEditPayload({
-      edit: edit([image("kept")]),
-      draftContext: undefined,
-      draftAttachments: [{ id: "draft-1" }],
-      uploaded: [image("uploaded")],
-    });
-
-    expect(payload.attachments.map((attachment) => attachment.id)).toEqual(["kept", "uploaded"]);
-  });
-
-  it("rebinds context records from the draft's ids to the uploaded ones", () => {
-    const payload = resolveQueuedEditPayload({
-      edit: edit([]),
-      draftContext: context(["draft-1"]),
-      draftAttachments: [{ id: "draft-1" }],
-      uploaded: [image("uploaded")],
-    });
-
-    expect(payload.context?.records).toEqual([
-      expect.objectContaining({ attachmentId: "uploaded" }),
-    ]);
-  });
-
-  it("drops the record of an attachment the user removed", () => {
-    const payload = resolveQueuedEditPayload({
-      edit: edit([image("kept")]),
-      draftContext: context(["kept", "gone"]),
-      draftAttachments: [],
-      uploaded: [],
-    });
-
-    expect(payload.attachments.map((attachment) => attachment.id)).toEqual(["kept"]);
-    expect(payload.context?.records).toEqual([expect.objectContaining({ attachmentId: "kept" })]);
-  });
-});
 
 describe("beginQueuedRunEdit", () => {
   it.each(["", "Ultrathink:\n"])(

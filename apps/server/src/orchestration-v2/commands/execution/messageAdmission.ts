@@ -25,8 +25,6 @@ import {
   goalCommandStopsActiveRun,
   isActiveRun,
   isNativeMaintenanceCommand,
-  providerSwitchWaitsForTurn,
-  providerTurnCapabilities,
 } from "../../policy/CommandPolicy.ts";
 import {
   cancelledBeforeStart,
@@ -52,6 +50,7 @@ import {
   type MessageDispatchCommand,
   resolveInitialMessageDispatchMode,
 } from "./messageDispatchPlanning.ts";
+import { ReturningUserStopSteer } from "../steerClear.ts";
 import { ensureSteeringMessage, type makeSteerDispatch } from "./steerDispatch.ts";
 
 import type { makeQueuedRunStart } from "./queuedRunStart.ts";
@@ -105,9 +104,7 @@ export function makeMessageAdmission({
     command: MessageDispatchCommand,
     events: CommandDispatchContext["events"],
   ) {
-    // A compacted thread reads every run, but attempts, nodes, messages, provider turns and prompts
-    // only for its recent runs and the runs this command names. An idle compaction reads in full:
-    // its busy check below looks for a delegated result's message under any old run.
+    // An idle compaction reads in full to check delegated results from older runs.
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
@@ -137,7 +134,8 @@ export function makeMessageAdmission({
         ) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
-        (yield* stopReachedRun(command, command.threadId, source.id))
+        ((yield* ReturningUserStopSteer) === undefined &&
+          (yield* stopReachedRun(command, command.threadId, source.id)))
       ) {
         yield* emit(
           events,
@@ -318,10 +316,7 @@ export function makeMessageAdmission({
         ? null
         : parsedGoalCommand;
     let dispatchMode = resolveInitialMessageDispatchMode(projection, command, goalCommand !== null);
-    // Stop leaves the run reading as running until its provider stops. A plain
-    // send in that window queues behind the stopped queue instead of steering
-    // text the agent never receives, and like any user send it releases the
-    // hold; an explicit steer still fails below.
+    // An automatic send waits behind a stopping run. An explicit steer fails.
     if (
       command.deliveryIntent === "auto" &&
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") &&
@@ -389,9 +384,7 @@ export function makeMessageAdmission({
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    let queuedRunStop:
-      | { readonly runId: RunId; readonly reason: string; readonly skipsHeldQueue?: true }
-      | undefined;
+    let queuedRunStop: { readonly runId: RunId; readonly reason: string } | undefined;
     if (goalCommand !== null) {
       // A goal command never joins a running turn. One that starts or ends goal
       // work stops the run and goes first in the queue; the rest wait. A send
@@ -477,30 +470,6 @@ export function makeMessageAdmission({
         taskIds: delivery.taskIds,
       };
     }
-    // A steer that switches provider needs a new turn. A provider that cannot restart its
-    // turn for new input takes it after the turn, like a provider that cannot steer at all.
-    // An explicit steer that Stop reached still fails below.
-    if (dispatchMode.type === "steer_active" && command.modelSelection !== undefined) {
-      const targetRunId = dispatchMode.targetRunId;
-      const target = projection.runs.find((run) => run.id === targetRunId);
-      if (
-        target !== undefined &&
-        isActiveRun(target) &&
-        target.providerInstanceId !== command.modelSelection.instanceId &&
-        !(yield* stopReachedRun(command, command.threadId, target.id))
-      ) {
-        // Before the provider session starts, the adapter's capabilities stand in for its own.
-        const turns =
-          providerTurnCapabilities(projection, target) ??
-          (yield* providerAdapters.get(target.providerInstanceId).pipe(
-            Effect.flatMap((adapter) => adapter.getCapabilities()),
-            mapDispatchError(command),
-          )).turns;
-        if (providerSwitchWaitsForTurn(turns)) {
-          dispatchMode = { type: "queue_after_active" };
-        }
-      }
-    }
     // A provider that can stop a turn but not restart it with new input runs a
     // restart as the next turn: first in the queue, with the running turn stopped.
     if (dispatchMode.type === "restart_active" && !isNativeMaintenanceCommand(command)) {
@@ -523,11 +492,9 @@ export function makeMessageAdmission({
         (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
         !(yield* stopReachedRun(command, command.threadId, target.id))
       ) {
-        // The restart replaces the stopped turn, so an older held queue does not hold it.
         queuedRunStop = {
           runId: target.id,
           reason: "Stopped to send a new message",
-          skipsHeldQueue: true,
         };
         dispatchMode = { type: "queue_after_active" };
       }
