@@ -21,7 +21,10 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { toSafeThreadAttachmentSegment } from "../../attachments/attachmentStore.ts";
+import {
+  createAttachmentId,
+  toSafeThreadAttachmentSegment,
+} from "../../attachments/attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { runMigrations } from "../../persistence/Migrations.ts";
 import {
@@ -32,9 +35,15 @@ import {
   layer as authorizationLayer,
   layerNoScratchProjects,
   mainCaller,
+  otherBotId,
+  otherCaller,
   projectA,
   projectB,
   revokeProject,
+  roomCaller,
+  roomId,
+  seedOtherBot,
+  seedRoomMember,
 } from "../authorization/Authorization.testkit.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import { RichContentService } from "./richContentService.ts";
@@ -237,7 +246,6 @@ it.effect(
         viewId,
         author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
         conversationId: mainCaller.conversationId,
-        projectId: projectA,
         components: [
           sampleTable,
           {
@@ -319,6 +327,17 @@ it.effect(
         });
         expect(mutatedReplay.view.components[3]).toEqual(sampleChecklist);
       }
+
+      // listConversationViews applies the exact same live authorization & source invalidation.
+      const listedViews = yield* service.listConversationViews(mainCaller.conversationId);
+      expect(listedViews).toHaveLength(1);
+      expect(listedViews[0]?.components.map((c) => c.kind)).toEqual([
+        "table",
+        "invalidated",
+        "invalidated",
+        "choice_checklist",
+      ]);
+      expect(JSON.stringify(listedViews[0])).not.toContain("Verified design decision");
     }).pipe(Effect.provide(dbServiceLayer)),
 );
 
@@ -837,4 +856,350 @@ it.effect(
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
     ),
+);
+
+it.effect(
+  "verifies SourceRefs on createView/reviseView, enforces SafeRichUiText title validation, and cleans crash-orphaned private HTML files",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      yield* seedOtherBot();
+      yield* seedRoomMember();
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+        ) VALUES (${roomId}, ${roomCaller.conversationId}, 'Keep Room', ${otherBotId}, NULL, 1, 1, ${timestamp}, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES
+          (${roomId}, ${otherBotId}, 'active', 1, ${timestamp}, NULL, ${timestamp}),
+          (${roomId}, ${botId}, 'active', 1, ${timestamp}, NULL, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+        ) VALUES
+          ('src-ungranted-b', 'project', ${projectB}, 'project_file', ${projectB}, 'secret.md',
+           'user', NULL, 1, 'digest-sec', 'committed', ${timestamp}, NULL),
+          ('src-stale-a', 'project', ${projectA}, 'project_file', ${projectA}, 'notes.md',
+           'user', NULL, 2, 'digest-notes', 'committed', ${timestamp}, NULL)
+      `;
+
+      const service = yield* RichContentService;
+
+      // Unsafe title fails before insert and leaves listConversationViews intact.
+      const badTitleError = yield* Effect.flip(
+        service.createView({
+          viewId: RichViewId.make("view-bad-title"),
+          author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+          conversationId: mainCaller.conversationId,
+          title: "<script>alert(1)</script>",
+          components: [sampleTable],
+        }),
+      );
+      expect(badTitleError).toEqual({ _tag: "invalid_view", reason: "invalid_title" });
+      expect(
+        yield* sql`SELECT view_id FROM exodus_ui_views WHERE view_id = 'view-bad-title'`,
+      ).toEqual([]);
+
+      // Unverified / missing / stale / unauthorized SourceRefs degrade immediately on createView & reviseView.
+      const created = yield* service.createView({
+        viewId: RichViewId.make("view-write-verify"),
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        title: "Verified Header",
+        components: [
+          sampleTable,
+          {
+            kind: "excerpt",
+            componentId: RichComponentId.make("ex-missing"),
+            sourceRef: decodeSourceRevisionRef({ sourceId: "src-does-not-exist", revision: 1 }),
+            author: { kind: "user" },
+            snippet: "Forged missing snippet",
+          },
+          {
+            kind: "excerpt",
+            componentId: RichComponentId.make("ex-stale"),
+            sourceRef: decodeSourceRevisionRef({ sourceId: "src-stale-a", revision: 1 }),
+            author: { kind: "user" },
+            snippet: "Forged stale snippet",
+          },
+          {
+            kind: "artifact_preview",
+            componentId: RichComponentId.make("pr-denied"),
+            title: "Secret preview",
+            sourceRef: decodeSourceRevisionRef({ sourceId: "src-ungranted-b", revision: 1 }),
+            previewMode: "file",
+          },
+        ],
+      });
+      expect(created.degradedComponentIds.map(String)).toEqual([
+        "ex-missing",
+        "ex-stale",
+        "pr-denied",
+      ]);
+      expect(created.view.components.map((c) => c.kind)).toEqual([
+        "table",
+        "invalidated",
+        "invalidated",
+        "invalidated",
+      ]);
+      expect(created.view.components[1]).toMatchObject({
+        kind: "invalidated",
+        reason: "not_found",
+      });
+      expect(created.view.components[2]).toMatchObject({
+        kind: "invalidated",
+        reason: "revision_mismatch",
+      });
+      expect(created.view.components[3]).toMatchObject({
+        kind: "invalidated",
+        reason: "project_grant_revoked",
+      });
+      expect(JSON.stringify(created.view)).not.toContain("Forged missing snippet");
+      expect(JSON.stringify(created.view)).not.toContain("Forged stale snippet");
+
+      const listed = yield* service.listConversationViews(mainCaller.conversationId);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]?.title).toBe("Verified Header");
+
+      const badReviseTitle = yield* Effect.flip(
+        service.reviseView({
+          viewId: RichViewId.make("view-write-verify"),
+          title: "javascript:alert(1)",
+          components: [sampleTable],
+        }),
+      );
+      expect(badReviseTitle).toEqual({ _tag: "invalid_view", reason: "invalid_title" });
+
+      // Crash-orphaned private html_render file (no turn projection row) is cleaned on cleanupForBot.
+      const orphanAttId = createAttachmentId(mainCaller.threadId, "html")!;
+      const roomAttId = createAttachmentId(roomCaller.threadId, "html")!;
+      const otherAttId = createAttachmentId(otherCaller.threadId, "html")!;
+      const orphanPath = path.join(config.attachmentsDir, `${orphanAttId}.html`);
+      const roomPath = path.join(config.attachmentsDir, `${roomAttId}.html`);
+      const otherPath = path.join(config.attachmentsDir, `${otherAttId}.html`);
+      yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+      yield* fs.writeFileString(orphanPath, "<!doctype html><p>orphan</p>");
+      yield* fs.writeFileString(roomPath, "<!doctype html><p>room</p>");
+      yield* fs.writeFileString(otherPath, "<!doctype html><p>other</p>");
+
+      const cleanup = yield* service.cleanupForBot(botId);
+      expect(cleanup.deletedAttachmentThreadIds).toContain(mainCaller.threadId);
+      expect(yield* fs.exists(orphanPath)).toBe(false);
+      expect(yield* fs.exists(roomPath)).toBe(true);
+      expect(yield* fs.exists(otherPath)).toBe(true);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          dbServiceLayer,
+          ServerConfig.layerTest(process.cwd(), { prefix: "exodus-rich-write-orphan-" }),
+        ).pipe(Layer.provideMerge(NodeServices.layer)),
+      ),
+    ),
+);
+
+it.effect(
+  "invalidates project-bound and Room tables on revocation, blocks cross-bot callers, enforces full operation digest, and allows non-shadowed checklists",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      yield* seedOtherBot();
+      yield* seedRoomMember();
+      yield* sql`
+        INSERT INTO exodus_rooms (
+          room_id, conversation_id, name, coordinator_bot_id, project_id, next_seq, revision, created_at, updated_at
+        ) VALUES (${roomId}, ${roomCaller.conversationId}, 'Secure Room', ${otherBotId}, NULL, 1, 1, ${timestamp}, ${timestamp})
+      `;
+      yield* sql`
+        INSERT INTO exodus_room_members (
+          room_id, bot_id, status, revision, joined_at, removed_at, updated_at
+        ) VALUES
+          (${roomId}, ${otherBotId}, 'active', 1, ${timestamp}, NULL, ${timestamp}),
+          (${roomId}, ${botId}, 'active', 1, ${timestamp}, NULL, ${timestamp})
+      `;
+
+      const service = yield* RichContentService;
+
+      // Projectless private view with malformed sibling sharing checklist componentId (P2) + cross-bot denial (P1 #6) + digest identity (P1 #8).
+      const privateViewId = RichViewId.make("view-private-strict");
+      yield* service.createView({
+        viewId: privateViewId,
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        components: [
+          { kind: "jsx_widget", componentId: "choice-main", html: "<script>bad()</script>" },
+          sampleChecklist,
+          {
+            ...sampleChecklist,
+            componentId: RichComponentId.make("choice-second"),
+          },
+        ],
+      });
+
+      const crossBotErr = yield* Effect.flip(
+        service.submitAction({
+          caller: otherCaller,
+          envelope: {
+            channel: "server",
+            actionId: RichActionId.make("act-cross-bot"),
+            viewId: privateViewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId: RichComponentId.make("choice-main"),
+            actionKind: "choice_submit",
+            payload: { selectedOptionIds: ["opt-a"] },
+          },
+        }),
+      );
+      expect(crossBotErr).toMatchObject({
+        _tag: "permission_denied",
+        viewId: privateViewId,
+        reason: "cross_conversation_denied",
+      });
+
+      // Valid checklist action succeeds despite preceding malformed component using the same raw componentId.
+      const actId = RichActionId.make("act-op-identity");
+      const baseEnvelope = {
+        channel: "server" as const,
+        actionId: actId,
+        viewId: privateViewId,
+        sourceVersion: EntityVersion.make(1),
+        componentId: RichComponentId.make("choice-main"),
+        actionKind: "choice_submit" as const,
+        payload: { selectedOptionIds: ["opt-a"] },
+      };
+      const first = yield* service.submitAction({ caller: mainCaller, envelope: baseEnvelope });
+      expect(first.status).toBe("committed");
+
+      // Different componentId with identical actionId & payload -> action_payload_conflict.
+      const diffComponent = yield* Effect.flip(
+        service.submitAction({
+          caller: mainCaller,
+          envelope: {
+            ...baseEnvelope,
+            componentId: RichComponentId.make("choice-second"),
+          },
+        }),
+      );
+      expect(diffComponent._tag).toBe("action_payload_conflict");
+
+      // Different sourceVersion with identical actionId & payload -> action_payload_conflict.
+      yield* service.reviseView({
+        viewId: privateViewId,
+        components: [sampleChecklist],
+      });
+      const diffVersion = yield* Effect.flip(
+        service.submitAction({
+          caller: mainCaller,
+          envelope: {
+            ...baseEnvelope,
+            sourceVersion: EntityVersion.make(2),
+          },
+        }),
+      );
+      expect(diffVersion._tag).toBe("action_payload_conflict");
+
+      // Project-bound inline table invalidates in BOTH replayView and listConversationViews when grant is revoked (P1 #5).
+      const projectTableViewId = RichViewId.make("view-project-table");
+      yield* service.createView({
+        viewId: projectTableViewId,
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        projectId: projectA,
+        components: [sampleTable],
+      });
+      expect((yield* service.replayView({ viewId: projectTableViewId })).kind).toBe("ready");
+
+      yield* revokeProject("revoke-a-table", { projectId: projectA });
+      expect(yield* service.replayView({ viewId: projectTableViewId })).toMatchObject({
+        kind: "invalidated",
+        viewId: projectTableViewId,
+      });
+      const listedAfterRevoke = yield* service.listConversationViews(mainCaller.conversationId);
+      const replayedProjectView = listedAfterRevoke.find((v) => v.viewId === projectTableViewId);
+      expect(replayedProjectView?.status).toBe("invalidated");
+      expect(replayedProjectView?.components).toEqual([]);
+
+      // Room inline table invalidates in BOTH replayView and listConversationViews when Room member is removed (P1 #5).
+      const roomTableViewId = RichViewId.make("view-room-table");
+      yield* service.createView({
+        viewId: roomTableViewId,
+        author: { kind: "bot", botId, originBindingId: roomCaller.bindingId },
+        conversationId: roomCaller.conversationId,
+        roomId,
+        components: [sampleTable],
+      });
+      expect((yield* service.replayView({ viewId: roomTableViewId })).kind).toBe("ready");
+      yield* sql`
+        UPDATE exodus_room_members
+        SET status = 'removed', removed_at = ${timestamp}
+        WHERE room_id = ${roomId} AND bot_id = ${botId}
+      `;
+      expect(yield* service.replayView({ viewId: roomTableViewId })).toMatchObject({
+        kind: "invalidated",
+        viewId: roomTableViewId,
+        reason: "room_membership_denied",
+      });
+      const roomList = yield* service.listConversationViews(roomCaller.conversationId);
+      expect(roomList[0]).toMatchObject({
+        viewId: roomTableViewId,
+        status: "invalidated",
+        components: [],
+      });
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "rejects submitAction atomically and writes 0 receipts when author is deleted prior to receipt commit",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-tx-recheck");
+      yield* service.createView({
+        viewId,
+        author: { kind: "bot", botId, originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        projectId: projectA,
+        components: [sampleChecklist],
+      });
+
+      yield* sql`
+        UPDATE exodus_bots
+        SET lifecycle = 'deleted', deletion_barrier_at = ${timestamp}
+        WHERE bot_id = ${botId}
+      `;
+      const actionId = RichActionId.make("act-tx-deleted");
+      const err = yield* Effect.flip(
+        service.submitAction({
+          envelope: {
+            channel: "server",
+            actionId,
+            viewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId: RichComponentId.make("choice-main"),
+            actionKind: "choice_submit",
+            payload: { selectedOptionIds: ["opt-a"] },
+          },
+        }),
+      );
+      expect(err).toEqual({
+        _tag: "view_invalidated",
+        viewId,
+        reason: "author_bot_deleted",
+      });
+      const receipts = yield* sql<{ readonly actionId: string }>`
+        SELECT action_id AS actionId FROM exodus_ui_action_receipts WHERE action_id = ${actionId}
+      `;
+      expect(receipts).toEqual([]);
+    }).pipe(Effect.provide(dbServiceLayer)),
 );

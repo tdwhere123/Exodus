@@ -25,7 +25,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { threadHtmlRenderAttachmentIds } from "../../attachments/attachmentStore.ts";
+import {
+  threadHtmlRenderAttachmentIds,
+  toSafeThreadAttachmentSegment,
+} from "../../attachments/attachmentStore.ts";
 
 const decodeViewRecord = Schema.decodeUnknownSync(RichViewRecord);
 const encodePersistedComponentsJson = Schema.encodeSync(
@@ -598,4 +601,38 @@ export const findHtmlRenderAttachmentIdsForThreads = Effect.fn(
   }
 
   return byThread;
+});
+
+export const findProtectedAttachmentIdsForThreadSegments = Effect.fn(
+  "RichContentStore.findProtectedAttachmentIdsForThreadSegments",
+)(function* (targetThreadIds: ReadonlyArray<ThreadId>) {
+  if (targetThreadIds.length === 0) return new Set<string>();
+  const targetSet = new Set<string>(targetThreadIds);
+  const targetSegments = new Set<string>();
+  for (const threadId of targetThreadIds) {
+    const segment = toSafeThreadAttachmentSegment(threadId);
+    if (segment !== null) targetSegments.add(segment);
+  }
+  if (targetSegments.size === 0) return new Set<string>();
+
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly threadId: ThreadId }>`
+    SELECT DISTINCT thread_id AS threadId
+    FROM exodus_execution_bindings
+  `;
+  const collidingThreads = rows
+    .map((row) => row.threadId)
+    .filter((threadId) => {
+      if (targetSet.has(threadId)) return false;
+      const segment = toSafeThreadAttachmentSegment(threadId);
+      return segment !== null && targetSegments.has(segment);
+    });
+  if (collidingThreads.length === 0) return new Set<string>();
+
+  const collidingIdsByThread = yield* findHtmlRenderAttachmentIdsForThreads(collidingThreads);
+  const protectedIds = new Set<string>();
+  for (const ids of collidingIdsByThread.values()) {
+    for (const id of ids) protectedIds.add(id);
+  }
+  return protectedIds;
 });

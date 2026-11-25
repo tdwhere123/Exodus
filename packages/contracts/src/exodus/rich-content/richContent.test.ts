@@ -414,6 +414,30 @@ describe("Rich content fixed component schemas", () => {
     expect(parseRichViewComponents([])).toEqual({ ok: false, reason: "empty_components" });
     expect(parseRichViewComponents("bad")).toEqual({ ok: false, reason: "components_not_array" });
   });
+
+  it("disambiguates malformed component ids so they never shadow subsequent valid siblings", () => {
+    const parsed = parseRichViewComponents([
+      {
+        kind: "html_widget",
+        componentId: "choice-1",
+        html: "<script>evil()</script>",
+      },
+      checklistComponent,
+    ]);
+
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.validCount).toBe(1);
+      expect(parsed.degradedCount).toBe(1);
+      expect(parsed.components[0]).toEqual({
+        kind: "degraded",
+        componentId: RichComponentId.make("degraded-0"),
+        originalKind: "html_widget",
+        reason: "unsupported_kind",
+      });
+      expect(parsed.components[1]).toEqual(checklistComponent);
+    }
+  });
 });
 
 describe("Rich content envelopes, validators, and action errors", () => {

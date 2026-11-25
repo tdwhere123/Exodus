@@ -1,4 +1,5 @@
 import type { AssetResource } from "@exodus/contracts";
+import { BindingId, BotId } from "@exodus/contracts/exodus";
 import {
   AssetAttachmentNotFoundError,
   AssetSourceControlMediaUrlValidationError,
@@ -54,7 +55,11 @@ import {
   inspectManagedAttachment,
   openManagedAttachment,
 } from "../attachments/managedAttachment.ts";
-import { canReadThreadAsset } from "../attachments/threadAssetAuthorization.ts";
+import {
+  canReadThreadAsset,
+  toThreadAssetOwner,
+  toThreadAssetViewer,
+} from "../attachments/threadAssetAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../settings/environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/commands/Orchestrator.ts";
@@ -120,6 +125,11 @@ const isPreviewDependencyPath = (filePath: string, path: Path.Path) =>
   !filePath.split(/[\\/]/).some((segment) => segment.startsWith(".")) &&
   PREVIEW_ASSET_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
+const viewerClaimFields = {
+  viewerBindingId: Schema.optionalKey(BindingId),
+  viewerBotId: Schema.optionalKey(BotId),
+} as const;
+
 const AssetClaimsSchema = Schema.Union([
   Schema.Struct({
     version: Schema.Literal(2),
@@ -129,6 +139,7 @@ const AssetClaimsSchema = Schema.Union([
     /** The opened page, which the files it requests are tracked under; absent on older URLs. */
     entryFileName: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(ThreadId),
+    ...viewerClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -137,6 +148,7 @@ const AssetClaimsSchema = Schema.Union([
     workspaceRoot: Schema.String,
     relativePath: Schema.String,
     threadId: Schema.optionalKey(ThreadId),
+    ...viewerClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -147,6 +159,7 @@ const AssetClaimsSchema = Schema.Union([
     device: Schema.String,
     inode: Schema.String,
     threadId: Schema.optionalKey(ThreadId),
+    ...viewerClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -156,6 +169,7 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     fileName: Schema.optionalKey(Schema.String),
     mimeType: Schema.optionalKey(Schema.String),
+    ...viewerClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -189,6 +203,7 @@ const AssetClaimsSchema = Schema.Union([
     threadId: ThreadId,
     itemId: TurnItemId,
     index: Schema.Number,
+    ...viewerClaimFields,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -607,6 +622,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
+  readonly viewerBindingId?: BindingId;
+  readonly viewerBotId?: BotId;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -618,12 +635,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   let imageDimensions: ImageDimensions | null = null;
   let fileRevision: string | undefined;
 
-  const owner =
-    input.resource._tag === "attachment"
-      ? { attachmentId: input.resource.attachmentId }
-      : "threadId" in input.resource
-        ? { threadId: input.resource.threadId }
-        : undefined;
+  const owner = toThreadAssetOwner(input.resource, input);
   if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false)))) {
     return yield* input.resource._tag === "attachment"
       ? new AssetAttachmentNotFoundError({ resource: input.resource })
@@ -927,12 +939,17 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     claims = { ...claims, expiresAt };
   }
   if (
-    "threadId" in input.resource &&
-    (claims.kind === "workspace-file" ||
-      claims.kind === "workspace-file-exact" ||
-      claims.kind === "media-file-exact")
+    claims.kind === "attachment" ||
+    claims.kind === "workspace-file" ||
+    claims.kind === "workspace-file-exact" ||
+    claims.kind === "media-file-exact" ||
+    claims.kind === "tool-output-image"
   ) {
-    claims = { ...claims, threadId: input.resource.threadId };
+    const threadPatch =
+      "threadId" in input.resource && claims.kind !== "attachment"
+        ? { threadId: input.resource.threadId }
+        : {};
+    claims = { ...claims, ...threadPatch, ...toThreadAssetViewer(input) };
   }
   const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
   const signer = yield* AssetSigner.AssetSigner;
@@ -968,12 +985,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
 
-  const owner =
-    claims.kind === "attachment"
-      ? { attachmentId: claims.attachmentId }
-      : "threadId" in claims && claims.threadId !== undefined
-        ? { threadId: claims.threadId }
-        : undefined;
+  const owner = toThreadAssetOwner(claims);
   if (owner && !(yield* canReadThreadAsset(owner).pipe(Effect.orElseSucceed(() => false))))
     return null;
 

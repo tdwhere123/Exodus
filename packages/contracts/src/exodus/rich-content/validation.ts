@@ -2,7 +2,14 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import type { SourceRevisionRef } from "../sources.ts";
-import type { RichFormFieldValue } from "./actions.ts";
+import type {
+  RichActionContinuation,
+  RichFormFieldValue,
+  RichViewCreateError,
+  RichViewInvalidationReason,
+  RichViewPermissionDenyReason,
+  RichViewServerActionEnvelope,
+} from "./actions.ts";
 import {
   RICH_UI_CHECKLIST_MAX_OPTIONS,
   RICH_UI_COMPONENT_KINDS,
@@ -18,6 +25,7 @@ import {
   RichComponentId,
   RichFormComponent,
   RichUiInputComponent,
+  SafeRichNonEmptyText,
   isSafeRichUiText,
   utf8ByteLength,
   type RichComponentDegradeReason,
@@ -51,14 +59,30 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function resolveDegradedComponentId(raw: unknown, index: number): RichComponentId {
+function resolveDegradedComponentId(
+  raw: unknown,
+  index: number,
+  reservedIds: ReadonlySet<string>,
+): RichComponentId {
   if (isRecord(raw) && typeof raw.componentId === "string") {
     const decoded = decodeComponentIdResult(raw.componentId);
-    if (Result.isSuccess(decoded) && isSafeRichUiText(decoded.success)) {
+    if (
+      Result.isSuccess(decoded) &&
+      isSafeRichUiText(decoded.success) &&
+      !reservedIds.has(decoded.success)
+    ) {
       return decoded.success;
     }
   }
-  return RichComponentId.make(`degraded-${index}`);
+  const base = `degraded-${index}`;
+  if (!reservedIds.has(base)) {
+    return RichComponentId.make(base);
+  }
+  let suffix = 1;
+  while (reservedIds.has(`${base}-${suffix}`)) {
+    suffix += 1;
+  }
+  return RichComponentId.make(`${base}-${suffix}`);
 }
 
 function resolveOriginalKind(raw: unknown): string | null {
@@ -144,10 +168,11 @@ function makeDegradedPlaceholder(
   raw: unknown,
   index: number,
   reason: RichComponentDegradeReason,
+  reservedIds: ReadonlySet<string>,
 ): RichUiDegradedComponent {
   return {
     kind: "degraded",
-    componentId: resolveDegradedComponentId(raw, index),
+    componentId: resolveDegradedComponentId(raw, index, reservedIds),
     originalKind: resolveOriginalKind(raw),
     reason,
   };
@@ -201,31 +226,44 @@ export function parseRichViewComponents(rawComponents: unknown): RichViewCompone
     return { ok: false, reason: "too_many_components" };
   }
 
-  const seenIds = new Set<string>();
+  const decodedItems = rawComponents.map((raw) => decodeInputComponentResult(raw));
+  const reservedValidIds = new Set<string>();
+  for (const decoded of decodedItems) {
+    if (Result.isSuccess(decoded)) {
+      reservedValidIds.add(decoded.success.componentId);
+    }
+  }
+
+  const seenValidIds = new Set<string>();
+  const usedIds = new Set<string>(reservedValidIds);
   const components: Array<RichUiPersistedComponent> = [];
   let validCount = 0;
   let degradedCount = 0;
 
   for (let index = 0; index < rawComponents.length; index += 1) {
     const raw = rawComponents[index];
-    const decoded = decodeInputComponentResult(raw);
+    const decoded = decodedItems[index]!;
     if (Result.isFailure(decoded)) {
       degradedCount += 1;
-      components.push(makeDegradedPlaceholder(raw, index, classifyFailureReason(raw)));
+      const placeholder = makeDegradedPlaceholder(raw, index, classifyFailureReason(raw), usedIds);
+      usedIds.add(placeholder.componentId);
+      components.push(placeholder);
       continue;
     }
     const component = decoded.success;
-    if (seenIds.has(component.componentId)) {
+    if (seenValidIds.has(component.componentId)) {
       degradedCount += 1;
+      const duplicateId = resolveDegradedComponentId(undefined, index, usedIds);
+      usedIds.add(duplicateId);
       components.push({
         kind: "degraded",
-        componentId: RichComponentId.make(`degraded-${index}`),
+        componentId: duplicateId,
         originalKind: component.kind as RichUiComponentKind,
         reason: "duplicate_component_id",
       });
       continue;
     }
-    seenIds.add(component.componentId);
+    seenValidIds.add(component.componentId);
     validCount += 1;
     components.push(component);
   }
@@ -324,4 +362,113 @@ export function validateRichFormSubmission(
     }
   }
   return true;
+}
+
+/** Validate a server-channel action against live non-degraded view components and build any continuation. */
+export function validateRichViewActionContinuation(
+  envelope: RichViewServerActionEnvelope,
+  components: ReadonlyArray<RichUiPersistedComponent>,
+):
+  | { readonly ok: true; readonly continuation: RichActionContinuation | null }
+  | {
+      readonly ok: false;
+      readonly reason:
+        | "component_not_found"
+        | "component_not_interactive"
+        | "invalid_selection"
+        | "invalid_form_values";
+    } {
+  const matching = components.filter((entry) => entry.componentId === envelope.componentId);
+  const component =
+    matching.find((entry) => entry.kind !== "degraded" && entry.kind !== "invalidated") ??
+    matching[0];
+  if (component === undefined) return { ok: false, reason: "component_not_found" };
+
+  if (
+    envelope.actionKind === "choice_submit" ||
+    envelope.actionKind === "continue_with_selection"
+  ) {
+    if (component.kind !== "choice_checklist") {
+      return { ok: false, reason: "component_not_interactive" };
+    }
+    if (envelope.actionKind === "continue_with_selection" && component.allowContinue === false) {
+      return { ok: false, reason: "component_not_interactive" };
+    }
+    const checked = validateRichChoiceSelection(component, envelope.payload.selectedOptionIds);
+    if (!checked.ok) return { ok: false, reason: "invalid_selection" };
+    if (envelope.actionKind === "choice_submit") return { ok: true, continuation: null };
+    const baseSummary = checked.selectedLabels.join(", ") || "none";
+    const note = envelope.payload.note?.trim();
+    const summaryText =
+      note !== undefined && note.length > 0
+        ? `${baseSummary} (${note})`.slice(0, 2_000)
+        : baseSummary.slice(0, 2_000);
+    return {
+      ok: true,
+      continuation: {
+        kind: "user_turn_input",
+        viewId: envelope.viewId,
+        componentId: envelope.componentId,
+        selectedOptionIds: checked.selectedOptionIds,
+        selectedLabels: checked.selectedLabels,
+        summaryText,
+      },
+    };
+  }
+
+  if (component.kind !== "form") return { ok: false, reason: "component_not_interactive" };
+  return validateRichFormSubmission(component, envelope.payload.values)
+    ? { ok: true, continuation: null }
+    : { ok: false, reason: "invalid_form_values" };
+}
+
+const decodeSafeRichTitle = Schema.decodeUnknownResult(SafeRichNonEmptyText(160));
+
+/** Validate a view's raw components and optional title for creation or revision. */
+export function validateRichViewWriteInput(input: {
+  readonly components: unknown;
+  readonly title?: string | null;
+}):
+  | {
+      readonly ok: true;
+      readonly components: ReadonlyArray<RichUiPersistedComponent>;
+      readonly title: string | null;
+    }
+  | { readonly ok: false; readonly error: RichViewCreateError } {
+  const parsed = parseRichViewComponents(input.components);
+  if (!parsed.ok) return { ok: false, error: { _tag: "invalid_view", reason: parsed.reason } };
+  if (input.title === undefined || input.title === null) {
+    return { ok: true, components: parsed.components, title: null };
+  }
+  const decoded = decodeSafeRichTitle(input.title.trim());
+  if (Result.isFailure(decoded)) {
+    return { ok: false, error: { _tag: "invalid_view", reason: "invalid_title" } };
+  }
+  return { ok: true, components: parsed.components, title: decoded.success };
+}
+
+/** Collect componentIds that degraded or invalidated during validation or live source checks. */
+export function extractDegradedRichComponentIds(
+  components: ReadonlyArray<{ readonly kind: string; readonly componentId: RichComponentId }>,
+): ReadonlyArray<RichComponentId> {
+  return components
+    .filter((component) => component.kind === "degraded" || component.kind === "invalidated")
+    .map((component) => component.componentId);
+}
+
+/** Map a permission denial reason onto the corresponding view invalidation reason on replay. */
+export function toRichViewInvalidationReason(
+  reason: RichViewPermissionDenyReason,
+): RichViewInvalidationReason {
+  switch (reason) {
+    case "room_membership_denied":
+      return "room_membership_denied";
+    case "project_grant_revoked":
+    case "project_grant_missing":
+      return "project_grant_revoked";
+    case "conversation_unreachable":
+      return "conversation_unreachable";
+    default:
+      return "binding_invalidated";
+  }
 }

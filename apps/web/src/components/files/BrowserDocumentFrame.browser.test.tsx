@@ -9,7 +9,11 @@ import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 
-import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
+import {
+  BrowserDocumentFrame,
+  HTML_RENDER_SHORTCUT_COMMANDS,
+  HtmlRenderDocument,
+} from "./BrowserDocumentFrame";
 
 const sizeChanged = (height: number) => ({
   jsonrpc: "2.0",
@@ -60,6 +64,63 @@ describe("HtmlRenderDocument", () => {
     await expect.element(viewer.getByAltText("Green")).toBeVisible();
     await expect.element(viewer.getByRole("button", { name: "Next media" })).toBeVisible();
     await expect.element(viewer.getByRole("button", { name: "Previous media" })).toBeVisible();
+  });
+
+  it("excludes preview.toggle and all backend-mutating commands from iframe shortcut forwarding", () => {
+    expect(HTML_RENDER_SHORTCUT_COMMANDS.has("preview.toggle")).toBe(false);
+    for (const mutating of [
+      "preview.toggle",
+      "preview.refresh",
+      "preview.focusUrl",
+      "thread.stop",
+      "thread.steerQueuedMessage",
+      "thread.editQueuedMessage",
+      "thread.settle",
+      "thread.pin",
+      "thread.regenerateTitle",
+      "thread.undo",
+      "composer.sendAlternate",
+      "composer.sendBackground",
+      "composer.sendAndNewThread",
+      "chat.new",
+      "chat.newLocal",
+      "chat.newWithoutProject",
+      "terminal.toggle",
+      "terminal.new",
+    ] as const) {
+      expect(HTML_RENDER_SHORTCUT_COMMANDS.has(mutating)).toBe(false);
+    }
+  });
+
+  it("never grants top-navigation sandbox permissions and tears down an unexpected post-load navigation", async () => {
+    const initial = URL.createObjectURL(new Blob(["<p>initial</p>"], { type: "text/html" }));
+    const second = URL.createObjectURL(new Blob(["<p>navigated</p>"], { type: "text/html" }));
+    using _urls = {
+      [Symbol.dispose]: () => {
+        URL.revokeObjectURL(initial);
+        URL.revokeObjectURL(second);
+      },
+    };
+    const onContentHeight = vi.fn();
+    await using screen = await render(
+      <HtmlRenderDocument src={initial} title="Guarded" onContentHeight={onContentHeight} />,
+    );
+    const frame = screen.getByTitle("Guarded").element() as HTMLIFrameElement;
+    const frameWindow = frame.contentWindow;
+    const sandbox = frame.getAttribute("sandbox") ?? "";
+    expect(sandbox).toContain("allow-scripts");
+    expect(sandbox).not.toContain("allow-same-origin");
+    expect(sandbox).not.toContain("allow-popups");
+    expect(sandbox).not.toContain("allow-top-navigation");
+    expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+
+    await vi.waitFor(() => expect(frame.style.colorScheme).toBeTruthy());
+    frame.src = second;
+    await vi.waitFor(() => expect(screen.container.querySelector("iframe")).toBeNull());
+    window.dispatchEvent(
+      new MessageEvent("message", { data: sizeChanged(777), source: frameWindow }),
+    );
+    expect(onContentHeight).not.toHaveBeenCalledWith(777);
   });
 });
 
