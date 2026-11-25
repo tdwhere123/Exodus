@@ -22,6 +22,7 @@ import {
   piSessionHeaderNamesCwd,
   piSessionListing,
   piSessionTreeCursor,
+  provePiStrictForkCut,
   walkPiBranch,
 } from "./sessionTree.ts";
 
@@ -80,6 +81,41 @@ const makeTurn = (
 });
 
 describe("Pi sessionTree", () => {
+  it.effect("rejects a strict boundary that skips a later unprojected Pi user entry", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* fs.makeTempFileScoped();
+      const ref = (nativeId: string) => ({
+        driver: PI_DRIVER,
+        nativeId,
+        strength: "strong" as const,
+      });
+      const target = makeTurn(1, ref("first"), { sessionFile: file });
+      const successor = makeTurn(2, ref("following"), { sessionFile: file });
+      const prefix = [
+        { type: "session", id: "native-session" },
+        sessionMessage("first", null, "user", 110),
+        sessionMessage("answer", "first", "assistant", 120),
+      ];
+      const write = (entries: ReadonlyArray<unknown>) =>
+        fs.writeFileString(
+          file,
+          [...prefix, ...entries].map((entry) => encodeJsonLine(entry)).join("\n"),
+        );
+      yield* write([sessionMessage("following", "answer", "user", 210)]);
+      assert.equal(
+        (yield* provePiStrictForkCut(target, [target, successor])).boundary.entryId,
+        "following",
+      );
+      yield* write([
+        sessionMessage("unknown-later-user", "answer", "user", 180),
+        sessionMessage("following", "unknown-later-user", "user", 210),
+      ]);
+      assert.isTrue(
+        isProtocolError(yield* Effect.flip(provePiStrictForkCut(target, [target, successor]))),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
   it("parses session listings and rejects duplicate ids or malformed parent references", () => {
     const valid = piSessionListing({
       entries: [

@@ -15,11 +15,7 @@ import type * as Ref from "effect/Ref";
 
 import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import {
-  forkableSourceRunStatusError,
-  isForkableSourceRunStatus,
-  type ThreadForkServiceV2,
-} from "../../continuity/ThreadForkService.ts";
+import { forkProviderTurns, type ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import {
   emitCommandEvent,
   getProjectionWithPendingCommandEvents,
@@ -30,6 +26,7 @@ import {
   providerThreadForRun,
   providerTurnForRun,
   runForSourcePoint,
+  StrictNativeForkRequested,
 } from "./contextTransferState.ts";
 import {
   mapDispatchError,
@@ -112,27 +109,14 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
     }
 
     const sourceRun = runForSourcePoint(sourceProjection, command.sourcePoint);
+    const strictNativeFork = yield* StrictNativeForkRequested;
+    yield* Effect.annotateCurrentSpan("orchestration_v2.source_run_id", sourceRun?.id ?? null);
+    yield* Effect.annotateCurrentSpan("orchestration_v2.strict_fork", strictNativeFork);
 
-    // A side chat may open during the parent's first turn; it starts from a digest instead.
-    if (
-      sourceRun === null &&
-      !(command.sideChat === true && command.sourcePoint.type === "latest_stable")
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `No stable source run was found for fork source ${command.sourcePoint.type}.`,
-      });
-    }
-    if (sourceRun !== null && !isForkableSourceRunStatus(sourceRun.status)) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: forkableSourceRunStatusError(sourceRun),
-      });
-    }
     const sourceProviderThread =
       sourceRun === null ? undefined : providerThreadForRun(sourceProjection, sourceRun);
+    const sourceProviderTurn =
+      sourceRun === null ? undefined : providerTurnForRun(sourceProjection, sourceRun);
     const now = command.createdAt ?? (yield* DateTime.now);
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     const transferId = yield* mapDispatchError(command)(
@@ -146,24 +130,37 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
       .plan({
         sourceProjection,
         sourceRun,
+        sourcePointType: command.sourcePoint.type,
         sourceProviderThread,
-        sourceTokenUsage:
-          sourceRun === null
-            ? undefined
-            : providerTurnForRun(sourceProjection, sourceRun)?.tokenUsage,
+        sourceProviderTurn,
+        sourceProviderTurns: forkProviderTurns(sourceProjection),
+        sourceTokenUsage: sourceProviderTurn?.tokenUsage,
         canonicalSourcePoint:
           sourceRun === null
             ? { threadId: sourceProjection.thread.id }
             : contextSourcePointForRun(sourceProjection, sourceRun),
         transferId,
         targetThreadId: command.targetThreadId,
+        strictNativeFork,
         ...(command.title === undefined ? {} : { title: command.title }),
-        ...(command.sideChat ? { sideChat: true } : {}),
+        // A legacy side chat may open during the parent's first turn and start from a digest.
+        ...(command.sideChat && (sourceRun !== null || command.sourcePoint.type === "latest_stable")
+          ? { sideChat: true }
+          : {}),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,
       })
-      .pipe(mapDispatchError(command));
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: cause._tag === "ThreadForkPlanError" ? (cause.cause ?? cause) : cause,
+            }),
+        ),
+      );
 
     yield* emitEvent({
       type: "thread.created",

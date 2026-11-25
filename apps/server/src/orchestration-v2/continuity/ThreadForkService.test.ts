@@ -285,10 +285,13 @@ it.effect("rejects in-progress and rolled-back fork sources", () =>
     for (const status of ["running", "rolled_back"] as const) {
       const sourceRun = makeSourceRun(status);
       const error = yield* planFork(sourceRun).pipe(Effect.flip);
-      assert.equal(error._tag, "ThreadForkPlanError");
+      if (error._tag !== "ThreadForkPlanError") throw error;
       assert.equal(error.sourceThreadId, sourceThreadId);
       assert.equal(error.targetThreadId, targetThreadId);
-      assert.equal(error.cause, ThreadForkService.forkableSourceRunStatusError(sourceRun));
+      assert.equal(
+        error.cause,
+        `Fork source run ${sourceRun.id} is ${sourceRun.status}; in-progress and rolled-back runs cannot be forked.`,
+      );
     }
   }),
 );
