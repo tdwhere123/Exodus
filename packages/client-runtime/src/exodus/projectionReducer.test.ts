@@ -12,6 +12,10 @@ import {
   DomainProjectionStreamItem,
   ExecutionBindingProjection,
   ProjectionCursor,
+  RecipientDelivery,
+  Room,
+  RoomMember,
+  RoomMessage,
   WorkAttemptProjection,
   WorkDeliveryProjection,
   WorkItemProjection,
@@ -24,6 +28,7 @@ import {
   emptyDomainProjectionState,
   foldDomainProjectionStream,
   grantKey,
+  roomMemberKey,
   skillConfigKey,
 } from "./index.ts";
 
@@ -41,6 +46,10 @@ const decodeWorkItem = Schema.decodeUnknownSync(WorkItemProjection);
 const decodeWorkAttempt = Schema.decodeUnknownSync(WorkAttemptProjection);
 const decodeWorkDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection);
 const decodeChapterAnchor = Schema.decodeUnknownSync(ChapterAnchorProjection);
+const decodeRoom = Schema.decodeUnknownSync(Room);
+const decodeRoomMember = Schema.decodeUnknownSync(RoomMember);
+const decodeRoomMessage = Schema.decodeUnknownSync(RoomMessage);
+const decodeRecipientDelivery = Schema.decodeUnknownSync(RecipientDelivery);
 
 const cursor = (sequence: number, streamId = "stream-1") => decodeCursor({ streamId, sequence });
 
@@ -126,6 +135,10 @@ const snapshot = (
     readonly workAttempts?: ReadonlyArray<WorkAttemptProjection>;
     readonly workDeliveries?: ReadonlyArray<WorkDeliveryProjection>;
     readonly chapterAnchors?: ReadonlyArray<ChapterAnchorProjection>;
+    readonly rooms?: ReadonlyArray<Room>;
+    readonly roomMembers?: ReadonlyArray<RoomMember>;
+    readonly roomMessages?: ReadonlyArray<RoomMessage>;
+    readonly recipientDeliveries?: ReadonlyArray<RecipientDelivery>;
   } = {},
 ) =>
   decodeItem({
@@ -145,6 +158,12 @@ const snapshot = (
       ...(entities.workAttempts === undefined ? {} : { workAttempts: entities.workAttempts }),
       ...(entities.workDeliveries === undefined ? {} : { workDeliveries: entities.workDeliveries }),
       ...(entities.chapterAnchors === undefined ? {} : { chapterAnchors: entities.chapterAnchors }),
+      ...(entities.rooms === undefined ? {} : { rooms: entities.rooms }),
+      ...(entities.roomMembers === undefined ? {} : { roomMembers: entities.roomMembers }),
+      ...(entities.roomMessages === undefined ? {} : { roomMessages: entities.roomMessages }),
+      ...(entities.recipientDeliveries === undefined
+        ? {}
+        : { recipientDeliveries: entities.recipientDeliveries }),
     },
   });
 
@@ -558,4 +577,220 @@ it("hydrates chapterAnchors from snapshots and respects watermarks across upsert
   expect(state.chapterAnchors["anchor-1"]?.version).toBe(3);
   expect(state.chapterAnchors["anchor-2"]).toBeUndefined();
   expect(state.watermarks["chapter_anchor:anchor-2"]).toBe(2);
+});
+
+it("hydrates Room entities, deduplicates reconnect replays, and protects message and delivery monotonicity", () => {
+  const room = (revision: number, name = `Room ${revision}`) =>
+    decodeRoom({
+      roomId: "room-1",
+      conversationId: "conv-room-1",
+      name,
+      coordinatorBotId: "bot-1",
+      projectId: null,
+      nextSeq: 3,
+      revision,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+  const member = (
+    roomId: string,
+    botId: string,
+    revision: number,
+    status: "active" | "removed" = "active",
+  ) =>
+    decodeRoomMember({
+      roomId,
+      botId,
+      status,
+      revision,
+      joinedAt: timestamp,
+      removedAt: status === "removed" ? timestamp : null,
+      updatedAt: timestamp,
+    });
+
+  const roomMessage = (input: {
+    readonly messageId: string;
+    readonly seq: number;
+    readonly revision: number;
+    readonly publicationStatus: "publishing" | "committed" | "interrupted" | "deleted";
+    readonly bodyText: string;
+  }) =>
+    decodeRoomMessage({
+      messageId: input.messageId,
+      roomId: "room-1",
+      seq: input.seq,
+      author: { kind: "bot", botId: "bot-1" },
+      sourceId: `src-${input.messageId}`,
+      revision: input.revision,
+      publicationStatus: input.publicationStatus,
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: input.bodyText,
+      nativeSource: { threadId: "thread-room-1", runId: "run-1", messageId: null },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+  const delivery = (input: {
+    readonly deliveryId: string;
+    readonly status:
+      | "accepted"
+      | "dispatching"
+      | "native_accepted"
+      | "rejected"
+      | "unknown"
+      | "cancelled";
+    readonly version?: number;
+    readonly retryCount?: number;
+  }) =>
+    decodeRecipientDelivery({
+      deliveryId: input.deliveryId,
+      roomId: "room-1",
+      messageId: "msg-1",
+      messageRevision: 1,
+      recipientBotId: "bot-1",
+      bindingId: "bind-room-1",
+      frozenInput: {
+        bindingGeneration: 1,
+        modelSelection: { instanceId: "pi", model: "local/model", effort: null },
+        sources: [{ sourceId: "src-msg-1", revision: 1 }],
+      },
+      commandId: `cmd-${input.deliveryId}`,
+      status: input.status,
+      nativeAcceptance:
+        input.status === "native_accepted" || input.status === "cancelled"
+          ? { threadId: "thread-room-1", runId: "run-1" }
+          : null,
+      ...(input.retryCount === undefined ? {} : { retryCount: input.retryCount }),
+      ...(input.version === undefined ? {} : { version: input.version }),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+  const colonMemberA = member("a:b", "c", 1);
+  const colonMemberB = member("a", "b:c", 1);
+  const page0 = snapshot(4, {
+    rooms: [room(1, "Old name"), room(2, "Current name")],
+    roomMembers: [colonMemberA, colonMemberB, member("room-1", "bot-1", 1)],
+  });
+  const page1 = snapshot(4, {
+    roomMessages: [
+      roomMessage({
+        messageId: "msg-2",
+        seq: 2,
+        revision: 2,
+        publicationStatus: "publishing",
+        bodyText: "Partial",
+      }),
+    ],
+    recipientDeliveries: [
+      delivery({ deliveryId: "del-versioned", status: "dispatching", version: 2 }),
+      delivery({ deliveryId: "del-unversioned", status: "accepted" }),
+    ],
+  });
+  if (page0.kind !== "snapshot" || page1.kind !== "snapshot") throw new Error("Expected snapshot");
+
+  const state = foldDomainProjectionStream([
+    { ...page0, last: false },
+    { ...page1, page: 1, last: true },
+    // Older snapshot replay on the same stream must be ignored.
+    snapshot(2, { rooms: [room(1, "Stale snapshot")] }),
+    // Replayed delta cursor must be ignored.
+    delta(4, { kind: "upsert", entity: { entity: "room", value: room(99, "Should not apply") } }),
+    // Stale room revision is ignored while newer revision applies.
+    delta(5, { kind: "upsert", entity: { entity: "room", value: room(1, "Stale delta") } }),
+    delta(6, { kind: "upsert", entity: { entity: "room", value: room(3, "Renamed room") } }),
+    // Streaming update with corrupted seq preserves original seq = 2.
+    delta(7, {
+      kind: "upsert",
+      entity: {
+        entity: "room_message",
+        value: roomMessage({
+          messageId: "msg-2",
+          seq: 99,
+          revision: 3,
+          publicationStatus: "interrupted",
+          bodyText: "Partial stopped",
+        }),
+      },
+    }),
+    // Interrupted message never regresses to publishing or committed even at higher revision.
+    delta(8, {
+      kind: "upsert",
+      entity: {
+        entity: "room_message",
+        value: roomMessage({
+          messageId: "msg-2",
+          seq: 2,
+          revision: 4,
+          publicationStatus: "committed",
+          bodyText: "Late overwrite",
+        }),
+      },
+    }),
+    // Versioned delivery ignores stale version and regressive status, accepts valid retry/progress.
+    delta(9, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: delivery({ deliveryId: "del-versioned", status: "accepted", version: 1 }),
+      },
+    }),
+    delta(10, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: delivery({ deliveryId: "del-versioned", status: "rejected", version: 3 }),
+      },
+    }),
+    delta(11, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: delivery({
+          deliveryId: "del-versioned",
+          status: "accepted",
+          version: 4,
+          retryCount: 1,
+        }),
+      },
+    }),
+    // Unversioned delivery progresses forward and rejects backward replay.
+    delta(12, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: delivery({ deliveryId: "del-unversioned", status: "native_accepted" }),
+      },
+    }),
+    delta(13, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: delivery({ deliveryId: "del-unversioned", status: "dispatching" }),
+      },
+    }),
+    // Removal tombstone blocks resurrection of colon member A without affecting colon member B.
+    delta(14, {
+      kind: "remove",
+      key: { entity: "room_member", roomId: "a:b", botId: "c" },
+      version: 2,
+    }),
+    delta(15, {
+      kind: "upsert",
+      entity: { entity: "room_member", value: member("a:b", "c", 2) },
+    }),
+  ]);
+
+  expect(state.rooms["room-1"]?.name).toBe("Renamed room");
+  expect(state.rooms["room-1"]?.revision).toBe(3);
+  expect(state.roomMembers[roomMemberKey("a:b", "c")]).toBeUndefined();
+  expect(state.roomMembers[roomMemberKey("a", "b:c")]?.revision).toBe(1);
+  expect(state.roomMessages["msg-2"]?.seq).toBe(2);
+  expect(state.roomMessages["msg-2"]?.publicationStatus).toBe("interrupted");
+  expect(state.roomMessages["msg-2"]?.bodyText).toBe("Partial stopped");
+  expect(state.recipientDeliveries["del-versioned"]?.status).toBe("accepted");
+  expect(state.recipientDeliveries["del-versioned"]?.retryCount).toBe(1);
+  expect(state.recipientDeliveries["del-unversioned"]?.status).toBe("native_accepted");
 });
