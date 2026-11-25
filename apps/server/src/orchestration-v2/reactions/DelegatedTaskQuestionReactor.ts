@@ -36,7 +36,7 @@ const make = Effect.gen(function* () {
     task: OrchestrationV2Subagent,
     request: OrchestrationV2RuntimeRequest,
   ) {
-    if (task.childThreadId === null) return;
+    if (task.childThreadId === null || task.completionWake === "never") return;
     const key = `${task.threadId}:${request.id}`;
     const label = reportLabel(task.title?.trim() || task.prompt);
     const situation =
@@ -93,6 +93,11 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const findChildQuestionTask = (
+    subagents: ReadonlyArray<OrchestrationV2Subagent>,
+    taskId: OrchestrationV2Subagent["id"] | undefined,
+  ) => subagents.find((candidate) => candidate.origin === "app_owned" && candidate.id === taskId);
+
   // Runs for every domain event; most events return before any work is needed.
   const handle: DelegatedTaskQuestionReactor["Service"]["handle"] = Effect.fnUntraced(
     function* (event) {
@@ -139,6 +144,7 @@ const make = Effect.gen(function* () {
         const task = event.payload;
         if (
           task.origin !== "app_owned" ||
+          task.completionWake === "never" ||
           task.childThreadId === null ||
           !["completed", "failed", "cancelled", "interrupted"].includes(task.status)
         ) {
@@ -189,16 +195,15 @@ const make = Effect.gen(function* () {
       const parent = yield* projections.getThreadRecords(parentThreadId, ["subagents", "runs"]);
       const { runs } = yield* projections.getThreadRecords(child.id, ["runs"]);
       const run =
-        runs.find((run) => run.id === event.runId) ??
+        runs.find((candidate) => candidate.id === event.runId) ??
         runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
       const taskId =
         run?.delegatedTaskId ??
         (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined);
-      const task = parent.subagents.find(
-        (candidate) => candidate.origin === "app_owned" && candidate.id === taskId,
-      );
+      const task = findChildQuestionTask(parent.subagents, taskId);
       if (
         task === undefined ||
+        task.completionWake === "never" ||
         parent.thread.archivedAt !== null ||
         parent.thread.deletedAt !== null
       ) {

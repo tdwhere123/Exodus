@@ -43,6 +43,7 @@ import {
   isTerminalTaskStatus,
   latestTerminalResultRun,
   pageIncludesTerminalTaskResult,
+  pendingTaskApproval,
   projectLocalTaskResult,
   taskResultTransfer,
   taskStatusForRun,
@@ -79,6 +80,65 @@ interface DelegationStatusDependencies {
   readonly requestKey: (clientRequestId: string | undefined) => Effect.Effect<string>;
 }
 
+const taskHasPendingInteraction = (
+  task: OrchestrationV2Subagent,
+  response: OrchestratorMcpDelegateTaskResult,
+  childControls: Parameters<typeof pendingTaskApproval>[0],
+  childRun: ReturnType<typeof delegatedTaskRun>,
+) =>
+  endsTaskWait(response) ||
+  (!isTerminalTaskStatus(response.status) &&
+    task.completionDelivery?.state !== "disposed" &&
+    pendingTaskApproval(childControls, task.id, childRun) !== null);
+
+const withWakePolicyFailureLogging =
+  (taskId: NodeId) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
+          taskId,
+          outcome:
+            typeof error === "object" &&
+            error !== null &&
+            "_tag" in error &&
+            error._tag === "OrchestratorCommandPreviouslyRejectedError"
+              ? "previously_rejected"
+              : "dispatch_failed",
+          error,
+        }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
+          taskId,
+          outcome: "defect",
+          cause,
+        }),
+      ),
+    );
+
+const formatTaskNotFoundMessage = (
+  threadId: ThreadId,
+  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+) => {
+  const open = subagents.filter(
+    (task) =>
+      task.origin === "app_owned" &&
+      (task.childThreadId !== null || task.remoteChild !== undefined),
+  );
+  const listed = open
+    .slice(0, MAX_LISTED_TASKS)
+    .map((task) => (task.title ? `${task.id} (${task.title})` : task.id))
+    .join(", ");
+  const more = open.length > MAX_LISTED_TASKS ? `, and ${open.length - MAX_LISTED_TASKS} more` : "";
+  return (
+    `No delegated task with id %s exists on thread ${threadId}. ` +
+    (open.length === 0
+      ? "This thread has no open delegated tasks."
+      : `Open delegated tasks on this thread: ${listed}${more}.`)
+  );
+};
+
 export const makeDelegationStatus = ({
   threadManagement,
   callerContext: { requireCapability, loadThreadRecords, loadCallerRecords },
@@ -93,23 +153,9 @@ export const makeDelegationStatus = ({
     const { subagents } = yield* loadThreadRecords(scope.thread.threadId, ["subagents"], {
       omitSettledSubagents: true,
     });
-    const open = subagents.filter(
-      (task) =>
-        task.origin === "app_owned" &&
-        (task.childThreadId !== null || task.remoteChild !== undefined),
-    );
-    const listed = open
-      .slice(0, MAX_LISTED_TASKS)
-      .map((task) => (task.title ? `${task.id} (${task.title})` : task.id))
-      .join(", ");
-    const more =
-      open.length > MAX_LISTED_TASKS ? `, and ${open.length - MAX_LISTED_TASKS} more` : "";
     return yield* failure(
       "task_not_found",
-      `No delegated task with id ${taskId} exists on thread ${scope.thread.threadId}. ` +
-        (open.length === 0
-          ? "This thread has no open delegated tasks."
-          : `Open delegated tasks on this thread: ${listed}${more}.`),
+      formatTaskNotFoundMessage(scope.thread.threadId, subagents).replace("%s", taskId),
     );
   });
 
@@ -120,6 +166,7 @@ export const makeDelegationStatus = ({
     operation = "task-status-acknowledge",
   ) {
     if (
+      task.completionWake === "never" ||
       task.completionDelivery?.state === "acknowledged" ||
       task.completionDelivery?.state === "disposed"
     ) {
@@ -150,13 +197,16 @@ export const makeDelegationStatus = ({
       );
   });
 
-  const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (
+  const readTaskSnapshot = Effect.fn("OrchestratorMcpService.readTaskSnapshot")(function* (
     scope: McpThreadInvocationScope,
     taskId: NodeId,
     waitTimedOut = false,
     acknowledgeTerminal = false,
     acknowledgementOperation?: string,
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<
+    { readonly response: OrchestratorMcpDelegateTaskResult; readonly endsWait: boolean },
+    OrchestratorMcpFailure
+  > {
     yield* requireCapability(scope);
     const task = (yield* loadTasks(scope.thread.threadId, [taskId])).find(
       (candidate) =>
@@ -169,7 +219,8 @@ export const makeDelegationStatus = ({
     }
     const childThreadId = task.childThreadId;
     if (childThreadId === null) {
-      return yield* readRemoteTask(scope, task, waitTimedOut, acknowledgeTerminal);
+      const response = yield* readRemoteTask(scope, task, waitTimedOut, acknowledgeTerminal);
+      return { response, endsWait: endsTaskWait(response) };
     }
     const childControls = yield* threadManagement
       .getThreadRecords(
@@ -233,7 +284,6 @@ export const makeDelegationStatus = ({
         turnItemTypes: SUBAGENT_RESULT_TURN_ITEM_TYPES,
       })
       .pipe(Effect.mapError(threadManagementFailure));
-
     const response = projectLocalTaskResult({
       scope,
       task,
@@ -251,7 +301,26 @@ export const makeDelegationStatus = ({
     if (acknowledgeTerminal && isTerminalTaskStatus(response.status)) {
       yield* acknowledgeTaskResult(scope, task, acknowledgementOperation);
     }
-    return response;
+    return {
+      response,
+      endsWait: taskHasPendingInteraction(task, response, childControls, childRun),
+    };
+  });
+
+  const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (
+    scope: McpThreadInvocationScope,
+    taskId: NodeId,
+    waitTimedOut = false,
+    acknowledgeTerminal = false,
+    acknowledgementOperation?: string,
+  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    return (yield* readTaskSnapshot(
+      scope,
+      taskId,
+      waitTimedOut,
+      acknowledgeTerminal,
+      acknowledgementOperation,
+    )).response;
   });
 
   /**
@@ -270,37 +339,24 @@ export const makeDelegationStatus = ({
       MAX_WAIT_TIMEOUT_MS,
       Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
     );
-    const upgradeWake = threadManagement
-      .dispatch({
-        type: "delegated_task.wake-policy",
-        commandId: stableCommandId({
-          scope,
-          requestKey: wakePolicyRequestKey,
-          operation: "delegate-task-wake-policy",
-        }),
-        parentThreadId: scope.thread.threadId,
-        taskId,
-        completionWake: "always",
-      })
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
+    const neverWake = (yield* loadTasks(scope.thread.threadId, [taskId])).some(
+      (task) => task.id === taskId && task.completionWake === "never",
+    );
+    const upgradeWake = neverWake
+      ? Effect.void
+      : threadManagement
+          .dispatch({
+            type: "delegated_task.wake-policy",
+            commandId: stableCommandId({
+              scope,
+              requestKey: wakePolicyRequestKey,
+              operation: "delegate-task-wake-policy",
+            }),
+            parentThreadId: scope.thread.threadId,
             taskId,
-            outcome:
-              error._tag === "OrchestratorCommandPreviouslyRejectedError"
-                ? "previously_rejected"
-                : "dispatch_failed",
-            error,
-          }),
-        ),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestrator-mcp.delegate-task.wake-policy-failed", {
-            taskId,
-            outcome: "defect",
-            cause,
-          }),
-        ),
-      );
+            completionWake: "always",
+          })
+          .pipe(withWakePolicyFailureLogging(taskId));
     const delivered = (waited: Option.Option<OrchestratorMcpDelegateTaskResult>) =>
       Option.isSome(waited) && isTerminalTaskStatus(waited.value.status);
     // The finalizer runs uninterruptibly, and only the wait and the fallback read are
@@ -384,13 +440,13 @@ export const makeDelegationStatus = ({
       const afterSequence = yield* threadManagement
         .getThreadEventSequence(scope.thread.threadId)
         .pipe(Effect.mapError(streamError));
-      const initial = yield* readTask(scope, taskId, false, true);
-      if (endsTaskWait(initial)) {
-        return Option.some(initial);
+      const initial = yield* readTaskSnapshot(scope, taskId, false, true);
+      if (initial.endsWait) {
+        return Option.some(initial.response);
       }
       // One stream per event type, so transcript events never fill a buffer.
       // A remote task has no child here; its completion lands on the parent.
-      const childThreadId = initial.childThreadId;
+      const childThreadId = initial.response.childThreadId;
       const wakeEvents =
         childThreadId === null
           ? TASK_WAKE_EVENTS.filter(({ thread }) => thread === "parent")
@@ -418,8 +474,9 @@ export const makeDelegationStatus = ({
         { concurrency: "unbounded" },
       ).pipe(
         Stream.mapError(streamError),
-        Stream.mapEffect(() => readTask(scope, taskId, false, true)),
-        Stream.filter(endsTaskWait),
+        Stream.mapEffect(() => readTaskSnapshot(scope, taskId, false, true)),
+        Stream.filter((snapshot) => snapshot.endsWait),
+        Stream.map((snapshot) => snapshot.response),
         Stream.runHead,
       );
     },
@@ -452,6 +509,7 @@ export const makeDelegationStatus = ({
     );
     if (tasks.length === 0 || input.readPastEnd) return;
     for (const task of tasks) {
+      if (task.completionWake === "never") continue;
       const transfer = taskResultTransfer(input.parent.thread.id, input.target, task);
       const resultRunId = transfer?.sourcePoint.runId ?? delegatedTaskRun(input.target, task)?.id;
       const resultRunIds = resultRunId === undefined ? [] : [resultRunId];

@@ -25,6 +25,43 @@ import { emitAppOwnedTaskCreation, subagentCount } from "./delegationRequests.ts
 const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
 
+const REMOTE_WORKER_UNSUPPORTED =
+  "Remote peer delegation does not support non-waking workers (completionWake: never).";
+
+const rejectUnsupportedRemoteWorker = (
+  command: Extract<
+    OrchestrationV2InternalCommand,
+    { readonly type: "delegated_task.remote.request" }
+  >,
+  subagents: ReadonlyArray<OrchestrationV2Subagent> = [],
+) =>
+  command.completionWake === "never" ||
+  subagents.some(
+    (task) =>
+      task.remoteChild?.environmentId === command.remoteChild.environmentId &&
+      task.remoteChild.threadId === command.remoteChild.threadId &&
+      task.completionWake === "never",
+  )
+    ? reject(command, REMOTE_WORKER_UNSUPPORTED)
+    : Effect.void;
+
+const requireSupportedRemoteParent = Effect.fn("orchestrationV2.requireSupportedRemoteParent")(
+  function* (
+    projectionStore: ProjectionStoreV2["Service"],
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "delegated_task.remote.request" }
+    >,
+  ) {
+    yield* rejectUnsupportedRemoteWorker(command);
+    const parentProjection = yield* projectionStore
+      .getThreadRecords(command.parentThreadId, ["runs", "providerTurns", "attempts", "subagents"])
+      .pipe(mapProjectionError(command.parentThreadId));
+    yield* rejectUnsupportedRemoteWorker(command, parentProjection.subagents);
+    return parentProjection;
+  },
+);
+
 export interface RemoteDelegationDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocatorV2["Service"];
@@ -91,9 +128,7 @@ export function makeRemoteDelegationCommands({
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
-    const parentProjection = yield* projectionStore
-      .getThreadRecords(command.parentThreadId, ["runs", "providerTurns", "attempts", "subagents"])
-      .pipe(mapProjectionError(command.parentThreadId));
+    const parentProjection = yield* requireSupportedRemoteParent(projectionStore, command);
     const parentRun = parentProjection.runs.find(
       (candidate) => candidate.id === command.parentRunId,
     );

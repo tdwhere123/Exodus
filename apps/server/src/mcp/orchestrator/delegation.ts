@@ -42,6 +42,16 @@ import { isTerminalTaskStatus } from "./delegationState.ts";
 import type { makeDelegationStatus } from "./delegationStatus.ts";
 import { agentStopReason, type ResolvedTarget, stableCommandId } from "./threadControl.ts";
 
+const resolvedCompletionWake = (input: OrchestratorMcpDelegateTaskInput) =>
+  (input as { readonly completionWake?: string }).completionWake === "never"
+    ? ("never" as const)
+    : input.mode === "wait"
+      ? ("settled_only" as const)
+      : ("always" as const);
+
+const shouldSkipCompletionDispose = (task: OrchestrationV2Subagent | undefined) =>
+  task?.completionDelivery?.state === "disposed" || task?.completionWake === "never";
+
 interface DelegationDependencies {
   readonly threadManagement: Pick<
     ThreadManagementService.ThreadManagementService["Service"],
@@ -250,7 +260,7 @@ export const makeDelegation = ({
             // Async delegations wake the parent on every child terminal; wait
             // delegations deliver through the blocking tool call until `awaitTask`
             // gives up the wait (timeout, cancelled call) and upgrades the wake.
-            completionWake: input.mode === "wait" ? "settled_only" : "always",
+            completionWake: resolvedCompletionWake(input),
           })
           .pipe(
             Effect.mapError((error) =>
@@ -344,29 +354,28 @@ export const makeDelegation = ({
     const parentTask = (yield* loadTasks(scope.thread.threadId, [input.taskId])).find(
       (task) => task.id === input.taskId && task.origin === "app_owned",
     );
-    const disposeCompletionDelivery =
-      parentTask?.completionDelivery?.state === "disposed"
-        ? Effect.void
-        : threadManagement
-            .dispatch({
-              type: "delegated_task.completion-delivery.dispose",
-              commandId: stableCommandId({
-                scope,
-                requestKey: key,
-                operation: "cancel-task-completion-delivery",
-              }),
-              parentThreadId: scope.thread.threadId,
-              taskId: input.taskId,
-            })
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError((error) =>
-                failure(
-                  "orchestration_error",
-                  `Unable to dispose delegated task ${input.taskId} completion delivery: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                ),
+    const disposeCompletionDelivery = shouldSkipCompletionDispose(parentTask)
+      ? Effect.void
+      : threadManagement
+          .dispatch({
+            type: "delegated_task.completion-delivery.dispose",
+            commandId: stableCommandId({
+              scope,
+              requestKey: key,
+              operation: "cancel-task-completion-delivery",
+            }),
+            parentThreadId: scope.thread.threadId,
+            taskId: input.taskId,
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.mapError((error) =>
+              failure(
+                "orchestration_error",
+                `Unable to dispose delegated task ${input.taskId} completion delivery: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
               ),
-            );
+            ),
+          );
     const stopChild = Effect.gen(function* () {
       const commandId = stableCommandId({ scope, requestKey: key, operation: "cancel-task" });
       const reason = agentStopReason(input.reason);

@@ -1479,3 +1479,83 @@ it.effect("skips restart discovery when no project enables continuation", () =>
     yield* recovery.prepareForShutdown;
   }),
 );
+
+it.effect(
+  "does not mark settled parent runs as having open awaited work when only app-owned subagents exist",
+  () =>
+    Effect.gen(function* () {
+      const projection = {
+        ...makeProjection(),
+        runs: [
+          {
+            ...makeProjection().runs[0]!,
+            status: "completed" as const,
+            activeAttemptId: null,
+            completedAt: DateTime.makeUnsafe("2026-08-01T12:05:00.000Z"),
+          },
+        ],
+        turnItems: [
+          {
+            id: NodeId.make(
+              "item_app_owned_worker",
+            ) as unknown as OrchestrationV2ThreadProjection["turnItems"][number]["id"],
+            threadId,
+            runId,
+            nodeId: NodeId.make("node_app_owned_worker"),
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "running" as const,
+            title: null,
+            startedAt: DateTime.makeUnsafe("2026-08-01T12:00:00.000Z"),
+            completedAt: null,
+            updatedAt: DateTime.makeUnsafe("2026-08-01T12:00:00.000Z"),
+            type: "subagent" as const,
+            origin: "app_owned" as const,
+            subagentId: NodeId.make("task_app_owned_worker"),
+            childThreadId: null,
+            completionWake: "never" as const,
+          },
+        ],
+      };
+      const dispatched: Array<unknown> = [];
+      const layerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+        dispatch: (command) =>
+          Effect.sync(() => {
+            dispatched.push(command);
+          }).pipe(Effect.as({ sequence: 1, storedEvents: [] } as never)),
+        recoverDelegatedTask: () => Effect.void,
+      });
+      const layer = ProviderRuntimeRecovery.layer.pipe(
+        Layer.provide(ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true })),
+        Layer.provide(
+          Layer.mergeAll(
+            layerThreads,
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getRecoveryThreadIds: () => Effect.succeed([threadId]),
+              getRuntimeRecoveryProjection: () => Effect.succeed(projection as never),
+            }),
+            Layer.mock(EventSink.EventSinkV2)({
+              commitCommand: () =>
+                Effect.succeed({ committed: false, cancelledEffectCount: 0 } as never),
+            }),
+            IdAllocator.layer,
+            Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
+              runRecoveryOnce: Effect.succeed(false),
+            }),
+            Layer.mock(EffectOutbox.EffectOutboxV2)({
+              listByCommandId: () => Effect.succeed([]),
+              reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+        yield* recovery.reconcile("startup");
+        assert.deepEqual(dispatched, []);
+      }).pipe(Effect.provide(layer));
+    }),
+);

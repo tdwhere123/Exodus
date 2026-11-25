@@ -27,6 +27,11 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
+import {
+  hasEphemeralWorkerExecutionBinding,
+  isNonWakingWorkerSubagent,
+  RuntimeRequestActor,
+} from "../../../orchestration-v2/commands/thread/runtimeRequests.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/streams/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -73,6 +78,43 @@ const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
   const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
   return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
 });
+
+const isWorkerRuntimeRequestThread = Effect.fn("mcp.isWorkerRuntimeRequestThread")(function* (
+  threads: ThreadManagement.ThreadManagementService["Service"],
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+) {
+  if (projection.thread.lineage.parentThreadId !== null) {
+    const parent = yield* threads.getThreadRecords(projection.thread.lineage.parentThreadId, [
+      "subagents",
+    ]);
+    if (
+      isNonWakingWorkerSubagent({
+        childThreadId: projection.thread.id,
+        forkedFrom: projection.thread.forkedFrom,
+        parentSubagents: parent.subagents,
+        taskIds: projection.runs.flatMap((run) =>
+          run.delegatedTaskId === undefined ? [] : [run.delegatedTaskId],
+        ),
+      })
+    ) {
+      return true;
+    }
+  }
+  return yield* hasEphemeralWorkerExecutionBinding(projection.thread.id);
+}, Effect.mapError(unavailable));
+
+const requireAgentPendingRequestAccess = Effect.fn("mcp.requireAgentPendingRequestAccess")(
+  function* (threadId: ThreadId | undefined) {
+    const context = yield* readThread(threadId, ["runs", "runtimeRequests"]);
+    if (yield* isWorkerRuntimeRequestThread(context.threads, context.projection)) {
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Worker runtime requests can only be read or answered by a human user.",
+      });
+    }
+    return context;
+  },
+);
 
 const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
   threadId?: ThreadId | undefined;
@@ -271,7 +313,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
-          const { projection } = yield* readThread(input.threadId, ["runtimeRequests"]);
+          const { threads, projection } = yield* readThread(input.threadId, [
+            "runs",
+            "runtimeRequests",
+          ]);
+          if (yield* isWorkerRuntimeRequestThread(threads, projection)) {
+            return { requestIds: [] };
+          }
           return {
             requestIds: projection.runtimeRequests
               .filter((request) => request.kind === "user_input" && request.status === "pending")
@@ -279,6 +327,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           };
         }
         const requestId = yield* required(input.requestId, "requestId");
+        yield* requireAgentPendingRequestAccess(input.threadId);
         const { item } = yield* readQuestion({ threadId: input.threadId, requestId });
         return { requestId, questions: item.questions };
       }),
@@ -287,6 +336,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       Effect.gen(function* () {
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
+        yield* requireAgentPendingRequestAccess(input.threadId);
         const { threads, projection } = yield* readQuestion({
           threadId: input.threadId,
           requestId,
@@ -299,7 +349,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             requestId,
             answers,
           })
-          .pipe(Effect.mapError(dispatchFailure));
+          .pipe(
+            Effect.provideService(RuntimeRequestActor, "agent"),
+            Effect.mapError(dispatchFailure),
+          );
         return { sequence: result.sequence };
       }),
     ),

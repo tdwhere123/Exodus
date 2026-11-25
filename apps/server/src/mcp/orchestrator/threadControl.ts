@@ -257,18 +257,16 @@ export const makeThreadControl = ({
           task.origin === "app_owned" &&
           task.threadId === parent.thread.id &&
           task.childThreadId === input.threadId &&
+          task.completionWake !== "never" &&
           task.completionDelivery?.state !== "disposed" &&
           (result.run?.delegatedTaskId !== undefined || task.result === null),
       );
     // A child waiting on a question or approval needs an answer, not a wake.
-    const childRequests = ownedTask
-      ? (yield* threadManagement
-          .getThreadRecords(input.threadId, ["runtimeRequests"])
-          .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests
-      : [];
     const wakesCaller =
       ownedTask &&
-      !childRequests.some(
+      !(yield* threadManagement
+        .getThreadRecords(input.threadId, ["runtimeRequests"])
+        .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests.some(
         (request) => request.status === "pending" && request.responseCapability.type === "live",
       );
     return {

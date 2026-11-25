@@ -329,3 +329,43 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
   // A fresh-context turn on another provider thread never carried the note.
   assert.deepEqual(pending([spawning, run(3, secondSession, { requestedAt: at(2) })]), [stopped]);
 });
+
+it("excludes non-waking interrupted disposed tasks from pending stopped delegated task notes", () => {
+  const at = (seconds: number) =>
+    DateTime.add(DateTime.makeUnsafe("2026-10-03T10:00:00.000Z"), { seconds });
+  const spawning = run(1, firstSession, {
+    requestedAt: at(0),
+    delegatedCompletion: { disposition: "stopped", nextGeneration: 1, delivery: null },
+  });
+  const baseTask = (
+    id: string,
+    title: string,
+    completionWake: OrchestrationV2Subagent["completionWake"],
+  ) =>
+    ({
+      id: NodeId.make(id),
+      runId: spawning.id,
+      origin: "app_owned",
+      completionWake,
+      status: "interrupted",
+      title,
+      prompt: title,
+      completedAt: at(1),
+      completionDelivery: { state: "disposed", observedByRunId: null },
+    }) as unknown as OrchestrationV2Subagent;
+  const alwaysStopped = baseTask("task_always_stopped", "Visible always task", "always");
+  const neverStopped = baseTask("task_never_stopped", "Silent worker task", "never");
+
+  const pending = pendingStoppedDelegatedTasks({
+    providerThreadId: firstSession,
+    runs: [spawning],
+    providerTurns: [turnFor(spawning)],
+    attempts: [{ id: spawning.activeAttemptId!, runId: spawning.id }],
+    subagents: [alwaysStopped, neverStopped],
+    compactionMessageIds: new Set(),
+  });
+  assert.deepEqual(pending, [alwaysStopped]);
+  const note = stoppedDelegatedTasksNote(pending);
+  assert.include(note, "Visible always task");
+  assert.notInclude(note, "Silent worker task");
+});
