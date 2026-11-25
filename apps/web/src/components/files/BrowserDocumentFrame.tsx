@@ -53,10 +53,10 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server"
 
 /**
  * The page reports the keys, and a page script can report any key it likes,
- * so only commands that change what the reader sees are here, never one that
- * changes a thread.
+ * so only read-only UI navigation/layout commands are here, never one that
+ * mutates a thread or opens a backend browser preview session.
  */
-const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+export const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "commandPalette.toggle",
   "filePicker.toggle",
   "projectSearch.toggle",
@@ -65,7 +65,6 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "rightPanel.toggle",
   "rightPanel.toggleMaximized",
   "threadPanel.toggle",
-  "preview.toggle",
   "navigation.back",
   "navigation.forward",
   "thread.previous",
@@ -316,6 +315,9 @@ export function HtmlRenderDocument(props: {
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
+  const [navigationBlocked, setNavigationBlocked] = useState(false);
+  const navigationBlockedRef = useRef(false);
+  const hasLoadedInitialRef = useRef(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const postTheme = () => {
     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
@@ -406,6 +408,7 @@ export function HtmlRenderDocument(props: {
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
+    if (navigationBlocked || navigationBlockedRef.current) return;
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(height);
@@ -445,25 +448,34 @@ export function HtmlRenderDocument(props: {
   }, []);
   return (
     <>
-      <iframe
-        ref={frameRef}
-        src={src}
-        title={props.title}
-        // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
-        sandbox="allow-scripts allow-forms"
-        // Lets a page's video or image viewer take the screen.
-        allow="fullscreen"
-        loading="lazy"
-        onLoad={() => {
-          setLoaded(true);
-          // Covers a theme change that landed while the page was loading.
-          postTheme();
-          postShortcuts();
-        }}
-        // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0 scheme-light", props.className)}
-        style={loaded ? { colorScheme: theme.appearance } : undefined}
-      />
+      {navigationBlocked ? null : (
+        <iframe
+          ref={frameRef}
+          src={src}
+          title={props.title}
+          // Never allow-same-origin, allow-popups, allow-top-navigation, or allow-top-navigation-by-user-activation.
+          sandbox="allow-scripts allow-forms"
+          referrerPolicy="no-referrer"
+          // Lets a page's video or image viewer take the screen.
+          allow="fullscreen"
+          loading="lazy"
+          onLoad={() => {
+            if (hasLoadedInitialRef.current) {
+              navigationBlockedRef.current = true;
+              setNavigationBlocked(true);
+              return;
+            }
+            hasLoadedInitialRef.current = true;
+            setLoaded(true);
+            // Covers a theme change that landed while the page was loading.
+            postTheme();
+            postShortcuts();
+          }}
+          // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
+          className={cn("border-0 scheme-light", props.className)}
+          style={loaded ? { colorScheme: theme.appearance } : undefined}
+        />
+      )}
       {expandedImage !== null ? (
         <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
       ) : null}

@@ -470,6 +470,7 @@ export type RichUiInvalidatedComponent = typeof RichUiInvalidatedComponent.Type;
 export const RichUiPersistedComponent = Schema.Union([
   RichUiInputComponent,
   RichUiDegradedComponent,
+  RichUiInvalidatedComponent,
 ]);
 export type RichUiPersistedComponent = typeof RichUiPersistedComponent.Type;
 

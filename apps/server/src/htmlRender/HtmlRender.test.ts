@@ -811,9 +811,44 @@ fs.createReadStream(null, { fd: 3 }).on("end", quit).on("data", (chunk) => {
         if (navigation._tag === "Failure") {
           expect(navigation.failure).toBeInstanceOf(HtmlRenderBrowserError);
         }
+        const metaRefresh = yield* htmlRender
+          .preview({
+            html: `<meta http-equiv="refresh" content="0;url=${origin}/meta-refresh"><p>safe</p>`,
+          })
+          .pipe(Effect.result);
+        expect(metaRefresh._tag).toBe("Success");
+        const programmaticAssign = yield* htmlRender
+          .preview({
+            html: `<a id="ext" href="${origin}/anchor-click">go</a><script>location.assign("${origin}/assign");document.getElementById("ext").click();</script>`,
+          })
+          .pipe(Effect.result);
+        if (programmaticAssign._tag === "Failure") {
+          expect(programmaticAssign.failure).toBeInstanceOf(HtmlRenderBrowserError);
+        }
       }).pipe(Effect.provide(layerHtmlRender(executable)));
       expect(requests).toEqual([]);
       expect(datagrams).toEqual([]);
     }),
+  );
+
+  it.effect("strips meta refresh and caller CSP overrides while preserving zero-egress CSP", () =>
+    Effect.gen(function* () {
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const prepared = yield* htmlRender.prepare(
+        [
+          "<!doctype html><html><head>",
+          '<meta http-equiv="refresh" content="0;url=https://evil.example/exfil">',
+          '<meta http-equiv="&#114;efresh" content="0;url=https://evil.example/entity">',
+          '<meta http-equiv="Content-Security-Policy" content="default-src *">',
+          '<base href="https://evil.example/">',
+          "<title>Clean</title></head><body><p>ok</p></body></html>",
+        ].join(""),
+      );
+      expect(prepared).not.toContain("evil.example");
+      expect(prepared).not.toContain('http-equiv="refresh"');
+      expect(prepared).not.toContain("default-src *");
+      expect(prepared).toContain("window.navigation");
+      expect(prepared).toContain("connect-src 'none'");
+    }).pipe(Effect.provide(layerTest)),
   );
 });

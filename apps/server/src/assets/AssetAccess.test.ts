@@ -44,6 +44,7 @@ import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { sourceControlMediaResponse } from "./sourceControlMediaResponse.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { BindingId } from "@exodus/contracts/exodus";
 import {
   botId,
   otherBotId,
@@ -1677,6 +1678,105 @@ describe("AssetAccess", () => {
         expect(yield* redeem).toMatchObject({ attachment: true, protected: true });
         yield* sql`UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'member_removed' WHERE binding_id = ${roomCaller.bindingId}`;
         expect(yield* redeem).toBeNull();
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "revokes a non-creator Room member's signed attachment URL immediately upon removal while creator access remains active",
+    () =>
+      Effect.gen(function* () {
+        yield* seedMainBot();
+        yield* seedOtherBot();
+        yield* seedRoomMember();
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const now = "2026-11-20T00:00:00.000Z";
+        const memberABindingId = BindingId.make("binding:room-member-a");
+        const memberAThreadId = ThreadId.make("thread:room-member-a");
+        yield* sql`
+          INSERT INTO exodus_rooms (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
+          VALUES (${roomId}, ${roomCaller.conversationId}, 'Shared Asset Room', ${botId}, ${projectA}, 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_room_members (room_id, bot_id, status, revision, joined_at, updated_at)
+          VALUES (${roomId}, ${botId}, 'active', 1, ${now}, ${now}),
+                 (${roomId}, ${otherBotId}, 'active', 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+          VALUES (${botId}, ${projectA}, 'active', 1, ${now}, ${now}),
+                 (${otherBotId}, ${projectA}, 'active', 1, ${now}, ${now})
+        `;
+        yield* sql`
+          INSERT INTO exodus_execution_bindings (
+            binding_id, conversation_id, bot_id, kind, generation, project_id,
+            cwd, thread_id, status, version, created_at, updated_at
+          ) VALUES (
+            ${memberABindingId}, ${roomCaller.conversationId}, ${otherBotId}, 'room_member', 1, ${projectA},
+            '/workspace', ${memberAThreadId}, 'valid', 1, ${now}, ${now}
+          )
+        `;
+
+        // Attachment authored by member B (roomCaller), signed for viewer member A (otherBotId).
+        const attachmentId = createAttachmentId(roomCaller.threadId, "html")!;
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(config.attachmentsDir, `${attachmentId}.html`),
+          "<!doctype html><p>Creator B room attachment</p>",
+        );
+        const resource = { _tag: "attachment", attachmentId, disposition: "inline" } as const;
+
+        const signedForA = yield* issueAssetUrl({
+          resource,
+          viewerBindingId: memberABindingId,
+          viewerBotId: otherBotId,
+        });
+        const signedForB = yield* issueAssetUrl({
+          resource,
+          viewerBindingId: roomCaller.bindingId,
+          viewerBotId: botId,
+        });
+        const splitToken = (relativeUrl: string) => {
+          const [, , , token, name] = relativeUrl.split("/");
+          return { token: token!, name: name! };
+        };
+        const tokenA = splitToken(signedForA.relativeUrl);
+        const tokenB = splitToken(signedForB.relativeUrl);
+
+        expect(yield* resolveAsset(tokenA.token, tokenA.name)).toMatchObject({
+          attachment: true,
+          protected: true,
+        });
+        expect(yield* resolveAsset(tokenB.token, tokenB.name)).toMatchObject({
+          attachment: true,
+          protected: true,
+        });
+
+        // Remove member A while keeping creator B completely active.
+        yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${now} WHERE room_id = ${roomId} AND bot_id = ${otherBotId}`;
+        expect(yield* resolveAsset(tokenA.token, tokenA.name)).toBeNull();
+        expect(
+          (yield* issueAssetUrl({
+            resource,
+            viewerBindingId: memberABindingId,
+            viewerBotId: otherBotId,
+          }).pipe(Effect.flip))._tag,
+        ).toBe("AssetAttachmentNotFoundError");
+
+        // Creator B's own signed URL and issuance continue working.
+        expect(yield* resolveAsset(tokenB.token, tokenB.name)).toMatchObject({
+          attachment: true,
+          protected: true,
+        });
+        expect(
+          yield* issueAssetUrl({
+            resource,
+            viewerBindingId: roomCaller.bindingId,
+            viewerBotId: botId,
+          }),
+        ).toBeDefined();
       }).pipe(Effect.provide(layerTest)),
   );
 

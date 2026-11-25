@@ -112,3 +112,51 @@ export const deleteThreadAttachments = Effect.fn("AttachmentStore.deleteThreadAt
     }
   },
 );
+
+/**
+ * Deletes both projection-referenced thread attachments and any crash-orphaned
+ * `html_render` files on disk scoped to `threadId`'s safe thread segment.
+ */
+export const deleteThreadHtmlAttachments = Effect.fn("AttachmentStore.deleteThreadHtmlAttachments")(
+  function* (
+    threadId: ThreadId,
+    referencedAttachmentIds: Iterable<string> = [],
+    protectedAttachmentIds: ReadonlySet<string> = new Set(),
+  ) {
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const threadSegment = toSafeThreadAttachmentSegment(threadId);
+    if (threadSegment === null) return 0;
+    const explicitIds = new Set(
+      Array.from(referencedAttachmentIds).filter(
+        (id) => parseThreadSegmentFromAttachmentId(id) === threadSegment,
+      ),
+    );
+    const entries = yield* fs.readDirectory(config.attachmentsDir).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed([]),
+      ),
+    );
+    let deleted = 0;
+    for (const entry of entries) {
+      const dotIndex = entry.indexOf(".");
+      const id = dotIndex === -1 ? entry : entry.slice(0, dotIndex);
+      if (parseThreadSegmentFromAttachmentId(id) !== threadSegment) continue;
+      if (protectedAttachmentIds.has(id)) continue;
+      const suffix = dotIndex === -1 ? "" : entry.slice(dotIndex).toLowerCase();
+      const isHtmlFile =
+        parseAttachmentFileExtension(id) === "html" || suffix === ".html" || suffix === ".html.txt";
+      if (!explicitIds.has(id) && !isHtmlFile) continue;
+      const candidate = resolveAttachmentRelativePath({
+        attachmentsDir: config.attachmentsDir,
+        relativePath: entry,
+      });
+      if (candidate !== null) {
+        yield* fs.remove(candidate, { force: true });
+        deleted += 1;
+      }
+    }
+    return deleted;
+  },
+);

@@ -215,6 +215,10 @@ export const RichViewInvalidationReason = Schema.Literals([
   "view_invalidated",
   "author_bot_inactive",
   "author_bot_deleted",
+  "room_membership_denied",
+  "project_grant_revoked",
+  "binding_invalidated",
+  "conversation_unreachable",
 ]);
 export type RichViewInvalidationReason = typeof RichViewInvalidationReason.Type;
 

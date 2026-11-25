@@ -1078,6 +1078,8 @@ it.effect("rejects a Room attachment URL immediately after the member is removed
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const config = yield* ServerConfig.ServerConfig;
+    const creatorBindingId = BindingId.make("binding:room-creator-b");
+    const creatorThreadId = ThreadId.make("thread:room-creator-b");
     yield* sql`
       INSERT INTO exodus_rooms (room_id, conversation_id, name, coordinator_bot_id, project_id, revision, created_at, updated_at)
       VALUES (${roomId}, ${roomCaller.conversationId}, 'Asset Room', ${otherBotId}, ${projectA}, 1, ${timestamp}, ${timestamp})
@@ -1089,20 +1091,147 @@ it.effect("rejects a Room attachment URL immediately after the member is removed
     `;
     yield* sql`
       INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
-      VALUES (${botId}, ${projectA}, 'active', 1, ${timestamp}, ${timestamp})
+      VALUES (${botId}, ${projectA}, 'active', 1, ${timestamp}, ${timestamp}),
+             (${otherBotId}, ${projectA}, 'active', 1, ${timestamp}, ${timestamp})
     `;
-    const attachmentId = createAttachmentId(roomCaller.threadId, "html")!;
+    yield* sql`
+      INSERT INTO exodus_execution_bindings (
+        binding_id, conversation_id, bot_id, kind, generation, project_id,
+        cwd, thread_id, status, version, created_at, updated_at
+      ) VALUES (
+        ${creatorBindingId}, ${roomCaller.conversationId}, ${otherBotId}, 'room_member', 1, ${projectA},
+        '/workspace', ${creatorThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+      )
+    `;
+    // Attachment authored by member B (otherBotId), viewed by non-creator member A (botId / roomCaller).
+    const attachmentId = createAttachmentId(creatorThreadId, "html")!;
     yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
     yield* fs.writeFileString(
       path.join(config.attachmentsDir, `${attachmentId}.html`),
       "<!doctype html><p>Room attachment</p>",
     );
-    const signed = yield* issueAssetUrl({
+    const signedA = yield* issueAssetUrl({
       resource: { _tag: "attachment", attachmentId, disposition: "inline" },
+      viewerBindingId: roomCaller.bindingId,
+      viewerBotId: botId,
     });
-    const [, , , token, name] = signed.relativeUrl.split("/");
-    expect(yield* resolveAsset(token!, name!)).toMatchObject({ attachment: true, protected: true });
+    const signedB = yield* issueAssetUrl({
+      resource: { _tag: "attachment", attachmentId, disposition: "inline" },
+      viewerBindingId: creatorBindingId,
+      viewerBotId: otherBotId,
+    });
+    const [, , , tokenA, nameA] = signedA.relativeUrl.split("/");
+    const [, , , tokenB, nameB] = signedB.relativeUrl.split("/");
+    expect(yield* resolveAsset(tokenA!, nameA!)).toMatchObject({
+      attachment: true,
+      protected: true,
+    });
+    expect(yield* resolveAsset(tokenB!, nameB!)).toMatchObject({
+      attachment: true,
+      protected: true,
+    });
+
+    // Remove member A while creator B stays active: A's signed URL fails immediately, B's stays usable.
     yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${timestamp} WHERE room_id = ${roomId} AND bot_id = ${botId}`;
-    expect(yield* resolveAsset(token!, name!)).toBeNull();
+    expect(yield* resolveAsset(tokenA!, nameA!)).toBeNull();
+    expect(yield* resolveAsset(tokenB!, nameB!)).toMatchObject({
+      attachment: true,
+      protected: true,
+    });
   }).pipe(Effect.provide(layerAssetAccess)),
+);
+
+it.live(
+  "degrades missing/unauthorized SourceRefs immediately in exodus_ui MCP return and hides revoked snippets across listConversationViews",
+  () =>
+    Effect.gen(function* () {
+      const validRef = { sourceId: excerptSourceId, revision: 1 };
+      const missingRef = { sourceId: SourceId.make("source:missing-e2e"), revision: 1 };
+      const scenario = yield* startRealPiScenario({
+        replies: [
+          toolReply(call("search-ui", "tool_search", { query: "exodus_ui" })),
+          toolReply(
+            call("create-view", "mcp__exodus__exodus_ui", {
+              title: "Source Verification View",
+              components: [
+                sampleTable,
+                {
+                  kind: "excerpt",
+                  componentId: RichComponentId.make("ex-valid"),
+                  sourceRef: validRef,
+                  author: { kind: "user" },
+                  snippet: "Authorized project source snippet.",
+                },
+                {
+                  kind: "excerpt",
+                  componentId: RichComponentId.make("ex-forged"),
+                  sourceRef: missingRef,
+                  author: { kind: "user" },
+                  snippet: "Forged missing snippet should not persist.",
+                },
+              ],
+            }),
+          ),
+          done,
+        ],
+      });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_bots SET is_main = 1 WHERE bot_id = ${mainCaller.botId}`;
+      yield* createFormalSource({
+        sourceId: excerptSourceId,
+        revision: Revision.make(1),
+        owner: { kind: "project", projectId: projectA },
+        locator: { kind: "project_file", projectId: projectA, path: "notes.md" },
+        digest: "notes-digest",
+        author: { kind: "user" },
+        publicationStatus: "committed",
+        createdAt: timestamp,
+      });
+
+      yield* scenario.runTurn({
+        ordinal: 1,
+        caller: mainCaller,
+        allowedToolIds: RICH_SESSION_TOOLS,
+        text: "Create a structured view with a missing sourceRef",
+      });
+
+      // Turn 2 tool result in the Pi request history must show immediate degradation of ex-forged.
+      const messages = (
+        scenario.harness.endpoint.requests[2]?.body as
+          | {
+              readonly messages?: ReadonlyArray<{
+                readonly role?: string;
+                readonly tool_call_id?: string;
+                readonly content?: string;
+              }>;
+            }
+          | undefined
+      )?.messages;
+      const createViewToolContent = messages?.find(
+        (message) => message.role === "tool" && message.tool_call_id === "create-view",
+      )?.content;
+      expect(typeof createViewToolContent).toBe("string");
+      expect(createViewToolContent).toContain('"ex-forged"');
+      expect(createViewToolContent).toContain('"invalidated"');
+      expect(createViewToolContent).toContain('"degradedCount":1');
+      expect(createViewToolContent).not.toContain("Forged missing snippet should not persist.");
+
+      const service = yield* RichContentService;
+      const beforeRevoke = yield* service.listConversationViews(mainCaller.conversationId);
+      expect(beforeRevoke).toHaveLength(1);
+      expect(beforeRevoke[0]?.components.map((c) => c.kind)).toEqual([
+        "table",
+        "excerpt",
+        "invalidated",
+      ]);
+
+      // Revoking projectA invalidates the entire project-bound view in both replayView and listConversationViews.
+      yield* revokeProject("revoke-a-e2e", { projectId: projectA });
+      expect((yield* service.replayView({ viewId: beforeRevoke[0]!.viewId })).kind).toBe(
+        "invalidated",
+      );
+      const afterRevoke = yield* service.listConversationViews(mainCaller.conversationId);
+      expect(afterRevoke[0]).toMatchObject({ status: "invalidated", components: [] });
+      expect(JSON.stringify(afterRevoke)).not.toContain("Authorized project source snippet.");
+    }).pipe(Effect.provide(richRuntimeLayer)),
 );
