@@ -29,7 +29,7 @@ import {
   type Trigger,
   type WebhookTrigger,
 } from "./triggers.ts";
-import type { WorkflowAgents } from "./WorkflowAgents.ts";
+import type { WorkflowAgentAssignment, WorkflowAgents } from "./WorkflowAgents.ts";
 import { unavailable, WorkflowForge } from "./WorkflowForge.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
@@ -616,11 +616,11 @@ export interface WorkflowDefinition<P = never, A = unknown> {
   /** How long a paused run rests before it is resumed by itself, per pause in a row. */
   readonly resumeAfter: ReadonlyArray<Duration.Input>;
   readonly triggers: ReadonlyArray<ScheduleTrigger | WebhookTrigger | OpenedTrigger>;
+  readonly agent?: WorkflowAgentAssignment | undefined;
   /** Fails with the reason as text: by here nothing reads the error but a person. */
   readonly onEnd:
     | ((payload: never, end: RunEnd) => Effect.Effect<void, string, InStep>)
     | undefined;
-  // The registry holds workflows of every payload type; `workflow` is where the types are checked.
   readonly body: (
     payload: never,
     run: { readonly id: string },
@@ -727,11 +727,9 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     readonly resumeAfter?: ReadonlyArray<Duration.Input>;
     /** What starts a run by itself. Each must give what `payload` takes. */
     readonly triggers?: ReadonlyArray<Trigger<P>>;
-    /**
-     * Runs once when the run ends, however it ends, to give back what the run took: a machine, a
-     * lock. It gets the payload and the run's id, not the body's values, so name what the run
-     * takes after its id. It must be safe to run for a run that took nothing.
-     */
+    /** The Bot and target authorized by the locally installed definition. */
+    readonly agent?: WorkflowAgentAssignment;
+    /** Releases resources by run ID even if the body never acquired them. */
     readonly onEnd?: (payload: P, end: RunEnd) => Effect.Effect<unknown, EndError, InStep>;
   },
   body: (
@@ -745,6 +743,7 @@ export const workflow = <P, PI, A = void, AI = void, EndError = never>(
     "returns",
     "resumeAfter",
     "triggers",
+    "agent",
     "onEnd",
   ]);
   // Read once now, so a duration that does not parse fails the file and not a paused run later.
@@ -761,13 +760,13 @@ const definitionOf = <P, PI, A, AI, EndError>(
 ): WorkflowDefinition<P, A> => ({
   name,
   version: options.version,
-  // Erased here, once: the registry holds workflows of every payload and result type.
   payload: options.payload as Schema.Codec<unknown, unknown>,
   // Without a schema the result is whatever JSON the body returned: dropping it would be a
   // surprise, and a value that is not JSON pauses the run with the reason.
   returns: (options.returns ?? ANY_JSON) as Schema.Codec<unknown, unknown>,
   resumeAfter: options.resumeAfter ?? DEFAULT_RESUME_AFTER,
   triggers: options.triggers ?? [],
+  agent: options.agent,
   onEnd:
     options.onEnd === undefined
       ? undefined

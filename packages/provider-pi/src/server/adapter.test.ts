@@ -4210,6 +4210,10 @@ describe("PiAdapterV2", () => {
         live.type === "provider_turn.updated" ? live.providerTurn.tokenUsage : undefined,
         { inputTokens: 50_668, cachedInputTokens: 40_101 },
       );
+      assert.isUndefined(
+        live.type === "provider_turn.updated" ? live.providerTurn.turnTokenUsage : undefined,
+      );
+      yield* fake.emit({ type: "message_end", message: { role: "assistant", usage } });
       yield* fake.emit({ type: "agent_settled" });
       const completed = yield* takeEvent(
         (event) =>
@@ -4218,6 +4222,18 @@ describe("PiAdapterV2", () => {
       assert.deepInclude(
         completed.type === "provider_turn.updated" ? completed.providerTurn.tokenUsage : undefined,
         { inputTokens: 50_668, cachedInputTokens: 40_101 },
+      );
+      assert.deepInclude(
+        completed.type === "provider_turn.updated"
+          ? completed.providerTurn.turnTokenUsage
+          : undefined,
+        {
+          usageStatus: "complete",
+          inputTokens: 50_668,
+          outputTokens: 123,
+          cachedInputTokens: 40_101,
+          cacheCreationTokens: 10_561,
+        },
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );

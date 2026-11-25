@@ -18,6 +18,7 @@ import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
+  aggregatePiTurnUsage,
   baseItemFields,
   completeOpenStreamItems,
   contentText,
@@ -29,6 +30,7 @@ import {
   projectPiAssistantMessageDelta,
   providerRef,
   reportLiveUsage,
+  settledPiMessageUsage,
   STREAM_FLUSH_MS,
   streamItemId,
   tokenUsageFromStats,
@@ -45,6 +47,33 @@ const PROVIDER_THREAD_ID = ProviderThreadId.make("provider-thread-stream-proj-te
 const PROVIDER_TURN_ID = ProviderTurnId.make("provider-turn-stream-proj-test");
 const RUN_ATTEMPT_ID = RunAttemptId.make("attempt-stream-proj-test");
 const STARTED_AT = DateTime.makeUnsafe(1_700_000_000_000);
+
+it("attributes final message counters without treating Pi's unreported defaults as zero", () => {
+  const collect = (...messages: unknown[]) =>
+    aggregatePiTurnUsage(messages.map(settledPiMessageUsage), false, false);
+  const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 };
+  assert.isUndefined(collect({}));
+  assert.isUndefined(collect({ stopReason: "stop", usage: zero }));
+  assert.isUndefined(collect({ stopReason: "error", usage: { ...zero, reasoning: 0 } }));
+  assert.deepInclude(collect({ stopReason: "stop", usage: { ...zero, reasoning: 0 } }), {
+    usageStatus: "complete",
+    inputTokens: 0,
+    outputTokens: 0,
+  });
+  const first = { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } };
+  assert.deepInclude(collect(first, { usage: { input: 5, output: 6 } }), {
+    usageStatus: "complete",
+    inputTokens: 13,
+    outputTokens: 8,
+    cachedInputTokens: 3,
+    cacheCreationTokens: 4,
+  });
+  assert.deepInclude(collect(first, {}), {
+    usageStatus: "partial",
+    inputTokens: 8,
+    outputTokens: 2,
+  });
+});
 
 function makeTurnState(): PiStreamTurnState {
   const providerTurn: OrchestrationV2ProviderTurn = {

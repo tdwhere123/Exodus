@@ -4,6 +4,7 @@ import type {
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
+  ThreadId,
 } from "@exodus/contracts";
 import type { BotId } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
@@ -31,6 +32,14 @@ export interface AgentModel {
   /** The model's own options, such as reasoning effort, as `{ id, value }` pairs. */
   readonly options?: ModelSelection["options"];
 }
+
+export type WorkflowAgentAssignment = {
+  readonly botId: BotId;
+  readonly projectId: ProjectId | null;
+  readonly target:
+    | { readonly kind: "main"; readonly threadId: ThreadId }
+    | { readonly kind: "worker"; readonly environment?: string };
+};
 
 /** How a new thread starts, as `exodus_thread_launch` takes it. Unset fields follow the project. */
 export interface AgentLaunch {
@@ -119,6 +128,7 @@ export class WorkflowAgents extends Context.Service<
       /** Responsibility and project scope supplied by trusted workflow configuration. */
       readonly botId?: BotId | undefined;
       readonly allowedProjectIds?: ReadonlyArray<ProjectId> | undefined;
+      readonly assignedProjectId?: ProjectId | null | undefined;
       /** The project a new thread is made in: its id, or its folder. Not needed to continue `thread`. */
       readonly project: string | undefined;
       /** The linked environment to run in. Absent for this one. */
@@ -152,3 +162,40 @@ export class WorkflowAgents extends Context.Service<
     }) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
   }
 >()("@exodus/server/workflows/WorkflowAgents") {}
+
+export const startAssignedAgent = Effect.fn("WorkflowAgents.startAssigned")(function* (
+  agents: WorkflowAgents["Service"],
+  input: Parameters<WorkflowAgents["Service"]["start"]>[0],
+  scope: { readonly agent?: WorkflowAgentAssignment | undefined; readonly requiresBot: boolean },
+) {
+  if (scope.agent === undefined) {
+    if (scope.requiresBot || input.botId !== undefined) {
+      return yield* new WorkflowAgentError({
+        reason: "A triggered workflow agent requires an explicitly assigned Bot.",
+      });
+    }
+    return yield* agents.start(input);
+  }
+  const { botId, projectId, target } = scope.agent;
+  const thread = target.kind === "main" ? target.threadId : undefined;
+  const project = target.kind === "worker" ? (projectId ?? undefined) : undefined;
+  const environment = target.kind === "worker" ? target.environment : undefined;
+  if (
+    (input.botId !== undefined && input.botId !== botId) ||
+    (input.thread !== undefined && input.thread !== thread) ||
+    (input.project !== undefined && input.project !== project) ||
+    (input.environment !== undefined && input.environment !== environment)
+  ) {
+    return yield* new WorkflowAgentError({
+      reason: "An agent step cannot override its workflow definition's Bot or target.",
+    });
+  }
+  return yield* agents.start({
+    ...input,
+    botId,
+    assignedProjectId: projectId,
+    project,
+    thread,
+    environment,
+  });
+});

@@ -1,0 +1,1103 @@
+import { expect, it } from "@effect/vitest";
+import {
+  CommandId,
+  IssueTrackerKind,
+  ProjectId,
+  type PullRequestDetail,
+  ScheduledTaskUpsertInput,
+  SourceControlProviderKind,
+  ThreadId,
+} from "@exodus/contracts";
+import {
+  BindingId,
+  BotId,
+  GrantBotProjectCommand,
+  type ObservationEvent,
+  type ObservationRule,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  RequestId,
+  Revision,
+  RevokeBotProjectCommand,
+  ThinObservationWakeHeader,
+} from "@exodus/contracts/exodus";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+
+import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
+import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as PullRequestWatchReactor from "../../orchestration-v2/reactions/PullRequestWatchReactor.ts";
+import { PeerLinks } from "../../peer/PeerLinks.ts";
+import { PeerMcpClient } from "../../peer/PeerMcpClient.ts";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import { layerReaderDatabase } from "../../persistence/testkit/SqliteRouting.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
+import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { PullRequestSharedObservation } from "../../pullRequest/observation/PullRequestSharedObservation.ts";
+import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as Scheduler from "../../scheduling/Scheduler.ts";
+import * as WorkflowAgentThreads from "../../workflows/WorkflowAgentThreads.ts";
+import { WorkflowAgents } from "../../workflows/WorkflowAgents.ts";
+import * as WorkflowEngine from "../../workflows/WorkflowEngine.ts";
+import * as WorkflowForge from "../../workflows/WorkflowForge.ts";
+import * as WorkflowRuntime from "../../workflows/WorkflowRuntime.ts";
+import { initialOpenedCursorCoverage, Workflows } from "../../workflows/Workflows.ts";
+import * as WorkflowStore from "../../workflows/WorkflowStore.ts";
+import { issues, pullRequests } from "../../workflows/forgeApi.ts";
+import { workflow } from "../../workflows/workflow.ts";
+import { agent } from "../../workflows/workflowAgent.ts";
+import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import { BotService } from "../bots/BotService.ts";
+import { MainService } from "../main/MainService.ts";
+import * as MilestoneDeepLink from "../notifications/milestoneDeepLink.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
+import { productionPiLayer } from "../testkit/executionRuntime.testkit.ts";
+import { startLocalModelEndpoint } from "../testkit/localModelEndpoint.ts";
+import { makePiTestHarness, piTestServices } from "../testkit/piTestHarness.ts";
+import * as UsageAttribution from "../usage/UsageAttribution.ts";
+import { RoomCrudService } from "../rooms/crud/roomCrudService.ts";
+import { openObservationSourceReader } from "./observationSourceReader.ts";
+import { createRuleInTx, createSubscriptionInTx, readCursorInTx } from "./observationStore.ts";
+import { makeScheduledObservation } from "./scheduledObservation.ts";
+import {
+  recordScheduledObservationInTx,
+  scheduledTaskSubscriptionId,
+} from "./webhookObservation.ts";
+
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+type Pi = Effect.Success<ReturnType<typeof makePiTestHarness>>;
+const model = "local-contract/baseline";
+const done = { chunks: [{ text: "Observation checked." }] };
+const userText = "Ordinary conversation with no observation request.";
+const decodeWake = Schema.decodeUnknownSync(Schema.fromJsonString(ThinObservationWakeHeader));
+const decodeTask = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
+
+const until = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
+  Effect.gen(function* () {
+    // oxlint-disable-next-line exodus/no-manual-effect-runtime-in-tests -- Bridge Vitest's polling callback to the same scoped SQLite services for persisted rows with no subscription API.
+    const run = Effect.runPromiseWith(yield* Effect.context<R>());
+    yield* Effect.promise(() => expect.poll(() => run(read), { timeout: 25_000 }).toSatisfy(ready));
+    return yield* read;
+  });
+
+const subscribe = (
+  id: string,
+  now: string,
+  projectId: ProjectId | null,
+  schedule?: { readonly first: string },
+) =>
+  createSubscriptionInTx({
+    subscriptionId: ObservationSubscriptionId.make(id),
+    sourceKind: schedule === undefined ? "webhook" : "schedule",
+    targetKey: id,
+    credentialScopeKey: projectId ?? "user:personal",
+    filterDigest: "all",
+    ownerKind: projectId === null ? "user_private" : "project",
+    ownerId: projectId ?? "user",
+    projectId,
+    exclusiveBotId: null,
+    schedule: schedule === undefined ? null : { type: "interval", everyMs: 60_000 },
+    nextDueAt: schedule?.first ?? null,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+  });
+
+it.effect(
+  "reopens the SQLite database and recovers botless scheduled facts with zero model requests",
+  () =>
+    Effect.gen(function* () {
+      const start = Date.parse("2026-11-26T00:00:00Z");
+      yield* TestClock.setTime(start);
+      const endpoint = yield* Effect.acquireDisposable(
+        Effect.promise(() => startLocalModelEndpoint()),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "observation-restart-" });
+      const database = Sqlite.layerFromPath(path.join(directory, "observation.sqlite"));
+      const runtime = Layer.mergeAll(Scheduler.layer, UsageAttribution.layer).pipe(
+        Layer.provideMerge(database),
+      );
+      const id = ObservationSubscriptionId.make("scheduled-facts");
+      yield* Effect.gen(function* () {
+        yield* subscribe(id, iso(start), null, { first: iso(start + 60_000) });
+        yield* makeScheduledObservation().register;
+        yield* TestClock.adjust("65 seconds");
+        yield* TestClock.withLive(
+          until(readCursorInTx(id), (cursor) => cursor?.cursorValue === iso(start + 60_000)),
+        );
+      }).pipe(Effect.provide(runtime), Effect.scoped);
+
+      yield* TestClock.setTime(start + 180_000);
+      yield* Effect.gen(function* () {
+        yield* makeScheduledObservation({ startupAt: iso(start + 180_000) }).register;
+        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.withLive(
+          until(readCursorInTx(id), (cursor) => cursor?.cursorValue === iso(start + 180_000)),
+        );
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql<{
+          sourceId: ObservationEvent["sourceRef"]["sourceId"];
+          due: string;
+        }>`
+        SELECT source_id AS sourceId, dedupe_key AS due FROM exodus_observation_events
+        ORDER BY occurred_at
+      `;
+        expect(rows.map(({ due }) => due)).toEqual([1, 2, 3].map((n) => iso(start + n * 60_000)));
+        expect(new Set(rows.map(({ sourceId }) => sourceId)).size).toBe(3);
+        for (const { sourceId } of rows) {
+          const source = yield* lookupFormalSource(sourceId);
+          expect(source?.locator).toMatchObject({ kind: "environment_event", subscriptionId: id });
+          expect(source?.owner).toEqual({ kind: "user_private" });
+        }
+        expect(
+          (yield* (yield* UsageAttribution.UsageAttribution).queryAttributedUsage()).entries,
+        ).toEqual([]);
+        expect(endpoint.requestCount).toBe(0);
+      }).pipe(Effect.provide(runtime), Effect.scoped);
+    }).pipe(Effect.provide(piTestServices)),
+);
+
+const observationMain = Effect.fn("ObservationFixture.main")(function* (pi: Pi) {
+  const bots = yield* BotService;
+  const projects = yield* ProjectService;
+  const main = yield* MainService;
+  const orchestrator = yield* OrchestratorV2;
+  const sql = yield* SqlClient.SqlClient;
+  const projectId = ProjectId.make("project:observations");
+  const threadId = ThreadId.make("thread:observations");
+  const bindingId = BindingId.make("binding:observations");
+  const now = yield* nowIso;
+  yield* projects.create({
+    commandId: CommandId.make("create-observation-project"),
+    projectId,
+    title: "Observation project",
+    workspaceRoot: pi.cwd,
+  });
+  const { bot, mainConversation } = yield* bots.createBot({
+    name: "Observer",
+    identityColor: "green",
+    defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
+  });
+  const botId = bot.botId;
+  const conversationId = mainConversation.conversationId;
+  const grant = (command: typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand) =>
+    main
+      .dispatch({
+        requestId: RequestId.make(command),
+        command,
+        expectedVersion: null,
+        payload: { botId, projectId, reason: "Observation fixture", actor: { kind: "user" } },
+      })
+      .pipe(
+        Effect.tap((receipt) => Effect.sync(() => expect(receipt.outcome.kind).toBe("success"))),
+      );
+  yield* grant(GrantBotProjectCommand);
+  yield* sql`
+    INSERT INTO exodus_execution_bindings (
+      binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
+      thread_id, status, version, created_at, updated_at
+    ) VALUES (${bindingId}, ${conversationId}, ${botId}, 'bot_main', 1, ${projectId},
+      ${pi.cwd}, ${threadId}, 'valid', 1, ${now}, ${now})
+  `;
+  yield* sql`
+    INSERT INTO exodus_current_bindings (binding_id, conversation_id, bot_id, binding_kind, version, updated_at)
+    VALUES (${bindingId}, ${conversationId}, ${botId}, 'bot_main', 1, ${now})
+  `;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("create-observation-thread"),
+    threadId,
+    projectId,
+    title: "Observation Main",
+    modelSelection: {
+      instanceId: pi.instanceId,
+      model,
+      options: [{ id: "thinking", value: "off" }],
+    },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const authorization = yield* SourceAuthorization;
+  const caller = yield* authorization.readLiveCallerByThread(threadId);
+  expect(caller).toBeDefined();
+  return { botId, conversationId, projectId, threadId, caller: caller!, grant };
+});
+
+type Main = Effect.Success<ReturnType<typeof observationMain>>;
+const addRule = (
+  subscriptionId: ObservationSubscriptionId,
+  target: Main,
+  options: Partial<ObservationRule> = {},
+) =>
+  Effect.flatMap(nowIso, (now) =>
+    createRuleInTx({
+      ruleId: ObservationRuleId.make(subscriptionId),
+      subscriptionId,
+      executorKind: "bot_conversation",
+      responsibleBotId: target.botId,
+      targetConversationId: target.conversationId,
+      targetProjectId: target.projectId,
+      workflowName: null,
+      coalesceWindowMs: 0,
+      offlineCatchupEnabled: false,
+      maxWakesPerWindow: 10,
+      quotaWindowMs: 60_000,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+      ...options,
+    }),
+  );
+
+const wakeStates = (id: ObservationSubscriptionId) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) =>
+      sql<{ status: string; executionRef: string | null }>`
+    SELECT status, execution_ref AS executionRef FROM exodus_observation_deliveries
+    WHERE subscription_id = ${id} AND channel = 'bot_wake' ORDER BY rowid
+  `,
+  );
+
+const waitForWake = (id: ObservationSubscriptionId, states: string[]) =>
+  until(
+    wakeStates(id),
+    (rows) =>
+      rows.length >= states.length &&
+      rows.every(({ status }) => status !== "pending" && status !== "unknown"),
+  ).pipe(
+    Effect.tap((rows) =>
+      Effect.sync(() => expect(rows.map(({ status }) => status)).toEqual(states)),
+    ),
+  );
+
+const waitForRequest = (pi: Pi, count: number) =>
+  until(
+    Effect.sync(() => pi.endpoint.requestCount),
+    (actual) => actual >= count,
+  ).pipe(
+    Effect.map((actual) => {
+      expect(actual).toBe(count);
+      return pi.endpoint.requests[count - 1]!;
+    }),
+  );
+
+const assertThinWake = (
+  request: Pi["endpoint"]["requests"][number],
+  subscriptionId: ObservationSubscriptionId,
+  events: readonly Pick<ObservationEvent, "eventId" | "sourceRef">[],
+  forbidden: readonly string[],
+) => {
+  const data = request.body as {
+    messages: ReadonlyArray<{ role: string; content: string | ReadonlyArray<{ text?: string }> }>;
+  };
+  const messages = data.messages
+    .filter(({ role }) => role === "user")
+    .flatMap(({ content }) =>
+      typeof content === "string" ? [content] : content.flatMap(({ text }) => text ?? []),
+    );
+  const candidates = messages.filter((text) =>
+    events.every(({ eventId }) => text.includes(eventId)),
+  );
+  expect(candidates).toHaveLength(1);
+  const headerStart = candidates[0]!.indexOf(JSON.stringify({ subscriptionId }).slice(0, -1));
+  expect(headerStart).toBeGreaterThanOrEqual(0);
+  const header = decodeWake(candidates[0]!.slice(headerStart).split("\n\nGoal: ", 1)[0]!.trim(), {
+    onExcessProperty: "error",
+  });
+  expect(header.subscriptionId).toBe(subscriptionId);
+  expect(header.eventIds).toEqual(events.map(({ eventId }) => eventId));
+  expect(header.sourceRefs).toEqual(events.map(({ sourceRef }) => sourceRef));
+  for (const value of forbidden) expect(request.rawBody).not.toContain(value);
+};
+
+const recordFact = (
+  sub: Effect.Success<ReturnType<typeof subscribe>>,
+  key: string,
+  now: string,
+  secret: string,
+  offlineBatch?: string,
+) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql.withTransaction(
+      recordScheduledObservationInTx({
+        subscription: sub,
+        dedupeKey: key,
+        now,
+        occurredAt: now,
+        relayReceivedAt: null,
+        summaryTitle: "Scheduled webhook received",
+        payload: { secret },
+        group: "all",
+        offlineBatch,
+      }),
+    ),
+  );
+
+const webhook = Effect.fn("ObservationFixture.webhook")(function* (target: Main, id: string) {
+  const service = yield* ScheduledTaskService;
+  const { task } = yield* service.upsert(
+    yield* decodeTask({
+      id,
+      title: "Webhook observation",
+      prompt: "This legacy rendered prompt must never be sent: {{body.secret}}",
+      enabled: true,
+      schedule: { type: "webhook", dedupe: { replayKey: "{{headers.delivery}}" } },
+      projectId: target.projectId,
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: "pi", model },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+    }),
+  );
+  const subscriptionId = scheduledTaskSubscriptionId(task);
+  yield* subscribe(subscriptionId, task.createdAt, target.projectId);
+  return {
+    subscriptionId,
+    send: (key: string, bodyText: string) =>
+      service
+        .triggerWebhook({
+          hookId: task.id,
+          token: task.webhook?.path.split("/").at(-1) ?? "",
+          method: "POST",
+          path: `/api/hooks/${task.id}`,
+          query: "",
+          headers: { delivery: key, "content-type": "application/json" },
+          body: new TextEncoder().encode(bodyText),
+          bodyText,
+        })
+        .pipe(
+          Effect.tap((result) =>
+            Effect.sync(() =>
+              expect(result).toMatchObject({ _tag: "accepted", outcome: "accepted" }),
+            ),
+          ),
+        ),
+  };
+});
+
+const factsFor = (id: ObservationSubscriptionId) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql<{
+      eventId: ObservationEvent["eventId"];
+      sourceId: ObservationEvent["sourceRef"]["sourceId"];
+      revision: number;
+    }>`
+    SELECT event_id AS eventId, source_id AS sourceId, source_revision AS revision FROM exodus_observation_events
+    WHERE subscription_id = ${id} ORDER BY rowid
+  `.pipe(
+      Effect.map((rows) =>
+        rows.map(({ eventId, sourceId, revision }) => ({
+          eventId,
+          sourceRef: { sourceId, revision: Revision.make(revision) },
+        })),
+      ),
+    ),
+  );
+
+const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness();
+    yield* pi.instance.snapshot.refresh;
+    expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");
+    return yield* Effect.gen(function* () {
+      yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      return yield* test(pi);
+    }).pipe(Effect.provide(productionPiLayer(pi)));
+  }).pipe(Effect.provide(piTestServices));
+
+it.live("keeps unread private and project facts out of an ordinary Pi request", () =>
+  withPi((pi) =>
+    Effect.gen(function* () {
+      const target = yield* observationMain(pi);
+      const main = yield* MainService;
+      const now = yield* nowIso;
+      const privateSub = yield* subscribe("unread-private-subscription", now, null);
+      const projectSub = yield* subscribe("unread-project-subscription", now, target.projectId);
+      const privateFact = yield* recordFact(privateSub, "private", now, "unread-private-payload");
+      const projectFact = yield* recordFact(projectSub, "project", now, "unread-project-payload");
+      expect(pi.endpoint.requestCount).toBe(0);
+      pi.endpoint.enqueue(done);
+      yield* main.send({ botId: target.botId, text: userText, expectedVersion: 1 });
+      const request = yield* waitForRequest(pi, 1);
+      expect(request.rawBody).toContain(userText);
+      for (const { event } of [privateFact, projectFact]) {
+        for (const fragment of [
+          event.eventId,
+          event.sourceRef.sourceId,
+          event.subscriptionId,
+          event.summaryTitle,
+        ]) {
+          expect(request.rawBody).not.toContain(fragment);
+        }
+      }
+      expect(request.rawBody).not.toMatch(/unread-(private|project)-payload/);
+    }),
+  ),
+);
+
+it.live(
+  "coalesces webhook wakes, holds the assigned Bot, and keeps recording after quota and revocation",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const target = yield* observationMain(pi);
+        const bots = yield* BotService;
+        const rooms = yield* RoomCrudService;
+        const links = yield* MilestoneDeepLink.MilestoneDeepLink.pipe(
+          Effect.provide(MilestoneDeepLink.layer),
+        );
+        const hook = yield* webhook(target, "burst-observation");
+        const rule = yield* addRule(hook.subscriptionId, target, {
+          coalesceWindowMs: 1_000,
+          maxWakesPerWindow: 1,
+        });
+        const { bot: other } = yield* bots.createBot({
+          name: "New primary",
+          identityColor: "blue",
+        });
+        yield* bots.setMainBot({ botId: target.botId });
+        const { room } = yield* rooms.createRoom({
+          name: "Observation coordination",
+          coordinatorBotId: target.botId,
+          memberBotIds: [target.botId, other.botId],
+        });
+        yield* bots.setMainBot({ botId: other.botId });
+        const changed = yield* rooms.changeCoordinator({
+          roomId: room.roomId,
+          coordinatorBotId: other.botId,
+          expectedRevision: room.revision,
+        });
+        expect(changed.coordinatorBotId).toBe(other.botId);
+
+        const secret = "BURST_RAW_WEBHOOK_PAYLOAD";
+        const forgedProject = "project:payload-selected";
+        const body = JSON.stringify({ secret, botId: other.botId, projectId: forgedProject });
+        pi.endpoint.enqueue(done);
+        for (const key of ["one", "two", "three"]) yield* hook.send(key, body);
+        yield* waitForWake(hook.subscriptionId, ["admitted"]);
+        const request = yield* waitForRequest(pi, 1);
+        const events = yield* factsFor(hook.subscriptionId);
+        expect(events).toHaveLength(3);
+        assertThinWake(request, hook.subscriptionId, events, [
+          secret,
+          other.botId,
+          forgedProject,
+          "legacy rendered prompt",
+        ]);
+        expect(rule.responsibleBotId).toBe(target.botId);
+        const attribution = yield* UsageAttribution.UsageAttribution;
+        yield* until(attribution.queryAttributedUsage(), ({ entries }) => entries.length > 0).pipe(
+          Effect.tap(({ entries }) =>
+            Effect.sync(() => expect(entries).toMatchObject([{ botId: target.botId }])),
+          ),
+        );
+        const first = events[0]!.sourceRef;
+        const source = yield* lookupFormalSource(first.sourceId);
+        expect(source?.owner).toEqual({ kind: "project", projectId: target.projectId });
+        const reader = yield* openObservationSourceReader(target.caller);
+        const pull = {
+          sourceRef: first.sourceId,
+          revision: first.revision,
+          cursor: null,
+          limit: 1_000,
+        };
+        const page = yield* reader.read(pull);
+        expect(page.kind).toBe("page");
+        expect(JSON.stringify(page)).toContain(secret);
+        const deepLink = { kind: "source", sourceId: first.sourceId } as const;
+        expect((yield* links.open(deepLink, target.caller)).status).toBe("allowed");
+        expect(pi.endpoint.requestCount).toBe(1);
+
+        yield* hook.send("over-quota", body);
+        yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota"]);
+        expect(pi.endpoint.requestCount).toBe(1);
+        yield* target.grant(RevokeBotProjectCommand);
+        expect(yield* reader.read(pull)).toEqual({ kind: "unauthorized" });
+        expect((yield* links.open(deepLink, target.caller)).status).toBe("denied");
+        yield* hook.send("after-revocation", body);
+        yield* waitForWake(hook.subscriptionId, ["admitted", "suppressed_quota", "denied_auth"]);
+        expect(yield* factsFor(hook.subscriptionId)).toHaveLength(5);
+        expect(pi.endpoint.requestCount).toBe(1);
+      }),
+    ),
+);
+
+it.live("suppresses default offline catchup and replays an opted-in overdue batch once", () =>
+  withPi((pi) =>
+    Effect.gen(function* () {
+      const target = yield* observationMain(pi);
+      const now = yield* nowIso;
+      const stale = iso(Date.parse(now) - 120_000);
+      const off = yield* subscribe("offline-default", stale, target.projectId);
+      const on = yield* subscribe("offline-enabled", stale, target.projectId);
+      yield* addRule(off.subscriptionId, target);
+      yield* addRule(on.subscriptionId, target, { offlineCatchupEnabled: true });
+      const secret = "OFFLINE_BATCH_RAW_CONTENT";
+      const sql = yield* SqlClient.SqlClient;
+      const recover = (sub: typeof off) =>
+        sql.withTransaction(
+          Effect.forEach([0, 1, 2], (offset) =>
+            recordFact(sub, `offline-${offset}`, iso(Date.parse(stale) + offset), secret, now),
+          ),
+        );
+      yield* recover(off);
+      yield* waitForWake(off.subscriptionId, ["suppressed_offline"]);
+      expect(yield* factsFor(off.subscriptionId)).toHaveLength(3);
+      expect(pi.endpoint.requestCount).toBe(0);
+
+      pi.endpoint.enqueue(done);
+      yield* recover(on);
+      yield* waitForWake(on.subscriptionId, ["admitted"]);
+      const request = yield* waitForRequest(pi, 1);
+      const events = yield* factsFor(on.subscriptionId);
+      expect(events).toHaveLength(3);
+      const suppressed = yield* factsFor(off.subscriptionId);
+      assertThinWake(request, on.subscriptionId, events, [
+        secret,
+        ...suppressed.flatMap(({ eventId, sourceRef }) => [eventId, sourceRef.sourceId]),
+      ]);
+      expect(pi.endpoint.requestCount).toBe(1);
+    }),
+  ),
+);
+
+it.live("admits an authorized Worker with frozen execution and attributes its native run", () =>
+  withPi((pi) =>
+    Effect.gen(function* () {
+      const target = yield* observationMain(pi);
+      const attribution = yield* UsageAttribution.UsageAttribution;
+      const sql = yield* SqlClient.SqlClient;
+      const hook = yield* webhook(target, "worker-observation");
+      yield* addRule(hook.subscriptionId, target, { executorKind: "bot_worker" });
+      const reply = Promise.withResolvers<void>();
+      pi.endpoint.enqueue({ ...done, promptTokens: 0, beforeReply: () => reply.promise });
+      const secret = "WORKER_RAW_WEBHOOK_PAYLOAD";
+      yield* hook.send("start", JSON.stringify({ secret }));
+      const [admission] = yield* waitForWake(hook.subscriptionId, ["admitted"]);
+      const request = yield* waitForRequest(pi, 1);
+      assertThinWake(request, hook.subscriptionId, yield* factsFor(hook.subscriptionId), [secret]);
+      const [attempt] = yield* sql`
+      SELECT attempt_id AS attemptId, run_id AS runId, execution_snapshot_id AS snapshotId
+      FROM exodus_work_attempts WHERE attempt_id = ${admission!.executionRef}
+    `;
+      expect(attempt).toMatchObject({
+        attemptId: admission!.executionRef,
+        runId: expect.any(String),
+        snapshotId: expect.any(String),
+      });
+      const unknown = yield* attribution.queryAttributedUsage({ botId: target.botId });
+      const [entry] = unknown.entries;
+      expect(unknown.entries).toMatchObject([
+        {
+          botId: target.botId,
+          runId: attempt!.runId,
+          attemptId: attempt!.attemptId,
+          providerInstanceId: pi.instanceId,
+          usageStatus: "unavailable",
+          tokens: null,
+        },
+      ]);
+      expect(unknown.rollup.completeness).toBe("unknown");
+      reply.resolve();
+      const known = yield* until(
+        attribution.queryAttributedUsage({
+          botId: target.botId,
+          runId: entry!.runId,
+          attemptId: entry!.attemptId,
+          providerInstanceId: pi.instanceId,
+        }),
+        ({ rollup }) => rollup.knownRunCount === 1,
+      );
+      expect(known.entries[0]?.tokens?.inputTokens).toBe(0);
+      expect(known.buckets).toMatchObject([
+        {
+          botId: target.botId,
+          runId: entry!.runId,
+          attemptId: entry!.attemptId,
+          providerInstanceId: pi.instanceId,
+          unknownRunCount: 0,
+          knownRunCount: 1,
+        },
+      ]);
+      yield* target.grant(RevokeBotProjectCommand);
+      yield* hook.send("after-revoke", JSON.stringify({ secret }));
+      yield* waitForWake(hook.subscriptionId, ["admitted", "denied_auth"]);
+      expect(yield* factsFor(hook.subscriptionId)).toHaveLength(2);
+      expect(pi.endpoint.requestCount).toBe(1);
+    }),
+  ),
+);
+
+const workflowSource = (target: Main) => {
+  const main = {
+    botId: target.botId,
+    projectId: target.projectId,
+    target: { kind: "main", threadId: target.threadId },
+  };
+  const worker = { botId: target.botId, projectId: target.projectId, target: { kind: "worker" } };
+  return `
+    for (const [name, agent] of Object.entries(${JSON.stringify({ main, worker, unassigned: null })})) {
+      T3.workflow(name, {
+        version: 1, payload: T3.WebhookRequest, triggers: [T3.webhook("opened")],
+        ...(agent === null ? {} : { agent }),
+      }, (request) => Effect.gen(function* () {
+        const { threadId, project } = JSON.parse(request.body);
+        const step = yield* T3.agent.try("report", {
+          brief: "Review the workflow observation.",
+          ...(threadId === undefined ? {} : { thread: { threadId } }),
+          ...(project === undefined ? {} : { project }),
+        });
+        return step.outcome === "failed" ? step.reason : "reported";
+      }));
+    }
+    T3.workflow("hold", { version: 1, payload: Schema.Struct({}) }, () =>
+      Effect.map(T3.wait("release", { returns: Schema.String }), (value) =>
+        Option.getOrElse(value, () => "timed out")));
+  `;
+};
+
+it.live(
+  "records saturated forge history and rejects an executor target chosen by external text",
+  () =>
+    Effect.gen(function* () {
+      const start = DateTime.toEpochMillis(yield* DateTime.now) - 120_000;
+      const endpoint = yield* Effect.acquireDisposable(
+        Effect.promise(() => startLocalModelEndpoint()),
+      );
+      const projectId = ProjectId.make("project:forge-workflow");
+      const forged = JSON.stringify({ botId: "bot:external", projectId: "project:external" });
+      const bot = {
+        botId: BotId.make("bot:assigned"),
+        projectId,
+        target: { kind: "worker" },
+      } as const;
+      const useReportedTarget = (event: { title: string }) =>
+        agent
+          .try("read", {
+            brief: "Inspect the observation.",
+            project: JSON.parse(event.title).projectId,
+          })
+          .pipe(Effect.map((step) => (step.outcome === "failed" ? step.reason : "dispatched")));
+      const issueTrigger = issues.opened({ project: projectId });
+      const pullRequestTrigger = pullRequests.opened({ project: projectId });
+      const definitions = [
+        workflow(
+          "issue-observation",
+          {
+            version: 1,
+            payload: WorkflowForge.Issue,
+            agent: bot,
+            triggers: [issueTrigger],
+          },
+          useReportedTarget,
+        ),
+        workflow(
+          "pull-request-observation",
+          {
+            version: 1,
+            payload: WorkflowForge.PullRequest,
+            agent: bot,
+            triggers: [pullRequestTrigger],
+          },
+          useReportedTarget,
+        ),
+      ];
+      const createdAt = iso(start + 1_000);
+      const base = {
+        projectId,
+        projectTitle: "Forge",
+        title: forged,
+        author: null,
+        createdAt,
+        updatedAt: createdAt,
+        labels: [],
+      };
+      const host = "github.com";
+      const repository = "owner/repo";
+      const issue: WorkflowForge.Issue = {
+        ...base,
+        tracker: IssueTrackerKind.make("github"),
+        host,
+        scope: repository,
+        key: "1",
+        displayKey: "#1",
+        state: { name: "open", category: "open" },
+        closedAt: null,
+        assignees: [],
+        commentCount: 0,
+        url: `https://${host}/${repository}/issues/1`,
+      };
+      const page: WorkflowForge.PullRequest[] = Array.from({ length: 101 }, (_, index) => ({
+        ...base,
+        provider: SourceControlProviderKind.make("github"),
+        host,
+        repository,
+        number: index + 1,
+        url: `https://${host}/${repository}/pull/${index + 1}`,
+        headBranch: "feature",
+        baseBranch: "main",
+        state: "open",
+        isDraft: false,
+        mergeability: "mergeable",
+        additions: 0,
+        deletions: 0,
+        createdAt: iso(start + 101_000 - index * 1000),
+        viewerReviewRequested: false,
+      }));
+      const { unavailable } = WorkflowForge;
+      const engine = Layer.unwrap(
+        Effect.gen(function* () {
+          const store = yield* WorkflowStore.make;
+          const watermark = iso(start);
+          for (const definition of definitions) {
+            for (const trigger of definition.triggers) {
+              if (trigger.kind === "issues" || trigger.kind === "pullRequests") {
+                yield* store.triggerSet(
+                  `${definition.name}/${trigger.id}`,
+                  watermark,
+                  initialOpenedCursorCoverage(watermark),
+                );
+              }
+            }
+          }
+          return WorkflowEngine.layer(
+            definitions,
+            Layer.succeed(WorkflowStore.WorkflowStore, store),
+          );
+        }),
+      ).pipe(
+        Layer.provide(
+          Layer.mock(WorkflowAgents)({
+            start: () => Effect.die("An external event chose a target"),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(WorkflowForge.WorkflowForge, {
+            ...unavailable,
+            issues: { ...unavailable.issues, list: () => Effect.succeed([issue]) },
+            pullRequests: {
+              ...unavailable.pullRequests,
+              list: ({ limit }) => Effect.succeed(page.slice(0, limit)),
+            },
+          }),
+        ),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provideMerge(layerReaderDatabase),
+      );
+      yield* Effect.gen(function* () {
+        const workflows = yield* Workflows;
+        yield* workflows.sweep;
+        const cursors = workflows.triggerCursorCoverage();
+        const observed = yield* until(cursors, (rows) =>
+          rows.some(({ coverageMode }) => coverageMode === "history_gap"),
+        );
+        expect(observed).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              coverageMode: "history_gap",
+              gapReason: "poll_page_saturated",
+              observedCount: 100,
+            }),
+          ]),
+        );
+        const listed = yield* until(workflows.list(), (rows) =>
+          ["issue-observation", "pull-request-observation"].every((name) =>
+            rows.some(
+              (row) =>
+                row.workflow === name && (row.status === "completed" || row.status === "paused"),
+            ),
+          ),
+        );
+        for (const name of ["issue-observation", "pull-request-observation"]) {
+          const run = listed.find(
+            (row) =>
+              row.workflow === name && (row.status === "completed" || row.status === "paused"),
+          )!;
+          expect(run).toMatchObject({
+            status: "completed",
+            result: expect.stringMatching(/cannot override/),
+          });
+        }
+        const sql = yield* SqlClient.SqlClient;
+        const owner =
+          yield* sql`SELECT DISTINCT owner_kind, owner_id FROM exodus_observation_subscriptions`;
+        expect(owner).toEqual([{ owner_kind: "project", owner_id: projectId }]);
+        expect(endpoint.requestCount).toBe(0);
+      }).pipe(Effect.provide(engine));
+    }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("shares a host read with a watched thread and isolates a second credential", () =>
+  withPi((pi) =>
+    Effect.gen(function* () {
+      const { threadId, projectId } = yield* observationMain(pi);
+      const engine = yield* OrchestratorV2;
+      const observation = yield* PullRequestSharedObservation;
+      const now = yield* nowIso;
+      const target = { host: "github.com", repository: "owner/repo", number: 42 };
+      const url = "https://github.com/owner/repo/pull/42";
+      yield* engine.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: CommandId.make("watch-pull-request"),
+        threadId,
+        ...target,
+        watching: true,
+        link: { url, source: "manual" },
+      });
+      const detail: PullRequestDetail = {
+        provider: SourceControlProviderKind.make("github"),
+        capabilities: {
+          diff: true,
+          comment: true,
+          actions: [],
+          mergeMethods: [],
+          search: false,
+          checksAlwaysReport: true,
+          review: { inlineComment: false, reply: false, resolve: false, verdicts: [] },
+          reviewers: { request: false, listCandidates: false },
+        },
+        viewerPermissions: {
+          actions: [],
+          comment: true,
+          resolve: true,
+          verdicts: [],
+          requestReviewers: false,
+        },
+        projectId,
+        projectTitle: "Observation project",
+        workspaceRoot: pi.cwd,
+        repository: target.repository,
+        number: target.number,
+        url,
+        title: "Project-visible pull request",
+        body: "",
+        author: null,
+        state: "open",
+        isDraft: false,
+        mergeability: "mergeable",
+        rebaseRequired: false,
+        additions: 0,
+        deletions: 0,
+        changedFiles: 0,
+        headBranch: "feature",
+        headSha: "head-commit",
+        baseBranch: "main",
+        createdAt: now,
+        updatedAt: now,
+        mergedAt: null,
+        closedAt: null,
+        reviewers: [],
+        labels: [],
+        checks: [],
+        mergeCapabilities: { merge: true, squash: true, rebase: true },
+      };
+      const reads: string[] = [];
+      const host = Layer.mock(PullRequestService)({
+        watchFingerprint: () => Effect.succeed(null),
+        invalidate: () => Effect.void,
+        detail: () =>
+          Effect.sync(() => {
+            reads.push("project");
+            return detail;
+          }),
+        activity: () =>
+          Effect.succeed({
+            comments: [],
+            commentCount: 0,
+            commentsTruncated: false,
+            reviewThreadsTruncated: false,
+            reviewThreads: [],
+            commits: [],
+          }),
+      });
+      yield* observation.registerWatchObserver({ subscriberId: "matching", target, projectId });
+      yield* observation.registerWatchObserver({
+        subscriberId: "other-account",
+        target,
+        credentialFingerprint: "isolated-credential",
+        readDetail: () =>
+          Effect.sync(() => {
+            reads.push("other-credential");
+            return { ...detail, title: "Credential-isolated pull request" };
+          }),
+      });
+
+      const reactor = yield* PullRequestWatchReactor.make.pipe(
+        Effect.provide(Layer.mergeAll(ProjectionStore.layer, host)),
+      );
+      yield* reactor.sweep;
+      expect(reads.toSorted()).toEqual(["other-credential", "project"]);
+      const observers = yield* observation.listWatchObservers();
+      const readCached = (id: string) =>
+        observation.readCache.peek<PullRequestDetail>(
+          observers.find(({ subscriberId }) => subscriberId === id)!.detailKey,
+        );
+      expect((yield* readCached("matching"))?.title).toBe(detail.title);
+      expect((yield* readCached("other-account"))?.title).toBe("Credential-isolated pull request");
+      expect(pi.endpoint.requestCount).toBe(0);
+    }),
+  ),
+);
+
+it.live(
+  "runs only trusted workflow targets and returns to dormant history after the last active run",
+  () =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const target = yield* observationMain(pi);
+        const sql = yield* SqlClient.SqlClient;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "observation-workflows-" });
+        const store = yield* WorkflowStore.make;
+        yield* store.runStarted({
+          runId: "historical",
+          workflow: "hold",
+          version: 1,
+          engineTag: "hold@1",
+          idempotencyKey: "completed-before-startup",
+          input: {},
+        });
+        yield* store.runEnded("historical", "completed", null, "already done");
+        let boots = 0;
+        let closes = 0;
+        const runtime = WorkflowRuntime.make(
+          Effect.succeed((definitions) =>
+            Layer.merge(
+              WorkflowEngine.layer(
+                definitions,
+                Layer.succeed(WorkflowStore.WorkflowStore, store),
+              ).pipe(
+                Layer.provide(WorkflowAgentThreads.layer),
+                Layer.provide(
+                  Layer.mergeAll(
+                    Layer.mock(PeerLinks)({}),
+                    Layer.mock(PeerMcpClient)({}),
+                    Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
+                  ),
+                ),
+              ),
+              Layer.effectDiscard(
+                Effect.acquireRelease(
+                  Effect.sync(() => {
+                    boots++;
+                  }),
+                  () =>
+                    Effect.sync(() => {
+                      closes++;
+                    }),
+                ),
+              ),
+            ),
+          ),
+          directory,
+        ).pipe(Effect.provideService(WorkflowStore.WorkflowStore, store));
+
+        yield* Effect.gen(function* () {
+          const workflows = yield* Workflows;
+          const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+          expect((yield* workflows.get("historical")).run.result).toBe("already done");
+          expect(boots).toBe(0);
+          expect(yield* definitions.save("observe.ts", workflowSource(target))).toMatchObject({
+            changed: true,
+            problems: [],
+          });
+          expect(boots).toBe(1);
+          const hooks = yield* workflows.hooks;
+          const deliver = Effect.fn("ObservationFixture.workflowDelivery")(function* (
+            workflow: string,
+            key: string,
+            body: Record<string, string>,
+          ) {
+            const hook = hooks.find((candidate) => candidate.workflow === workflow)!;
+            const [hookId, token] = hook.path.split("/").slice(-2).map(decodeURIComponent);
+            const result = yield* workflows.deliver({
+              hookId: hookId!,
+              token: token!,
+              deliveryId: key,
+              request: { method: "POST", headers: {}, query: "", body: JSON.stringify(body) },
+            });
+            const { runId } = Option.getOrThrow(result);
+            return yield* workflows
+              .waitFor(runId, (run) => run.status === "completed")
+              .pipe(Effect.timeout("20 seconds"));
+          });
+
+          const forged = { botId: "bot:chosen-by-webhook", projectId: "project:chosen-by-webhook" };
+          expect((yield* deliver("unassigned", "no-assignment", forged)).result).toMatch(
+            /explicitly assigned Bot/,
+          );
+          expect(
+            (yield* deliver("main", "forged-thread", {
+              ...forged,
+              threadId: "thread:chosen-by-webhook",
+            })).result,
+          ).toMatch(/cannot override/);
+          expect(
+            (yield* deliver("worker", "forged-project", { ...forged, project: forged.projectId }))
+              .result,
+          ).toMatch(/cannot override/);
+          expect(pi.endpoint.requestCount).toBe(0);
+
+          for (const [index, workflow] of ["main", "worker"].entries()) {
+            pi.endpoint.enqueue(done);
+            expect((yield* deliver(workflow, "trusted-target", forged)).result).toBe("reported");
+            const request = yield* waitForRequest(pi, index + 1);
+            expect(request.rawBody).toContain("Review the workflow observation.");
+            expect(request.rawBody).not.toContain(forged.botId);
+            expect(request.rawBody).not.toContain(forged.projectId);
+          }
+          const usage = yield* (yield* UsageAttribution.UsageAttribution).queryAttributedUsage();
+          expect(usage.entries).toHaveLength(2);
+          expect(usage.entries.every(({ botId }) => botId === target.botId)).toBe(true);
+          expect(usage.entries.filter(({ attemptId }) => attemptId !== null)).toHaveLength(1);
+
+          yield* target.grant(RevokeBotProjectCommand);
+          expect((yield* deliver("worker", "revoked", {})).result).toMatch(/no active grant/);
+          yield* sql`UPDATE exodus_bots SET lifecycle = 'archived', is_main = 0 WHERE bot_id = ${target.botId}`;
+          expect((yield* deliver("worker", "archived", {})).result).toMatch(/no longer active/);
+          expect(pi.endpoint.requestCount).toBe(2);
+
+          const held = yield* workflows.start(
+            "hold",
+            {},
+            { idempotencyKey: "active-during-removal" },
+          );
+          yield* workflows.waitFor(held.runId, (run) => run.status === "waiting");
+          yield* fs.remove(path.join(directory, "observe.ts"));
+          yield* until(definitions.read, ({ problems }) =>
+            problems.some(({ message }) => message.includes("no longer defined")),
+          );
+          expect(closes).toBe(0);
+          yield* workflows.signal({ runId: held.runId, wait: "release" }, "settled", {
+            id: "release-active",
+          });
+          yield* workflows.waitFor(held.runId, (run) => run.status === "completed");
+          yield* until(
+            Effect.sync(() => closes),
+            (count) => count === 1,
+          );
+          expect((yield* workflows.get(held.runId)).run.result).toBe("settled");
+          expect(boots).toBe(1);
+          expect(pi.endpoint.requestCount).toBe(2);
+        }).pipe(Effect.provide(Layer.effectContext(runtime)));
+      }),
+    ),
+);

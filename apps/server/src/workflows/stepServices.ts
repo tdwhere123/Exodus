@@ -27,7 +27,12 @@ import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { checkOptions, isProjectPath } from "./options.ts";
 import { type StepReferences, stepReferences } from "./runReferences.ts";
 import type { OpenedTrigger, ScheduleTrigger, WebhookTrigger } from "./triggers.ts";
-import { WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
+import {
+  startAssignedAgent,
+  type WorkflowAgentAssignment,
+  WorkflowAgentError,
+  WorkflowAgents,
+} from "./WorkflowAgents.ts";
 import {
   WorkflowForge,
   WorkflowForgeWriteScope,
@@ -59,11 +64,18 @@ const triggerSubscription = (target: string, projectId: ProjectId | null) =>
 
 interface TriggerRunScope extends WorkflowWriteScope {
   readonly requiresBot: boolean;
+  readonly agent?: WorkflowAgentAssignment | undefined;
 }
 
 export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting")(function* (
   store: WorkflowStore["Service"],
-  definitions: ReadonlyMap<string, { readonly triggers: ReadonlyArray<ObservedTrigger> }>,
+  definitions: ReadonlyMap<
+    string,
+    {
+      readonly triggers: ReadonlyArray<ObservedTrigger>;
+      readonly agent?: WorkflowAgentAssignment | undefined;
+    }
+  >,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const projects = Option.getOrUndefined(
@@ -83,23 +95,27 @@ export const makeTriggerAccounting = Effect.fn("WorkflowTriggers.makeAccounting"
     runId: string,
   ): Effect.fn.Return<TriggerRunScope> {
     const row = yield* store.run(runId);
-    if (row === undefined || row.idempotency_key.startsWith("hook:"))
-      return { allowedProjectIds: [], requiresBot: true };
+    if (row === undefined) return { allowedProjectIds: [], requiresBot: true };
+    const definition = definitions.get(row.engine_tag);
+    const agent = definition?.agent;
+    if (row.idempotency_key.startsWith("hook:"))
+      return { allowedProjectIds: [], requiresBot: true, agent };
     const key = row.idempotency_key;
-    if (!key.startsWith("trigger:")) return { requiresBot: false };
-    const trigger = definitions
-      .get(row.engine_tag)
-      ?.triggers.find(
-        (candidate) =>
-          candidate.kind !== "webhook" &&
-          key.startsWith(`trigger:${row.workflow}/${candidate.id}:`),
-      );
-    if (trigger?.kind === "schedule") return { requiresBot: true };
+    if (!key.startsWith("trigger:")) return { requiresBot: false, agent };
+    const trigger = definition?.triggers.find(
+      (candidate) =>
+        candidate.kind !== "webhook" && key.startsWith(`trigger:${row.workflow}/${candidate.id}:`),
+    );
+    if (trigger?.kind === "schedule") return { requiresBot: true, agent };
     const projectId =
       trigger !== undefined && "project" in trigger
         ? yield* projectIdOf(trigger.project).pipe(Effect.orElseSucceed(() => undefined))
         : undefined;
-    return { allowedProjectIds: projectId === undefined ? [] : [projectId], requiresBot: true };
+    return {
+      allowedProjectIds: projectId === undefined ? [] : [projectId],
+      requiresBot: true,
+      agent: agent?.projectId === projectId ? agent : undefined,
+    };
   });
 
   const record = Effect.fn("WorkflowTriggers.recordObservation")(function* (
@@ -475,22 +491,7 @@ export const layerRunAgents = Layer.effect(
           });
         }
         const scope = yield* link.current.runScope(input.origin.runId);
-        if (scope.requiresBot && input.botId === undefined) {
-          return yield* new WorkflowAgentError({
-            reason: "A triggered workflow agent requires an explicitly assigned Bot.",
-          });
-        }
-        const allowed = scope.allowedProjectIds;
-        return yield* agents.start(
-          allowed === undefined
-            ? input
-            : {
-                ...input,
-                allowedProjectIds: allowed.filter(
-                  (projectId) => input.allowedProjectIds?.includes(projectId) ?? true,
-                ),
-              },
-        );
+        return yield* startAssignedAgent(agents, input, scope);
       }),
     });
   }),
