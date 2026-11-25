@@ -37,6 +37,7 @@ import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import { evaluateBotModelReadiness } from "../bots/botModelReadiness.ts";
 import { readBotById } from "../bots/botStore.ts";
 import { ExodusRuntimeAdapter } from "../runtime/ExodusRuntimeAdapter.ts";
+import { isSegmentCommand, makeSegmentDispatch } from "../segments/segmentService.ts";
 import { MainCommandError } from "./mainControl.ts";
 import {
   hasActiveProjectGrantInTx,
@@ -145,6 +146,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const runtime = yield* ExodusRuntimeAdapter;
   const commandDispatch = yield* makeCommandDispatch();
+  const segmentDispatch = yield* makeSegmentDispatch();
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   const managedFolders = yield* Effect.serviceOption(ManagedProjectFolders);
 
@@ -180,7 +182,10 @@ const make = Effect.gen(function* () {
         if (read.bindingRow.projectId !== null && Option.isSome(managedFolders)) {
           isScratch = yield* managedFolders.value.isScratchProject(read.bindingRow.projectId);
         }
-        bindingView = toMainBindingView(read.bindingRow, () => isScratch);
+        bindingView = toMainBindingView(
+          { ...read.bindingRow, version: read.bindingRow.pointerVersion },
+          () => isScratch,
+        );
       }
       return {
         bot: read.bot,
@@ -303,7 +308,9 @@ const make = Effect.gen(function* () {
 
   return MainService.of({
     getState,
-    dispatch: commandDispatch,
+    dispatch: Effect.fn("ExodusMainService.dispatch")((envelope: CommandEnvelope) =>
+      isSegmentCommand(envelope.command) ? segmentDispatch(envelope) : commandDispatch(envelope),
+    ),
     send,
     stopRun,
     editQueuedItem,

@@ -39,6 +39,7 @@ import { ProviderRegistry } from "../../provider/registry/ProviderRegistry.ts";
 import { WorkspaceFolders } from "../../workspace/WorkspaceFolders.ts";
 import { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { readBotById } from "../bots/botStore.ts";
+import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import {
   checkExistingMainReceipt,
   type MainCommandError,
@@ -58,8 +59,11 @@ import {
 } from "../main/mainSendPreflight.ts";
 import {
   hasActiveProjectGrantInTx,
-  insertLazyMainBindingInTx,
+  insertMainBindingInTx,
+  invalidateMainReplayInTx,
+  nextMainGenerationInTx,
   readCurrentMainBindingInTx,
+  switchMainPointerInTx,
 } from "../main/mainStore.ts";
 import { publishMainUserMessage } from "../sources/mainMessageSources.ts";
 import { type ExecutionSnapshotAdmission } from "./executionSnapshots.ts";
@@ -138,17 +142,17 @@ function buildMainSendDispatchEffect(input: {
   readonly prep: PreparedMainSend;
   readonly payload: MainSendPayload;
   readonly messageId: NativeMessageId;
-  readonly bindingCreated: boolean;
+  readonly createNativeThread: boolean;
   readonly snapshot: ExecutionSnapshotAdmission | undefined;
 }) {
-  const { prep, payload, messageId, bindingCreated, snapshot } = input;
+  const { prep, payload, messageId, createNativeThread, snapshot } = input;
   const { heldQueueDisposition } = prep;
   const effectiveModel = prep.steeredTargetSnapshot?.modelSelection ?? prep.modelSelection;
   return {
     threadId: prep.targetThreadId,
     request: {
       type: "exodus.native.dispatch" as const,
-      create: !bindingCreated
+      create: !createNativeThread
         ? null
         : {
             type: "thread.create" as const,
@@ -182,16 +186,10 @@ function buildMainSendDispatchEffect(input: {
   };
 }
 
-const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(function* (
+const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding")(function* (
   prep: PreparedMainSend,
-  payload: MainSendPayload,
-  messageId: NativeMessageId,
+  nowIso: string,
 ) {
-  const nowIso = DateTime.formatIso(yield* DateTime.now);
-  const bot = yield* readBotById(prep.bot.botId);
-  if (bot === undefined || bot.lifecycle !== "active") {
-    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
-  }
   const currentBinding = yield* readCurrentMainBindingInTx(prep.conversationId);
   if (prep.existingBinding === undefined) {
     if (currentBinding !== undefined)
@@ -200,6 +198,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
     if (
       currentBinding === undefined ||
       currentBinding.bindingId !== prep.existingBinding.bindingId ||
+      currentBinding.pointerVersion !== prep.existingBinding.pointerVersion ||
       currentBinding.projectId !== prep.targetProjectId
     ) {
       return yield* Effect.fail({ _tag: "target_invalidated" } as const);
@@ -210,26 +209,81 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
     ) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }
-    if (currentBinding.status !== "valid") {
+    if (currentBinding.status !== prep.existingBinding.status) {
       return yield* Effect.fail({ _tag: "target_invalidated" } as const);
     }
   }
 
-  let changes: ReadonlyArray<DomainProjectionChange> = [];
-  let bindingCreated = false;
-  if (currentBinding === undefined) {
-    const inserted = yield* insertLazyMainBindingInTx({
+  const changes: DomainProjectionChange[] = [];
+  const replaceBinding =
+    currentBinding !== undefined &&
+    (currentBinding.status === "invalidated" ||
+      (yield* hasUnsafeHandoffReplay(currentBinding.bindingId)));
+  if (replaceBinding !== prep.replaceBinding)
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  const bindingCreated = currentBinding === undefined || replaceBinding;
+  if (bindingCreated) {
+    const generation = yield* nextMainGenerationInTx(prep.conversationId);
+    if (generation !== prep.targetGeneration) {
+      return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+    }
+    const inserted = yield* insertMainBindingInTx({
       bindingId: prep.targetBindingId,
       conversationId: prep.conversationId,
       botId: prep.bot.botId,
       cwd: prep.targetCwd,
       threadId: prep.targetThreadId,
+      projectId: prep.targetProjectId,
+      generation,
       now: nowIso,
     });
-    changes = inserted.changes;
-    bindingCreated = true;
+    const pointer = yield* switchMainPointerInTx(inserted.binding, currentBinding, nowIso);
+    changes.push(...inserted.changes, pointer);
+    if (currentBinding !== undefined) {
+      if (currentBinding.status === "valid") {
+        changes.push(yield* invalidateMainReplayInTx(currentBinding, nowIso));
+      }
+      yield* persistHandoffIntentInTx({
+        conversationId: prep.conversationId,
+        sourceBindingId: currentBinding.bindingId,
+        targetBindingId: inserted.binding.bindingId,
+        reason: "invalidation_replacement",
+        now: nowIso,
+        selection: {
+          compaction: null,
+          plan: { constituentSources: [], references: [] },
+          excluded: [],
+          summaryDroppedReason: null,
+        },
+      });
+    }
   }
+  const sql = yield* SqlClient.SqlClient;
+  const [nativeThread] = yield* sql`
+    SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${prep.targetThreadId}
+    UNION ALL
+    SELECT 1 FROM orchestration_v2_effect_outbox WHERE thread_id = ${prep.targetThreadId}
+      AND effect_type = 'exodus.native.dispatch' AND status IN ('pending', 'running')
+      AND json_type(payload_json, '$.create') = 'object'
+    LIMIT 1
+  `;
+  return { changes, bindingCreated, createNativeThread: nativeThread === undefined };
+});
 
+const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(function* (
+  prep: PreparedMainSend,
+  payload: MainSendPayload,
+  messageId: NativeMessageId,
+) {
+  const nowIso = DateTime.formatIso(yield* DateTime.now);
+  const bot = yield* readBotById(prep.bot.botId);
+  if (bot === undefined || bot.lifecycle !== "active") {
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  }
+  const { changes, bindingCreated, createNativeThread } = yield* commitMainSendBinding(
+    prep,
+    nowIso,
+  );
   yield* publishMainUserMessage({
     botId: bot.botId,
     threadId: prep.targetThreadId,
@@ -275,7 +329,15 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   return {
     value: encodedValue as Schema.Json,
     changes,
-    effects: [buildMainSendDispatchEffect({ prep, payload, messageId, bindingCreated, snapshot })],
+    effects: [
+      buildMainSendDispatchEffect({
+        prep,
+        payload,
+        messageId,
+        createNativeThread,
+        snapshot,
+      }),
+    ],
   };
 });
 

@@ -36,6 +36,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import { hasUnsafeHandoffReplay } from "../handoff/handoffEvidence.ts";
 
 import { isActiveRun } from "../../orchestration-v2/policy/CommandPolicy.ts";
 import * as ProjectStore from "../../orchestration-v2/projects/ProjectStore.ts";
@@ -63,6 +64,7 @@ import {
 import { MainCommandError, mainError } from "./mainControl.ts";
 import {
   hasActiveProjectGrantInTx,
+  nextMainGenerationInTx,
   type MainBindingRow,
   readCurrentMainBindingInTx,
   readMainConversationInTx,
@@ -101,7 +103,8 @@ export interface AmbientRuntimeServices {
 export interface PreparedMainSend {
   readonly bot: Bot;
   readonly conversationId: ConversationId;
-  readonly existingBinding: MainBindingRow | undefined;
+  readonly existingBinding: Effect.Success<ReturnType<typeof readCurrentMainBindingInTx>>;
+  readonly replaceBinding: boolean;
   readonly targetBindingId: BindingId;
   readonly targetGeneration: PositiveIntValue;
   readonly targetProjectId: ProjectId | null;
@@ -235,24 +238,29 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       ) {
         return yield* mainError("project_grant_required", { _tag: "permission_denied" });
       }
-      if (existingBinding.status === "invalidated") {
-        return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
-      }
       if (
         envelope.expectedVersion !== null &&
-        existingBinding.version !== envelope.expectedVersion
+        existingBinding.pointerVersion !== envelope.expectedVersion
       ) {
         return yield* mainError("version_conflict", {
           _tag: "version_conflict",
           expectedVersion: envelope.expectedVersion,
-          actualVersion: existingBinding.version as PositiveIntValue,
+          actualVersion: existingBinding.pointerVersion as PositiveIntValue,
         });
       }
     } else if (envelope.expectedVersion !== null) {
       return yield* mainError("binding_missing", { _tag: "target_invalidated" });
     }
     const skillConfigs = yield* readBotSkillConfigs(bot.botId);
-    return { bot, conversation, existingBinding, skillConfigs };
+    const replaceBinding =
+      existingBinding !== undefined &&
+      (existingBinding.status === "invalidated" ||
+        (yield* hasUnsafeHandoffReplay(existingBinding.bindingId)));
+    const targetGeneration =
+      existingBinding !== undefined && !replaceBinding
+        ? existingBinding.generation
+        : yield* nextMainGenerationInTx(conversation.conversationId);
+    return { bot, conversation, existingBinding, skillConfigs, targetGeneration, replaceBinding };
   }).pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError((error) =>
@@ -350,15 +358,16 @@ const validatePauseAndSteer = Effect.fn("ExodusMainPreflight.validatePauseAndSte
 const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWorkspace")(function* (
   services: AmbientRuntimeServices,
   existingBinding: MainBindingRow | undefined,
+  projectScope: MainBindingRow | undefined,
   targetThreadId: ThreadId,
   text: string,
 ) {
-  const businessProjectId = existingBinding?.projectId ?? null;
+  const businessProjectId = projectScope?.projectId ?? null;
   if (businessProjectId !== null) {
     return {
       businessProjectId,
       threadProjectId: businessProjectId,
-      targetCwd: existingBinding!.cwd,
+      targetCwd: projectScope!.cwd,
       allocatedScratchDir: null,
     };
   }
@@ -574,23 +583,23 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     return yield* mainError("invalid_payload", { _tag: "target_invalidated" });
   }
   const preRead = yield* readPreSendDbState(sql, envelope, payload);
+  const existingBinding = preRead.replaceBinding ? undefined : preRead.existingBinding;
   const providers: ReadonlyArray<ServerProvider> = yield* providerRegistry.getProviders;
   const { existingThread, steeredTargetSnapshot, modelSelection } =
     yield* resolveSteerAndModelSelection({
       services,
       sql,
       bot: preRead.bot,
-      existingBinding: preRead.existingBinding,
+      existingBinding,
       payload,
       providers,
     });
   const targetBindingId =
-    preRead.existingBinding?.bindingId ?? BindingId.make(`bot-main-${uuidV4Unsafe()}`);
-  const targetGeneration = preRead.existingBinding?.generation ?? (1 as PositiveIntValue);
-  const targetThreadId =
-    preRead.existingBinding?.threadId ?? ThreadId.make(`thread-${uuidV4Unsafe()}`);
+    existingBinding?.bindingId ?? BindingId.make(`bot-main-${uuidV4Unsafe()}`);
+  const targetThreadId = existingBinding?.threadId ?? ThreadId.make(`thread-${uuidV4Unsafe()}`);
   const location = yield* allocateMainWorkspaceLocation(
     services,
+    existingBinding,
     preRead.existingBinding,
     targetThreadId,
     payload.text,
@@ -637,8 +646,9 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     bot: preRead.bot,
     conversationId: preRead.conversation.conversationId,
     existingBinding: preRead.existingBinding,
+    replaceBinding: preRead.replaceBinding,
     targetBindingId,
-    targetGeneration,
+    targetGeneration: preRead.targetGeneration,
     targetProjectId: location.businessProjectId,
     targetThreadId,
     targetCwd: location.targetCwd,

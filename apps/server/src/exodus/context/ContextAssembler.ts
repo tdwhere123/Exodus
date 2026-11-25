@@ -222,7 +222,7 @@ function prepareResult(
 
 const make = Effect.gen(function* () {
   const { load } = yield* PersonaContextLoader;
-  const { authorizeSourceRead } = yield* SourceAuthorization.SourceAuthorization;
+  const authorization = yield* SourceAuthorization.SourceAuthorization;
   const random = yield* SecureRandom.SecureRandom;
   const sql = yield* SqlClient.SqlClient;
 
@@ -250,7 +250,7 @@ const make = Effect.gen(function* () {
     if (stable.kind !== "stable") return reject(stable);
     const access = yield* sql
       .withTransaction(
-        authorizeDynamicContext(input, category, authorizeSourceRead, draft.excludedMaterials),
+        authorizeDynamicContext(input, category, authorization, draft.excludedMaterials),
       )
       .pipe(
         Effect.provideService(SqlClient.SqlClient, sql),

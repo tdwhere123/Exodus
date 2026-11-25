@@ -32,6 +32,7 @@ import { fingerprintRequest, readReceipt } from "../persistence/CommandReceipts.
 import {
   hasActiveProjectGrantInTx,
   readCurrentMainBindingInTx,
+  readMainRunBindingInTx,
   readMainConversationInTx,
 } from "./mainStore.ts";
 
@@ -297,6 +298,7 @@ const commitControlReceipt = Effect.fn("ExodusMainControl.commitControlReceipt")
 const loadControlBinding = Effect.fn("ExodusMainControl.loadControlBinding")(function* (
   deps: MainControlDeps,
   botId: BotId,
+  runId: RunId,
   options: { readonly requireActiveBot: boolean; readonly requireActiveGrant: boolean },
 ) {
   const sql = yield* requireSql(deps.sql);
@@ -315,8 +317,10 @@ const loadControlBinding = Effect.fn("ExodusMainControl.loadControlBinding")(fun
     if (conversation === undefined) {
       return yield* mainError("conversation_missing", { _tag: "target_invalidated" });
     }
-    const binding = yield* readCurrentMainBindingInTx(conversation.conversationId);
-    if (binding === undefined || binding.status !== "valid") {
+    const binding =
+      (yield* readMainRunBindingInTx(conversation.conversationId, botId, runId)) ??
+      (yield* readCurrentMainBindingInTx(conversation.conversationId));
+    if (binding === undefined || (options.requireActiveGrant && binding.status !== "valid")) {
       return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
     }
     if (
@@ -366,6 +370,7 @@ const stopMainRunWithDeps = Effect.fn("ExodusMainControl.stopMainRun")(function*
       const { conversation, binding, projection, threadManagement } = yield* loadControlBinding(
         deps,
         payload.botId,
+        payload.runId,
         { requireActiveBot: false, requireActiveGrant: false },
       );
       const run = projection.runs.find((candidate) => candidate.id === payload.runId);
@@ -549,7 +554,10 @@ const checkCommittedNativeQueueReceipt = Effect.fn(
 });
 
 const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(function* <
-  P extends { readonly botId: BotId; readonly expectedRevision: number },
+  P extends { readonly botId: BotId; readonly expectedRevision: number } & (
+    | { readonly runId: RunId }
+    | { readonly queuedRunId: RunId }
+  ),
 >(
   deps: MainControlDeps,
   envelope: CommandEnvelope,
@@ -576,10 +584,15 @@ const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(functio
   const outcome = yield* Effect.result(
     Effect.gen(function* () {
       const { conversation, binding, sql, projection, threadManagement } =
-        yield* loadControlBinding(deps, payload.botId, {
-          requireActiveBot: true,
-          requireActiveGrant: true,
-        });
+        yield* loadControlBinding(
+          deps,
+          payload.botId,
+          "runId" in payload ? payload.runId : payload.queuedRunId,
+          {
+            requireActiveBot: true,
+            requireActiveGrant: true,
+          },
+        );
       const commandId = CommandId.make(`server:exodus:main:${envelope.requestId}`);
       // A process stop between native dispatch and Main receipt commit leaves the native
       // command receipt and events committed while projection already reflects the mutation.
