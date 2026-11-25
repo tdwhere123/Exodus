@@ -1,8 +1,8 @@
 # B7 — Room 协作、路由与正式历史装配
 
-| 状态    | 依赖   | 实现                                                                                             | 评审                                    |
-| ------- | ------ | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| planned | B6, B8 | AGY2 Hydrogen 基座片 → Sol + AGY2 Hydrogen 并行 → Sol + AGY2 Hydrogen 收口（AGY2 满额回退 AGY1） | 单评审一轮（Astra，事务与对账红线快检） |
+| 状态 | 依赖   | 实现                                        | 评审                              |
+| ---- | ------ | ------------------------------------------- | --------------------------------- |
+| done | B6, B8 | AGY1 Hydrogen + Sol（六片 + 12 项红线修复） | Astra 单评审一轮 + 12 P1 实测收口 |
 
 **规范**：[conversations §7](../../specs/conversations.md#7-room)、[architecture §2–§5](../../specs/architecture.md#2-事实权威与正交边界)、[architecture §10](../../specs/architecture.md#10-项目准入与来源授权)；产品决定 D15–D17、D27。
 
@@ -52,4 +52,13 @@
 
 ## 完成记录
 
-（待填写）
+- **合流与收口提交**：`54633d69`（含 `B7a–B7f` 及 Astra 单评审一轮红线快检全部 12 项 P1 + 1 项 P2 实测收口）。
+- **核心落地**：
+  - `007_ExodusRooms.ts`（`exodus_rooms`、`exodus_room_members`、`exodus_room_messages`、`exodus_recipient_deliveries`）与 Room/CRUD/原子换 Coordinator/挂载项目合同及 `packages/client-runtime/src/exodus/rooms/` 投影。
+  - 单 SQLite 事务原子接纳（用户正式消息 + 唯一 `SourceRef` + 冻结收件集合 + 每人 `RecipientDelivery` + 稳定 `commandId` + outbox 派发）、精准路由（无 `@` 仅唤醒 Coordinator；Coordinator 失效返回含角色与 `botId` 的 `room_coordinator_unavailable`）、生产 `EffectWorker` 统一走 `dispatchRoomDelivery` 对账派发、`serverRuntimeStartup.ts` 在启动 `EffectWorker` 前运行 `RoomRecoveryService.reconcile({ processLost: true })`。
+  - 单调 `seq` 共享时间线（多块回复逐块原位发布、乱序完成不重排）、按被移除 `bindingId` 精确阻断与中断（保留已完成投递与未完成正文并标 `interrupted` 排除于后续上下文）、逐收件人独立队列与部分失败先查原生回执再重试、6 个真实子进程 `SIGKILL` 崩溃窗口对账恢复。
+  - `RoomContextProvider`（保留引用 revision 校验并传播查询故障）、`roomEventObserver`（停机追赶 + 成功后推游标）、`roomWorkerDisclosure`（含无项目切挂载项目变动的实时重验转受限视图）、Room Skills 默认发现与单 Skill 禁用覆盖。
+- **协调者分层快门禁验证（`54633d69`，空 `HOME` 隔离 + 固定 Pi `1.6.0`）**：
+  - 全部 20 个 Room/outbox/admission/startup/contracts/client-runtime 测试文件 **127/127** 通过（含真实 Pi `roomCollaboration.integration.test.ts` **3/3** 与真实 `SIGKILL` `roomCrashRecovery.integration.test.ts` **6/6**；首轮一次 `during-reply-publication` 命中 WSL2 宿主机 ±20s 墙钟跳变，复跑独立 6/6 + 联合 13/13 + 终验 9/9 均一次全绿）。
+  - `pnpm typecheck` **28/28** 通过；`pnpm lint` **0 errors**（6,951 文件）；`pnpm check:structure` **PASS**（6,960 文件 / 28 包，`errors=0 staleRatchets=0`）；`pnpm run knip:check` **3/3**（0 issues）。
+  - 关闭 **S11、S14、S18、S19、S20、S21、S22、S31**，补齐 **S34（Room 子证据）**。
