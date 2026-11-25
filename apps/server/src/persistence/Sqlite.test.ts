@@ -12,6 +12,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { vi } from "vite-plus/test";
@@ -128,7 +129,7 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`PRAGMA journal_mode = WAL;`;
-      yield* runMigrations({ toMigrationInclusive: 81 });
+      yield* runMigrations({ toMigrationInclusive: 1 });
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
     const startedBefore = workerData.length;
 
@@ -212,6 +213,22 @@ const latestRecordedMigrationId = Effect.gen(function* () {
 });
 
 const layerT3Home = ServerConfig.layerTest(process.cwd(), { prefix: "t3-sqlite-cli-" });
+
+it.effect("opens a fresh baseline beside a pre-release legacy database", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { dbPath } = yield* ServerConfig.ServerConfig;
+    const oldDatabase = path.join(path.dirname(dbPath), "state.sqlite");
+    yield* fs.makeDirectory(path.dirname(dbPath), { recursive: true });
+    yield* fs.writeFileString(oldDatabase, "legacy test data");
+
+    yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerConfig));
+
+    assert.equal(yield* latestRecordedMigrationId, migrationManifest.at(-1)?.[0]);
+    assert.equal(yield* fs.readFileString(oldDatabase), "legacy test data");
+  }).pipe(Effect.provide(layerT3Home), Effect.provide(NodeServices.layer)),
+);
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig", (it) => {
   it.effect("does not migrate a T3 home a running server owns", () =>

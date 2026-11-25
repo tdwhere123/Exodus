@@ -75,21 +75,6 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
   yield* Console.log(
     `Database: ${formatBytes(status.databaseBytes)}, ${formatBytes(status.reclaimableBytes)} reclaimable.`,
   );
-  const legacyRecords = status.legacyOnlyRecords;
-  if (status.legacyDatabaseBytes !== null) {
-    yield* Console.log(
-      `Database from before 0.1.0: ${formatBytes(status.legacyDatabaseBytes)}, kept for rolling back.`,
-    );
-    if (legacyRecords === null) {
-      yield* Console.log(
-        "  Could not check for missing projects or threads. Keep the old database.",
-      );
-    } else if (legacyRecords.projects > 0 || legacyRecords.threads > 0) {
-      yield* Console.log(
-        `  The current database is missing legacy records. Projects missing: ${legacyRecords.projects}. Threads missing: ${legacyRecords.threads}. Keep the old database for recovery.`,
-      );
-    }
-  }
   const repairs = [
     ...(status.incrementalVacuumEnabled && status.reclaimableBytes === 0
       ? []
@@ -105,19 +90,6 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
             recommended:
               !status.incrementalVacuumEnabled ||
               status.reclaimableBytes >= DATABASE_COMPACTION_RECOMMENDED_BYTES,
-          },
-        ]),
-    ...(status.legacyDatabaseBytes === null ||
-    legacyRecords === null ||
-    legacyRecords.projects > 0 ||
-    legacyRecords.threads > 0
-      ? []
-      : [
-          {
-            id: "legacy" as const,
-            title: "Delete the database from before 0.1.0",
-            description: `Frees ${formatBytes(status.legacyDatabaseBytes)}.\n  Warning: after this, a T3 Code version before 0.1.0 starts with no threads or settings, so you can no longer roll back.`,
-            recommended: false,
           },
         ]),
   ];
@@ -161,38 +133,31 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
     );
     return;
   }
-  if (selected.includes("database")) {
-    const service = yield* BootService.BootService;
-    yield* Console.log("\nReclaiming database space. Each step is shown as it starts.");
-    const startedAt = yield* Clock.monotonicTimeNanos;
-    const reportStep = (step: DatabaseMaintenance.DatabaseCompactStep) =>
-      Clock.monotonicTimeNanos.pipe(
-        Effect.flatMap((now) =>
-          Console.log(`  [${formatElapsed(now - startedAt)}] ${COMPACT_STEP_LABELS[step]}`),
-        ),
-      );
-    // Report the repair before restarting, which can fail independently.
-    yield* service.withStopped(
-      lockServerHome(paths).pipe(
-        Effect.andThen(maintenance.compact(databasePath, reportStep)),
-        Effect.tap((result) =>
-          Clock.monotonicTimeNanos.pipe(
-            Effect.flatMap((now) =>
-              Console.log(
-                `Done in ${formatElapsed(now - startedAt)}: ${formatBytes(result.beforeBytes)} -> ${formatBytes(result.afterBytes)}, ${result.deletedEventCount} superseded events removed.`,
-              ),
+  const service = yield* BootService.BootService;
+  yield* Console.log("\nReclaiming database space. Each step is shown as it starts.");
+  const startedAt = yield* Clock.monotonicTimeNanos;
+  const reportStep = (step: DatabaseMaintenance.DatabaseCompactStep) =>
+    Clock.monotonicTimeNanos.pipe(
+      Effect.flatMap((now) =>
+        Console.log(`  [${formatElapsed(now - startedAt)}] ${COMPACT_STEP_LABELS[step]}`),
+      ),
+    );
+  // Report the repair before restarting, which can fail independently.
+  yield* service.withStopped(
+    lockServerHome(paths).pipe(
+      Effect.andThen(maintenance.compact(databasePath, reportStep)),
+      Effect.tap((result) =>
+        Clock.monotonicTimeNanos.pipe(
+          Effect.flatMap((now) =>
+            Console.log(
+              `Done in ${formatElapsed(now - startedAt)}: ${formatBytes(result.beforeBytes)} -> ${formatBytes(result.afterBytes)}, ${result.deletedEventCount} superseded events removed.`,
             ),
           ),
         ),
-        Effect.scoped,
       ),
-    );
-  }
-  if (selected.includes("legacy")) {
-    // Only pre-0.1.0 servers use this file; removal refuses while they hold it open.
-    yield* maintenance.removeLegacyDatabase(databasePath);
-    yield* Console.log("\nDeleted the database from before 0.1.0.");
-  }
+      Effect.scoped,
+    ),
+  );
 });
 
 export const doctorCommand = Command.make("doctor", {
@@ -207,7 +172,7 @@ export const doctorCommand = Command.make("doctor", {
   ),
 }).pipe(
   Command.withDescription(
-    "Inspect this T3 Code data directory and repair it. Pauses and restarts the background service as needed.",
+    "Inspect this Exodus data directory and repair it. Pauses and restarts the background service as needed.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {

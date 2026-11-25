@@ -30,7 +30,7 @@ const layerHost = Layer.mergeAll(
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 it.effect(
-  "--fix locks the home while the service is paused, names a server that holds it, keeps the V1 database, and --dry-run changes nothing",
+  "--fix locks the home while the service is paused, names a server that holds it, and --dry-run changes nothing",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -68,8 +68,6 @@ it.effect(
                     databaseBytes: 2000,
                     reclaimableBytes: 1000,
                     incrementalVacuumEnabled: false,
-                    legacyDatabaseBytes: 4000,
-                    legacyOnlyRecords: { projects: 0, threads: 0 },
                   }),
                 compact: () =>
                   startServer.pipe(
@@ -82,7 +80,6 @@ it.effect(
                       };
                     }),
                   ),
-                removeLegacyDatabase: () => Effect.sync(() => calls.push("remove legacy")),
               }),
             ),
           ),
@@ -112,7 +109,7 @@ it.effect(
       ).pipe(Effect.flip);
       assert.equal(
         refused.message,
-        `Stop T3 Code server process ${state.pid}, which the background service did not start, before repairing the database.`,
+        `Stop Exodus server process ${state.pid}, which the background service did not start, before repairing the database.`,
       );
       assert.deepEqual(calls, ["pause", "resume"]);
     }).pipe(Effect.provide(layerHost)),
@@ -133,8 +130,6 @@ it.effect("reports sizes just under the next unit in that unit", () =>
                 databaseBytes: 1024 ** 3 - 4096,
                 reclaimableBytes: 1024 ** 2 - 512,
                 incrementalVacuumEnabled: true,
-                legacyDatabaseBytes: null,
-                legacyOnlyRecords: null,
               }),
           }),
         ),
@@ -178,8 +173,6 @@ it.effect("warns how long reclaiming can take and reports each step with its ela
                 databaseBytes: 12.8 * 1024 ** 3,
                 reclaimableBytes: 0,
                 incrementalVacuumEnabled: false,
-                legacyDatabaseBytes: null,
-                legacyOnlyRecords: null,
               }),
             compact: (_databasePath, onStep) =>
               Effect.gen(function* () {
@@ -193,7 +186,6 @@ it.effect("warns how long reclaiming can take and reports each step with its ela
                   deletedEventCount: 0,
                 };
               }),
-            removeLegacyDatabase: () => Effect.void,
           }),
         ),
       ),

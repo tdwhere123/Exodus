@@ -22,7 +22,7 @@ import { Command, Flag } from "effect/cli";
 
 import * as ProjectionStore from "../src/orchestration-v2/projection/ProjectionStore.ts";
 import { rebuildMessageSearch } from "../src/orchestration-v2/history/messageSearchIndex.ts";
-import { runMigrations } from "../src/persistence/Migrations.ts";
+import { migrationHistoryConflicts, runMigrations } from "../src/persistence/Migrations.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
 export class MigrateDevDbNotInWorktreeError extends Schema.TaggedError<MigrateDevDbNotInWorktreeError>()(
@@ -74,15 +74,15 @@ export class MigrateDevDbSourceIsDestinationError extends Schema.TaggedError<Mig
   }
 }
 
-export class MigrateDevDbLegacySourceError extends Schema.TaggedError<MigrateDevDbLegacySourceError>()(
-  "MigrateDevDbLegacySourceError",
+class MigrateDevDbSourceSchemaError extends Schema.TaggedError<MigrateDevDbSourceSchemaError>()(
+  "MigrateDevDbSourceSchemaError",
   {
     sourcePath: Schema.String,
-    legacyThreads: Schema.Number,
+    reason: Schema.String,
   },
 ) {
   override get message(): string {
-    return `Source database '${this.sourcePath}' contains ${this.legacyThreads} threads without V2 records. Use a V2 source database that contains the threads to copy.`;
+    return `Source database '${this.sourcePath}' has incompatible migration history: ${this.reason}. Use a source database from this checkout.`;
   }
 }
 
@@ -250,6 +250,21 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
       const schema = yield* sql<{ type: string; name: string; sql: string }>`
         SELECT type, name, sql FROM src.sqlite_master
         WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'`;
+      if (!schema.some(({ name }) => name === "effect_sql_migrations")) {
+        return yield* new MigrateDevDbSourceSchemaError({
+          sourcePath,
+          reason: "missing migration ledger",
+        });
+      }
+      const history = yield* sql<{ id: number; name: string }>`
+        SELECT migration_id AS id, name FROM src.effect_sql_migrations ORDER BY migration_id`;
+      const conflicts = migrationHistoryConflicts(history);
+      if (history.length === 0 || conflicts.length > 0) {
+        return yield* new MigrateDevDbSourceSchemaError({
+          sourcePath,
+          reason: history.length === 0 ? "empty migration ledger" : conflicts.join(", "),
+        });
+      }
       const threadColumns = yield* sql<{ name: string; notnull: number }>`
         SELECT m.name, c."notnull" FROM src.sqlite_master m, pragma_table_info(m.name, 'src') c
         WHERE m.type = 'table' AND c.name = 'thread_id'`;
@@ -277,7 +292,6 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
           FTS5_SHADOW_SUFFIXES.some((suffix) => name === `${virtual}${suffix}`),
         );
       const tables = schema.filter((entry) => entry.type === "table" && !isShadowTable(entry.name));
-      const filtered = tables.some((table) => table.name === "orchestration_v2_projection_threads");
       // A row that points into a cleared table cannot be copied, so whatever references one is
       // cleared with it, however far down the chain a newer migration added it.
       const references = yield* sql<{ name: string; parent: string }>`
@@ -294,38 +308,18 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
         }
       }
 
-      if (tables.some((table) => table.name === "projection_threads")) {
-        // The copy selects threads from V2 projections, so refuse sources that contain V1-only rows.
-        const [pending] = filtered
-          ? yield* sql<{ count: number }>`
-              SELECT COUNT(*) AS count FROM src.projection_threads AS thread
-              WHERE NOT EXISTS (
-                SELECT 1
-                FROM src.orchestration_v2_projection_threads AS projection
-                WHERE projection.thread_id = thread.thread_id
-              )`
-          : yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM src.projection_threads`;
-        const legacyThreads = Number(pending?.count ?? 0);
-        if (legacyThreads > 0) {
-          return yield* new MigrateDevDbLegacySourceError({ sourcePath, legacyThreads });
-        }
-      }
-
       for (const table of tables) yield* sql.unsafe(table.sql).unprepared;
-      if (filtered) {
-        yield* sql`CREATE TEMP TABLE copied_threads (thread_id TEXT PRIMARY KEY)`;
-        yield* sql`INSERT OR IGNORE INTO copied_threads
-          SELECT family.thread_id FROM src.orchestration_v2_projection_threads family
-          JOIN src.orchestration_v2_projection_threads root ON root.thread_id =
-            COALESCE(json_extract(family.payload_json, '$.lineage.rootThreadId'), family.thread_id)
-          WHERE ${rootIsVisible(sql)}`;
-      }
+      yield* sql`CREATE TEMP TABLE copied_threads (thread_id TEXT PRIMARY KEY)`;
+      yield* sql`INSERT OR IGNORE INTO copied_threads
+        SELECT family.thread_id FROM src.orchestration_v2_projection_threads family
+        JOIN src.orchestration_v2_projection_threads root ON root.thread_id =
+          COALESCE(json_extract(family.payload_json, '$.lineage.rootThreadId'), family.thread_id)
+        WHERE ${rootIsVisible(sql)}`;
       for (const { name } of tables) {
         if (cleared.has(name) || virtualTables.includes(name)) continue;
         const nullable = threadIdNullable.get(name);
-        const filter = !filtered
-          ? ""
-          : name === "orchestration_events"
+        const filter =
+          name === "orchestration_events"
             ? // Two ranges let SQLite seek the (aggregate_kind, stream_id) index instead of scanning.
               `WHERE (aggregate_kind = 'thread' AND stream_id IN (SELECT thread_id FROM copied_threads))
                 OR aggregate_kind < 'thread' OR aggregate_kind > 'thread'`
@@ -482,33 +476,6 @@ const pruneSnapshot = Effect.fn("pruneDevDbSnapshot")(function* (input: RunMigra
   };
 });
 
-// Peer links preview builds recorded 68-70 before main took those slots for other migrations.
-// A snapshot with exactly that history drops the preview's schema so main's 68+ can run.
-const PEER_LINKS_PREVIEW_HISTORY = [
-  "68:PeerLinks",
-  "69:PeerLinkFence",
-  "70:WaitingLinkRequestIndex",
-];
-
-const forgetPeerLinksPreviewHistory = Effect.fn("forgetPeerLinksPreviewHistory")(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'`;
-  if (tables.length === 0) return;
-  const tail = yield* sql<{ migration_id: number; name: string }>`
-    SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 68
-    ORDER BY migration_id`;
-  const history = tail.map((row) => `${row.migration_id}:${row.name}`);
-  if (history.join() !== PEER_LINKS_PREVIEW_HISTORY.join()) return;
-  yield* sql.withTransaction(
-    Effect.gen(function* () {
-      yield* sql`DROP INDEX IF EXISTS orchestration_v2_projection_turn_items_waiting_link_idx`;
-      yield* sql`DROP TABLE IF EXISTS peer_environment_links`;
-      yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id >= 68`;
-    }),
-  );
-});
-
 const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDestination")(
   function* (baseDir: string, protectedHomes: ReadonlyArray<string>) {
     const path = yield* Path.Path;
@@ -637,7 +604,6 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     const executed = yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.unsafe("PRAGMA foreign_keys = ON").unprepared;
-      yield* forgetPeerLinksPreviewHistory();
       return yield* runMigrations();
     }).pipe(
       Effect.provide(NodeSqliteClient.layer({ filename: snapshotPath })),

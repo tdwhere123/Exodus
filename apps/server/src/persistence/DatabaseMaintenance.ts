@@ -11,7 +11,6 @@ import * as Schema from "effect/Schema";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect has no free-space query.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
-import * as NodeURL from "node:url";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
@@ -23,7 +22,7 @@ export class DatabaseMissingError extends Schema.TaggedError<DatabaseMissingErro
   { path: Schema.String },
 ) {
   override get message() {
-    return "No existing T3 Code database was found in this data directory.";
+    return "No existing Exodus database was found in this data directory.";
   }
 }
 
@@ -38,9 +37,9 @@ export class DatabaseInUseError extends Schema.TaggedError<DatabaseInUseError>()
 ) {
   override get message() {
     if (this.pid !== undefined) {
-      return `Stop T3 Code server process ${this.pid}${this.serviceManaged ? "" : ", which the background service did not start,"} before repairing the database.`;
+      return `Stop Exodus server process ${this.pid}${this.serviceManaged ? "" : ", which the background service did not start,"} before repairing the database.`;
     }
-    return "Stop the T3 Code server and desktop app, including any version before 0.1.0, before repairing the database.";
+    return "Stop the Exodus server and desktop app before repairing the database.";
   }
 }
 
@@ -62,24 +61,6 @@ export class DatabaseCompactError extends Schema.TaggedError<DatabaseCompactErro
   }
 }
 
-export class LegacyDatabaseRemoveError extends Schema.TaggedError<LegacyDatabaseRemoveError>()(
-  "LegacyDatabaseRemoveError",
-  { path: Schema.String, cause: Schema.Defect() },
-) {
-  override get message() {
-    return "Could not delete the database from before 0.1.0. Check that both databases are readable and the data directory is writable.";
-  }
-}
-
-export class LegacyDatabaseHasUnmigratedRecordsError extends Schema.TaggedError<LegacyDatabaseHasUnmigratedRecordsError>()(
-  "LegacyDatabaseHasUnmigratedRecordsError",
-  { projects: Schema.Int, threads: Schema.Int },
-) {
-  override get message() {
-    return `The current database is missing legacy records. Projects missing: ${this.projects}. Threads missing: ${this.threads}. Keep the old database for recovery.`;
-  }
-}
-
 export class DiskSpaceCheckError extends Schema.TaggedError<DiskSpaceCheckError>()(
   "DiskSpaceCheckError",
   { path: Schema.String, cause: Schema.Defect() },
@@ -88,8 +69,6 @@ export class DiskSpaceCheckError extends Schema.TaggedError<DiskSpaceCheckError>
     return "Could not check free disk space.";
   }
 }
-
-type LegacyOnlyRecords = { readonly projects: number; readonly threads: number };
 
 export type DatabaseCompactStep = "prune-events" | "vacuum" | "rebuild-search" | "checkpoint";
 
@@ -101,9 +80,6 @@ export class DatabaseMaintenance extends Context.Service<
         readonly databaseBytes: number;
         readonly reclaimableBytes: number;
         readonly incrementalVacuumEnabled: boolean;
-        /** Size of the database from before 0.1.0 still kept beside it, or null. */
-        readonly legacyDatabaseBytes: number | null;
-        readonly legacyOnlyRecords: LegacyOnlyRecords | null;
       },
       DatabaseMissingError | DatabaseInspectError
     >;
@@ -121,13 +97,6 @@ export class DatabaseMaintenance extends Context.Service<
         readonly deletedEventCount: number;
       },
       DatabaseMissingError | DatabaseInUseError | DatabaseCompactError
-    >;
-    /** Deletes only the pre-0.1.0 database; earlier versions still use it. */
-    readonly removeLegacyDatabase: (
-      databasePath: string,
-    ) => Effect.Effect<
-      void,
-      DatabaseInUseError | LegacyDatabaseRemoveError | LegacyDatabaseHasUnmigratedRecordsError
     >;
   }
 >()("@exodus/server/persistence/DatabaseMaintenance") {}
@@ -171,9 +140,6 @@ const lockExclusively = Effect.fn("DatabaseMaintenance.lockExclusively")(functio
 
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const legacyPath = (databasePath: string) =>
-    path.join(path.dirname(databasePath), "state.sqlite");
 
   const locate = Effect.fn("DatabaseMaintenance.locate")(function* (databasePath: string) {
     if (!(yield* fs.exists(databasePath))) {
@@ -181,47 +147,12 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const readLegacyOnlyRecords = Effect.fn("DatabaseMaintenance.readLegacyOnlyRecords")(function* (
-    databasePath: string,
-  ) {
-    const sql = yield* SqlClient.SqlClient;
-    const currentUri = `${NodeURL.pathToFileURL(databasePath).href}?mode=ro`;
-    yield* sql`ATTACH DATABASE ${currentUri} AS current_v2`;
-    const [counts] = yield* sql<LegacyOnlyRecords>`
-      SELECT
-        (SELECT COUNT(*) FROM main.projection_projects legacy
-          WHERE legacy.deleted_at IS NULL AND NOT EXISTS (
-            SELECT 1 FROM current_v2.projection_projects current
-            WHERE current.project_id = legacy.project_id
-          )) AS projects,
-        (SELECT COUNT(*) FROM main.projection_threads legacy
-          WHERE legacy.deleted_at IS NULL AND NOT EXISTS (
-            SELECT 1 FROM current_v2.orchestration_v2_projection_threads current
-            WHERE current.thread_id = legacy.thread_id
-          )) AS threads
-    `;
-    if (!counts) return yield* Effect.die(new Error("Missing result from legacy database counts"));
-    return counts;
-  });
-
   const inspect = Effect.fn("DatabaseMaintenance.inspect")(
     function* (databasePath: string) {
       yield* locate(databasePath);
-      const storage = yield* readStorage.pipe(
+      return yield* readStorage.pipe(
         Effect.provide(NodeSqliteClient.layer({ filename: databasePath, readonly: true })),
       );
-      const legacy = legacyPath(databasePath);
-      const legacyDatabaseBytes = (yield* fs.exists(legacy))
-        ? Number((yield* fs.stat(legacy)).size)
-        : null;
-      const legacyOnlyRecords =
-        legacyDatabaseBytes === null
-          ? null
-          : yield* readLegacyOnlyRecords(databasePath).pipe(
-              Effect.provide(NodeSqliteClient.layer({ filename: legacy, readonly: true })),
-              Effect.orElseSucceed(() => null),
-            );
-      return { ...storage, legacyDatabaseBytes, legacyOnlyRecords };
     },
     (effect, databasePath) =>
       effect.pipe(
@@ -275,45 +206,7 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  const removeLegacyDatabase = Effect.fn("DatabaseMaintenance.removeLegacyDatabase")(
-    function* (databasePath: string) {
-      const legacy = legacyPath(databasePath);
-      if (!(yield* fs.exists(legacy))) return;
-      // Delete the database before WAL to preserve commits if unlink fails.
-      const removeFiles = Effect.forEach(
-        ["", "-wal", "-shm"],
-        (suffix) => fs.remove(legacy + suffix, { force: true }),
-        { discard: true },
-      );
-      const connection = NodeSqliteClient.layer({ filename: legacy });
-      const check = lockExclusively(legacy).pipe(
-        Effect.andThen(readLegacyOnlyRecords(databasePath)),
-        Effect.flatMap((counts) =>
-          counts.projects > 0 || counts.threads > 0
-            ? new LegacyDatabaseHasUnmigratedRecordsError(counts)
-            : Effect.void,
-        ),
-      );
-      if ((yield* HostProcess.Platform) === "win32") {
-        // Windows blocks unlink while any SQLite handle is open, including our own.
-        yield* check.pipe(Effect.provide(connection));
-        yield* removeFiles;
-      } else {
-        yield* check.pipe(Effect.andThen(removeFiles), Effect.provide(connection));
-      }
-    },
-    (effect, databasePath) =>
-      effect.pipe(
-        Effect.mapError((cause) =>
-          cause._tag === "DatabaseInUseError" ||
-          cause._tag === "LegacyDatabaseHasUnmigratedRecordsError"
-            ? cause
-            : new LegacyDatabaseRemoveError({ path: legacyPath(databasePath), cause }),
-        ),
-      ),
-  );
-
-  return DatabaseMaintenance.of({ inspect, compact, removeLegacyDatabase });
+  return DatabaseMaintenance.of({ inspect, compact });
 });
 
 export const layer = Layer.effect(DatabaseMaintenance, make);
@@ -351,7 +244,7 @@ export const runRequestedReclaim = Effect.fn("DatabaseMaintenance.runRequestedRe
             .writeFileString(
               files.failure,
               error._tag === "DatabaseInUseError"
-                ? "Another program kept the database open. Close other T3 Code apps and t3 commands on this machine, then try again."
+                ? "Another program kept the database open. Close other Exodus apps and t3 commands on this machine, then try again."
                 : error.message,
             )
             .pipe(
