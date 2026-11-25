@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { migrationManifest, runMigrations } from "./Migrations.ts";
+import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
 import preSquashSchema from "./testkit/pre-squash-sqlite-schema.json" with { type: "json" };
 
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
@@ -51,6 +51,15 @@ const readHistory = Effect.gen(function* () {
 });
 
 describe("runMigrations", () => {
+  it.effect("detects the observation migration on a source-extensions database", () =>
+    Effect.gen(function* () {
+      yield* runMigrations({ toMigrationInclusive: 9 });
+      assert.isTrue(yield* hasPendingMigrations);
+      assert.deepStrictEqual(yield* runMigrations(), [[10, "ExodusObservation"]]);
+      assert.isFalse(yield* hasPendingMigrations);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
   it.effect("recreates the surviving schema from the full historical migration chain", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

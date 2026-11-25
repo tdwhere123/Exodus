@@ -47,6 +47,8 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+import type { Fragment } from "effect/sql/Statement";
 
 import * as ThreadLaunchService from "../orchestration-v2/threads/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -248,6 +250,14 @@ interface ScheduledTaskRow {
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
+
+const TASK_SCAN_PAGE_SIZE = 64;
+const taskScanColumns = (sql: SqlClient.SqlClient) => sql`
+  task_id, title, prompt, enabled, schedule_json, project_id, thread_id, thread_mode,
+  workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
+  created_by, creation_source, created_at, updated_at, next_run_at, last_run_at,
+  last_run_status, last_run_error, run_count, webhook_token, webhook_secret
+`;
 
 interface WebhookDeliveryRow {
   readonly delivery_id: string;
@@ -454,39 +464,70 @@ const decodeRow = Effect.fnUntraced(
     ),
 );
 
-export const listDueTasks = Effect.fn("ScheduledTaskService.listDueTasks")(function* (
+interface DueTaskPageOptions {
+  readonly limit: number;
+  readonly after?:
+    | { readonly afterNextRunAt: string; readonly afterTaskId: string | null }
+    | undefined;
+}
+
+const listDueTaskPage = Effect.fn("ScheduledTaskService.listDueTasks")(function* (
   now: DateTime.DateTime,
+  options: DueTaskPageOptions,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<ScheduledTaskRow>`
-    SELECT * FROM scheduled_tasks
+  const limit = Math.min(256, Math.max(1, Math.trunc(options.limit) || 1));
+  const { after } = options;
+  // SQLite's legacy TEXT PRIMARY KEY permits corrupt NULL ids, which sort before real ids.
+  const afterKey =
+    after === undefined
+      ? sql``
+      : after.afterTaskId === null
+        ? sql`AND next_run_at >= ${after.afterNextRunAt}
+            AND (next_run_at > ${after.afterNextRunAt} OR task_id IS NOT NULL)`
+        : sql`AND (next_run_at, task_id) > (${after.afterNextRunAt}, ${after.afterTaskId})`;
+  const rows = yield* sql<ScheduledTaskRow & { readonly next_run_at: string }>`
+    SELECT ${taskScanColumns(sql)} FROM scheduled_tasks
     WHERE enabled = 1 AND next_run_at IS NOT NULL
       AND next_run_at <= ${iso(now)} AND last_run_status <> 'running'
-    ORDER BY next_run_at ASC, task_id ASC
+      ${afterKey}
+    ORDER BY next_run_at ASC, task_id ASC LIMIT ${limit + 1}
   `.pipe(NodeSqliteClient.readOnly);
   const tasks: ScheduledTask[] = [];
-  for (const row of rows) {
+  for (const row of rows.slice(0, limit)) {
     const decoded = yield* Effect.result(decodeRow(row));
-    if (Result.isSuccess(decoded)) {
-      const task = decoded.success;
-      // next_run_at is freeform; skip unparseable values before they defect the poll.
-      if (task.nextRunAt === null || Option.isSome(DateTime.make(task.nextRunAt))) {
-        tasks.push(task);
-      } else {
-        yield* Effect.logWarning("Skipping schedule task row with invalid next_run_at", {
-          taskId: row.task_id,
-        });
-      }
-    } else {
+    if (Result.isFailure(decoded)) {
       yield* Effect.logWarning("Skipping undecodable schedule task row", {
         taskId: row.task_id,
         cause: decoded.failure,
       });
+    } else if (Option.isNone(DateTime.make(row.next_run_at))) {
+      yield* Effect.logWarning("Skipping schedule task row with invalid next_run_at", {
+        taskId: row.task_id,
+      });
+    } else {
+      tasks.push(decoded.success);
     }
   }
-  return tasks;
+  // Use the last selected key even when its row could not be decoded.
+  const last = rows.length > limit ? rows[limit - 1] : undefined;
+  const next = last && { afterNextRunAt: last.next_run_at, afterTaskId: last.task_id };
+  return { tasks, next };
 });
 
+export function listDueTasks(
+  now: DateTime.DateTime,
+  options: DueTaskPageOptions,
+): ReturnType<typeof listDueTaskPage>;
+export function listDueTasks(
+  now: DateTime.DateTime,
+): Effect.Effect<ScheduledTask[], SqlError, SqlClient.SqlClient>;
+export function listDueTasks(now: DateTime.DateTime, options?: DueTaskPageOptions) {
+  const page = listDueTaskPage(now, options ?? { limit: TASK_SCAN_PAGE_SIZE });
+  return options === undefined ? page.pipe(Effect.map(({ tasks }) => tasks)) : page;
+}
+
+const listTaskError = (cause: unknown) => taskError("Could not list schedule tasks.", { cause });
 export const layer = Layer.effect(
   ScheduledTaskService,
   Effect.gen(function* () {
@@ -529,73 +570,38 @@ export const layer = Layer.effect(
       Effect.asVoid,
     );
 
-    const selectAllRows = () =>
-      sql<ScheduledTaskRow>`
-      SELECT
-        task_id,
-        title,
-        prompt,
-        enabled,
-        schedule_json,
-        project_id,
-        thread_id,
-        thread_mode,
-        workspace_strategy_json,
-        model_selection_json,
-        runtime_mode,
-        interaction_mode,
-        created_by,
-        creation_source,
-        created_at,
-        updated_at,
-        next_run_at,
-        last_run_at,
-        last_run_status,
-        last_run_error,
-        run_count,
-        webhook_token,
-        webhook_secret
-      FROM scheduled_tasks
-      -- Not updated_at: toggles, runs and edits rewrite it, and clients render
-      -- this order as-is, so rows would move under the pointer.
-      ORDER BY created_at DESC, task_id ASC
-    `.pipe(NodeSqliteClient.readOnly);
+    const selectRows = (where: Fragment) =>
+      sql<ScheduledTaskRow>`SELECT ${taskScanColumns(sql)} FROM scheduled_tasks ${where}`;
 
-    const listRows = Effect.fn("ScheduledTaskService.listRows")(function* () {
-      const rows = yield* selectAllRows();
-      const origin = yield* readWebhookOrigin;
-      return yield* Effect.forEach(rows, (row) => decodeRow(row, origin), { concurrency: 1 });
-    });
+    const listRows = Effect.fn("ScheduledTaskService.listRows")(
+      function* () {
+        const origin = yield* readWebhookOrigin;
+        const tasks: ScheduledTask[] = [];
+        let last: ScheduledTaskRow | undefined;
+        do {
+          // Two sortable index ranges preserve the creation order across ties.
+          const range =
+            last === undefined
+              ? selectRows(sql``)
+              : sql`
+            ${selectRows(sql`WHERE created_at = ${last.created_at} AND task_id > ${last.task_id}`)}
+            UNION ALL ${selectRows(sql`WHERE created_at < ${last.created_at}`)}
+          `;
+          const rows = yield* sql<ScheduledTaskRow>`
+            ${range} ORDER BY created_at DESC, task_id ASC LIMIT ${TASK_SCAN_PAGE_SIZE}
+          `;
+          for (const row of rows) tasks.push(yield* decodeRow(row, origin));
+          last = rows.length < TASK_SCAN_PAGE_SIZE ? undefined : rows.at(-1);
+        } while (last !== undefined);
+        return tasks;
+      },
+      (effect) => NodeSqliteClient.readOnly(sql.withTransaction(effect)),
+    );
 
     const getRows = (id: ScheduledTaskId, expectedTarget?: ScheduledTaskTarget) =>
-      sql<ScheduledTaskRow>`
-      SELECT
-        task_id,
-        title,
-        prompt,
-        enabled,
-        schedule_json,
-        project_id,
-        thread_id,
-        thread_mode,
-        workspace_strategy_json,
-        model_selection_json,
-        runtime_mode,
-        interaction_mode,
-        created_by,
-        creation_source,
-        created_at,
-        updated_at,
-        next_run_at,
-        last_run_at,
-        last_run_status,
-        last_run_error,
-        run_count,
-        webhook_token,
-        webhook_secret
-      FROM scheduled_tasks
-      WHERE task_id = ${id} AND ${targetMatches(expectedTarget)}
-    `.pipe(NodeSqliteClient.readOnly);
+      selectRows(sql`WHERE task_id = ${id} AND ${targetMatches(expectedTarget)}`).pipe(
+        NodeSqliteClient.readOnly,
+      );
 
     const findTask = Effect.fn("ScheduledTaskService.findTask")(function* (id: ScheduledTaskId) {
       const rows = yield* getRows(id).pipe(
@@ -1442,32 +1448,23 @@ export const layer = Layer.effect(
       const [next] = yield* sql<{ next_run_at: string | null }>`
         SELECT MIN(next_run_at) AS next_run_at FROM scheduled_tasks
         WHERE enabled = 1 AND next_run_at IS NOT NULL AND last_run_status <> 'running'
-      `.pipe(
-        NodeSqliteClient.readOnly,
-        Effect.mapError((cause) => taskError("Could not list schedule tasks.", { cause })),
-      );
+      `.pipe(NodeSqliteClient.readOnly, Effect.mapError(listTaskError));
       // Compare as text like listDueTasks: expanded years (`+011533-…`) sort first but parse far ahead.
       const nextRunAt = next?.next_run_at ?? null;
       if (nextRunAt === null || nextRunAt > iso(now)) {
-        const nextDueAt =
-          nextRunAt === null
-            ? Option.some(Infinity)
-            : DateTime.make(nextRunAt).pipe(Option.map(DateTime.toEpochMillis));
-        if (Option.isSome(nextDueAt) && nextDueAt.value > nowMs) {
-          yield* dueTasks.record(readVersion, nextDueAt.value, nowMs);
-        }
+        const nextDueAt = nextRunAt === null ? Infinity : Date.parse(nextRunAt);
+        if (nextDueAt > nowMs) yield* dueTasks.record(readVersion, nextDueAt, nowMs);
         return;
       }
-      const tasks = yield* listDueTasks(now).pipe(
-        Effect.mapError((cause) => taskError("Could not list schedule tasks.", { cause })),
-      );
-      const due = tasks.flatMap((task) =>
-        task.nextRunAt === null ? [] : [{ task, dueAt: DateTime.makeUnsafe(task.nextRunAt) }],
-      );
-      yield* Effect.forEach(
-        due,
-        ({ task, dueAt }) =>
-          Effect.suspend(() =>
+      let after: DueTaskPageOptions["after"];
+      do {
+        const page = yield* listDueTasks(now, { limit: TASK_SCAN_PAGE_SIZE, after }).pipe(
+          Effect.mapError(listTaskError),
+        );
+        for (const task of page.tasks) {
+          if (task.nextRunAt === null) continue;
+          const dueAt = DateTime.makeUnsafe(task.nextRunAt);
+          const run: Effect.Effect<void, ScheduledTaskError | SqlError | WebhookDeliverySkipped> =
             isMissedFixedTimeRun(task.schedule, dueAt, now)
               ? rescheduleMissedRun(
                   task,
@@ -1475,20 +1472,23 @@ export const layer = Layer.effect(
                   "missed",
                   "Missed a scheduled run because the server was not running at that time.",
                 )
-              : runTask(task, "scheduled"),
-          ).pipe(
+              : runTask(task, "scheduled").pipe(Effect.asVoid);
+          yield* run.pipe(
             Effect.catch((cause) =>
               Effect.logWarning("Scheduled task run failed", { taskId: task.id, cause }),
             ),
-          ),
-        { concurrency: 1, discard: true },
-      );
+          );
+        }
+        after = page.next;
+      } while (after !== undefined);
     });
 
     // Recover crash-left running rows that the due-task filter would otherwise skip forever.
     yield* Effect.gen(function* () {
-      const rows = yield* selectAllRows();
-      const stuck = rows.filter((row) => row.last_run_status === "running");
+      const stuck = yield* sql<ScheduledTaskRow>`
+        SELECT ${taskScanColumns(sql)} FROM scheduled_tasks WHERE last_run_status = 'running'
+        ORDER BY created_at DESC, task_id ASC
+      `.pipe(NodeSqliteClient.readOnly);
       if (stuck.length === 0) return;
       const now = yield* localNow;
       yield* Effect.forEach(
@@ -1546,7 +1546,7 @@ export const layer = Layer.effect(
           tasks,
           timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()),
         })),
-        Effect.mapError((cause) => taskError("Could not list schedule tasks.", { cause })),
+        Effect.mapError(listTaskError),
       );
 
     const subscribeList: ScheduledTaskService["Service"]["subscribeList"] = () =>
