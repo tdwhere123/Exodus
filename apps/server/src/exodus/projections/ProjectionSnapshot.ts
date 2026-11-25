@@ -2,6 +2,8 @@ import { ProviderInstanceId } from "@exodus/contracts";
 import {
   BotId,
   DomainProjectionSnapshot,
+  SourceOwner,
+  SourceRevisionRef,
   type DomainProjectionStreamItem,
   type ProjectionCursor,
 } from "@exodus/contracts/exodus";
@@ -50,8 +52,72 @@ type SkillConfigRow = {
   readonly version: number;
   readonly updatedAt: string;
 };
+type WorkItemRow = {
+  readonly workItemId: string;
+  readonly title: string | null;
+  readonly goal: string;
+  readonly completionCondition: string;
+  readonly originConversationId: string;
+  readonly originBindingId: string;
+  readonly originMessageId: string | null;
+  readonly originInitiatorKind: string;
+  readonly originInitiatorBotId: string | null;
+  readonly originAudienceJson: string;
+  readonly responsibleBotId: string;
+  readonly projectId: string | null;
+  readonly status: string;
+  readonly waitingReason: string | null;
+  readonly currentAttemptId: string | null;
+  readonly resultSourceId: string | null;
+  readonly resultSourceRevision: number | null;
+  readonly artifactsJson: string;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+type WorkAttemptRow = {
+  readonly attemptId: string;
+  readonly workItemId: string;
+  readonly attemptOrdinal: number;
+  readonly bindingId: string;
+  readonly childThreadId: string;
+  readonly launchMode: string;
+  readonly parentRunId: string | null;
+  readonly delegatedTaskId: string | null;
+  readonly runId: string | null;
+  readonly executionSnapshotId: string | null;
+  readonly phase: string;
+  readonly terminalOutcome: string | null;
+  readonly resultSourceId: string | null;
+  readonly resultSourceRevision: number | null;
+  readonly failureReason: string | null;
+  readonly isArchivedLateResult: number;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+};
+type WorkDeliveryRow = {
+  readonly deliveryId: string;
+  readonly workItemId: string;
+  readonly attemptId: string;
+  readonly targetConversationId: string;
+  readonly targetBindingId: string;
+  readonly kind: string;
+  readonly resultSourceId: string | null;
+  readonly resultSourceRevision: number | null;
+  readonly publishedAt: string;
+  readonly uiDeliveredAt: string | null;
+  readonly userViewedAt: string | null;
+  readonly observedByRunId: string | null;
+  readonly observedAt: string | null;
+  readonly version: number;
+};
 
 const decodeSnapshot = Schema.decodeUnknownEffect(DomainProjectionSnapshot);
+const decodeAudienceJson = Schema.decodeUnknownEffect(Schema.fromJsonString(SourceOwner));
+const decodeArtifactsJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
+);
 
 const readPages = Effect.fn("ExodusProjection.readSnapshotTable")(function* <Row>(
   read: (after: Row | undefined) => Effect.Effect<ReadonlyArray<Row>, SqlError>,
@@ -177,6 +243,119 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
   },
 );
 
+const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(function* (
+  sql: SqlClient.SqlClient,
+  pageSize: number,
+  stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+) {
+  yield* readPages<WorkItemRow>(
+    (after) => sql<WorkItemRow>`
+      SELECT work_item_id AS workItemId, title, goal, completion_condition AS completionCondition,
+             origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId,
+             origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind,
+             origin_initiator_bot_id AS originInitiatorBotId, origin_audience_json AS originAudienceJson,
+             responsible_bot_id AS responsibleBotId, project_id AS projectId, status,
+             waiting_reason AS waitingReason, current_attempt_id AS currentAttemptId,
+             result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision,
+             artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_work_items
+      ${after === undefined ? sql`` : sql`WHERE work_item_id > ${after.workItemId}`}
+      ORDER BY work_item_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    Effect.fn("ExodusProjection.stageWorkItems")(function* (rows) {
+      const workItems = yield* Effect.forEach(rows, (row) =>
+        Effect.all({
+          audience: decodeAudienceJson(row.originAudienceJson),
+          artifacts: decodeArtifactsJson(row.artifactsJson),
+        }).pipe(
+          Effect.map(({ audience, artifacts }) => ({
+            workItemId: row.workItemId,
+            title: row.title,
+            goal: row.goal,
+            completionCondition: row.completionCondition,
+            origin: {
+              conversationId: row.originConversationId,
+              bindingId: row.originBindingId,
+              messageId: row.originMessageId,
+              initiator:
+                row.originInitiatorKind === "bot"
+                  ? { kind: "bot" as const, botId: row.originInitiatorBotId }
+                  : { kind: "user" as const },
+              audience,
+            },
+            responsibleBotId: row.responsibleBotId,
+            projectId: row.projectId,
+            currentAttemptId: row.currentAttemptId,
+            result:
+              row.resultSourceId === null
+                ? null
+                : { sourceId: row.resultSourceId, revision: row.resultSourceRevision },
+            artifacts,
+            status: row.status,
+            ...(row.status === "waiting" ? { waitingReason: row.waitingReason } : {}),
+            version: row.version,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          })),
+        ),
+      );
+      return yield* stage({ workItems });
+    }),
+  );
+  yield* readPages<WorkAttemptRow>(
+    (after) => sql<WorkAttemptRow>`
+      SELECT attempt_id AS attemptId, work_item_id AS workItemId, attempt_ordinal AS attemptOrdinal,
+             binding_id AS bindingId, child_thread_id AS childThreadId, launch_mode AS launchMode,
+             parent_run_id AS parentRunId, delegated_task_id AS delegatedTaskId, run_id AS runId,
+             execution_snapshot_id AS executionSnapshotId, phase, terminal_outcome AS terminalOutcome,
+             result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision,
+             failure_reason AS failureReason, is_archived_late_result AS isArchivedLateResult,
+             version, created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_work_attempts
+      ${after === undefined ? sql`` : sql`WHERE attempt_id > ${after.attemptId}`}
+      ORDER BY attempt_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    (rows) =>
+      stage({
+        workAttempts: rows.map(
+          ({ resultSourceId, resultSourceRevision, isArchivedLateResult, ...row }) => ({
+            ...row,
+            result:
+              resultSourceId === null
+                ? null
+                : { sourceId: resultSourceId, revision: resultSourceRevision },
+            isArchivedLateResult: isArchivedLateResult === 1,
+          }),
+        ),
+      }),
+  );
+  yield* readPages<WorkDeliveryRow>(
+    (after) => sql<WorkDeliveryRow>`
+      SELECT delivery_id AS deliveryId, work_item_id AS workItemId, attempt_id AS attemptId,
+             target_conversation_id AS targetConversationId, target_binding_id AS targetBindingId,
+             kind, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision,
+             published_at AS publishedAt, ui_delivered_at AS uiDeliveredAt, user_viewed_at AS userViewedAt,
+             observed_by_run_id AS observedByRunId, observed_at AS observedAt, version
+      FROM exodus_work_deliveries
+      ${after === undefined ? sql`` : sql`WHERE delivery_id > ${after.deliveryId}`}
+      ORDER BY delivery_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    (rows) =>
+      stage({
+        workDeliveries: rows.map(({ resultSourceId, resultSourceRevision, ...row }) => ({
+          ...row,
+          result:
+            resultSourceId === null
+              ? null
+              : { sourceId: resultSourceId, revision: resultSourceRevision },
+        })),
+      }),
+  );
+});
+
 export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")(function* (
   sql: SqlClient.SqlClient,
   cursor: ProjectionCursor,
@@ -196,6 +375,9 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     currentBindings: [],
     skillConfigs: [],
     botReadiness: [],
+    workItems: [],
+    workAttempts: [],
+    workDeliveries: [],
   };
   let page = 0;
   let pending: DomainProjectionSnapshot | undefined;
@@ -231,5 +413,6 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     (conversations) => stage({ conversations }),
   );
   yield* readBindingAndSkillSnapshotPages(sql, pageSize, stage);
+  yield* readWorkSnapshotPages(sql, pageSize, stage);
   return { kind: "snapshot", page, last: true, snapshot: pending ?? empty } satisfies SnapshotItem;
 });

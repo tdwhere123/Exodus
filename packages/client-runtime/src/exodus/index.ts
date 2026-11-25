@@ -39,6 +39,28 @@ export {
   selectMainConversationForBot,
   selectMainSendEligibility,
 } from "./main/selectors.ts";
+export {
+  createWorkDispatchCommand,
+  makeAnswerWorkRuntimeRequestEnvelope,
+  makeCancelWorkEnvelope,
+  makeMarkWorkUiDeliveredEnvelope,
+  makeMarkWorkUserViewedEnvelope,
+  makeRetryWorkEnvelope,
+  makeStartWorkerEnvelope,
+} from "./work/envelopes.ts";
+export {
+  isObservedByParentRun,
+  isUiDelivered,
+  isUserViewed,
+  selectCurrentWorkAttempt,
+  selectLatestWorkDeliveryForItem,
+  selectWorkAttemptsForItem,
+  selectWorkDelegationRowsL1,
+  selectWorkDeliveriesForItem,
+  selectWorkItemById,
+  selectWorkItemsByOriginBinding,
+  selectWorkItemsByOriginConversation,
+} from "./work/selectors.ts";
 export { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "./command.ts";
 export * as Persona from "./persona/index.ts";
 export {

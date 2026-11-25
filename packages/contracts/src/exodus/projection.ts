@@ -18,7 +18,16 @@ import {
   ExecutionBindingProjection,
 } from "./domain.ts";
 import { SkillId } from "./execution.ts";
-import { BindingId, BotId, ConversationId, RequestId } from "./ids.ts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  DeliveryId,
+  RequestId,
+  WorkAttemptId,
+  WorkItemId,
+} from "./ids.ts";
+import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "./work.ts";
 
 export const ProjectionCursor = Schema.Struct({
   // An opaque token identifying this server's replay stream.
@@ -36,6 +45,9 @@ export const DomainProjectionSnapshot = Schema.Struct({
   currentBindings: Schema.Array(CurrentExecutionBinding),
   skillConfigs: Schema.optionalKey(Schema.Array(BotSkillConfig)),
   botReadiness: Schema.optionalKey(Schema.Array(BotModelReadiness)),
+  workItems: Schema.optionalKey(Schema.Array(WorkItemProjection)),
+  workAttempts: Schema.optionalKey(Schema.Array(WorkAttemptProjection)),
+  workDeliveries: Schema.optionalKey(Schema.Array(WorkDeliveryProjection)),
 });
 export type DomainProjectionSnapshot = typeof DomainProjectionSnapshot.Type;
 
@@ -46,21 +58,28 @@ export const DomainProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("binding"), bindingId: BindingId }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), scope: CurrentBindingScope }),
   Schema.Struct({ entity: Schema.Literal("skill_config"), botId: BotId, skillId: SkillId }),
+  Schema.Struct({ entity: Schema.Literal("work_item"), workItemId: WorkItemId }),
+  Schema.Struct({ entity: Schema.Literal("work_attempt"), attemptId: WorkAttemptId }),
+  Schema.Struct({ entity: Schema.Literal("work_delivery"), deliveryId: DeliveryId }),
 ]);
 export type DomainProjectionKey = typeof DomainProjectionKey.Type;
 
-const DomainProjectionUpsert = Schema.Union([
+export const DomainProjectionEntity = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("bot"), value: Bot }),
   Schema.Struct({ entity: Schema.Literal("grant"), value: BotProjectGrant }),
   Schema.Struct({ entity: Schema.Literal("conversation"), value: Conversation }),
   Schema.Struct({ entity: Schema.Literal("binding"), value: ExecutionBindingProjection }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), value: CurrentExecutionBinding }),
   Schema.Struct({ entity: Schema.Literal("skill_config"), value: BotSkillConfig }),
+  Schema.Struct({ entity: Schema.Literal("work_item"), value: WorkItemProjection }),
+  Schema.Struct({ entity: Schema.Literal("work_attempt"), value: WorkAttemptProjection }),
+  Schema.Struct({ entity: Schema.Literal("work_delivery"), value: WorkDeliveryProjection }),
 ]);
+export type DomainProjectionEntity = typeof DomainProjectionEntity.Type;
 
 export const DomainProjectionChange = Schema.Union([
   // Upserts carry the entity's version (revision for a grant). A removal carries its tombstone version.
-  Schema.Struct({ kind: Schema.Literal("upsert"), entity: DomainProjectionUpsert }),
+  Schema.Struct({ kind: Schema.Literal("upsert"), entity: DomainProjectionEntity }),
   Schema.Struct({
     kind: Schema.Literal("remove"),
     key: DomainProjectionKey,
