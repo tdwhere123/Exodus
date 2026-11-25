@@ -1,8 +1,8 @@
 # B5 — Bot、无项目去 ADE 化与 Main 发送/队列/停止
 
-| 状态    | 依赖                          | 实现                                                                        | 评审                                  |
-| ------- | ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------- |
-| planned | B3, B4, B4R2, B4R3, B14, B4R4 | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh（三波；AGY2 满额回退 AGY1） | 单评审一轮（Astra 或 Neon，红线快检） |
+| 状态 | 依赖                          | 实现                                                            | 评审                                          |
+| ---- | ----------------------------- | --------------------------------------------------------------- | --------------------------------------------- |
+| done | B3, B4, B4R2, B4R3, B14, B4R4 | GPT-6.2 Sol high + AGY2/AGY1 Gemini 4 Hydrogen xhigh（a/b/c/d） | Astra 单评审一轮 + 8 项 P1 定向修复与实测收口 |
 
 **规范**：[conversations §1](../../specs/conversations.md#1-bot-与创建)、[conversations §6](../../specs/conversations.md#6-发送队列插话与停止)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §7](../../specs/architecture.md#7-pi-only-与执行适配)；产品决定 D01、D02、D22、D25、D27。
 
@@ -58,4 +58,15 @@
 
 ## 完成记录
 
-（待填写）
+- **关键提交（本地 `main`）**：
+  - `54d12d2f`（`B5a`）：落地迁移 `004_BotSkillsConfig.ts`（`exodus_bot_skill_configs`、`exodus_bot_batches`、`exodus_bot_batch_items` 与防复写触发器）、`BotService` CRUD/默认主 Bot/诚实模型就绪投影、主 Bot 受限批量代建保存点与只重试失败项、Pi 1.6.0 同名技能优先级（项目先于全局且禁用胜者不暴露被遮蔽项）及 `client-runtime/exodus/bots`。
+  - `fa0e7ed2`（`B5b1`）：删去隐式自动释放 `queueHeld`、队列重排、插话改模型与跨 Run 停止扇出旧分支；实现线程级版本化 `user_stop` 持久暂停（含 0 排队项与重连/回执重放保持）、显式处置选择（`resume_then_send` / `clear_and_send`）、版本化编辑/取消/转插话与 claim 竞态、`reconcileSteerClear` 宿主契约。
+  - `051bd094`（`B5b2`）：删去 Pi 适配器扁平文本提示与失败转 `[]` 旧分支，实现 `steering`/`followUp` 双道精准未消费插话 ID 退回并接通 `EffectWorkerSteerClear` -> `reconcileSteerClear`（真实 Pi 含附件保真端到端实测）。
+  - `1e47de85`（`B5c1`）：实现 `ExodusRuntimeAdapter`、`MainService`、懒建无项目 `bot_main` 段（业务 `projectId = null`）、冻结快照/人格/Skills 准入、`main.updateModel` 不改已排队快照与真实 Pi `S06` 集成实测。
+  - `5a34ee1e`（`B5c2`）：在 `RuntimePolicy`、`RunExecutionService`、`RunFinalizationService`、`PullRequestSyncReactor`、`git/`、`WorkspaceSearchIndex` 与 `ResourceTelemetry` 落实无项目 Main 全链路去 ADE 化（含授权项目与订阅者正对照）。
+  - `2b9d2e84`（`B5d`）：挂载 `exodus_create_bots` 声明式 MCP 工具（仅活跃主 Bot 非 Worker binding 可见可调且严格校验真实用户 `sourceRef`）、补齐 Main 生产态 `exodus_source_refs` 原子写入与 `EventSink` 编辑版本递增、`ProviderTurnStartService` 真实 Pi 技能发现与根层装配，实测闭合 `S12`、`S14(Main)`、`S34(Main)`。
+  - `599b8e53` & `a4ffbe79`（Astra 单评审一轮 8 项 P1 全闭环）：绑定 Main 未消费插话克隆冻结快照退回、`clear_queue` 超时持久化 `unknown` 可解防死锁、原生压缩期 `heldPrompts` 纳入退回、`heldQueueDisposition` 绑定 `expectedPauseVersion`、Main 队列变更崩溃重放先查原生回执、改 Bot 默认模型不误拦健康活动 Run 插话、技能发现失败 fail-closed 防静默丢技能、`VcsStatusBroadcaster` 对无项目/scratch 路径零广播零轮询。
+- **分层快门禁与实测收口**：
+  - `pnpm typecheck`（28/28）、`pnpm lint`（0 errors）、`pnpm check:structure`（`errors=0 staleRatchets=0`）、`knip:check:{files,exports}`（0 问题）全部通过。
+  - 空 `HOME` 隔离 + 固定 Pi 1.6.0 + `localModelEndpoint` 实测：`contracts`（3 套件）、`client-runtime`（3 套件）、`provider-pi/adapter.test.ts`、以及服务端 20/20 套件 316/316 测试全部通过（关闭 **S06**、**S12**、**S13**，交付 **S14 Main** 与 **S34 Main** 子证据）。
+  - `NOT_VERIFIED`：全仓 2.5 万条旧测试与 Web/Mobile 界面（留待 `B13` / `F1`）。

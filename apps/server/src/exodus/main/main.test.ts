@@ -338,7 +338,7 @@ describe("main runtime unit and control contracts", () => {
           const withDisposition = yield* main.send({
             botId: bot.botId,
             text: "Resume then send",
-            heldQueueDisposition: "resume_then_send",
+            heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 1 },
           });
           expect(withDisposition.result.bindingCreated).toBe(false);
 
