@@ -3,7 +3,11 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "../content/assets.ts";
-import { EXODUS_PERSONA_QUERY_METHODS, EXODUS_WS_METHODS } from "../exodus/rpc.ts";
+import {
+  EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
+  EXODUS_WS_METHODS,
+} from "../exodus/rpc.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../orchestration/v2/orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
@@ -87,6 +91,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(ORCHESTRATION_V2_WS_METHODS),
       ...Object.values(EXODUS_WS_METHODS),
       ...Object.values(EXODUS_PERSONA_QUERY_METHODS),
+      ...Object.values(EXODUS_TIMELINE_QUERY_METHODS),
     ];
 
     expect(new Set(WsRpcGroup.requests.keys())).toEqual(new Set(expectedMethods));

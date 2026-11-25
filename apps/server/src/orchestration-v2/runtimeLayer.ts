@@ -5,11 +5,14 @@ import * as WorkerReconciler from "../exodus/work/workReconciler.ts";
 import * as WorkerService from "../exodus/work/workService.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
 import * as BotService from "../exodus/bots/BotService.ts";
+import * as ChapterService from "../exodus/chapters/chapterService.ts";
 import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../exodus/context/personaLoader.ts";
 import * as MainService from "../exodus/main/MainService.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
 import * as ExodusRuntimeAdapter from "../exodus/runtime/ExodusRuntimeAdapter.ts";
+import * as CompactionSink from "../exodus/segments/compactionSink.ts";
+import * as TimelineQuery from "../exodus/timeline/timelineQuery.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as UsageLimitRecoveryWorker from "./reactions/UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -430,6 +433,9 @@ export const layerProduction = Layer.mergeAll(
   layerCommandAdmission,
   layerPersonaDocuments,
   layerCommandHandlers,
+  ChapterService.layer,
+  TimelineQuery.layer,
+  CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
   layerWorkService,
   layerWorkerReconciler,
   layerExodusMain,

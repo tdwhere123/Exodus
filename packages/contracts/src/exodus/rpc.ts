@@ -97,4 +97,4 @@ export const ExodusRpcGroup = RpcGroup.make(
     success: PersonaHistoryQueryResponse,
     error: PersonaQueryError,
   }),
-);
+).merge(ExodusTimelineRpcGroup);
