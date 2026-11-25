@@ -201,8 +201,10 @@ describe("latestProviderTurnTokenUsage", () => {
     expect(snapshot?.usedTokens).toBe(513_000);
     expect(
       shouldOfferResumeCompaction({
-        provider: "claudeAgent",
+        provider: "pi",
         usedTokens: snapshot?.usedTokens,
+        contextWindow: snapshot?.maxTokens,
+        autoCompactThreshold: 500_000,
         updatedAt: snapshot?.updatedAt,
         promptCacheTtlMs: usage?.promptCacheTtlMs,
         now: "2026-10-19T12:06:00.000Z",
