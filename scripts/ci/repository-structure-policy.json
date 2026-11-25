@@ -668,7 +668,7 @@
       "apps/server/src/settings/serverSettings.ts": 1371,
       "apps/server/src/speech/SpeechService.ts": 989,
       "apps/server/src/terminal/Manager.ts": 3949,
-      "apps/server/src/usage/UsageService.ts": 1278,
+      "apps/server/src/usage/UsageService.ts": 1071,
       "apps/server/src/vcs/GitVcsDriver.ts": 2142,
       "apps/server/src/vcs/GitVcsDriverCore.ts": 7128,
       "apps/server/src/vcs/VcsStatusBroadcaster.ts": 1296,

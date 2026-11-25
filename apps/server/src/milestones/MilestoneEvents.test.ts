@@ -303,7 +303,18 @@ it.effect("advertises the extension and lists each milestone type to outside cli
     expect(discovered.result!.capabilities.events).toEqual({});
 
     const { events } = (yield* call("events/list")).result!;
-    expect(events).toHaveLength(12);
+    expect(events.map((event: { name: string }) => event.name).sort()).toEqual([
+      "pr.watch_wake",
+      "thread.input_resolved",
+      "thread.needs_input",
+      "thread.run_settled",
+      "workflow.input_resolved",
+      "workflow.needs_input",
+      "workflow.run_ended",
+      "workflow.run_paused",
+      "workflow.run_resumed",
+      "workflow.run_started",
+    ]);
     const settledType = events.find(
       (event: { name: string }) => event.name === "thread.run_settled",
     );

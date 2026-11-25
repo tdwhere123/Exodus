@@ -22,6 +22,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { Toolkit } from "effect/ai";
 
@@ -70,11 +71,18 @@ const makeLaptop = Effect.gen(function* () {
     links: Context.get(linking, PeerLinks.PeerLinks),
     settings: Context.get(linking, ServerSettings.ServerSettingsService),
     pairing: Context.get(pairing, PeerClientPairing.PeerClientPairing),
+    sql: Context.get(linking, SqlClient.SqlClient),
+    authSql: Context.get(authContext, SqlClient.SqlClient),
     /** A client paired with the laptop, such as a phone. */
     client: (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
       auth.issueSession({ scopes, label: "Phone" }),
   };
 });
+
+const botRowCount = (sql: SqlClient.SqlClient) =>
+  sql<{ readonly n: number }>`SELECT COUNT(*) AS n FROM exodus_bots`.pipe(
+    Effect.map((rows) => Number(rows[0]?.n ?? 0)),
+  );
 
 const metadata = { deviceType: "mobile" as const };
 
@@ -327,6 +335,34 @@ it.effect("a linked environment from before client pairing is never asked", () =
         urls: [b.url],
       });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("pairing a human client onto a linked environment creates no Bot rows", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox();
+      const a = yield* makeLaptop;
+      expect(yield* botRowCount(a.sql)).toBe(0);
+      expect(yield* botRowCount(a.authSql)).toBe(0);
+      expect(yield* botRowCount(b.sql)).toBe(0);
+
+      yield* linkTo(a.links, b, "full-access");
+      const phone = yield* a.client(AuthStandardClientScopes);
+      const result = yield* a.pairing.request({ environmentId: box.environmentId }, phone);
+      if (result.type !== "credential") return yield* Effect.die(result);
+      expect(result.environmentId).toBe(box.environmentId);
+
+      yield* b.auth.exchangeBootstrapCredentialForAccessToken(
+        result.credential,
+        undefined,
+        metadata,
+      );
+
+      expect(yield* botRowCount(a.sql)).toBe(0);
+      expect(yield* botRowCount(a.authSql)).toBe(0);
+      expect(yield* botRowCount(b.sql)).toBe(0);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
