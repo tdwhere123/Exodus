@@ -19,7 +19,47 @@ const HOST_ENV_PREFIXES = [
 const LEGACY_EXACT_KEYS = [
   ["T3", "PROJECT", "ROOT"].join("_"),
   ["T3", "SSH", "AUTH", "SECRET"].join("_"),
+  ["T3", "UNINSTALL", "RUNTIME"].join("_"),
+  ["T3", "SET"].join("_"),
+  ["T3", "PATH"].join("_"),
 ];
+
+const MODEL_ENV_KEYS = new Set([
+  "OPENAI_API_KEY",
+  "OPENAI_ORG_ID",
+  "OPENAI_PROJECT",
+  "OPENAI_BASE_URL",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_OAUTH_TOKEN",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "GOOGLE_GENERATIVE_AI_API_KEY",
+  "XAI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "MISTRAL_API_KEY",
+  "GROQ_API_KEY",
+  "DEEPSEEK_API_KEY",
+  "TOGETHER_API_KEY",
+  "PERPLEXITY_API_KEY",
+  "COHERE_API_KEY",
+  "FIREWORKS_API_KEY",
+  "CEREBRAS_API_KEY",
+  "AZURE_OPENAI_API_KEY",
+  "AZURE_OPENAI_ENDPOINT",
+  "GITHUB_COPILOT_TOKEN",
+  "COPILOT_GITHUB_TOKEN",
+  "CODEX_API_KEY",
+  "PI_AI_API_KEY",
+  "ZAI_API_KEY",
+  "MINIMAX_API_KEY",
+  "MOONSHOT_API_KEY",
+  "DASHSCOPE_API_KEY",
+  "VOLCENGINE_API_KEY",
+  "HUGGINGFACE_API_KEY",
+  "HF_TOKEN",
+]);
 
 export function scrubSubprocessEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(
@@ -30,5 +70,15 @@ export function scrubSubprocessEnvironment(environment: NodeJS.ProcessEnv): Node
         !HOST_ENV_PREFIXES.some((prefix) => upper.startsWith(`${prefix}_`))
       );
     }),
+  );
+}
+
+export function scrubNonModelSubprocessEnvironment(
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(scrubSubprocessEnvironment(environment)).filter(
+      ([key]) => !MODEL_ENV_KEYS.has(key.toUpperCase()),
+    ),
   );
 }

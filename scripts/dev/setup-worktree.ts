@@ -3,8 +3,6 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-const ENV_FILES = [".env", NodePath.join("infra", "relay", ".env")];
-
 const worktree = NodePath.resolve(import.meta.dirname, "../..");
 
 // T3 runs setup in the background, so agents can start before it ends.
@@ -97,20 +95,4 @@ if (
       "",
     ].join("\n"),
   );
-}
-
-// Worktrees link main-checkout env files; replace only symlinks so real files always survive.
-for (const file of ENV_FILES) {
-  const source = NodePath.join(projectRoot, file);
-  const sourceStat = NodeFS.lstatSync(source, { throwIfNoEntry: false });
-  if (!sourceStat) continue;
-  if (!sourceStat.isFile()) {
-    process.stderr.write(`Skipping ${file}: ${source} is not a regular file.\n`);
-    continue;
-  }
-  const target = NodePath.join(worktree, file);
-  const existing = NodeFS.lstatSync(target, { throwIfNoEntry: false });
-  if (existing && !existing.isSymbolicLink()) continue;
-  if (existing) NodeFS.rmSync(target);
-  NodeFS.symlinkSync(source, target);
 }

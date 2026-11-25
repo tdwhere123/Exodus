@@ -21,7 +21,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
+import {
+  foreignSubprocessEnvironment,
+  modelSubprocessEnvironment,
+} from "@exodus/shared/testing/subprocessEnvironment";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";
 
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
@@ -50,6 +53,10 @@ const CODEX_INSTANCE_ID = ProviderInstanceId.make("codex");
 const NATIVE_CLI_INSTANCE_ID = ProviderInstanceId.make("nativeCli");
 const OPENCODE_INSTANCE_ID = ProviderInstanceId.make("opencode");
 const encoder = new TextEncoder();
+const foreignMaintenanceEnvironment = {
+  ...foreignSubprocessEnvironment,
+  ...modelSubprocessEnvironment,
+};
 
 // Pin Linux so raw command/args assertions bypass Windows shim resolution.
 const layerNonWindowsPlatform = Layer.succeed(HostProcess.Platform, "linux");
@@ -573,7 +580,7 @@ describe("providerMaintenanceRunner", () => {
       assert.strictEqual(spawned?.extendEnv, false);
       assert.strictEqual(spawned?.env?.CODEX_HOME, "/work/codex-home");
       assert.strictEqual(spawned?.env?.PATH, "/usr/bin");
-      for (const key of Object.keys(foreignSubprocessEnvironment)) {
+      for (const key of Object.keys(foreignMaintenanceEnvironment)) {
         assert.equal(spawned?.env?.[key], undefined);
       }
     }).pipe(
@@ -582,7 +589,7 @@ describe("providerMaintenanceRunner", () => {
           layerNonWindowsPlatform,
           Layer.succeed(HostProcess.Environment, {
             PATH: "/usr/bin",
-            ...foreignSubprocessEnvironment,
+            ...foreignMaintenanceEnvironment,
           }),
           layerLatestVersionHttpClient("1.0.0"),
           layerMockSpawner((_command, _args, options) => {
@@ -595,7 +602,7 @@ describe("providerMaintenanceRunner", () => {
   });
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "runs the updater with no stdin, so a command that reads it cannot wait forever",
+    "runs the updater with closed stdin and a scrubbed subprocess environment",
     () =>
       Effect.gen(function* () {
         const { registry } = yield* makeRegistry(baseProvider);
@@ -608,8 +615,19 @@ describe("providerMaintenanceRunner", () => {
                 command: "codex update",
                 executable: "/bin/sh",
                 // An open pipe here would block a CLI that reads stdin until the update times out.
-                args: ["-c", "[ -c /dev/stdin ] || { echo 'stdin is an open pipe' >&2; exit 1; }"],
+                args: [
+                  "-c",
+                  [
+                    "[ -c /dev/stdin ] || { echo 'stdin is an open pipe' >&2; exit 1; }",
+                    ...Object.keys(foreignMaintenanceEnvironment).map(
+                      (key) =>
+                        `[ -z "\${${key}+set}" ] || { echo '${key} was inherited' >&2; exit 1; }`,
+                    ),
+                    '[ "$CODEX_HOME" = "/fixture/codex" ]',
+                  ].join("\n"),
+                ],
                 lockKey: "codex-native",
+                env: { CODEX_HOME: "/fixture/codex" },
               },
             }),
         });
@@ -626,6 +644,10 @@ describe("providerMaintenanceRunner", () => {
             NodeServices.layer,
             layerNonWindowsPlatform,
             layerLatestVersionHttpClient("1.0.0"),
+            Layer.succeed(HostProcess.Environment, {
+              PATH: "/usr/bin:/bin",
+              ...foreignMaintenanceEnvironment,
+            }),
           ),
         ),
       ),

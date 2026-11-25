@@ -88,7 +88,7 @@ const unitTestProject = {
   extends: true,
   test: {
     name: "unit",
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "vite/*.test.ts"],
     exclude: ["src/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
@@ -308,6 +308,7 @@ export default defineConfig(({ command }) => {
       ? resolveTaggedSourceVersion(`${import.meta.dirname}/../..`, pkg.version)
       : pkg.version);
   return {
+    envDir: false,
     run: {
       tasks: {
         // A local tsbuildinfo is leftover build state, not a typecheck input.
@@ -354,7 +355,7 @@ export default defineConfig(({ command }) => {
     },
     define: {
       "import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),
-      // Override .env URLs with empty values in single-origin dev so clients use window.location.origin.
+      // Single-origin dev uses window.location.origin even when URLs are set in the parent shell.
       "import.meta.env.VITE_HTTP_URL": JSON.stringify(configuredHttpUrl ?? ""),
       "import.meta.env.VITE_EXODUS_RELAY_URL": JSON.stringify(configuredRelayUrl),
       "import.meta.env.VITE_CLERK_PUBLISHABLE_KEY": JSON.stringify(configuredClerkPublishableKey),

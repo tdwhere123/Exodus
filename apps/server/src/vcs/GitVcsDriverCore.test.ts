@@ -43,7 +43,10 @@ import {
   type ReviewDiffPreviewResult,
   type WorktreeSubmodules,
 } from "@exodus/contracts";
-import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
+import {
+  foreignSubprocessEnvironment,
+  modelSubprocessEnvironment,
+} from "@exodus/shared/testing/subprocessEnvironment";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as ServerConfig from "../config.ts";
 import {
@@ -2491,6 +2494,8 @@ it.effect.each([
   ),
 );
 
+const foreignGitEnvironment = { ...foreignSubprocessEnvironment, ...modelSubprocessEnvironment };
+
 it.effect("keeps host credentials out of Git subprocesses", () =>
   Effect.gen(function* () {
     const spawned: Array<{
@@ -2516,7 +2521,7 @@ it.effect("keeps host credentials out of Git subprocesses", () =>
     yield* driver.fetchRemote({ cwd, remoteName: "origin" }).pipe(
       Effect.provideService(HostProcess.Environment, {
         ...hostEnv,
-        ...foreignSubprocessEnvironment,
+        ...foreignGitEnvironment,
       }),
     );
     assert.isNotEmpty(spawned);
@@ -2524,9 +2529,42 @@ it.effect("keeps host credentials out of Git subprocesses", () =>
       assert.equal(spawn.extendEnv, false);
       assert.equal(spawn.env?.LANGUAGE, "C");
       assert.equal(spawn.env?.GIT_TERMINAL_PROMPT, "0");
-      for (const key of Object.keys(foreignSubprocessEnvironment)) {
+      for (const key of Object.keys(foreignGitEnvironment)) {
         assert.equal(spawn.env?.[key], undefined);
       }
+    }
+  }).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
+it.effect("keeps host credentials out of Git subprocesses and their shell commands", () =>
+  Effect.gen(function* () {
+    const hostEnv = yield* HostProcess.Environment;
+    const driver = yield* makeGitVcsDriverCore();
+    const cwd = yield* makeTmpDir();
+    const result = yield* driver
+      .execute({
+        operation: "test.printGitEnvironmentKeys",
+        cwd,
+        args: ["-c", "alias.exodus-test-env=!env | cut -d= -f1", "exodus-test-env"],
+      })
+      .pipe(
+        Effect.provideService(HostProcess.Environment, {
+          ...hostEnv,
+          ...foreignGitEnvironment,
+          EXODUS_GIT_ENV_SENTINEL: "app-fixture",
+          GIT_ENV_SENTINEL: "git-fixture",
+        }),
+      );
+    const keys = result.stdout.trim().split(/\r?\n/);
+    assert.include(keys, "GIT_ENV_SENTINEL");
+    for (const key of [...Object.keys(foreignGitEnvironment), "EXODUS_GIT_ENV_SENTINEL"]) {
+      assert.notInclude(keys, key);
     }
   }).pipe(
     Effect.provide(

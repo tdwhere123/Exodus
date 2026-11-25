@@ -1,7 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -148,7 +150,12 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
   return databasePath;
 });
 
-it.layer(NodeServices.layer)("migrate-dev-db", (it) => {
+const migrationTestLayer = Layer.effect(
+  HostProcess.HomeDirectory,
+  FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-home-" })),
+).pipe(Layer.provideMerge(NodeServices.layer));
+
+it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
   it.effect("keeps stopped and settled thread families and clears pending work", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -571,5 +578,79 @@ it.layer(NodeServices.layer)("migrate-dev-db", (it) => {
       ).pipe(Effect.flip);
       assert.equal(error._tag, "MigrateDevDbSharedHomeError");
     }),
+  );
+
+  it.effect("refuses both live homes and accepts an isolated migration destination", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* HostProcess.HomeDirectory;
+      yield* createFixtureSource(path.join(home, ".exodus"));
+      const input = { projects: 5, threadsPerProject: 2 };
+      for (const name of [".exodus", ".t3"]) {
+        const baseDir = path.join(home, name);
+        const child = path.join(baseDir, "missing-child");
+        for (const destination of [baseDir, child]) {
+          const error = yield* runMigrateDevDb({
+            ...input,
+            baseDir: destination,
+          }).pipe(Effect.flip);
+          assert.equal(error._tag, "MigrateDevDbSharedHomeError");
+        }
+        assert.isFalse(yield* fs.exists(child));
+      }
+      const isolated = yield* runMigrateDevDb({
+        ...input,
+        baseDir: path.join(home, ".exodus-worktree"),
+      });
+      assert.isTrue(yield* fs.exists(isolated.databasePath));
+    }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "refuses a linked destination, missing descendant, or database file under a live home",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* HostProcess.HomeDirectory;
+        const source = path.join(home, "linked-destination-source.sqlite");
+        yield* fs.writeFileString(source, "source should never be opened");
+        const upstream = path.join(home, "upstream-state-root");
+        const upstreamState = path.join(upstream, "userdata");
+        const upstreamDatabase = path.join(upstreamState, "statev2.sqlite");
+        yield* fs.makeDirectory(upstreamState, { recursive: true });
+        yield* fs.symlink(upstream, path.join(home, ".t3"));
+        yield* fs.writeFileString(upstreamDatabase, "upstream database fixture");
+        const alias = path.join(home, "linked-home");
+        const linkedState = path.join(home, "linked-state");
+        const linkedDatabase = path.join(home, "linked-database");
+        yield* fs.makeDirectory(linkedState);
+        yield* fs.makeDirectory(path.join(linkedDatabase, "userdata"), { recursive: true });
+        yield* fs.symlink(upstream, alias);
+        yield* fs.symlink(upstreamState, path.join(linkedState, "userdata"));
+        yield* fs.symlink(
+          upstreamDatabase,
+          path.join(linkedDatabase, "userdata", "statev2.sqlite"),
+        );
+
+        for (const baseDir of [
+          alias,
+          path.join(alias, "missing-child"),
+          path.join(upstream, "missing-child"),
+          linkedState,
+          linkedDatabase,
+        ]) {
+          const error = yield* runMigrateDevDb({
+            baseDir,
+            source,
+            projects: 5,
+            threadsPerProject: 2,
+          }).pipe(Effect.flip);
+          assert.equal(error._tag, "MigrateDevDbSharedHomeError");
+        }
+        assert.equal(yield* fs.readFileString(upstreamDatabase), "upstream database fixture");
+        assert.isFalse(yield* fs.exists(path.join(upstream, "missing-child")));
+      }),
   );
 });

@@ -27,6 +27,7 @@ const publicConfigDefine = {
 };
 
 export default defineConfig({
+  envDir: false,
   run: {
     tasks: {
       build: {

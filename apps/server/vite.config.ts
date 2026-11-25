@@ -82,6 +82,7 @@ const { run: _rootRunConfig, ...basePackageConfig } = baseConfig;
 export default mergeConfig(
   { ...basePackageConfig, test: baseTestConfig },
   defineConfig({
+    envDir: false,
     run: {
       tasks: {
         build: {

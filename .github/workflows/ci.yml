@@ -488,6 +488,28 @@ jobs:
         if: steps.changes.outputs.test_server != 'false'
         uses: ./.github/actions/setup-ci-deps
 
+      - name: Cache pinned Pi runtime
+        id: pi_cache
+        if: steps.changes.outputs.test_server != 'false'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/exodus-pi
+          key: exodus-pi-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pins.json') }}
+
+      - name: Provision isolated Pi for server tests
+        if: steps.changes.outputs.test_server != 'false'
+        env:
+          PI_CACHE_HIT: ${{ steps.pi_cache.outputs.cache-hit }}
+        run: |
+          pi_root="$RUNNER_TEMP/exodus-pi"
+          pi_executable="$pi_root/node_modules/.bin/pi"
+          if [[ "$PI_CACHE_HIT" != true ]]; then
+            pi_version=$(node -p "require('./pins.json').pi.version")
+            npm install --prefix "$pi_root" --no-audit --no-fund --ignore-scripts --save-exact "@earendil-works/pi-coding-agent@$pi_version"
+          fi
+          test -x "$pi_executable"
+          echo "EXODUS_TEST_PI_EXECUTABLE=$pi_executable" >> "$GITHUB_ENV"
+
       # No Electron setup here: `@exodus/server` (apps/server) has no Electron dependency
       # and none of its tests touch the runtime. Only the non-server `test`
       # job, which covers @exodus/desktop, needs the download.
@@ -532,7 +554,7 @@ jobs:
       - name: Test
         if: steps.changes.outputs.test_server != 'false'
         env:
-          EXODUS_TRANSFER_BUDGET_REPORT_PATH: ${{ runner.temp }}/t3code-transfer-budget.md
+          EXODUS_TRANSFER_BUDGET_REPORT_PATH: ${{ runner.temp }}/exodus-transfer-budget.md
           EXODUS_TRANSFER_BUDGET_RESULT_PATH: ${{ runner.temp }}/thread-transfer-result.json
           EXODUS_TRANSFER_BUDGET_SCENARIOS_PATH: ${{ runner.temp }}/thread-transfer-scenarios.json
         # One process per file spends ~2s starting before its tests run; one file per vCPU overlaps that.
@@ -564,8 +586,8 @@ jobs:
       - name: Publish transfer budget report
         if: always() && steps.transfer_budget.outputs.present == 'true'
         run: |
-          if test -f "${{ runner.temp }}/t3code-transfer-budget.md"; then
-            tee -a "$GITHUB_STEP_SUMMARY" < "${{ runner.temp }}/t3code-transfer-budget.md"
+          if test -f "${{ runner.temp }}/exodus-transfer-budget.md"; then
+            tee -a "$GITHUB_STEP_SUMMARY" < "${{ runner.temp }}/exodus-transfer-budget.md"
           else
             echo "Transfer budget report was not produced." >> "$GITHUB_STEP_SUMMARY"
           fi

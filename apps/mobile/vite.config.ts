@@ -93,6 +93,7 @@ export const GTProvider = (props) => props.children;
 `;
 
 export default defineConfig({
+  envDir: false,
   plugins: [
     {
       name: "gt-react-native-test",

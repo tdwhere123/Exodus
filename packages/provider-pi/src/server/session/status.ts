@@ -630,8 +630,8 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   const discovery = discoveryExit.value.value;
   const models = piModelsFromSettings(piSettings.customModels, discovery.models);
-  const { agentDir } = resolvePiAgentDirectories(environment, "", {
-    join: (...p: string[]) => p.filter(Boolean).join("/"),
+  const { agentDir } = resolvePiAgentDirectories(environment, "~/.exodus", {
+    join: (...parts: string[]) => parts.join("/"),
   });
   const message = !discovery.authenticated
     ? `Pi has no usable models. Run \`pi\` in a terminal and use /login, or configure an API key in ${agentDir}.`

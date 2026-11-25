@@ -1632,13 +1632,16 @@ function createTerminalSpawnEnv(
   spawnEnv.TERM_PROGRAM = "t3code";
   spawnEnv.TERM_PROGRAM_VERSION = packageJson.version;
   if (runtimeEnv) {
-    for (const [key, value] of Object.entries(runtimeEnv)) {
+    for (const [key, value] of Object.entries(scrubSubprocessEnvironment(runtimeEnv))) {
+      if (value === undefined) continue;
+      const normalizedKey = key.toUpperCase();
+      if (normalizedKey === "PORT" || normalizedKey.startsWith("VITE_")) continue;
       const existingKey =
         platform === "win32"
           ? Object.keys(spawnEnv).find((candidate) => candidate.toLowerCase() === key.toLowerCase())
           : undefined;
       spawnEnv[existingKey ?? key] = expandHomeVariable(
-        platform === "win32" ? key.toUpperCase() : key,
+        platform === "win32" ? normalizedKey : key,
         value,
         home,
       );

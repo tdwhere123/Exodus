@@ -14,6 +14,7 @@ import {
   terminalSequenceEnd,
   terminalSequenceStateAfter,
   TerminalProviderInstanceNotFoundError,
+  PI_DRIVER_KIND,
 } from "@exodus/contracts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";
@@ -46,6 +47,7 @@ import * as ProcessRunner from "../process/processRunner.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { deriveProviderInstanceConfigMap } from "../provider/registry/ProviderInstanceRegistryHydration.ts";
 import * as TerminalManager from "./Manager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import { makePrepareTerminalLaunch } from "../workspace/restoreMissingWorktree.ts";
@@ -2655,6 +2657,83 @@ it.layer(
       expect(snapshot).not.toHaveProperty("providerInstanceId");
     }),
   );
+
+  it.effect("keeps ambient and reserved app variables out of Pi terminal spawns", () => {
+    const providerInstanceId = ProviderInstanceId.make("pi_fixture");
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-pi-terminal-" });
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const ambient = {
+        ...foreignSubprocessEnvironment,
+        EXODUS_AUTH_TOKEN: "host-auth-fixture",
+        EXODUS_HOME: "/other-instance",
+        PORT: "5173",
+        VITE_DEV_SERVER_URL: "http://localhost:5173",
+        TMUX: "host-tmux-fixture",
+        TERM_PROGRAM: "host-terminal-fixture",
+        PI_CODING_AGENT_DIR: "/other-agent",
+        PI_CODING_AGENT_SESSION_DIR: "/other-sessions",
+      };
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        env: ambient,
+        resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
+          TerminalManager.resolveProviderInstanceTerminalEnvironment({
+            deriveProviderInstanceConfigMap,
+            serverSettings,
+            path,
+            baseDir,
+            rawProviderInstanceId,
+            env,
+          }).pipe(Effect.provideService(HostProcess.Environment, ambient)),
+      });
+      yield* manager.open(openInput({ providerInstanceId }));
+      yield* manager.open(
+        openInput({
+          providerInstanceId,
+          terminalId: "explicit",
+          env: {
+            ...foreignSubprocessEnvironment,
+            exodus_auth_token: "reserved-auth-fixture",
+            PORT: "6543",
+            VITE_DEV_SERVER_URL: "http://localhost:6543",
+            TERM_PROGRAM: "explicit-terminal",
+            TMUX_PANE: "%9",
+            PI_CODING_AGENT_DIR: path.join(baseDir, "alternate"),
+          },
+        }),
+      );
+
+      expect(ptyAdapter.spawnInputs).toHaveLength(2);
+      for (const [index, spawn] of ptyAdapter.spawnInputs.entries()) {
+        const agentDir =
+          index === 0 ? path.join(baseDir, "pi", "agent") : path.join(baseDir, "alternate");
+        for (const key of [
+          ...Object.keys(foreignSubprocessEnvironment),
+          "EXODUS_AUTH_TOKEN",
+          "exodus_auth_token",
+          "EXODUS_HOME",
+          "PORT",
+          "VITE_DEV_SERVER_URL",
+          "TMUX",
+        ]) {
+          expect(spawn.env).not.toHaveProperty(key);
+        }
+        expect(spawn.env.PI_CODING_AGENT_DIR).toBe(agentDir);
+        expect(spawn.env.PI_CODING_AGENT_SESSION_DIR).toBe(path.join(agentDir, "sessions"));
+      }
+      expect(ptyAdapter.spawnInputs[0]?.env.TERM_PROGRAM).toBe("t3code");
+      expect(ptyAdapter.spawnInputs[1]?.env.TERM_PROGRAM).toBe("explicit-terminal");
+      expect(ptyAdapter.spawnInputs[1]?.env.TMUX_PANE).toBe("%9");
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({
+          providerInstances: { [providerInstanceId]: { driver: PI_DRIVER_KIND, environment: [] } },
+        }),
+      ),
+    );
+  });
 
   it.effect("expands a provider home named in any case on Windows", () =>
     Effect.gen(function* () {

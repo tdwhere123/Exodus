@@ -2,8 +2,8 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveWorktreeT3Home } from "@exodus/shared/devHome";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag } from "effect/cli";
@@ -25,7 +26,7 @@ export class MigrateDevDbNotInWorktreeError extends Schema.TaggedError<MigrateDe
   {},
 ) {
   override get message(): string {
-    return "Not inside a linked git worktree. Pass --base-dir to target an isolated .t3 directory.";
+    return "Not inside a linked git worktree. Pass --base-dir to target an isolated .exodus directory.";
   }
 }
 
@@ -34,7 +35,7 @@ export class MigrateDevDbSharedHomeError extends Schema.TaggedError<MigrateDevDb
   {},
 ) {
   override get message(): string {
-    return "Refusing to rebuild the shared ~/.t3 database. Use an isolated --base-dir.";
+    return "Refusing to rebuild a database inside the shared ~/.exodus or upstream ~/.t3 directory. Use an isolated --base-dir.";
   }
 }
 
@@ -80,7 +81,7 @@ export class MigrateDevDbServerRunningError extends Schema.TaggedError<MigrateDe
   },
 ) {
   override get message(): string {
-    return `Dev database at '${this.databasePath}' is open by a running server (pid ${this.pid} per server-runtime.json). Stop that server first; if that pid is not actually a T3 server (stale descriptor, reused pid), delete the server-runtime.json next to the database and retry.`;
+    return `Dev database at '${this.databasePath}' is open by a running server (pid ${this.pid} per server-runtime.json). Stop that server first; if that pid is not actually an Exodus server (stale descriptor, reused pid), delete the server-runtime.json next to the database and retry.`;
   }
 }
 
@@ -122,7 +123,7 @@ export interface RunMigrateDevDbInput {
 }
 
 export interface RunMigrateDevDbOptions {
-  /** Test override for the directory writes must never target. */
+  /** Override the default source home and also protect it from destination writes. */
   readonly sharedHome?: string | undefined;
 }
 
@@ -131,9 +132,11 @@ interface KeptProject {
   readonly threads: number;
 }
 
+const DATABASE_FILE_SUFFIXES = ["", "-wal", "-shm"];
+
 const removeDatabaseFiles = Effect.fn("removeDatabaseFiles")(function* (databasePath: string) {
   const fs = yield* FileSystem.FileSystem;
-  for (const suffix of ["", "-wal", "-shm"]) {
+  for (const suffix of DATABASE_FILE_SUFFIXES) {
     yield* fs.remove(`${databasePath}${suffix}`).pipe(Effect.orElseSucceed(() => undefined));
   }
 });
@@ -493,6 +496,66 @@ const forgetPeerLinksPreviewHistory = Effect.fn("forgetPeerLinksPreviewHistory")
   );
 });
 
+const canonicalMigrationPath = Effect.fn("migrateDevDb.canonicalMigrationPath")(function* (
+  target: string,
+): Effect.fn.Return<string, PlatformError, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* fs.realPath(target).pipe(
+    Effect.catchReason("PlatformError", "NotFound", (_reason, error) =>
+      Effect.gen(function* () {
+        const parent = path.dirname(target);
+        if (parent === target) return yield* error;
+        // A dangling symlink is an existing entry whose destination we cannot verify.
+        const exists = yield* fs.lstat(target).pipe(
+          Effect.as(true),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
+        );
+        if (exists) return yield* error;
+        return path.join(yield* canonicalMigrationPath(parent), path.basename(target));
+      }),
+    ),
+  );
+});
+
+const resolveMigrationDestination = Effect.fn("migrateDevDb.resolveMigrationDestination")(
+  function* (baseDir: string, protectedHomes: ReadonlyArray<string>) {
+    const path = yield* Path.Path;
+    const insideAnyHome = (candidate: string, homes: ReadonlyArray<string>) =>
+      homes.some((home) => {
+        const relative = path.relative(home, candidate);
+        return (
+          relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+        );
+      });
+    if (insideAnyHome(baseDir, protectedHomes)) {
+      return yield* new MigrateDevDbSharedHomeError();
+    }
+    const canonicalHomes = yield* Effect.forEach(protectedHomes, canonicalMigrationPath);
+    const allHomes = [...protectedHomes, ...canonicalHomes];
+    const canonicalBaseDir = yield* canonicalMigrationPath(baseDir);
+    if (insideAnyHome(canonicalBaseDir, allHomes)) {
+      return yield* new MigrateDevDbSharedHomeError();
+    }
+    const stateDir = yield* canonicalMigrationPath(path.join(canonicalBaseDir, "userdata"));
+    if (insideAnyHome(stateDir, allHomes)) {
+      return yield* new MigrateDevDbSharedHomeError();
+    }
+    const databasePath = path.join(stateDir, "statev2.sqlite");
+    const snapshotPath = `${databasePath}.migrate-dev-db-tmp`;
+    const rewrittenPaths = yield* Effect.forEach(
+      [databasePath, snapshotPath].flatMap((file) =>
+        DATABASE_FILE_SUFFIXES.map((suffix) => file + suffix),
+      ),
+      canonicalMigrationPath,
+    );
+    if (rewrittenPaths.some((file) => insideAnyHome(file, allHomes))) {
+      return yield* new MigrateDevDbSharedHomeError();
+    }
+    return { stateDir, databasePath, snapshotPath, rewrittenPaths };
+  },
+);
+
 export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   input: RunMigrateDevDbInput,
   options: RunMigrateDevDbOptions = {},
@@ -504,7 +567,10 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const sharedHome = path.resolve(options.sharedHome ?? path.join(NodeOS.homedir(), ".exodus"));
+  const home = yield* HostProcess.HomeDirectory;
+  const exodusHome = path.resolve(home, ".exodus");
+  const upstreamHome = path.resolve(home, ".t3");
+  const sharedHome = path.resolve(options.sharedHome ?? exodusHome);
   const sourcePath = path.resolve(
     input.source ?? path.join(sharedHome, "userdata", "statev2.sqlite"),
   );
@@ -516,31 +582,17 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   if (baseDir === undefined) {
     return yield* new MigrateDevDbNotInWorktreeError();
   }
-  const stateDir = path.join(baseDir, "userdata");
-  const databasePath = path.join(stateDir, "statev2.sqlite");
-  const snapshotPath = `${databasePath}.migrate-dev-db-tmp`;
+  const { stateDir, databasePath, snapshotPath, rewrittenPaths } =
+    yield* resolveMigrationDestination(path.resolve(baseDir), [
+      ...new Set([exodusHome, upstreamHome, sharedHome]),
+    ]);
 
   if (!(yield* fs.exists(sourcePath))) {
     return yield* new MigrateDevDbSourceMissingError({ sourcePath });
   }
-  const [canonicalBaseDir, canonicalSharedHome] = yield* Effect.all([
-    fs.realPath(baseDir).pipe(Effect.orElseSucceed(() => baseDir)),
-    fs.realPath(sharedHome).pipe(Effect.orElseSucceed(() => sharedHome)),
-  ]);
-  if (canonicalBaseDir === canonicalSharedHome) {
-    return yield* new MigrateDevDbSharedHomeError();
-  }
-  // Both destination and snapshot are deleted below; reject sources resolving to either.
-  const canonicalSourcePath = yield* fs
-    .realPath(sourcePath)
-    .pipe(Effect.orElseSucceed(() => sourcePath));
-  for (const destination of [databasePath, snapshotPath]) {
-    const canonicalDestination = yield* fs
-      .realPath(destination)
-      .pipe(Effect.orElseSucceed(() => destination));
-    if (canonicalSourcePath === canonicalDestination) {
-      return yield* new MigrateDevDbSourceIsDestinationError({ sourcePath });
-    }
+  const canonicalSourcePath = yield* fs.realPath(sourcePath);
+  if (rewrittenPaths.includes(canonicalSourcePath)) {
+    return yield* new MigrateDevDbSourceIsDestinationError({ sourcePath });
   }
 
   yield* fs.makeDirectory(stateDir, { recursive: true });
@@ -647,11 +699,13 @@ export const migrateDevDbCommand = Command.make(
     ),
     baseDir: Flag.String("base-dir").pipe(
       Flag.optional,
-      Flag.withDescription("Isolated .t3 directory. Defaults to the current worktree's .t3."),
+      Flag.withDescription(
+        "Isolated .exodus directory. Defaults to the current worktree's .exodus.",
+      ),
     ),
     source: Flag.String("source").pipe(
       Flag.optional,
-      Flag.withDescription("Source database. Defaults to ~/.t3/userdata/statev2.sqlite."),
+      Flag.withDescription("Source database. Defaults to ~/.exodus/userdata/statev2.sqlite."),
     ),
   },
   ({ projects, threadsPerProject, baseDir, source }) =>
@@ -678,7 +732,7 @@ export const migrateDevDbCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Rebuild the worktree dev database from a pruned snapshot of the real ~/.t3 data, then run migrations.",
+    "Rebuild the worktree dev database from a pruned snapshot of the shared ~/.exodus data, then run migrations.",
   ),
 );
 

@@ -18,6 +18,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
+import { loadRepoEnv } from "../lib/public-config.ts";
 import {
   checkPortAvailabilityOnHosts,
   createDevRunnerEnv,
@@ -71,16 +72,29 @@ const devServerInput = {
 
 it.layer(NodeServices.layer)("dev-runner", (it) => {
   describe("createDevRunnerEnv", () => {
-    it.effect("does not read a repository .env file during dev startup", () =>
+    it.effect("does not load repository env files during dev startup by default", () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const repoRoot = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-dev-env-" });
+        yield* fs.writeFileString(
+          path.join(repoRoot, ".env"),
+          "EXODUS_RELAY_URL=https://file-only.example\n",
+        );
+        yield* fs.writeFileString(
+          path.join(repoRoot, ".env.local"),
+          "VITE_EXODUS_FILE_ONLY=must-not-load\n",
+        );
         const env = yield* createDevRunnerEnv({
           ...devServerInput,
           serverOffset: 0,
           webOffset: 0,
-          baseEnv: { PATH: "/usr/bin" },
+          baseEnv: loadRepoEnv({ baseEnv: { PATH: "/usr/bin" }, repoRoot }),
         });
         assert.isUndefined(env.EXODUS_RELAY_URL);
-        assert.notEqual(env.EXODUS_FROM_DOTENV, "must-not-load");
+        assert.isUndefined(env.VITE_EXODUS_RELAY_URL);
+        assert.isUndefined(env.VITE_EXODUS_FILE_ONLY);
+        assert.equal(env.PATH, "/usr/bin");
       }),
     );
 

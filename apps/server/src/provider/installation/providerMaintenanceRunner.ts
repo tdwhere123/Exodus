@@ -7,7 +7,7 @@ import {
   type ServerProviderUpdatedPayload,
   type ServerProviderUpdateState,
 } from "@exodus/contracts";
-import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
+import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import * as Cause from "effect/Cause";
@@ -119,7 +119,7 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
     const collectCommandResult = Effect.fn("ProviderMaintenanceRunner.collectCommandResult")(
       function* () {
         const env = {
-          env: scrubSubprocessEnvironment({
+          env: scrubNonModelSubprocessEnvironment({
             ...(yield* HostProcess.Environment),
             ...input.env,
           }),

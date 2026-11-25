@@ -215,18 +215,28 @@ export const resolvePiInstanceEnvironment = Effect.fn("resolvePiInstanceEnvironm
   };
 });
 
-export const resolveInstanceTerminalEnvironment = (
-  driver: string,
-  instanceEnvironment: ProviderInstanceEnvironment | undefined,
-  baseDir: string,
-  path: Path.Path,
-  overlay?: Record<string, string>,
-) =>
-  driver === PI_DRIVER_KIND
-    ? resolvePiInstanceEnvironment(instanceEnvironment, baseDir, path).pipe(
-        Effect.map((env) => ({ ...env, ...overlay })),
-      )
-    : mergeProviderInstanceEnvironment(instanceEnvironment, overlay ?? {});
+export const resolveInstanceTerminalEnvironment = Effect.fn("resolveInstanceTerminalEnvironment")(
+  function* (
+    driver: string,
+    instanceEnvironment: ProviderInstanceEnvironment | undefined,
+    baseDir: string,
+    path: Path.Path,
+    overlay?: Record<string, string>,
+  ) {
+    if (driver !== PI_DRIVER_KIND) {
+      return yield* mergeProviderInstanceEnvironment(instanceEnvironment, overlay ?? {});
+    }
+
+    const instance = yield* mergeProviderInstanceEnvironment(instanceEnvironment, {});
+    const windows = (yield* HostProcess.Platform) === "win32";
+    const environment = { ...instance };
+    for (const [name, value] of Object.entries(overlay ?? {})) {
+      environment[windows ? name.toUpperCase() : name] = value;
+    }
+    const { agentDir, sessionDir } = resolvePiAgentDirectories(environment, baseDir, path);
+    return { ...environment, [PI_AGENT_DIR]: agentDir, [PI_SESSION_DIR]: sessionDir };
+  },
+);
 
 /** Where Pi stores session JSONL files for a provider environment, matching Pi's own lookup. */
 export function resolvePiSessionsDir(

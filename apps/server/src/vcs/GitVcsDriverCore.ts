@@ -38,7 +38,7 @@ import {
 } from "@exodus/contracts";
 import { dedupeRemoteBranchesWithLocalMatches } from "@exodus/shared/git";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
+import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import { compactTraceAttributes } from "@exodus/shared/observability";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
@@ -1089,7 +1089,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         );
         const hostEnv = yield* HostProcess.Environment;
         const baseEnv = {
-          ...scrubSubprocessEnvironment(hostEnv),
+          ...scrubNonModelSubprocessEnvironment(hostEnv),
           ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
           GIT_OPTIONAL_LOCKS: "0",
           ...input.env,
