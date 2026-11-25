@@ -15,11 +15,13 @@ import {
   type PullRequestRef,
   ProjectId,
 } from "@exodus/contracts";
+import type { BotId } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as IssueService from "../issue/IssueService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -30,6 +32,7 @@ import {
   threadPullRequestsOf,
 } from "../sourceControl/threadPullRequests.ts";
 import { isProjectPath } from "./options.ts";
+import { checkWorkflowBot } from "./WorkflowAgents.ts";
 import {
   type IssueAddress,
   issueReference,
@@ -45,6 +48,16 @@ export class WorkflowForgeError extends Schema.TaggedError<WorkflowForgeError>()
     return this.reason;
   }
 }
+
+export interface WorkflowWriteScope {
+  readonly responsibleBotId?: BotId;
+  readonly allowedProjectIds?: ReadonlyArray<ProjectId>;
+}
+
+export const WorkflowForgeWriteScope = Context.Reference<Effect.Effect<WorkflowWriteScope>>(
+  "@exodus/server/workflows/WorkflowForgeWriteScope",
+  { defaultValue: () => Effect.succeed({}) },
+);
 
 /** What an issue trigger gives its run, and what `issues.list` returns rows of. */
 export const Issue = IssueListEntry;
@@ -265,6 +278,33 @@ export const layer = Layer.effect(
     const issues = yield* IssueService.IssueService;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const projects = yield* ProjectService.ProjectService;
+    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+
+    const authorizeWrite = Effect.fn("WorkflowForge.authorizeWrite")(function* (
+      projectId: ProjectId,
+    ) {
+      const scope = yield* yield* WorkflowForgeWriteScope;
+      if (scope.allowedProjectIds !== undefined && !scope.allowedProjectIds.includes(projectId)) {
+        return yield* new WorkflowForgeError({
+          reason: `Project ${projectId} is outside the workflow's authorized scope.`,
+        });
+      }
+      const project = yield* projects
+        .getById(projectId)
+        .pipe(Effect.mapError(failed("Could not read the project")));
+      if (
+        Option.isNone(project) ||
+        project.value.deletedAt !== null ||
+        project.value.archivedAt != null
+      ) {
+        return yield* new WorkflowForgeError({ reason: `Project ${projectId} is not active.` });
+      }
+      if (scope.responsibleBotId !== undefined) {
+        yield* checkWorkflowBot(sql, scope.responsibleBotId, projectId).pipe(
+          Effect.mapError((error) => new WorkflowForgeError({ reason: error.reason })),
+        );
+      }
+    });
 
     const projectIdOf = Effect.fn("WorkflowForge.projectIdOf")(function* (project: string) {
       if (!isProjectPath(project)) return ProjectId.make(project);
@@ -368,6 +408,7 @@ export const layer = Layer.effect(
         }),
         comment: Effect.fn("WorkflowForge.issues.comment")(function* (issue, body) {
           const ref = yield* issueRef(issue);
+          yield* authorizeWrite(ref.projectId);
           yield* issues
             .comment({ ...ref, body })
             .pipe(Effect.mapError(failed("Could not comment on the issue")));
@@ -375,15 +416,18 @@ export const layer = Layer.effect(
         }),
         setState: Effect.fn("WorkflowForge.issues.setState")(function* (issue, state) {
           const ref = yield* issueRef(issue);
+          yield* authorizeWrite(ref.projectId);
           yield* issues
             .setState({ ...ref, state })
             .pipe(Effect.mapError(failed("Could not change the issue's state")));
           yield* issueTouched(ref, issue);
         }),
         create: Effect.fn("WorkflowForge.issues.create")(function* (input) {
+          const projectId = yield* projectIdOf(input.project);
           const scope = yield* issues
-            .projectScope(yield* projectIdOf(input.project))
+            .projectScope(projectId)
             .pipe(Effect.mapError(failed("Could not find the project's issue tracker")));
+          yield* authorizeWrite(scope.projectId);
           const created = yield* issues
             .create({
               projectId: scope.projectId,
@@ -434,6 +478,7 @@ export const layer = Layer.effect(
         }),
         comment: Effect.fn("WorkflowForge.pullRequests.comment")(function* (pullRequest, body) {
           const ref = yield* pullRequestRef(pullRequest);
+          yield* authorizeWrite(ref.projectId);
           yield* pullRequests
             .comment({ ...ref, body })
             .pipe(Effect.mapError(failed("Could not comment on the pull request")));
@@ -441,6 +486,7 @@ export const layer = Layer.effect(
         }),
         act: Effect.fn("WorkflowForge.pullRequests.act")(function* (pullRequest, action, options) {
           const ref = yield* pullRequestRef(pullRequest);
+          yield* authorizeWrite(ref.projectId);
           yield* pullRequests
             .runAction({
               ...ref,

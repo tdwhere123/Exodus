@@ -1,18 +1,21 @@
 // Agent steps in a linked environment: the same three operations, as that environment's T3 tools.
 import {
-  type EnvironmentId,
+  EnvironmentId,
+  ProjectId,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
 } from "@exodus/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import type * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -21,6 +24,7 @@ import { isProjectPath } from "./options.ts";
 import {
   type AgentResult,
   type AgentTurn,
+  checkWorkflowBot,
   launchOnContinue,
   WorkflowAgentError,
   type WorkflowAgents,
@@ -48,30 +52,58 @@ type Service = WorkflowAgents["Service"];
 export const make = Effect.gen(function* () {
   const peers = yield* PeerMcpClient.PeerMcpClient;
   const links = yield* PeerLinks.PeerLinks;
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+
+  const requireLink = Effect.fn("WorkflowAgentLinks.requireLink")(function* (environment: string) {
+    if (!(yield* links.enabled)) {
+      return yield* new WorkflowAgentError({ reason: PeerLinks.LINKED_ENVIRONMENTS_OFF });
+    }
+    const link = yield* links
+      .get(EnvironmentId.make(environment))
+      .pipe(Effect.mapError((error) => new WorkflowAgentError({ reason: error.message })));
+    if (Option.isNone(link) || link.value.environmentId !== environment) {
+      return yield* new WorkflowAgentError({ reason: `Environment ${environment} is not linked.` });
+    }
+    if (DateTime.isLessThanOrEqualTo(link.value.expiresAt, yield* DateTime.now)) {
+      return yield* new WorkflowAgentError({ reason: `The link to ${environment} has expired.` });
+    }
+    if (link.value.access !== "full-access") {
+      return yield* new WorkflowAgentError({
+        reason: `The link to ${environment} requires full-access for workflow agent work.`,
+      });
+    }
+  });
 
   const call = <S extends Schema.Decoder<unknown>>(
     environment: string,
     tool: string,
     success: S,
     args: Record<string, unknown>,
+    authorize: Effect.Effect<void, WorkflowAgentError> = Effect.void,
   ) =>
-    peers
-      .call({
-        environmentId: environment as EnvironmentId,
-        tool,
-        arguments: args,
-        limits: LIMITS,
-        success,
-      })
-      .pipe(
-        Effect.retry({ ...retried, while: (error) => !isFinal(error) }),
-        Effect.mapError(
-          (error) =>
+    Effect.flatMap(authorize, () => requireLink(environment)).pipe(
+      Effect.flatMap(() =>
+        peers.call({
+          environmentId: EnvironmentId.make(environment),
+          tool,
+          arguments: args,
+          limits: LIMITS,
+          success,
+        }),
+      ),
+      Effect.retry({
+        ...retried,
+        while: (error) => error._tag !== "WorkflowAgentError" && !isFinal(error),
+      }),
+      Effect.catchTags({
+        OrchestratorMcpFailure: (error) =>
+          Effect.fail(
             new WorkflowAgentError({
               reason: `Environment ${environment} refused ${tool}: ${error.message}`,
             }),
-        ),
-      );
+          ),
+      }),
+    );
 
   const listed = Effect.fn("WorkflowAgentLinks.listed")(function* (
     environment: string,
@@ -161,16 +193,35 @@ export const make = Effect.gen(function* () {
     requestId: string,
     here: EnvironmentId,
   ) {
-    if (!(yield* links.enabled)) {
+    if (input.thread !== undefined && input.launch !== undefined) return yield* launchOnContinue;
+    const scoped = input.botId !== undefined || input.allowedProjectIds !== undefined;
+    if (
+      scoped &&
+      (input.thread !== undefined || input.project === undefined || isProjectPath(input.project))
+    ) {
       return yield* new WorkflowAgentError({
-        reason:
-          "Linked environments is off on this machine, so an agent step cannot run in another one. Turn it on in Settings → Labs.",
+        reason: "A scoped remote workflow must launch in an explicitly authorized project ID.",
       });
     }
+    const target = input.project === undefined ? null : ProjectId.make(input.project);
+    if (
+      input.allowedProjectIds !== undefined &&
+      (target === null || !input.allowedProjectIds.includes(target))
+    ) {
+      return yield* new WorkflowAgentError({
+        reason: "The remote project is outside the workflow's authorized scope.",
+      });
+    }
+    if (input.allowedProjectIds !== undefined && input.botId === undefined) {
+      return yield* new WorkflowAgentError({
+        reason: "A scoped remote workflow requires an explicitly assigned Bot.",
+      });
+    }
+    const authorize =
+      input.botId === undefined ? Effect.void : checkWorkflowBot(sql, input.botId, target);
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };
     if (input.thread !== undefined) {
-      if (input.launch !== undefined) return yield* launchOnContinue;
       const sent = yield* call(environment, "exodus_thread_send", OrchestratorMcpThreadSendResult, {
         threadId: input.thread,
         message: input.prompt,
@@ -211,6 +262,7 @@ export const make = Effect.gen(function* () {
         // The thread there says which run it is a step of, and where that run lives.
         workflowRun: { environmentId: here, ...input.origin },
       },
+      authorize,
     );
     if (launched.runId === null) {
       return yield* new WorkflowAgentError({
