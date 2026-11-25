@@ -1,8 +1,8 @@
 # B12 — 环境观察解耦、继承能力收口与工具渐进披露
 
-| 状态    | 依赖                                       | 实现                                                                     | 评审                   |
-| ------- | ------------------------------------------ | ------------------------------------------------------------------------ | ---------------------- |
-| planned | B5, B7, B8（`B12a/b/e` 依赖 `B10a1` 来源） | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh + Grok 4.6 xhigh（短片） | 双评审（Astra + Neon） |
+| 状态    | 依赖                                       | 实现                                                                     | 评审                                  |
+| ------- | ------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------- |
+| planned | B5, B7, B8（`B12a/b/e` 依赖 `B10a1` 来源） | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh + Grok 4.6 xhigh（短片） | 单评审一轮（Astra 或 Neon，红线快检） |
 
 **规范**：[product §1, §4–§6](../../specs/product.md#1-产品定位)、[architecture §4](../../specs/architecture.md#4-状态域与环境观察六分离)、[architecture §9–§12](../../specs/architecture.md#9-工具上限能力解耦渐进披露与发送屏障)；产品决定 D24–D28。登记表见 [backlog §1](../backlog.md#1-继承与外围模块分级登记表)。
 
@@ -26,9 +26,10 @@
 - **跨服务端与 Pi 侧一致的场景化工具渐进披露（局部重整，D25、D26）**：
   - 同步收口服务端 `apps/server/src/mcp/McpToolExposure.ts`/声明式 toolkit 与 **`packages/provider-pi/src/server/protocol/mcpExtensionSource.ts`** 注入侧直接暴露集：无项目首轮声明精简干净（零仓库/Worktree/PR/终端常驻噪声）；有准入项目经 deferred `tool_search` 按需发现（覆盖开/关双态），全程服从 `B3` `allowedToolIds` 硬上限与 `SourceAuthorization`，策略表登记入 `docs/handbook/fork-baseline.md`。
 
-## 范围外
+## 范围外（零兼容与旧壳边界）
 
-- 文件变化观察器、外部第三方连接器与二期 Alaya 捕获实现（一期不预建万能事件总线）；新前端界面（`F0R/F1`）。
+- **本卡直接替换删除（零兼容）**：删除以目标 `threadId` 冒充调用者的旧派发逻辑、仅因历史 `workflow_runs` 非空就常驻启动 `WorkflowEngine` 的旧逻辑、`usage/` 中非 Pi 死代码以及无条件全量暴露 ADE 工具的旧声明；保留调度器、`webhookDedupe`、`WorkflowStore` 与受权宿主读取。
+- **暂不动 / 归属他卡**：文件变化观察器、外部第三方连接器与二期 Alaya 捕获实现（一期不预建万能事件总线）；新前端界面（`F0R/F1`）；其余非 Pi 历史分支已由 `B4R4` 前置清理。
 
 ## 写入范围
 
@@ -47,11 +48,13 @@
 
 ## 关键事实与落点
 
+- **卡前核心算法审视（开工前 1 页拆解给用户确认）**：审视 `Scheduler` 扫描分页、Webhook 去重合并窗口、`PullRequestSyncReactor`/`PullRequestWatchReactor` 共享缓存与游标、`WorkflowRuntime`/`WorkflowEngine` 休眠环及 `McpToolExposure`/`mcpExtensionSource` 工具渐进披露算法，能直接简化重写的不背 T3 历史包袱。
 - `webhookRoute.ts` 中 workflow hook 已委托 `workflows.deliver`：由先行片 `B12a1` 定好 `exodus/observation` 记账契约后，`B12a2`（独占 `scheduledTasks` 分支）与 `B12b4`（独占 `workflows/` 内部 `deliver`）即可零文件冲突并行推进。
 - `WorkflowRuntime.ts` 现行因历史 `workflow_runs` 非空即启动引擎，在 `B12b3` 改为直读 `WorkflowStore` 服务历史查询，仅在有启用定义或活跃运行时启动引擎。
 
 ## 验收
 
+- **评审聚焦与分层快门禁（3–5 分钟，不跑全仓旧测试）**：单评审一轮红线快检聚焦凭据隔离采集、三态游标覆盖（含 `history_gap`）、显式执行权威（零 `threadId` 冒充）、真实极薄 `sourceId` 唤醒载荷、服务端/Pi 暴露一致与普通对话零唤醒观察，且严守 `B10a1` 唯一 `SourceRef` 权威；合并前跑通静态快检 + 观察/调度/Workflow/工具披露定向测试 + 核心 Pi 安全红线烟测。
 - **S32**：无 Bot 环境订阅持续同步且模型零请求，无启用定义且无活跃运行时不常驻 `WorkflowEngine`（停用最后一个定义时已有活跃 run 照常继续收尾）；同授权域共享采集不重复读宿主、异凭据不混读；三态游标（含超页 `history_gap`）如实记账且离线默认零副作用；**在本地可编程模型端点实测核对输入载荷：普通对话回合零未读环境事件自动注入，合并窗口与显式离线补做均至多产生 1 次请求且载荷仅含极薄 `sourceId` 索引头（零原始 JSON/长正文），Bot 按需经 `SourceReader` 授权拉取**；确定性外部写与 Bot 规则均受实时授权与配额熔断保护（换主 Bot/Coordinator 不改派、外部不可信正文不夺权）；真实 Pi 无项目工具精简与有项目 `tool_search` 按需披露、四维用量归因（未知不为 0）、配对不生新 Bot 全部通过。
 
 ## 完成记录

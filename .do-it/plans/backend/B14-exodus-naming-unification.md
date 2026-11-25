@@ -1,8 +1,8 @@
 # B14 — Exodus 引擎包名、运行时、MCP 与环境变量命名统一
 
-| 状态        | 依赖 | 实现                                                                                                      | 评审                               |
-| ----------- | ---- | --------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| in_progress | B4R3 | Grok 4.6 xhigh（Codemod/外围）+ AGY2→AGY1 Hydrogen xhigh / GPT-6.2 Sol high（协议族串行/修复）→ Grok 收口 | 双评审（Astra + Neon，零锚定盲审） |
+| 状态 | 依赖 | 实现                                                                                                      | 评审                               |
+| ---- | ---- | --------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| done | B4R3 | Grok 4.6 xhigh（Codemod/外围）+ AGY2→AGY1 Hydrogen xhigh / GPT-6.2 Sol high（协议族串行/修复）→ Grok 收口 | 双评审（Astra + Neon，零锚定盲审） |
 
 **规范**：[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §3](../../specs/architecture.md#3-领域对象与身份)、[architecture §9](../../specs/architecture.md#9-工具上限能力解耦渐进披露与发送屏障)、[architecture §13](../../specs/architecture.md#13-本机隔离与发行)、[product §5](../../specs/product.md#5-一期范围)、[fork-baseline.md](../../../docs/handbook/fork-baseline.md)。
 
@@ -58,4 +58,16 @@
 
 ## 完成记录
 
-（待填写）
+- **合并提交与最终代码 SHA**：本地 `main` 合并提交 `be59759828a1019402ba93060cc9f0e1dd8eb96d`（基于 `c8fb1ac42f97cad7aa9f218767dcfe9df216f743`）+ 门禁后 6 份陈旧测试夹具对齐修复 `e8b1227e4b3981fa86346b99b91bf8247394d5e1`（相对 `c8fb1ac4` 累计 `4,801 files changed, +30,655 / -37,403`）。
+- **核心落地与清扫摘要**：
+  - **阶段 1（`B14a` `cde80feb`）**：确定性 Codemod 一次性将全仓 workspace 包、`apps/mobile` 本地 `file:` JS 包、`@exodus/server`、`@exodus/relay`、`pnpm-lock.yaml`、脚本、CI/Release 工作流与现行文档统一切换为 `@exodus/*` 命名空间。
+  - **阶段 2（`B14b1` `718a3a33` / `B14b2` `f659fae3` / `B14c1` `209a6406` / `B14c2` `4889fd79`）**：MCP Server 名统一切换为 `exodus`、工具前缀切换为 `mcp__exodus__`、38 项暴露工具名切换为 `exodus_*`；全部运行时/守卫/宿主/桌面/CI/技能环境变量收口为 `EXODUS_*`；Prompt 包装标签切换为 `<exodus_*>` 族；30 项本地观测指标切换为 `exodus_*`；将配置/插件/技能统一为 `exodus.json`、`oxlint-plugin-exodus`、`.agents/skills/{exodus-workflows,test-exodus-app,test-exodus-mobile}`，拆解 `exodusToolSummary`/`exodusToolSentences` 消除 2 条结构棘轮，并退役残留 `.task-cache.json` 与 `infra/task-cache/`。
+  - **安全隔离与防回流加固（R1–R8：`02eafcc3`..`fe1445c1`）**：将固定 Pi `1.6.0` 依赖（`@earendil-works/pi-coding-agent@1.6.0`，CLI SHA-256 `e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774`）直接纳入工作区与 `apps/server/package.json`，生产与测试零 `~/.pi` 依赖且 `forkSessionIntoCwd` 统一经 `resolvePiLaunchCommand` 启动；服务端与 Electron 早启及安装脚本均按真实规范路径校验并阻断 `.t3`/`.pi`/`.codex`/`.claude` 四个受保护宿主目录（同时避免无关悬空链接误伤合法隔离 `EXODUS_HOME`）；非模型子进程环境清洗覆盖全部固定 Pi Provider 凭据并保留 GitHub/SSH；`scripts/ci/structureNaming.mjs` 落地全仓 Git 跟踪文本防回流守卫（含 `.d.ts`、`.py`、`.env.example` 与 `S35` 结果列独立扫描）。
+- **评审与独立门禁验证**：
+  - 双盲评审历经 8 轮收敛（Neon Round 8 `APPROVE`，Astra Round 8 收口最后 4 项定点微修并落地于 `fe1445c1`）。
+  - 独立串行全量门禁 `B14d`（Grok 4.6 `xhigh` @ `be597598`）结果：
+    - 静态与白名单审计全通过：`LICENSE`/`NOTICE` 0 改动、`ExecutionSnapshot.t3ThreadId` / `MOBILE_DEFAULT_THEME_ID` / 12 处移动原生桥接完好、白名单外旧包名/旧 MCP 前缀/旧 Prompt 标签命中均为 `0`；
+    - 构建与静态门禁全绿：`vp i --frozen-lockfile`（0）、`pnpm build`（6/6）、`node apps/server/dist/bin.mjs --version`（`exodus v0.1.11`，且 `apps/server/dist` 直接解析固定 Pi `1.6.0` CLI SHA-256 吻合 `pins.json`）、`pnpm typecheck`（28/28）、`pnpm lint`（6,996 文件，0 errors）、`i18n:check` & `i18n:untranslated`（0 未译）、`check:structure` & `--base-ref c8fb1ac4`（7,005 文件 / 28 包，`errors=0 staleRatchets=0`）、`knip:check:files` & `knip:check:exports`（均 0 问题）；
+    - 空 `HOME` 真实 Pi 安全边界 7 套件全绿：**7 文件 / 51 通过 / 0 失败**（`piToolCeiling` 7、`piNodeTransportGuard` 7、`executionMcp` 5、`personaMcp` 4、`personaInjection` 6、`piCompatibility` 5、`piProductionDriver` 17）；
+    - 全工作区串行测试：`shared`（113 文件 1,901 通过）、`contracts`（35/229）、`provider-core`（22/266）、`provider-pi`（16/309）、`ssh`（4/90）、`client-runtime`（191/2,417）、`scripts`（45/347）、`evals`（6/499）一次全绿；`desktop` 1 份（`DesktopPreReadyPlatform.test.ts`）与 `server` 6 份（`browser.test.ts`、`cliCompileCache.test.ts`、`ServerEnvironment.test.ts`、`ws.test.ts`、`PiReplayFixtures.integration.test.ts`、`OrchestratorMcpToolkit.integration.test.ts`）经查均为改名/隔离加固后的陈旧测试夹具断言或 mock 遗漏，在 `e8b1227e` 对齐修复后 7 份定向复跑全部通过（desktop 1/1 7 tests + server 6/6 71 tests），且 `e8b1227e` 上 `pnpm typecheck`（28/28）、`pnpm lint`（0 errors）、`check:structure --base-ref c8fb1ac4`（`errors=0 staleRatchets=0`）与 `knip:check:{files,exports}`（0 issues）全绿。
+- **`NOT_VERIFIED` 项**：`@exodus/web` 单元与 247 份 Playwright Chromium 套件、真机/模拟器移动端 E2E、Windows 原生 PowerShell 实机执行（含 `install.ps1` 最后一处 `-LiteralPath` 微调）与独立 SEA 发行包实装。

@@ -19,13 +19,13 @@
 | 终端、Git/VCS、Worktree 与 Checkpoint | `apps/server/src/terminal/`、`apps/server/src/vcs/`、`apps/server/src/git/`、`apps/server/src/checkpointing/`                                            | 仅在进入项目上下文时按需启用；无项目会话零隐式探测开销                                        | 持续强化 ADE 级专业研发执行可靠性，并与外部文件变化观察及冲突检测联动                                                         | P2     |
 | 设备控制与宿主资源观测                | `apps/server/src/device/`、`apps/server/src/resourceTelemetry/`、`native/resource-monitor/`                                                              | 按需外设能力与本地进程资源监控保留                                                            | 扩展为受控外部设备状态订阅与带安全屏障的操作通道                                                                              | P3     |
 
-### 1.2 隔离冻结的参考模块（脱离核心热路径）
+### 1.2 原“冻结参考”边缘模块（已定在 `B4R4` 彻底删除，保留在 Git 历史）
 
-| 模块               | 当前位置                                                                    | `B4R1` 隔离要求                                  | 保留参考价值                                                            |
-| ------------------ | --------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
-| 外部会话扫描与导入 | `apps/server/src/project/AgentSessionScanner.ts`、`AgentSessionImporter.ts` | 从默认启动热路径摘除，按需加载                   | 供二期 Alaya 外部聊天与工作历史导入复用解析思路                         |
-| 只读对话分享       | `apps/server/src/guest/`                                                    | 剥离访客写消息等侵入核心编排的分支，仅留边缘只读 | 供后续设计 Bot/Room 片段导出或只读分享时参考                            |
-| MCP 内嵌微应用     | `apps/server/src/mcpApps/`、`McpAppFrame.tsx`                               | 从回合热路径解耦为可选边缘挂点                   | 待评估第三方连接器交互视图时决定接入或由 `exodus_ui`/`html_render` 替代 |
+| 模块               | 原位置                                                                      | 处置结论                                                                         | 历史参考方式                                                            |
+| ------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 外部会话扫描与导入 | `apps/server/src/project/AgentSessionScanner.ts`、`AgentSessionImporter.ts` | `B4R4` 彻底从活仓库删除（含 WS 扫描/导入挂点），不占日常编译与维护心智           | 二期 Alaya 若需外部历史导入解析思路，直接查阅 Git 历史或 `dsh-v1-final` |
+| 只读对话分享       | `apps/server/src/guest/`                                                    | `B4R4` 彻底从活仓库删除                                                          | 后续若设计 Bot/Room 片段导出，按 Exodus 来源权限重新设计                |
+| MCP 内嵌微应用     | `apps/server/src/mcpApps/`、`McpAppFrame.tsx`                               | `B4R4` 彻底从活仓库删除（含 `packages/shared/src/mcpApp.ts` 与 WS/环境描述挂点） | 一期结构化与自由富内容统一由 `exodus_ui` + `html_render` 承接           |
 
 ## 2. Alaya 二期：经验记忆、环境双向关联与多模态演进
 
