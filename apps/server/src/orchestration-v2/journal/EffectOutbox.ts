@@ -31,6 +31,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../../host/startup/serverActivation.ts";
 import {
+  reconcileEffectsAfterProcessLoss,
+  unknownNativeEffectReason,
+} from "../../exodus/recovery/nativeEffectRecovery.ts";
+import { blockedUnknownEffectReason } from "../../exodus/recovery/startupBarriers.ts";
+import {
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
 } from "../../exodus/effects/DispatchEffect.ts";
@@ -528,35 +533,13 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       }),
       reconcileAfterProcessLoss: Effect.gen(function* () {
         const now = DateTime.formatIso(yield* DateTime.now);
-        const cancelledRows = yield* sql<{ readonly effect_id: string }>`
-          UPDATE orchestration_v2_effect_outbox
-          SET
-            status = 'cancelled',
-            lease_owner = NULL,
-            completed_at = ${now},
-            updated_at = ${now},
-            last_error = 'Cancelled because the server process ended before the effect completed.'
-          WHERE status IN ('pending', 'running')
-            AND effect_type IN ${sql.in(PROCESS_BOUND_EFFECT_TYPES)}
-          RETURNING effect_id
-        `;
-        const requeuedRows = yield* sql<{ readonly effect_id: string }>`
-          UPDATE orchestration_v2_effect_outbox
-          SET
-            status = 'pending',
-            lease_owner = NULL,
-            available_at = ${now},
-            updated_at = ${now},
-            last_error = 'Requeued after the previous server process ended.'
-          WHERE status = 'running'
-            AND effect_type IN ${sql.in([
-              ...REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
-              ...RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
-            ])}
-          RETURNING effect_id
-        `;
-        if (requeuedRows.length > 0) yield* notifyAvailable(requeuedRows.length);
-        return { requeued: requeuedRows.length, cancelled: cancelledRows.length };
+        const { settled, requeued, cancelled } = yield* reconcileEffectsAfterProcessLoss(sql, now, {
+          processBound: PROCESS_BOUND_EFFECT_TYPES,
+          replaySafe: REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
+        });
+        yield* service.signalCancellations(settled);
+        if (requeued > 0) yield* notifyAvailable(requeued);
+        return { requeued, cancelled };
       }).pipe(
         Effect.mapError(
           (cause) => new EffectOutboxError({ operation: "reconcile-process-loss", cause }),
@@ -748,6 +731,8 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             FROM orchestration_v2_effect_outbox
             WHERE status IN ('succeeded', 'cancelled')
               AND completed_at < ${cutoff}
+              AND last_error IS NOT ${unknownNativeEffectReason}
+              AND last_error IS NOT ${blockedUnknownEffectReason}
               AND NOT (
                 effect_type = 'provider-runtime.continue'
                 AND EXISTS (

@@ -100,6 +100,14 @@ type SettlementThreadRow = Pick<
   | "latest_user_authored_message_at"
 >;
 
+const runtimeRecoveryThread = (sql: SqlClient.SqlClient) => sql`
+  (deleted_at IS NULL OR EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+    WHERE request.thread_id = orchestration_v2_projection_threads.thread_id
+      AND request.status = 'pending'
+  ))
+`;
+
 export function makeRecoveryQueries(
   sql: SqlClient.SqlClient,
   LIVE_NODES_INDEX: Statement.Fragment,
@@ -475,7 +483,7 @@ export function makeRecoveryQueries(
       })();
       const rows = yield* sql<{ readonly thread_id: string }>`
           SELECT thread_id FROM orchestration_v2_projection_threads
-          WHERE deleted_at IS NULL
+          WHERE ${kind === "runtime" ? runtimeRecoveryThread(sql) : sql`deleted_at IS NULL`}
             AND thread_id IN (${candidates})
             ${projects?.include === undefined ? sql`` : sql`AND project_id IN (SELECT value FROM json_each(${encodeIdList(projects.include)}))`}
             ${projects?.exclude === undefined ? sql`` : sql`AND project_id NOT IN (SELECT value FROM json_each(${encodeIdList(projects.exclude)}))`}

@@ -1,0 +1,572 @@
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  NodeId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationV2AppThread,
+} from "@exodus/contracts";
+import {
+  BotId,
+  BindingId,
+  ConversationId,
+  ExecutionSnapshotId,
+  ObservationRuleId,
+  ObservationSubscriptionId,
+  Revision,
+  type ObservationSubscription,
+} from "@exodus/contracts/exodus";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as EventSink from "../../orchestration-v2/commit/EventSink.ts";
+import * as EffectOutbox from "../../orchestration-v2/journal/EffectOutbox.ts";
+import * as EventStore from "../../orchestration-v2/journal/EventStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/projection/ProjectionStore.ts";
+import * as ProviderRecovery from "../../orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
+import * as OrchestrationEventStore from "../../persistence/OrchestrationEventStore.ts";
+import * as ServerSettings from "../../settings/serverSettings.ts";
+import {
+  botId,
+  grantProject,
+  insertBinding,
+  insertBot,
+  insertConversation,
+  layer as authorizationLayer,
+  mainCaller,
+  projectA,
+  revokeProject,
+  seedMainBot,
+  seedWorker,
+  workerCaller,
+} from "../authorization/Authorization.testkit.ts";
+import type { MainService } from "../main/MainService.ts";
+import { makeObservationExecution } from "../observation/observationExecution.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+  readCursorInTx,
+} from "../observation/observationStore.ts";
+import { recordScheduledObservationInTx } from "../observation/webhookObservation.ts";
+import { RoomRecoveryService } from "../rooms/recovery/roomRecoveryService.ts";
+import { associateExecutionRun, freezeExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import {
+  attachAttemptRunIdInTx,
+  cancelWorkItemInTx,
+  createWorkItemWithInitialAttemptInTx,
+  readWorkAttemptInTx,
+  readWorkItemInTx,
+  recordAttemptTerminalInTx,
+} from "../work/workStore.ts";
+import * as Recovery from "./exodusRecoveryService.ts";
+import { reconcileObservationSubscriptionsOnStartup } from "./observationRecovery.ts";
+import * as Barriers from "./startupBarriers.ts";
+
+const baseLayer = Layer.mergeAll(
+  Barriers.layer,
+  OrchestrationEventStore.layer,
+  EventSink.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        EventStore.layer,
+        ProjectionStore.layer,
+        EffectOutbox.layer,
+        IdAllocator.layer,
+      ),
+    ),
+  ),
+).pipe(Layer.provideMerge(authorizationLayer));
+const services = ProviderRecovery.layer.pipe(
+  Layer.provideMerge(baseLayer),
+  Layer.provide(ServerSettings.layerTest()),
+);
+
+const commandId = CommandId.make("command:recovery-fixture");
+const at = "2026-11-26T00:00:00.000Z";
+const runId = RunId.make("run:lost-worker");
+
+const seedNativeThread = Effect.fn("RecoveryFixture.seedNativeThread")(function* (
+  threadId: ThreadId,
+) {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const providerInstanceId = ProviderInstanceId.make("pi");
+  const thread: OrchestrationV2AppThread = {
+    createdBy: "user",
+    creationSource: "web",
+    id: threadId,
+    projectId: projectA,
+    title: "Recovery test",
+    providerInstanceId,
+    modelSelection: { instanceId: providerInstanceId, model: "fixture" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+    forkedFrom: null,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+  yield* store.apply({
+    id: EventId.make(`event:${threadId}`),
+    type: "thread.created",
+    threadId,
+    occurredAt: now,
+    payload: thread,
+  });
+  return store;
+});
+
+const seedWork = Effect.fn("RecoveryFixture.seedWork")(function* (
+  executionSnapshotId?: ExecutionSnapshotId,
+) {
+  yield* seedMainBot();
+  yield* seedWorker();
+  return yield* createWorkItemWithInitialAttemptInTx({
+    goal: "Recover an interrupted Worker",
+    completionCondition: "Publish its result",
+    origin: {
+      conversationId: mainCaller.conversationId,
+      bindingId: mainCaller.bindingId,
+      initiator: { kind: "user" },
+      audience: { kind: "bot_private", botId },
+      messageId: null,
+    },
+    responsibleBotId: botId,
+    projectId: projectA,
+    bindingId: workerCaller.bindingId,
+    childThreadId: workerCaller.threadId,
+    launchMode: "idle_standalone",
+    parentRunId: null,
+    delegatedTaskId: null,
+    ...(executionSnapshotId === undefined ? {} : { executionSnapshotId }),
+  });
+});
+
+it.effect("loads durable barriers before releasing startup waiters or admitting effects", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const registry = yield* Barriers.StartupBarrierRegistry;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const { workItem, attempt } = yield* seedWork();
+    yield* attachAttemptRunIdInTx({ attemptId: attempt.attemptId, runId });
+    const cancelled = yield* cancelWorkItemInTx({
+      workItemId: workItem.workItemId,
+      expectedVersion: null,
+    });
+    const targets = [workerCaller.threadId];
+    for (const lifecycle of ["archived", "deleted"] as const) {
+      const id = BotId.make(`bot:${lifecycle}`);
+      const conversationId = ConversationId.make(`conversation:${lifecycle}`);
+      const threadId = ThreadId.make(`thread:${lifecycle}`);
+      yield* insertBot(id, lifecycle);
+      yield* insertConversation(conversationId, "main", id, null);
+      yield* insertBinding({
+        bindingId: BindingId.make(`binding:${lifecycle}`),
+        conversationId,
+        botId: id,
+        kind: "bot_main",
+        projectId: null,
+        threadId,
+      });
+      targets.push(threadId);
+    }
+    yield* outbox.enqueue(
+      targets.map((threadId) => ({
+        id: `effect:${threadId}`,
+        commandId,
+        threadId,
+        request: { type: "provider-turn.start", runId },
+      })),
+    );
+    assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "lost" })));
+
+    const waiter = yield* registry.awaitBarriersLoaded.pipe(
+      Effect.andThen(outbox.claimNext({ workerId: "restarted" })),
+      Effect.forkChild,
+    );
+    assert.throws(() => registry.assertBarriersLoaded());
+    const first = yield* registry.loadBarriers();
+    assert.strictEqual(yield* registry.loadBarriers(), first);
+    assert.strictEqual(registry.assertBarriersLoaded(), first);
+    assert.isTrue(Option.isNone(yield* Fiber.join(waiter)));
+    assert.equal(first.cancelledEffects, 3);
+    assert.isTrue(registry.isBlocked({ botId: BotId.make("bot:archived") }));
+    assert.isTrue(registry.isBlocked({ workItemId: workItem.workItemId }));
+    assert.deepEqual(
+      yield* sql`SELECT status FROM orchestration_v2_effect_outbox`,
+      targets.map(() => ({ status: "cancelled" })),
+    );
+
+    const late = yield* recordAttemptTerminalInTx({
+      attemptId: attempt.attemptId,
+      outcome: "failed",
+      result: null,
+    });
+    assert.isTrue(late.attempt.isArchivedLateResult);
+    assert.deepEqual(yield* readWorkItemInTx(workItem.workItemId), cancelled.workItem);
+  }).pipe(Effect.provide(services)),
+);
+
+const subscription = (id: string, overrides: Partial<ObservationSubscription> = {}) =>
+  ({
+    subscriptionId: ObservationSubscriptionId.make(id),
+    sourceKind: "schedule",
+    targetKey: id,
+    credentialScopeKey: "user:fixture",
+    filterDigest: "all",
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+    exclusiveBotId: null,
+    schedule: { type: "interval", everyMs: 60_000 },
+    nextDueAt: "2026-11-26T00:09:00.000Z",
+    status: "active",
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  }) satisfies Omit<ObservationSubscription, "version">;
+
+it.effect(
+  "expires lost callbacks, holds native dispatch, and records phases in startup order",
+  () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:lost-native");
+      const store = yield* seedNativeThread(threadId);
+      const now = yield* DateTime.now;
+      const requestId = RuntimeRequestId.make("request:approval");
+      yield* store.apply({
+        id: EventId.make("event:pending-approval"),
+        type: "runtime-request.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: requestId,
+          nodeId: NodeId.make("node:approval"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "permission",
+          status: "pending",
+          createdAt: now,
+          resolvedAt: null,
+          responseCapability: {
+            type: "live",
+            providerSessionId: ProviderSessionId.make("session:lost"),
+          },
+        },
+      });
+      yield* outbox.enqueue([
+        {
+          id: "effect:dispatch-lost",
+          commandId,
+          threadId,
+          request: {
+            type: "exodus.native.dispatch",
+            create: null,
+            message: {
+              type: "message.dispatch",
+              messageId: MessageId.make("message:dispatch-lost"),
+              text: "dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            },
+          },
+        },
+      ]);
+      assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "lost" })));
+      const schedule = yield* createSubscriptionInTx(subscription("continuous"));
+      yield* createSubscriptionInTx(
+        subscription("over-budget", {
+          nextDueAt: "2026-11-25T22:00:00.000Z",
+          createdAt: "2026-11-25T22:00:00.000Z",
+        }),
+      );
+      const snapshot = yield* createSubscriptionInTx(
+        subscription("snapshot-only", {
+          sourceKind: "pull_request",
+          schedule: null,
+          nextDueAt: null,
+        }),
+      );
+      yield* sql`
+      INSERT INTO exodus_observation_cursors (subscription_id, cursor_value, coverage_mode,
+        covered_from_at, covered_through_at, last_sync_at, version)
+      VALUES (${snapshot.subscriptionId}, 'snapshot', 'latest_snapshot', ${at}, ${at}, ${at}, 1)
+    `;
+      let domainCalled = false;
+      const roomLayer = Layer.succeed(RoomRecoveryService, {
+        reconcile: (input) =>
+          Effect.gen(function* () {
+            assert.isTrue(input?.processLost);
+            assert.equal((yield* store.getRuntimeRequest(threadId, requestId))?.status, "expired");
+            assert.equal(
+              (yield* readCursorInTx(schedule.subscriptionId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ))?.coverageMode,
+              "full_catchup",
+            );
+            domainCalled = true;
+            return {
+              deliveriesChanged: 0,
+              effectsSettled: 0,
+              effectsRequeued: 0,
+              repliesInterrupted: 0,
+            };
+          }).pipe(Effect.orDie),
+      });
+      yield* TestClock.setTime(Date.parse("2026-11-26T00:10:00.000Z"));
+      const report = yield* Effect.flatMap(
+        Recovery.ExodusRecoveryService,
+        ({ recover }) => recover,
+      ).pipe(Effect.provide(Recovery.layer.pipe(Layer.provide(roomLayer))));
+      assert.isTrue(domainCalled);
+      assert.deepEqual(report.phaseOrder, [
+        "barriers",
+        "provider_and_observation",
+        "domain_reconciliation",
+        "ready_for_dispatch",
+      ]);
+      assert.equal(report.nativeRecovery.closedRequests, 1);
+      assert.equal(report.unknownEffectsHeld, 1);
+      assert.deepEqual(report.observationRecovery.cursorCounts, [
+        { coverageMode: "full_catchup", count: 1 },
+        { coverageMode: "history_gap", count: 1 },
+        { coverageMode: "latest_snapshot", count: 1 },
+      ]);
+      assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "restarted" })));
+      assert.include(yield* readCursorInTx(snapshot.subscriptionId), { coveredThroughAt: at });
+    }).pipe(Effect.provide(services)),
+);
+
+const seedWake = Effect.fn("RecoveryFixture.seedWake")(function* (
+  id: string,
+  offlineCatchupEnabled: boolean,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const sub = yield* createSubscriptionInTx(
+    subscription(id, {
+      sourceKind: "webhook",
+      ownerKind: "project",
+      ownerId: projectA,
+      projectId: projectA,
+      schedule: null,
+      nextDueAt: null,
+    }),
+  );
+  const rule = yield* createRuleInTx({
+    ruleId: ObservationRuleId.make(`rule:${id}`),
+    subscriptionId: sub.subscriptionId,
+    executorKind: "bot_conversation",
+    responsibleBotId: botId,
+    targetConversationId: mainCaller.conversationId,
+    targetProjectId: projectA,
+    workflowName: null,
+    coalesceWindowMs: 0,
+    offlineCatchupEnabled,
+    maxWakesPerWindow: 10,
+    quotaWindowMs: 60_000,
+    status: "active",
+    createdAt: at,
+    updatedAt: at,
+  });
+  for (const seconds of [1, 2]) {
+    const now = DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(at), { seconds }));
+    yield* sql.withTransaction(
+      recordScheduledObservationInTx({
+        subscription: sub,
+        dedupeKey: now,
+        occurredAt: now,
+        now,
+        relayReceivedAt: null,
+        summaryTitle: "Observed a change",
+        payload: { raw: "excluded from prompt" },
+        group: now,
+      }),
+    );
+  }
+  return rule;
+});
+
+it.effect("suppresses offline wakes by default and only admits one authorized opt-in wake", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("observations-grant");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO exodus_current_bindings (
+        binding_id, conversation_id, bot_id, binding_kind, version, updated_at
+      ) VALUES (${mainCaller.bindingId}, ${mainCaller.conversationId}, ${botId}, 'bot_main', 1, ${at})
+    `;
+    const off = yield* seedWake("offline-default", false);
+    const optIn = yield* seedWake("offline-opt-in", true);
+    const paused = yield* seedWake("offline-paused", true);
+    yield* sql`UPDATE exodus_observation_rules SET status = 'paused' WHERE rule_id = ${paused.ruleId}`;
+    const startedAt = "2026-11-26T00:00:05.000Z";
+    yield* TestClock.setTime(Date.parse(startedAt));
+    const previousCursor = yield* readCursorInTx(off.subscriptionId);
+    const report = yield* reconcileObservationSubscriptionsOnStartup(startedAt);
+    assert.include(report, { eligibleWakes: 1, suppressedOffline: 3, deniedAuth: 2 });
+    assert.include(yield* readCursorInTx(off.subscriptionId), {
+      coverageMode: "history_gap",
+      coveredThroughAt: previousCursor?.coveredThroughAt ?? null,
+    });
+    const calls: string[] = [];
+    const main = {
+      send: (input) =>
+        Effect.sync(() => {
+          calls.push(input.text);
+          return {
+            result: {
+              snapshotId: ExecutionSnapshotId.make("snapshot:recovered"),
+              threadId: mainCaller.threadId,
+            },
+          } as Effect.Success<ReturnType<MainService["Service"]["send"]>>;
+        }),
+    } satisfies Pick<MainService["Service"], "send">;
+    const execution = makeObservationExecution({ main });
+    yield* execution.drain();
+    yield* execution.drain();
+    assert.lengthOf(calls, 1);
+    assert.include(calls[0], optIn.subscriptionId);
+    assert.notInclude(calls[0], "excluded from prompt");
+
+    const revoked = yield* seedWake("offline-revoked", true);
+    yield* revokeProject("observations-revoke");
+    assert.include(yield* reconcileObservationSubscriptionsOnStartup(startedAt), {
+      eligibleWakes: 0,
+      deniedAuth: 2,
+    });
+    assert.deepEqual(
+      yield* sql`
+      SELECT status FROM exodus_observation_deliveries WHERE rule_id = ${revoked.ruleId}
+    `,
+      [{ status: "denied_auth" }, { status: "denied_auth" }],
+    );
+    yield* execution.drain();
+    assert.lengthOf(calls, 1);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect.each([
+  { runStatus: "failed", cancelled: false, workStatus: "waiting" },
+  { runStatus: "completed", cancelled: false, workStatus: "completed" },
+  { runStatus: "completed", cancelled: true, workStatus: "cancelled" },
+] as const)("reconciles a $runStatus Run into a $workStatus WorkItem", (input) =>
+  Effect.gen(function* () {
+    const snapshotId = ExecutionSnapshotId.make("snapshot:worker-restart");
+    const { workItem, attempt } = yield* seedWork(snapshotId);
+    const threadId = workerCaller.threadId;
+    const store = yield* seedNativeThread(threadId);
+    const now = yield* DateTime.now;
+    const providerInstanceId = ProviderInstanceId.make("pi");
+    const modelSelection = {
+      instanceId: providerInstanceId,
+      model: "local/fixture",
+      effort: "low",
+    } as const;
+    assert.isTrue(
+      yield* freezeExecutionSnapshot({
+        snapshotId,
+        bindingId: workerCaller.bindingId,
+        bindingGeneration: workerCaller.generation,
+        conversationId: workerCaller.conversationId,
+        projectId: projectA,
+        t3ThreadId: threadId,
+        workspaceIdentity: {
+          cwdSource: "override",
+          cwd: "/fixture",
+          trackedRoots: [],
+          extraRoots: [],
+        },
+        modelSelection,
+        allowedToolIds: [],
+        allowedSkillIds: [],
+        toolPolicyRevision: Revision.make(1),
+        createdAt: at,
+      }),
+    );
+    yield* store.apply({
+      id: EventId.make("event:work-run"),
+      type: "run.created",
+      threadId,
+      runId,
+      occurredAt: now,
+      payload: {
+        id: runId,
+        threadId,
+        ordinal: 1,
+        providerInstanceId,
+        modelSelection,
+        providerThreadId: null,
+        userMessageId: MessageId.make("message:work-prompt"),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: input.runStatus,
+        requestedAt: now,
+        startedAt: now,
+        completedAt: now,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    });
+    yield* associateExecutionRun({ snapshotId, threadId, runId });
+    if (input.runStatus === "completed") {
+      yield* store.apply({
+        id: EventId.make("event:work-result"),
+        type: "message.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: {
+          id: MessageId.make("result:work"),
+          threadId,
+          runId,
+          nodeId: null,
+          role: "assistant",
+          text: "Worker result",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+          createdBy: "agent",
+          creationSource: "provider",
+        },
+      });
+    }
+    if (input.cancelled)
+      yield* cancelWorkItemInTx({ workItemId: workItem.workItemId, expectedVersion: null });
+    const report = yield* Effect.flatMap(
+      Recovery.ExodusRecoveryService,
+      ({ recover }) => recover,
+    ).pipe(Effect.provide(Recovery.layer));
+    assert.equal(report.workRecovery.attemptsChanged, 1);
+    assert.include(yield* readWorkItemInTx(workItem.workItemId), { status: input.workStatus });
+    assert.include(yield* readWorkAttemptInTx(attempt.attemptId), {
+      phase: "result_committed",
+      terminalOutcome: input.runStatus,
+      isArchivedLateResult: input.cancelled,
+    });
+  }).pipe(Effect.provide(services)),
+);

@@ -1,0 +1,148 @@
+import type { ThreadId } from "@exodus/contracts";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import type * as SqlClient from "effect/sql/SqlClient";
+import {
+  ExodusDispatchEffect,
+  ExodusWorkerAnswerEffect,
+  nativeCommandReferences,
+} from "../effects/DispatchEffect.ts";
+import { blockedRestartThread, blockedUnknownEffectReason } from "./startupBarriers.ts";
+
+export const unknownNativeEffectReason = "Native effect outcome is unknown after process loss.";
+export const nativeRejectionPrefix = "Native command was rejected.";
+const decodeRequest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Union([ExodusDispatchEffect, ExodusWorkerAnswerEffect])),
+);
+
+const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNative")(function* (
+  sql: SqlClient.SqlClient,
+  now: string,
+) {
+  const rows = yield* sql<{
+    id: string;
+    threadId: ThreadId;
+    payload: string;
+    held: 0 | 1;
+  }>`
+    SELECT effect_id AS id, thread_id AS threadId, payload_json AS payload,
+      (status = 'cancelled') AS held
+    FROM orchestration_v2_effect_outbox effect
+    WHERE (status = 'running' OR (status = 'pending' AND attempt_count > 0)
+      OR (status = 'cancelled' AND last_error IN (${unknownNativeEffectReason}, ${blockedUnknownEffectReason})))
+      AND effect_type IN ('exodus.native.dispatch', 'exodus.worker.answer')
+      AND NOT (effect_type = 'exodus.native.dispatch' AND EXISTS (
+        SELECT 1 FROM exodus_recipient_deliveries delivery
+        JOIN exodus_execution_bindings binding ON binding.binding_id = delivery.binding_id
+        WHERE delivery.command_id = json_extract(effect.payload_json, '$.message.messageId')
+          AND binding.thread_id = effect.thread_id
+          AND delivery.status NOT IN ('cancelled', 'rejected')
+      ))
+    ORDER BY effect_id
+  `;
+  const settled: string[] = [];
+  let cancelled = 0;
+  for (const { id, threadId, payload, held } of rows) {
+    const decoded = yield* Effect.result(decodeRequest(payload));
+    const request = Result.isSuccess(decoded) ? decoded.success : undefined;
+    const reference =
+      request === undefined ? undefined : nativeCommandReferences({ id, threadId, request }).at(-1);
+    const expectedType =
+      request?.type === "exodus.worker.answer"
+        ? "runtime-request.respond"
+        : request?.message.worker?.launchMode === "parent_run_delegation"
+          ? "delegated_task.request"
+          : "message.dispatch";
+    const [receipt] =
+      reference === undefined
+        ? []
+        : yield* sql<{ status: string; error: string | null }>`
+      SELECT status, error FROM orchestration_command_receipts
+      WHERE command_id = ${reference.commandId} AND aggregate_kind = 'thread'
+        AND command_type = ${expectedType} AND (
+          aggregate_id = ${threadId}
+          OR (${expectedType} = 'delegated_task.request' AND aggregate_id = (
+            SELECT parent.thread_id FROM exodus_work_attempts attempt
+            JOIN orchestration_v2_projection_runs parent ON parent.run_id = attempt.parent_run_id
+            WHERE attempt.child_thread_id = ${threadId}
+          ))
+        )
+    `;
+    const rejected = receipt?.status === "rejected";
+    const snapshotId = request?.type === "exodus.native.dispatch" ? request.snapshotId : undefined;
+    const [admitted] =
+      rejected || snapshotId === undefined
+        ? []
+        : yield* sql`
+      SELECT 1 FROM exodus_execution_snapshots snapshot
+      JOIN orchestration_v2_projection_runs run
+        ON run.run_id = snapshot.run_id AND run.thread_id = snapshot.thread_id
+      WHERE snapshot.snapshot_id = ${snapshotId} AND snapshot.thread_id = ${threadId}
+        AND json_extract(run.payload_json, '$.userMessageId') = ${reference?.messageId ?? null}
+    `;
+    const accepted = receipt?.status === "accepted" || admitted !== undefined;
+    if (held === 1 && !accepted && !rejected) continue;
+    const reason = accepted
+      ? null
+      : rejected
+        ? receipt.error === null
+          ? nativeRejectionPrefix
+          : `${nativeRejectionPrefix} ${receipt.error}`
+        : unknownNativeEffectReason;
+    yield* sql`
+      UPDATE orchestration_v2_effect_outbox
+      SET status = ${accepted ? "succeeded" : rejected ? "failed" : "cancelled"}, lease_owner = NULL,
+        updated_at = ${now}, completed_at = ${now}, last_error = ${reason}
+      WHERE effect_id = ${id}
+    `;
+    settled.push(id);
+    if (!accepted && !rejected) cancelled++;
+  }
+  return { settled, cancelled };
+});
+
+export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.reconcileOutbox")(
+  function* (
+    sql: SqlClient.SqlClient,
+    now: string,
+    types: {
+      readonly processBound: ReadonlyArray<string>;
+      readonly replaySafe: ReadonlyArray<string>;
+    },
+  ) {
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const cancelled = yield* sql<{ effect_id: string }>`
+        UPDATE orchestration_v2_effect_outbox AS effect
+        SET status = 'cancelled', lease_owner = NULL, completed_at = ${now}, updated_at = ${now},
+          last_error = 'Cancelled because the server process ended before the effect completed.'
+        WHERE status IN ('pending', 'running') AND (
+          effect_type IN ${sql.in(types.processBound)}
+          OR (effect_type = 'provider-runtime.continue' AND
+            ${blockedRestartThread(sql, sql`effect.thread_id`)})
+          OR (effect_type = 'exodus.worker.answer' AND effect.attempt_count = 0 AND EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+            WHERE request.runtime_request_id = json_extract(effect.payload_json, '$.requestId')
+              AND request.thread_id = effect.thread_id AND request.status <> 'pending'
+          ))
+        )
+        RETURNING effect_id
+      `;
+        const requeued = yield* sql<{ effect_id: string }>`
+        UPDATE orchestration_v2_effect_outbox
+        SET status = 'pending', lease_owner = NULL, available_at = ${now}, updated_at = ${now},
+          last_error = 'Requeued after the previous server process ended.'
+        WHERE status = 'running' AND effect_type IN ${sql.in(types.replaySafe)}
+        RETURNING effect_id
+      `;
+        const native = yield* reconcileNativeEffectsInTx(sql, now);
+        return {
+          cancelled: cancelled.length + native.cancelled,
+          requeued: requeued.length,
+          settled: [...cancelled.map(({ effect_id }) => effect_id), ...native.settled],
+        };
+      }),
+    );
+  },
+);
