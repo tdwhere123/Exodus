@@ -1,8 +1,8 @@
 # B14 — Exodus 引擎包名、运行时、MCP 与环境变量命名统一
 
-| 状态        | 依赖 | 实现                                                                                            | 评审                               |
-| ----------- | ---- | ----------------------------------------------------------------------------------------------- | ---------------------------------- |
-| in_progress | B4R3 | Grok 4.6 xhigh（Codemod/外围）+ AGY1 Hydrogen xhigh / GPT-6.2 Sol high（协议族串行）→ Grok 收口 | 双评审（Astra + Neon，零锚定盲审） |
+| 状态        | 依赖 | 实现                                                                                                      | 评审                               |
+| ----------- | ---- | --------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| in_progress | B4R3 | Grok 4.6 xhigh（Codemod/外围）+ AGY2→AGY1 Hydrogen xhigh / GPT-6.2 Sol high（协议族串行/修复）→ Grok 收口 | 双评审（Astra + Neon，零锚定盲审） |
 
 **规范**：[architecture §1](../../specs/architecture.md#1-运行结构与目录)、[architecture §3](../../specs/architecture.md#3-领域对象与身份)、[architecture §9](../../specs/architecture.md#9-工具上限能力解耦渐进披露与发送屏障)、[architecture §13](../../specs/architecture.md#13-本机隔离与发行)、[product §5](../../specs/product.md#5-一期范围)、[fork-baseline.md](../../../docs/handbook/fork-baseline.md)。
 
