@@ -52,7 +52,7 @@ const readHistory = Effect.gen(function* () {
 
 describe("runMigrations", () => {
   it.effect(
-    "detects the observation and rich content migrations on a source-extensions database",
+    "detects the observation, rich content, and lifecycle migrations on a source-extensions database",
     () =>
       Effect.gen(function* () {
         yield* runMigrations({ toMigrationInclusive: 9 });
@@ -61,7 +61,11 @@ describe("runMigrations", () => {
           [10, "ExodusObservation"],
         ]);
         assert.isTrue(yield* hasPendingMigrations);
-        assert.deepStrictEqual(yield* runMigrations(), [[11, "ExodusRichContent"]]);
+        assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 11 }), [
+          [11, "ExodusRichContent"],
+        ]);
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), [[12, "ExodusLifecycleAndCleanup"]]);
         assert.isFalse(yield* hasPendingMigrations);
       }).pipe(Effect.provide(sqlite)),
   );

@@ -11,6 +11,7 @@ export {
   PiModelSelection,
 } from "./domain.ts";
 export * from "./bots/bots.ts";
+export * from "./lifecycle/lifecycle.ts";
 export * from "./states.ts";
 export * from "./rooms/room.ts";
 export * from "./rooms/commands.ts";
