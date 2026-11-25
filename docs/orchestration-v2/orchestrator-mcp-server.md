@@ -71,7 +71,7 @@ Code Mode yields a script after about 30 seconds, so the model polls a blocking
 `exodus_thread_wait` or `delegate_task` with `mode: "wait"`, resending its context
 on each poll. The second entry makes both direct tool calls, like Codex's own
 wait tools. Codex reports calls as `<server>.<tool>`, so
-`packages/shared/src/orchestration/tools/t3McpToolPresentation.ts` must resolve both server names.
+`packages/shared/src/orchestration/tools/exodusMcpToolPresentation.ts` must resolve both server names.
 Tool display and pending-work detection depend on it.
 
 ### Claude Agent SDK V2

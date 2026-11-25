@@ -51,7 +51,7 @@ export default function SideThreadPane(props: {
   const { threadId } = surface;
   const gt = useGT();
   const threadRef = scopeThreadRef(parentRef.environmentId, threadId);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the parent panel as host in the panel store
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers the parent panel as host in the panel store
   useEffect(
     () => hostRightPanel(scopeThreadRef(parentRef.environmentId, threadId), parentRef),
     [parentRef, threadId],

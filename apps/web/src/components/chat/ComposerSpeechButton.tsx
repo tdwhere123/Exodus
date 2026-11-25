@@ -64,7 +64,7 @@ function RecordingStatus(props: {
     recordingStartedAt ? Math.max(0, Math.floor((Date.now() - recordingStartedAt) / 1_000)) : 0,
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the timer displaying the native recording duration
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the timer displaying the native recording duration
   useEffect(() => {
     if (preparing) return;
     const startedAt = recordingStartedAt ?? Date.now();

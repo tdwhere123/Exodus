@@ -3,7 +3,7 @@ import type { IssueListResult } from "@exodus/contracts";
 import { expect } from "e2e";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { makeState, test, WEB } from "./t3.ts";
+import { makeState, test, WEB } from "./exodus.ts";
 
 test(
   "Retrying a failed environment keeps the Issues refresh already in progress",

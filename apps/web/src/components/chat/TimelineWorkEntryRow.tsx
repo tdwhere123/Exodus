@@ -20,7 +20,7 @@ import {
   toolGroupAction,
   workEntryViewedImagePath,
 } from "@exodus/client-runtime/work-log/presentation";
-import { t3ToolResultIndicatesFailure } from "@exodus/client-runtime/t3ToolSummary";
+import { exodusToolResultIndicatesFailure } from "@exodus/client-runtime/exodusToolSummary";
 import {
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
@@ -96,7 +96,7 @@ function threadReadStatus(
 ): ThreadReadStatus | null {
   const payload = entry.structuredPayload;
   if (payload?.type !== "dynamic_tool") return null;
-  if (t3ToolResultIndicatesFailure(payload.output)) return "failed";
+  if (exodusToolResultIndicatesFailure(payload.output)) return "failed";
   for (const resolver of [resolve, undefined]) {
     for (const status of THREAD_READ_STATUSES) {
       const presentation = resolveWorkEntryToolPresentation(
@@ -307,7 +307,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : null;
   const labelRef = useRef<HTMLSpanElement>(null);
   const [noticeCutOff, setNoticeCutOff] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether a notice fits its row
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- only layout knows whether a notice fits its row
   useLayoutEffect(() => {
     const label = labelRef.current;
     if (!label || noticeMessage === null) return;

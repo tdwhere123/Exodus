@@ -1,6 +1,6 @@
 import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
-import { isT3McpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
+import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -21,7 +21,7 @@ export const layer = McpToolAccess.toLayer(ToolSearchToolkit, {
         }
         return (
           thread.execution === undefined ||
-          (executionToolIds !== undefined && isT3McpToolAllowed(executionToolIds, name))
+          (executionToolIds !== undefined && isExodusMcpToolAllowed(executionToolIds, name))
         );
       };
       return { tools: yield* exposure.search(thread.providerSessionId, query, allows) };

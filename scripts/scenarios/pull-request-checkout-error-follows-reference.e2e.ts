@@ -2,7 +2,7 @@
 import type { GitResolvePullRequestResult } from "@exodus/contracts";
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./exodus.ts";
 
 test(
   "A failed local checkout does not show its error on another pull request",

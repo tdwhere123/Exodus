@@ -251,7 +251,7 @@ it("dev supervisor stops Electron and exits once its parent process goes away", 
 });
 
 it
-  // oxlint-disable-next-line t3code/no-global-process-runtime -- Native pgrep is unavailable on Windows.
+  // oxlint-disable-next-line exodus/no-global-process-runtime -- Native pgrep is unavailable on Windows.
   .skipIf(NodeOS.platform() === "win32")
   .each([
     "/tmp/t3-feature.one/apps/desktop",

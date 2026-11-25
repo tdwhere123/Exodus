@@ -3,7 +3,7 @@ import {
   EXECUTION_CONTEXT_ACK_PATH,
 } from "@exodus/provider-core/server/mcpSession";
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
+import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@exodus/provider-core/server/runtimeInstructions";
 import { canonicalizeToolId, makeIsToolAllowed } from "../execution/toolCeiling.ts";
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
@@ -43,7 +43,7 @@ const TOOL_CEILING_ENV = ${JSON.stringify(EXODUS_PI_TOOL_CEILING_ENV)};
 const REQUIRE_MCP_ENV = ${JSON.stringify(EXODUS_PI_REQUIRE_MCP_ENV)};
 const REQUIRE_GUARD_ENV = ${JSON.stringify(EXODUS_PI_REQUIRE_GUARD_ENV)};
 const ALLOWED_SKILLS_ENV = ${JSON.stringify(EXODUS_PI_ALLOWED_SKILLS_ENV)};
-const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
+const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(EXODUS_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(PERSONA_SELF_WRITE_TOOL_IDS)});

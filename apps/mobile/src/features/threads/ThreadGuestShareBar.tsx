@@ -63,7 +63,7 @@ export function ThreadGuestShareBar(props: {
   // A replaced link gets its own expiry timer.
   const [expiredAt, setExpiredAt] = useState<string | null>(null);
   const expiresAt = share?.expiresAt;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- arms a timer that flips the share label when the guest link expires
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- arms a timer that flips the share label when the guest link expires
   useEffect(() => {
     if (expiresAt === undefined) return;
     const timer = setTimeout(

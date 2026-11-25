@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { isPersonaBearingBindingKind, isPersonaSelfWriteToolName } from "@exodus/contracts/exodus";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
-import { isT3McpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
+import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../exodus/authorization/ExecutionPermitHttp.ts";
@@ -244,7 +244,7 @@ const layerExecutionToolCeiling = McpServer.visibility(
     }
     if (scope?.thread?.execution === undefined) return true;
     return (
-      scope.executionToolIds !== undefined && isT3McpToolAllowed(scope.executionToolIds, target)
+      scope.executionToolIds !== undefined && isExodusMcpToolAllowed(scope.executionToolIds, target)
     );
   }),
   { global: true },

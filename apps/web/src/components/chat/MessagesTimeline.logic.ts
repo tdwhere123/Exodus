@@ -68,7 +68,7 @@ import {
 } from "@exodus/contracts";
 import type { ThreadRunSummary } from "@exodus/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@exodus/contracts/settings";
-import { resolveT3McpToolDefinition } from "@exodus/shared/t3McpToolPresentation";
+import { resolveExodusMcpToolDefinition } from "@exodus/shared/exodusMcpToolPresentation";
 import { compactDynamicToolOutput } from "@exodus/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@exodus/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@exodus/shared/mcpApp";
@@ -213,7 +213,7 @@ export function workEntryDisplayLabel(
 export function threadReadTargetId(entry: Pick<WorkLogEntry, "structuredPayload">) {
   const item = entry.structuredPayload;
   if (item?.type !== "dynamic_tool") return null;
-  if (resolveT3McpToolDefinition(item.toolName)?.summaryAction !== "thread-read") return null;
+  if (resolveExodusMcpToolDefinition(item.toolName)?.summaryAction !== "thread-read") return null;
   const input = item.input;
   const threadId =
     input !== null && typeof input === "object" && "threadId" in input ? input.threadId : null;
@@ -1424,7 +1424,7 @@ function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
       item?.type !== "dynamic_tool" ||
       item.runId === null ||
       (item.status !== "running" && item.status !== "completed") ||
-      resolveT3McpToolDefinition(item.toolName)?.summaryAction !== "delegate"
+      resolveExodusMcpToolDefinition(item.toolName)?.summaryAction !== "delegate"
     )
       return true;
     const output = compactDynamicToolOutput(item.output);

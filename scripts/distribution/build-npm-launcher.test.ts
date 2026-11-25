@@ -133,7 +133,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         );
         assert.equal(manifest.name, "t3");
         assert.equal(manifest.version, VERSION);
-        assert.deepStrictEqual(manifest.bin, { t3: "./bin/t3.mjs" });
+        assert.deepStrictEqual(manifest.bin, { t3: "./bin/exodus.mjs" });
         assert.isUndefined(manifest.dependencies);
         assert.isUndefined(manifest.optionalDependencies);
         assert.isAbove(npmReleaseDatabaseMigration(manifest) ?? 0, 0);
@@ -157,7 +157,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
           EXODUS_TEST_CALLS: path.join(root, "calls"),
           EXODUS_RELEASE_BASE_URL: release.baseUrl,
         };
-        const launcher = path.join(packageDir, "bin/t3.mjs");
+        const launcher = path.join(packageDir, "bin/exodus.mjs");
         const first = yield* run(process.execPath, [launcher, "serve", "a b"], {
           cwd: root,
           env,
@@ -393,7 +393,7 @@ syncBuiltinESMExports();
             EXODUS_TEST_READY: path.join(root, "probe-ready"),
             EXODUS_TEST_TERM: path.join(root, "probe-term"),
           };
-          const launcher = path.join(output.packageDir, "bin/t3.mjs");
+          const launcher = path.join(output.packageDir, "bin/exodus.mjs");
           const failed = yield* run(
             process.execPath,
             ["--import", probeTimeoutHook, launcher, "serve"],
@@ -460,7 +460,7 @@ console.log(process.pid, provider.pid);
 
         const launcher = NodeChildProcess.spawn(
           process.execPath,
-          [path.join(installed, "package/bin/t3.mjs"), "serve"],
+          [path.join(installed, "package/bin/exodus.mjs"), "serve"],
           { cwd: root, env: { PATH: hostPath, EXODUS_HOME: home }, stdio: "pipe" },
         );
         let pids: Array<number> = [];

@@ -41,7 +41,6 @@ export type SettingsPath =
   | "/settings/labs"
   | "/settings/about"
   | "/settings/archived";
-
 export type SettingsSearchScope =
   | "environment"
   | "environment-defaults"
@@ -49,7 +48,6 @@ export type SettingsSearchScope =
   | "project"
   | "checkout"
   | "connections";
-
 export interface SettingsSearchItem {
   readonly id: string;
   readonly title: string;
@@ -882,7 +880,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Submodules"),
     to: "/settings/worktrees",
     scope: "project-defaults",
-    searchTerms: [msg("git submodule init recursive top-level none worktree t3.json")],
+    searchTerms: [msg("git submodule init recursive top-level none worktree exodus.json")],
   },
   {
     id: "start-from-origin",
@@ -1320,7 +1318,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "project-actions",
     title: msg("Actions"),
     to: "/settings/projects",
-    searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
+    searchTerms: [
+      msg("commands scripts setup run dev server checkout worktree exodus.json import"),
+    ],
   },
   {
     id: "project-repositories",

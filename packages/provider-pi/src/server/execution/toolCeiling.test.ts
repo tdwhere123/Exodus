@@ -3,7 +3,7 @@ import {
   buildPiToolFlags,
   canonicalizeToolId,
   DEFAULT_NO_PROJECT_TOOL_IDS,
-  isT3McpToolAllowed,
+  isExodusMcpToolAllowed,
   isToolAllowed,
   resolvePiToolCeiling,
 } from "./toolCeiling.ts";
@@ -21,7 +21,7 @@ describe("Pi tool ceiling", () => {
       "mcp__other_tool__preview_snapshot",
     );
     expect(isToolAllowed(allowed, "mcp__exodus__exodus_thread_read")).toBe(true);
-    expect(isT3McpToolAllowed(allowed, "preview_snapshot")).toBe(true);
+    expect(isExodusMcpToolAllowed(allowed, "preview_snapshot")).toBe(true);
     expect(isToolAllowed(allowed, "preview_snapshot")).toBe(false);
     expect(buildPiToolFlags(allowed)).toEqual([
       "--tools",

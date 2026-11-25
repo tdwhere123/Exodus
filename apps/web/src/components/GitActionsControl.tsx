@@ -2148,7 +2148,7 @@ export default function ThreadGitActionsControl({
   );
   const isProjectCloning = activeProjectClone !== null && activeProjectClone.phase !== "done";
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the draft thread branch when the live git status subscription reports a different branch
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- persists the draft thread branch when the live git status subscription reports a different branch
   useEffect(() => {
     if (isGitActionRunning || isSelectingWorktreeBase || activeServerThread || isProjectCloning) {
       return;

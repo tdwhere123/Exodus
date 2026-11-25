@@ -14,7 +14,7 @@ runner; its docs ship in `scripts/node_modules/e2e/docs` and `e2e guide` prints 
 ```ts
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./exodus.ts";
 
 test(
   "Tab moves from the add-project Git URL field to its submit button",
@@ -37,7 +37,7 @@ test(
 );
 ```
 
-`screen`, `browser`, `app`, and `expect` are e2e's own. [`t3.ts`](../../scripts/scenarios/t3.ts)
+`screen`, `browser`, `app`, and `expect` are e2e's own. [`exodus.ts`](../../scripts/scenarios/exodus.ts)
 adds one fixture for what e2e cannot know about T3 Code:
 
 - `t3.project(title, files)` creates a git repository and adds it as a project.
@@ -147,7 +147,7 @@ which:
 Each side's result is also written as it ends, to `scripts/.e2e/prove/base.json` and
 `head.json`, so a run that is cut short keeps the side it finished.
 
-It runs the scenario on one target: iOS when the file imports `t3-mobile.ts`, web otherwise.
+It runs the scenario on one target: iOS when the file imports `exodus-mobile.ts`, web otherwise.
 `--target web` or `--target ios` overrides that.
 
 The scenario and e2e always come from your checkout. Only the app comes from the commit under
@@ -158,13 +158,13 @@ that predates it.
 
 ## iOS
 
-An iOS scenario imports from [`t3-mobile.ts`](../../scripts/scenarios/t3-mobile.ts) and passes
+An iOS scenario imports from [`exodus-mobile.ts`](../../scripts/scenarios/exodus-mobile.ts) and passes
 `IOS` where a web one passes `WEB`:
 
 ```ts
 import { expect } from "e2e";
 
-import { IOS, test } from "./t3-mobile.ts";
+import { IOS, test } from "./exodus-mobile.ts";
 
 test(
   "The iOS app lists a seeded thread and opens its history",

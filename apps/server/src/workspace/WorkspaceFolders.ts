@@ -13,8 +13,8 @@ import {
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
-import { T3_PROJECT_FILE_NAME } from "@exodus/contracts";
-import { parseT3ProjectFile } from "@exodus/shared/t3ProjectFile";
+import { EXODUS_PROJECT_FILE_NAME } from "@exodus/contracts";
+import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -269,7 +269,7 @@ const scanFolders = Effect.fn("WorkspaceFolders.scan")(function* (
 
 /**
  * The repositories inside a project folder, read from disk: the ones a scan finds there, less
- * those the project's `t3.json` leaves out. A folder outside it is never found this way, since
+ * those the project's `exodus.json` leaves out. A folder outside it is never found this way, since
  * tracking one grants agents a place they could not reach before.
  */
 export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* (
@@ -280,9 +280,9 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const { realPath, ownsHistory } = yield* folderProbes;
   const root = path.resolve(expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory));
   const ignored = (
-    parseT3ProjectFile(
+    parseExodusProjectFile(
       yield* fileSystem
-        .readFileString(path.join(root, T3_PROJECT_FILE_NAME))
+        .readFileString(path.join(root, EXODUS_PROJECT_FILE_NAME))
         .pipe(Effect.orElseSucceed(() => "")),
     )?.ignoreRepositories ?? []
   ).map((entry) => path.resolve(root, entry));

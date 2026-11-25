@@ -121,7 +121,7 @@ import * as ProviderAdapterRegistry from "./orchestration-v2/sessions/ProviderAd
 import * as ProviderRegistry from "./provider/registry/ProviderRegistry.ts";
 import * as ProviderUsageLimitsIngestion from "./provider/catalog/ProviderUsageLimitsIngestion.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
-import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
+import * as ExodusProjectFileLoader from "./project/ExodusProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
@@ -496,7 +496,7 @@ const layerWorkspace = Layer.mergeAll(
 
 const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
   Layer.provide(WorkspacePaths.layer),
-  Layer.provide(T3ProjectFileLoader.layer),
+  Layer.provide(ExodusProjectFileLoader.layer),
 );
 
 // Supply optional MCP app model context at the outer runtime so the descriptor,

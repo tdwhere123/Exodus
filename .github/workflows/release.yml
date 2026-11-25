@@ -1155,7 +1155,7 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@exodus/scripts... --filter=@exodus/oxlint-plugin-t3code...
+          install-args: --filter=@exodus/scripts... --filter=@exodus/oxlint-plugin-exodus...
 
       - id: update_versions
         name: Update version strings

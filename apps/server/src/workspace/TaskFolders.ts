@@ -9,13 +9,13 @@ import {
   type ThreadId,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
-  T3_PROJECT_FILE_NAME,
+  EXODUS_PROJECT_FILE_NAME,
 } from "@exodus/contracts";
 import { resolveProjectSettings } from "@exodus/shared/projectSettings";
 import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@exodus/shared/git";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
-import { parseT3ProjectFile } from "@exodus/shared/t3ProjectFile";
+import { parseExodusProjectFile } from "@exodus/shared/exodusProjectFile";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -288,10 +288,10 @@ const make = Effect.gen(function* () {
     (cause: unknown): TaskFolderError =>
       new TaskFolderError({ operation, detail: `${prefix}: ${failureDetail(cause)}`, cause });
 
-  // A project that lays its own thread folder out says so in its `t3.json`.
+  // A project that lays its own thread folder out says so in its `exodus.json`.
   const worktreeLayout = (projectRoot: string) =>
-    fileSystem.readFileString(path.join(projectRoot, T3_PROJECT_FILE_NAME)).pipe(
-      Effect.map((contents) => parseT3ProjectFile(contents)?.worktreeLayout ?? null),
+    fileSystem.readFileString(path.join(projectRoot, EXODUS_PROJECT_FILE_NAME)).pipe(
+      Effect.map((contents) => parseExodusProjectFile(contents)?.worktreeLayout ?? null),
       Effect.orElseSucceed(() => null),
     );
   // One at a time per project: the commands share the project folder, and its workspace files.

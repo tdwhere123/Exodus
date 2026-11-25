@@ -183,9 +183,9 @@
       "types": "./src/projects/projectSettings.ts",
       "import": "./src/projects/projectSettings.ts"
     },
-    "./t3ProjectFile": {
-      "types": "./src/projects/t3ProjectFile.ts",
-      "import": "./src/projects/t3ProjectFile.ts"
+    "./exodusProjectFile": {
+      "types": "./src/projects/exodusProjectFile.ts",
+      "import": "./src/projects/exodusProjectFile.ts"
     },
     "./orchestrationTiming": {
       "types": "./src/orchestration/v2/orchestrationTiming.ts",
@@ -443,13 +443,13 @@
       "types": "./src/orchestration/v2/orchestrationV2Timeline.ts",
       "import": "./src/orchestration/v2/orchestrationV2Timeline.ts"
     },
-    "./t3McpToolPresentation": {
-      "types": "./src/orchestration/tools/t3McpToolPresentation.ts",
-      "import": "./src/orchestration/tools/t3McpToolPresentation.ts"
+    "./exodusMcpToolPresentation": {
+      "types": "./src/orchestration/tools/exodusMcpToolPresentation.ts",
+      "import": "./src/orchestration/tools/exodusMcpToolPresentation.ts"
     },
-    "./t3McpToolPresentationCopy": {
-      "types": "./src/orchestration/tools/t3McpToolPresentationCopy.ts",
-      "import": "./src/orchestration/tools/t3McpToolPresentationCopy.ts"
+    "./exodusMcpToolPresentationCopy": {
+      "types": "./src/orchestration/tools/exodusMcpToolPresentationCopy.ts",
+      "import": "./src/orchestration/tools/exodusMcpToolPresentationCopy.ts"
     },
     "./Array": {
       "types": "./src/host/Array.ts",

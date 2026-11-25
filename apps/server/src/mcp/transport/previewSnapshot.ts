@@ -1,4 +1,4 @@
-/* oxlint-disable t3code/no-raw-mcp-registration -- MCP HTTP transport owns Effect's McpServer registration; McpToolAccess still wraps every handler layer. */
+/* oxlint-disable exodus/no-raw-mcp-registration -- MCP HTTP transport owns Effect's McpServer registration; McpToolAccess still wraps every handler layer. */
 import { OrchestratorMcpFailure, PreviewAutomationError } from "@exodus/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

@@ -40,7 +40,7 @@ const setup = Effect.gen(function* () {
         PATH: "/usr/bin",
         SHELL: "/bin/zsh",
         EXODUS_INSTALL_BIN_DIR: binDir,
-        EXODUS_NPM_LAUNCHER_PATH: path.join(npmPackage, "bin/t3.mjs"),
+        EXODUS_NPM_LAUNCHER_PATH: path.join(npmPackage, "bin/exodus.mjs"),
         ...env,
       }),
     );

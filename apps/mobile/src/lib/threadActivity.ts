@@ -40,11 +40,11 @@ import {
 } from "@exodus/client-runtime/work-log/presentation";
 import type { ToolCallVisibility } from "@exodus/contracts/settings";
 import {
-  resolveT3McpToolDefinition,
-  type T3McpToolLogo,
-  type T3McpToolPresentation,
-} from "@exodus/shared/t3McpToolPresentation";
-import { resolveT3McpToolPresentation } from "@exodus/shared/t3McpToolPresentationCopy";
+  resolveExodusMcpToolDefinition,
+  type ExodusMcpToolLogo,
+  type ExodusMcpToolPresentation,
+} from "@exodus/shared/exodusMcpToolPresentation";
+import { resolveExodusMcpToolPresentation } from "@exodus/shared/exodusMcpToolPresentationCopy";
 import type {
   ChatAttachment,
   MessageId,
@@ -124,7 +124,7 @@ export interface ThreadFeedActivity {
     | "warning"
     | "wrench"
     | "zap";
-  readonly logo: T3McpToolLogo | null;
+  readonly logo: ExodusMcpToolLogo | null;
   readonly toolLike: boolean;
   readonly prominent: boolean;
   readonly status: "success" | "failure" | "neutral" | null;
@@ -630,19 +630,19 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
 function itemToolPresentation(
   item: OrchestrationV2TurnItem,
   resolve: MessageResolver,
-): T3McpToolPresentation | null {
+): ExodusMcpToolPresentation | null {
   if (item.type !== "dynamic_tool") {
     return null;
   }
   return (
-    resolveT3McpToolPresentation(item.toolName, item.input, resolve) ??
-    resolveT3McpToolPresentation(item.title, item.input, resolve)
+    resolveExodusMcpToolPresentation(item.toolName, item.input, resolve) ??
+    resolveExodusMcpToolPresentation(item.title, item.input, resolve)
   );
 }
 
 function itemSummary(
   item: OrchestrationV2TurnItem,
-  toolPresentation: T3McpToolPresentation | null,
+  toolPresentation: ExodusMcpToolPresentation | null,
   resolve: MessageResolver,
 ): string {
   if (item.type === "notification") return item.summary;
@@ -1013,7 +1013,7 @@ function groupAdjacentActivities(
         item.type === "dynamic_tool" &&
         item.runId !== null &&
         (item.status === "running" || item.status === "completed") &&
-        resolveT3McpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
+        resolveExodusMcpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
         !workEntryDisplayIndicatesToolFailure(entry.activity.workEntry)
       ) {
         const output = compactDynamicToolOutput(item.output);

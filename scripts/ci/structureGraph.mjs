@@ -332,7 +332,7 @@ export const discoverWorkspaces = (rootDir) => {
   const yamlPath = NodePath.join(rootDir, "pnpm-workspace.yaml");
   const patterns = NodeFS.existsSync(yamlPath)
     ? parseWorkspaceGlobsFromYaml(NodeFS.readFileSync(yamlPath, "utf8"))
-    : ["apps/*", "packages/*", "infra/*", "evals", "oxlint-plugin-t3code", "scripts"];
+    : ["apps/*", "packages/*", "infra/*", "evals", "oxlint-plugin-exodus", "scripts"];
 
   const seen = new Set();
   const workspaces = [];
