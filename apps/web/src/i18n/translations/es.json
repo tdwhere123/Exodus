@@ -5951,19 +5951,12 @@
   "9a50b20569f2c9e7": "No se pudieron cargar tus ajustes guardados.",
   "0d22cd9e3b9d94f0": "T3 Code no pudo confirmar este espacio de trabajo.",
   "573a9e6b17f4e9e3": "Recargar",
-  "d6c31ff9bb97570e": "Se alcanzó el límite de escaneo. Puede que falten algunos proyectos o conversaciones.",
-  "da6f86321113fb7b": "Esta conexión no puede importar proyectos ni historial de hilos.",
   "1cdf16e5edb6bd99": "este equipo",
   "8893cd596459e03f": "Terminando la configuración",
   "761c68c5ba05cd29": "Un momento.",
-  "bfce9883d7ef1bf7": "Parte del historial no se importó",
-  "7f1520773b596b7a": "{count, plural, one {Se importó {count} hilo} other {Se importaron {count} hilos}}",
   "b923ddc935ea2555": "No se pudo terminar la configuración",
   "152184c4aefef5d1": "No se pudieron guardar tus ajustes. Vuelve a intentarlo.",
   "23ec0110d2170502": "Te damos la bienvenida",
-  "fd8f75f97a5c0e6d": "Importando…",
-  "cd609620fafff02b": "{count, plural, one {Importar {count} proyecto y empezar} other {Importar {count} proyectos y empezar}}",
-  "99decfb4ea686b61": "Importar hilos y empezar",
   "88ddebac4d96eb62": "Empezar",
   "9877b52c6722fe99": "No se pudo activar {agent}",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5976,24 +5969,12 @@
   "2632f324dc2d9c48": "Agentes",
   "598d1d38b945c279": "Añadir más agentes",
   "615a8310fb4afa0b": "Configurar un agente",
-  "878c6bcda7eb5adc": "No se pudieron comprobar los proyectos. {error}",
-  "c56a541564ce4e2b": "No projects found.",
-  "e6bcf138d25188d7": "{count, plural, one {Importar {count} proyecto y sus hilos} other {Importar {count} proyectos y sus hilos}}",
-  "d72f296745294c3a": "Importar proyectos y sus hilos",
   "18d144bcd97f0371": "Ocultar",
-  "54fc1526df1c0cce": "{count, plural, one {Revisar {count}} other {Revisar los {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} de {total} seleccionado} other {{selected} de {total} seleccionados}}",
-  "228cd9fd55a55070": "No se pudieron volver a comprobar los proyectos. {error}",
   "1cc599c5f5874014": "Teléfono",
   "0f7c08d8284fee68": "App de T3 Code para iPhone y Android",
   "431bee88ecc944e4": "Comprobar T3 Connect",
   "c747696796f64468": "T3 Connect está activado, pero la app no puede acceder a este equipo.",
   "96557a906f6167b9": "Sesión iniciada. Comparte este equipo para que la app pueda acceder a él.",
-  "b79e42281b0acc9e": "{count, plural, one {Se importó {count} hilo.} other {Se importaron {count} hilos.}}",
-  "686dd0744640be73": "{count, plural, one {No se pudo importar {count} hilo.} other {No se pudieron importar {count} hilos.}}",
-  "ce247a620407cec4": "{count, plural, one {Se importó {count} hilo. Parte del historial de hilos no se pudo importar.} other {Se importaron {count} hilos. Parte del historial de hilos no se pudo importar.}}",
-  "a0fd24f965eb070b": "No se pudo importar el historial de hilos.",
-  "a506c135c2183ac3": "{count, plural, one {{count} carpeta} other {{count} carpetas}}",
   "efc48b9736a534bc": "ahora",
   "edf393ff951b533a": "Te damos la bienvenida a T3 Code",
   "3cc77f9daa7eeafd": [
@@ -6034,33 +6015,6 @@
   ],
   "69c6b3683769a454": "Add a Pi instance",
   "2c5c798252f91fdc": "Añadir",
-  "a5c06437ce539f7b": [
-    "Find projects in your ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " history."
-  ],
-  "776a6264647782da": "Scan for projects",
-  "479c0cfec556167f": [
-    "Buscando proyectos en tu historial de ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "…"
-  ],
-  "45194b35dc6d858a": [
-    "De tu historial de ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "0070a15f6b693068": "Usa T3 Code en tu teléfono",
   "37c66042ce1906da": "Escanéalo con tu teléfono para obtener la app.",
   "1b4364ef89b07f35": "No se pudo comprobar T3 Connect.",
@@ -6069,7 +6023,6 @@
   "b625d6ba3be34a56": "Inicia sesión en T3 Connect aquí y luego en la app con la misma cuenta.",
   "2eb756ce7da7d95d": "Listo",
   "fc05a3512bf05489": "Comprobando…",
-  "9d9b9624c7bd95df": "Otras carpetas",
   "1eb8f3d4695033fb": [
     "Añadido a ",
     {

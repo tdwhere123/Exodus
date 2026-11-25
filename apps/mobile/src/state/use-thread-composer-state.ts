@@ -29,16 +29,11 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   CommandId,
-  COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
-  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
-  ComposerContextId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  type ComposerContextRecord,
   type EnvironmentId,
   type ModelSelection,
-  type ReviewCommentContextRecord,
   type RuntimeMode,
   type ScopedThreadRef,
   type ThreadId,
@@ -51,15 +46,8 @@ import {
 } from "@exodus/client-runtime/state/threads";
 import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/state/models";
 import { deriveThreadTitleSeed } from "@exodus/client-runtime/operations";
-import {
-  formatComposerContextReference,
-  restoreAttachmentOnlyBootstrapPrompt,
-  sanitizeComposerContextLabel,
-} from "@exodus/shared/composerContextReferences";
-import {
-  parseReviewCommentMessageSegments,
-  parseReviewInlineComments,
-} from "../features/review/reviewCommentSelection";
+import { restoreAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
+import { composerDraftFromReviewCommentXml } from "../features/review/reviewCommentSelection";
 import {
   composerContextSendBlockReason,
   reidentifyComposerContext,
@@ -168,43 +156,6 @@ function setKeepFullHistory(threadKey: string, keep: boolean) {
 
 const EMPTY_CHECKPOINT_SUMMARIES_ATOM = Atom.make<ReadonlyArray<ThreadCheckpointSummary>>([]);
 const EMPTY_THREAD_SEQUENCE_ATOM = Atom.make(0);
-
-function composerDraftFromReviewCommentXml(text: string): {
-  readonly text: string;
-  readonly records: ReadonlyArray<ComposerContextRecord>;
-} {
-  const comments = parseReviewInlineComments(text);
-  if (comments.length === 0) {
-    return { text, records: [] };
-  }
-  const records: ReviewCommentContextRecord[] = comments.map((comment, index) => {
-    const basename = comment.filePath.split(/[\\/]/).at(-1) ?? comment.filePath;
-    return {
-      version: 1,
-      contextId: ComposerContextId.make(`review-comment_${index}`),
-      kind: "review-comment",
-      label: sanitizeComposerContextLabel(`${basename} ${comment.rangeLabel}`, "review-comment"),
-      sectionId: comment.sectionId,
-      sectionTitle: comment.sectionTitle,
-      filePath: comment.filePath,
-      startIndex: comment.startIndex,
-      endIndex: comment.endIndex,
-      rangeLabel: comment.rangeLabel,
-      text: comment.text.slice(0, COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
-      diff: comment.diff.slice(0, COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
-      ...(comment.fenceLanguage !== undefined ? { fenceLanguage: comment.fenceLanguage } : {}),
-    };
-  });
-  let recordIndex = 0;
-  const rewritten = parseReviewCommentMessageSegments(text)
-    .map((segment) => {
-      if (segment.kind === "text") return segment.text;
-      const record = records[recordIndex++];
-      return record === undefined ? "" : formatComposerContextReference(record);
-    })
-    .join("");
-  return { text: rewritten, records };
-}
 
 export function appendReviewCommentToDraft(input: {
   readonly environmentId: EnvironmentId;

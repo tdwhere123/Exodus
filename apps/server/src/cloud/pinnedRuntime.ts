@@ -632,30 +632,21 @@ export const findPosixLauncher = Effect.fn("cloud.pinned_runtime.find_posix_laun
     const environment = yield* HostProcess.Environment;
     const realPath = (file: string) =>
       fs.realPath(file).pipe(Effect.orElseSucceed(() => undefined));
-    const ownsExecutable = (candidate: string, versionsDir: string) =>
-      isVersionExecutable(path, versionsDir, candidate);
+    const owns = (candidate: string, dir: string) => isVersionExecutable(path, dir, candidate);
     const launchedTarget = yield* readPosixLauncherTarget(input.launchedAs);
+    const realVersionsDir = yield* realPath(input.versionsDir);
     if (launchedTarget !== undefined) {
-      const realVersionsDir = (yield* realPath(input.versionsDir)) ?? input.versionsDir;
-      const resolvedTarget = (yield* realPath(launchedTarget)) ?? launchedTarget;
-      if (
-        ownsExecutable(launchedTarget, input.versionsDir) ||
-        ownsExecutable(launchedTarget, realVersionsDir) ||
-        ownsExecutable(resolvedTarget, input.versionsDir) ||
-        ownsExecutable(resolvedTarget, realVersionsDir)
-      ) {
-        return input.launchedAs;
-      }
+      const dirs = realVersionsDir ? [input.versionsDir, realVersionsDir] : [input.versionsDir];
+      const targets = [launchedTarget, (yield* realPath(launchedTarget)) ?? launchedTarget];
+      if (targets.some((t) => dirs.some((d) => owns(t, d)))) return input.launchedAs;
     }
     const executable = yield* realPath(input.launchedAs);
-    const realVersionsDir = yield* realPath(input.versionsDir);
     if (
       executable === undefined ||
       realVersionsDir === undefined ||
-      !ownsExecutable(executable, realVersionsDir)
-    ) {
+      !owns(executable, realVersionsDir)
+    )
       return undefined;
-    }
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(input.versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));

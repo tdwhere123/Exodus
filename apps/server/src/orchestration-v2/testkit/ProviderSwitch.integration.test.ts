@@ -7,7 +7,6 @@ import {
   EventId,
   MessageId,
   type ModelSelection,
-  type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
@@ -50,10 +49,7 @@ import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as ProviderAdapterRegistry from "../sessions/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
-import {
-  GROK_MODEL_SELECTION,
-  PI_MODEL_SELECTION,
-} from "./fixtures/shared.ts";
+import { GROK_MODEL_SELECTION, PI_MODEL_SELECTION } from "./fixtures/shared.ts";
 import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
@@ -286,8 +282,7 @@ function makeTestAdapter(input: {
                   threadId: turnInput.threadId,
                   providerThreadId: turnInput.providerThread.id,
                   runId: turnInput.runId,
-                  cause:
-                    input.refusalCause ?? new Error("turn start refused"),
+                  cause: input.refusalCause ?? new Error("turn start refused"),
                 });
               yield* Effect.yieldNow;
               yield* Ref.update(input.capturedTurns, (turns) => [

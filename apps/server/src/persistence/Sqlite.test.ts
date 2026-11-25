@@ -227,7 +227,7 @@ it.effect("opens a fresh baseline beside a pre-release legacy database", () =>
 
     assert.equal(yield* latestRecordedMigrationId, migrationManifest.at(-1)?.[0]);
     assert.equal(yield* fs.readFileString(oldDatabase), "legacy test data");
-  }).pipe(Effect.provide(layerT3Home), Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(Layer.provideMerge(layerT3Home, NodeServices.layer))),
 );
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig", (it) => {

@@ -75,8 +75,8 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
   yield* Console.log(
     `Database: ${formatBytes(status.databaseBytes)}, ${formatBytes(status.reclaimableBytes)} reclaimable.`,
   );
-  const repairs = [
-    ...(status.incrementalVacuumEnabled && status.reclaimableBytes === 0
+  const repairs =
+    status.incrementalVacuumEnabled && status.reclaimableBytes === 0
       ? []
       : [
           {
@@ -91,8 +91,7 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
               !status.incrementalVacuumEnabled ||
               status.reclaimableBytes >= DATABASE_COMPACTION_RECOMMENDED_BYTES,
           },
-        ]),
-  ];
+        ];
   if (repairs.length === 0) {
     yield* Console.log("Nothing to repair.");
     return;

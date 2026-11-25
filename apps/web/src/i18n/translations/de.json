@@ -5950,19 +5950,12 @@
   "9a50b20569f2c9e7": "Deine gespeicherten Einstellungen konnten nicht geladen werden.",
   "0d22cd9e3b9d94f0": "T3 Code konnte diesen Arbeitsbereich nicht bestätigen.",
   "573a9e6b17f4e9e3": "Neu laden",
-  "d6c31ff9bb97570e": "Suchlimit erreicht. Einige Projekte oder Unterhaltungen fehlen möglicherweise.",
-  "da6f86321113fb7b": "Diese Verbindung kann keine Projekte oder Thread-Verläufe importieren.",
   "1cdf16e5edb6bd99": "dieser Computer",
   "8893cd596459e03f": "Einrichtung wird abgeschlossen",
   "761c68c5ba05cd29": "Einen Moment.",
-  "bfce9883d7ef1bf7": "Ein Teil des Verlaufs wurde nicht importiert",
-  "7f1520773b596b7a": "{count, plural, one {{count} Thread importiert} other {{count} Threads importiert}}",
   "b923ddc935ea2555": "Einrichtung konnte nicht abgeschlossen werden",
   "152184c4aefef5d1": "Deine Einstellungen konnten nicht gespeichert werden. Versuche es erneut.",
   "23ec0110d2170502": "Willkommen",
-  "fd8f75f97a5c0e6d": "Wird importiert…",
-  "cd609620fafff02b": "{count, plural, one {{count} Projekt importieren und starten} other {{count} Projekte importieren und starten}}",
-  "99decfb4ea686b61": "Threads importieren und starten",
   "88ddebac4d96eb62": "Starten",
   "9877b52c6722fe99": "{agent} konnte nicht aktiviert werden",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5975,24 +5968,12 @@
   "2632f324dc2d9c48": "Agenten",
   "598d1d38b945c279": "Weitere Agenten hinzufügen",
   "615a8310fb4afa0b": "Einen Agenten einrichten",
-  "878c6bcda7eb5adc": "Projekte konnten nicht geprüft werden. {error}",
-  "c56a541564ce4e2b": "No projects found.",
-  "e6bcf138d25188d7": "{count, plural, one {{count} Projekt mit seinen Threads importieren} other {{count} Projekte mit ihren Threads importieren}}",
-  "d72f296745294c3a": "Projekte mit ihren Threads importieren",
   "18d144bcd97f0371": "Ausblenden",
-  "54fc1526df1c0cce": "{count, plural, one {Alle {count} prüfen} other {Alle {count} prüfen}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} von {total} ausgewählt} other {{selected} von {total} ausgewählt}}",
-  "228cd9fd55a55070": "Projekte konnten nicht erneut geprüft werden. {error}",
   "1cc599c5f5874014": "Smartphone",
   "0f7c08d8284fee68": "T3-Code-App für iPhone und Android",
   "431bee88ecc944e4": "T3 Connect prüfen",
   "c747696796f64468": "T3 Connect ist aktiv, aber die App kann diesen Computer nicht erreichen.",
   "96557a906f6167b9": "Angemeldet. Gib diesen Computer frei, damit die App ihn erreichen kann.",
-  "b79e42281b0acc9e": "{count, plural, one {{count} Thread importiert.} other {{count} Threads importiert.}}",
-  "686dd0744640be73": "{count, plural, one {{count} Thread konnte nicht importiert werden.} other {{count} Threads konnten nicht importiert werden.}}",
-  "ce247a620407cec4": "{count, plural, one {{count} Thread importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden.} other {{count} Threads importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden.}}",
-  "a0fd24f965eb070b": "Thread-Verlauf konnte nicht importiert werden.",
-  "a506c135c2183ac3": "{count, plural, one {{count} Ordner} other {{count} Ordner}}",
   "efc48b9736a534bc": "jetzt",
   "edf393ff951b533a": "Willkommen bei T3 Code",
   "3cc77f9daa7eeafd": [
@@ -6030,34 +6011,6 @@
   ],
   "69c6b3683769a454": "Add a Pi instance",
   "2c5c798252f91fdc": "Hinzufügen",
-  "a5c06437ce539f7b": [
-    "Find projects in your ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " history."
-  ],
-  "776a6264647782da": "Scan for projects",
-  "479c0cfec556167f": [
-    "Suche nach Projekten in deinem ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-Verlauf…"
-  ],
-  "45194b35dc6d858a": [
-    "Aus deinem ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-Verlauf"
-  ],
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
   "37c66042ce1906da": "Scanne mit deinem Smartphone, um die App zu holen.",
   "1b4364ef89b07f35": "T3 Connect konnte nicht geprüft werden.",
@@ -6066,7 +6019,6 @@
   "b625d6ba3be34a56": "Melde dich hier bei T3 Connect an und dann in der App mit demselben Konto.",
   "2eb756ce7da7d95d": "Bereit",
   "fc05a3512bf05489": "Wird geprüft…",
-  "9d9b9624c7bd95df": "Andere Ordner",
   "1eb8f3d4695033fb": [
     "Zu ",
     {

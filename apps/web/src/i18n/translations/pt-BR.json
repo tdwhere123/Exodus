@@ -5950,19 +5950,12 @@
   "9a50b20569f2c9e7": "Não foi possível carregar suas configurações salvas.",
   "0d22cd9e3b9d94f0": "O T3 Code não conseguiu confirmar este workspace.",
   "573a9e6b17f4e9e3": "Recarregar",
-  "d6c31ff9bb97570e": "Limite de varredura atingido. Alguns projetos ou conversas podem estar faltando.",
-  "da6f86321113fb7b": "Esta conexão não pode importar projetos nem histórico de threads.",
   "1cdf16e5edb6bd99": "este computador",
   "8893cd596459e03f": "Concluindo a configuração",
   "761c68c5ba05cd29": "Um momento.",
-  "bfce9883d7ef1bf7": "Parte do histórico não foi importada",
-  "7f1520773b596b7a": "{count, plural, one {{count} thread importada} other {{count} threads importadas}}",
   "b923ddc935ea2555": "Não foi possível concluir a configuração",
   "152184c4aefef5d1": "Não foi possível salvar suas configurações. Tente novamente.",
   "23ec0110d2170502": "Boas-vindas",
-  "fd8f75f97a5c0e6d": "Importando…",
-  "cd609620fafff02b": "{count, plural, one {Importar {count} projeto e começar} other {Importar {count} projetos e começar}}",
-  "99decfb4ea686b61": "Importar threads e começar",
   "88ddebac4d96eb62": "Começar",
   "9877b52c6722fe99": "Não foi possível ativar {agent}",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5975,24 +5968,12 @@
   "2632f324dc2d9c48": "Agentes",
   "598d1d38b945c279": "Adicionar mais agentes",
   "615a8310fb4afa0b": "Configurar um agente",
-  "878c6bcda7eb5adc": "Não foi possível verificar os projetos. {error}",
-  "c56a541564ce4e2b": "No projects found.",
-  "e6bcf138d25188d7": "{count, plural, one {Importar {count} projeto e suas threads} other {Importar {count} projetos e suas threads}}",
-  "d72f296745294c3a": "Importar projetos e suas threads",
   "18d144bcd97f0371": "Ocultar",
-  "54fc1526df1c0cce": "{count, plural, one {Revisar {count}} other {Revisar todos os {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} de {total} selecionado} other {{selected} de {total} selecionados}}",
-  "228cd9fd55a55070": "Não foi possível verificar os projetos novamente. {error}",
   "1cc599c5f5874014": "Celular",
   "0f7c08d8284fee68": "App do T3 Code para iPhone e Android",
   "431bee88ecc944e4": "Verificar o T3 Connect",
   "c747696796f64468": "O T3 Connect está ativado, mas o app não consegue acessar este computador.",
   "96557a906f6167b9": "Conectado. Compartilhe este computador para que o app consiga acessá-lo.",
-  "b79e42281b0acc9e": "{count, plural, one {{count} thread importada.} other {{count} threads importadas.}}",
-  "686dd0744640be73": "{count, plural, one {Não foi possível importar {count} thread.} other {Não foi possível importar {count} threads.}}",
-  "ce247a620407cec4": "{count, plural, one {{count} thread importada. Parte do histórico não pôde ser importada.} other {{count} threads importadas. Parte do histórico não pôde ser importada.}}",
-  "a0fd24f965eb070b": "Não foi possível importar o histórico de threads.",
-  "a506c135c2183ac3": "{count, plural, one {{count} pasta} other {{count} pastas}}",
   "efc48b9736a534bc": "agora",
   "edf393ff951b533a": "Boas-vindas ao T3 Code",
   "3cc77f9daa7eeafd": [
@@ -6033,33 +6014,6 @@
   ],
   "69c6b3683769a454": "Add a Pi instance",
   "2c5c798252f91fdc": "Adicionar",
-  "a5c06437ce539f7b": [
-    "Find projects in your ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " history."
-  ],
-  "776a6264647782da": "Scan for projects",
-  "479c0cfec556167f": [
-    "Procurando projetos no seu histórico do ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "…"
-  ],
-  "45194b35dc6d858a": [
-    "Do seu histórico do ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "0070a15f6b693068": "Use o T3 Code no seu celular",
   "37c66042ce1906da": "Escaneie com o celular para baixar o app.",
   "1b4364ef89b07f35": "Não foi possível verificar o T3 Connect.",
@@ -6068,7 +6022,6 @@
   "b625d6ba3be34a56": "Entre no T3 Connect aqui e depois no app com a mesma conta.",
   "2eb756ce7da7d95d": "Pronto",
   "fc05a3512bf05489": "Verificando…",
-  "9d9b9624c7bd95df": "Outras pastas",
   "1eb8f3d4695033fb": [
     "Adicionado a ",
     {

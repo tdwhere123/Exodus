@@ -1,8 +1,17 @@
 import { useSyncExternalStore } from "react";
-import type { OrchestrationMessageContext } from "@exodus/contracts";
+import {
+  COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
+  COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
+  ComposerContextId,
+  type ComposerContextRecord,
+  type OrchestrationMessageContext,
+  type ReviewCommentContextRecord,
+} from "@exodus/contracts";
 import {
   collectComposerContextReferences,
+  formatComposerContextReference,
   replaceComposerContextReferences,
+  sanitizeComposerContextLabel,
 } from "@exodus/shared/composerContextReferences";
 
 import type { ReviewRenderableLineRow } from "./reviewModel";
@@ -480,4 +489,41 @@ export function parseReviewCommentMessageSegments(
   }
 
   return segments;
+}
+
+export function composerDraftFromReviewCommentXml(text: string): {
+  readonly text: string;
+  readonly records: ReadonlyArray<ComposerContextRecord>;
+} {
+  const comments = parseReviewInlineComments(text);
+  if (comments.length === 0) {
+    return { text, records: [] };
+  }
+  const records: ReviewCommentContextRecord[] = comments.map((comment, index) => {
+    const basename = comment.filePath.split(/[\\/]/).at(-1) ?? comment.filePath;
+    return {
+      version: 1,
+      contextId: ComposerContextId.make(`review-comment_${index}`),
+      kind: "review-comment",
+      label: sanitizeComposerContextLabel(`${basename} ${comment.rangeLabel}`, "review-comment"),
+      sectionId: comment.sectionId,
+      sectionTitle: comment.sectionTitle,
+      filePath: comment.filePath,
+      startIndex: comment.startIndex,
+      endIndex: comment.endIndex,
+      rangeLabel: comment.rangeLabel,
+      text: comment.text.slice(0, COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
+      diff: comment.diff.slice(0, COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
+      ...(comment.fenceLanguage !== undefined ? { fenceLanguage: comment.fenceLanguage } : {}),
+    };
+  });
+  let recordIndex = 0;
+  const rewritten = parseReviewCommentMessageSegments(text)
+    .map((segment) => {
+      if (segment.kind === "text") return segment.text;
+      const record = records[recordIndex++];
+      return record === undefined ? "" : formatComposerContextReference(record);
+    })
+    .join("");
+  return { text: rewritten, records };
 }

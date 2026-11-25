@@ -1,8 +1,8 @@
 # B4R4 — 历史包袱清零、SQLite 迁移前置压平与冻结边缘清理
 
-| 状态    | 依赖 | 实现                                                                               | 评审                                                 |
-| ------- | ---- | ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| planned | B14  | AGY2→AGY1 Hydrogen xhigh + Grok 4.6 xhigh + GPT-6.2 Sol high（4 互斥短片，零兼容） | 协调者核验 + 快门禁（`a` 基线 DDL 增补单人定点快检） |
+| 状态 | 依赖 | 实现                                                                                      | 评审                                              |
+| ---- | ---- | ----------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| done | B14  | GPT-6.2 Sol high + Grok 4.6 xhigh + AGY2 Hydrogen xhigh（`a/b/c` 并行 → `d1/d2/d3` 顺清） | 协调者核验 + Astra `B4R4a` DDL 定点快检 `APPROVE` |
 
 **规范**：[architecture §1–§4](../../specs/architecture.md#1-运行结构与目录)、[product §4 D24–D28](../../specs/product.md#4-已确认的产品决定)、[backlog.md](../backlog.md)、[fork-baseline.md](../../../docs/handbook/fork-baseline.md)。
 
@@ -59,4 +59,15 @@
 
 ## 完成记录
 
-（待填写）
+- **关键提交（本地 `main`）**：
+  - `a7b43e5d`（`B4R4a`）：113 个历史 SQLite 迁移一次性压平为 3 份按域基线（`001_EngineBaseline.ts` + `Migrations/engine/indexesAndTriggers.ts`、`002_WorkflowsBaseline.ts`、`003_ExodusBaseline.ts`），删除 6 张僵尸表（`agent_feedback`、`orchestration_v2_legacy_imports`、`projection_thread_{messages,pull_requests,sessions}`、`projection_threads`）、`reconcileV2PreviewMigration`、V1 DB init 及历史回填测试，落盘 `sqlite_master` 299 项存活对象确定性等价校验（Astra 单人定点快检 `APPROVE`，0 P0/P1；顺手合入 `servicePreflight` 先判基线冲突顺序微调）。
+  - `bbf2a6a5`（`B4R4c`）：删除 `legacyServerOwner.ts`、pre-lock 兼容检查、`parseLegacyServiceState`、历史 symlink 启动器升级兼容、`DesktopLegacyLocalStorage` / `chromiumLocalStorage` / `DesktopSavedEnvironments`、Clerk/Catalog 旧迁移垫片；核实 `apps/server/src/desktopUpdate/` 仍为活跃桌面更新消费者予以保留。
+  - `b26eee0d`（`B4R4b`）：彻底删除 `composerContextLegacy` 及其导出/调用方，清理 `serverRuntimeStartup`、`ProviderTurnStartService`、`runInterrupt`、`TextGeneration`、`providerMaintenanceRunner`、`GitManager`、`maintenanceResolver`、`compatibility.ts` 与 `model-manifest.json` 残留非 Pi 死分支。
+  - `99420a71`（`B4R4d1`）：彻底删除 `AgentSessionScanner`/`Importer` 与 `ProviderSessionRuntime`（退役 `provider_session_runtime` 表，迁出活 `transcriptJsonReader.ts` 至 `usage/`），全仓净删 8,201 行。
+  - `403522a3`（`B4R4d2`）：全栈删除 `guest/` 只读访客分享模块（157 文件净删 7,232 行）。
+  - `b29d1f56`（`B4R4d3`）：全栈删除 `mcpApps/` 嵌入式微应用模块（退役 `mcp_app_model_context` 表，104 文件净删 7,023 行；标准 MCP 服务与 OAuth/配对完好保留）。
+  - 集成收尾提交：同步修复 `Sqlite.test.ts`、`doctor.ts`、`ProviderSwitch.integration.test.ts`、`use-thread-composer-state.ts`/`pinnedRuntime.ts` 尺寸守卫、`scripts/fixtures/desktop-launch/statev2.sqlite` 基线重建、三端 `i18n` 与 14 项 `repository-structure-policy.json` 单向棘轮收缩及 `shardWeights.json` 清理。
+- **分层快门禁验证**：
+  - `pnpm typecheck`（28/28）、`pnpm lint`（6,769 文件 0 errors）、`pnpm check:structure`（6,778 文件 / 28 包，`errors=0 staleRatchets=0`）、`knip:check:{files,exports}`（0 问题）、`node scripts/ci/i18n-check.ts`（三端全匹配）、`pnpm build` 全绿。
+  - 空 `HOME` 隔离定向实测 + Exodus/Pi 核心安全红线烟测：服务端 24/24 文件 149/149 测试全绿、移动端 `reviewCommentSelection.test.ts` 16/16 全绿。
+  - `NOT_VERIFIED`：全仓 2.5 万条旧测试与 247 份 Web Playwright 套件（按分层门禁留待 `B13`）。

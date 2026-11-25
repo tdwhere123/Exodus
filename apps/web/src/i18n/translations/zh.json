@@ -5958,19 +5958,12 @@
   "9a50b20569f2c9e7": "无法加载你保存的设置。",
   "0d22cd9e3b9d94f0": "T3 Code 无法确认此工作区。",
   "573a9e6b17f4e9e3": "重新加载",
-  "d6c31ff9bb97570e": "已达扫描上限，部分项目或对话可能缺失。",
-  "da6f86321113fb7b": "此连接无法导入项目或会话历史。",
   "1cdf16e5edb6bd99": "这台电脑",
   "8893cd596459e03f": "正在完成设置",
   "761c68c5ba05cd29": "请稍候。",
-  "bfce9883d7ef1bf7": "部分历史记录未能导入",
-  "7f1520773b596b7a": "{count, plural, other {已导入 {count} 个会话}}",
   "b923ddc935ea2555": "无法完成设置",
   "152184c4aefef5d1": "无法保存你的设置，请重试。",
   "23ec0110d2170502": "欢迎",
-  "fd8f75f97a5c0e6d": "正在导入…",
-  "cd609620fafff02b": "{count, plural, other {导入 {count} 个项目并开始}}",
-  "99decfb4ea686b61": "导入会话并开始",
   "88ddebac4d96eb62": "开始",
   "9877b52c6722fe99": "无法开启 {agent}",
   "15903f7ea6a43f95": "{action}：{agent}",
@@ -5983,24 +5976,12 @@
   "2632f324dc2d9c48": "智能体",
   "598d1d38b945c279": "添加更多智能体",
   "615a8310fb4afa0b": "设置智能体",
-  "878c6bcda7eb5adc": "无法检查项目。{error}",
-  "c56a541564ce4e2b": "No projects found.",
-  "e6bcf138d25188d7": "{count, plural, other {导入 {count} 个项目及其会话}}",
-  "d72f296745294c3a": "导入项目及其会话",
   "18d144bcd97f0371": "隐藏",
-  "54fc1526df1c0cce": "{count, plural, other {审查全部 {count} 个}}",
-  "bd2304f25f6f999e": "{selected, plural, other {已选择 {selected}/{total} 个}}",
-  "228cd9fd55a55070": "无法再次检查项目。{error}",
   "1cc599c5f5874014": "手机",
   "0f7c08d8284fee68": "适用于 iPhone 和 Android 的 T3 Code 应用",
   "431bee88ecc944e4": "检查 T3 Connect",
   "c747696796f64468": "T3 Connect 已开启，但应用无法访问这台电脑。",
   "96557a906f6167b9": "已登录。请共享这台电脑，以便应用访问。",
-  "b79e42281b0acc9e": "{count, plural, other {已导入 {count} 个会话。}}",
-  "686dd0744640be73": "{count, plural, other {{count} 个会话无法导入。}}",
-  "ce247a620407cec4": "{count, plural, other {已导入 {count} 个会话。部分会话历史无法导入。}}",
-  "a0fd24f965eb070b": "无法导入会话历史。",
-  "a506c135c2183ac3": "{count, plural, other {{count} 个文件夹}}",
   "efc48b9736a534bc": "刚刚",
   "edf393ff951b533a": "欢迎使用 T3 Code",
   "3cc77f9daa7eeafd": [
@@ -6041,34 +6022,6 @@
   ],
   "69c6b3683769a454": "Add a Pi instance",
   "2c5c798252f91fdc": "添加",
-  "a5c06437ce539f7b": [
-    "Find projects in your ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " history."
-  ],
-  "776a6264647782da": "Scan for projects",
-  "479c0cfec556167f": [
-    "正在从你的 ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 历史记录中查找项目…"
-  ],
-  "45194b35dc6d858a": [
-    "来自你的 ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " 历史记录"
-  ],
   "0070a15f6b693068": "在手机上使用 T3 Code",
   "37c66042ce1906da": "用手机扫码获取应用。",
   "1b4364ef89b07f35": "无法检查 T3 Connect。",
@@ -6077,7 +6030,6 @@
   "b625d6ba3be34a56": "先在这里登录 T3 Connect，再在应用中登录同一账号。",
   "2eb756ce7da7d95d": "就绪",
   "fc05a3512bf05489": "正在检查…",
-  "9d9b9624c7bd95df": "其他文件夹",
   "1eb8f3d4695033fb": [
     "已添加到 ",
     {
