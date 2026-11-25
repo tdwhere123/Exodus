@@ -3,7 +3,8 @@ import {
   type BotId,
   type CommandEnvelope,
   MessageId,
-  type RequestId,
+  ReceiptId,
+  RequestId,
   type RoomId,
   type RoomMessage,
   SourceId,
@@ -13,9 +14,11 @@ import {
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { fingerprintRequest, insertReceipt } from "../../persistence/CommandReceipts.ts";
 import { readWorkItemInTx } from "../../work/workStore.ts";
 import type { WorkerActor } from "../../work/workAdmission.ts";
 import { WorkService } from "../../work/workService.ts";
@@ -76,11 +79,49 @@ const MentionsJson = Schema.fromJsonString(
 );
 const encodeWorkerResultMentions = Schema.encodeEffect(MentionsJson);
 
+const resultMessagePrefix = "room-worker-result:";
 const roomWorkerResultMessageId = (workItemId: WorkItemId): MessageId =>
-  MessageId.make(`room-worker-result:${workItemId}`);
+  MessageId.make(`${resultMessagePrefix}${workItemId}`);
 
 const roomWorkerResultSourceId = (workItemId: WorkItemId): SourceId =>
   SourceId.make(`room-message:${roomWorkerResultMessageId(workItemId)}`);
+
+const disclosureCommand = "room.worker.disclosure";
+const blockReceiptPrefix = "room-worker-block:";
+const blockReceiptId = (workItemId: WorkItemId) =>
+  ReceiptId.make(`${blockReceiptPrefix}${workItemId}`);
+const DisclosureBlockReason = Schema.Literals([
+  "room_not_found",
+  "room_project_mount_changed",
+  "room_member_removed",
+  "project_grant_revoked",
+]);
+const decodeBlockReason = Schema.decodeUnknownEffect(DisclosureBlockReason);
+
+const recordDisclosureBlockInTx = Effect.fn("RoomWorkerDisclosure.recordBlock")(function* (
+  sql: SqlClient.SqlClient,
+  workItemId: WorkItemId,
+  reason: typeof DisclosureBlockReason.Type,
+) {
+  const envelope: CommandEnvelope = {
+    command: disclosureCommand,
+    requestId: RequestId.make(uuidV4Unsafe()),
+    expectedVersion: null,
+    payload: { workItemId },
+  };
+  yield* insertReceipt(
+    sql,
+    envelope.command,
+    fingerprintRequest(envelope),
+    {
+      requestId: envelope.requestId,
+      receiptId: blockReceiptId(workItemId),
+      createdAt: yield* resolveRoomTimelineNow(),
+      outcome: { kind: "success", value: { reason } },
+    },
+    { attemptId: null, nativeCommands: [] },
+  ).pipe(Effect.catchTags({ SchemaError: Effect.die }));
+});
 
 export const startRoomWorker = Effect.fn("RoomWorkerDisclosure.startWorker")(function* (
   envelope: CommandEnvelope,
@@ -100,7 +141,7 @@ const verifyLiveDisclosurePermissionsInTx = Effect.fn("RoomWorkerDisclosure.veri
     SELECT project_id AS projectId FROM exodus_rooms WHERE room_id = ${roomId} LIMIT 1
   `;
     if (room === undefined) return "room_not_found" as const;
-    if (workItem.projectId !== null && room.projectId !== workItem.projectId) {
+    if (room.projectId !== workItem.projectId) {
       return "room_project_mount_changed" as const;
     }
 
@@ -241,11 +282,6 @@ const discloseRoomWorkerResultInTx = Effect.fn("RoomWorkerDisclosure.discloseInT
   if (workItem.status !== "completed" || workItem.result === null) {
     return restrictedDisclosure("work_not_completed", roomId, workItem.workItemId);
   }
-  const permission = yield* verifyLiveDisclosurePermissionsInTx(workItem, roomId);
-  if (permission !== "ok") {
-    return restrictedDisclosure(permission, roomId, workItem.workItemId);
-  }
-
   const messageId = roomWorkerResultMessageId(workItem.workItemId);
   const [existing] = yield* sql<RoomMessageRow>`
       SELECT ${sql.unsafe(ROOM_MESSAGE_COLUMNS)} FROM exodus_room_messages
@@ -267,6 +303,21 @@ const discloseRoomWorkerResultInTx = Effect.fn("RoomWorkerDisclosure.discloseInT
     };
   }
 
+  const [block] = yield* sql<{ reason: unknown }>`
+    SELECT json_extract(outcome_json, '$.value.reason') AS reason
+    FROM exodus_command_receipts
+    WHERE receipt_id = ${blockReceiptId(workItem.workItemId)} AND command = ${disclosureCommand}
+  `;
+  if (block !== undefined) {
+    const reason = yield* decodeBlockReason(block.reason).pipe(Effect.orDie);
+    return restrictedDisclosure(reason, roomId, workItem.workItemId);
+  }
+  const permission = yield* verifyLiveDisclosurePermissionsInTx(workItem, roomId);
+  if (permission !== "ok") {
+    yield* recordDisclosureBlockInTx(sql, workItem.workItemId, permission);
+    return restrictedDisclosure(permission, roomId, workItem.workItemId);
+  }
+
   const bodyText = yield* readWorkerResultBodyInTx(workItem);
   if (bodyText === undefined) {
     return restrictedDisclosure("work_result_missing", roomId, workItem.workItemId);
@@ -283,3 +334,29 @@ export const discloseRoomWorkerResult = Effect.fn("RoomWorkerDisclosure.disclose
   );
   return committed.value;
 });
+
+export const reconcileRoomWorkerDisclosures = Effect.fn("RoomWorkerDisclosure.reconcile")(
+  function* (roomId?: RoomId) {
+    const sql = yield* SqlClient.SqlClient;
+    const candidates = yield* sql<{ workItemId: WorkItemId }>`
+      SELECT item.work_item_id AS workItemId
+      FROM exodus_work_items AS item
+      WHERE item.status = 'completed' AND item.result_source_id IS NOT NULL
+        AND json_extract(item.origin_audience_json, '$.kind') = 'room'
+        ${roomId === undefined ? sql`` : sql`AND json_extract(item.origin_audience_json, '$.roomId') = ${roomId}`}
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_room_messages
+          WHERE message_id = ${resultMessagePrefix} || item.work_item_id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_command_receipts
+          WHERE receipt_id = ${blockReceiptPrefix} || item.work_item_id
+            AND command = ${disclosureCommand}
+        )
+      ORDER BY item.updated_at, item.work_item_id
+    `;
+    for (const { workItemId } of candidates) {
+      yield* discloseRoomWorkerResult({ workItemId });
+    }
+  },
+);

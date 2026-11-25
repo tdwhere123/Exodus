@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
-import { ReceiptId, RequestId } from "./ids.ts";
+import { BotId, ReceiptId, RequestId } from "./ids.ts";
 import { PersonaDocumentTooLargeError, PersonaIntegrityError } from "./persona.ts";
 
 export const CommandEnvelope = Schema.Struct({
@@ -19,7 +19,14 @@ export type InternalFault = typeof InternalFault.Type;
 
 export const CommandError = Schema.Union([
   Schema.TaggedStruct("configuration_unavailable", {}),
-  Schema.TaggedStruct("target_invalidated", {}),
+  Schema.TaggedStruct("target_invalidated", {
+    detail: Schema.optionalKey(
+      Schema.TaggedStruct("room_coordinator_unavailable", {
+        botId: BotId,
+        reason: Schema.Literal("coordinator_not_active"),
+      }),
+    ),
+  }),
   Schema.TaggedStruct("version_conflict", {
     expectedVersion: PositiveInt,
     actualVersion: PositiveInt,

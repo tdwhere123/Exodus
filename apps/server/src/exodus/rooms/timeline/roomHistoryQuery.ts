@@ -4,6 +4,7 @@ import {
   type RoomMessage,
   type SourceId,
   SourceRef,
+  type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -56,7 +57,7 @@ export interface RoomHistoryContextOptions {
   readonly beforeSeq?: number;
   readonly replyToMessageId?: MessageId | null;
   readonly citedMessageIds?: ReadonlyArray<MessageId>;
-  readonly citedSourceIds?: ReadonlyArray<SourceId>;
+  readonly citedSources?: ReadonlyArray<SourceRevisionRef>;
   readonly maxReplyChainDepth?: number;
   readonly recentLimit?: number;
   readonly maxChars?: number;
@@ -179,7 +180,7 @@ function collectSelectedReasons(
       addReason(record.message.messageId, "explicit_citation");
     }
   }
-  for (const sourceId of options.citedSourceIds ?? []) {
+  for (const { sourceId } of options.citedSources ?? []) {
     const record = bySourceId.get(sourceId);
     if (record !== undefined && isEligibleCommittedRecord(record, options)) {
       addReason(record.message.messageId, "explicit_citation");
@@ -263,14 +264,22 @@ export function selectOfficialRoomHistoryEntries(
   );
   const bounded =
     options.maxChars === undefined ? selected : trimByMaxChars(selected, options.maxChars);
+  const citedBySource = new Map<SourceId, Set<SourceRevisionRef["revision"]>>();
+  for (const { sourceId, revision } of options.citedSources ?? []) {
+    const revisions = citedBySource.get(sourceId) ?? new Set();
+    revisions.add(revision);
+    citedBySource.set(sourceId, revisions);
+  }
 
   return {
     items: bounded,
-    references: bounded.map((item) => ({
-      category: "room_history" as const,
-      source: item.source,
-      text: item.message.bodyText,
-    })),
+    references: bounded.flatMap(({ source, message }) =>
+      [...(citedBySource.get(source.sourceId) ?? [source.revision])].map((revision) => ({
+        category: "room_history" as const,
+        source: { ...source, revision },
+        text: revision === source.revision ? message.bodyText : "",
+      })),
+    ),
   };
 }
 
@@ -426,7 +435,7 @@ export const selectOfficialRoomHistoryForContextInTx = Effect.fn(
   addRows(
     yield* fetchJoinedRowsByPredicateInTx(input.roomId, {
       kind: "sourceIds",
-      ids: [...new Set(input.citedSourceIds ?? [])],
+      ids: [...new Set((input.citedSources ?? []).map(({ sourceId }) => sourceId))],
     }),
   );
 

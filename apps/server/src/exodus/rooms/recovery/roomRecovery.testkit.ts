@@ -19,12 +19,20 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../../config.ts";
 import { OrchestratorV2 } from "../../../orchestration-v2/commands/Orchestrator.ts";
 import * as EffectWorker from "../../../orchestration-v2/effects/EffectWorker.ts";
+import { CheckpointRollbackServiceV2 } from "../../../orchestration-v2/checkpoints/CheckpointRollbackService.ts";
+import { ProviderTurnControlServiceV2 } from "../../../orchestration-v2/execution/ProviderTurnControlService.ts";
+import { ProviderTurnStartServiceV2 } from "../../../orchestration-v2/execution/ProviderTurnStartService.ts";
+import { RunFinalizationService } from "../../../orchestration-v2/execution/RunFinalizationService.ts";
+import { RuntimeRequestServiceV2 } from "../../../orchestration-v2/execution/RuntimeRequestService.ts";
 import * as EffectOutbox from "../../../orchestration-v2/journal/EffectOutbox.ts";
 import * as ProjectStore from "../../../orchestration-v2/projects/ProjectStore.ts";
 import { RuntimePolicyV2 } from "../../../orchestration-v2/projects/RuntimePolicy.ts";
 import * as ProjectionStore from "../../../orchestration-v2/projection/ProjectionStore.ts";
 import * as ProviderRecovery from "../../../orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
+import { ResourceCleanupService } from "../../../orchestration-v2/reactions/ResourceCleanupService.ts";
+import { ThreadTitleRegenerationService } from "../../../orchestration-v2/reactions/ThreadTitleRegenerationService.ts";
 import { layerSingle } from "../../../orchestration-v2/sessions/ProviderAdapterRegistry.ts";
+import { ProviderSessionManagerV2 } from "../../../orchestration-v2/sessions/ProviderSessionManager.ts";
 import { layerWithRegistry } from "../../../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import { PiProviderCapabilitiesV2 } from "../../../orchestration-v2/testkit/testProviderCapabilities.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/threads/ThreadManagementService.ts";
@@ -36,7 +44,6 @@ import * as ServerSettings from "../../../settings/serverSettings.ts";
 import { admissionLayer, databaseLayer } from "../../admission/Admission.testkit.ts";
 import * as PersonaDocuments from "../../persona/PersonaDocuments.ts";
 import { createRoomInTx } from "../crud/roomStore.ts";
-import { dispatchRoomDelivery } from "../delivery/roomDeliveryControl.ts";
 import * as RoomRecovery from "./roomRecoveryService.ts";
 
 export const cedar = BotId.make("room-recovery-cedar");
@@ -123,11 +130,14 @@ export function recoveryLayer(directory: string) {
   );
   const room = Layer.mergeAll(
     folders,
-    Layer.mock(ThreadManagementService)({}),
     Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([provider]) }),
     Layer.mock(ProviderInstanceRegistry)({
       getInstance: () =>
-        Effect.succeed({ driverKind: PI_DRIVER_KIND, enabled: true } as ProviderInstance),
+        Effect.succeed({
+          driverKind: PI_DRIVER_KIND,
+          enabled: true,
+          snapshot: { getSnapshot: Effect.succeed(provider) },
+        } as ProviderInstance),
     }),
     Layer.mock(RuntimePolicyV2)({
       resolve: ({ thread }) =>
@@ -149,8 +159,16 @@ export function recoveryLayer(directory: string) {
       ),
     ),
   );
+  const threads = Layer.effect(
+    ThreadManagementService,
+    OrchestratorV2.useSync((orchestrator) =>
+      ThreadManagementService.of({
+        dispatch: orchestrator.dispatch,
+      } as ThreadManagementService["Service"]),
+    ),
+  ).pipe(Layer.provide(native));
   return Layer.merge(RoomRecovery.layer, nativeRecovery).pipe(
-    Layer.provideMerge(Layer.mergeAll(store, native, room)),
+    Layer.provideMerge(Layer.mergeAll(store, native, room, threads)),
   );
 }
 
@@ -201,27 +219,37 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
-  // The combined runtime will wire this handler into the native executor.
-  const executor = Layer.succeed(EffectWorker.OrchestrationEffectExecutorV2, {
-    execute: Effect.fn("RoomRecoveryFixture.execute")(function* (effect) {
-      if (effect.request.type !== "exodus.native.dispatch") {
-        return yield* Effect.die("Expected the Room delivery effect to be claimed first");
-      }
-      yield* dispatchRoomDelivery(
-        { ...effect, request: effect.request },
-        Effect.fn("RoomRecoveryFixture.dispatchNative")(function* (command) {
-          yield* options.beforeNative?.(command) ?? Effect.void;
-          const result = yield* native.dispatch(command);
-          yield* options.afterNative?.(command) ?? Effect.void;
-          return result;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const executor = Layer.fresh(EffectWorker.layerExecutor).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(OrchestratorV2, native),
+        Layer.succeed(SqlClient.SqlClient, sql),
+        Layer.succeed(OrchestrationEventStore, events),
+        Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
+        Layer.mock(ThreadManagementService)({
+          dispatch: Effect.fn("RoomRecoveryFixture.dispatchNative")(function* (command) {
+            if (command.type !== "thread.create" && command.type !== "message.dispatch") {
+              return yield* Effect.die("Expected a Room native dispatch command");
+            }
+            yield* options.beforeNative?.(command) ?? Effect.void;
+            const result = yield* native.dispatch(command);
+            yield* options.afterNative?.(command) ?? Effect.void;
+            return result;
+          }),
         }),
-      ).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.provideService(OrchestrationEventStore, events),
-        Effect.orDie,
-      );
-    }),
-  });
+        Layer.mock(CheckpointRollbackServiceV2)({}),
+        Layer.mock(ProviderTurnControlServiceV2)({}),
+        Layer.mock(ProviderTurnStartServiceV2)({}),
+        Layer.mock(RunFinalizationService)({}),
+        Layer.mock(RuntimeRequestServiceV2)({}),
+        Layer.mock(ResourceCleanupService)({}),
+        Layer.mock(ThreadTitleRegenerationService)({}),
+        Layer.mock(ProviderSessionManagerV2)({}),
+        ServerSettings.layerTest({}),
+      ),
+    ),
+  );
   return yield* EffectWorker.OrchestrationEffectWorkerV2.use((worker) => worker.runOnce()).pipe(
     Effect.provide(EffectWorker.layerWithOptions().pipe(Layer.provide(executor))),
     Effect.provideService(EffectOutbox.EffectOutboxV2, outbox),

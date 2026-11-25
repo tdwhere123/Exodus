@@ -33,7 +33,12 @@ import * as ThreadTitleRegenerationService from "../reactions/ThreadTitleRegener
 import * as ThreadManagementService from "../threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
 import { continueRestartedRun } from "../reactions/RestartContinuation.ts";
-import { dispatchExodusEffect, workerAnswerCommand } from "../../exodus/effects/DispatchEffect.ts";
+import {
+  dispatchExodusEffect,
+  isRoomDeliveryMessage,
+  workerAnswerCommand,
+} from "../../exodus/effects/DispatchEffect.ts";
+import { makeRoomDeliveryDispatcher } from "../../exodus/rooms/delivery/roomDeliveryControl.ts";
 import { RuntimeRequestActor } from "../commands/thread/runtimeRequests.ts";
 import { WorkReconciler } from "../../exodus/work/workReconciler.ts";
 import { reconcileInterruptedSteers } from "./EffectWorkerSteerClear.ts";
@@ -56,6 +61,8 @@ const mapEffectFailure = (effect: EffectOutbox.OrchestrationEffectV2) => (cause:
     effectType: effect.request.type,
     cause,
   });
+
+const EFFECT_TIMEOUT = Duration.seconds(30);
 
 /**
  * Do not apply this to `provider-turn.restart`: that compound effect also runs
@@ -122,6 +129,7 @@ export const layerExecutor = Layer.effect(
     );
     const settings = yield* ServerSettings.ServerSettingsService;
     const worker = Option.getOrUndefined(yield* Effect.serviceOption(WorkReconciler));
+    const dispatchRoom = yield* makeRoomDeliveryDispatcher(threads.dispatch, EFFECT_TIMEOUT);
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -672,16 +680,7 @@ export const layerExecutor = Layer.effect(
               yield* resourceCleanup.cleanupAttachments(
                 request.attachmentIds.filter((id) => !referenced.has(id)),
               );
-            }).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
-            );
+            }).pipe(Effect.mapError(mapEffectFailure(effect)));
           }
           case "thread-title.generate":
             return threadTitleRegeneration
@@ -705,6 +704,7 @@ export const layerExecutor = Layer.effect(
               { ...effect, request: effect.request },
               threads.dispatch,
               worker?.dispatch,
+              dispatchRoom,
               willRetry,
             ).pipe(Effect.mapError(mapEffectFailure(effect)));
           case "exodus.worker.answer":
@@ -731,23 +731,22 @@ export const layerExecutor = Layer.effect(
 
 // A running effect blocks its lane on this thread. Bound these calls so a hung operation
 // reaches the normal retry/fail path instead of holding its lease indefinitely.
-const BOUNDED_EFFECT_TIMEOUT = Duration.seconds(30);
-
 const boundExecution =
   (effect: EffectOutbox.OrchestrationEffectV2) =>
   (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
     effect.request.type === "delegated-tasks.stop" ||
-    effect.request.type === "exodus.native.dispatch" ||
+    (effect.request.type === "exodus.native.dispatch" &&
+      !isRoomDeliveryMessage(effect.request.message.messageId)) ||
     effect.request.type === "exodus.worker.answer"
       ? execution.pipe(
           Effect.timeoutOrElse({
-            duration: BOUNDED_EFFECT_TIMEOUT,
+            duration: EFFECT_TIMEOUT,
             orElse: () =>
               Effect.fail(
                 new OrchestrationEffectExecutionError({
                   effectId: effect.id,
                   effectType: effect.request.type,
-                  cause: `Timed out after ${Duration.format(BOUNDED_EFFECT_TIMEOUT)}.`,
+                  cause: `Timed out after ${Duration.format(EFFECT_TIMEOUT)}.`,
                 }),
               ),
           }),

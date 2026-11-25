@@ -2,7 +2,7 @@ import {
   type CommandEnvelope,
   type CommandError,
   type CommandReceipt,
-  RemoveRoomMemberPayload,
+  RemoveRoomMemberResult,
   RoomRemoveMemberCommand,
   WorkUserCommands,
 } from "@exodus/contracts/exodus";
@@ -39,7 +39,7 @@ import { WorkService } from "../work/workService.ts";
 import { CommandAdmission } from "./CommandAdmission.ts";
 
 const workCommands = new Set<string>(WorkUserCommands);
-const decodeRemoveRoomMember = Schema.decodeUnknownOption(RemoveRoomMemberPayload);
+const decodeRemovedRoomMember = Schema.decodeUnknownEffect(RemoveRoomMemberResult);
 
 type CommandHandler = (
   envelope: CommandEnvelope,
@@ -89,10 +89,10 @@ const mapRoomDispatchError = (
   error: CommandError | RoomRoutingError | { readonly _tag: "SqlError" },
 ): CommandError => {
   if (error._tag === "SqlError") return { _tag: "internal_fault" } as const;
-  if (
-    error._tag === "room_coordinator_unavailable" ||
-    error._tag === "room_recipient_unavailable"
-  ) {
+  if (error._tag === "room_coordinator_unavailable") {
+    return { _tag: "target_invalidated", detail: error };
+  }
+  if (error._tag === "room_recipient_unavailable") {
     return { _tag: "target_invalidated" } as const;
   }
   return error;
@@ -209,32 +209,30 @@ const dispatchRoomDeliveryWithRuntime = (
 
 const interruptRemovedMemberWithRuntime = Effect.fn(
   "ExodusCommandDispatch.interruptRemovedRoomMember",
-)(function* (roomRuntime: CapturedRoomRuntime, envelope: CommandEnvelope) {
-  if (roomRuntime.sql === undefined) return;
-  const payload = decodeRemoveRoomMember(envelope.payload);
-  if (Option.isNone(payload)) return;
+)(function* (
+  roomRuntime: CapturedRoomRuntime,
+  receipt: CommandReceipt & { outcome: { kind: "success" } },
+) {
+  const result = yield* decodeRemovedRoomMember(receipt.outcome.value).pipe(
+    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+  );
+  if (result.invalidatedBindingIds.length === 0) return;
   const { threads, events, sql } = roomRuntime;
-  const interrupt = interruptRemovedMemberReplies({
-    roomId: payload.value.roomId,
-    botId: payload.value.botId,
-    requestId: envelope.requestId,
+  if (sql === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
+  const cleanup = interruptRemovedMemberReplies({
+    roomId: result.room.roomId,
+    botId: result.member.botId,
+    bindingIds: result.invalidatedBindingIds,
+    requestId: receipt.requestId,
     ...(threads === undefined
       ? {}
       : { stopRun: (target) => dispatchStopForRemovedMember(threads, sql, target) }),
   }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   yield* (
     events === undefined
-      ? interrupt
-      : interrupt.pipe(Effect.provideService(OrchestrationEventStore, events))
-  ).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Failed to interrupt active replies for removed Room member", {
-        roomId: payload.value.roomId,
-        botId: payload.value.botId,
-        cause,
-      }),
-    ),
-  );
+      ? cleanup
+      : cleanup.pipe(Effect.provideService(OrchestrationEventStore, events))
+  ).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
 });
 
 export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(function* () {
@@ -272,7 +270,10 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
         Effect.suspend(() => handler(envelope)),
       );
       if (envelope.command === RoomRemoveMemberCommand && receipt.outcome.kind === "success") {
-        yield* interruptRemovedMemberWithRuntime(roomRuntime, envelope);
+        yield* interruptRemovedMemberWithRuntime(roomRuntime, {
+          ...receipt,
+          outcome: receipt.outcome,
+        });
       }
       return receipt;
     }

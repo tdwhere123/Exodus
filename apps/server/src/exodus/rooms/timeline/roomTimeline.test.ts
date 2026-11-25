@@ -473,7 +473,7 @@ it.effect(
       // Remove Alpha via RoomStore + interruptRemovedMemberRepliesInTx in one atomic transaction.
       const interrupted = yield* sql.withTransaction(
         Effect.gen(function* () {
-          yield* RoomStore.removeRoomMemberInTx({
+          const removed = yield* RoomStore.removeRoomMemberInTx({
             roomId: room.roomId,
             botId: BOT_ALPHA,
             expectedRevision: room.revision,
@@ -481,10 +481,10 @@ it.effect(
           return yield* interruptRemovedMemberRepliesInTx({
             roomId: room.roomId,
             botId: BOT_ALPHA,
+            bindingIds: removed.result.invalidatedBindingIds,
           });
         }),
       );
-      assert.isTrue(interrupted.found);
       assert.lengthOf(interrupted.interruptedMessages, 1);
       assert.equal(interrupted.interruptedMessages[0]?.seq, 4);
       assert.equal(interrupted.interruptedMessages[0]?.publicationStatus, "interrupted");
@@ -494,6 +494,7 @@ it.effect(
         [
           [delAlphaAccepted, "cancelled"],
           [delAlphaNative, "cancelled"],
+          [delAlphaUnknown, "cancelled"],
         ],
       );
 
@@ -507,7 +508,6 @@ it.effect(
       expect(stoppedTargets).toEqual([
         {
           roomId: room.roomId,
-          conversationId,
           botId: BOT_ALPHA,
           bindingId: bindAlpha,
           threadId: threadAlpha,
@@ -518,7 +518,7 @@ it.effect(
         },
       ]);
 
-      // Unknown delivery and Beta's delivery stay untouched; Beta's binding remains valid.
+      // Beta's delivery and binding stay active.
       const deliveryStatuses = yield* sql<{
         readonly deliveryId: string;
         readonly status: string;
@@ -529,7 +529,7 @@ it.effect(
       expect(deliveryStatuses).toEqual([
         { deliveryId: delAlphaAccepted, status: "cancelled" },
         { deliveryId: delAlphaNative, status: "cancelled" },
-        { deliveryId: delAlphaUnknown, status: "unknown" },
+        { deliveryId: delAlphaUnknown, status: "cancelled" },
         { deliveryId: delBetaAccepted, status: "accepted" },
       ]);
 
@@ -632,21 +632,19 @@ it.effect(
       assert(freshBegin.kind === "published" && freshBegin.created);
       assert.equal(freshBegin.message.seq, 5);
 
-      // Standalone interruptRemovedMemberReplies also invalidates bindings & invokes stopRun.
+      // Replaying the original interruption cannot touch the new binding's reply.
       const standaloneStops: Array<RemovedMemberRunTarget> = [];
       const standalone = yield* interruptRemovedMemberReplies({
         roomId: room.roomId,
         botId: BOT_ALPHA,
+        bindingIds: [bindAlpha],
         stopRun: (target) =>
           Effect.sync(() => {
             standaloneStops.push(target);
           }),
       });
-      assert.lengthOf(standalone.invalidatedBindings, 1);
-      assert.equal(standalone.invalidatedBindings[0]?.bindingId, bindAlphaGen2);
-      assert.lengthOf(standalone.interruptedMessages, 1);
-      assert.equal(standalone.interruptedMessages[0]?.seq, 5);
-      assert.lengthOf(standaloneStops, 2);
+      assert.lengthOf(standalone.interruptedMessages, 0);
+      assert.isTrue(standaloneStops.every((target) => target.bindingId === bindAlpha));
 
       // interruptFailedRoomReply marks a Run's publishing reply as interrupted while keeping seq/body.
       const betaReply = yield* beginRoomReply({
@@ -772,15 +770,14 @@ it.effect(
       });
       expect(pagedOlder.map((m) => m.seq)).toEqual([2, 3]);
 
-      // LLM context selection for Beta strictly excludes msg2 (interrupted), msg4 (publishing), msg5 (deleted),
-      // even when msg2 is directly referenced by replyToMessageId, citedMessageIds, and citedSourceIds!
+      // Explicit citations and reply links cannot include interrupted or deleted messages.
       const contextHistory = yield* selectOfficialRoomHistoryForContext({
         roomId: room.roomId,
         beforeSeq: 6,
         excludeMessageId: msg6,
         replyToMessageId: msg2,
         citedMessageIds: [msg2, msg5],
-        citedSourceIds: [s2.sourceId, s5.sourceId],
+        citedSources: [s2, s5].map(({ sourceId }) => ({ sourceId, revision: Revision.make(1) })),
         recentLimit: 10,
         maxReplyChainDepth: 8,
       });
@@ -837,7 +834,7 @@ it.effect(
         ({ message, source }) => ({ message, source }),
       );
       const citedOnly = selectOfficialRoomHistoryEntries(pureRecords, {
-        citedSourceIds: [s1.sourceId],
+        citedSources: [{ sourceId: s1.sourceId, revision: Revision.make(1) }],
         recentLimit: 0,
       });
       expect(citedOnly.items.map((item) => item.message.messageId)).toEqual([msg1]);

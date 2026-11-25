@@ -300,7 +300,7 @@ it.live.each(crashWindows)("recovers a real SIGKILL %s", (phase) =>
         });
         const forNextRecipient = yield* selectOfficialRoomHistoryForContext({
           roomId,
-          citedSourceIds: [partial!.sourceId],
+          citedSources: [partial!],
           replyToMessageId: partial!.messageId,
         });
         assert.deepEqual(

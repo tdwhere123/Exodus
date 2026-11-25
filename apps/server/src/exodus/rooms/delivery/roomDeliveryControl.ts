@@ -18,6 +18,7 @@ import {
   type SourceId,
 } from "@exodus/contracts/exodus";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -27,6 +28,7 @@ import { OrchestrationEventStore } from "../../../persistence/OrchestrationEvent
 import {
   type ExodusDispatchEffect,
   dispatchNative,
+  isRoomDeliveryMessage,
   nativeCommandReferences,
 } from "../../effects/DispatchEffect.ts";
 import {
@@ -400,10 +402,6 @@ const appendDeliveryProjection = Effect.fn("RoomDelivery.appendProjection")(func
   ]);
 });
 
-export function isRoomDeliveryMessage(messageId: NativeMessageId): boolean {
-  return messageId.startsWith("room-delivery:");
-}
-
 const decodeQueuePause = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -449,6 +447,7 @@ const withHeldQueueResumeIfPaused = Effect.fn("RoomDelivery.withHeldQueueResume"
 export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function* <E, R>(
   effect: { id: string; threadId: ThreadId; request: ExodusDispatchEffect },
   native: Parameters<typeof dispatchNative<E, R>>[0],
+  timeout: Duration.Input,
 ) {
   const commandId = CommandId.make(effect.request.message.messageId);
   const delivery = yield* readRoomDelivery({ commandId });
@@ -461,14 +460,37 @@ export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function*
   const references = nativeCommandReferences(effect);
   const actual = yield* readRoomNativeCommandId(delivery);
   if (actual === undefined || actual !== references.at(-1)?.commandId) return;
-  if ((yield* recordDispatchStatus(commandId, "claim")) !== "dispatch") return;
-  const dispatchEffect = yield* withHeldQueueResumeIfPaused(effect);
   // Native receipts determine the outcome even when a response was lost. Never let the
   // generic dispatch retry loop re-submit an uncertain Room attempt.
   yield* Effect.uninterruptibleMask((restore) =>
-    restore(dispatchNative(native, dispatchEffect)).pipe(
-      Effect.result,
-      Effect.ensuring(recordDispatchStatus(commandId, "settle").pipe(Effect.orDie)),
-    ),
+    Effect.gen(function* () {
+      if ((yield* recordDispatchStatus(commandId, "claim")) !== "dispatch") return;
+      yield* restore(
+        withHeldQueueResumeIfPaused(effect).pipe(
+          Effect.flatMap((dispatchEffect) => dispatchNative(native, dispatchEffect)),
+          Effect.timeout(timeout),
+          Effect.result,
+        ),
+      ).pipe(Effect.ensuring(recordDispatchStatus(commandId, "settle").pipe(Effect.orDie)));
+    }),
   );
+});
+
+export const makeRoomDeliveryDispatcher = Effect.fn("RoomDelivery.makeDispatcher")(function* <E>(
+  native: Parameters<typeof dispatchNative<E, never>>[0],
+  timeout: Duration.Input,
+) {
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  const events = Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationEventStore));
+  return Effect.fn("RoomDelivery.dispatchClaimed")(function* (
+    effect: Parameters<typeof dispatchRoomDelivery>[0],
+  ) {
+    if (sql === undefined || events === undefined) {
+      return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
+    }
+    yield* dispatchRoomDelivery(effect, native, timeout).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(OrchestrationEventStore, events),
+    );
+  });
 });

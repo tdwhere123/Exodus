@@ -416,6 +416,64 @@ it.effect(
       });
       expect(mainRefs).toEqual([]);
 
+      yield* sql`
+        UPDATE exodus_room_messages SET revision = 2, body_text = 'Replacement at revision two'
+        WHERE message_id = ${committedUserMsg}
+      `;
+      yield* sql`
+        UPDATE exodus_source_refs SET revision = 2, digest = 'revision-two'
+        WHERE source_id = ${committedSource}
+      `;
+      yield* sql`
+        UPDATE exodus_room_messages SET mentions_json = ${JSON.stringify([
+          {
+            kind: "resource",
+            resourceKind: "source",
+            sourceRef: { sourceId: committedSource, revision: 1 },
+          },
+        ])} WHERE message_id = ${triggerMsg}
+      `;
+      const cited = yield* provider.readTurnReferences({
+        snapshot: betaSnapshot,
+        threadId: betaBinding.threadId,
+        userMessageId: NativeMessageId.make(triggerCmdId),
+      });
+      expect(cited.filter(({ source }) => source.sourceId === committedSource)).toMatchObject([
+        { source: { revision: 1 }, text: "" },
+      ]);
+      const staleAssembly = yield* assembler.assemble({
+        caller: {
+          bindingId: betaBinding.bindingId,
+          conversationId: room.conversationId,
+          botId: BOT_BETA,
+          kind: "room_member",
+          generation: ONE,
+          projectId: null,
+          threadId: betaBinding.threadId,
+        },
+        personaVersionRefs: persona.personaVersionRefs,
+        capabilities: { allowedToolIds: [] },
+        budget: {
+          totalBudget: 50_000,
+          reservedOutputBudget: 4_000,
+          maxPersonaDocumentChars: 4_000,
+          maxStableSectionBudget: 16_000,
+        },
+        current: { author: { kind: "user" }, text: "Read the cited revision" },
+        references: cited,
+      });
+      expect(staleAssembly.evidence.excludedMaterials).toContainEqual(
+        expect.objectContaining({
+          sourceId: committedSource,
+          revision: 1,
+          reason: "revision_mismatch",
+        }),
+      );
+      expect(staleAssembly).toMatchObject({
+        kind: "prepared",
+        dynamicContext: expect.not.stringContaining("Replacement at revision two"),
+      });
+
       // Cross-room outsider member in another Room is denied access to Room 1's SourceRefs.
       const otherRoom = yield* (yield* RoomCrudService.RoomCrudService).createRoom({
         name: "Other Room",
@@ -461,4 +519,21 @@ it.effect(
         expect(outsiderAssembled.dynamicContext).not.toContain("Initial Room decision");
       }
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("propagates a Room history query fault to the turn caller", () =>
+  Effect.gen(function* () {
+    const { betaBinding } = yield* seedFixtures;
+    const sql = yield* SqlClient.SqlClient;
+    const provider = yield* RoomContextProvider;
+    yield* sql`ALTER TABLE exodus_room_messages RENAME TO unavailable_room_messages`;
+    const failure = yield* Effect.flip(
+      provider.readTurnReferences({
+        snapshot: { bindingId: betaBinding.bindingId, bindingGeneration: ONE } as never,
+        threadId: betaBinding.threadId,
+        userMessageId: NativeMessageId.make("fixture-trigger"),
+      }),
+    );
+    expect(failure).toEqual({ _tag: "internal_fault" });
+  }).pipe(Effect.provide(testLayer)),
 );

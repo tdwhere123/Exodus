@@ -1,15 +1,27 @@
 import { assert, it } from "@effect/vitest";
-import { RunId } from "@exodus/contracts";
+import { MessageId, RunId } from "@exodus/contracts";
+import { Revision } from "@exodus/contracts/exodus";
 import type { CommandId } from "@exodus/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { startEffectWorkerWithRelay } from "../../../host/startup/serverRuntimeStartup.ts";
 import { EffectOutboxV2 } from "../../../orchestration-v2/journal/EffectOutbox.ts";
+import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
 import { admitRoomMessage } from "../admission/roomAdmission.ts";
 import { readRoomDelivery } from "../delivery/roomDeliveryControl.ts";
-import { listRoomTimelineMessages } from "../timeline/roomHistoryQuery.ts";
+import { removeRoomMemberInTx } from "../crud/roomStore.ts";
+import * as RoomEventObserver from "../runtime/roomEventObserver.ts";
+import {
+  listRoomTimelineMessages,
+  selectOfficialRoomHistoryForContext,
+} from "../timeline/roomHistoryQuery.ts";
 import { beginRoomReply } from "../timeline/roomReplyPublisher.ts";
 import { RoomRecoveryService, reconcileRoomRecoveries } from "./roomRecoveryService.ts";
 import {
@@ -141,4 +153,242 @@ it.live(
         );
       }).pipe(Effect.provide(recoveryLayer(directory)));
     }),
+);
+
+it.effect("settles a timed-out native Room effect as unknown without resubmitting it", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      yield* admitRoomMessage(roomSend(roomId));
+      const entered = yield* Deferred.make<void>();
+      const worker = yield* runRoomEffect({
+        beforeNative: (command) =>
+          command.type === "message.dispatch"
+            ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
+            : Effect.void,
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(entered);
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ commandId: CommandId }>`
+        SELECT command_id AS commandId FROM exodus_recipient_deliveries WHERE recipient_bot_id = ${cedar}
+      `;
+      assert.equal((yield* readRoomDelivery(row!))?.status, "dispatching");
+      yield* TestClock.adjust("31 seconds");
+      assert.isTrue(yield* Fiber.join(worker));
+      assert.include(yield* readRoomDelivery(row!), {
+        status: "unknown",
+        errorCode: "native_outcome_unknown",
+      });
+      assert.deepEqual(
+        yield* sql`
+          SELECT status, attempt_count AS attempts FROM orchestration_v2_effect_outbox
+          WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
+        `,
+        [{ status: "succeeded", attempts: 1 }],
+      );
+    }).pipe(Effect.provide(recoveryLayer(directory)));
+  }),
+);
+
+it.live("skips native dispatch when the claimed Room delivery belongs to a removed member", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      yield* admitRoomMessage(roomSend(roomId));
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql.withTransaction(
+        removeRoomMemberInTx({
+          roomId,
+          botId: cedar,
+          successorCoordinatorBotId: birch,
+          expectedRevision: Revision.make(1),
+        }),
+      );
+      yield* (yield* RoomRecoveryService).reconcile({ roomId });
+      assert.isTrue(
+        yield* runRoomEffect({
+          beforeNative: () => Effect.die("A cancelled Room delivery reached the native dispatcher"),
+        }),
+      );
+      assert.deepEqual(
+        yield* sql`
+          SELECT delivery.status, effect.status AS effectStatus
+          FROM exodus_recipient_deliveries AS delivery
+          JOIN orchestration_v2_effect_outbox AS effect
+            ON json_extract(effect.payload_json, '$.message.messageId') = delivery.command_id
+          WHERE delivery.recipient_bot_id = ${cedar}
+        `,
+        [{ status: "cancelled", effectStatus: "succeeded" }],
+      );
+    }).pipe(Effect.provide(recoveryLayer(directory)));
+  }),
+);
+
+it.live("runtime startup reconciles a durable native acceptance before the worker runs", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      yield* admitRoomMessage(roomSend(roomId));
+      assert.isTrue(yield* runRoomEffect());
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ commandId: CommandId }>`
+        SELECT command_id AS commandId FROM exodus_recipient_deliveries WHERE recipient_bot_id = ${cedar}
+      `;
+      const beforeRestart = yield* readRoomDelivery(row!);
+      assert.isNotNull(beforeRestart?.nativeRunId);
+      yield* sql`
+        UPDATE exodus_recipient_deliveries SET status = 'accepted', native_run_id = NULL, native_thread_id = NULL
+        WHERE command_id = ${row!.commandId}
+      `;
+      yield* sql`
+        UPDATE orchestration_v2_effect_outbox SET status = 'running', lease_owner = 'lost-worker', completed_at = NULL
+        WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
+      `;
+      const started = yield* Deferred.make<void>();
+      const workerFiberRef = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
+      yield* startEffectWorkerWithRelay({
+        workerFiberRef,
+        startRelay: Effect.void,
+        runWorker: Effect.gen(function* () {
+          assert.include(yield* readRoomDelivery(row!), {
+            status: "native_accepted",
+            nativeRunId: beforeRestart!.nativeRunId,
+          });
+          const [effect] = yield* sql<{ status: string }>`
+            SELECT status FROM orchestration_v2_effect_outbox
+            WHERE json_extract(payload_json, '$.message.messageId') = ${row!.commandId}
+          `;
+          assert.equal(effect?.status, "succeeded");
+          yield* Deferred.succeed(started, undefined);
+        }).pipe(Effect.orDie),
+      });
+      yield* Deferred.await(started).pipe(Effect.timeout("5 seconds"));
+    }).pipe(Effect.provide(recoveryLayer(directory)));
+  }),
+);
+
+it.live(
+  "publishes each native assistant block after observer downtime in Room sequence order",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* makeRecoveryDirectory;
+      yield* Effect.gen(function* () {
+        const roomId = yield* seedRoom();
+        yield* admitRoomMessage(roomSend(roomId));
+        assert.isTrue(yield* runRoomEffect());
+        const sql = yield* SqlClient.SqlClient;
+        const [row] = yield* sql<{ commandId: CommandId }>`
+        SELECT command_id AS commandId FROM exodus_recipient_deliveries WHERE recipient_bot_id = ${cedar}
+      `;
+        const delivery = (yield* readRoomDelivery(row!))!;
+        const blocks = [
+          "First complete block",
+          "Second complete block",
+          "Block committed while offline",
+        ];
+        const now = delivery.updatedAt;
+        for (const [index, text] of blocks.entries()) {
+          const nativeMessageId = MessageId.make(`assistant-block-${index}`);
+          if (index < 2) {
+            const begun = yield* beginRoomReply({
+              roomId,
+              botId: cedar,
+              bindingId: delivery.bindingId,
+              bindingGeneration: delivery.frozenInput.bindingGeneration,
+              nativeThreadId: delivery.threadId,
+              nativeRunId: delivery.nativeRunId!,
+              nativeMessageId,
+              bodyText: `Partial block ${index}`,
+            });
+            assert.equal(begun.kind, "published");
+          }
+          yield* sql`
+          INSERT INTO orchestration_v2_projection_messages
+            (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+          VALUES (${nativeMessageId}, ${delivery.threadId}, ${delivery.nativeRunId}, 'assistant', 0,
+            ${now}, ${now}, json_object('text', ${text}))
+        `;
+        }
+        yield* sql`
+        UPDATE orchestration_v2_projection_runs SET status = 'completed'
+        WHERE run_id = ${delivery.nativeRunId}
+      `;
+        const events = yield* OrchestrationEventStore;
+        const subscription = yield* events.subscribeExodusCommits;
+        yield* Layer.build(RoomEventObserver.layer);
+        yield* Effect.gen(function* () {
+          while (
+            (yield* listRoomTimelineMessages({ roomId })).filter(
+              (message) =>
+                message.author.kind === "bot" && message.publicationStatus === "committed",
+            ).length < blocks.length
+          ) {
+            yield* PubSub.take(subscription.commits);
+          }
+        }).pipe(Effect.timeout("5 seconds"));
+        const history = yield* selectOfficialRoomHistoryForContext({ roomId });
+        assert.deepEqual(
+          history.references.slice(1).map(({ text }) => text),
+          blocks,
+        );
+        assert.deepEqual(
+          history.items.slice(1).map(({ message }) => message.seq),
+          [2, 3, 4],
+        );
+      }).pipe(Effect.provide(recoveryLayer(directory)));
+    }),
+);
+
+it.live("recovers reply and run interruption after removal commits before cleanup", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      yield* admitRoomMessage(roomSend(roomId));
+      yield* runRoomEffect();
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ commandId: CommandId }>`
+        SELECT command_id AS commandId FROM exodus_recipient_deliveries WHERE recipient_bot_id = ${cedar}
+      `;
+      const delivery = (yield* readRoomDelivery(row!))!;
+      assert.isString(delivery.nativeRunId);
+      const partial = yield* beginRoomReply({
+        roomId,
+        botId: cedar,
+        bindingId: delivery.bindingId,
+        bindingGeneration: delivery.frozenInput.bindingGeneration,
+        nativeThreadId: delivery.threadId,
+        nativeRunId: delivery.nativeRunId!,
+        nativeMessageId: MessageId.make("interrupted-after-removal"),
+        bodyText: "Durable partial from the old binding",
+      });
+      assert.equal(partial.kind, "published");
+      yield* sql.withTransaction(
+        removeRoomMemberInTx({
+          roomId,
+          botId: cedar,
+          successorCoordinatorBotId: birch,
+          expectedRevision: Revision.make(1),
+        }),
+      );
+
+      const result = yield* (yield* RoomRecoveryService).reconcile({ processLost: true });
+      assert.equal(result.repliesInterrupted, 1);
+      assert.equal((yield* readRoomDelivery(row!))?.status, "cancelled");
+      assert.include((yield* listRoomTimelineMessages({ roomId }))[1], {
+        publicationStatus: "interrupted",
+        bodyText: "Durable partial from the old binding",
+      });
+      assert.deepEqual(
+        yield* sql`
+          SELECT status FROM orchestration_command_receipts
+          WHERE command_id LIKE 'room-member-remove:%' AND instr(command_id, ${delivery.nativeRunId}) > 0
+        `,
+        [{ status: "accepted" }],
+      );
+    }).pipe(Effect.provide(recoveryLayer(directory)));
+  }),
 );
