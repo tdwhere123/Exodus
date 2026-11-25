@@ -27,14 +27,11 @@ import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
 import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
 import { ManagedProjectFolders } from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
-import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
-import * as ProviderRegistry from "../../provider/registry/ProviderRegistry.ts";
 import { makeCommandDispatch } from "../admission/CommandDispatch.ts";
 import * as BotService from "../bots/BotService.ts";
 import { discoveredSkillsFromProviders } from "../bots/botSkills.ts";
-import { layer as mainServiceLayer, MainService } from "../main/MainService.ts";
+import { MainService } from "../main/MainService.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
-import { layer as runtimeAdapterLayer } from "../runtime/ExodusRuntimeAdapter.ts";
 import { listExecutionAdoptions } from "../runtime/executionAdoption.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
 import {
@@ -132,22 +129,8 @@ const makeRuntimeLayer = (
   provider: ServerProvider,
   catalog: ReadonlyArray<CatalogSkill>,
 ) =>
-  Layer.mergeAll(BotService.layer, mainServiceLayer).pipe(
-    Layer.provideMerge(runtimeAdapterLayer),
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed([provider]),
-        }),
-        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-          getInstance: (id) => Effect.succeed(id === pi.instanceId ? pi.instance : undefined),
-          listInstances: Effect.succeed([pi.instance]),
-        }),
-      ),
-    ),
-    Layer.provideMerge(
-      productionPiLayer(pi).pipe(Layer.provide(Layer.succeed(ExecutionSkillCatalog, catalog))),
-    ),
+  productionPiLayer(pi, { provider }).pipe(
+    Layer.provide(Layer.succeed(ExecutionSkillCatalog, catalog)),
   );
 
 const awaitQueuedRun = Effect.fn("MainFrozenQueue.awaitQueuedRun")(function* (

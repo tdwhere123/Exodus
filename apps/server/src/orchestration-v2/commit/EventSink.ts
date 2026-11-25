@@ -29,12 +29,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { associateExecutionRun } from "../../exodus/runtime/executionSnapshots.ts";
 import { invalidatePromotedScratchBindings } from "../../exodus/authorization/scratchBindingPromotion.ts";
-
+import { updateMainUserMessageSource } from "../../exodus/sources/mainMessageSources.ts";
 import { replayAndBufferProjectedLiveEvents } from "../live/LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "../history/WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "../live/RunMetrics.ts";
-
 import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as EventStore from "../journal/EventStore.ts";
@@ -453,9 +452,10 @@ const layerBase: Layer.Layer<
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
-        yield* Effect.forEach(storedEvents, (stored) => projectionStore.apply(stored.event), {
-          concurrency: 1,
-        });
+        for (const { event } of storedEvents) {
+          yield* projectionStore.apply(event);
+          yield* updateMainUserMessageSource(sql, event);
+        }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
           const batch = yield* CurrentProviderBatch;

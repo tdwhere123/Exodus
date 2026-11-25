@@ -44,6 +44,13 @@ interface Candidate<Category extends DynamicSection = DynamicSection> {
 }
 
 export function renderCurrent(category: CurrentSection, material: ContextBody) {
+  if (material.source?.author.kind === "user") {
+    const attribution = JSON.stringify({
+      author: material.source.author,
+      source: sourceIdentity(material.source),
+    });
+    return renderSection(category, `${attribution}\n\n${material.text}`);
+  }
   const body =
     material.source === undefined && material.author.kind === "user"
       ? material.text

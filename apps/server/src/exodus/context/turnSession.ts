@@ -1,5 +1,5 @@
 import { hasLeadingProviderCommand, withMessageSenderNote, type ThreadId } from "@exodus/contracts";
-import type { ExecutionSnapshot } from "@exodus/contracts/exodus";
+import type { BotId, ExecutionSnapshot } from "@exodus/contracts/exodus";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,6 +7,8 @@ import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
+import { mainMessageDigest, mainMessageSourceId } from "../sources/mainMessageSources.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
 import { persistContextEvidence, settlePreparedContextEvidence } from "./contextEvidence.ts";
@@ -38,13 +40,36 @@ function currentRequest(message: TurnInput["message"]) {
   return {
     author: {
       kind:
-        message.createdBy === "user" && message.scheduledTaskId === undefined
+        message.createdBy === "user" &&
+        message.scheduledTaskId === undefined &&
+        message.senderThreadId === undefined &&
+        message.linkedSender === undefined
           ? ("user" as const)
           : ("system" as const),
     },
     text: sender === "" ? message.text : `${sender}\n\n${message.text}`,
   };
 }
+
+const readMainUserMessageSource = Effect.fn("ExodusTurnContext.readMainMessageSource")(function* (
+  botId: BotId,
+  turn: TurnInput | SteerInput,
+) {
+  const { messageId, text } = turn.message;
+  const source = yield* lookupFormalSource(mainMessageSourceId(messageId));
+  return source !== undefined &&
+    source.deletedAt === null &&
+    source.publicationStatus === "committed" &&
+    source.author.kind === "user" &&
+    source.owner.kind === "bot_private" &&
+    source.owner.botId === botId &&
+    source.locator.kind === "thread_message" &&
+    source.locator.threadId === turn.threadId &&
+    source.locator.messageId === messageId &&
+    source.digest === mainMessageDigest(text)
+    ? source
+    : undefined;
+});
 
 const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(function* (
   services: TurnServices,
@@ -53,8 +78,8 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
   references: ReadonlyArray<ContextReferenceMaterial>,
   budget?: ContextBudget,
 ) {
-  const { assembler, authorization } = services;
-  if (assembler === undefined || authorization === undefined) {
+  const { assembler, authorization, sql } = services;
+  if (assembler === undefined || authorization === undefined || sql === undefined) {
     return yield* new ExodusTurnPrepareError({ reason: "services_unavailable" });
   }
   const caller = yield* authorization.readLiveCallerByThread(turn.threadId);
@@ -76,11 +101,18 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
   if (authorized.decision !== "allow") {
     return yield* new ExodusTurnPrepareError({ reason: authorized.reason });
   }
+  const message = currentRequest(turn.message);
+  const source =
+    caller.kind === "bot_main" && message.author.kind === "user"
+      ? yield* readMainUserMessageSource(caller.botId, turn).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )
+      : undefined;
   return yield* assembleExodusTurn({
     caller,
     personaVersionRefs: snapshot.personaVersionRefs,
     allowedToolIds: snapshot.allowedToolIds,
-    current: currentRequest(turn.message),
+    current: source === undefined ? message : { text: message.text, source },
     references,
     ...(budget === undefined ? {} : { budget }),
   }).pipe(Effect.provideService(ContextAssembler, assembler));

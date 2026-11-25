@@ -374,6 +374,15 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
 
   const priorRows = yield* readBatchItems(input.batchRequestId);
   const priorByKey = new Map(priorRows.map((row) => [row.itemKey, row]));
+  if (
+    input.retryFailedOnly === true &&
+    input.items.some(({ itemKey }) => !priorByKey.has(itemKey))
+  ) {
+    return yield* Effect.fail({
+      _tag: "request_conflict",
+      requestId: input.batchRequestId,
+    } as const);
+  }
   let nextIndex = priorRows.reduce((max, row) => Math.max(max, row.itemIndex + 1), 0);
   const reusedKeys = new Set(
     priorRows.filter((row) => row.status === "succeeded").map((row) => row.itemKey),

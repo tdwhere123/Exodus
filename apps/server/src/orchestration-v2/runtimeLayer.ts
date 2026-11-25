@@ -2,9 +2,12 @@ import * as WorktreeBranchSync from "./threads/WorktreeBranchSync.ts";
 import * as CommandAdmission from "../exodus/admission/CommandAdmission.ts";
 import * as CommandDispatch from "../exodus/admission/CommandDispatch.ts";
 import * as SourceAuthorization from "../exodus/authorization/SourceAuthorization.ts";
+import * as BotService from "../exodus/bots/BotService.ts";
 import * as ContextAssembler from "../exodus/context/ContextAssembler.ts";
 import * as PersonaLoader from "../exodus/context/personaLoader.ts";
+import * as MainService from "../exodus/main/MainService.ts";
 import * as PersonaDocuments from "../exodus/persona/PersonaDocuments.ts";
+import * as ExodusRuntimeAdapter from "../exodus/runtime/ExodusRuntimeAdapter.ts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as UsageLimitRecoveryWorker from "./reactions/UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -384,10 +387,35 @@ export const layer = Layer.mergeAll(
   layerProjectionMaintenanceProvided,
 );
 
+const layerCommandAdmission = CommandAdmission.layer.pipe(
+  Layer.provide(layerStores),
+  Layer.provide(layerPersonaDocuments),
+);
+const layerCommandHandlers = CommandDispatch.layerCommandHandlers.pipe(
+  Layer.provide(layerPersonaDocuments),
+);
+const layerExodusMain = MainService.layer.pipe(
+  Layer.provideMerge(
+    ExodusRuntimeAdapter.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          layerThreadManagementProvided,
+          layerRuntimePolicyProvided,
+          layerWorkspaceFoldersProvided,
+          ProjectStore.layer,
+        ),
+      ),
+    ),
+  ),
+  Layer.provide(Layer.merge(layerCommandAdmission, layerCommandHandlers)),
+);
+
 export const layerProduction = Layer.mergeAll(
-  CommandAdmission.layer.pipe(Layer.provide(layerStores), Layer.provide(layerPersonaDocuments)),
+  layerCommandAdmission,
   layerPersonaDocuments,
-  CommandDispatch.layerCommandHandlers.pipe(Layer.provide(layerPersonaDocuments)),
+  layerCommandHandlers,
+  layerExodusMain,
+  BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),

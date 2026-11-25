@@ -12,6 +12,7 @@ import {
   type Bot,
   type CommandEnvelope,
   type ConversationId,
+  CreateBotsToolName,
   DEFAULT_NO_PROJECT_TOOL_IDS,
   type ExecutionSnapshot,
   ExecutionSnapshotId,
@@ -47,18 +48,18 @@ import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
 import * as WorkspaceFoldersModule from "../../workspace/WorkspaceFolders.ts";
 import type { CommandAdmission } from "../admission/CommandAdmission.ts";
 import { evaluateBotModelReadiness } from "../bots/botModelReadiness.ts";
-import {
-  discoveredSkillsFromProviders,
-  readBotSkillConfigs,
-  resolveBotSkills,
-} from "../bots/botSkills.ts";
+import { readBotSkillConfigs, resolveBotSkills } from "../bots/botSkills.ts";
 import { readBotById } from "../bots/botStore.ts";
 import {
   executionDispatchSelection,
   resolveExecutionWorkspace,
 } from "../runtime/executionStart.ts";
 import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
-import { type CatalogSkill, mergeDiscoveredWithCatalog } from "../runtime/skillResolution.ts";
+import {
+  type CatalogSkill,
+  discoverExecutionSkills,
+  mergeDiscoveredWithCatalog,
+} from "../runtime/skillResolution.ts";
 import { MainCommandError, mainError } from "./mainControl.ts";
 import {
   hasActiveProjectGrantInTx,
@@ -111,18 +112,21 @@ export interface PreparedMainSend {
   readonly modelSelection: ExplicitPiModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly workspaceIdentity: WorkspaceIdentity;
-  readonly allowedToolIds: ReadonlyArray<ToolId>;
   readonly allowedSkillIds: ReadonlyArray<SkillId>;
   readonly steeredTargetSnapshot: ExecutionSnapshot | undefined;
   readonly heldQueueDisposition: MainSendPayload["heldQueueDisposition"];
 }
 
-function resolveMainAllowedToolIds(projectId: ProjectId | null): ReadonlyArray<ToolId> {
+export function resolveMainAllowedToolIds(
+  projectId: ProjectId | null,
+  isMainBot: boolean,
+): ReadonlyArray<ToolId> {
   const baseTools: ReadonlyArray<ToolId> = [
     ...DEFAULT_NO_PROJECT_TOOL_IDS,
     ToolId.make("mcp__exodus__tool_search"),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfAgreementToolName)),
     ToolId.make(personaSelfWriteCeilingId(UpdateSelfHabitsToolName)),
+    ...(isMainBot ? [ToolId.make(CreateBotsToolName)] : []),
   ];
   return [...new Set(projectId === null ? baseTools : [...PROJECT_DEFAULT_TOOL_IDS, ...baseTools])];
 }
@@ -548,12 +552,17 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     existingThread,
   }).pipe(Effect.onError(() => cleanupMainScratchFolder(services, location.allocatedScratchDir)));
 
-  const discoveredSkills = mergeDiscoveredWithCatalog(
-    discoveredSkillsFromProviders(providers, location.businessProjectId, location.targetCwd),
-    services.skillCatalog,
+  const instance = yield* (
+    Option.getOrUndefined(services.providerInstances)?.getInstance(modelSelection.instanceId) ??
+      Effect.undefined
+  );
+  const discovered = yield* discoverExecutionSkills(
+    instance,
+    location.businessProjectId,
+    workspace.workspaceIdentity.cwd,
   );
   const { allowedSkillIds } = resolveBotSkills({
-    discovered: discoveredSkills,
+    discovered: mergeDiscoveredWithCatalog(discovered, services.skillCatalog),
     configs: preRead.skillConfigs,
     targetProjectId: location.businessProjectId,
   });
@@ -571,7 +580,6 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     modelSelection,
     runtimeMode: workspace.policy.runtimeMode,
     workspaceIdentity: workspace.workspaceIdentity,
-    allowedToolIds: resolveMainAllowedToolIds(location.businessProjectId),
     allowedSkillIds,
     steeredTargetSnapshot,
     heldQueueDisposition: payload.heldQueueDisposition,

@@ -62,6 +62,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       readonly vertexAi?: boolean;
     };
     readonly contextFiles?: boolean;
+    readonly discoverSkills?: boolean;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -220,7 +221,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
         ...driver.defaultConfig(),
         ...(explicitPiTestExecutable ? { binaryPath: explicitPiTestExecutable } : {}),
         launchArgs: [
-          `--offline ${options.contextFiles === true ? "--approve" : "--no-context-files"} --no-extensions --no-skills --no-prompt-templates --no-themes`,
+          `--offline ${options.contextFiles === true || options.discoverSkills === true ? "--approve" : ""} ${options.contextFiles === true ? "" : "--no-context-files"} --no-extensions ${options.discoverSkills === true ? "" : "--no-skills"} --no-prompt-templates --no-themes`,
           `--provider ${modelProvider} --model ${options.azureEndpoint ? model : "baseline"}`,
           ...(options.extensionSource === undefined
             ? []

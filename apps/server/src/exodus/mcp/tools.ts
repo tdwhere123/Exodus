@@ -1,5 +1,8 @@
 import { OrchestratorMcpFailure } from "@exodus/contracts";
 import {
+  BatchCreateBotsPayload,
+  BotBatchCreateResultCard,
+  CreateBotsToolName,
   PERSONA_SELF_WRITE_TOOL_DESCRIPTION,
   PersonaDocumentWriteResult,
   Revision,
@@ -7,13 +10,18 @@ import {
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/exodus";
+import { isExodusMcpToolAllowed } from "@exodus/provider-pi/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as Context from "effect/Context";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadManagementService from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import * as SourceAuthorization from "../authorization/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
+import { BotService } from "../bots/BotService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 
 const personaWriteDependencies = [
@@ -25,7 +33,7 @@ const personaWriteDependencies = [
 ] as const;
 
 const UpdateSelfAgreementTool = Tool.make(UpdateSelfAgreementToolName, {
-  description: `Update this Bot's long-term collaboration agreements. ${PERSONA_SELF_WRITE_TOOL_DESCRIPTION} Requires expectedRevision for optimistic concurrency and sourceRef of a real human user message.`,
+  description: `Update this Bot's long-term collaboration agreements. ${PERSONA_SELF_WRITE_TOOL_DESCRIPTION} Requires expectedRevision for optimistic concurrency and the human message's source.sourceId as sourceRef.`,
   parameters: Schema.Struct({
     expectedRevision: Schema.NullOr(Revision),
     change: Schema.String,
@@ -57,4 +65,40 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const ExodusToolkit = Toolkit.make(UpdateSelfAgreementTool, UpdateSelfHabitsTool);
+const CreateBotsTool = Tool.make(CreateBotsToolName, {
+  description:
+    "Create persistent Bots only when a human explicitly requests it. Pass the message's source.sourceId as sourceRef. Use a stable batchRequestId and item keys. To retry, reuse sourceRef and batchRequestId, set retryFailedOnly, and send corrected failed items with their original keys.",
+  parameters: Schema.Struct({ ...BatchCreateBotsPayload.fields, sourceRef: SourceId }),
+  success: BotBatchCreateResultCard,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SourceAuthorization.SourceAuthorization,
+    BotService,
+  ],
+})
+  .annotate(Tool.Title, "Create Bots")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, true)
+  .annotate(
+    McpSchema.EnabledWhen,
+    McpToolAccess.onlyFromCallingThreadWhen(() => {
+      const fiber = Fiber.getCurrent();
+      const scope =
+        fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+      return (
+        scope?.thread?.execution !== undefined &&
+        scope.executionKind !== "ephemeral_worker" &&
+        scope.executionToolIds !== undefined &&
+        isExodusMcpToolAllowed(scope.executionToolIds, CreateBotsToolName)
+      );
+    }),
+  );
+
+export const ExodusToolkit = Toolkit.make(
+  UpdateSelfAgreementTool,
+  UpdateSelfHabitsTool,
+  CreateBotsTool,
+);

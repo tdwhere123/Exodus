@@ -1,4 +1,5 @@
 import type { ProjectId } from "@exodus/contracts";
+import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -8,7 +9,8 @@ import * as Path from "effect/Path";
 import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/exodus";
 
 import type { DiscoveredBotSkill } from "../bots/botSkills.ts";
-import { resolveBotSkills } from "../bots/botSkills.ts";
+import { discoveredSkillsFromProviders, resolveBotSkills } from "../bots/botSkills.ts";
+import type { ProviderInstanceRegistry } from "../../provider/registry/ProviderInstanceRegistry.ts";
 
 export type CatalogSkill = {
   readonly id: SkillId;
@@ -64,6 +66,50 @@ export class ExecutionSkillCatalog extends Context.Reference<ReadonlyArray<Catal
   "@exodus/server/exodus/runtime/ExecutionSkillCatalog",
   { defaultValue: () => [] },
 ) {}
+
+export const discoverExecutionSkills = Effect.fn("ExodusExecution.discoverSkills")(function* (
+  instance: ProviderInstance | undefined,
+  projectId: ProjectId | null,
+  cwd: string,
+) {
+  if (instance?.driverKind !== "pi" || !instance.enabled) return [];
+  const global = discoveredSkillsFromProviders(
+    [yield* instance.snapshot.getSnapshot],
+    projectId,
+  ).filter((skill) => skill.scope === "pi_global");
+  if (projectId === null || instance.snapshotForCwd === undefined) return global;
+  const workspace = yield* instance.snapshotForCwd(cwd).pipe(
+    Effect.tapError((cause) => Effect.logWarning("Pi workspace skill discovery failed", cause)),
+    Effect.option,
+  );
+  if (Option.isNone(workspace)) return [];
+  const discovered = discoveredSkillsFromProviders([workspace.value], projectId, cwd);
+  const byPath = new Map([...global, ...discovered].map((skill) => [skill.path, skill]));
+  return [...byPath.values()];
+});
+
+export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFrozenSkills")(
+  function* (
+    snapshot: ExecutionSnapshot | undefined,
+    catalog: ReadonlyArray<CatalogSkill>,
+    instances: ProviderInstanceRegistry["Service"] | undefined,
+  ) {
+    if (snapshot === undefined || snapshot.allowedSkillIds.length === 0) return [];
+    if (catalog.length > 0) return yield* resolveExecutionSkills(snapshot, catalog);
+    const instance = yield* (
+      instances?.getInstance(snapshot.modelSelection.instanceId) ?? Effect.undefined
+    );
+    const discovered = yield* discoverExecutionSkills(
+      instance,
+      snapshot.projectId,
+      snapshot.workspaceIdentity.cwd,
+    );
+    return yield* resolveExecutionSkills(
+      snapshot,
+      catalogSkillsFromDiscovered(discovered, snapshot.projectId),
+    );
+  },
+);
 
 export const resolveExecutionSkills = Effect.fn("ExodusExecution.resolveSkills")(function* (
   snapshot: Pick<ExecutionSnapshot, "projectId" | "allowedSkillIds">,

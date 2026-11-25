@@ -1,4 +1,4 @@
-import { EnvironmentId, type ProviderInstanceId } from "@exodus/contracts";
+import { EnvironmentId, type ProviderInstanceId, type ServerProvider } from "@exodus/contracts";
 import type { makePiTestHarness } from "./piTestHarness.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -58,7 +58,6 @@ const dependencies = Layer.mergeAll(
       }),
     invalidate: () => Effect.void,
   }),
-  Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
   Layer.mock(SecretResolver.SecretResolver)({}),
   Layer.mock(ServerEnvironment.ServerEnvironment)({
     getEnvironmentId: Effect.succeed(EnvironmentId.make("production-runtime-test")),
@@ -82,7 +81,12 @@ const dependencies = Layer.mergeAll(
 );
 
 const layerRuntime = HttpRouter.serve(
-  Layer.merge(McpHttpServer.layerMcpTransport(Layer.empty), ExecutionPermitHttp.layer),
+  Layer.merge(
+    McpHttpServer.layerMcpTransport(
+      Layer.merge(McpHttpServer.layerExodusToolkit, McpHttpServer.layerToolSearch),
+    ),
+    ExecutionPermitHttp.layer,
+  ),
   {
     disableListenLog: true,
     disableLogger: true,
@@ -94,8 +98,30 @@ const layerRuntime = HttpRouter.serve(
   Layer.provideMerge(dependencies),
 );
 
-export const productionPiLayer = (pi: Effect.Success<ReturnType<typeof makePiTestHarness>>) =>
+export const productionPiLayer = (
+  pi: Effect.Success<ReturnType<typeof makePiTestHarness>>,
+  options: {
+    readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
+    readonly provider?: ServerProvider;
+  } = {},
+) =>
   layerRuntime.pipe(
+    Layer.provide(
+      Layer.mock(ProviderRegistry.ProviderRegistry)({
+        getProviders:
+          options.provider === undefined
+            ? pi.instance.snapshot.getSnapshot.pipe(Effect.map((provider) => [provider]))
+            : Effect.succeed([options.provider]),
+      }),
+    ),
+    Layer.provide(
+      Layer.succeed(
+        McpHttpServer.McpClientAuthenticator,
+        options.clientAuth ?? {
+          authenticate: () => Effect.undefined,
+        },
+      ),
+    ),
     Layer.provide(
       ServerSettings.layerTest({
         providerInstances: { [pi.instanceId]: { driver: "pi", enabled: true } },
