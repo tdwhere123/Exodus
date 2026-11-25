@@ -26,7 +26,7 @@
 
 ## 写入范围
 
-`apps/server/src/exodus/rooms/`、`apps/server/src/exodus/context/` Room 历史材料提供方、Room 迁移（跨卡共享 `Migrations.ts` 单写者领取）、Exodus Room 合同、`packages/client-runtime/src/exodus/rooms/`。**可与 `B9` 并行推进；具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
+`apps/server/src/exodus/rooms/`、`apps/server/src/exodus/context/` Room 历史材料提供方、Room 迁移（跨卡共享 `apps/server/src/persistence/Migrations.ts` 单写者领取）、Exodus Room 合同（`packages/contracts/src/exodus/`）、`packages/client-runtime/src/exodus/rooms/`。**可与 `B9` 并行推进；路径已按 `B4R2`/`B4R3` 刷新，开工前执行 Pre-flight 模块重审。**
 
 ## 分片与并行计划（表/合同基座先行，五窗口对账置于派发链合入之后）
 

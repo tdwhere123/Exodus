@@ -30,7 +30,7 @@
 
 ## 写入范围
 
-`packages/contracts/src/exodus/{sources,authorization,richContent}.ts`、`apps/server/src/exodus/{sources,authorization,rich-content}/`、`apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/`、HTTP 附件响应头模块、声明式 MCP toolkit 清单、富内容与 `source_refs` 元数据迁移（跨卡共享 `Migrations.ts` 单写者领取）、`packages/client-runtime/src/exodus/rich-content/`。**可与 `B12` Wave 1 并行推进，`B10a1` 合入后解锁 `B12` Wave 2；具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
+`packages/contracts/src/exodus/{sources,authorization,richContent}.ts`、`apps/server/src/exodus/{sources,authorization,rich-content}/`、`apps/server/src/htmlRender/`、`apps/server/src/mcp/toolkits/html/`、`apps/server/src/assets/AssetAccess.ts`、`apps/server/src/http/http.ts`、`apps/server/src/attachments/`、声明式 MCP toolkit 清单（`apps/server/src/exodus/mcp/`）、富内容与 `source_refs` 元数据迁移（跨卡共享 `apps/server/src/persistence/Migrations.ts` 单写者领取）、`packages/client-runtime/src/exodus/rich-content/`。**可与 `B12` Wave 1 并行推进，`B10a1` 合入后解锁 `B12` Wave 2；路径已按 `B4R2`/`B4R3` 刷新，开工前执行 Pre-flight 模块重审。**
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 

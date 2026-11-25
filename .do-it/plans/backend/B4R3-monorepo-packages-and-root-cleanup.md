@@ -1,8 +1,8 @@
 # B4R3 — `contracts`/`shared` 物理分域重整、跨包边界泄漏修复与全仓 CI/根部清扫
 
-| 状态        | 依赖 | 实现                                                                        | 评审                   |
-| ----------- | ---- | --------------------------------------------------------------------------- | ---------------------- |
-| in_progress | B4R2 | AGY1 Gemini 4 Hydrogen xhigh + Grok 4.6 xhigh + GPT-6.2 Sol high（约 8 片） | 双评审（Astra + Neon） |
+| 状态 | 依赖 | 实现                                                                        | 评审                   |
+| ---- | ---- | --------------------------------------------------------------------------- | ---------------------- |
+| done | B4R2 | AGY1 Gemini 4 Hydrogen xhigh + Grok 4.6 xhigh + GPT-6.2 Sol high（约 8 片） | 双评审（Astra + Neon） |
 
 **规范**：[architecture §1–§2](../../specs/architecture.md#1-运行结构与目录)、`AGENTS.md`（结构、导出与体量预算）。
 
@@ -64,4 +64,23 @@
 
 ## 完成记录
 
-（待填写）
+- **本地 `main` 合并提交**：`427d343b83ce06902466b6dcf681517a8554228a`（相对 `B4R2` 基准 `ed727546c632264b405ecfb5268aef5cbb2a70c1`：`666 files changed, +11,624 / -20,424`；含 3 个实现波次 + 双评审 Round 1–7 全部收口提交，未推送远端）。
+- **核心落地摘要**：
+  1. **Wave 1 跨包解耦与上游清扫（`5ba45c4` / `4f4d944` / `c589758` / `188738d`）**：
+     - 迁出纯浏览器安全 `collectStreamText` → `packages/shared/src/streams/collectStreamText.ts`，通用进程执行原语 `spawnAndCollect`/`isWindowsCommandNotFound` → `packages/shared/src/host/process/spawnAndCollect.ts`；彻底清除 `packages/source-control-{github,forgejo,bitbucket}` 与 `packages/secret-provider-onepassword` 对 `@t3tools/provider-core` 的全部源码导入与 manifest 依赖（`0 deps, 0 imports`）。
+     - 退役 19 条上游社区治理/托管预览/AUR/EAS 工作流、`.github/triage/`、`.github/VOUCHED.td`、`packaging/aur/`、`.vercelignore`、`via-triage.yml`、10 份专用 `.github/scripts/*` 及 `aur-release`/`notify-discord-release`；保留改造后的 `ci.yml`、`agent-context-budget.yml`、`windows-tests.yml`、`mobile-fingerprint-check.yml` 与无 Vercel 的本地 `release.yml`。
+     - 抽离 `scripts/mobile/mobile-e2e/{fixtureEnvironment,fixtureServer}.ts`（并迁至 V2 投影表含 `orchestration_v2_projection_runtime_requests`），退役 `mobile-showcase*`、`mobile-showcase-screenshots.yml`、`screenshots:mobile` 与 `pngjs` 残留依赖。
+  2. **Wave 2 `contracts` / `shared` 物理分域与高冲突接缝切分（`2f3963c` / `720f4b4` / `52aad41`）**：
+     - `packages/contracts/src/` 归拢为 11 个领域目录（根仅保留 `index.ts`，除白名单 `exodus/` 外全部 `<= 12` 兄弟文件），切开 `orchestrationV2.ts`（`4,822 → 633L` + 9 子模块）与 `rpc.ts`（`2,552 → 32L` + 7 RPC 子模块，独立拆出 `rpcExecution.ts` 归 B5、`rpcDelegation.ts` 归 B8）；抽离 `environment/desktopUpdates.ts` 消除 `environment/ -> transport/` 反向边；严格保持 4 个公开入口导出零偏差（`.` 2,112 / `./settings` 159 / `./relay` 119 / `./exodus` 131）。
+     - `packages/shared/src/` 归拢为 12 个领域目录（根 0 文件、无根 barrel、全部子目录 `<= 12` 兄弟文件），`packages/shared/package.json` 全部 `326/326` 导出目标指向真实文件，同步重命名 `content/codex/` → `content/directives/`。
+  3. **Wave 3 `scripts/` 归组、棘轮收紧与双评审深度加固（`c8f3294` / `1e4eb20` / `9f81077` / `7c182ce` / `bdc47d8` / `5fe6221` / `ce70117` / `92590bd`）**：
+     - `scripts/` 根仅保留 `package.json` 与 `tsconfig.json`，按 `ci/`、`dev/`、`distribution/{,release/}`、`lib/`、`mobile/`、`scenarios/` 归组；`.gitignore` 增加 `!scripts/distribution/release/` 例外；`scripts/scenarios/e2e.config.ts` 恢复 114/114 场景发现并补齐新/旧基准提交启动脚本回退（`resolveCheckoutScript`）。
+     - 收紧 `scripts/ci/repository-structure-policy.json`：`pluggable-*` 放行列表清零；移除 `contracts`/`shared`/`scripts` 根兄弟数与大文件棘轮；新增 `rootFileAllowlists`、`shared-browser-safe-no-node`、`shared-no-cross-workspace-imports` 与 `contracts-browser-safe-no-node`（封堵 Node 内置、`@effect/platform-node`、`effect/process`、`effect/testing`、`@effect/vitest`、`vite-plus`、`t3` 及全部跨 workspace 导入）；`structureGraph.mjs` 新增 `stripSpecifierSuffix` 保留 `#` 内部子路径导入，`structureRules.mjs` 统一按规范化 specifier 匹配并保留原始拼写诊断。
+- **双评审结果**：**Astra（`gpt-6.2-astra` `high`）Round 7 `VERDICT: APPROVE`** + **Neon（`gemini-4-neon` `high`）Round 7 `VERDICT: APPROVE`**（Round 1–6 全部实测发现与边界探针均已闭环）。
+- **独立串行全量验证门禁（Grok 4.6 `xhigh`，本地 `main` @ `427d343`）与复验**：
+  - `pnpm install --frozen-lockfile`：**exit 0**；`pnpm build`：**exit 0**（`6/6`，产物与源码零 `.do-it/` 导入）；`pnpm typecheck`：**exit 0**（`29/29`，含 `vp run --filter t3 typecheck`、`vp run --filter @t3tools/desktop typecheck`、`pnpm --filter @t3tools/scripts typecheck`）；`pnpm lint`：**exit 0**（0 errors，7,013 files）；`pnpm check:structure` 与 `--base-ref ed72754`：**exit 0**（`6,782 code files across 29 workspaces | errors=0 staleRatchets=0`）；`pnpm run knip:check:files` & `knip:check:exports`：**exit 0**（0 issues）；全部布局、去耦合、`326/326` 导出目标、`114/114` 场景发现与 `16/16` `test:perf:v2-wire` 核查均通过。
+  - 串行各包测试：
+    - `contracts`（35 files / 229 passed）、`provider-core`（21 / 264）、`provider-pi`（15 / 295）、`source-control-github`（23 / 433）、`source-control-forgejo`（8 / 87）、`source-control-bitbucket`（6 / 100）、`secret-provider-onepassword`（2 / 8）、`client-runtime`（191 / 2,417）、`desktop`（126 / 1,251）、`scripts`（`TMPDIR=/tmp`，44 / 322 passed | 1 skipped）、**`apps/server`（500 / 7,138 passed | 17 skipped | 0 failed）**、**`apps/web` unit（391 / 5,773 passed | 0 failed）** 全部首跑通过。
+    - `@t3tools/shared` 首次门禁下 `src/host/process/spawnAndCollect.test.ts:189`（继承自原 `snapshotProbe.test.ts` 的 `it.live` 5000ms SIGTERM-ignore 测试）在双 worker 负载下出现 1 次 5000ms 超时；核对实现与移动前完全等价后，在 `427d343` 复跑隔离单测（`8/8 passed`，1,213ms）及连续 3 轮全量 `pnpm --filter @t3tools/shared exec vp test run --maxWorkers 2` 全部 **111/111 files、1,896 passed | 4 skipped | 0 failed**。
+  - **`NOT_VERIFIED`**：`@t3tools/web --project browser`（247 份 Playwright Chromium 套件）、真机/模拟器移动端 E2E 与真实场景全执行、原生 Windows 执行。
+- **收尾刷新**：已按 `B4R2`/`B4R3` 实际路径刷新 `B5–B14`，更新 `docs/handbook/fork-baseline.md`，并正式关闭 **S36**。

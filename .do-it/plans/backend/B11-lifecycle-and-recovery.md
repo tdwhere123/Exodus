@@ -30,7 +30,7 @@
 
 ## 写入范围
 
-`apps/server/src/exodus/{lifecycle,recovery}/`、`B4R2` 恢复候选查询、`ProviderRuntimeRecoveryService` / `ProviderSessionManager`（空闲进程池上限与低内存卸载）/ `Scheduler` 启动顺序接线、生命周期与清理进度迁移、Exodus 生命周期与恢复合同、`packages/client-runtime/src/exodus/{lifecycle,recovery}/`。调用 `B4`、`B10`、`B12` 暴露接口。**具体路径在 `B4R2` 后核刷新，开工前执行 Pre-flight 模块重审。**
+`apps/server/src/exodus/{lifecycle,recovery}/`、`apps/server/src/orchestration-v2/projection/queries/recoveryQueries.ts`、`apps/server/src/orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts`、`apps/server/src/orchestration-v2/sessions/ProviderSessionManager.ts`（空闲进程池上限与低内存卸载）、`apps/server/src/orchestration-v2/runtimeLayer.ts` / `apps/server/src/server.ts` / `Scheduler` 启动顺序接线、生命周期与清理进度迁移（`apps/server/src/persistence/Migrations.ts`）、Exodus 生命周期与恢复合同（`packages/contracts/src/exodus/`）、`packages/client-runtime/src/exodus/{lifecycle,recovery}/`。调用 `B4`、`B10`、`B12` 暴露接口。**路径已按 `B4R2`/`B4R3` 刷新，开工前执行 Pre-flight 模块重审。**
 
 ## 分片与并行计划（单切片 15–25 分钟自绿预算）
 
