@@ -86,6 +86,10 @@ const exchangeSource = Effect.fn("SegmentHandoff.exchangeSource")(function* (
   if (exchange.role === "user") return mainMessageSourceId(exchange.messageId);
   const sql = yield* SqlClient.SqlClient;
   const sourceId = SourceId.make(`main-reply:${exchange.messageId}`);
+  const existing = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present FROM exodus_source_refs WHERE source_id = ${sourceId} LIMIT 1
+  `;
+  if (existing.length > 0) return sourceId;
   yield* sql`
     INSERT INTO exodus_source_refs (
       source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id, author_kind,
@@ -94,7 +98,7 @@ const exchangeSource = Effect.fn("SegmentHandoff.exchangeSource")(function* (
       ${sourceId}, ${exchange.projectId === null ? "bot_private" : "project"},
       ${exchange.projectId ?? botId}, 'thread_message', ${exchange.threadId}, ${exchange.messageId},
       'bot', ${botId}, 1, ${mainMessageDigest(exchange.text)}, 'committed', ${exchange.completedAt}
-    ) ON CONFLICT (source_id) DO NOTHING
+    )
   `;
   return sourceId;
 });

@@ -10,6 +10,7 @@ import {
 import {
   EntityVersion,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
   ProjectionCursor,
@@ -202,6 +203,9 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_WS_METHODS.queryEvidence]: query,
       [EXODUS_PERSONA_QUERY_METHODS.current]: unavailable,
       [EXODUS_PERSONA_QUERY_METHODS.history]: unavailable,
+      [EXODUS_TIMELINE_QUERY_METHODS.ruler]: unavailable,
+      [EXODUS_TIMELINE_QUERY_METHODS.windowAround]: unavailable,
+      [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
     });
     const readOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
