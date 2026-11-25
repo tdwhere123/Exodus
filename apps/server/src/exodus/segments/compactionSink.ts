@@ -1,6 +1,14 @@
-import { type IsoDateTime, type RunId, type ThreadId, type TurnItemId } from "@exodus/contracts";
+import {
+  type IsoDateTime,
+  type MessageId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+  type TurnItemId,
+} from "@exodus/contracts";
 import {
   BindingId,
+  BotId,
   type ChapterAnchor,
   CompactionId,
   CompactionRecord,
@@ -29,6 +37,7 @@ import {
   insertCompactionRecordInTx,
   readConversationTimelineEntriesInTx,
 } from "../chapters/chapterStore.ts";
+import { mainMessageDigest } from "../sources/mainMessageSources.ts";
 
 export type CompactionPersistResult =
   | {
@@ -87,7 +96,11 @@ const readEvidenceSourcesInTx = Effect.fn("CompactionSink.readEvidenceSources")(
 const collectConstituentSourcesInTx = Effect.fn("CompactionSink.collectConstituentSources")(
   function* (
     sql: SqlClient.SqlClient,
-    threadId: ThreadId,
+    binding: {
+      readonly botId: BotId;
+      readonly projectId: ProjectId | null;
+      readonly threadId: ThreadId;
+    },
     ordinalFrom: number,
     ordinalTo: number,
   ): Effect.fn.Return<ReadonlyArray<SourceRevisionRef>, SqlError> {
@@ -95,7 +108,7 @@ const collectConstituentSourcesInTx = Effect.fn("CompactionSink.collectConstitue
     const runRows = yield* sql<{ readonly run_id: RunId }>`
       SELECT run_id
       FROM orchestration_v2_projection_runs
-      WHERE thread_id = ${threadId}
+      WHERE thread_id = ${binding.threadId}
         AND status <> 'rolled_back'
         AND ordinal >= ${ordinalFrom}
         AND ordinal <= ${ordinalTo}
@@ -110,6 +123,44 @@ const collectConstituentSourcesInTx = Effect.fn("CompactionSink.collectConstitue
         collected.set(source.sourceId, source);
       }
     }
+    // Ensure completed assistant replies covered by compaction have formal source rows so
+    // tombstoning or mutating a summarized reply drops the mixed compaction summary.
+    const assistantRows = yield* sql<{
+      readonly message_id: MessageId;
+      readonly text: string;
+      readonly updated_at: string;
+    }>`
+      SELECT
+        m.message_id,
+        json_extract(m.payload_json, '$.text') AS text,
+        m.updated_at
+      FROM orchestration_v2_projection_messages AS m
+      WHERE m.thread_id = ${binding.threadId}
+        AND m.run_id IN ${sql.in(runIds)}
+        AND m.role = 'assistant'
+        AND m.streaming = 0
+        AND json_type(m.payload_json, '$.text') = 'text'
+        AND length(json_extract(m.payload_json, '$.text')) BETWEEN 1 AND 12000
+      ORDER BY m.created_at ASC, m.message_id ASC
+    `;
+    for (const row of assistantRows) {
+      const sourceId = SourceId.make(`main-reply:${row.message_id}`);
+      const existing = yield* sql<{ readonly present: number }>`
+        SELECT 1 AS present FROM exodus_source_refs WHERE source_id = ${sourceId} LIMIT 1
+      `;
+      if (existing.length === 0) {
+        yield* sql`
+          INSERT INTO exodus_source_refs (
+            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id, author_kind,
+            author_bot_id, revision, digest, publication_status, created_at
+          ) VALUES (
+            ${sourceId}, ${binding.projectId === null ? "bot_private" : "project"},
+            ${binding.projectId ?? binding.botId}, 'thread_message', ${binding.threadId}, ${row.message_id},
+            'bot', ${binding.botId}, 1, ${mainMessageDigest(row.text)}, 'committed', ${row.updated_at}
+          )
+        `;
+      }
+    }
     const messageRows = yield* sql<{ readonly source_id: SourceId; readonly revision: Revision }>`
       SELECT s.source_id, s.revision
       FROM orchestration_v2_projection_messages AS m
@@ -117,7 +168,7 @@ const collectConstituentSourcesInTx = Effect.fn("CompactionSink.collectConstitue
         ON s.native_kind = 'thread_message'
         AND s.native_scope_id = m.thread_id
         AND s.native_id = m.message_id
-      WHERE m.thread_id = ${threadId}
+      WHERE m.thread_id = ${binding.threadId}
         AND m.run_id IN ${sql.in(runIds)}
         AND m.streaming = 0
       ORDER BY m.created_at ASC, m.message_id ASC, s.source_id ASC
@@ -203,8 +254,10 @@ export const persistCompactionRecord = Effect.fn("CompactionSink.persistRecord")
       const [binding] = yield* sql<{
         readonly binding_id: string;
         readonly conversation_id: string;
+        readonly bot_id: string;
+        readonly project_id: ProjectId | null;
       }>`
-        SELECT binding_id, conversation_id
+        SELECT binding_id, conversation_id, bot_id, project_id
         FROM exodus_execution_bindings
         WHERE thread_id = ${record.threadId}
         LIMIT 1
@@ -217,6 +270,7 @@ export const persistCompactionRecord = Effect.fn("CompactionSink.persistRecord")
       }
       const bindingId = BindingId.make(binding.binding_id);
       const conversationId = ConversationId.make(binding.conversation_id);
+      const botId = BotId.make(binding.bot_id);
       const [existing] = yield* sql<{ readonly compaction_id: string }>`
         SELECT compaction_id
         FROM exodus_compaction_records
@@ -234,7 +288,12 @@ export const persistCompactionRecord = Effect.fn("CompactionSink.persistRecord")
       const constituentSources =
         record.coveredRunOrdinalFrom === null || record.coveredRunOrdinalTo === null
           ? []
-          : yield* collectConstituentSourcesInTx(sql, record.threadId, ordinalFrom, ordinalTo);
+          : yield* collectConstituentSourcesInTx(
+              sql,
+              { botId, projectId: binding.project_id, threadId: record.threadId },
+              ordinalFrom,
+              ordinalTo,
+            );
       const createdAt = DateTime.formatIso(yield* DateTime.now);
       const compaction = yield* insertCompactionRecordInTx(
         sql,

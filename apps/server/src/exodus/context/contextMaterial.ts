@@ -1,4 +1,5 @@
 import type {
+  BindingId,
   BotId,
   ExecutionCallerContext,
   HandoffId,
@@ -41,6 +42,7 @@ export type ContextReferenceMaterial = (
   | ({
       readonly category: "handoff_summary";
       readonly constituentSources?: ReadonlyArray<PinnedSourceRevision>;
+      readonly summaryOriginBindingId?: BindingId;
     } & ContextBody)
   | ({
       readonly category: "room_history" | "handoff_exchange" | "explicit_reference";

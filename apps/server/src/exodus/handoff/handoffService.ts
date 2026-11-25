@@ -18,7 +18,7 @@ import {
   readCompactionRecordsByBinding,
 } from "../chapters/chapterStore.ts";
 import type { ContextReferenceMaterial } from "../context/contextMaterial.ts";
-import { authorizePinnedSource } from "../context/dynamicContext.ts";
+import { authorizePinnedSource, authorizeSummaryOriginBinding } from "../context/dynamicContext.ts";
 import { lookupFormalSource } from "../sources/SourceReader.ts";
 import { mainMessageDigest, mainMessageSourceId } from "../sources/mainMessageSources.ts";
 import { readHandoffIntents, type PreparedHandoff } from "./handoffEvidence.ts";
@@ -129,11 +129,27 @@ const previewSource = Effect.fn("SegmentHandoff.previewSource")(function* (
   caller: ExecutionCallerContext,
   authorization: Authorization,
   source: SourceRevisionRef,
+  derivedFromBot = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql
     .withTransaction(
-      authorizePinnedSource(caller, authorization, source, true).pipe(
+      authorizePinnedSource(caller, authorization, source, true, derivedFromBot).pipe(
+        Effect.flatMap((preview) => Effect.fail({ _tag: "preview_rollback", preview } as const)),
+      ),
+    )
+    .pipe(Effect.catchTags({ preview_rollback: ({ preview }) => Effect.succeed(preview) }));
+});
+
+const previewOriginBinding = Effect.fn("SegmentHandoff.previewOriginBinding")(function* (
+  caller: ExecutionCallerContext,
+  authorization: Authorization,
+  bindingId: ExecutionCallerContext["bindingId"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql
+    .withTransaction(
+      authorizeSummaryOriginBinding(caller, authorization, bindingId).pipe(
         Effect.flatMap((preview) => Effect.fail({ _tag: "preview_rollback", preview } as const)),
       ),
     )
@@ -174,9 +190,14 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
       summaryDroppedReason ??= "unverified_handoff_source";
       continue;
     }
+    const originStatus = yield* previewOriginBinding(caller, authorization, record.bindingId);
+    if (originStatus !== "ok") {
+      summaryDroppedReason ??= originStatus;
+      continue;
+    }
     const pinned = [];
     for (const source of record.constituentSources) {
-      const live = yield* previewSource(caller, authorization, source);
+      const live = yield* previewSource(caller, authorization, source, true);
       if (typeof live === "string") {
         excluded.push({ source, reason: live });
         summaryDroppedReason ??= live;
@@ -268,6 +289,7 @@ export const prepareSegmentHandoffDelivery = Effect.fn("SegmentHandoff.prepareDe
           author: { kind: "system" },
           text: compaction.summaryText,
           constituentSources: plan.constituentSources,
+          summaryOriginBindingId: compaction.bindingId,
         });
       } else {
         summaryDroppedReason = "unverified_handoff_source";

@@ -148,15 +148,27 @@ export const hasUnsafeHandoffReplay = Effect.fn("SegmentHandoff.hasUnsafeReplay"
   const sql = yield* SqlClient.SqlClient;
   const [unsafe] = yield* sql`
     SELECT 1 FROM exodus_handoff_evidence AS h
-    CROSS JOIN json_each(h.included_sources_json) AS included
-    LEFT JOIN exodus_source_refs AS s ON s.source_id = json_extract(included.value, '$.sourceId')
-    LEFT JOIN exodus_execution_bindings AS origin
-      ON s.native_kind = 'thread_message' AND s.author_kind = 'bot'
-      AND origin.thread_id = s.native_scope_id
+    LEFT JOIN exodus_compaction_records AS c ON c.compaction_id = h.compaction_id
+    LEFT JOIN exodus_execution_bindings AS compaction_origin ON compaction_origin.binding_id = c.binding_id
+    LEFT JOIN exodus_execution_bindings AS source_origin ON source_origin.binding_id = h.source_binding_id
     WHERE h.target_binding_id = ${bindingId} AND h.target_run_id IS NOT NULL
-      AND (s.source_id IS NULL OR s.deleted_at IS NOT NULL
-        OR s.revision <> json_extract(included.value, '$.revision')
-        OR origin.status = 'invalidated')
+      AND (
+        (h.compaction_id IS NOT NULL AND h.dropped_mixed_summary = 0 AND (
+          compaction_origin.binding_id IS NULL OR compaction_origin.status = 'invalidated'
+        ))
+        OR (h.source_binding_id IS NOT NULL AND h.included_sources_json <> '[]' AND source_origin.status = 'invalidated')
+        OR EXISTS (
+          SELECT 1 FROM json_each(h.included_sources_json) AS included
+          LEFT JOIN exodus_source_refs AS s ON s.source_id = json_extract(included.value, '$.sourceId')
+          LEFT JOIN exodus_execution_bindings AS origin
+            ON s.native_kind = 'thread_message'
+            AND (s.author_kind = 'bot' OR (h.compaction_id IS NOT NULL AND h.dropped_mixed_summary = 0))
+            AND origin.thread_id = s.native_scope_id
+          WHERE s.source_id IS NULL OR s.deleted_at IS NOT NULL
+            OR s.revision <> json_extract(included.value, '$.revision')
+            OR origin.status = 'invalidated'
+        )
+      )
     LIMIT 1
   `;
   return unsafe !== undefined;

@@ -52,6 +52,7 @@ interface Candidate<Category extends DynamicSection = DynamicSection> {
   readonly index: number;
   readonly category: Category;
   readonly constituentSources?: ReadonlyArray<PinnedSourceRevision>;
+  readonly summaryOriginBindingId?: BindingId;
   readonly handoffId?: HandoffId;
 }
 
@@ -60,11 +61,49 @@ type Authorization = Pick<
   "authorizeSourceRead" | "authorizeProjectAccess"
 >;
 
+export const authorizeSummaryOriginBinding = Effect.fn(
+  "ContextAssembler.authorizeSummaryOriginBinding",
+)(function* (
+  caller: ContextAssemblyInput["caller"],
+  authorization: Authorization,
+  bindingId: BindingId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const origin = yield* Effect.result(sql<{
+    readonly bindingId: BindingId;
+    readonly projectId: ProjectId | null;
+    readonly status: string;
+  }>`
+      SELECT binding_id AS bindingId, project_id AS projectId, status FROM exodus_execution_bindings
+      WHERE binding_id = ${bindingId}
+      LIMIT 1
+    `);
+  if (Result.isFailure(origin)) return "internal_fault" as const;
+  const binding = origin.success[0];
+  if (binding === undefined) return "binding_invalidated" as const;
+  const projects = new Set<ProjectId>();
+  if (binding.projectId != null) projects.add(binding.projectId);
+  const dependencies = yield* Effect.result(sql<{ readonly projectId: ProjectId }>`
+      SELECT project_id AS projectId FROM exodus_binding_source_dependencies
+      WHERE binding_id = ${binding.bindingId} ORDER BY project_id
+    `);
+  if (Result.isFailure(dependencies)) return "internal_fault" as const;
+  for (const { projectId } of dependencies.success) projects.add(projectId);
+  for (const projectId of projects) {
+    const scope = yield* Effect.result(authorization.authorizeProjectAccess(caller, projectId));
+    if (Result.isFailure(scope)) return "internal_fault" as const;
+    if (scope.success.decision === "deny") return scope.success.reason;
+  }
+  if (binding.status !== "valid") return "binding_invalidated" as const;
+  return "ok" as const;
+});
+
 export const authorizePinnedSource = Effect.fn("ContextAssembler.authorizePinnedSource")(function* (
   caller: ContextAssemblyInput["caller"],
   authorization: Authorization,
   source: SourceRevisionRef & Partial<Pick<SourceRef, "digest">>,
   protectOrigin = false,
+  derivedFromBot = false,
 ) {
   const lookup = yield* Effect.result(lookupFormalSource(source.sourceId));
   if (Result.isFailure(lookup)) return "internal_fault" as const;
@@ -91,9 +130,8 @@ export const authorizePinnedSource = Effect.fn("ContextAssembler.authorizePinned
     const binding = origin.success[0];
     const projects = new Set<ProjectId>();
     if (binding?.projectId != null) projects.add(binding.projectId);
-    if (live.author.kind === "bot" && binding !== undefined) {
-      if (binding.status === "invalidated") return "binding_invalidated" as const;
-      // A reply can carry work derived from another project's context.
+    if ((live.author.kind === "bot" || derivedFromBot) && binding !== undefined) {
+      // A reply or summary can carry work derived from another project's context.
       const dependencies = yield* Effect.result(sql<{ readonly projectId: ProjectId }>`
         SELECT project_id AS projectId FROM exodus_binding_source_dependencies
         WHERE binding_id = ${binding.bindingId} ORDER BY project_id
@@ -106,6 +144,13 @@ export const authorizePinnedSource = Effect.fn("ContextAssembler.authorizePinned
       const scope = yield* Effect.result(authorization.authorizeProjectAccess(caller, projectId));
       if (Result.isFailure(scope)) return "internal_fault" as const;
       if (scope.success.decision === "deny") return scope.success.reason;
+    }
+    if (
+      (live.author.kind === "bot" || derivedFromBot) &&
+      binding !== undefined &&
+      binding.status === "invalidated"
+    ) {
+      return "binding_invalidated" as const;
     }
   }
   return live;
@@ -157,7 +202,7 @@ const checkConstituents = Effect.fn("ContextAssembler.authorizeSummaryConstituen
       Effect.gen(function* () {
         const failures: Array<ExcludedMaterial> = [];
         for (const constituent of constituents) {
-          const live = yield* authorizePinnedSource(caller, authorization, constituent, true);
+          const live = yield* authorizePinnedSource(caller, authorization, constituent, true, true);
           if (typeof live === "string") {
             failures.push({
               ...sourceIdentity(constituent),
@@ -165,6 +210,19 @@ const checkConstituents = Effect.fn("ContextAssembler.authorizeSummaryConstituen
               reason: live,
               mixedSummary: true,
               ...(candidate.handoffId === undefined ? {} : { handoffId: candidate.handoffId }),
+            });
+          }
+        }
+        if (candidate.summaryOriginBindingId !== undefined) {
+          const originStatus = yield* authorizeSummaryOriginBinding(
+            caller,
+            authorization,
+            candidate.summaryOriginBindingId,
+          );
+          if (originStatus !== "ok") {
+            failures.push({
+              ...exclude(candidate, originStatus),
+              mixedSummary: true,
             });
           }
         }
@@ -257,6 +315,9 @@ export const authorizeDynamicContext = Effect.fn("ContextAssembler.authorizeDyna
         ...(material.handoffId === undefined ? {} : { handoffId: material.handoffId }),
         ...(material.category === "handoff_summary" && material.constituentSources !== undefined
           ? { constituentSources: material.constituentSources }
+          : {}),
+        ...(material.category === "handoff_summary" && material.summaryOriginBindingId !== undefined
+          ? { summaryOriginBindingId: material.summaryOriginBindingId }
           : {}),
       };
       const denial = yield* checkMaterial(input.caller, authorization, candidate);

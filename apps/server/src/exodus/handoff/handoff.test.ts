@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderThreadId, RunId, ThreadId } from "@exodus/contracts";
-import { BindingId, CompactionId, ExecutionSnapshotId } from "@exodus/contracts/exodus";
+import { MessageId, type ProjectId, ProviderThreadId, RunId, ThreadId } from "@exodus/contracts";
+import {
+  BindingId,
+  CompactionId,
+  ExecutionSnapshotId,
+  Revision,
+  SourceId,
+} from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -26,6 +32,7 @@ import {
 } from "../context/ContextAssembler.testkit.ts";
 import { persistContextEvidence } from "../context/contextEvidence.ts";
 import {
+  hasUnsafeHandoffReplay,
   persistHandoffIntentInTx,
   reserveHandoffDelivery,
   settleHandoffDelivery,
@@ -185,5 +192,158 @@ it.effect(
         admission,
       );
       assert.lengthOf(next.references, 0);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "propagates origin-binding project dependencies through bot_private compaction summaries and invalidates replay on revocation",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const authorization = yield* SourceAuthorization;
+      const { assemble } = yield* ContextAssembler;
+      yield* seedMainBot();
+      yield* grantProject("grant-primary-dep");
+      yield* grantProject("grant-project-b-dep", { projectId: projectB });
+
+      const originBinding = {
+        ...mainCaller,
+        generation: 2,
+        projectId: null,
+        bindingId: BindingId.make("personal-origin"),
+        threadId: ThreadId.make("personal-origin-thread"),
+      } as const;
+      yield* insertBinding(originBinding);
+      const originCaller = yield* authorization.readLiveCallerByThread(originBinding.threadId);
+      assert(originCaller !== undefined);
+
+      const userPromptId = SourceId.make("personal-user-prompt");
+      const userMessageId = MessageId.make("personal-user-msg");
+      yield* sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id, author_kind,
+          author_bot_id, revision, digest, publication_status, created_at
+        ) VALUES (
+          ${userPromptId}, 'bot_private', ${mainCaller.botId}, 'thread_message',
+          ${originBinding.threadId}, ${userMessageId}, 'user', NULL, 1,
+          'personal-user-digest', 'committed', '2026-11-20T00:00:00.000Z'
+        )
+      `;
+      const recordedOriginAccess = yield* authorization.authorizeProjectAccess(
+        originCaller,
+        projectB,
+      );
+      assert.equal(recordedOriginAccess.decision, "allow");
+      const compactionId = CompactionId.make("compaction-personal-dep");
+      yield* insertCompactionRecordInTx(sql, {
+        compactionId,
+        conversationId: mainCaller.conversationId,
+        bindingId: originBinding.bindingId,
+        threadId: originBinding.threadId,
+        settledRunId: RunId.make("run-personal-dep"),
+        providerThreadId: ProviderThreadId.make("pi-personal-dep"),
+        sessionFile: null,
+        piEntryId: "entry-personal-dep",
+        firstKeptEntryId: null,
+        summaryText: "Personal space summary derived from Project B.",
+        coveredRunOrdinalFrom: 1,
+        coveredRunOrdinalTo: 1,
+        constituentSources: [{ sourceId: userPromptId, revision: Revision.make(1) }],
+        beforeTokenCount: 18_000,
+        afterTokenCount: 2_000,
+        createdAt: "2026-11-20T00:00:01.000Z",
+      });
+
+      const target = {
+        ...mainCaller,
+        generation: 3,
+        projectId: null,
+        bindingId: BindingId.make("main-binding-dep-target"),
+        threadId: ThreadId.make("main-thread-dep-target"),
+      } as const;
+      yield* insertBinding(target);
+      const caller = yield* authorization.readLiveCallerByThread(target.threadId);
+      assert(caller !== undefined);
+
+      const selection = yield* selectSegmentHandoffInTx({
+        caller,
+        source: originCaller,
+        authorization,
+        includeRecent: false,
+        compactionId,
+      });
+      assert.equal(selection.compaction?.compactionId, compactionId);
+
+      // Delivery while Project B is still active must propagate the dependency to target binding.
+      yield* persistHandoffIntentInTx({
+        conversationId: caller.conversationId,
+        sourceBindingId: originBinding.bindingId,
+        targetBindingId: caller.bindingId,
+        reason: "restart_with_summary",
+        selection,
+        now: "2026-11-20T00:00:02.500Z",
+      });
+      const runId = RunId.make("first-run-dep");
+      const admission = {
+        snapshotId: ExecutionSnapshotId.make("snapshot-dep"),
+        createdAt: "2026-11-20T00:00:03.000Z",
+      };
+      yield* sql`
+        INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
+        VALUES (${admission.snapshotId}, ${JSON.stringify({
+          ...admission,
+          bindingId: target.bindingId,
+          bindingGeneration: target.generation,
+          t3ThreadId: target.threadId,
+        })})
+      `;
+      const prepared = yield* prepareSegmentHandoffDelivery(caller, runId, admission);
+      const assembled = yield* assemble({
+        ...input,
+        caller,
+        references: prepared.references,
+      });
+      assert(assembled.kind === "prepared");
+      assert.include(assembled.dynamicContext, "Personal space summary derived from Project B.");
+      yield* persistContextEvidence(runId, admission.snapshotId, assembled.evidence);
+      assert.isTrue(
+        yield* reserveHandoffDelivery(
+          caller.bindingId,
+          runId,
+          assembled.evidence.assemblyId,
+          prepared.handoffs,
+        ),
+      );
+      yield* settleHandoffDelivery(runId, prepared.handoffs);
+
+      // Revoking Project B now invalidates BOTH origin and target bindings and marks replay unsafe.
+      yield* revokeProject("revoke-project-b-dep", { projectId: projectB });
+      const targetDepRows = yield* sql<{ readonly projectId: ProjectId }>`
+        SELECT project_id AS projectId FROM exodus_binding_source_dependencies
+        WHERE binding_id = ${target.bindingId}
+      `;
+      assert.deepEqual(targetDepRows, [{ projectId: projectB }]);
+      assert.isTrue(yield* hasUnsafeHandoffReplay(target.bindingId));
+
+      // A fresh valid target binding cannot preview or deliver the compacted summary after revocation.
+      const freshTarget = {
+        ...mainCaller,
+        generation: 4,
+        projectId: null,
+        bindingId: BindingId.make("main-binding-dep-fresh"),
+        threadId: ThreadId.make("main-thread-dep-fresh"),
+      } as const;
+      yield* insertBinding(freshTarget);
+      const freshCaller = yield* authorization.readLiveCallerByThread(freshTarget.threadId);
+      assert(freshCaller !== undefined);
+      const blocked = yield* selectSegmentHandoffInTx({
+        caller: freshCaller,
+        source: originCaller,
+        authorization,
+        includeRecent: false,
+        compactionId,
+      });
+      assert.isNull(blocked.compaction);
+      assert.equal(blocked.summaryDroppedReason, "project_grant_revoked");
     }).pipe(Effect.provide(layer)),
 );
