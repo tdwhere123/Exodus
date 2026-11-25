@@ -1,8 +1,8 @@
 # B9 — 严格原生 Fork 与带摘要续接
 
-| 状态    | 依赖   | 实现                                                                 | 评审                                  |
-| ------- | ------ | -------------------------------------------------------------------- | ------------------------------------- |
-| planned | B6, B8 | GPT-6.2 Sol high + AGY2 Gemini 4 Hydrogen xhigh → AGY2 Hydrogen 收口 | 单评审一轮（Neon 或 Astra，红线快检） |
+| 状态 | 依赖   | 实现                                       | 评审                               |
+| ---- | ------ | ------------------------------------------ | ---------------------------------- |
+| done | B6, B8 | Sol + AGY1 Hydrogen（三片 + 4 项红线修复） | Neon 单评审一轮 + 4 P0/P1 实测收口 |
 
 **规范**：[conversations §9](../../specs/conversations.md#9-fork)、[conversations §4](../../specs/conversations.md#4-空闲压缩与交接摘要)、[architecture §1](../../specs/architecture.md#1-运行结构与目录)；产品决定 D20、D21、D27。
 
@@ -48,4 +48,11 @@
 
 ## 完成记录
 
-（待填写）
+- **合流与收口提交**：`e386046a`（含 `B9a` `22e643ee`、`B9b` `0a3d5617`、`B9c` `890105d9` 及 Neon 单评审一轮红线快检全部 1 P0 + 3 P1 + 3 P2 实测收口）。
+- **核心落地**：
+  - `sessionTree.ts` / `ThreadForkService.ts` / `ProviderTurnStartService.ts` / `CommandPolicy.ts`：严格证明 Pi `1.6.0` 已关闭切点并阻断规划期与首次 `native_fork` 运行期两处 `portable_context` 隐式降级（两类失败本地模型端点均为 0 请求，父未执行队列与 `queuePause` 不复制）；原生 Fork 保持 `pending_native_fork` 直到真实 Pi `native_fork` 结算，成功发布 `active`，失败原子提交 `failed` + 失效 binding + 实时投影增量；规划期失败记录错误回执且零幽灵锚点。
+  - `008_ExodusForks.ts`、`packages/contracts/src/exodus/fork/`、`apps/server/src/exodus/fork/`、`packages/client-runtime/src/exodus/fork/`：同身份 Fork（保留原 `botId`、独立模型覆写不回写 Bot 默认、遵守 Bot Skills 过滤）、Room 发起拒绝、跨项目引导显式 `summary_continuation`、`MainService` / `CommandDispatch` 统一经 `ForkService` fail-closed 派发、`ContextHandoffDelivery` + `handoffService` + `dynamicContext` 对 `bot_fork` 摘要与每条 `explicitSources` 均执行 `protectOrigin = true` 来源/依赖/撤权重验、`fork.bringBackConclusion` 校验引文归属本 Fork 且零模型唤醒写入原对话、轨道投影接入 L1 Fork 与 Worker 锚点。
+- **协调者分层快门禁验证（`e386046a`，空 `HOME` 隔离 + 固定 Pi `1.6.0`）**：
+  - 全部 18 个 Fork/Handoff/Timeline/Context/Continuity/Admission/Authorization 与 Pi 安全红线测试文件 **123/123** 通过（含真实 Pi `forkCollaboration.integration.test.ts` **3/3**、`piStrictFork.integration.test.ts` **4/4**、`segmentsHandoff.integration.test.ts` **1/1**、`piToolCeiling` **7/7**、`piNodeTransportGuard` **7/7**）。
+  - `pnpm typecheck` **28/28** 通过；`pnpm lint` **0 errors**（6,970 文件）；`pnpm check:structure` **PASS**（6,979 文件 / 28 包，`errors=0 staleRatchets=0`）；`pnpm run knip:check` **3/3**（0 issues）。
+  - 关闭 **S27** 并随 `B7`+`B9` 双线合流正式关闭 **S34**。
