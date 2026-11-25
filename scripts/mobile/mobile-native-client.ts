@@ -252,8 +252,7 @@ const command = Effect.fn("nativeClient.command")(function* (
 const fingerprint = Effect.fn("nativeClient.fingerprint")(function* (platform: NativePlatform) {
   const output = yield* command(yield* HostProcess.ExecutablePath, [
     "--eval",
-    // Same hash on every machine: generated native projects and the config's `extra` (env-specific
-    // values a dev client reads from Metro) stay out, so a Mac and a Linux VM share builds.
+    // Same hash on every machine: generated native projects and config extra stay out so Mac and Linux share builds.
     `const f = require('expo/fingerprint'); f.createFingerprintAsync(process.cwd(), { platforms: [process.argv[1]], silent: true, ignorePaths: ['android/**', 'ios/**'], sourceSkips: f.DEFAULT_SOURCE_SKIPS | f.SourceSkips.ExpoConfigExtraSection }).then(fp => console.log('T3_NATIVE_FINGERPRINT=' + fp.hash)).catch(e => { console.error(e); process.exitCode = 1; });`,
     platform,
   ]);
@@ -353,7 +352,6 @@ const resolveDevice = Effect.fn("nativeClient.resolveDevice")(function* (
     return yield* new NativeClientError({
       message: `Android device ${selected.id} is ${selected.state}, not ready.`,
     });
-  // Emulators report a generic model; their AVD name is what users recognize.
   const avd = selected.id.startsWith("emulator-")
     ? yield* command("adb", ["-s", selected.id, "emu", "avd", "name"]).pipe(
         Effect.map((output) => output.split("\n")[0]?.trim()),
@@ -708,8 +706,7 @@ const installIntoSession = Effect.fn("nativeClient.installIntoSession")(function
   const workspace = yield* HostProcess.WorkingDirectory;
   // A session behind a gateway (a device pool) is reachable only with the config that opened it.
   const target = ["--session", session, ...(config ? ["--config", config] : [])];
-  // Daemon variables in the shell (a device-pool login) override the config and authenticate
-  // as someone who does not hold this lease; T3 Code's own launcher drops them the same way.
+  // Daemon variables in the shell override the config; drop them so this lease stays the owner.
   const agentDeviceEnvironment = config
     ? ["AGENT_DEVICE_DAEMON_BASE_URL", "AGENT_DEVICE_DAEMON_AUTH_TOKEN", "AGENT_DEVICE_CONFIG"]
     : [];
@@ -923,7 +920,10 @@ const main = Command.make(
     const stamp = DateTime.formatIso(DateTime.makeUnsafe(started)).replaceAll(":", "-");
     const log = path.join(logs, `${stamp}-${platform}.log`);
     const result = yield* ensureClient(operations).pipe(
-      Effect.provideService(BuildLog, environment.T3_NATIVE_CLIENT_VERBOSE === "1" ? null : log),
+      Effect.provideService(
+        BuildLog,
+        environment.EXODUS_NATIVE_CLIENT_VERBOSE === "1" ? null : log,
+      ),
     );
     const seconds = Math.round(((yield* Clock.currentTimeMillis) - started) / 1000);
     yield* Console.error(

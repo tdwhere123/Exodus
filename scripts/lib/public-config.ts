@@ -24,12 +24,14 @@ const REPO_ROOT = NodePath.resolve(NodeURL.fileURLToPath(import.meta.url), "../.
 export function loadRepoEnv({
   baseEnv = process.env,
   repoRoot = REPO_ROOT,
+  includeEnvFiles = false,
 }: {
   readonly baseEnv?: Environment;
   readonly repoRoot?: string;
+  readonly includeEnvFiles?: boolean;
 } = {}): Record<string, string | undefined> {
-  const rootEnv = readEnvFile(NodePath.join(repoRoot, ".env"));
-  const localEnv = readEnvFile(NodePath.join(repoRoot, ".env.local"));
+  const rootEnv = includeEnvFiles ? readEnvFile(NodePath.join(repoRoot, ".env")) : {};
+  const localEnv = includeEnvFiles ? readEnvFile(NodePath.join(repoRoot, ".env.local")) : {};
   const config = resolvePublicConfig(baseEnv, localEnv, rootEnv);
 
   return {

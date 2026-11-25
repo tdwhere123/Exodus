@@ -258,16 +258,19 @@ describe("PiProvider", () => {
 
   it.effect("reports a known unauthenticated inventory when Pi returns no usable models", () =>
     Effect.gen(function* () {
+      const agentDir = "/tmp/exodus-home/pi/agent";
       const spawner = yield* piDiscoverySpawner({ models: [] });
-      const snapshot = yield* checkPiProviderStatus(settings).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      );
+      const snapshot = yield* checkPiProviderStatus(settings, {
+        PI_CODING_AGENT_DIR: agentDir,
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
       assert.equal(snapshot.status, "warning");
       assert.equal(snapshot.auth.status, "unauthenticated");
       assert.deepEqual(
         snapshot.models.map((model) => model.slug),
         ["default"],
       );
+      assert.include(snapshot.message ?? "", agentDir);
+      assert.notInclude(snapshot.message ?? "", "~/.pi/agent");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

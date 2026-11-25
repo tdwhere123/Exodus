@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import type { ProviderInstanceEnvironment } from "@exodus/contracts";
+import { PI_DRIVER_KIND, type ProviderInstanceEnvironment } from "@exodus/contracts";
 
 import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
@@ -181,6 +181,18 @@ export function piHome(
 const PI_AGENT_DIR = "PI_CODING_AGENT_DIR";
 const PI_SESSION_DIR = "PI_CODING_AGENT_SESSION_DIR";
 
+export function resolvePiAgentDirectories(
+  environment: NodeJS.ProcessEnv,
+  baseDir: string,
+  path: Pick<Path.Path, "join">,
+): { readonly agentDir: string; readonly sessionDir: string } {
+  const agentDir = environment[PI_AGENT_DIR]?.trim() || path.join(baseDir, "pi", "agent");
+  return {
+    agentDir,
+    sessionDir: environment[PI_SESSION_DIR]?.trim() || path.join(agentDir, "sessions"),
+  };
+}
+
 /** Storage follows the Exodus instance even when the host runs inside another Pi session. */
 export const resolvePiInstanceEnvironment = Effect.fn("resolvePiInstanceEnvironment")(function* (
   instanceEnvironment: ProviderInstanceEnvironment | undefined,
@@ -195,13 +207,26 @@ export const resolvePiInstanceEnvironment = Effect.fn("resolvePiInstanceEnvironm
     }),
   );
   const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);
-  const agentDir = environment[PI_AGENT_DIR]?.trim() || path.join(baseDir, "pi", "agent");
+  const { agentDir, sessionDir } = resolvePiAgentDirectories(environment, baseDir, path);
   return {
     ...environment,
     [PI_AGENT_DIR]: agentDir,
-    [PI_SESSION_DIR]: environment[PI_SESSION_DIR]?.trim() || path.join(agentDir, "sessions"),
+    [PI_SESSION_DIR]: sessionDir,
   };
 });
+
+export const resolveInstanceTerminalEnvironment = (
+  driver: string,
+  instanceEnvironment: ProviderInstanceEnvironment | undefined,
+  baseDir: string,
+  path: Path.Path,
+  overlay?: Record<string, string>,
+) =>
+  driver === PI_DRIVER_KIND
+    ? resolvePiInstanceEnvironment(instanceEnvironment, baseDir, path).pipe(
+        Effect.map((env) => ({ ...env, ...overlay })),
+      )
+    : mergeProviderInstanceEnvironment(instanceEnvironment, overlay ?? {});
 
 /** Where Pi stores session JSONL files for a provider environment, matching Pi's own lookup. */
 export function resolvePiSessionsDir(

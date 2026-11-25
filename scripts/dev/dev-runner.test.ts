@@ -71,6 +71,19 @@ const devServerInput = {
 
 it.layer(NodeServices.layer)("dev-runner", (it) => {
   describe("createDevRunnerEnv", () => {
+    it.effect("does not read a repository .env file during dev startup", () =>
+      Effect.gen(function* () {
+        const env = yield* createDevRunnerEnv({
+          ...devServerInput,
+          serverOffset: 0,
+          webOffset: 0,
+          baseEnv: { PATH: "/usr/bin" },
+        });
+        assert.isUndefined(env.EXODUS_RELAY_URL);
+        assert.notEqual(env.EXODUS_FROM_DOTENV, "must-not-load");
+      }),
+    );
+
     it.effect("forwards the reusable auth token to web dev and removes it for desktop", () =>
       Effect.gen(function* () {
         const input = {

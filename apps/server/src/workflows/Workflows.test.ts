@@ -2168,6 +2168,11 @@ it("hooks of different workflows never share an id", () => {
   assert.equal(Workflows.hookId("inbound", "push"), "wf-inbound.push");
 });
 
+it("directs operators to Exodus home when workflows are off", () => {
+  assert.include(Workflows.OFF, "Exodus home (~/.exodus by default)");
+  assert.notInclude(Workflows.OFF, "~/.t3");
+});
+
 it.effect("a request to a hook starts a run, its retry is the same run, and a bad token none", () =>
   Effect.gen(function* () {
     const { boot } = yield* harness();

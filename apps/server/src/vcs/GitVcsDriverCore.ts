@@ -38,6 +38,7 @@ import {
 } from "@exodus/contracts";
 import { dedupeRemoteBranchesWithLocalMatches } from "@exodus/shared/git";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import { compactTraceAttributes } from "@exodus/shared/observability";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@exodus/shared/shell";
@@ -1088,9 +1089,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         );
         const hostEnv = yield* HostProcess.Environment;
         const baseEnv = {
-          ...hostEnv,
+          ...scrubSubprocessEnvironment(hostEnv),
           ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
-          // Concurrent status polls must not take index.lock to save refreshed indexes.
           GIT_OPTIONAL_LOCKS: "0",
           ...input.env,
           ...trace2Monitor.env,
@@ -1104,13 +1104,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             detail: "Failed to spawn Git process.",
             cause,
           });
-        // cmd wrappers truncate multiline commits; leave git.cmd handling to Node lookup.
         const executable = resolved.shell ? "git" : resolved.command;
         const child = yield* commandSpawner
           .spawn(
             ChildProcess.make(executable, commandInput.args, {
               cwd: commandInput.cwd,
               env: spawnEnv,
+              extendEnv: false,
               // SIGTERM first lets git remove its lock files; SIGKILL ends one that ignores it.
               forceKillAfter: "1 second",
               ...(runsGitWithoutConsole(hostPlatform, executable, commandInput.args)

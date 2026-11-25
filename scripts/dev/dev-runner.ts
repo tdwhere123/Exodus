@@ -363,10 +363,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       // window.location.origin rather than a baked-in localhost URL.
       delete output.VITE_HTTP_URL;
       delete output.VITE_WS_URL;
-      // Deleting is not enough on its own: vite.config.ts calls loadRepoEnv,
-      // which merges `.env`/`.env.local` *under* this env, so a developer
-      // with either URL in their `.env` would get it back and silently lose
-      // single-origin mode.
+      // Vite configs call loadRepoEnv without reading `.env` files. Keep the
+      // single-origin marker so a leftover process env URL cannot pin the client.
       output.EXODUS_SINGLE_ORIGIN_DEV = "1";
     } else {
       output.VITE_HTTP_URL = `http://localhost:${serverPort}`;

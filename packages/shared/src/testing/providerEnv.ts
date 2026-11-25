@@ -11,6 +11,8 @@ const KEPT_ENV = new Set([
   "EXODUS_TRANSFER_BUDGET_SCENARIOS_PATH",
   // Opt-in: points the HtmlRender tests at a headless browser, which they skip without.
   "EXODUS_TEST_HEADLESS_SHELL",
+  // CI pins a Pi binary for isolated provider tests without inheriting the host install.
+  "EXODUS_TEST_PI_EXECUTABLE",
 ]);
 
 if (process.env.EXODUS_TEST_KEEP_PROVIDER_ENV !== "1") {

@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe("loadRepoEnv", () => {
-  it("applies process, root local, and root precedence in that order", () => {
+  it("does not read repository .env files by default", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env"),
@@ -26,9 +26,7 @@ describe("loadRepoEnv", () => {
       "EXODUS_CLERK_PUBLISHABLE_KEY=pk_local\nEXODUS_CLERK_JWT_TEMPLATE=template_local\nEXODUS_CLERK_CLI_OAUTH_CLIENT_ID=oauth_local\nEXODUS_RELAY_URL=https://local.example.test\n",
     );
 
-    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).EXODUS_RELAY_URL).toBe(
-      "https://local.example.test",
-    );
+    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).EXODUS_RELAY_URL).toBeUndefined();
     expect(
       loadRepoEnv({
         baseEnv: {
@@ -50,6 +48,22 @@ describe("loadRepoEnv", () => {
       EXODUS_RELAY_URL: "https://ci.example.test",
       VITE_EXODUS_RELAY_URL: "https://ci.example.test",
     });
+  });
+
+  it("reads .env files only when includeEnvFiles is set", () => {
+    const repoRoot = makeTemporaryDirectory();
+    NodeFS.writeFileSync(
+      NodePath.join(repoRoot, ".env"),
+      "EXODUS_RELAY_URL=https://root.example.test\n",
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(repoRoot, ".env.local"),
+      "EXODUS_RELAY_URL=https://local.example.test\n",
+    );
+
+    expect(loadRepoEnv({ baseEnv: {}, repoRoot, includeEnvFiles: true }).EXODUS_RELAY_URL).toBe(
+      "https://local.example.test",
+    );
   });
 });
 

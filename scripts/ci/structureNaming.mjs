@@ -26,7 +26,10 @@ const markdownSectionLines = (lines, headings) => {
       if (heading) {
         const level = heading[1].length;
         if (level <= sectionLevel) sectionLevel = 0;
-        if (headings.includes(line.trim())) sectionLevel = level;
+        const trimmed = line.trim();
+        if (headings.some((heading) => trimmed === heading || trimmed.startsWith(`${heading} `))) {
+          sectionLevel = level;
+        }
       }
     }
     if (sectionLevel) ignored.add(index + 1);
@@ -64,6 +67,7 @@ export const evaluateForbiddenIds = (graph, policy) => {
       continue;
     const namingOnly =
       relPath.startsWith("docs/") ||
+      relPath.startsWith(".do-it/") ||
       (isRootFile && (ext === ".md" || relPath === "pnpm-lock.yaml"));
     const applicable = compiled.filter(
       (item) => !(namingOnly && item.codeOnly) && !matchesAnyGlob(relPath, item.excludePaths),

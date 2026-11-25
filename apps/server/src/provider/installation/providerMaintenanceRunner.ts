@@ -7,6 +7,8 @@ import {
   type ServerProviderUpdatedPayload,
   type ServerProviderUpdateState,
 } from "@exodus/contracts";
+import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -116,7 +118,13 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
   }) {
     const collectCommandResult = Effect.fn("ProviderMaintenanceRunner.collectCommandResult")(
       function* () {
-        const env = input.env ? { env: input.env, extendEnv: true } : {};
+        const env = {
+          env: scrubSubprocessEnvironment({
+            ...(yield* HostProcess.Environment),
+            ...input.env,
+          }),
+          extendEnv: false as const,
+        };
         // Windows batch shims require shell dispatch through resolveSpawnCommand.
         const resolved = yield* resolveSpawnCommand(input.command, input.args, env);
         const child = yield* input.spawner

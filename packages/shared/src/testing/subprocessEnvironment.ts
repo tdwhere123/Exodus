@@ -7,4 +7,12 @@ export const foreignSubprocessEnvironment = Object.freeze({
   [["T3_WORKTREE", "ROOT"].join("_")]: "/foreign-worktree",
   [["t3", "project", "root"].join("_")]: "/foreign-project",
   [["t3", "acp", "mcp", "node"].join("_")]: "/foreign-acp",
+  [["T3", "SERVICE", "LAUNCHER", "CONTEXT"].join("_")]: "foreign-service-launcher",
+  [["T3", "BOOT", "SERVICE", "UNIT"].join("_")]: "foreign-boot-unit",
+  [["T3", "SSH", "AUTH", "SECRET"].join("_")]: "foreign-ssh-secret",
+  [["T3", "SCENARIO", "ID"].join("_")]: "foreign-scenario",
+  [["T3", "MOBILE", "TEST", "PLATFORM"].join("_")]: "ios",
+  [["T3", "SHOWCASE", "CAPTURE", "BUILD"].join("_")]: "1",
+  [["T3", "NATIVE", "CLIENT", "VERBOSE"].join("_")]: "1",
+  [["VITE", "T3CODE", "RELAY_URL"].join("_")]: "https://foreign.example",
 });

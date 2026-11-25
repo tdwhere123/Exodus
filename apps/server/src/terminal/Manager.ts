@@ -65,7 +65,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
-import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
+import { resolveInstanceTerminalEnvironment } from "@exodus/provider-pi/server/usage";
 import type { deriveProviderInstanceConfigMap } from "../provider/registry/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../settings/serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
@@ -381,7 +381,6 @@ function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): stri
   ) {
     trimmed = trimmed.slice(1, -1).trim();
   }
-  // Process names and macOS `comm` paths can contain spaces ("Google Chrome").
   const separators = platform === "win32" ? /[\\/]/ : /\//;
   const base = (trimmed.split(separators).at(-1) ?? trimmed).trim();
   const withoutExe =
@@ -601,7 +600,6 @@ function shellCandidateFromCommand(
   if (platform !== "win32" && shellName === "zsh") {
     return { shell: command, args: ["-o", "nopromptsp"] };
   }
-  // Login shells load ~/.bash_profile, matching macOS terminal startup.
   if (platform === "darwin" && shellName === "bash") {
     return { shell: command, args: ["-l"] };
   }
@@ -650,7 +648,6 @@ const resolveShellCandidates = Effect.fn("terminal.resolveShellCandidates")(func
   env: NodeJS.ProcessEnv,
   terminalShell: string | undefined,
 ) {
-  // This is an executable path, not a command line; spaces belong to the path.
   const configured = shellCandidateFromCommand(terminalShell?.trim() || null, platform);
   const requested = shellCandidateFromCommand(
     yield* normalizeShellCommand(shellResolver(), platform),
@@ -805,7 +802,6 @@ function deriveSubprocessInspectResult(
   const commandName = (pid: number) =>
     normalizeChildCommandName(snapshot.commandById.get(pid) ?? "", platform);
   const shellName = commandName(terminalPid);
-  // `exec <command>` replaces the shell, leaving the command itself as the root.
   const rootIsCommand =
     platform !== "win32" &&
     shell !== null &&
@@ -1719,6 +1715,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   readonly path: Path.Path;
   readonly rawProviderInstanceId: string;
   readonly env: Record<string, string> | undefined;
+  readonly baseDir: string;
 }) {
   const providerInstanceId = ProviderInstanceId.make(input.rawProviderInstanceId);
   const settings = yield* input.serverSettings.getSettings.pipe(
@@ -1729,7 +1726,13 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  const resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  const resolved = yield* resolveInstanceTerminalEnvironment(
+    instance.driver,
+    instance.environment,
+    input.baseDir,
+    input.path,
+    input.env,
+  );
 
   return Object.fromEntries(
     Object.entries(resolved).filter((entry): entry is [string, string] => entry[1] !== undefined),
@@ -1755,6 +1758,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       path,
       rawProviderInstanceId,
       env,
+      baseDir,
     }),
   );
   return yield* makeWithOptions({

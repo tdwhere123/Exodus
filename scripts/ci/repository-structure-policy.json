@@ -10,7 +10,8 @@
       "oxlint-plugin-exodus",
       ".github",
       ".agents",
-      ".devcontainer"
+      ".devcontainer",
+      ".do-it"
     ]
   },
   "cycles": [
@@ -1162,7 +1163,8 @@
       "oxlint-plugin-exodus",
       ".github",
       ".agents",
-      ".devcontainer"
+      ".devcontainer",
+      ".do-it"
     ],
     "includeExtensions": [
       ".ts",
@@ -1179,7 +1181,8 @@
       ".yaml",
       ".md",
       ".sh",
-      ".ps1"
+      ".ps1",
+      ".ndjson"
     ],
     "excludePaths": [
       "scripts/ci/repository-structure-policy.json",
@@ -1187,10 +1190,19 @@
       "LICENSE",
       "NOTICE",
       ".env",
-      ".do-it/**"
+      ".do-it/plans/**"
     ],
     "ignoreMarkdownSections": {
-      "docs/handbook/fork-baseline.md": ["## Change ledger"]
+      "docs/handbook/fork-baseline.md": [
+        "### B0",
+        "### B1",
+        "### B2",
+        "### B3",
+        "### B4",
+        "### B4R1",
+        "### B4R2",
+        "### B4R3"
+      ]
     },
     "rules": [
       {
@@ -1251,7 +1263,12 @@
       {
         "id": "legacy-t3-env-prefix",
         "description": "Runtime env vars must use the Exodus environment variable names",
-        "pattern": "\\b(?:(?:T3CODE|T3_MCP|T3_PI|T3_ACP|T3_WORKTREE|T3_SCENARIO)_[A-Z0-9_]+|T3_(?:PROJECT_ROOT|SERVICE_LAUNCHER_CONTEXT|BOOT_SERVICE_UNIT))\\b"
+        "pattern": "\\b(?:(?:VITE_)?(?:T3CODE|T3_MCP|T3_PI|T3_ACP|T3_WORKTREE|T3_SCENARIO|T3_SERVICE_LAUNCHER|T3_BOOT_SERVICE|T3_MOBILE_TEST|T3_SHOWCASE_CAPTURE|T3_NATIVE_CLIENT)_[A-Z0-9_]+|T3_PROJECT_ROOT)\\b"
+      },
+      {
+        "id": "legacy-t3-mcp-tool-name",
+        "description": "MCP tool names must use the Exodus family, not retired t3_* tool names",
+        "pattern": "\\b(?:t3_attachment_discard|t3_attachment_prepare_upload|t3_background_wait|t3_environment_link|t3_environment_links|t3_environment_preferences_update|t3_environment_read|t3_environment_unlink|t3_pending_request|t3_preview_close|t3_preview_list|t3_project_clone|t3_project_create|t3_project_delete|t3_project_list|t3_project_read|t3_project_update|t3_queue|t3_submit_output|t3_theme_read|t3_theme_set|t3_thread_configure|t3_thread_interrupt|t3_thread_launch|t3_thread_list|t3_thread_organize|t3_thread_read|t3_thread_search|t3_thread_send|t3_thread_send_attachments|t3_thread_transfer|t3_thread_update|t3_thread_wait|t3_workflow|t3_workflow_stop|t3_worktree_handoff|t3_worktree_list|t3_worktree_status)\\b"
       },
       {
         "id": "legacy-t3-metric-name",

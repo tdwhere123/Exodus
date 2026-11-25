@@ -26,6 +26,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { resolvePiAgentDirectories } from "../execution/usage.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
 import {
   makePiRpcConnection,
@@ -537,8 +538,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     });
   }
 
-  // Stop before discovery: releases the policy rates broken persist background
-  // set_thinking_level requests as the user's global default.
+  // Stop before discovery: broken persist background set_thinking_level becomes the global default.
   const broken = brokenVersionDetail({
     name: "Pi",
     version,
@@ -630,8 +630,11 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
 
   const discovery = discoveryExit.value.value;
   const models = piModelsFromSettings(piSettings.customModels, discovery.models);
+  const { agentDir } = resolvePiAgentDirectories(environment, "", {
+    join: (...p: string[]) => p.filter(Boolean).join("/"),
+  });
   const message = !discovery.authenticated
-    ? "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent."
+    ? `Pi has no usable models. Run \`pi\` in a terminal and use /login, or configure an API key in ${agentDir}.`
     : discovery.unavailableActiveModel === undefined
       ? undefined
       : yield* describeUnavailablePiModel(
@@ -651,7 +654,6 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
       probe: {
         installed: true,
         version,
-        // Other Pi models still work when only the default is unavailable, so keep the picker usable.
         status: discovery.authenticated ? "ready" : "warning",
         auth: { status: discovery.authenticated ? "authenticated" : "unauthenticated", type: "pi" },
         ...(message === undefined ? {} : { message }),

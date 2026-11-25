@@ -43,6 +43,7 @@ import {
   type ReviewDiffPreviewResult,
   type WorktreeSubmodules,
 } from "@exodus/contracts";
+import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as ServerConfig from "../config.ts";
 import {
@@ -2481,6 +2482,52 @@ it.effect.each([
     assert.notProperty(error, "stderr");
     assert.notProperty(error, "args");
     assert.equal(yield* Ref.get(attempts), "attempts" in scenario ? scenario.attempts : 1);
+  }).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
+it.effect("keeps host credentials out of Git subprocesses", () =>
+  Effect.gen(function* () {
+    const spawned: Array<{
+      readonly env: { readonly [key: string]: unknown } | undefined;
+      readonly extendEnv: boolean | undefined;
+    }> = [];
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.gen(function* () {
+        if (!ChildProcess.isStandardCommand(command))
+          return yield* Effect.die("expected Git command");
+        if (command.args[0] === "fetch") {
+          spawned.push({ env: command.options.env, extendEnv: command.options.extendEnv });
+          return makeSuccessfulHandle("");
+        }
+        return makeNonRepositoryHandle();
+      }),
+    );
+    const hostEnv = yield* HostProcess.Environment;
+    const driver = yield* makeGitVcsDriverCore().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const cwd = yield* makeTmpDir();
+    yield* driver.fetchRemote({ cwd, remoteName: "origin" }).pipe(
+      Effect.provideService(HostProcess.Environment, {
+        ...hostEnv,
+        ...foreignSubprocessEnvironment,
+      }),
+    );
+    assert.isNotEmpty(spawned);
+    for (const spawn of spawned) {
+      assert.equal(spawn.extendEnv, false);
+      assert.equal(spawn.env?.LANGUAGE, "C");
+      assert.equal(spawn.env?.GIT_TERMINAL_PROMPT, "0");
+      for (const key of Object.keys(foreignSubprocessEnvironment)) {
+        assert.equal(spawn.env?.[key], undefined);
+      }
+    }
   }).pipe(
     Effect.provide(
       layerServerConfig.pipe(

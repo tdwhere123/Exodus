@@ -37,6 +37,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@exodus/shared/atomicWrite";
 import * as ServerSettingsModule from "./serverSettings.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { resolveProviderInstanceTerminalEnvironment } from "../terminal/Manager.ts";
 
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
@@ -1990,12 +1991,51 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         path,
         rawProviderInstanceId: instanceId,
         env: undefined,
+        baseDir: serverConfig.baseDir,
       });
       const persisted = yield* fileSystem.readFileString(serverConfig.settingsPath);
 
       assert.equal(environment.OPENROUTER_API_KEY, "sk-terminal-secret");
       assert.notInclude(persisted, "sk-terminal-secret");
       assert.include(persisted, '"valueRedacted": true');
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("isolates Pi provider terminals from ambient host Pi storage", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const hostEnv = yield* HostProcess.Environment;
+      const instanceId = ProviderInstanceId.make("pi_terminal_isolated");
+
+      yield* serverSettings.updateSettings({
+        providerInstances: {
+          [instanceId]: {
+            driver: ProviderDriverKind.make("pi"),
+            environment: [],
+          },
+        },
+      });
+
+      const environment = yield* resolveProviderInstanceTerminalEnvironment({
+        deriveProviderInstanceConfigMap,
+        serverSettings,
+        path,
+        rawProviderInstanceId: instanceId,
+        env: undefined,
+        baseDir: serverConfig.baseDir,
+      }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          ...hostEnv,
+          PI_CODING_AGENT_DIR: "/tmp/ambient-pi/agent",
+          PI_CODING_AGENT_SESSION_DIR: "/tmp/ambient-pi/sessions",
+        }),
+      );
+
+      const agentDir = path.join(serverConfig.baseDir, "pi", "agent");
+      assert.equal(environment.PI_CODING_AGENT_DIR, agentDir);
+      assert.equal(environment.PI_CODING_AGENT_SESSION_DIR, path.join(agentDir, "sessions"));
     }).pipe(Effect.provide(layerServerSettings())),
   );
   it.effect("rolls back provider secret changes when the settings file commit fails", () =>

@@ -2859,8 +2859,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "T3 Code lets commands run by terminals and coding agents use the microphone.",
         NSSpeechRecognitionUsageDescription:
           "T3 Code transcribes your dictation on this Mac when you choose Apple Speech.",
-        // macOS lists an app under Default web browser only when it opens web
-        // pages as documents as well as http and https links (see protocols).
+        // macOS lists an app under Default web browser only when it opens web pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
           {
             CFBundleTypeName: "Web page",
@@ -3868,7 +3867,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const configuredMacPasskeySigning =
     options.platform === "mac" && options.signed
       ? yield* Effect.try({
-          try: () => resolveMacPasskeySigningConfiguration(loadRepoEnv({ repoRoot })),
+          try: () =>
+            resolveMacPasskeySigningConfiguration(loadRepoEnv({ repoRoot, includeEnvFiles: true })),
           catch: MacPasskeySigningConfigurationResolutionError.fromCause,
         })
       : undefined;

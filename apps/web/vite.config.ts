@@ -28,7 +28,7 @@ import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.lo
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
 
-// Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.
+// Signal single-origin dev explicitly; loadRepoEnv no longer restores URL keys from .env.
 const isSingleOriginDev = process.env.EXODUS_SINGLE_ORIGIN_DEV === "1";
 
 const port = Number(process.env.PORT ?? 5733);
