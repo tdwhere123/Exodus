@@ -1,9 +1,13 @@
-import { ProviderInstanceId } from "@exodus/contracts";
+import { PositiveInt, ProviderInstanceId } from "@exodus/contracts";
 import {
   BotId,
   ChapterAnchorKind,
   ChapterAnchorMetadata,
   DomainProjectionSnapshot,
+  ExecutionSnapshotId,
+  PiModelSelection,
+  RoomMention,
+  SkillId,
   SourceOwner,
   SourceRevisionRef,
   type DomainProjectionStreamItem,
@@ -124,6 +128,20 @@ const decodeAnchorMetadataJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ChapterAnchorMetadata),
 );
 const decodeAnchorKind = Schema.decodeUnknownEffect(ChapterAnchorKind);
+const decodeRoomMentionsJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(RoomMention)),
+);
+const decodeRoomFrozenInputJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      bindingGeneration: Schema.optionalKey(PositiveInt),
+      modelSelection: PiModelSelection,
+      sources: Schema.Array(SourceRevisionRef),
+      executionSnapshotId: Schema.optionalKey(Schema.NullOr(ExecutionSnapshotId)),
+      allowedSkillIds: Schema.optionalKey(Schema.Array(SkillId)),
+    }),
+  ),
+);
 
 const readPages = Effect.fn("ExodusProjection.readSnapshotTable")(function* <Row>(
   read: (after: Row | undefined) => Effect.Effect<ReadonlyArray<Row>, SqlError>,
@@ -413,6 +431,193 @@ const readChapterAnchorSnapshotPages = Effect.fn("ExodusProjection.readChapterAn
   },
 );
 
+interface RoomSnapshotRow {
+  readonly roomId: string;
+}
+
+interface RoomMemberSnapshotRow {
+  readonly roomId: string;
+  readonly botId: string;
+}
+
+interface RoomMessageSnapshotRow {
+  readonly messageId: string;
+  readonly roomId: string;
+  readonly seq: number;
+  readonly authorKind: string;
+  readonly authorBotId: string | null;
+  readonly sourceId: string;
+  readonly revision: number;
+  readonly publicationStatus: string;
+  readonly replyToMessageId: string | null;
+  readonly mentionsJson: string;
+  readonly bodyText: string;
+  readonly nativeThreadId: string | null;
+  readonly nativeRunId: string | null;
+  readonly nativeMessageId: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+interface RecipientDeliverySnapshotRow {
+  readonly deliveryId: string;
+  readonly roomId: string;
+  readonly messageId: string;
+  readonly messageRevision: number;
+  readonly recipientBotId: string;
+  readonly bindingId: string;
+  readonly bindingGeneration: number;
+  readonly commandId: string;
+  readonly status: string;
+  readonly frozenInputJson: string;
+  readonly nativeThreadId: string | null;
+  readonly nativeRunId: string | null;
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly retryCount: number;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+const readRoomEntityPages = Effect.fn("ExodusProjection.readRoomEntityPages")(function* (
+  sql: SqlClient.SqlClient,
+  pageSize: number,
+  stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+) {
+  yield* readPages<RoomSnapshotRow>(
+    (after) => sql<RoomSnapshotRow>`
+      SELECT room_id AS roomId, conversation_id AS conversationId, name,
+             coordinator_bot_id AS coordinatorBotId, project_id AS projectId,
+             next_seq AS nextSeq, revision, created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_rooms
+      ${after === undefined ? sql`` : sql`WHERE room_id > ${after.roomId}`}
+      ORDER BY room_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    (rooms) => stage({ rooms }),
+  );
+  yield* readPages<RoomMemberSnapshotRow>(
+    (after) => sql<RoomMemberSnapshotRow>`
+      SELECT room_id AS roomId, bot_id AS botId, status, revision,
+             joined_at AS joinedAt, removed_at AS removedAt, updated_at AS updatedAt
+      FROM exodus_room_members
+      ${
+        after === undefined
+          ? sql``
+          : sql`WHERE (room_id, bot_id) > (${after.roomId}, ${after.botId})`
+      }
+      ORDER BY room_id, bot_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    (roomMembers) => stage({ roomMembers }),
+  );
+});
+
+const readRoomMessageAndDeliveryPages = Effect.fn(
+  "ExodusProjection.readRoomMessageAndDeliveryPages",
+)(function* (
+  sql: SqlClient.SqlClient,
+  pageSize: number,
+  stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
+) {
+  yield* readPages<RoomMessageSnapshotRow>(
+    (after) => sql<RoomMessageSnapshotRow>`
+      SELECT message_id AS messageId, room_id AS roomId, seq,
+             author_kind AS authorKind, author_bot_id AS authorBotId,
+             source_id AS sourceId, revision, publication_status AS publicationStatus,
+             reply_to_message_id AS replyToMessageId, mentions_json AS mentionsJson,
+             body_text AS bodyText, native_thread_id AS nativeThreadId,
+             native_run_id AS nativeRunId, native_message_id AS nativeMessageId,
+             created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_room_messages
+      ${after === undefined ? sql`` : sql`WHERE message_id > ${after.messageId}`}
+      ORDER BY message_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    Effect.fn("ExodusProjection.stageRoomMessages")(function* (rows) {
+      const roomMessages = yield* Effect.forEach(rows, (row) =>
+        decodeRoomMentionsJson(row.mentionsJson).pipe(
+          Effect.map((mentions) => ({
+            messageId: row.messageId,
+            roomId: row.roomId,
+            seq: row.seq,
+            author:
+              row.authorKind === "bot"
+                ? { kind: "bot" as const, botId: row.authorBotId }
+                : { kind: row.authorKind },
+            sourceId: row.sourceId,
+            revision: row.revision,
+            publicationStatus: row.publicationStatus,
+            replyToMessageId: row.replyToMessageId,
+            mentions,
+            bodyText: row.bodyText,
+            nativeSource:
+              row.nativeThreadId === null
+                ? null
+                : {
+                    threadId: row.nativeThreadId,
+                    runId: row.nativeRunId,
+                    messageId: row.nativeMessageId,
+                  },
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          })),
+        ),
+      );
+      return yield* stage({ roomMessages });
+    }),
+  );
+  yield* readPages<RecipientDeliverySnapshotRow>(
+    (after) => sql<RecipientDeliverySnapshotRow>`
+      SELECT delivery_id AS deliveryId, room_id AS roomId, message_id AS messageId,
+             message_revision AS messageRevision, recipient_bot_id AS recipientBotId,
+             binding_id AS bindingId, binding_generation AS bindingGeneration,
+             command_id AS commandId, status, frozen_input_json AS frozenInputJson,
+             native_thread_id AS nativeThreadId, native_run_id AS nativeRunId,
+             error_code AS errorCode, error_message AS errorMessage,
+             retry_count AS retryCount, version,
+             created_at AS createdAt, updated_at AS updatedAt
+      FROM exodus_recipient_deliveries
+      ${after === undefined ? sql`` : sql`WHERE delivery_id > ${after.deliveryId}`}
+      ORDER BY delivery_id LIMIT ${pageSize}
+    `,
+    pageSize,
+    Effect.fn("ExodusProjection.stageRecipientDeliveries")(function* (rows) {
+      const recipientDeliveries = yield* Effect.forEach(rows, (row) =>
+        decodeRoomFrozenInputJson(row.frozenInputJson).pipe(
+          Effect.map((frozenInput) => ({
+            deliveryId: row.deliveryId,
+            roomId: row.roomId,
+            messageId: row.messageId,
+            messageRevision: row.messageRevision,
+            recipientBotId: row.recipientBotId,
+            bindingId: row.bindingId,
+            frozenInput: {
+              ...frozenInput,
+              bindingGeneration: frozenInput.bindingGeneration ?? row.bindingGeneration,
+            },
+            commandId: row.commandId,
+            status: row.status,
+            nativeAcceptance:
+              (row.status === "native_accepted" || row.status === "cancelled") &&
+              row.nativeThreadId !== null
+                ? { threadId: row.nativeThreadId, runId: row.nativeRunId }
+                : null,
+            errorCode: row.errorCode,
+            errorMessage: row.errorMessage,
+            retryCount: row.retryCount,
+            version: row.version,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          })),
+        ),
+      );
+      return yield* stage({ recipientDeliveries });
+    }),
+  );
+});
+
 export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")(function* (
   sql: SqlClient.SqlClient,
   cursor: ProjectionCursor,
@@ -432,6 +637,10 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     currentBindings: [],
     skillConfigs: [],
     botReadiness: [],
+    rooms: [],
+    roomMembers: [],
+    roomMessages: [],
+    recipientDeliveries: [],
     workItems: [],
     workAttempts: [],
     workDeliveries: [],
@@ -471,6 +680,8 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     (conversations) => stage({ conversations }),
   );
   yield* readBindingAndSkillSnapshotPages(sql, pageSize, stage);
+  yield* readRoomEntityPages(sql, pageSize, stage);
+  yield* readRoomMessageAndDeliveryPages(sql, pageSize, stage);
   yield* readWorkSnapshotPages(sql, pageSize, stage);
   yield* readChapterAnchorSnapshotPages(sql, pageSize, stage);
   return { kind: "snapshot", page, last: true, snapshot: pending ?? empty } satisfies SnapshotItem;

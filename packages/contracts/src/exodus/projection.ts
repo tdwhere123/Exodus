@@ -24,10 +24,13 @@ import {
   BotId,
   ConversationId,
   DeliveryId,
+  MessageId,
   RequestId,
+  RoomId,
   WorkAttemptId,
   WorkItemId,
 } from "./ids.ts";
+import { RecipientDelivery, Room, RoomMember, RoomMessage } from "./rooms/room.ts";
 import { ChapterAnchorProjection } from "./timeline/timeline.ts";
 import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "./work/work.ts";
 
@@ -47,6 +50,10 @@ export const DomainProjectionSnapshot = Schema.Struct({
   currentBindings: Schema.Array(CurrentExecutionBinding),
   skillConfigs: Schema.optionalKey(Schema.Array(BotSkillConfig)),
   botReadiness: Schema.optionalKey(Schema.Array(BotModelReadiness)),
+  rooms: Schema.optionalKey(Schema.Array(Room)),
+  roomMembers: Schema.optionalKey(Schema.Array(RoomMember)),
+  roomMessages: Schema.optionalKey(Schema.Array(RoomMessage)),
+  recipientDeliveries: Schema.optionalKey(Schema.Array(RecipientDelivery)),
   workItems: Schema.optionalKey(Schema.Array(WorkItemProjection)),
   workAttempts: Schema.optionalKey(Schema.Array(WorkAttemptProjection)),
   workDeliveries: Schema.optionalKey(Schema.Array(WorkDeliveryProjection)),
@@ -61,6 +68,10 @@ export const DomainProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("binding"), bindingId: BindingId }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), scope: CurrentBindingScope }),
   Schema.Struct({ entity: Schema.Literal("skill_config"), botId: BotId, skillId: SkillId }),
+  Schema.Struct({ entity: Schema.Literal("room"), roomId: RoomId }),
+  Schema.Struct({ entity: Schema.Literal("room_member"), roomId: RoomId, botId: BotId }),
+  Schema.Struct({ entity: Schema.Literal("room_message"), messageId: MessageId }),
+  Schema.Struct({ entity: Schema.Literal("recipient_delivery"), deliveryId: DeliveryId }),
   Schema.Struct({ entity: Schema.Literal("work_item"), workItemId: WorkItemId }),
   Schema.Struct({ entity: Schema.Literal("work_attempt"), attemptId: WorkAttemptId }),
   Schema.Struct({ entity: Schema.Literal("work_delivery"), deliveryId: DeliveryId }),
@@ -75,6 +86,10 @@ export const DomainProjectionEntity = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("binding"), value: ExecutionBindingProjection }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), value: CurrentExecutionBinding }),
   Schema.Struct({ entity: Schema.Literal("skill_config"), value: BotSkillConfig }),
+  Schema.Struct({ entity: Schema.Literal("room"), value: Room }),
+  Schema.Struct({ entity: Schema.Literal("room_member"), value: RoomMember }),
+  Schema.Struct({ entity: Schema.Literal("room_message"), value: RoomMessage }),
+  Schema.Struct({ entity: Schema.Literal("recipient_delivery"), value: RecipientDelivery }),
   Schema.Struct({ entity: Schema.Literal("work_item"), value: WorkItemProjection }),
   Schema.Struct({ entity: Schema.Literal("work_attempt"), value: WorkAttemptProjection }),
   Schema.Struct({ entity: Schema.Literal("work_delivery"), value: WorkDeliveryProjection }),

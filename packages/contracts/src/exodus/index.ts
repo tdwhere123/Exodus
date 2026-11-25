@@ -12,7 +12,8 @@ export {
 } from "./domain.ts";
 export * from "./bots/bots.ts";
 export * from "./states.ts";
-export * from "./room.ts";
+export * from "./rooms/room.ts";
+export * from "./rooms/commands.ts";
 export * from "./work/work.ts";
 export * from "./segments/segments.ts";
 export * from "./timeline/timeline.ts";

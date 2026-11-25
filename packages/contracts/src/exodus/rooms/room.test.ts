@@ -1,0 +1,356 @@
+import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  CreateRoomPayload,
+  CreateRoomResult,
+  DomainProjectionStreamItem,
+  RecipientDelivery,
+  Room,
+  RoomAddMemberCommand,
+  RoomCancelDeliveryCommand,
+  RoomChangeCoordinatorCommand,
+  RoomCommand,
+  RoomCreateCommand,
+  RoomCrudCommands,
+  RoomMember,
+  RoomMention,
+  RoomMessage,
+  RoomRemoveMemberCommand,
+  RoomRenameCommand,
+  RoomRetryDeliveryCommand,
+  RoomSendMessageCommand,
+  RoomSetProjectCommand,
+  RoomStopMemberRunCommand,
+  RoomUserCommands,
+  extractMentionedBotIds,
+} from "@exodus/contracts/exodus";
+
+const timestamp = "2026-11-26T00:00:00.000Z";
+
+const decodeRoom = Schema.decodeUnknownSync(Room);
+const decodeMember = Schema.decodeUnknownSync(RoomMember);
+const decodeMessage = Schema.decodeUnknownSync(RoomMessage);
+const decodeMention = Schema.decodeUnknownSync(RoomMention);
+const decodeDelivery = Schema.decodeUnknownSync(RecipientDelivery);
+const decodeCreatePayload = Schema.decodeUnknownSync(CreateRoomPayload);
+
+function expectRoundTrip<S extends Schema.Constraint>(
+  schema: S & { readonly DecodingServices: never; readonly EncodingServices: never },
+  encoded: S["Encoded"],
+) {
+  expect(Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema)(encoded))).toEqual(encoded);
+}
+
+const baseRoom = {
+  roomId: "room-1",
+  conversationId: "conv-room-1",
+  name: "Architecture Lounge",
+  coordinatorBotId: "bot-main",
+  projectId: null,
+  nextSeq: 1,
+  revision: 1,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+} as const;
+
+const baseMember = {
+  roomId: "room-1",
+  botId: "bot-main",
+  status: "active",
+  revision: 1,
+  joinedAt: timestamp,
+  removedAt: null,
+  updatedAt: timestamp,
+} as const;
+
+const baseMessage = {
+  messageId: "msg-1",
+  roomId: "room-1",
+  seq: 1,
+  author: { kind: "user" },
+  sourceId: "src-room-1-msg-1",
+  revision: 1,
+  publicationStatus: "committed",
+  replyToMessageId: null,
+  mentions: [
+    { kind: "bot", botId: "bot-reviewer", label: "@Reviewer" },
+    { kind: "resource", resourceKind: "file", path: "src/index.ts", label: "@src/index.ts" },
+  ],
+  bodyText: "Please check src/index.ts",
+  nativeSource: null,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+} as const;
+
+const baseDelivery = {
+  deliveryId: "delivery-1",
+  roomId: "room-1",
+  messageId: "msg-1",
+  messageRevision: 1,
+  recipientBotId: "bot-reviewer",
+  bindingId: "bind-room-reviewer",
+  frozenInput: {
+    bindingGeneration: 1,
+    modelSelection: { instanceId: "pi", model: "anthropic/claude-sonnet", effort: "high" },
+    sources: [{ sourceId: "src-room-1-msg-1", revision: 1 }],
+    executionSnapshotId: "snap-1",
+    allowedSkillIds: ["pi_global:/skills/review/SKILL.md"],
+  },
+  commandId: "cmd-delivery-1",
+  status: "native_accepted",
+  nativeAcceptance: { threadId: "thread-reviewer", runId: "run-1" },
+  errorCode: null,
+  errorMessage: null,
+  retryCount: 0,
+  version: 2,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+} as const;
+
+describe("Exodus Room contracts", () => {
+  it("validates Room, RoomMember, and RoomMessage invariants", () => {
+    expectRoundTrip(Room, baseRoom);
+    expect(() => decodeRoom({ ...baseRoom, name: "   " })).toThrow();
+    expect(() => decodeRoom({ ...baseRoom, nextSeq: 0 })).toThrow();
+
+    expectRoundTrip(RoomMember, baseMember);
+    expectRoundTrip(RoomMember, {
+      ...baseMember,
+      status: "removed",
+      revision: 2,
+      removedAt: timestamp,
+    });
+    expect(() => decodeMember({ ...baseMember, removedAt: timestamp })).toThrow();
+    expect(() => decodeMember({ ...baseMember, status: "removed", removedAt: null })).toThrow();
+
+    expectRoundTrip(RoomMessage, baseMessage);
+    expectRoundTrip(RoomMessage, {
+      ...baseMessage,
+      messageId: "msg-2",
+      seq: 2,
+      author: { kind: "bot", botId: "bot-reviewer" },
+      sourceId: "src-room-1-msg-2",
+      publicationStatus: "publishing",
+      replyToMessageId: "msg-1",
+      mentions: [],
+      bodyText: "",
+      nativeSource: { threadId: "thread-reviewer", runId: "run-1", messageId: null },
+    });
+    expectRoundTrip(RoomMessage, {
+      ...baseMessage,
+      publicationStatus: "deleted",
+      revision: 2,
+    });
+    expect(() => decodeMessage({ ...baseMessage, seq: 0 })).toThrow();
+    expect(() => decodeMessage({ ...baseMessage, author: { kind: "bot" } })).toThrow();
+  });
+
+  it("strictly separates Bot mentions from file/resource mentions", () => {
+    const botMention = decodeMention({ kind: "bot", botId: "bot-a" });
+    const botMentionDup = decodeMention({ kind: "bot", botId: "bot-a", label: "@Alpha" });
+    const fileMention = decodeMention({
+      kind: "resource",
+      resourceKind: "file",
+      path: "apps/server/src/index.ts",
+    });
+    const sourceMention = decodeMention({
+      kind: "resource",
+      resourceKind: "source",
+      sourceRef: { sourceId: "src-1", revision: 1 },
+    });
+
+    expect(extractMentionedBotIds([fileMention, botMention, sourceMention, botMentionDup])).toEqual(
+      ["bot-a"],
+    );
+    expect(() => decodeMention({ kind: "resource", resourceKind: "file" })).toThrow();
+    expect(() => decodeMention({ kind: "bot", botId: "  " })).toThrow();
+  });
+
+  it("validates RecipientDelivery status/nativeAcceptance invariants and Room commands", () => {
+    expectRoundTrip(RecipientDelivery, baseDelivery);
+    expectRoundTrip(RecipientDelivery, {
+      ...baseDelivery,
+      status: "rejected",
+      nativeAcceptance: null,
+      errorCode: "model_unready",
+      errorMessage: "Provider unavailable",
+    });
+    expect(() =>
+      decodeDelivery({
+        ...baseDelivery,
+        status: "accepted",
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeDelivery({
+        ...baseDelivery,
+        status: "native_accepted",
+        nativeAcceptance: null,
+      }),
+    ).toThrow();
+
+    expectRoundTrip(CreateRoomPayload, {
+      name: "Project Review",
+      coordinatorBotId: "bot-main",
+      memberBotIds: ["bot-main", "bot-reviewer"],
+      projectId: "proj-1",
+    });
+    expect(() => decodeCreatePayload({ name: "   " })).toThrow();
+
+    expectRoundTrip(CreateRoomResult, {
+      room: baseRoom,
+      conversation: {
+        conversationId: baseRoom.conversationId,
+        kind: "room",
+        roomId: baseRoom.roomId,
+        version: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      members: [baseMember],
+    });
+
+    expect(RoomCrudCommands).toEqual([
+      RoomCreateCommand,
+      RoomRenameCommand,
+      RoomAddMemberCommand,
+      RoomRemoveMemberCommand,
+      RoomChangeCoordinatorCommand,
+      RoomSetProjectCommand,
+    ]);
+    expect(RoomUserCommands).toEqual([
+      RoomCreateCommand,
+      RoomRenameCommand,
+      RoomAddMemberCommand,
+      RoomRemoveMemberCommand,
+      RoomChangeCoordinatorCommand,
+      RoomSetProjectCommand,
+      RoomSendMessageCommand,
+      RoomRetryDeliveryCommand,
+      RoomCancelDeliveryCommand,
+      RoomStopMemberRunCommand,
+    ]);
+
+    expectRoundTrip(RoomCommand, {
+      command: RoomAddMemberCommand,
+      expectedVersion: 1,
+      payload: { roomId: "room-1", botId: "bot-2", expectedRevision: 1 },
+    });
+    expectRoundTrip(RoomCommand, {
+      command: RoomRemoveMemberCommand,
+      expectedVersion: 2,
+      payload: {
+        roomId: "room-1",
+        botId: "bot-main",
+        expectedRevision: 2,
+        successorCoordinatorBotId: "bot-2",
+      },
+    });
+    expectRoundTrip(RoomCommand, {
+      command: RoomChangeCoordinatorCommand,
+      expectedVersion: 3,
+      payload: { roomId: "room-1", coordinatorBotId: "bot-2", expectedRevision: 3 },
+    });
+    expectRoundTrip(RoomCommand, {
+      command: RoomSetProjectCommand,
+      expectedVersion: 4,
+      payload: { roomId: "room-1", projectId: null, expectedRevision: 4 },
+    });
+    expectRoundTrip(RoomCommand, {
+      command: RoomSendMessageCommand,
+      expectedVersion: null,
+      payload: {
+        roomId: "room-1",
+        text: "Review the patch",
+        mentions: [{ kind: "bot", botId: "bot-2" }],
+        replyToMessageId: "msg-1",
+      },
+    });
+    expectRoundTrip(RoomCommand, {
+      command: RoomRetryDeliveryCommand,
+      expectedVersion: 1,
+      payload: { roomId: "room-1", deliveryId: "delivery-1", expectedVersion: 1 },
+    });
+    expectRoundTrip(RoomCommand, {
+      command: RoomCancelDeliveryCommand,
+      expectedVersion: 2,
+      payload: { roomId: "room-1", deliveryId: "delivery-1", expectedVersion: 2 },
+    });
+    expectRoundTrip(RoomCommand, {
+      command: RoomStopMemberRunCommand,
+      expectedVersion: null,
+      payload: { roomId: "room-1", botId: "bot-2", runId: "run-1" },
+    });
+  });
+
+  it("round-trips Room projection entities in DomainProjectionStreamItem", () => {
+    const cursor = { streamId: "stream-room", sequence: 3 } as const;
+    const decodedRoom = decodeRoom(baseRoom);
+    const decodedMember = decodeMember(baseMember);
+    const decodedMessage = decodeMessage(baseMessage);
+    const decodedDelivery = decodeDelivery(baseDelivery);
+
+    expectRoundTrip(DomainProjectionStreamItem, {
+      kind: "snapshot",
+      page: 0,
+      last: true,
+      snapshot: {
+        cursor,
+        bots: [],
+        grants: [],
+        conversations: [],
+        bindings: [],
+        currentBindings: [],
+        rooms: [decodedRoom],
+        roomMembers: [decodedMember],
+        roomMessages: [decodedMessage],
+        recipientDeliveries: [decodedDelivery],
+      },
+    });
+
+    const entities = [
+      { entity: "room", value: decodedRoom },
+      { entity: "room_member", value: decodedMember },
+      { entity: "room_message", value: decodedMessage },
+      { entity: "recipient_delivery", value: decodedDelivery },
+    ] as const;
+
+    for (const entity of entities) {
+      expectRoundTrip(DomainProjectionStreamItem, {
+        kind: "delta",
+        delta: {
+          cursor,
+          event: {
+            eventId: `evt-${entity.entity}`,
+            requestId: "req-1",
+            occurredAt: timestamp,
+            change: { kind: "upsert", entity },
+          },
+        },
+      });
+    }
+
+    const keys = [
+      { entity: "room", roomId: "room-1" },
+      { entity: "room_member", roomId: "room-1", botId: "bot-main" },
+      { entity: "room_message", messageId: "msg-1" },
+      { entity: "recipient_delivery", deliveryId: "delivery-1" },
+    ] as const;
+
+    for (const key of keys) {
+      expectRoundTrip(DomainProjectionStreamItem, {
+        kind: "delta",
+        delta: {
+          cursor,
+          event: {
+            eventId: `rm-${key.entity}`,
+            requestId: null,
+            occurredAt: timestamp,
+            change: { kind: "remove", key, version: 2 },
+          },
+        },
+      });
+    }
+  });
+});
