@@ -7,6 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   ExecutionSnapshot,
+  SourceRevisionRef,
   type BotId,
   type ExecutionCallerContext,
   type ExecutionSnapshotId,
@@ -15,7 +16,11 @@ import {
 import { noPersonaVersions } from "../context/stableContext.ts";
 import { PersonaDocuments } from "../persona/PersonaDocuments.ts";
 
-const SnapshotJson = Schema.fromJsonString(ExecutionSnapshot);
+const StoredExecutionSnapshot = Schema.Struct({
+  ...ExecutionSnapshot.fields,
+  explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
+});
+const SnapshotJson = Schema.fromJsonString(StoredExecutionSnapshot);
 const encodeSnapshot = Schema.encodeEffect(SnapshotJson);
 const decodeSnapshot = Schema.decodeUnknownEffect(SnapshotJson);
 
@@ -25,7 +30,10 @@ export class DispatchExecutionSnapshot extends Context.Reference<ExecutionSnapsh
   { defaultValue: () => undefined },
 ) {}
 
-export type ExecutionSnapshotAdmission = Omit<ExecutionSnapshot, "personaVersionRefs">;
+export type ExecutionSnapshotAdmission = Omit<
+  typeof StoredExecutionSnapshot.Type,
+  "personaVersionRefs"
+>;
 
 const loadSnapshotBinding = Effect.fn("ExodusExecutionSnapshots.readBinding")(function* (
   snapshot: ExecutionSnapshotAdmission,

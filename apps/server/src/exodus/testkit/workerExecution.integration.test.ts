@@ -1,0 +1,596 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned fixture before registering tests.
+import * as NodeFS from "node:fs";
+import { expect, it } from "@effect/vitest";
+import { CommandId, MessageId, PositiveInt, ProjectId, ThreadId } from "@exodus/contracts";
+import {
+  BindingId,
+  deriveBotSkillId,
+  ExecutionSnapshotId,
+  RequestId,
+  Revision,
+  StartWorkerResult,
+  ToolId,
+  WorkAnswerRuntimeRequestCommand,
+  WorkRetryCommand,
+  WorkCancelCommand,
+  WorkStartWorkerCommand,
+  WorkMarkUiDeliveredCommand,
+  WorkMarkUserViewedCommand,
+  type CommandEnvelope,
+} from "@exodus/contracts/exodus";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { OrchestratorV2 } from "../../orchestration-v2/commands/Orchestrator.ts";
+import { McpSessionRegistry } from "../../mcp/McpSessionRegistry.ts";
+import { RuntimeRequestActor } from "../../orchestration-v2/commands/thread/runtimeRequests.ts";
+import { runDaemonWithOptions } from "../../orchestration-v2/effects/EffectWorker.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
+import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
+import { CommandAdmission } from "../admission/CommandAdmission.ts";
+import {
+  grantProject,
+  insertBinding,
+  revokeProject,
+} from "../authorization/Authorization.testkit.ts";
+import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import { BotService } from "../bots/BotService.ts";
+import { MainService } from "../main/MainService.ts";
+import { StartWorkerToolName } from "../mcp/tools.ts";
+import { readExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import { lookupFormalSource } from "../sources/SourceReader.ts";
+import { WorkReconciler } from "../work/workReconciler.ts";
+import {
+  listWorkDeliveriesForItemInTx,
+  readWorkAttemptByChildThreadInTx,
+  readWorkItemInTx,
+} from "../work/workStore.ts";
+import { productionPiLayer } from "./executionRuntime.testkit.ts";
+import { initializeMcp, mcpRequest } from "./executionHttpTestkit.ts";
+import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
+
+requirePinnedPiExecutable(NodeFS.existsSync);
+
+const readAccepted = Schema.decodeUnknownSync(StartWorkerResult);
+const waitForWork = Effect.fn("WorkerExecutionTest.waitForWork")(
+  function* (childThreadId: ThreadId) {
+    const events = yield* OrchestrationEventStore;
+    const { commits } = yield* events.subscribeExodusCommits;
+    while (true) {
+      const attempt = yield* readWorkAttemptByChildThreadInTx(childThreadId);
+      if (attempt?.phase === "result_committed") return attempt;
+      yield* PubSub.take(commits);
+    }
+  },
+  Effect.scoped,
+  Effect.timeout("15 seconds"),
+);
+
+it.live("runs protected Workers in a granted target project from active and idle Main", () =>
+  Effect.gen(function* () {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const cancelEntered = Promise.withResolvers<void>();
+    const releaseCancelled = Promise.withResolvers<void>();
+    const pi = yield* makePiTestHarness({
+      discoverSkills: true,
+      replies: [
+        {
+          chunks: [{ text: "Parent Run finished." }],
+          beforeReply: () => {
+            entered.resolve();
+            return release.promise;
+          },
+        },
+        {
+          chunks: [
+            {
+              toolCalls: [
+                {
+                  id: "worker-write",
+                  name: "write",
+                  arguments: { path: "worker-proof.txt", content: "approved" },
+                },
+              ],
+            },
+          ],
+        },
+        { chunks: [{ text: "Target Worker result." }] },
+        { chunks: [{ text: "Standalone Worker result." }] },
+        { status: 401, message: "Local fixture rejects this attempt" },
+        { chunks: [{ text: "Retry result." }] },
+        {
+          chunks: [{ text: "Cancelled pending result." }],
+          beforeReply: () => {
+            cancelEntered.resolve();
+            return releaseCancelled.promise;
+          },
+        },
+      ],
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
+    yield* Effect.addFinalizer(() => Effect.sync(() => releaseCancelled.resolve()));
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const targetCwd = yield* fs.makeTempDirectoryScoped({ prefix: "worker-target-" });
+    const writeSkill = Effect.fn("WorkerExecutionTest.writeSkill")(function* (
+      cwd: string,
+      name: string,
+    ) {
+      const folder = path.join(cwd, ".pi", "skills", name);
+      yield* fs.makeDirectory(folder, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(folder, "SKILL.md"),
+        `---\nname: ${name}\ndescription: Skill ${name}\n---\n${name}\n`,
+      );
+    });
+    yield* writeSkill(pi.cwd, "origin-only");
+    yield* writeSkill(targetCwd, "target-only");
+    yield* writeSkill(targetCwd, "target-disabled");
+    yield* pi.instance.snapshot.refresh;
+
+    yield* Effect.gen(function* () {
+      yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
+      const main = yield* MainService;
+      const bots = yield* BotService;
+      const auth = yield* SourceAuthorization;
+      const projects = yield* ProjectService;
+      const orchestration = yield* OrchestratorV2;
+      const projectId = ProjectId.make("worker-target");
+      const originProjectId = ProjectId.make("worker-origin");
+      for (const [id, workspaceRoot] of [
+        [originProjectId, pi.cwd],
+        [projectId, targetCwd],
+      ] as const) {
+        yield* projects.create({
+          projectId: id,
+          workspaceRoot,
+          title: id,
+          commandId: CommandId.make(`create:${id}`),
+        });
+      }
+      const model = {
+        instanceId: pi.instanceId,
+        model: "local-contract/baseline",
+        effort: "off",
+      } as const;
+      const { bot, mainConversation } = yield* bots.createBot({
+        name: "Fixture Bot",
+        identityColor: "sage",
+        defaultModel: model,
+        personaSeed: "PERSONA_ONLY_FOR_MAIN",
+      });
+      yield* grantProject("origin-grant", { botId: bot.botId, projectId: originProjectId });
+      yield* bots.setSkillEnabled({
+        botId: bot.botId,
+        enabled: false,
+        actor: { kind: "user" },
+        skillId: deriveBotSkillId({
+          scope: "project",
+          projectId,
+          path: path.join(targetCwd, ".pi", "skills", "target-disabled", "SKILL.md"),
+        }),
+      });
+      const threadId = ThreadId.make("worker-origin-main");
+      const bindingId = BindingId.make("worker-origin-binding");
+      const timestamp = "2026-11-25T00:00:00.000Z";
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+          INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind,
+            generation, project_id, cwd, thread_id, status, version, created_at, updated_at)
+          VALUES (${bindingId}, ${mainConversation.conversationId}, ${bot.botId}, 'bot_main', 1,
+            ${originProjectId}, ${pi.cwd}, ${threadId}, 'valid', 1, ${timestamp}, ${timestamp})
+        `;
+      yield* sql`
+          INSERT INTO exodus_current_bindings (binding_id, conversation_id, bot_id, binding_kind,
+            scope_project_id, version, updated_at)
+          VALUES (${bindingId}, ${mainConversation.conversationId}, ${bot.botId}, 'bot_main', NULL, 1, ${timestamp})
+        `;
+      yield* orchestration.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-worker-origin"),
+        threadId,
+        projectId: originProjectId,
+        title: "Origin Main",
+        modelSelection: { instanceId: model.instanceId, model: model.model },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const admission = yield* CommandAdmission;
+      const first = yield* admission.admit(
+        {
+          command: "conversation.send",
+          requestId: RequestId.make("worker-test-parent"),
+          expectedVersion: null,
+          payload: { text: "Original Main prompt" },
+        },
+        Effect.succeed({
+          value: null,
+          changes: [],
+          effects: [
+            {
+              threadId,
+              snapshot: {
+                snapshotId: ExecutionSnapshotId.make("worker-test-origin-snapshot"),
+                bindingId,
+                bindingGeneration: PositiveInt.make(1),
+                conversationId: mainConversation.conversationId,
+                projectId: originProjectId,
+                t3ThreadId: threadId,
+                modelSelection: model,
+                workspaceIdentity: {
+                  cwd: pi.cwd,
+                  cwdSource: "projectRoot",
+                  trackedRoots: [],
+                  extraRoots: [],
+                },
+                allowedToolIds: [ToolId.make("read"), ToolId.make(StartWorkerToolName)],
+                toolPolicyRevision: Revision.make(1),
+                createdAt: timestamp,
+                allowedSkillIds: [
+                  deriveBotSkillId({
+                    scope: "project",
+                    projectId: originProjectId,
+                    path: path.join(pi.cwd, ".pi", "skills", "origin-only", "SKILL.md"),
+                  }),
+                ],
+              },
+              request: {
+                type: "exodus.native.dispatch",
+                create: null,
+                message: {
+                  type: "message.dispatch",
+                  messageId: MessageId.make("worker-test-parent"),
+                  text: "Original Main prompt",
+                  attachments: [],
+                  dispatchMode: { type: "start_immediately" },
+                  createdBy: "user",
+                  creationSource: "web",
+                },
+              },
+            },
+          ],
+        }),
+      );
+      expect(first.outcome.kind).toBe("success");
+      yield* Effect.promise(() => entered.promise).pipe(Effect.timeout("15 seconds"));
+      const caller = yield* auth.readLiveCallerByThread(threadId);
+      if (caller === undefined) return yield* Effect.die("Expected a bound Main");
+      const initial = yield* orchestration.getThreadProjection(threadId);
+      const run = initial.runs[0]!;
+      expect(caller.projectId).toBe(originProjectId);
+      expect(JSON.stringify(pi.endpoint.requests[0]?.body)).toContain("origin-only");
+      const bypass = yield* Effect.result(
+        orchestration.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("direct-worker-bypass"),
+          parentThreadId: threadId,
+          parentRunId: run.id,
+          parentNodeId: run.rootNodeId!,
+          projectId,
+          task: "Bypass Worker admission",
+          modelSelection: initial.thread.modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+          completionWake: "never",
+        }),
+      );
+      expect(bypass._tag).toBe("Failure");
+      const registry = yield* McpSessionRegistry;
+      const { config } = yield* registry.issue({
+        threadId,
+        providerInstanceId: pi.instanceId,
+        execution: { bindingId, bindingGeneration: caller.generation, runId: run.id },
+      });
+      const session = yield* initializeMcp(config);
+      const startFromMcp = Effect.fn("WorkerExecutionTest.startFromMcp")(function* (
+        requestId: string,
+      ) {
+        const response = yield* mcpRequest(
+          config,
+          "tools/call",
+          {
+            name: StartWorkerToolName,
+            arguments: {
+              requestId,
+              projectId,
+              goal: "Target task",
+              completionCondition: "Report the result",
+              prompt: "Only use the target workspace",
+            },
+          },
+          session,
+        );
+        expect(response.status).toBe(200);
+        const body = yield* Effect.promise(() => response.text());
+        const line = body.split("\n").find((line) => line.startsWith("data: "));
+        const reply = JSON.parse(line === undefined ? body : line.slice(6)) as {
+          result?: { readonly isError?: boolean; readonly structuredContent?: unknown };
+        };
+        expect(reply.result?.isError, body).not.toBe(true);
+        return reply.result?.structuredContent;
+      });
+      const base = {
+        command: WorkStartWorkerCommand,
+        expectedVersion: null,
+        requestId: RequestId.make("blocked-cross-project-worker"),
+        payload: {
+          goal: "Target task",
+          completionCondition: "Report the result",
+          prompt: "Only use the target workspace",
+          responsibleBotId: bot.botId,
+          projectId,
+          origin: {
+            bindingId: caller.bindingId,
+            conversationId: caller.conversationId,
+            messageId: null,
+            audience: { kind: "bot_private", botId: bot.botId },
+            initiator: { kind: "bot", botId: bot.botId },
+          },
+        },
+      } satisfies CommandEnvelope;
+      expect(yield* startFromMcp("blocked-cross-project-worker")).toEqual({
+        kind: "project_grant_required",
+        botId: bot.botId,
+        projectId,
+      });
+      expect(yield* sql`SELECT work_item_id FROM exodus_work_items`).toEqual([]);
+      expect(
+        yield* sql`SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id = ${projectId}`,
+      ).toEqual([]);
+      expect(pi.endpoint.requests).toHaveLength(1);
+      yield* grantProject("target-grant", { botId: bot.botId, projectId });
+
+      const delegated = readAccepted(yield* startFromMcp("cross-project-worker"));
+      expect(delegated.attempt.launchMode).toBe("parent_run_delegation");
+      const pending = yield* orchestration
+        .streamStoredEventsFrom({
+          threadId: delegated.childThreadId,
+          afterSequence: 0,
+          eventType: "runtime-request.updated",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "runtime-request.updated" && event.payload.status === "pending",
+          ),
+          Stream.runHead,
+          Effect.timeout("15 seconds"),
+          Effect.map(Option.getOrThrow),
+        );
+      if (pending.event.type !== "runtime-request.updated")
+        return yield* Effect.die("Expected Worker approval");
+      expect(pi.endpoint.requests).toHaveLength(2);
+      const runtimeRequestId = pending.event.payload.id;
+      const refused = yield* Effect.result(
+        orchestration
+          .dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("agent-answers-worker"),
+            threadId: delegated.childThreadId,
+            requestId: runtimeRequestId,
+            decision: "accept",
+          })
+          .pipe(Effect.provideService(RuntimeRequestActor, "agent")),
+      );
+      expect(refused._tag).toBe("Failure");
+      const humanAnswer = {
+        command: WorkAnswerRuntimeRequestCommand,
+        requestId: RequestId.make("human-answers-worker"),
+        expectedVersion: null,
+        payload: {
+          workItemId: delegated.workItem.workItemId,
+          attemptId: delegated.attempt.attemptId,
+          childThreadId: delegated.childThreadId,
+          runtimeRequestId,
+          actor: "user",
+          response: { kind: "approval", decision: "accept" },
+        },
+      } satisfies CommandEnvelope;
+      const answered = yield* main.dispatch(humanAnswer);
+      expect(answered.outcome.kind).toBe("success");
+      expect(yield* main.dispatch(humanAnswer)).toEqual(answered);
+      const terminal = yield* waitForWork(delegated.childThreadId);
+      expect(terminal).toMatchObject({ terminalOutcome: "completed", parentRunId: run.id });
+      const targetThread = yield* orchestration.getThreadProjection(delegated.childThreadId);
+      expect(targetThread.thread.projectId).toBe(projectId);
+      const snapshot = yield* readExecutionSnapshot({ runId: terminal!.runId! });
+      expect(snapshot?.workspaceIdentity.cwd).toBe(targetCwd);
+      expect(Object.values(snapshot!.personaVersionRefs)).toEqual([null, null, null, null]);
+      const request = JSON.stringify(pi.endpoint.requests[1]?.body);
+      expect(request).toContain("target-only");
+      expect(request).not.toContain("origin-only");
+      expect(request).not.toContain("target-disabled");
+      expect(request).not.toContain("PERSONA_ONLY_FOR_MAIN");
+      expect(request).not.toContain("update_self_agreement");
+      expect(request).not.toContain("update_self_habits");
+
+      const workerResult = yield* lookupFormalSource(terminal!.result!.sourceId);
+      expect(workerResult?.owner).toEqual({
+        kind: "restricted_work",
+        workItemId: delegated.workItem.workItemId,
+      });
+      expect(yield* auth.authorizeSourceRead(caller, workerResult!)).toEqual({
+        decision: "allow",
+        subject: "exodus",
+      });
+      const stranger = yield* bots.createBot({
+        name: "Unrelated Bot",
+        identityColor: "blue",
+        defaultModel: model,
+      });
+      const strangerThread = ThreadId.make("unrelated-main");
+      yield* insertBinding({
+        bindingId: BindingId.make("unrelated-binding"),
+        conversationId: stranger.mainConversation.conversationId,
+        botId: stranger.bot.botId,
+        kind: "bot_main",
+        projectId: null,
+        threadId: strangerThread,
+      });
+      const strangerCaller = yield* auth.readLiveCallerByThread(strangerThread);
+      expect(yield* auth.authorizeSourceRead(strangerCaller!, workerResult!)).toEqual({
+        decision: "deny",
+        reason: "source_scope_denied",
+      });
+      const deliveries = yield* listWorkDeliveriesForItemInTx(delegated.workItem.workItemId);
+      expect(deliveries).toMatchObject([
+        { kind: "result_published", observedByRunId: null, observedAt: null },
+      ]);
+      for (const command of [WorkMarkUiDeliveredCommand, WorkMarkUserViewedCommand]) {
+        const receipt = yield* main.dispatch({
+          command,
+          expectedVersion: null,
+          requestId: RequestId.make(command),
+          payload: { deliveryId: deliveries[0]!.deliveryId },
+        });
+        expect(receipt.outcome.kind).toBe("success");
+      }
+      expect(yield* listWorkDeliveriesForItemInTx(delegated.workItem.workItemId)).toMatchObject([
+        {
+          uiDeliveredAt: expect.any(String),
+          userViewedAt: expect.any(String),
+          observedByRunId: null,
+          observedAt: null,
+        },
+      ]);
+
+      const resultRunId = terminal!.runId!;
+      const resultPage = yield* orchestration.getThreadRecords(
+        delegated.childThreadId,
+        ["messages"],
+        {
+          messageRoles: ["assistant"],
+          messageRunIds: [resultRunId],
+        },
+      );
+      expect(resultPage.messages.some((message) => message.text === "Target Worker result.")).toBe(
+        true,
+      );
+      const reconciler = yield* WorkReconciler;
+      yield* reconciler.observe(
+        {
+          taskId: terminal!.delegatedTaskId!,
+          resultRunId,
+          credential: {
+            threadId,
+            providerInstanceId: pi.instanceId,
+            execution: { runId: run.id, bindingId, bindingGeneration: caller.generation },
+          },
+        },
+        auth,
+      );
+      expect(yield* listWorkDeliveriesForItemInTx(delegated.workItem.workItemId)).toMatchObject([
+        { observedByRunId: run.id, observedAt: expect.any(String) },
+      ]);
+      expect(pi.endpoint.requests).toHaveLength(3);
+      release.resolve();
+      yield* orchestration
+        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.payload.id === run.id &&
+              event.payload.status === "completed",
+          ),
+          Stream.runHead,
+          Effect.timeout("15 seconds"),
+          Effect.map(Option.getOrThrow),
+        );
+
+      yield* revokeProject("revoke-before-human-confirm", { botId: bot.botId, projectId });
+      const idle = yield* main.dispatch({
+        ...base,
+        requestId: RequestId.make("standalone-worker"),
+        payload: {
+          ...base.payload,
+          parentRunId: null,
+          grantProjectAccessOnConfirm: true,
+          origin: { ...base.payload.origin, initiator: { kind: "user" } },
+        },
+      });
+      if (idle.outcome.kind !== "success") return yield* Effect.die(JSON.stringify(idle.outcome));
+      const standalone = readAccepted(idle.outcome.value);
+      expect(standalone.projectGrantGranted).toBe(true);
+      expect(standalone.attempt).toMatchObject({
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+      });
+      expect(yield* waitForWork(standalone.childThreadId)).toMatchObject({
+        terminalOutcome: "completed",
+      });
+      expect(yield* readWorkItemInTx(standalone.workItem.workItemId)).toMatchObject({
+        status: "completed",
+      });
+      expect((yield* orchestration.getThreadProjection(threadId)).runs.map(({ id }) => id)).toEqual(
+        [run.id],
+      );
+      expect(pi.endpoint.requests).toHaveLength(4);
+
+      const startIdle = Effect.fn("WorkerExecutionTest.startIdle")(function* (key: string) {
+        const receipt = yield* main.dispatch({
+          ...base,
+          requestId: RequestId.make(key),
+          payload: {
+            ...base.payload,
+            origin: { ...base.payload.origin, initiator: { kind: "user" } },
+          },
+        });
+        if (receipt.outcome.kind !== "success")
+          return yield* Effect.die(JSON.stringify(receipt.outcome));
+        return readAccepted(receipt.outcome.value);
+      });
+      const failure = yield* startIdle("worker-native-failure");
+      expect(yield* waitForWork(failure.childThreadId)).toMatchObject({
+        terminalOutcome: "failed",
+      });
+      const waiting = (yield* readWorkItemInTx(failure.workItem.workItemId))!;
+      expect(waiting).toMatchObject({ status: "waiting", waitingReason: "failed" });
+      const retry = yield* main.dispatch({
+        command: WorkRetryCommand,
+        requestId: RequestId.make("worker-retry"),
+        expectedVersion: waiting.version,
+        payload: { workItemId: waiting.workItemId, expectedVersion: waiting.version },
+      });
+      if (retry.outcome.kind !== "success") return yield* Effect.die(JSON.stringify(retry.outcome));
+      const retried = readAccepted(retry.outcome.value);
+      expect(retried.attempt.attemptOrdinal).toBe(2);
+      expect(yield* waitForWork(retried.childThreadId)).toMatchObject({
+        terminalOutcome: "completed",
+      });
+
+      const cancelled = yield* startIdle("worker-cancel");
+      yield* Effect.promise(() => cancelEntered.promise).pipe(Effect.timeout("15 seconds"));
+      const running = (yield* readWorkItemInTx(cancelled.workItem.workItemId))!;
+      const cancellation = yield* main.dispatch({
+        command: WorkCancelCommand,
+        requestId: RequestId.make("cancel-worker"),
+        expectedVersion: running.version,
+        payload: { workItemId: running.workItemId, expectedVersion: running.version },
+      });
+      expect(cancellation.outcome.kind).toBe("success");
+      releaseCancelled.resolve();
+      expect(yield* waitForWork(cancelled.childThreadId)).toMatchObject({
+        isArchivedLateResult: true,
+      });
+      expect(yield* readWorkItemInTx(cancelled.workItem.workItemId)).toMatchObject({
+        status: "cancelled",
+        result: null,
+      });
+    }).pipe(Effect.provide(productionPiLayer(pi)));
+  }).pipe(Effect.provide(piTestServices)),
+);

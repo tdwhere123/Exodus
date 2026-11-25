@@ -1,5 +1,11 @@
 import { CommandId, MessageId, OrchestrationV2Command, type ThreadId } from "@exodus/contracts";
-import { ExecutionSnapshotId, type ReceiptId } from "@exodus/contracts/exodus";
+import {
+  ExecutionSnapshotId,
+  WorkAttemptId,
+  WorkLaunchMode,
+  type ReceiptId,
+} from "@exodus/contracts/exodus";
+import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -33,7 +39,12 @@ export const ExodusDispatchEffect = Schema.Struct({
     ),
   ),
   message: MessageDispatch.mapFields(
-    ({ threadId: _threadId, commandId: _commandId, ...fields }) => fields,
+    ({ threadId: _threadId, commandId: _commandId, ...fields }) => ({
+      ...fields,
+      worker: Schema.optionalKey(
+        Schema.Struct({ attemptId: WorkAttemptId, launchMode: WorkLaunchMode }),
+      ),
+    }),
   ),
 });
 export type ExodusDispatchEffect = typeof ExodusDispatchEffect.Type;
@@ -48,6 +59,10 @@ export const admissionEffectCommandId = (receiptId: ReceiptId) =>
 const nativeCreateCommandId = (threadId: ThreadId) =>
   CommandId.make(`server:exodus:create:${threadId}`);
 const nativeDispatchCommandId = (id: string) => CommandId.make(`server:exodus:dispatch:${id}`);
+export const workerSnapshotId = (attemptId: string) =>
+  ExecutionSnapshotId.make(`worker:${attemptId}`);
+export const workerDelegationCommandId = (snapshotId: ExecutionSnapshotId) =>
+  CommandId.make(`server:exodus:delegate:${snapshotId}`);
 
 export const NativeCommandReference = Schema.Struct({
   commandId: CommandId,
@@ -60,6 +75,11 @@ export function nativeCommandReferences(effect: {
   readonly threadId: ThreadId;
   readonly request: ExodusDispatchEffect;
 }): ReadonlyArray<NativeCommandReference> {
+  const { snapshotId, message } = effect.request;
+  if (snapshotId !== undefined && message.worker?.launchMode === "parent_run_delegation") {
+    const commandId = workerDelegationCommandId(snapshotId);
+    return [{ commandId, messageId: derive.delegatedTaskMessage({ commandId }) }];
+  }
   const dispatch = {
     commandId: nativeDispatchCommandId(effect.id),
     messageId: effect.request.message.messageId,
@@ -87,9 +107,28 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
       commandId: nativeCreateCommandId(threadId),
     });
   }
-  yield* native({
-    ...request.message,
+  const { worker: _worker, ...message } = request.message;
+  return yield* native({
+    ...message,
     threadId,
     commandId: nativeDispatchCommandId(id),
   }).pipe(Effect.provideService(DispatchExecutionSnapshot, request.snapshotId));
+});
+
+export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(function* <E, R, W>(
+  input: {
+    readonly id: string;
+    readonly threadId: ThreadId;
+    readonly request: ExodusDispatchEffect;
+  },
+  native: (command: NativeDispatchCommand) => Effect.Effect<unknown, E, R>,
+  launchWorker: ((effect: typeof input, willRetry: boolean) => Effect.Effect<void, W>) | undefined,
+  willRetry: boolean,
+) {
+  if (input.request.message.worker === undefined) {
+    yield* dispatchNative(native, input);
+  } else {
+    if (launchWorker === undefined) return yield* Effect.fail("Worker dispatcher is unavailable.");
+    yield* launchWorker(input, willRetry);
+  }
 });

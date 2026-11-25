@@ -232,6 +232,7 @@ function resolveNonArchivedTerminalOutcome(input: {
     (candidate) =>
       candidate.workItemId === workItem.workItemId &&
       candidate.attemptId !== attemptId &&
+      candidate.phase !== "dispatch_unknown" &&
       isActiveWorkAttemptPhase(candidate.phase),
   );
   if (hasOtherActiveAttempt) {
@@ -338,11 +339,19 @@ export const attachAttemptRunId = Effect.fn("ExodusWorkState.attachRunId")(funct
   readonly workItem: WorkItem;
   readonly attempt: WorkAttemptRecord;
   readonly runId: RunId;
+  readonly delegatedTaskId?: NodeId;
   readonly executionSnapshotId?: ExecutionSnapshotId | null;
   readonly now: IsoDateTime;
 }) {
   const { workItem, attempt, runId, now } = input;
   if (attempt.workItemId !== workItem.workItemId) {
+    return yield* failState({ _tag: "target_invalidated" });
+  }
+  if (
+    input.delegatedTaskId !== undefined &&
+    (attempt.launchMode !== "parent_run_delegation" ||
+      (attempt.delegatedTaskId !== null && attempt.delegatedTaskId !== input.delegatedTaskId))
+  ) {
     return yield* failState({ _tag: "target_invalidated" });
   }
   if (attempt.runId === runId) {
@@ -354,6 +363,7 @@ export const attachAttemptRunId = Effect.fn("ExodusWorkState.attachRunId")(funct
   const nextAttempt: WorkAttemptRecord = {
     ...attempt,
     runId,
+    delegatedTaskId: input.delegatedTaskId ?? attempt.delegatedTaskId,
     executionSnapshotId: input.executionSnapshotId ?? attempt.executionSnapshotId,
     phase: "result_pending",
     version: nextVersion(attempt.version),
@@ -448,12 +458,18 @@ export const markWorkItemWaitingUserDecision = Effect.fn("ExodusWorkState.waitUs
   function* (input: {
     readonly workItem: WorkItem;
     readonly expectedVersion?: EntityVersion | null;
+    readonly pending?: boolean;
     readonly now: IsoDateTime;
   }) {
     const { workItem, now } = input;
     yield* validateVersion(input.expectedVersion, workItem.version);
     if (isTerminalWorkItemStatus(workItem.status)) {
       return yield* failState({ _tag: "target_invalidated" });
+    }
+    if (input.pending === false) {
+      return workItem.status === "waiting" && workItem.waitingReason === "user_decision"
+        ? { workItem: withWorkItemStatus(workItem, "running", { now }), changed: true }
+        : { workItem, changed: false };
     }
     if (workItem.status === "waiting" && workItem.waitingReason === "user_decision") {
       return { workItem, changed: false };
@@ -517,7 +533,13 @@ export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt"
     if (
       existingAttempts.some(
         (attempt) =>
-          attempt.workItemId === workItem.workItemId && isActiveWorkAttemptPhase(attempt.phase),
+          attempt.workItemId === workItem.workItemId &&
+          isActiveWorkAttemptPhase(attempt.phase) &&
+          !(
+            attempt.phase === "dispatch_unknown" &&
+            (attempt.attemptId !== workItem.currentAttemptId ||
+              (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome"))
+          ),
       )
     ) {
       return yield* failState({ _tag: "target_invalidated" });
@@ -561,6 +583,20 @@ export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt"
     return { workItem: nextWorkItem, attempt };
   },
 );
+
+export function waitForUnknownDispatch(
+  workItem: WorkItem,
+  attemptId: WorkAttemptId,
+  now: IsoDateTime,
+) {
+  if (
+    workItem.currentAttemptId !== attemptId ||
+    isTerminalWorkItemStatus(workItem.status) ||
+    (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome")
+  )
+    return workItem;
+  return withWaitingWorkItemStatus(workItem, "unknown_outcome", now);
+}
 
 export const markDeliveryUiDelivered = Effect.fn("ExodusWorkState.markUiDelivered")(function* (
   delivery: WorkDeliveryProjection,

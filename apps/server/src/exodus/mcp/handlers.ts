@@ -6,12 +6,16 @@ import {
   PersonaDocumentTooLargeError,
   type Revision,
   type SourceId,
+  StartWorkerResult,
+  WorkStartWorkerCommand,
+  RequestId as WorkRequestId,
 } from "@exodus/contracts/exodus";
 import {
   isExodusMcpToolAllowed,
   resolvePiToolCeiling,
 } from "@exodus/provider-pi/server/toolCeiling";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -21,9 +25,13 @@ import { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
 import { BotService } from "../bots/BotService.ts";
 import * as PersonaDocuments from "../persona/PersonaDocuments.ts";
 import { requireHumanSourceRef, requirePersonaCaller } from "./personaAccess.ts";
-import { ExodusToolkit } from "./tools.ts";
+import { ExodusToolkit, StartWorkerToolName, WorkerGrantRequired } from "./tools.ts";
+import { WorkService } from "../work/workService.ts";
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
+const decodeWorkerReceipt = Schema.decodeUnknownEffect(
+  Schema.Union([StartWorkerResult, WorkerGrantRequired]),
+);
 const isTooLarge = Schema.is(PersonaDocumentTooLargeError);
 const failWrite = (message: string) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message });
@@ -115,6 +123,69 @@ const createBots = Effect.fn("ExodusMcp.createBots")(function* (input: {
 });
 
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
+  [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, ...input }) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const { thread } = yield* McpInvocationContext.requireThreadScope(scope, StartWorkerToolName);
+      const unauthorized = new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Worker admission requires a live authorized Bot Run.",
+      });
+      const execution = thread.execution;
+      if (execution === undefined) return yield* unauthorized;
+      const auth = yield* SourceAuthorization;
+      const ids = yield* auth
+        .readAuthorizedToolIds({ ...thread, execution })
+        .pipe(Effect.mapError(() => unauthorized));
+      if (
+        ids === undefined ||
+        !isExodusMcpToolAllowed(resolvePiToolCeiling({ allowedToolIds: ids }), StartWorkerToolName)
+      )
+        return yield* unauthorized;
+      const caller = yield* auth
+        .readLiveCallerByThread(thread.threadId)
+        .pipe(Effect.mapError(() => unauthorized));
+      if (
+        caller === undefined ||
+        caller.kind === "ephemeral_worker" ||
+        caller.bindingId !== execution.bindingId ||
+        caller.generation !== execution.bindingGeneration
+      )
+        return yield* unauthorized;
+      const workers = yield* Effect.serviceOption(WorkService);
+      if (Option.isNone(workers)) return yield* failWrite("Worker admission is unavailable.");
+      const receipt = yield* workers.value
+        .startWorker(
+          {
+            command: WorkStartWorkerCommand,
+            expectedVersion: null,
+            requestId: WorkRequestId.make(`worker:${caller.bindingId}:${requestId}`),
+            payload: {
+              ...input,
+              responsibleBotId: caller.botId,
+              parentRunId: execution.runId,
+              origin: {
+                bindingId: caller.bindingId,
+                conversationId: caller.conversationId,
+                initiator: { kind: "bot", botId: caller.botId },
+                audience: { kind: "bot_private", botId: caller.botId },
+                messageId: null,
+              },
+            },
+          },
+          { kind: "bot", caller, runId: execution.runId },
+        )
+        .pipe(Effect.mapError(() => failWrite("Worker admission failed.")));
+      if (receipt.outcome.kind === "error")
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Worker admission rejected (${receipt.outcome.error._tag}).`,
+        });
+      return yield* decodeWorkerReceipt(receipt.outcome.value).pipe(
+        Effect.mapError(() => failWrite("Worker admission returned an invalid receipt.")),
+      );
+    }),
+  ),
   [CreateBotsToolName]: McpToolAccess.actsAsCaller((input) =>
     createBots(input).pipe(
       Effect.mapError((error) => {

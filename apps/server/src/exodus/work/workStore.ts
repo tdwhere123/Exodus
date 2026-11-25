@@ -35,6 +35,7 @@ import {
   markDeliveryUserViewed,
   markWorkItemWaitingUserDecision,
   recordDeliveryParentRunObservation,
+  waitForUnknownDispatch,
 } from "./workState.ts";
 
 interface WorkItemRow {
@@ -261,7 +262,8 @@ const updateWorkAttemptRow = Effect.fn("ExodusWorkStore.updateAttempt")(function
   const sql = yield* SqlClient.SqlClient;
   const [updated] = yield* sql<{ readonly attemptId: string }>`
     UPDATE exodus_work_attempts
-    SET run_id = ${attempt.runId}, execution_snapshot_id = ${attempt.executionSnapshotId},
+    SET run_id = ${attempt.runId}, delegated_task_id = ${attempt.delegatedTaskId},
+        execution_snapshot_id = ${attempt.executionSnapshotId},
         phase = ${attempt.phase}, terminal_outcome = ${attempt.terminalOutcome},
         result_source_id = ${attempt.result?.sourceId ?? null},
         result_source_revision = ${attempt.result?.revision ?? null},
@@ -427,14 +429,24 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
 );
 
 export const markAttemptDispatchUnknownInTx = Effect.fn("ExodusWorkStore.markDispatchUnknown")(
-  function* (input: { readonly attemptId: WorkAttemptId; readonly now?: IsoDateTime }) {
+  function* (input: {
+    readonly attemptId: WorkAttemptId;
+    readonly now?: IsoDateTime;
+    readonly wait?: boolean;
+  }) {
     const existing = yield* requireEntity(yield* readWorkAttemptInTx(input.attemptId));
     const now = yield* resolveNow(input.now);
     const { attempt, changed } = yield* markAttemptDispatchUnknown(existing, now);
     if (changed) yield* updateWorkAttemptRow(attempt, existing.version);
-    const changes: ReadonlyArray<DomainProjectionChange> = changed
-      ? [workAttemptChange(attempt)]
-      : [];
+    const changes: DomainProjectionChange[] = changed ? [workAttemptChange(attempt)] : [];
+    if (input.wait === true) {
+      const work = yield* requireEntity(yield* readWorkItemInTx(existing.workItemId));
+      const waiting = waitForUnknownDispatch(work, existing.attemptId, now);
+      if (waiting !== work) {
+        yield* updateWorkItemRow(waiting, work.version);
+        changes.push(workItemChange(waiting));
+      }
+    }
     return { attempt, changed, changes };
   },
 );
@@ -442,6 +454,7 @@ export const markAttemptDispatchUnknownInTx = Effect.fn("ExodusWorkStore.markDis
 export const attachAttemptRunIdInTx = Effect.fn("ExodusWorkStore.attachRunId")(function* (input: {
   readonly attemptId: WorkAttemptId;
   readonly runId: RunId;
+  readonly delegatedTaskId?: NodeId;
   readonly executionSnapshotId?: ExecutionSnapshotId | null;
   readonly now?: IsoDateTime;
 }) {
@@ -453,6 +466,7 @@ export const attachAttemptRunIdInTx = Effect.fn("ExodusWorkStore.attachRunId")(f
     workItem: existingWorkItem,
     attempt: existingAttempt,
     runId: input.runId,
+    ...(input.delegatedTaskId === undefined ? {} : { delegatedTaskId: input.delegatedTaskId }),
     ...(input.executionSnapshotId === undefined
       ? {}
       : { executionSnapshotId: input.executionSnapshotId }),
@@ -515,6 +529,7 @@ export const markWorkItemWaitingUserDecisionInTx = Effect.fn("ExodusWorkStore.wa
   function* (input: {
     readonly workItemId: WorkItemId;
     readonly expectedVersion?: EntityVersion | null;
+    readonly pending?: boolean;
     readonly now?: IsoDateTime;
   }) {
     const existing = yield* requireEntity(yield* readWorkItemInTx(input.workItemId));
@@ -522,6 +537,7 @@ export const markWorkItemWaitingUserDecisionInTx = Effect.fn("ExodusWorkStore.wa
     const { workItem, changed } = yield* markWorkItemWaitingUserDecision({
       workItem: existing,
       expectedVersion: input.expectedVersion ?? null,
+      ...(input.pending === undefined ? {} : { pending: input.pending }),
       now,
     });
     if (changed) yield* updateWorkItemRow(workItem, existing.version);

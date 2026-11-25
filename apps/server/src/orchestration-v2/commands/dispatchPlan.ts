@@ -9,6 +9,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts";
 import type { ExecutionSnapshotId } from "@exodus/contracts/exodus";
+import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -71,6 +72,24 @@ export type CommandDispatchLockStrategy =
       readonly threadId: ThreadId;
       readonly checkParentLock: boolean;
     };
+
+export function delegationTargetScope(
+  parent: OrchestrationV2AppThread,
+  command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }>,
+  worker: boolean,
+) {
+  const projectId = "projectId" in command ? command.projectId : parent.projectId;
+  const sharesParentCheckout =
+    !worker && projectId === parent.projectId && command.workspaceStrategy === undefined;
+  return {
+    projectId,
+    branch: sharesParentCheckout ? parent.branch : null,
+    worktreePath: sharesParentCheckout ? parent.worktreePath : null,
+    runtimeMode: command.runtimeMode,
+    interactionMode: command.interactionMode,
+    modelSelection: command.modelSelection,
+  };
+}
 
 export interface PostCommitFollowUpPlan {
   readonly offerDelegatedDeliveriesThreadId?: ThreadId;
@@ -407,15 +426,21 @@ export function resolveExecutionRunAttachment(
   OrchestratorDispatchError
 > {
   if (snapshotId === undefined) return Effect.undefined;
-  const executionRun =
-    command.type !== "message.dispatch"
-      ? undefined
-      : events.find(
-          (event): event is Extract<OrchestrationV2DomainEvent, { readonly type: "run.created" }> =>
-            event.type === "run.created" &&
-            event.threadId === command.threadId &&
-            event.payload.userMessageId === command.messageId,
-        );
+  const target =
+    command.type === "message.dispatch"
+      ? command
+      : command.type === "delegated_task.request" && command.completionWake === "never"
+        ? {
+            threadId: derive.delegatedTaskThread(command),
+            messageId: derive.delegatedTaskMessage(command),
+          }
+        : undefined;
+  const executionRun = events.find(
+    (event): event is Extract<OrchestrationV2DomainEvent, { readonly type: "run.created" }> =>
+      event.type === "run.created" &&
+      event.threadId === target?.threadId &&
+      event.payload.userMessageId === target.messageId,
+  );
   if (executionRun === undefined) {
     return Effect.fail(
       new OrchestratorDispatchError({

@@ -1,5 +1,6 @@
 import type { CommandId, OrchestrationV2ServerCommand, RunId } from "@exodus/contracts";
 import { ExecutionSnapshotId } from "@exodus/contracts/exodus";
+import { derive } from "@exodus/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -52,6 +53,53 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
   sql: SqlClient.SqlClient | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
 ) {
+  if (command.type === "delegated_task.request") {
+    const snapshotId = yield* DispatchExecutionSnapshot;
+    if (snapshotId === undefined) {
+      const access = yield* (
+        authorization?.authorizeExecution({ threadId: command.parentThreadId }) ?? Effect.undefined
+      );
+      if (access?.decision === "deny") {
+        return yield* Effect.fail("Protected delegation requires an admitted Worker snapshot.");
+      }
+      return { command };
+    }
+    if (sql === undefined || command.completionWake !== "never" || !("projectId" in command)) {
+      return yield* Effect.fail(
+        "Worker delegation requires an explicit target and no completion wake.",
+      );
+    }
+    const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    const [admitted] = yield* sql`
+      SELECT 1 FROM exodus_work_attempts AS attempt
+      JOIN exodus_work_items AS work ON work.work_item_id = attempt.work_item_id
+      JOIN exodus_execution_bindings AS worker ON worker.binding_id = attempt.binding_id
+      JOIN exodus_execution_bindings AS origin ON origin.binding_id = work.origin_binding_id
+      WHERE attempt.execution_snapshot_id = ${snapshotId}
+        AND attempt.parent_run_id = ${command.parentRunId}
+        AND attempt.launch_mode = 'parent_run_delegation'
+        AND origin.thread_id = ${command.parentThreadId} AND origin.status = 'valid'
+        AND worker.kind = 'ephemeral_worker' AND worker.status = 'valid'
+        AND worker.thread_id = attempt.child_thread_id
+        AND worker.binding_id = ${snapshot?.bindingId ?? null}
+        AND worker.project_id IS ${snapshot?.projectId ?? null}
+        AND (worker.project_id IS NULL OR worker.project_id = ${command.projectId})
+        AND work.current_attempt_id = attempt.attempt_id AND work.status <> 'cancelled'
+    `;
+    if (
+      snapshot === undefined ||
+      admitted === undefined ||
+      snapshot.t3ThreadId !== derive.delegatedTaskThread({ commandId: command.commandId })
+    ) {
+      return yield* Effect.fail("The frozen execution cannot be used by this Worker delegation.");
+    }
+    return {
+      snapshotId,
+      command: { ...command, modelSelection: executionDispatchSelection(snapshot.modelSelection) },
+    };
+  }
   if (command.type !== "message.dispatch") return { command };
 
   const returnRunId = (yield* ReturnUnreadSteer)?.runId;

@@ -25,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
+import { DispatchExecutionSnapshot } from "../../../exodus/runtime/executionSnapshots.ts";
 import { followUpOwnerRun, isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
@@ -36,7 +37,7 @@ import {
   nextTurnItemOrdinalForProjection,
 } from "../context.ts";
 import { contextSourcePointForRun, providerTurnForRun } from "../thread/contextTransferState.ts";
-import { mayStartSubagentFollowup } from "../dispatchPlan.ts";
+import { delegationTargetScope, mayStartSubagentFollowup } from "../dispatchPlan.ts";
 import {
   mapDispatchError,
   mapProjectionError,
@@ -378,9 +379,14 @@ export function makeDelegationRequestCommands({
         runs: [parentRun],
         nodes: [parentNode],
       } = parentProjection;
+      const workerSnapshot = yield* DispatchExecutionSnapshot;
       if (
         parentRun === undefined ||
-        !(isActiveRun(parentRun) || (yield* backgroundSubagentOutlivesRun(parentRun)))
+        !(
+          isActiveRun(parentRun) ||
+          (workerSnapshot !== undefined && parentRun.status === "completed") ||
+          (yield* backgroundSubagentOutlivesRun(parentRun))
+        )
       ) {
         return yield* reject(command, `Parent run ${command.parentRunId} is not active.`);
       }
@@ -417,19 +423,9 @@ export function makeDelegationRequestCommands({
         ...(command.title === undefined ? {} : { title: command.title }),
         ordinal: (yield* subagentCount(projectionStore, command.parentThreadId)) + 1,
       });
-      const projectId = "projectId" in command ? command.projectId : parentThread.projectId;
-      const sharesParentCheckout =
-        projectId === parentThread.projectId && command.workspaceStrategy === undefined;
       const childThread = makeSubagentChildThread({
         parentThread,
-        targetScope: {
-          projectId,
-          branch: sharesParentCheckout ? parentThread.branch : null,
-          worktreePath: sharesParentCheckout ? parentThread.worktreePath : null,
-          runtimeMode: command.runtimeMode,
-          interactionMode: command.interactionMode,
-          modelSelection: command.modelSelection,
-        },
+        targetScope: delegationTargetScope(parentThread, command, workerSnapshot !== undefined),
         linkOrigin: parentThread.linkOrigin,
         childThreadId,
         parentNodeId: taskNodeId,

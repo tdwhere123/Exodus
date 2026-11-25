@@ -1,0 +1,447 @@
+import { EventId, RunId, ThreadId, type OrchestrationV2Run } from "@exodus/contracts";
+import { derive } from "@exodus/provider-core/server/IdAllocator";
+import {
+  Revision,
+  SourceId,
+  type DomainProjectionChange,
+  type WorkAttempt,
+} from "@exodus/contracts/exodus";
+import type { SourceAuthorization } from "../authorization/SourceAuthorization.ts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+
+import { ThreadManagementService } from "../../orchestration-v2/threads/ThreadManagementService.ts";
+import { OrchestrationEventStore } from "../../persistence/OrchestrationEventStore.ts";
+import {
+  dispatchNative,
+  workerDelegationCommandId,
+  type ExodusDispatchEffect,
+} from "../effects/DispatchEffect.ts";
+import { DispatchExecutionSnapshot } from "../runtime/executionSnapshots.ts";
+import { mainMessageDigest } from "../sources/mainMessageSources.ts";
+import { hasWorkerGrant, readWorkerOrigin } from "./workAdmission.ts";
+import { workerStopCommand } from "./workService.ts";
+import {
+  attachAttemptRunIdInTx,
+  markAttemptDispatchUnknownInTx,
+  markWorkItemWaitingUserDecisionInTx,
+  readWorkAttemptByChildThreadInTx,
+  readWorkAttemptByDelegatedTaskInTx,
+  listWorkDeliveriesForItemInTx,
+  readWorkItemInTx,
+  recordAttemptTerminalInTx,
+  recordDeliveryObservedByRunInTx,
+} from "./workStore.ts";
+
+type WorkerEffect = {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly request: ExodusDispatchEffect;
+};
+type WorkerObservation = {
+  readonly taskId: NonNullable<WorkAttempt["delegatedTaskId"]>;
+  readonly resultRunId: RunId;
+  readonly credential: Parameters<SourceAuthorization["Service"]["authorizeExecution"]>[0];
+};
+class WorkerDispatchError extends Schema.TaggedError<
+  WorkerDispatchError,
+  { readonly brand: unique symbol }
+>()("WorkerDispatchError", { cause: Schema.Defect() }) {}
+
+export class WorkReconciler extends Context.Service<
+  WorkReconciler,
+  {
+    readonly dispatch: (
+      effect: WorkerEffect,
+      willRetry: boolean,
+    ) => Effect.Effect<void, WorkerDispatchError>;
+    readonly observe: (
+      input: WorkerObservation,
+      authorization: SourceAuthorization["Service"],
+    ) => Effect.Effect<void, WorkerDispatchError>;
+  }
+>()("@exodus/server/exodus/work/workReconciler") {}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* OrchestrationEventStore;
+  const threads = yield* ThreadManagementService;
+
+  const commit = Effect.fn("WorkReconciler.commit")(function* <A, E>(
+    write: Effect.Effect<
+      { readonly value: A; readonly changes: ReadonlyArray<DomainProjectionChange> },
+      E,
+      SqlClient.SqlClient
+    >,
+  ) {
+    return yield* Effect.uninterruptibleMask((restore) =>
+      sql
+        .withTransaction(
+          restore(
+            Effect.gen(function* () {
+              const result = yield* write;
+              if (result.changes.length > 0) {
+                const occurredAt = DateTime.formatIso(yield* DateTime.now);
+                yield* events.appendExodusEvents(
+                  result.changes.map((change) => ({
+                    eventId: EventId.make(uuidV4Unsafe()),
+                    requestId: null,
+                    occurredAt,
+                    change,
+                  })),
+                );
+              }
+              return result;
+            }),
+          ),
+        )
+        .pipe(
+          Effect.tap(({ changes }) =>
+            changes.length > 0 ? events.notifyExodusCommitted : Effect.void,
+          ),
+          Effect.map(({ value }) => value),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ),
+    );
+  });
+
+  const settle = Effect.fn("WorkReconciler.settle")(function* (threadId: ThreadId, runId: RunId) {
+    const outcome = yield* commit(
+      Effect.gen(function* () {
+        const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
+        if (attempt?.executionSnapshotId == null || attempt.phase === "result_committed") {
+          return { value: undefined, changes: [] };
+        }
+        const [run] = yield* sql<{ readonly status: OrchestrationV2Run["status"] }>`
+        SELECT run.status FROM orchestration_v2_projection_runs run
+        JOIN exodus_execution_snapshots snapshot ON snapshot.run_id = run.run_id
+        WHERE run.run_id = ${runId} AND run.thread_id = ${threadId}
+          AND snapshot.snapshot_id = ${attempt.executionSnapshotId}
+      `;
+        if (run === undefined || (attempt.runId !== null && attempt.runId !== runId)) {
+          return { value: undefined, changes: [] };
+        }
+        const delegatedTaskId =
+          attempt.parentRunId === null
+            ? undefined
+            : derive.delegatedTaskNode({
+                commandId: workerDelegationCommandId(attempt.executionSnapshotId),
+              });
+        if (delegatedTaskId !== undefined) {
+          const [confirmed] = yield* sql`
+            SELECT 1 FROM orchestration_v2_projection_subagents
+            WHERE subagent_id = ${delegatedTaskId} AND run_id = ${attempt.parentRunId}
+              AND child_thread_id = ${threadId} AND origin = 'app_owned'
+              AND json_extract(payload_json, '$.completionWake') = 'never'
+          `;
+          if (confirmed === undefined) return { value: undefined, changes: [] };
+        }
+        const attached = yield* attachAttemptRunIdInTx({
+          attemptId: attempt.attemptId,
+          runId,
+          ...(delegatedTaskId === undefined ? {} : { delegatedTaskId }),
+        });
+        const terminal =
+          run.status === "completed" ||
+          run.status === "failed" ||
+          run.status === "interrupted" ||
+          run.status === "cancelled";
+        if (!terminal) {
+          const active =
+            attached.workItem.currentAttemptId === attempt.attemptId &&
+            (attached.workItem.status === "running" || attached.workItem.status === "waiting");
+          const [pending] = active
+            ? yield* sql`
+            SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+            JOIN orchestration_v2_projection_nodes node ON node.node_id = request.node_id
+            WHERE request.thread_id = ${threadId} AND node.run_id = ${runId}
+              AND request.status = 'pending'
+              AND request.kind <> 'dynamic_tool_call' AND request.kind <> 'auth_refresh'
+            LIMIT 1
+          `
+            : [];
+          const requestChanges = active
+            ? (yield* markWorkItemWaitingUserDecisionInTx({
+                workItemId: attempt.workItemId,
+                pending: pending !== undefined,
+              })).changes
+            : [];
+          return {
+            value: attached.workItem.status === "cancelled" ? attached.attempt : undefined,
+            changes: [...attached.changes, ...requestChanges],
+          };
+        }
+        let source = null;
+        if (run.status === "completed") {
+          const [message] = yield* sql<{ readonly id: string; readonly text: string }>`
+          SELECT message_id AS id, json_extract(payload_json, '$.text') AS text
+          FROM orchestration_v2_projection_messages
+          WHERE run_id = ${runId} AND thread_id = ${threadId} AND role = 'assistant' AND streaming = 0
+            AND length(trim(json_extract(payload_json, '$.text'))) > 0
+          ORDER BY updated_at DESC, message_id DESC LIMIT 1
+        `;
+          if (message !== undefined) {
+            const sourceId = SourceId.make(`worker-result:${message.id}`);
+            const timestamp = DateTime.formatIso(yield* DateTime.now);
+            yield* sql`
+            INSERT INTO exodus_source_refs (source_id, owner_kind, owner_id, native_kind, native_scope_id,
+              native_id, author_kind, author_bot_id, revision, digest, publication_status, created_at)
+            VALUES (${sourceId}, 'restricted_work', ${attempt.workItemId}, 'thread_message', ${threadId},
+              ${message.id}, 'bot', ${attached.workItem.responsibleBotId}, 1, ${mainMessageDigest(message.text)},
+              'committed', ${timestamp})
+          `;
+            source = { sourceId, revision: Revision.make(1) };
+          }
+        }
+        const settled = yield* recordAttemptTerminalInTx({
+          attemptId: attempt.attemptId,
+          outcome: run.status === "completed" && source === null ? "failed" : run.status,
+          result: source,
+          ...(run.status === "completed" && source === null
+            ? { failureReason: "Worker completed without a published result." }
+            : {}),
+        });
+        return { value: undefined, changes: [...attached.changes, ...settled.changes] };
+      }),
+    );
+    if (outcome !== undefined) yield* threads.dispatch(workerStopCommand(outcome));
+  });
+
+  const settleConfirmed = Effect.fn("WorkReconciler.settleConfirmed")(function* (
+    attempt: WorkAttempt,
+  ) {
+    const [snapshot] = yield* sql<{ readonly runId: RunId | null }>`
+      SELECT run_id AS runId FROM exodus_execution_snapshots WHERE snapshot_id = ${attempt.executionSnapshotId}
+    `;
+    if (snapshot?.runId == null) return false;
+    yield* settle(attempt.childThreadId, snapshot.runId);
+    return true;
+  });
+
+  const observe = Effect.fn("WorkReconciler.observe")(
+    function* (
+      { taskId, resultRunId, credential }: WorkerObservation,
+      authorization: SourceAuthorization["Service"],
+    ) {
+      if (credential.execution === undefined) return;
+      const { runId, bindingId } = credential.execution;
+      yield* commit(
+        Effect.gen(function* () {
+          if ((yield* authorization.authorizeExecution(credential)).decision !== "allow") {
+            return { value: undefined, changes: [] };
+          }
+          const attempt = yield* readWorkAttemptByDelegatedTaskInTx(taskId);
+          if (attempt?.runId !== resultRunId || attempt.result === null) {
+            return { value: undefined, changes: [] };
+          }
+          const deliveries = yield* listWorkDeliveriesForItemInTx(attempt.workItemId);
+          const delivery = deliveries.find(
+            (delivery) =>
+              delivery.attemptId === attempt.attemptId &&
+              delivery.targetBindingId === bindingId &&
+              delivery.kind === "result_published" &&
+              delivery.observedByRunId === null,
+          );
+          if (delivery === undefined) return { value: undefined, changes: [] };
+          const { changes } = yield* recordDeliveryObservedByRunInTx({
+            deliveryId: delivery.deliveryId,
+            runId,
+          });
+          return { value: undefined, changes };
+        }),
+      );
+    },
+    Effect.mapError((cause) => new WorkerDispatchError({ cause })),
+  );
+
+  const failedDispatch = Effect.fn("WorkReconciler.failedDispatch")(function* (
+    attempt: WorkAttempt,
+    outcome: "failed" | "unknown",
+    reason: string,
+  ) {
+    yield* commit(
+      Effect.gen(function* () {
+        const live = yield* readWorkAttemptByChildThreadInTx(attempt.childThreadId);
+        if (live === undefined || live.phase === "result_committed" || live.runId !== null) {
+          return { value: undefined, changes: [] };
+        }
+        const { changes } =
+          outcome === "unknown"
+            ? yield* markAttemptDispatchUnknownInTx({ attemptId: live.attemptId, wait: true })
+            : yield* recordAttemptTerminalInTx({
+                attemptId: live.attemptId,
+                outcome: "failed",
+                result: null,
+                failureReason: reason,
+              });
+        return { value: undefined, changes };
+      }),
+    );
+  });
+
+  const dispatch = Effect.fn("WorkReconciler.dispatch")(function* (
+    effect: WorkerEffect,
+    willRetry: boolean,
+  ) {
+    const attempt = yield* readWorkAttemptByChildThreadInTx(effect.threadId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    if (
+      attempt === undefined ||
+      effect.request.message.worker?.attemptId !== attempt.attemptId ||
+      effect.request.message.worker.launchMode !== attempt.launchMode ||
+      attempt.executionSnapshotId === null ||
+      effect.request.snapshotId !== attempt.executionSnapshotId ||
+      effect.request.create === null
+    ) {
+      return yield* Effect.fail("Worker dispatch does not match its frozen admission.");
+    }
+    if (yield* settleConfirmed(attempt)) return;
+    const work = yield* readWorkItemInTx(attempt.workItemId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    if (
+      work === undefined ||
+      work.status === "cancelled" ||
+      work.currentAttemptId !== attempt.attemptId
+    )
+      return;
+    const [binding] = yield* sql`
+      SELECT 1 FROM exodus_execution_bindings binding
+      JOIN exodus_bots bot ON bot.bot_id = binding.bot_id
+      WHERE binding.binding_id = ${attempt.bindingId} AND binding.status = 'valid'
+        AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
+    `;
+    const origin = yield* readWorkerOrigin(work.origin, { kind: "user" }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catchTags({
+        target_invalidated: () => Effect.undefined,
+        permission_denied: () => Effect.undefined,
+      }),
+    );
+    if (
+      binding === undefined ||
+      origin === undefined ||
+      (work.projectId !== null &&
+        !(yield* hasWorkerGrant(work.responsibleBotId, work.projectId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )))
+    ) {
+      return yield* failedDispatch(
+        attempt,
+        "failed",
+        "Worker execution permission changed before dispatch.",
+      );
+    }
+
+    const run = Effect.gen(function* () {
+      if (attempt.parentRunId === null) {
+        yield* dispatchNative(threads.dispatch, effect);
+      } else {
+        const { runs } = yield* threads.getThreadRecords(origin.threadId, ["runs"], {
+          runIds: [attempt.parentRunId],
+        });
+        const parentNodeId = runs[0]?.rootNodeId;
+        if (parentNodeId == null) {
+          return yield* failedDispatch(
+            attempt,
+            "failed",
+            "The Worker parent Run is no longer available.",
+          );
+        }
+        yield* threads
+          .dispatch({
+            type: "delegated_task.request",
+            commandId: workerDelegationCommandId(attempt.executionSnapshotId!),
+            parentThreadId: origin.threadId,
+            parentRunId: attempt.parentRunId,
+            parentNodeId,
+            projectId: effect.request.create!.projectId,
+            title: effect.request.create!.title,
+            task: effect.request.message.text,
+            modelSelection: effect.request.message.modelSelection!,
+            runtimeMode: effect.request.create!.runtimeMode,
+            interactionMode: "default",
+            createdBy: effect.request.message.createdBy,
+            creationSource: effect.request.message.creationSource,
+            completionWake: "never",
+          })
+          .pipe(Effect.provideService(DispatchExecutionSnapshot, attempt.executionSnapshotId!));
+      }
+      yield* settleConfirmed(attempt);
+    });
+    yield* run.pipe(
+      Effect.catch((cause) =>
+        Effect.gen(function* () {
+          if (yield* settleConfirmed(attempt)) return;
+          if (!willRetry) {
+            yield* failedDispatch(
+              attempt,
+              "unknown",
+              "Native Worker dispatch could not be confirmed.",
+            );
+          }
+          return yield* Effect.fail(cause);
+        }),
+      ),
+    );
+  });
+
+  const afterSequence = yield* events.latestApplicationSequence.pipe(Effect.orDie);
+  yield* Effect.forkScoped(
+    Effect.gen(function* () {
+      const unresolved = yield* sql<{ readonly threadId: string; readonly runId: string }>`
+      SELECT snapshot.thread_id AS threadId, snapshot.run_id AS runId
+      FROM exodus_work_attempts attempt
+      JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
+      WHERE attempt.phase <> 'result_committed' AND snapshot.run_id IS NOT NULL
+    `;
+      for (const row of unresolved)
+        yield* settle(ThreadId.make(row.threadId), RunId.make(row.runId));
+    }).pipe(Effect.retry(Schedule.spaced("1 second"))),
+  );
+  yield* events.streamApplicationEvents({ afterSequence }).pipe(
+    Stream.runForEach((stored) => {
+      if (!("event" in stored)) return Effect.void;
+      const event = stored.event;
+      const reconcile =
+        event.type === "run.updated" || event.type === "run.created"
+          ? settle(event.threadId, event.payload.id)
+          : event.type === "runtime-request.updated" ||
+              (event.type === "subagent.updated" && event.payload.completionWake === "never")
+            ? Effect.gen(function* () {
+                const childThreadId =
+                  event.type === "runtime-request.updated"
+                    ? event.threadId
+                    : event.payload.childThreadId;
+                if (childThreadId === null) return;
+                const attempt = yield* readWorkAttemptByChildThreadInTx(childThreadId);
+                if (attempt !== undefined && attempt.phase !== "result_committed")
+                  yield* settleConfirmed(attempt);
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+            : Effect.void;
+      return reconcile.pipe(
+        Effect.tapError((cause) => Effect.logWarning("Worker Run reconciliation failed", cause)),
+        Effect.retry(Schedule.spaced("1 second")),
+      );
+    }),
+    Effect.forkScoped,
+  );
+  return WorkReconciler.of({
+    observe,
+    dispatch: Effect.fn("WorkReconciler.runDispatch")((effect, willRetry) =>
+      dispatch(effect, willRetry).pipe(
+        Effect.mapError((cause) => new WorkerDispatchError({ cause })),
+      ),
+    ),
+  });
+});
+
+export const layer = Layer.effect(WorkReconciler, make);
