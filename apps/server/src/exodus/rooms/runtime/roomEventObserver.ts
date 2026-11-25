@@ -14,17 +14,18 @@ import {
   MessageId,
   type RoomId,
 } from "@exodus/contracts/exodus";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { forkParked } from "../../../host/startup/serverActivation.ts";
 import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
+import { isRoomDeliveryMessage } from "../../effects/DispatchEffect.ts";
 import {
-  isRoomDeliveryMessage,
   markRoomDeliveryAcceptedByNativeRun,
   markRoomDeliveryRejectedByRun,
 } from "../delivery/roomDeliveryControl.ts";
@@ -34,7 +35,10 @@ import {
   commitRoomReply,
   updatePublishingRoomReply,
 } from "../timeline/roomReplyPublisher.ts";
-import { discloseRoomWorkerResult } from "../worker/roomWorkerDisclosure.ts";
+import {
+  discloseRoomWorkerResult,
+  reconcileRoomWorkerDisclosures,
+} from "../worker/roomWorkerDisclosure.ts";
 
 type PositiveIntValue = typeof PositiveInt.Type;
 
@@ -111,55 +115,6 @@ const readRunErrorDetail = Effect.fn("RoomEventObserver.readRunErrorDetail")(fun
   return text === undefined || text.length === 0 ? null : text;
 });
 
-const commitPendingPublishingReply = Effect.fn("RoomEventObserver.commitPendingPublishing")(
-  function* (binding: RoomMemberBindingRow, threadId: ThreadId, runId: RunId) {
-    const sql = yield* SqlClient.SqlClient;
-    const [publishing] = yield* sql<{
-      readonly messageId: MessageId;
-      readonly bodyText: string;
-      readonly nativeMessageId: NativeMessageId | null;
-    }>`
-      SELECT message_id AS messageId, body_text AS bodyText, native_message_id AS nativeMessageId
-      FROM exodus_room_messages
-      WHERE room_id = ${binding.roomId}
-        AND author_kind = 'bot'
-        AND author_bot_id = ${binding.botId}
-        AND native_run_id = ${runId}
-        AND publication_status = 'publishing'
-      ORDER BY seq DESC
-      LIMIT 1
-    `;
-    if (publishing === undefined) return;
-    const [assistant] = yield* sql<{
-      readonly messageId: NativeMessageId;
-      readonly text: string | null;
-    }>`
-      SELECT message_id AS messageId, json_extract(payload_json, '$.text') AS text
-      FROM orchestration_v2_projection_messages
-      WHERE thread_id = ${threadId}
-        AND run_id = ${runId}
-        AND role = 'assistant'
-        AND streaming = 0
-      ORDER BY updated_at DESC, message_id DESC
-      LIMIT 1
-    `;
-    const assistantText = assistant?.text?.trim();
-    const publishingText = publishing.bodyText.trim();
-    const bodyText =
-      assistantText !== undefined && assistantText.length > 0 ? assistantText : publishingText;
-    if (bodyText.length === 0) return;
-    yield* commitRoomReply({
-      roomId: binding.roomId,
-      messageId: publishing.messageId,
-      botId: binding.botId,
-      bindingId: binding.bindingId,
-      bindingGeneration: binding.bindingGeneration,
-      bodyText,
-      nativeMessageId: publishing.nativeMessageId ?? assistant?.messageId ?? null,
-    });
-  },
-);
-
 const runHasFinishedCleanly = Effect.fn("RoomEventObserver.runHasFinishedCleanly")(function* (
   threadId: ThreadId,
   runId: RunId,
@@ -173,12 +128,18 @@ const runHasFinishedCleanly = Effect.fn("RoomEventObserver.runHasFinishedCleanly
   return run?.status === "waiting" || run?.status === "completed";
 });
 
-const handleMessageUpdated = Effect.fn("RoomEventObserver.handleMessageUpdated")(function* (
+interface AssistantReply {
+  readonly id: NativeMessageId;
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly text: string;
+}
+
+const publishRoomReply = Effect.fn("RoomEventObserver.publishRoomReply")(function* (
   binding: RoomMemberBindingRow,
-  event: Extract<OrchestrationV2DomainEvent, { readonly type: "message.updated" }>,
+  message: AssistantReply,
+  finished: boolean,
 ) {
-  const message = event.payload;
-  if (message.role !== "assistant" || message.runId === null) return;
   const replyToMessageId = yield* lookupReplyTargetForRun(
     binding.roomId,
     binding.botId,
@@ -196,7 +157,17 @@ const handleMessageUpdated = Effect.fn("RoomEventObserver.handleMessageUpdated")
     replyToMessageId,
   });
   if (begun.kind !== "published" || begun.message.publicationStatus !== "publishing") return;
-  if (!begun.created && begun.message.bodyText !== message.text) {
+  if (finished) {
+    yield* commitRoomReply({
+      roomId: binding.roomId,
+      messageId: begun.message.messageId,
+      botId: binding.botId,
+      bindingId: binding.bindingId,
+      bindingGeneration: binding.bindingGeneration,
+      bodyText: message.text,
+      nativeMessageId: message.id,
+    });
+  } else if (!begun.created && begun.message.bodyText !== message.text) {
     yield* updatePublishingRoomReply({
       roomId: binding.roomId,
       messageId: begun.message.messageId,
@@ -207,18 +178,39 @@ const handleMessageUpdated = Effect.fn("RoomEventObserver.handleMessageUpdated")
       nativeMessageId: message.id,
     });
   }
-  if (!message.streaming && (yield* runHasFinishedCleanly(message.threadId, message.runId))) {
-    yield* commitRoomReply({
-      roomId: binding.roomId,
-      messageId: begun.message.messageId,
-      botId: binding.botId,
-      bindingId: binding.bindingId,
-      bindingGeneration: binding.bindingGeneration,
-      bodyText: message.text,
-      nativeMessageId: message.id,
-    });
-  }
 });
+
+// Native messages are durable before this observer runs. Match each assistant block
+// by its native message ID so replay preserves its own Room sequence and body.
+export const reconcileFinishedRoomReplies = Effect.fn("RoomEventObserver.reconcileFinishedReplies")(
+  function* (filter: { roomId?: RoomId; run?: { threadId: ThreadId; runId: RunId } } = {}) {
+    const sql = yield* SqlClient.SqlClient;
+    const replies = yield* sql<AssistantReply & RoomMemberBindingRow>`
+      SELECT m.message_id AS id, m.thread_id AS threadId, m.run_id AS runId,
+             json_extract(m.payload_json, '$.text') AS text, c.room_id AS roomId,
+             binding.bot_id AS botId, binding.binding_id AS bindingId,
+             binding.generation AS bindingGeneration
+      FROM orchestration_v2_projection_messages AS m
+      JOIN orchestration_v2_projection_runs AS run ON run.run_id = m.run_id AND run.thread_id = m.thread_id
+      JOIN exodus_execution_bindings AS binding ON binding.thread_id = m.thread_id
+      JOIN exodus_conversations AS c ON c.conversation_id = binding.conversation_id
+      WHERE m.role = 'assistant' AND m.streaming = 0 AND run.status IN ('waiting', 'completed')
+        AND binding.kind = 'room_member' AND binding.status = 'valid' AND c.room_id IS NOT NULL
+        ${filter.roomId === undefined ? sql`` : sql`AND c.room_id = ${filter.roomId}`}
+        ${filter.run === undefined ? sql`` : sql`AND m.thread_id = ${filter.run.threadId} AND m.run_id = ${filter.run.runId}`}
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_room_messages AS official
+          WHERE official.room_id = c.room_id AND official.native_thread_id = m.thread_id
+            AND official.native_run_id = m.run_id AND official.native_message_id = m.message_id
+            AND official.publication_status <> 'publishing'
+        )
+      ORDER BY m.created_at, m.rowid
+    `;
+    for (const reply of replies) {
+      yield* publishRoomReply(reply, reply, true);
+    }
+  },
+);
 
 const handleRunUpdated = Effect.fn("RoomEventObserver.handleRunUpdated")(function* (
   binding: RoomMemberBindingRow,
@@ -252,7 +244,7 @@ const handleRunUpdated = Effect.fn("RoomEventObserver.handleRunUpdated")(functio
     return;
   }
   if (run.status === "waiting" || run.status === "completed") {
-    yield* commitPendingPublishingReply(binding, run.threadId, run.id);
+    yield* reconcileFinishedRoomReplies({ run: { threadId: run.threadId, runId: run.id } });
   }
 });
 
@@ -283,7 +275,14 @@ const handleRoomApplicationEvent = Effect.fn("RoomEventObserver.handleApplicatio
     return;
   }
   if (event.type === "message.updated") {
-    yield* handleMessageUpdated(binding, event);
+    const { role, runId, threadId, streaming } = event.payload;
+    if (role === "assistant" && runId !== null) {
+      if (!streaming && (yield* runHasFinishedCleanly(threadId, runId))) {
+        yield* reconcileFinishedRoomReplies({ run: { threadId, runId } });
+      } else {
+        yield* publishRoomReply(binding, { ...event.payload, runId }, false);
+      }
+    }
     return;
   }
   yield* handleRunUpdated(binding, event);
@@ -304,69 +303,66 @@ const handleExodusProjectionChange = Effect.fn("RoomEventObserver.handleExodusCh
   yield* discloseRoomWorkerResult({ workItemId: workItem.workItemId });
 });
 
+class RoomObservationDefect extends Schema.TaggedError<RoomObservationDefect>()(
+  "RoomObservationDefect",
+  { cause: Schema.Defect() },
+) {}
+
+const retryObservation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.catchDefect((cause) => Effect.fail(new RoomObservationDefect({ cause }))),
+    Effect.tapError((cause) =>
+      Effect.logWarning("Room observation failed and will retry", { cause }),
+    ),
+    Effect.retry(Schedule.spaced("500 millis")),
+  );
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
     const events = yield* OrchestrationEventStore;
-    const provideDeps = <A, E>(
-      effect: Effect.Effect<A, E, SqlClient.SqlClient | OrchestrationEventStore>,
-    ) =>
-      effect.pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.provideService(OrchestrationEventStore, events),
-      );
-
-    const initialAppSeq = yield* events.latestApplicationSequence;
-    let exodusCursor = yield* events.latestExodusSequence;
-
     yield* forkParked(
-      Stream.runForEach(
-        events.streamApplicationEvents({ afterSequence: initialAppSeq }),
-        (stored) =>
-          provideDeps(handleRoomApplicationEvent(stored)).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Room event observer failed to handle orchestration event", {
-                eventType: "event" in stored ? stored.event.type : stored.type,
-                sequence: stored.sequence,
-                cause: Cause.pretty(cause),
+      Effect.gen(function* () {
+        let cursor = yield* retryObservation(events.latestApplicationSequence);
+        yield* retryObservation(reconcileFinishedRoomReplies());
+        yield* retryObservation(
+          Effect.suspend(() =>
+            Stream.runForEach(
+              events.streamApplicationEvents({ afterSequence: cursor }),
+              Effect.fn("RoomEventObserver.consumeApplicationEvent")(function* (stored) {
+                yield* handleRoomApplicationEvent(stored);
+                cursor = stored.sequence;
               }),
             ),
           ),
-      ).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Room orchestration event stream stopped", { cause }),
-        ),
-      ),
-    );
-
-    const subscription = yield* events.subscribeExodusCommits;
-    const drainExodusWorkCompletions = Effect.fn("RoomEventObserver.drainExodusCommits")(
-      function* () {
-        const latestSeq = yield* events.latestExodusSequence;
-        while (exodusCursor < latestSeq) {
-          const page = yield* events.readExodusEventsPage({
-            afterSequence: exodusCursor,
-            throughSequence: latestSeq,
-            limit: 200,
-          });
-          if (page.length === 0) return;
-          for (const entry of page) {
-            exodusCursor = entry.sequence;
-            yield* provideDeps(handleExodusProjectionChange(entry.event.change));
-          }
-          if (page.length < 200) return;
-        }
-      },
+        );
+      }),
     );
 
     yield* forkParked(
-      Effect.forever(
-        PubSub.take(subscription.commits).pipe(
-          Effect.andThen(drainExodusWorkCompletions()),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Room worker disclosure watcher encountered an error", { cause }),
-          ),
-        ),
+      Effect.scoped(
+        Effect.gen(function* () {
+          const subscription = yield* events.subscribeExodusCommits;
+          let cursor = yield* retryObservation(events.latestExodusSequence);
+          yield* retryObservation(reconcileRoomWorkerDisclosures());
+          const drain = Effect.fn("RoomEventObserver.drainExodusCommits")(function* () {
+            const latest = yield* events.latestExodusSequence;
+            while (cursor < latest) {
+              const page = yield* events.readExodusEventsPage({
+                afterSequence: cursor,
+                throughSequence: latest,
+                limit: 200,
+              });
+              if (page.length === 0) return;
+              for (const entry of page) {
+                yield* handleExodusProjectionChange(entry.event.change);
+                cursor = entry.sequence;
+              }
+            }
+          });
+          return yield* Effect.forever(
+            PubSub.take(subscription.commits).pipe(Effect.andThen(retryObservation(drain()))),
+          );
+        }),
       ),
     );
   }),

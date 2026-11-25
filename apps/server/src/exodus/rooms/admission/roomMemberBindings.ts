@@ -292,21 +292,17 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
         folders.isScratchProject,
       ).pipe(Effect.mapError(() => roomConfigurationUnavailable));
       const catalog = yield* ExecutionSkillCatalog;
-      const enabled = new Set(
-        configs.filter((config) => config.enabled).map((config) => config.skillId),
-      );
       const instance = yield* instances.getInstance(modelSelection.instanceId);
-      const discovered =
-        enabled.size === 0
-          ? []
-          : yield* discoverExecutionSkills(instance, projectId, workspaceIdentity.cwd).pipe(
-              Effect.mapError(() => roomConfigurationUnavailable),
-            );
+      const discovered = yield* discoverExecutionSkills(
+        instance,
+        projectId,
+        workspaceIdentity.cwd,
+      ).pipe(Effect.mapError(() => roomConfigurationUnavailable));
       const allowedSkillIds = resolveBotSkills({
         discovered: mergeDiscoveredWithCatalog(discovered, catalog),
         configs,
         targetProjectId: projectId,
-      }).allowedSkillIds.filter((id) => enabled.has(id));
+      }).allowedSkillIds;
       return {
         target,
         cwd: cwd!,

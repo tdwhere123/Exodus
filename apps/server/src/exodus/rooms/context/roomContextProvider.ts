@@ -1,15 +1,16 @@
 import type { MessageId as NativeMessageId, ThreadId } from "@exodus/contracts";
 import {
   type ExecutionSnapshot,
+  type InternalFault,
   type MessageId,
   RoomMention,
   type RoomId,
   SourceId,
+  type SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -35,28 +36,11 @@ interface TriggerDeliveryRow {
   readonly mentionsJson: string;
 }
 
-const decodeMentions = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(RoomMention)));
-
-function extractCitedSourceIds(mentionsJson: string): ReadonlyArray<SourceId> {
-  const parsed = decodeMentions(mentionsJson);
-  if (Option.isNone(parsed)) return [];
-  const cited: Array<SourceId> = [];
-  for (const mention of parsed.value) {
-    if (mention.kind === "resource" && mention.sourceRef !== undefined) {
-      cited.push(mention.sourceRef.sourceId);
-    }
-  }
-  return cited;
-}
+const decodeMentions = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(RoomMention)));
 
 const readRoomHistoryReferencesForTurn = Effect.fn("RoomContextProvider.readHistoryReferences")(
-  function* (
-    input: ReadRoomTurnReferencesInput,
-    authorization: SourceAuthorization["Service"],
-  ): Effect.fn.Return<ReadonlyArray<OfficialRoomHistoryReference>, never, SqlClient.SqlClient> {
-    const caller = yield* authorization
-      .readLiveCallerByThread(input.threadId)
-      .pipe(Effect.catchCause(() => Effect.undefined));
+  function* (input: ReadRoomTurnReferencesInput, authorization: SourceAuthorization["Service"]) {
+    const caller = yield* authorization.readLiveCallerByThread(input.threadId);
     if (
       caller === undefined ||
       caller.kind !== "room_member" ||
@@ -76,20 +60,23 @@ const readRoomHistoryReferencesForTurn = Effect.fn("RoomContextProvider.readHist
     WHERE d.command_id = ${input.userMessageId}
       AND d.binding_id = ${caller.bindingId}
     LIMIT 1
-  `.pipe(Effect.catchCause(() => Effect.succeed([] as ReadonlyArray<TriggerDeliveryRow>)));
+  `;
 
     const trigger = triggerRows[0];
     if (trigger === undefined) return [];
 
-    const citedSourceIds = extractCitedSourceIds(trigger.mentionsJson);
+    const mentions = yield* decodeMentions(trigger.mentionsJson);
+    const citedSources: ReadonlyArray<SourceRevisionRef> = mentions.flatMap((mention) =>
+      mention.kind === "resource" && mention.sourceRef !== undefined ? [mention.sourceRef] : [],
+    );
     const history = yield* selectOfficialRoomHistoryForContext({
       roomId: trigger.roomId,
       beforeSeq: trigger.seq,
       replyToMessageId: trigger.replyToMessageId,
-      ...(citedSourceIds.length === 0 ? {} : { citedSourceIds }),
+      citedSources,
       excludeMessageId: trigger.messageId,
       excludeSourceId: trigger.sourceId,
-    }).pipe(Effect.catchCause(() => Effect.succeed({ items: [], references: [] })));
+    });
 
     return history.references;
   },
@@ -100,7 +87,7 @@ export class RoomContextProvider extends Context.Service<
   {
     readonly readTurnReferences: (
       input: ReadRoomTurnReferencesInput,
-    ) => Effect.Effect<ReadonlyArray<OfficialRoomHistoryReference>>;
+    ) => Effect.Effect<ReadonlyArray<OfficialRoomHistoryReference>, InternalFault>;
   }
 >()("@exodus/server/exodus/rooms/context/roomContextProvider") {
   static readonly layer = Layer.effect(
@@ -113,6 +100,7 @@ export class RoomContextProvider extends Context.Service<
         readTurnReferences: Effect.fn("RoomContextProvider.readTurnReferences")(function* (input) {
           return yield* readRoomHistoryReferencesForTurn(input, authorization).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
           );
         }),
       });
@@ -129,7 +117,7 @@ export const mergeRoomRefs = (
     readonly message: { readonly messageId: NativeMessageId };
   },
   existing: ReadonlyArray<ContextReferenceMaterial>,
-): Effect.Effect<ReadonlyArray<ContextReferenceMaterial>> =>
+): Effect.Effect<ReadonlyArray<ContextReferenceMaterial>, InternalFault> =>
   roomContext === undefined || snapshot === undefined || compact
     ? Effect.succeed(existing)
     : roomContext

@@ -13,6 +13,7 @@ import {
   GrantBotProjectCommand,
   RequestId,
   type RecipientDelivery,
+  RoomAddMemberCommand,
   RoomRemoveMemberCommand,
   RoomRetryDeliveryCommand,
   RoomSendMessageCommand,
@@ -430,6 +431,8 @@ it.live(
       const workerRelease = Promise.withResolvers<void>();
       const birchParentEntered = Promise.withResolvers<void>();
       const birchParentRelease = Promise.withResolvers<void>();
+      const cedarRejoined = Promise.withResolvers<void>();
+      const cedarRejoinRelease = Promise.withResolvers<void>();
       const pi = yield* makePiTestHarness({
         discoverSkills: true,
         replies: [
@@ -442,7 +445,16 @@ it.live(
             ],
           },
           { chunks: [{ text: "Birch excluded interrupted partial." }] },
+          {
+            chunks: [{ text: "Cedar finished on the new binding." }],
+            beforeReply: () => {
+              cedarRejoined.resolve();
+              return cedarRejoinRelease.promise;
+            },
+          },
           { chunks: [{ text: "Stopped member partial" }, { text: " hold", delayMs: 60_000 }] },
+          { chunks: [{ text: "Orchid answered while Birch stayed paused." }] },
+          { chunks: [{ text: "Birch's held item resumed on a send to Birch." }] },
           {
             chunks: [{ text: "Birch parent launched worker." }],
             beforeReply: () => {
@@ -463,6 +475,7 @@ it.live(
         Effect.sync(() => {
           workerRelease.resolve();
           birchParentRelease.resolve();
+          cedarRejoinRelease.resolve();
         }),
       );
       const fs = yield* FileSystem.FileSystem;
@@ -511,40 +524,11 @@ it.live(
           } satisfies CommandEnvelope);
           expect(grantReceipt.outcome.kind).toBe("success");
         }
-        yield* bots.setSkillEnabled({
-          botId: cedar,
-          skillId: deriveBotSkillId({
-            scope: "pi_global",
-            projectId: null,
-            path: globalEnabledPath,
-          }),
-          enabled: true,
-          actor: { kind: "user" },
-        });
-        yield* bots.setSkillEnabled({
-          botId: cedar,
-          skillId: deriveBotSkillId({
-            scope: "project",
-            projectId: projId,
-            path: projSkillPath,
-          }),
-          enabled: true,
-          actor: { kind: "user" },
-        });
-        yield* bots.setSkillEnabled({
-          botId: cedar,
-          skillId: deriveBotSkillId({
-            scope: "pi_global",
-            projectId: null,
-            path: globalDisabledPath,
-          }),
-          enabled: false,
-          actor: { kind: "user" },
-        });
-        expect(globalEnabledPath.length).toBeGreaterThan(0);
-        expect(projSkillPath.length).toBeGreaterThan(0);
+        expect(
+          yield* sql`SELECT skill_id FROM exodus_bot_skill_configs WHERE bot_id = ${cedar}`,
+        ).toEqual([]);
 
-        // Projectless Room excludes project skills and disabled skills, allowing only enabled global skills.
+        // A fresh Bot uses Pi's global defaults in a projectless Room.
         yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-skills-projectless"),
@@ -577,8 +561,9 @@ it.live(
         const resolvedGlobalEnabled = yield* fs.realPath(globalEnabledPath);
         const resolvedGlobalDisabled = yield* fs.realPath(globalDisabledPath);
         const resolvedProjectOnly = yield* fs.realPath(projSkillPath);
-        expect(launchedSkillPathsAt(0)).toEqual([resolvedGlobalEnabled]);
-        expect(launchedSkillPathsAt(0)).not.toContain(resolvedGlobalDisabled);
+        expect(launchedSkillPathsAt(0).toSorted()).toEqual(
+          [resolvedGlobalEnabled, resolvedGlobalDisabled].toSorted(),
+        );
         expect(launchedSkillPathsAt(0)).not.toContain(resolvedProjectOnly);
 
         // Mounting project fires zero LLM calls and unlocks project skills on subsequent turn.
@@ -616,12 +601,22 @@ it.live(
           }),
         );
         expect(launchedSkillPathsAt(1).toSorted()).toEqual(
-          [resolvedGlobalEnabled, resolvedProjectOnly].toSorted(),
+          [resolvedGlobalEnabled, resolvedGlobalDisabled, resolvedProjectOnly].toSorted(),
         );
-        expect(launchedSkillPathsAt(1)).not.toContain(resolvedGlobalDisabled);
+        const disabledSkillId = deriveBotSkillId({
+          scope: "pi_global",
+          projectId: null,
+          path: globalDisabledPath,
+        });
+        yield* bots.setSkillEnabled({
+          botId: cedar,
+          skillId: disabledSkillId,
+          enabled: false,
+          actor: { kind: "user" },
+        });
 
         // Removing Cedar mid-reply stops live Pi run, preserves interrupted partial seq, and excludes partial from next prompt.
-        yield* dispatch({
+        const streaming = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("req-cedar-streaming"),
           expectedVersion: null,
@@ -631,6 +626,32 @@ it.live(
             mentions: [{ kind: "bot", botId: cedar }],
           },
         } satisfies CommandEnvelope);
+        expect(streaming.outcome).toMatchObject({
+          kind: "success",
+          value: {
+            deliveries: [
+              {
+                frozenInput: {
+                  allowedSkillIds: expect.arrayContaining([
+                    deriveBotSkillId({
+                      scope: "pi_global",
+                      projectId: null,
+                      path: globalEnabledPath,
+                    }),
+                    deriveBotSkillId({ scope: "project", projectId: projId, path: projSkillPath }),
+                  ]),
+                },
+              },
+            ],
+          },
+        });
+        if (streaming.outcome.kind !== "success") return yield* Effect.die("Room send failed");
+        const streamingDelivery = (
+          streaming.outcome.value as {
+            deliveries: ReadonlyArray<RecipientDelivery>;
+          }
+        ).deliveries[0]!;
+        expect(streamingDelivery.frozenInput.allowedSkillIds).not.toContain(disabledSkillId);
         const streamingReply = yield* waitForExodusCondition(
           "Cedar partial publishing message",
           Effect.gen(function* () {
@@ -644,7 +665,14 @@ it.live(
             );
           }),
         );
-        const removeReceipt = yield* dispatch({
+        const completedBeforeRemoval = yield* sql<{ nativeRunId: string }>`
+          SELECT delivery.native_run_id AS nativeRunId FROM exodus_recipient_deliveries AS delivery
+          JOIN orchestration_v2_projection_runs AS run ON run.run_id = delivery.native_run_id
+          WHERE delivery.recipient_bot_id = ${cedar}
+            AND delivery.status = 'native_accepted' AND run.status = 'completed'
+        `;
+        expect(completedBeforeRemoval).toHaveLength(2);
+        const removal = {
           command: RoomRemoveMemberCommand,
           requestId: RequestId.make("req-remove-cedar-mid-reply"),
           expectedVersion: Revision.make(2),
@@ -653,8 +681,20 @@ it.live(
             botId: cedar,
             expectedRevision: Revision.make(2),
           },
-        } satisfies CommandEnvelope);
+        } satisfies CommandEnvelope;
+        const removeReceipt = yield* dispatch(removal);
         expect(removeReceipt.outcome.kind).toBe("success");
+        for (const { nativeRunId } of completedBeforeRemoval) {
+          expect(
+            yield* sql`SELECT status FROM exodus_recipient_deliveries WHERE native_run_id = ${nativeRunId}`,
+          ).toEqual([{ status: "native_accepted" }]);
+          expect(
+            yield* sql`
+            SELECT command_id FROM orchestration_command_receipts
+            WHERE command_id LIKE 'room-member-remove:%' AND instr(command_id, ${nativeRunId}) > 0
+          `,
+          ).toEqual([]);
+        }
 
         const interruptedRow = yield* waitForExodusCondition(
           "Cedar reply marked interrupted",
@@ -700,6 +740,45 @@ it.live(
           "CEDAR_INTERRUPTED_SECRET_PARTIAL",
         );
 
+        yield* dispatch({
+          command: RoomAddMemberCommand,
+          requestId: RequestId.make("rejoin-cedar"),
+          expectedVersion: Revision.make(3),
+          payload: { roomId: room.roomId, botId: cedar, expectedRevision: Revision.make(3) },
+        });
+        const rejoinedSend = yield* dispatch({
+          command: RoomSendMessageCommand,
+          requestId: RequestId.make("send-to-rejoined-cedar"),
+          expectedVersion: null,
+          payload: {
+            roomId: room.roomId,
+            text: "Continue from the new binding",
+            mentions: [{ kind: "bot", botId: cedar }],
+          },
+        });
+        expect(rejoinedSend.outcome.kind).toBe("success");
+        yield* Effect.promise(() => cedarRejoined.promise).pipe(Effect.timeout("15 seconds"));
+        const [newBinding] = yield* sql<{ bindingId: string; threadId: ThreadId }>`
+          SELECT binding_id AS bindingId, thread_id AS threadId FROM exodus_execution_bindings
+          WHERE bot_id = ${cedar} AND conversation_id = ${room.conversationId} AND status = 'valid'
+        `;
+        expect(newBinding?.bindingId).not.toBe(streamingDelivery.bindingId);
+        const newRun = (yield* orchestrator.getThreadProjection(newBinding!.threadId)).runs[0]!;
+        expect(newRun.status).toBe("running");
+        expect(yield* dispatch(removal)).toEqual(removeReceipt);
+        expect(
+          yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id = ${newBinding!.bindingId}`,
+        ).toEqual([{ status: "valid" }]);
+        expect(
+          (yield* orchestrator.getThreadProjection(newBinding!.threadId)).runs[0]?.status,
+        ).toBe("running");
+        cedarRejoinRelease.resolve();
+        yield* waitForNativeRunStatus({
+          threadId: newBinding!.threadId,
+          runId: newRun.id,
+          statuses: ["completed"],
+        });
+
         // Per-member explicit stop via room.stopMemberRun keeps other members unaffected.
         yield* dispatch({
           command: RoomSendMessageCommand,
@@ -730,6 +809,30 @@ it.live(
         const stopTargetRun = stopTargetProj.runs.find(
           (r) => r.id === stoppable.nativeSource!.runId!,
         )!;
+        const held = yield* dispatch({
+          command: RoomSendMessageCommand,
+          requestId: RequestId.make("birch-queued-before-stop"),
+          expectedVersion: null,
+          payload: {
+            roomId: room.roomId,
+            text: "Hold this Birch message",
+            mentions: [{ kind: "bot", botId: birch }],
+          },
+        });
+        if (held.outcome.kind !== "success")
+          return yield* Effect.die("Room queue admission failed");
+        const heldDelivery = (held.outcome.value as { deliveries: readonly RecipientDelivery[] })
+          .deliveries[0]!;
+        const heldRunId = yield* waitForExodusCondition(
+          "Birch's queued delivery has been accepted",
+          readRoomDelivery(heldDelivery).pipe(
+            Effect.map((delivery) => delivery?.nativeRunId ?? undefined),
+          ),
+        );
+        const heldRun = (yield* orchestrator.getThreadProjection(
+          stoppable.nativeSource!.threadId,
+        )).runs.find((run) => run.id === heldRunId)!;
+        expect(heldRun.status).toBe("queued");
         const stopReceipt = yield* dispatch({
           command: RoomStopMemberRunCommand,
           requestId: RequestId.make("req-room-stop-birch"),
@@ -759,6 +862,50 @@ it.live(
           }),
         );
         expect(stoppedBirchRow.publicationStatus).toBe("interrupted");
+        const requestsAtPause = pi.endpoint.requests.length;
+        const invalidSend = yield* Effect.flip(
+          dispatch({
+            command: RoomSendMessageCommand,
+            requestId: RequestId.make("birch-invalid-send"),
+            expectedVersion: null,
+            payload: { roomId: room.roomId, text: " ", mentions: [{ kind: "bot", botId: birch }] },
+          }),
+        );
+        expect(invalidSend._tag).toBe("target_invalidated");
+        expect(pi.endpoint.requests).toHaveLength(requestsAtPause);
+        expect(
+          (yield* orchestrator.getThreadProjection(stoppable.nativeSource!.threadId)).thread
+            .queuePause?.hold,
+        ).toBeTruthy();
+
+        yield* dispatch({
+          command: RoomSendMessageCommand,
+          requestId: RequestId.make("orchid-while-birch-paused"),
+          expectedVersion: null,
+          payload: {
+            roomId: room.roomId,
+            text: "Only Orchid should run",
+            mentions: [{ kind: "bot", botId: orchid }],
+          },
+        });
+        yield* waitForExodusCondition(
+          "Orchid finished while Birch stayed paused",
+          listRoomTimelineMessages({ roomId: room.roomId }).pipe(
+            Effect.map((messages) =>
+              messages.find(
+                (message) =>
+                  message.publicationStatus === "committed" &&
+                  message.bodyText === "Orchid answered while Birch stayed paused.",
+              ),
+            ),
+          ),
+        );
+        const pausedBirch = yield* orchestrator.getThreadProjection(
+          stoppable.nativeSource!.threadId,
+        );
+        expect(pausedBirch.thread.queuePause?.hold).toBeTruthy();
+        expect(pausedBirch.runs.find((run) => run.id === heldRun.id)?.status).toBe("queued");
+        expect(pi.endpoint.requests).toHaveLength(requestsAtPause + 1);
 
         // Room-origin Worker started via MCP while Room has projId; unmount before completion keeps result out of Room.
         const workerOriginSend = yield* dispatch({
@@ -773,6 +920,11 @@ it.live(
         } satisfies CommandEnvelope);
         expect(workerOriginSend.outcome.kind).toBe("success");
         yield* Effect.promise(() => birchParentEntered.promise).pipe(Effect.timeout("15 seconds"));
+        yield* waitForNativeRunStatus({
+          threadId: stoppable.nativeSource!.threadId,
+          runId: heldRun.id,
+          statuses: ["completed"],
+        });
 
         const [birchBinding] = yield* sql<{
           readonly bindingId: string;
@@ -823,8 +975,8 @@ it.live(
         const unmountReceipt = yield* dispatch({
           command: RoomSetProjectCommand,
           requestId: RequestId.make("req-unmount-before-worker-finishes"),
-          expectedVersion: Revision.make(3),
-          payload: { roomId: room.roomId, projectId: null, expectedRevision: Revision.make(3) },
+          expectedVersion: Revision.make(4),
+          payload: { roomId: room.roomId, projectId: null, expectedRevision: Revision.make(4) },
         } satisfies CommandEnvelope);
         expect(unmountReceipt.outcome.kind).toBe("success");
         expect(pi.endpoint.requests).toHaveLength(requestsBeforeUnmount);

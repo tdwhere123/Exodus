@@ -39,12 +39,12 @@ import { CommandAdmission } from "../../admission/CommandAdmission.ts";
 import { createRoomInTx } from "../crud/roomStore.ts";
 import { roomDeliveryCommandId, roomNativeMessageId } from "../admission/roomAdmission.ts";
 import { roomDeliveryCommandHandlers } from "./roomDeliveryCommands.ts";
+import { dispatchRoomDelivery, readRoomDelivery } from "./roomDeliveryControl.ts";
 import {
-  dispatchRoomDelivery,
+  ExodusDispatchEffect,
   isRoomDeliveryMessage,
-  readRoomDelivery,
-} from "./roomDeliveryControl.ts";
-import { ExodusDispatchEffect, nativeCommandReferences } from "../../effects/DispatchEffect.ts";
+  nativeCommandReferences,
+} from "../../effects/DispatchEffect.ts";
 import { ProviderInstanceId, ThreadId as NativeThreadId } from "@exodus/contracts";
 import * as Schema from "effect/Schema";
 
@@ -242,7 +242,8 @@ it.effect("surfaces native acceptance and rejection independently", () =>
       yield* nativeReceipt({ ...command, accepted });
       if (!accepted) return yield* Effect.fail("Fixture rejection");
     });
-    for (const effect of yield* effects()) yield* dispatchRoomDelivery(effect, native);
+    for (const effect of yield* effects())
+      yield* dispatchRoomDelivery(effect, native, "30 seconds");
     assert.equal((yield* readRoomDelivery(first))?.status, "native_accepted");
     assert.equal((yield* readRoomDelivery(second))?.status, "rejected");
   }).pipe(Effect.provide(layer)),
@@ -270,6 +271,32 @@ it.effect("repairs an unknown delivery from the native receipt without a duplica
     assert.equal(repaired?.status, "native_accepted");
     assert.equal(repaired?.nativeRunId, runFor(first.threadId));
     assert.equal(repaired?.retryCount, 0);
+    assert.lengthOf(yield* effects(), 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("reconciles a rejected delivery to its durably accepted native run", () =>
+  Effect.gen(function* () {
+    const { sql, first, command } = yield* seed();
+    const [effect] = yield* effects();
+    const [reference] = nativeCommandReferences(effect!);
+    yield* nativeReceipt({
+      commandId: reference!.commandId,
+      threadId: first.threadId,
+      messageId: reference!.messageId!,
+      accepted: true,
+    });
+    yield* sql`UPDATE exodus_recipient_deliveries SET status = 'rejected' WHERE delivery_id = ${first.deliveryId}`;
+    const receipt = yield* roomDeliveryCommandHandlers.get(RoomRetryDeliveryCommand)!(
+      command(RoomRetryDeliveryCommand, { deliveryId: first.deliveryId }),
+    );
+    assert.equal(receipt.outcome.kind, "success");
+    assert.include(yield* readRoomDelivery(first), {
+      status: "native_accepted",
+      commandId: first.commandId,
+      nativeRunId: runFor(first.threadId),
+      retryCount: 0,
+    });
     assert.lengthOf(yield* effects(), 2);
   }).pipe(Effect.provide(layer)),
 );
@@ -321,7 +348,8 @@ it.effect("stops one binding and cancels only its unstarted native queue item", 
         dispatchMode: { type: "start_immediately" },
       });
     }
-    for (const effect of yield* effects()) yield* dispatchRoomDelivery(effect, native.dispatch);
+    for (const effect of yield* effects())
+      yield* dispatchRoomDelivery(effect, native.dispatch, "30 seconds");
     const firstBefore = yield* native.getThreadProjection(first.threadId);
     const secondBefore = yield* native.getThreadProjection(second.threadId);
     const running = firstBefore.runs.find(

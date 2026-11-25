@@ -1,13 +1,27 @@
 import type { RunId, ThreadId } from "@exodus/contracts";
-import type { DomainProjectionChange, MessageId, RoomId } from "@exodus/contracts/exodus";
+import type {
+  BindingId,
+  BotId,
+  DomainProjectionChange,
+  MessageId,
+  RoomId,
+} from "@exodus/contracts/exodus";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { EffectOutboxV2 } from "../../../orchestration-v2/journal/EffectOutbox.ts";
+import { ThreadManagementService } from "../../../orchestration-v2/threads/ThreadManagementService.ts";
 import { OrchestrationEventStore } from "../../../persistence/OrchestrationEventStore.ts";
-import { interruptFailedRoomReplyInTx } from "../timeline/roomMemberInterrupt.ts";
+import { dispatchStopForRemovedMember } from "../crud/roomCrudService.ts";
+import { reconcileFinishedRoomReplies } from "../runtime/roomEventObserver.ts";
+import {
+  interruptFailedRoomReplyInTx,
+  interruptRemovedMemberReplies,
+} from "../timeline/roomMemberInterrupt.ts";
 import { commitRoomTimelineChanges } from "../timeline/roomReplyPublisher.ts";
+import { reconcileRoomWorkerDisclosures } from "../worker/roomWorkerDisclosure.ts";
 import { reconcileRoomDeliveries } from "./roomDeliveryReconciler.ts";
 
 const reconcileRoomReplies = Effect.fn("RoomRecoveryService.reconcileReplies")(function* (
@@ -45,6 +59,33 @@ const reconcileRoomReplies = Effect.fn("RoomRecoveryService.reconcileReplies")(f
   return changes.length;
 });
 
+const reconcileRemovedRoomMembers = Effect.fn("RoomRecoveryService.reconcileRemovedMembers")(
+  function* (roomId?: RoomId) {
+    const sql = yield* SqlClient.SqlClient;
+    const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+    const bindings = yield* sql<{ roomId: RoomId; botId: BotId; bindingId: BindingId }>`
+      SELECT room.room_id AS roomId, binding.bot_id AS botId, binding.binding_id AS bindingId
+      FROM exodus_execution_bindings AS binding
+      JOIN exodus_rooms AS room ON room.conversation_id = binding.conversation_id
+      WHERE binding.kind = 'room_member' AND binding.status = 'invalidated'
+        AND binding.invalidation_reason = 'room_member_removed'
+        ${roomId === undefined ? sql`` : sql`AND room.room_id = ${roomId}`}
+    `;
+    let count = 0;
+    for (const binding of bindings) {
+      const result = yield* interruptRemovedMemberReplies({
+        ...binding,
+        bindingIds: [binding.bindingId],
+        ...(threads === undefined
+          ? {}
+          : { stopRun: (target) => dispatchStopForRemovedMember(threads, sql, target) }),
+      });
+      count += result.interruptedMessages.length;
+    }
+    return count;
+  },
+);
+
 type RoomRecoveryInput = {
   readonly roomId?: RoomId;
   /** Use after native run recovery and before starting any outbox workers. */
@@ -54,9 +95,12 @@ type RoomRecoveryInput = {
 export const reconcileRoomRecoveries = Effect.fn("RoomRecovery.reconcile")(function* (
   input: RoomRecoveryInput = {},
 ) {
+  const removedRepliesInterrupted = yield* reconcileRemovedRoomMembers(input.roomId);
   const deliveries = yield* reconcileRoomDeliveries(input);
+  yield* reconcileFinishedRoomReplies(input);
   const repliesInterrupted = yield* reconcileRoomReplies(input.roomId);
-  return { ...deliveries, repliesInterrupted };
+  yield* reconcileRoomWorkerDisclosures(input.roomId);
+  return { ...deliveries, repliesInterrupted: removedRepliesInterrupted + repliesInterrupted };
 });
 
 type Recovery = ReturnType<typeof reconcileRoomRecoveries>;
@@ -76,13 +120,19 @@ export const layer = Layer.effect(
     const sql = yield* SqlClient.SqlClient;
     const outbox = yield* EffectOutboxV2;
     const events = yield* OrchestrationEventStore;
+    const threads = Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
     return RoomRecoveryService.of({
-      reconcile: Effect.fn("RoomRecoveryService.reconcile")(function (input) {
-        return reconcileRoomRecoveries(input).pipe(
+      reconcile: Effect.fn("RoomRecoveryService.reconcile")(function* (input) {
+        const recovery = reconcileRoomRecoveries(input).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(EffectOutboxV2, outbox),
           Effect.provideService(OrchestrationEventStore, events),
         );
+        const liveThreads =
+          threads ?? Option.getOrUndefined(yield* Effect.serviceOption(ThreadManagementService));
+        return yield* liveThreads === undefined
+          ? recovery
+          : recovery.pipe(Effect.provideService(ThreadManagementService, liveThreads));
       }),
     });
   }),

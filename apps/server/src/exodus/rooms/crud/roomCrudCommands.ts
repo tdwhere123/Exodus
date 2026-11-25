@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 
 import type { CommandAdmission } from "../../admission/CommandAdmission.ts";
+import { interruptRemovedMemberRepliesInTx } from "../timeline/roomMemberInterrupt.ts";
 import {
   type RoomStoreError,
   addRoomMemberInTx,
@@ -158,8 +159,13 @@ const removeMember = Effect.fn("RoomCrudCommands.removeMember")(function* (
   const { result, changes } = yield* removeRoomMemberInTx(payload).pipe(
     Effect.mapError(mapRoomStoreError),
   );
+  const interrupted = yield* interruptRemovedMemberRepliesInTx({
+    roomId: payload.roomId,
+    botId: payload.botId,
+    bindingIds: result.invalidatedBindingIds,
+  });
   const value = yield* encodeOutcomeValue(encodeRemoveMemberResult, result);
-  return { value, changes, effects: [] as const };
+  return { value, changes: [...changes, ...interrupted.changes], effects: [] as const };
 });
 
 const changeCoordinator = Effect.fn("RoomCrudCommands.changeCoordinator")(function* (

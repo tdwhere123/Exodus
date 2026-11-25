@@ -7,6 +7,7 @@ import {
 } from "@exodus/contracts";
 import {
   BotId,
+  CommandError,
   type DeliveryId,
   RequestId,
   RoomRetryDeliveryCommand,
@@ -17,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectStore from "../../../orchestration-v2/projects/ProjectStore.ts";
 import { RuntimePolicyV2 } from "../../../orchestration-v2/projects/RuntimePolicy.ts";
@@ -24,6 +26,7 @@ import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts
 import { ProviderInstanceRegistry } from "../../../provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../provider/registry/ProviderRegistry.ts";
 import { admissionLayer } from "../../admission/Admission.testkit.ts";
+import { makeCommandDispatch } from "../../admission/CommandDispatch.ts";
 import * as PersonaFixture from "../../persona/Persona.testkit.ts";
 import { createRoomInTx } from "../crud/roomStore.ts";
 import { roomDeliveryCommandHandlers } from "../delivery/roomDeliveryCommands.ts";
@@ -37,6 +40,7 @@ const pi = ProviderInstanceId.make("pi-room-test");
 const scratchId = ProjectId.make("room-scratch-project");
 const time = "2026-11-26T00:00:00.000Z";
 const model = "fixture/model";
+const encodeCommandError = Schema.encodeEffect(CommandError);
 
 const provider: ServerProvider = {
   instanceId: pi,
@@ -51,7 +55,11 @@ const provider: ServerProvider = {
   slashCommands: [],
   skills: [],
 };
-const instance = { driverKind: PI_DRIVER_KIND, enabled: true } as ProviderInstance;
+const instance = {
+  driverKind: PI_DRIVER_KIND,
+  enabled: true,
+  snapshot: { getSnapshot: Effect.succeed(provider) },
+} as ProviderInstance;
 const layer = Layer.mergeAll(
   admissionLayer,
   ProjectStore.layer,
@@ -221,6 +229,15 @@ it.effect("retries only the rejected recipient and allocates a clean binding gen
     yield* sql`UPDATE exodus_recipient_deliveries SET status = 'rejected' WHERE delivery_id = ${b!.deliveryId}`;
     const original = yield* readRoomDelivery({ roomId: room.roomId, deliveryId: b!.deliveryId });
     yield* sql`
+      INSERT INTO orchestration_command_receipts
+        (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, error, command_type)
+      SELECT json_extract(native.value, '$.commandId'), 'thread', ${original!.threadId}, ${time},
+        0, 'rejected', 'Native dispatch refused the target', 'message.dispatch'
+      FROM exodus_command_receipts AS receipt, json_each(receipt.native_commands_json) AS native
+      WHERE receipt.request_id = ${original!.frozenInput.dispatchRequestId}
+        AND json_extract(native.value, '$.messageId') = ${original!.commandId}
+    `;
+    yield* sql`
       UPDATE exodus_execution_bindings SET status = 'invalidated', invalidation_reason = 'Fixture retained history'
       WHERE binding_id = ${original!.bindingId}
     `;
@@ -290,12 +307,22 @@ it.effect(
 
 it.effect("rejects an inactive coordinator before writing a receipt or allocating a sequence", () =>
   Effect.gen(function* () {
-    const { sql, envelope, send } = yield* seed();
+    const { sql, envelope, folders } = yield* seed();
     yield* sql`UPDATE exodus_bots SET lifecycle = 'archived' WHERE bot_id = ${first}`;
-    const failure = yield* Effect.flip(
-      send({ ...envelope, payload: { ...envelope.payload, mentions: [] } }),
+    const dispatch = yield* makeCommandDispatch().pipe(
+      Effect.provideService(ManagedProjectFolders, folders),
     );
-    assert.deepEqual(failure, { _tag: "room_coordinator_unavailable", botId: first });
+    const failure = yield* Effect.flip(
+      dispatch({ ...envelope, payload: { ...envelope.payload, mentions: [] } }),
+    );
+    assert.deepEqual(yield* encodeCommandError(failure), {
+      _tag: "target_invalidated",
+      detail: {
+        _tag: "room_coordinator_unavailable",
+        botId: first,
+        reason: "coordinator_not_active",
+      },
+    });
     assert.deepEqual(yield* sql`SELECT next_seq AS seq FROM exodus_rooms`, [{ seq: 1 }]);
     assert.deepEqual(yield* sql`SELECT COUNT(*) AS count FROM exodus_command_receipts`, [
       { count: 0 },

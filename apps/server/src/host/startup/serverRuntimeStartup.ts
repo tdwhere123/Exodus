@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -33,6 +34,7 @@ import { flushCompileCache } from "../../cli/compileCache.ts";
 import * as Keybindings from "../../settings/keybindings.ts";
 import * as ExternalLauncher from "../../process/externalLauncher.ts";
 import * as EffectWorker from "../../orchestration-v2/effects/EffectWorker.ts";
+import { RoomRecoveryService } from "../../exodus/rooms/recovery/roomRecoveryService.ts";
 import * as Orchestrator from "../../orchestration-v2/commands/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "../../orchestration-v2/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../../orchestration-v2/sessions/ProviderSessionManager.ts";
@@ -367,6 +369,13 @@ export const startEffectWorkerWithRelay = Effect.fn(
   readonly startRelay: Effect.Effect<void, never, RelayContext>;
   readonly workerFiberRef: Ref.Ref<Fiber.Fiber<void, never> | null>;
 }) {
+  const roomRecovery = yield* Effect.serviceOption(RoomRecoveryService);
+  if (Option.isSome(roomRecovery)) {
+    yield* runStartupPhase(
+      "exodus.rooms.reconcile",
+      roomRecovery.value.reconcile({ processLost: true }),
+    );
+  }
   const workerFiber = yield* forkParkedFiber(input.runWorker);
   yield* Ref.set(input.workerFiberRef, workerFiber);
   yield* input.startRelay.pipe(

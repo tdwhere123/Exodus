@@ -73,6 +73,8 @@ export const admissionEffectCommandId = (receiptId: ReceiptId) =>
 const nativeCreateCommandId = (threadId: ThreadId) =>
   CommandId.make(`server:exodus:create:${threadId}`);
 const nativeDispatchCommandId = (id: string) => CommandId.make(`server:exodus:dispatch:${id}`);
+export const isRoomDeliveryMessage = (messageId: MessageId): boolean =>
+  messageId.startsWith("room-delivery:");
 export const workerSnapshotId = (attemptId: string) =>
   ExecutionSnapshotId.make(`worker:${attemptId}`);
 export const workerDelegationCommandId = (snapshotId: ExecutionSnapshotId) =>
@@ -147,7 +149,12 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
   }).pipe(Effect.provideService(DispatchExecutionSnapshot, request.snapshotId));
 });
 
-export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(function* <E, R, W>(
+export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(function* <
+  E,
+  R,
+  W,
+  D,
+>(
   input: {
     readonly id: string;
     readonly threadId: ThreadId;
@@ -155,9 +162,12 @@ export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(f
   },
   native: (command: NativeDispatchCommand) => Effect.Effect<unknown, E, R>,
   launchWorker: ((effect: typeof input, willRetry: boolean) => Effect.Effect<void, W>) | undefined,
+  dispatchRoom: (effect: typeof input) => Effect.Effect<void, D>,
   willRetry: boolean,
 ) {
-  if (input.request.message.worker === undefined) {
+  if (isRoomDeliveryMessage(input.request.message.messageId)) {
+    yield* dispatchRoom(input);
+  } else if (input.request.message.worker === undefined) {
     yield* dispatchNative(native, input);
   } else {
     if (launchWorker === undefined) return yield* Effect.fail("Worker dispatcher is unavailable.");

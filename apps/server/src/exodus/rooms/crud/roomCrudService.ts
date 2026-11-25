@@ -162,38 +162,47 @@ export const dispatchStopForRemovedMember = Effect.fn("RoomCrudService.dispatchS
   sql: SqlClient.SqlClient,
   target: RemovedMemberRunTarget,
 ) {
-  if (target.runStatus === "queued" && target.runId !== null) {
-    const [queued] = yield* sql<{ readonly revision: number }>`
-      SELECT COALESCE(json_extract(payload_json, '$.queueRevision'), 0) AS revision
+  const [live] = yield* sql<{
+    status: string;
+    revision: number;
+    attemptId: typeof target.activeAttemptId;
+  }>`
+      SELECT status, COALESCE(json_extract(payload_json, '$.queueRevision'), 0) AS revision,
+             json_extract(payload_json, '$.activeAttemptId') AS attemptId
       FROM orchestration_v2_projection_runs
       WHERE thread_id = ${target.threadId} AND run_id = ${target.runId}
+        AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
       LIMIT 1
-    `;
+  `;
+  if (live === undefined) return;
+  if (live.status === "queued") {
     yield* threads.dispatch({
       type: "queued-run.cancel",
-      commandId: CommandId.make(`room-member-remove:cancel:${target.threadId}:${target.runId}`),
+      commandId: CommandId.make(
+        `room-member-remove:cancel:${target.threadId}:${target.runId}:${live.revision}`,
+      ),
       threadId: target.threadId,
       runId: target.runId,
-      expectedRevision: NonNegativeInt.make(queued?.revision ?? 0),
+      expectedRevision: NonNegativeInt.make(live.revision),
     });
     return;
   }
-  if (target.runId !== null && target.activeAttemptId !== null) {
+  if (live.attemptId !== null) {
     yield* threads.dispatch({
       type: "run.interrupt",
-      commandId: CommandId.make(`room-member-remove:interrupt:${target.threadId}:${target.runId}`),
+      commandId: CommandId.make(
+        `room-member-remove:interrupt:${target.threadId}:${target.runId}:${live.attemptId}`,
+      ),
       threadId: target.threadId,
       runId: target.runId,
-      expectedVersion: target.activeAttemptId,
+      expectedVersion: live.attemptId,
       reason: target.reason,
     });
     return;
   }
   yield* threads.dispatch({
     type: "thread.stop",
-    commandId: CommandId.make(
-      `room-member-remove:stop:${target.threadId}:${target.runId ?? "thread"}`,
-    ),
+    commandId: CommandId.make(`room-member-remove:stop:${target.threadId}:${target.runId}`),
     threadId: target.threadId,
     reason: target.reason,
   });
@@ -243,6 +252,7 @@ const make = Effect.gen(function* () {
           const interrupted = yield* interruptRemovedMemberRepliesInTx({
             roomId: input.roomId,
             botId: input.botId,
+            bindingIds: removed.result.invalidatedBindingIds,
           });
           return {
             value: { result: removed.result, stopTargets: interrupted.stopTargets },
@@ -255,15 +265,7 @@ const make = Effect.gen(function* () {
             ? Effect.void
             : stopRemovedMemberActiveRuns(stopTargets, (target) =>
                 dispatchStopForRemovedMember(threads, sql, target),
-              ).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Failed to stop active run for removed Room member", {
-                    roomId: input.roomId,
-                    botId: input.botId,
-                    cause,
-                  }),
-                ),
-              ),
+              ).pipe(Effect.mapError(() => new RoomInternalFaultError({}))),
         ),
         Effect.map(({ result }) => result),
       ),

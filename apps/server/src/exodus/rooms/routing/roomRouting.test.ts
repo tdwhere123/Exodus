@@ -30,7 +30,11 @@ it("routes only to the distinct mentioned Bots in first-mention order", () => {
 it("requires an active coordinator only when there are no Bot mentions", () => {
   const members = new Set([first, second]);
   expect(route([], members)).toEqual(
-    Result.fail({ _tag: "room_coordinator_unavailable", botId: coordinatorBotId }),
+    Result.fail({
+      _tag: "room_coordinator_unavailable",
+      botId: coordinatorBotId,
+      reason: "coordinator_not_active",
+    }),
   );
   expect(route([mention(first)], members)).toEqual(Result.succeed([first]));
 });

@@ -32,6 +32,7 @@ import {
 } from "@exodus/contracts/exodus";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { RuntimePolicyV2 } from "../../../orchestration-v2/projects/RuntimePolicy.ts";
@@ -45,6 +46,7 @@ import { makeCommandDispatch } from "../../admission/CommandDispatch.ts";
 import { layer as authTestLayer } from "../../authorization/Authorization.testkit.ts";
 import { layer as workLayer } from "../../work/workService.ts";
 import * as RoomCrudService from "../crud/roomCrudService.ts";
+import * as RoomEventObserver from "../runtime/roomEventObserver.ts";
 import { discloseRoomWorkerResult, startRoomWorker } from "./roomWorkerDisclosure.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
@@ -52,6 +54,7 @@ const BOT_COORD = BotId.make("bot-room-worker-coord");
 const BOT_WORKER = BotId.make("bot-room-worker-exec");
 const PROJECT_A = ProjectId.make("proj-room-worker-a");
 const PROJECT_B = ProjectId.make("proj-room-worker-b");
+const SCRATCH = ProjectId.make("room-worker-scratch");
 
 const PI_INSTANCE_ID = ProviderInstanceId.make("pi");
 const PI_PROVIDER: ServerProvider = {
@@ -97,7 +100,8 @@ const baseLayer = Layer.mergeAll(
         Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([PI_PROVIDER]) }),
         Layer.mock(ManagedProjectFolders)({
           namedProjectsRoot: "/tmp",
-          isScratchProject: () => Effect.succeed(false),
+          isScratchProject: (projectId) => Effect.succeed(projectId === SCRATCH),
+          ensureScratchProject: Effect.succeed({ projectId: SCRATCH }),
         }),
       ),
     ),
@@ -126,7 +130,9 @@ const grantProject = (botId: BotId, projectId: ProjectId, requestId: string) =>
     expect(receipt.outcome.kind, JSON.stringify(receipt.outcome)).toBe("success");
   });
 
-const seedRoomWorkerFixture = Effect.gen(function* () {
+const seedRoomWorkerFixture = Effect.fn("RoomWorkerTest.seed")(function* (
+  projectId: ProjectId | null = PROJECT_A,
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     INSERT INTO projection_projects (
@@ -134,7 +140,8 @@ const seedRoomWorkerFixture = Effect.gen(function* () {
       created_at, updated_at, deleted_at, archived_at
     ) VALUES
       (${PROJECT_A}, 'Alpha Repo', ${alphaRoot}, NULL, '[]', ${timestamp}, ${timestamp}, NULL, NULL),
-      (${PROJECT_B}, 'Beta Repo', ${betaRoot}, NULL, '[]', ${timestamp}, ${timestamp}, NULL, NULL)
+      (${PROJECT_B}, 'Beta Repo', ${betaRoot}, NULL, '[]', ${timestamp}, ${timestamp}, NULL, NULL),
+      (${SCRATCH}, 'Scratch', ${alphaRoot}, NULL, '[]', ${timestamp}, ${timestamp}, NULL, NULL)
   `;
   yield* sql`
     INSERT INTO exodus_bots (
@@ -153,7 +160,7 @@ const seedRoomWorkerFixture = Effect.gen(function* () {
     name: "Worker Room",
     coordinatorBotId: BOT_COORD,
     memberBotIds: [BOT_WORKER],
-    projectId: PROJECT_A,
+    projectId,
   });
 
   const roomBindingId = BindingId.make("binding-room-worker-origin");
@@ -191,7 +198,7 @@ const seedRoomWorkerFixture = Effect.gen(function* () {
       status, version, created_at, updated_at
     ) VALUES (
       ${roomBindingId}, ${created.room.conversationId}, ${BOT_WORKER}, 'room_member', 1,
-      ${PROJECT_A}, '/workspace', ${roomThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
+      ${projectId}, '/workspace', ${roomThreadId}, 'valid', 1, ${timestamp}, ${timestamp}
     )
   `;
 
@@ -204,6 +211,7 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
   readonly roomThreadId: ThreadId;
   readonly parentRunId: RunId;
   readonly bindingGeneration?: number;
+  readonly projectId?: ProjectId | null;
   readonly requestId: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -230,13 +238,14 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
       )
     `;
   }
+  const projectId = input.projectId === undefined ? PROJECT_A : input.projectId;
   const caller = {
     bindingId: input.roomBindingId,
     conversationId: input.room.conversationId,
     botId: BOT_WORKER,
     kind: "room_member" as const,
     generation: PositiveInt.make(input.bindingGeneration ?? 1),
-    projectId: PROJECT_A,
+    projectId,
     threadId: input.roomThreadId,
   };
   const receipt = yield* startRoomWorker(
@@ -248,7 +257,7 @@ const startRoomWorkerItem = Effect.fn("RoomWorkerTest.startItem")(function* (inp
         goal: "Inspect repository files and summarize findings",
         completionCondition: "Return structured findings",
         prompt: "Inspect the repository and return a concise summary.",
-        projectId: PROJECT_A,
+        projectId,
         responsibleBotId: BOT_WORKER,
         parentRunId: input.parentRunId,
         origin: {
@@ -322,7 +331,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const fixture = yield* seedRoomWorkerFixture;
+      const fixture = yield* seedRoomWorkerFixture();
       const { workItem, attempt } = yield* startRoomWorkerItem({
         ...fixture,
         requestId: "req-start-worker-ok",
@@ -336,11 +345,19 @@ it.effect(
         resultText: "Found clean module boundaries in Alpha repo.",
       });
 
+      const events = yield* EventStore.OrchestrationEventStore;
+      const subscription = yield* events.subscribeExodusCommits;
+      yield* Layer.build(RoomEventObserver.layer);
+      yield* Effect.gen(function* () {
+        while ((yield* sql`SELECT 1 FROM exodus_room_messages`).length === 0) {
+          yield* PubSub.take(subscription.commits);
+        }
+      });
       const first = yield* discloseRoomWorkerResult({ workItemId: workItem.workItemId });
       expect(first.kind).toBe("disclosed");
       expect(first.disclosedToRoom).toBe(true);
       if (first.kind === "disclosed") {
-        expect(first.created).toBe(true);
+        expect(first.created).toBe(false);
         expect(first.message.publicationStatus).toBe("committed");
         expect(first.message.bodyText).toBe("Found clean module boundaries in Alpha repo.");
         expect(first.message.mentions).toEqual([
@@ -370,7 +387,7 @@ it.effect(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const rooms = yield* RoomCrudService.RoomCrudService;
-      const fixture = yield* seedRoomWorkerFixture;
+      const fixture = yield* seedRoomWorkerFixture();
       const { workItem, attempt } = yield* startRoomWorkerItem({
         ...fixture,
         requestId: "req-start-worker-mount-changed",
@@ -420,7 +437,7 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
     const sql = yield* SqlClient.SqlClient;
     const rooms = yield* RoomCrudService.RoomCrudService;
     const dispatch = yield* makeCommandDispatch();
-    const fixture = yield* seedRoomWorkerFixture;
+    const fixture = yield* seedRoomWorkerFixture();
 
     // Grant-revoked case
     const firstWorker = yield* startRoomWorkerItem({
@@ -498,5 +515,47 @@ it.effect("blocks Room posting when responsible member is removed or grant is re
     expect(
       yield* sql`SELECT COUNT(*) AS count FROM exodus_room_messages WHERE room_id = ${fixture.room.roomId}`,
     ).toEqual([{ count: 0 }]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("keeps a projectless Worker result restricted after the Room is mounted", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rooms = yield* RoomCrudService.RoomCrudService;
+    const fixture = yield* seedRoomWorkerFixture(null);
+    const { workItem, attempt } = yield* startRoomWorkerItem({
+      ...fixture,
+      projectId: null,
+      requestId: "start-projectless-room-worker",
+    });
+    const mounted = yield* rooms.setProject({
+      roomId: fixture.room.roomId,
+      projectId: PROJECT_A,
+      expectedRevision: fixture.room.revision,
+    });
+    const sourceId = yield* simulateWorkerCompleted({
+      workItemId: workItem.workItemId,
+      childThreadId: attempt.childThreadId,
+      resultText: "Projectless result remains restricted",
+    });
+    const disclosure = { workItemId: workItem.workItemId };
+    expect(yield* discloseRoomWorkerResult(disclosure)).toMatchObject({
+      kind: "restricted",
+      reason: "room_project_mount_changed",
+    });
+
+    yield* rooms.setProject({
+      roomId: fixture.room.roomId,
+      projectId: null,
+      expectedRevision: mounted.revision,
+    });
+    expect(yield* discloseRoomWorkerResult(disclosure)).toMatchObject({
+      kind: "restricted",
+      reason: "room_project_mount_changed",
+    });
+    expect(
+      yield* sql`SELECT owner_kind AS owner FROM exodus_source_refs WHERE source_id = ${sourceId}`,
+    ).toEqual([{ owner: "restricted_work" }]);
+    expect(yield* sql`SELECT message_id FROM exodus_room_messages`).toEqual([]);
   }).pipe(Effect.provide(testLayer)),
 );
