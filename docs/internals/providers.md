@@ -19,7 +19,7 @@ directory must not share one T3 MCP entry.
   connection. Catalog and text-generation work can share the instance-owned helper
   (`OpenCodeServerOwner`), which closes after an idle period. See the 1.x adapter.
 - **2.x** serves every directory from one server per instance (`OpenCode2Server`). Each thread
-  registers its own `t3-code-<thread>` MCP entry, and session permission rules deny every other
+  registers its own `exodus-<thread>` MCP entry, and session permission rules deny every other
   thread's entry. See the 2.x adapter.
 
 External OpenCode servers remain externally owned and can require an external restart to pick up

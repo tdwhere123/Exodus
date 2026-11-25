@@ -482,7 +482,7 @@ it.live("serves a fork's shared command and HTML render until the owner closes t
     const render = yield* writeItem("item:render", {
       type: "dynamic_tool",
       status: "completed",
-      toolName: "mcp__t3-code__html_render",
+      toolName: "mcp__exodus__html_render",
       input: {},
       output: [
         {

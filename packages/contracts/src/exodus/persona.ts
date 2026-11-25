@@ -51,7 +51,7 @@ export const isPersonaSelfWriteToolName = (name: string): name is PersonaSelfWri
   name === UpdateSelfAgreementToolName || name === UpdateSelfHabitsToolName;
 
 export const personaSelfWriteCeilingId = (name: PersonaSelfWriteToolName) =>
-  `mcp__t3-code__${name}` as const;
+  `mcp__exodus__${name}` as const;
 
 export const PersonaUserCommands = [
   EditAboutMeCommand,

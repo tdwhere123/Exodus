@@ -1,10 +1,7 @@
 export type PiToolCeiling = { readonly allowedToolIds: ReadonlyArray<string> };
 
 export function canonicalizeToolId(toolId: string): string {
-  return toolId
-    .trim()
-    .replace(/^mcp__t3_code__/, "mcp__t3-code__")
-    .replace(/^t3_/, "mcp__t3-code__t3_");
+  return toolId.trim().replace(/^exodus_/, "mcp__exodus__exodus_");
 }
 
 export function makeIsToolAllowed(normalize: (toolId: string) => string) {
@@ -15,7 +12,7 @@ export function makeIsToolAllowed(normalize: (toolId: string) => string) {
 export const isToolAllowed = makeIsToolAllowed(canonicalizeToolId);
 
 export function isT3McpToolAllowed(allowedToolIds: ReadonlySet<string>, name: string): boolean {
-  return isToolAllowed(allowedToolIds, "mcp__t3-code__" + name);
+  return isToolAllowed(allowedToolIds, `mcp__exodus__${name}`);
 }
 
 export function resolvePiToolCeiling(ceiling: PiToolCeiling): ReadonlySet<string> {
@@ -31,9 +28,7 @@ export function resolvePiToolCeiling(ceiling: PiToolCeiling): ReadonlySet<string
 
 export function buildPiToolFlags(allowedToolIds: ReadonlySet<string>): ReadonlyArray<string> {
   if (allowedToolIds.size === 0) return ["--no-tools"];
-  const names = [...allowedToolIds].flatMap((id) =>
-    id.startsWith("mcp__t3-code__") ? [id, id.replace(/^mcp__t3-code__/, "mcp__t3_code__")] : [id],
-  );
+  const names = [...allowedToolIds];
   // Pi keeps unmatched MCP tools (including its MCP resource helpers) unless
   // the CLI has a selector starting with mcp__ or an explicit exclusion.
   return [

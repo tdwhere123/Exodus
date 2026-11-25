@@ -103,7 +103,7 @@
   - 空闲 Main、无父 Run：用 `ThreadLaunchService` 在目标项目创建独立工作线程（`apps/server/src/orchestration-v2/ThreadLaunchService.ts:1338`），Attempt 保存子线程 ID 并订阅原生终态，不伪造父回合。
 - **完成不唤醒（`completionWake: never`）**：T3 现有策略只有 `always / settled_only`（`packages/contracts/src/orchestrationV2.ts:3775`）。`never` 只用于 Exodus Worker，必须覆盖：完成规划把父投递收为 `disposed` 但保留子结果与原生收尾；cohort 纳入、队列领取、follow-up 强制 `always`、政策修改、siblings 再排队；MCP wait 超时/中断升级为 `always`；`DelegatedTaskQuestionReactor` 直接向父线程派发消息（`apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts:46`）；远程委派首次派发按 wait/async 选择 `settled_only/always`、follow-up 写死 `always`（`apps/server/src/peer/RemoteDelegation.ts:394`、`:488`）；重启恢复与后台提示。完整文件清单见卡片 B8。不得用 `acknowledge({observedByRunId: null})` 表示界面已读。
 - **执行内容**：Worker 不加载 Bot 人格，不继承完整父历史，不注册人格写入工具；只接收 brief、授权来源与适用的项目说明。Worker 的 Skills 默认为发起 Bot 的启用集合与目标项目可用 Skills 的交集，可由 WorkItem 显式收窄；Skill 可见性不增加工具、项目或来源权限。
-- **提问与审批（D19）**：保持为子线程的真实 runtime request，投影到原任务锚点与全局待处理，由用户回答特定 `childThreadId + requestId`；Worker 查看页只读，但允许回答这些请求。**只有用户主体能回答**：父 Bot 或其他 Bot 经 T3 的 `t3_pending_request`、线程工具回答入口（`apps/server/src/mcp/toolkits/thread/handlers.ts:265`）提交的答案被拒；同步等待（`OrchestratorMcpService.ts:2018`）只向父 Bot 返回状态，不返回可代答的问题内容。重复回答不重复提交。重启后已失效的审批如实显示。
+- **提问与审批（D19）**：保持为子线程的真实 runtime request，投影到原任务锚点与全局待处理，由用户回答特定 `childThreadId + requestId`；Worker 查看页只读，但允许回答这些请求。**只有用户主体能回答**：父 Bot 或其他 Bot 经 `exodus_pending_request`、线程工具回答入口（`apps/server/src/mcp/toolkits/thread/handlers.ts:265`）提交的答案被拒；同步等待（`OrchestratorMcpService.ts:2018`）只向父 Bot 返回状态，不返回可代答的问题内容。重复回答不重复提交。重启后已失效的审批如实显示。
 - **结果**：发布时校验原 Attempt、取消状态、来源与目标当前可见性；超时未知先对账。“界面已送达 / 用户已查看”单独记录，不冒充模型已读。后续用户主动询问或要求整合，按正常对话路径处理。
 
 ## 9. Fork

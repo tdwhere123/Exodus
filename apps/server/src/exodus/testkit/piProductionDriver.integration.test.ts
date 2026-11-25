@@ -297,14 +297,14 @@ describe("Pinned Pi production driver orchestration", () => {
       const gate = yield* gateContextFetch();
       const pi = yield* fixture([], { mcpTools, beforeContextFetch: gate.beforeContextFetch });
       yield* grantProject("grant-mcp-source-project", { projectId: projectB });
-      const session = yield* launch(pi, { tools: ["t3_thread_search"] });
+      const session = yield* launch(pi, { tools: ["exodus_thread_search"] });
       const { config } = yield* pi.http.issue(session.runId, pi.harness.instanceId);
       const mcpSessionId = yield* initializeMcp(config);
       const response = yield* mcpRequest(
         config,
         "tools/call",
         {
-          name: "t3_thread_search",
+          name: "exodus_thread_search",
           arguments: { projectId: projectB, query: "protected title" },
         },
         mcpSessionId,

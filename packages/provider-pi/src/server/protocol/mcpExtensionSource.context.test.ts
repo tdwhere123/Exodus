@@ -178,9 +178,8 @@ describe("Pi persona self-write permission", () => {
     });
     const hook = handlers.get("tool_call") as ToolCallHook;
     for (const toolName of [
-      "mcp__t3-code__update_self_agreement",
-      "mcp__t3-code__update_self_habits",
-      "mcp__t3_code__update_self_agreement",
+      "mcp__exodus__update_self_agreement",
+      "mcp__exodus__update_self_habits",
     ]) {
       assert.deepInclude(
         await hook({ toolName, input: {} }, { ui: { confirm: async () => assert.fail() } }),
@@ -194,8 +193,8 @@ describe("Pi persona self-write permission", () => {
       [T3_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
       [T3_PI_RUNTIME_MODE_ENV]: "approval-required",
       [T3_PI_TOOL_CEILING_ENV]: JSON.stringify([
-        "mcp__t3-code__update_self_agreement",
-        "mcp__t3-code__update_self_habits",
+        "mcp__exodus__update_self_agreement",
+        "mcp__exodus__update_self_habits",
         "bash",
       ]),
     };
@@ -212,14 +211,12 @@ describe("Pi persona self-write permission", () => {
       },
     };
     assert.isUndefined(
-      await hook({ toolName: "mcp__t3-code__update_self_agreement", input: {} }, ctx),
+      await hook({ toolName: "mcp__exodus__update_self_agreement", input: {} }, ctx),
     );
-    assert.isUndefined(
-      await hook({ toolName: "mcp__t3_code__update_self_habits", input: {} }, ctx),
-    );
+    assert.isUndefined(await hook({ toolName: "mcp__exodus__update_self_habits", input: {} }, ctx));
     const denied = await hook({ toolName: "bash", input: {} }, ctx);
     assert.equal(denied?.block, true);
-    const tool = { toolName: "mcp__t3-code__update_self_agreement", input: {} };
+    const tool = { toolName: "mcp__exodus__update_self_agreement", input: {} };
     for (const options of [
       { mcp: true },
       { mcp: true, tools, installedPath: "/fixture/other.ts" },
@@ -229,8 +226,8 @@ describe("Pi persona self-write permission", () => {
     }
     assert.deepEqual(confirmations, [
       "Allow bash?",
-      "Allow mcp__t3-code__update_self_agreement?",
-      "Allow mcp__t3-code__update_self_agreement?",
+      "Allow mcp__exodus__update_self_agreement?",
+      "Allow mcp__exodus__update_self_agreement?",
     ]);
   });
 });

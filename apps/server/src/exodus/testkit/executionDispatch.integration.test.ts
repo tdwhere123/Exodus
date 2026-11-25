@@ -379,7 +379,7 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
       ),
     );
     const result = yield* Context.get(context, McpServer.McpServer)
-      .callTool({ name: "t3_submit_output", arguments: { json: '{"late":true}' } })
+      .callTool({ name: "exodus_submit_output", arguments: { json: '{"late":true}' } })
       .pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, {
           environmentId: EnvironmentId.make("output-test"),

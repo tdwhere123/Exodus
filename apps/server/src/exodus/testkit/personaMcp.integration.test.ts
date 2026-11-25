@@ -56,7 +56,7 @@ const modelSelection = { instanceId, model: "local/fixture", effort: "high" } as
 const writeTools = [
   personaSelfWriteCeilingId(UpdateSelfAgreementToolName),
   personaSelfWriteCeilingId(UpdateSelfHabitsToolName),
-  "mcp__t3-code__tool_search",
+  "mcp__exodus__tool_search",
 ] as const;
 const toolkits = Layer.mergeAll(
   McpHttpServer.layerExodusToolkit,

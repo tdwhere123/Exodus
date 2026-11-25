@@ -150,7 +150,7 @@ describe("persona contracts", () => {
     expect(isPersonaBearingBindingKind("bot_main")).toBe(true);
     expect(isPersonaBearingBindingKind("ephemeral_worker")).toBe(false);
     expect(personaSelfWriteCeilingId("update_self_agreement")).toBe(
-      "mcp__t3-code__update_self_agreement",
+      "mcp__exodus__update_self_agreement",
     );
     expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("long-term behavior");
     expect(PERSONA_SELF_WRITE_TOOL_DESCRIPTION).toContain("this/that");

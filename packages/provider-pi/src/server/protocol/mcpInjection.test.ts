@@ -42,7 +42,7 @@ describe("pi T3 MCP injection", () => {
       mcpSession,
       extensionPath: "/tmp/bridge.ts",
       toolCeiling: {
-        allowedToolIds: ["read", "mcp__t3_code__delegate_task"],
+        allowedToolIds: ["read", "mcp__exodus__delegate_task"],
       },
       requireAuthorizedContext: true,
     });
@@ -51,11 +51,11 @@ describe("pi T3 MCP injection", () => {
       "rpc",
       "--offline",
       "--tools",
-      "read,mcp__t3-code__delegate_task,mcp__t3_code__delegate_task",
+      "read,mcp__exodus__delegate_task",
       "--extension",
       "/tmp/bridge.ts",
     ]);
-    expect(launch.env[T3_PI_TOOL_CEILING_ENV]).toBe('["read","mcp__t3-code__delegate_task"]');
+    expect(launch.env[T3_PI_TOOL_CEILING_ENV]).toBe('["read","mcp__exodus__delegate_task"]');
     expect(launch.env[T3_PI_REQUIRE_MCP_ENV]).toBe("1");
   });
 

@@ -62,11 +62,11 @@ const waited = { threadId: "thread-1", runId: "turn-1", status: "idle" };
 it.effect("starts a thread there by the project's folder, with the step's key as the request", () =>
   Effect.gen(function* () {
     const there = peer({
-      t3_project_list: [
+      exodus_project_list: [
         { projects: [{ id: "p-other", workspaceRoot: "/work/other" }], nextCursor: 1 },
         { projects: [{ id: "p-app", workspaceRoot: "/work/app" }], nextCursor: null },
       ],
-      t3_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
+      exodus_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
     });
     const options = {
       workspace: { type: "worktree", baseRef: "origin/main", startFromOrigin: true },
@@ -115,9 +115,9 @@ it.effect("starts a thread there by the project's folder, with the step's key as
 it.effect("registers a folder that is not a project there yet", () =>
   Effect.gen(function* () {
     const there = peer({
-      t3_project_list: [{ projects: [], nextCursor: null }],
-      t3_project_create: [{ id: "p-new", workspaceRoot: "/work/app" }],
-      t3_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
+      exodus_project_list: [{ projects: [], nextCursor: null }],
+      exodus_project_create: [{ id: "p-new", workspaceRoot: "/work/app" }],
+      exodus_thread_launch: [{ threadId: "thread-1", runId: "turn-1" }],
     });
     yield* Effect.provide(
       Effect.flatMap(WorkflowAgentLinks.make, (links) =>
@@ -128,9 +128,9 @@ it.effect("registers a folder that is not a project there yet", () =>
     assert.deepStrictEqual(
       there.calls.map((call) => [call.tool, call.arguments.projectId ?? call.arguments.title]),
       [
-        ["t3_project_list", undefined],
-        ["t3_project_create", "app"],
-        ["t3_thread_launch", "p-new"],
+        ["exodus_project_list", undefined],
+        ["exodus_project_create", "app"],
+        ["exodus_thread_launch", "p-new"],
       ],
     );
   }),
@@ -153,12 +153,12 @@ it.effect("does not start anything while linked environments is off", () =>
 it.effect("waits in pieces, rides out a dropped route, and returns the output and reply", () =>
   Effect.gen(function* () {
     const there = peer({
-      t3_thread_wait: [
+      exodus_thread_wait: [
         { ...waited, timedOut: true },
         new OrchestratorMcpFailure({ code: "orchestration_error", message: "unreachable" }),
         { ...waited, timedOut: false, output: { branch: "fix/1" } },
       ],
-      t3_thread_read: [
+      exodus_thread_read: [
         run("completed"),
         {
           recentRuns: [],
@@ -191,16 +191,16 @@ it.effect("waits in pieces, rides out a dropped route, and returns the output an
       reply: "Done, pushed.",
       output: { branch: "fix/1" },
     });
-    assert.equal(there.calls.filter((call) => call.tool === "t3_thread_wait").length, 3);
+    assert.equal(there.calls.filter((call) => call.tool === "exodus_thread_wait").length, 3);
   }),
 );
 
 it.effect("a turn someone stopped there is stopped, and a refused link fails at once", () =>
   Effect.gen(function* () {
     const stopped = peer({
-      t3_thread_wait: [{ ...waited, timedOut: false }],
-      t3_thread_read: [run("interrupted")],
-      t3_thread_interrupt: [{ threadId: "thread-1", runId: "turn-1", status: "interrupted" }],
+      exodus_thread_wait: [{ ...waited, timedOut: false }],
+      exodus_thread_read: [run("interrupted")],
+      exodus_thread_interrupt: [{ threadId: "thread-1", runId: "turn-1", status: "interrupted" }],
     });
     const result = yield* Effect.provide(
       Effect.flatMap(WorkflowAgentLinks.make, (links) =>
@@ -219,7 +219,7 @@ it.effect("a turn someone stopped there is stopped, and a refused link fails at 
     assert.deepInclude(stopped.calls.at(-1)?.arguments, { threadId: "thread-1", runId: "turn-1" });
 
     const revoked = peer({
-      t3_thread_wait: [
+      exodus_thread_wait: [
         new OrchestratorMcpFailure({ code: "capability_denied", message: "link revoked" }),
       ],
     });
@@ -237,7 +237,7 @@ it.effect("a turn someone stopped there is stopped, and a refused link fails at 
 it.effect("a turn that ended without its result is waited past until a later turn gives it", () =>
   Effect.gen(function* () {
     const there = peer({
-      t3_thread_wait: [
+      exodus_thread_wait: [
         // The turn ended. The agent is waiting to be woken, and has submitted nothing.
         { ...waited, timedOut: false },
         // Quiet for five minutes, in pieces. A turn that woke in between is under way...
@@ -245,7 +245,7 @@ it.effect("a turn that ended without its result is waited past until a later tur
         // ...so the wait starts over, and that turn submits.
         { ...waited, timedOut: false, output: { head: "abc" } },
       ],
-      t3_thread_read: [
+      exodus_thread_read: [
         run("completed"),
         { recentRuns: [{ runId: "turn-2", status: "running" }], items: [] },
         { recentRuns: [], hasMore: false, nextPosition: null, items: [] },
@@ -260,7 +260,7 @@ it.effect("a turn that ended without its result is waited past until a later tur
       there.layer,
     ).pipe(Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
     assert.deepStrictEqual(result.output, { head: "abc" });
-    const waits = there.calls.filter((call) => call.tool === "t3_thread_wait");
+    const waits = there.calls.filter((call) => call.tool === "exodus_thread_wait");
     assert.isTrue(waits.slice(1).every((call) => call.arguments.untilOutput === true));
   }),
 );
@@ -268,11 +268,11 @@ it.effect("a turn that ended without its result is waited past until a later tur
 it.effect("a thread that stays quiet gives the turn back without a result", () =>
   Effect.gen(function* () {
     const there = peer({
-      t3_thread_wait: [
+      exodus_thread_wait: [
         { ...waited, timedOut: false },
         ...Array.from({ length: 6 }, () => ({ ...waited, timedOut: true })),
       ],
-      t3_thread_read: [
+      exodus_thread_read: [
         run("completed"),
         // Nothing has run since the turn the step knows.
         run("completed"),

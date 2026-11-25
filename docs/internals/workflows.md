@@ -36,7 +36,7 @@ decision to end, and is not a failure.
 
 **An agent step is a thread.** It completes when the agent submits a result the server checked
 against the step's schema, not when a turn ends, and a person can open the thread and talk to it.
-See [typed results](../orchestration-v2/orchestrator-mcp-server.md#t3_submit_output).
+See [typed results](../orchestration-v2/orchestrator-mcp-server.md#exodus_submit_output).
 
 **A run stays where it started; its agents need not.** An agent step that names a linked
 environment runs its thread there through that environment's own thread tools, with the step's key

@@ -44,7 +44,7 @@ export default function (pi) {
     },
   });
   registerDenied("mcp__fixture__deferred", "deferred");
-  registerDenied("mcp__t3_code__fixture_denied", "direct");
+  registerDenied("mcp__exodus__fixture_denied", "direct");
   pi.on("model_select", () => { registerDenied("mcp__fixture__dynamic", "direct"); });
   pi.registerTool({
     name: "nested_probe", label: "Nested probe", description: "Call a deferred tool",
@@ -237,8 +237,8 @@ describe("Pinned Pi tool ceiling", () => {
         const batch = toolReply(
           call("read", "read", { path: "note.txt" }),
           call("write", "write", { path: "unexpected-effect.txt", content: "denied" }),
-          call("bridge", "mcp__t3-code__fixture_allowed"),
-          call("alias", "mcp__t3_code__fixture_denied"),
+          call("bridge", "mcp__exodus__fixture_allowed"),
+          call("alias", "mcp__exodus__fixture_denied"),
           call("dynamic", "mcp__fixture__dynamic"),
           call("search", "tool_search", { query: "fixture_denied" }),
         );
@@ -249,7 +249,7 @@ describe("Pinned Pi tool ceiling", () => {
             mcpSession: test.mcpSession(mcp.endpoint),
             requireAuthorizedContext: true,
             toolCeiling: {
-              allowedToolIds: ["read", "tool_search", "mcp__t3_code__fixture_allowed"],
+              allowedToolIds: ["read", "tool_search", "mcp__exodus__fixture_allowed"],
             },
             ...(sessionPath === undefined ? {} : { sessionPath }),
           });
@@ -280,7 +280,7 @@ describe("Pinned Pi tool ceiling", () => {
           const tools = JSON.stringify((body as { tools: unknown }).tools);
           for (const name of [
             "write",
-            "mcp__t3_code__fixture_denied",
+            "mcp__exodus__fixture_denied",
             "mcp__fixture__dynamic",
             "mcp__fixture__deferred",
           ])
@@ -301,7 +301,7 @@ describe("Pinned Pi tool ceiling", () => {
           [
             toolReply(
               call("write", "write", { path: "unexpected-effect.txt", content: "denied" }),
-              call("alias", "mcp__t3_code__fixture_denied"),
+              call("alias", "mcp__exodus__fixture_denied"),
               call("nested", "nested_probe"),
               call("codemode", "codemode", {
                 code: "return await tools.mcp__fixture__deferred({});",
@@ -323,7 +323,7 @@ describe("Pinned Pi tool ceiling", () => {
           args: [
             ...broad.args,
             "--tools",
-            "write,nested_probe,codemode,mcp__t3_code__fixture_denied,mcp__fixture__deferred",
+            "write,nested_probe,codemode,mcp__exodus__fixture_denied,mcp__fixture__deferred",
           ],
         });
         yield* prompt(rpc);
@@ -332,7 +332,7 @@ describe("Pinned Pi tool ceiling", () => {
           messages: expect.arrayContaining(
             [
               ["write", "write"],
-              ["alias", "mcp__t3_code__fixture_denied"],
+              ["alias", "mcp__exodus__fixture_denied"],
               ["nested", "mcp__fixture__deferred"],
               ["codemode", "mcp__fixture__deferred"],
             ].map(([id, name]) =>

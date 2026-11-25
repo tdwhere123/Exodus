@@ -136,7 +136,7 @@ it.live("rejects ungranted search and stale MCP credentials while the new Run ca
       ordinal: 1,
       cwd: "/workspace",
       modelSelection,
-      allowedToolIds: ["t3_thread_search"],
+      allowedToolIds: ["exodus_thread_search"],
     });
     const { config: firstConfig } = yield* http.issue(first, instanceId);
     const firstSession = yield* initializeMcp(firstConfig);
@@ -149,7 +149,7 @@ it.live("rejects ungranted search and stale MCP credentials while the new Run ca
         config,
         "tools/call",
         {
-          name: "t3_thread_search",
+          name: "exodus_thread_search",
           arguments: { query: "thread", projectId },
         },
         sessionId,
@@ -180,12 +180,12 @@ it.live("rejects ungranted search and stale MCP credentials while the new Run ca
       ordinal: 3,
       cwd: "/workspace",
       modelSelection,
-      allowedToolIds: ["t3_thread_search"],
+      allowedToolIds: ["exodus_thread_search"],
     });
     const { config: secondConfig } = yield* http.issue(second, instanceId);
     const secondSession = yield* initializeMcp(secondConfig);
     const listedWithGrant = yield* mcpRequest(secondConfig, "tools/list", {}, secondSession);
-    expect(yield* Effect.promise(() => listedWithGrant.text())).toContain("t3_thread_search");
+    expect(yield* Effect.promise(() => listedWithGrant.text())).toContain("exodus_thread_search");
     expect((yield* invokeSearch(firstConfig, firstSession, projectA)).status).toBe(403);
     expect((yield* invokeSearch(secondConfig, firstSession, projectA)).status).toBe(403);
     const allowed = yield* invokeSearch(secondConfig, secondSession, projectA);
@@ -338,7 +338,7 @@ it.live(
           "list_scheduled_tasks",
           "delete_scheduled_task",
           "run_scheduled_task_now",
-        ].map((name) => `mcp__t3-code__${name}`),
+        ].map((name) => `mcp__exodus__${name}`),
       });
       const { config } = yield* http.issue(runId, instanceId);
       const session = yield* initializeMcp(config);
@@ -434,12 +434,12 @@ it.live(
         ordinal: 1,
         cwd: "/workspace",
         modelSelection,
-        allowedToolIds: ["mcp__t3-code__t3_thread_launch"],
+        allowedToolIds: ["mcp__exodus__exodus_thread_launch"],
       });
       const { config: sessionConfig } = yield* http.issue(runId, instanceId);
       const session = yield* initializeMcp(sessionConfig);
       expect(
-        yield* invoke(sessionConfig, session, "t3_thread_launch", {
+        yield* invoke(sessionConfig, session, "exodus_thread_launch", {
           scratch: true,
           title: "Scratch probe",
         }),
@@ -579,15 +579,15 @@ it.live(
         ordinal: 1,
         cwd: "/workspace",
         modelSelection,
-        allowedToolIds: ["mcp__t3-code__t3_thread_read", "mcp__t3-code__t3_thread_list"],
+        allowedToolIds: ["mcp__exodus__exodus_thread_read", "mcp__exodus__exodus_thread_list"],
       });
       const { config } = yield* http.issue(runId, instanceId);
       const session = yield* initializeMcp(config);
-      const read = invoke(config, session, "t3_thread_read", {
+      const read = invoke(config, session, "exodus_thread_read", {
         threadId: forkId,
         view: "activity",
       });
-      const list = invoke(config, session, "t3_thread_list", {});
+      const list = invoke(config, session, "exodus_thread_list", {});
       const sql = yield* SqlClient.SqlClient;
       // Reading the denied ancestor's message index would fail on this payload.
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json = 'invalid-json'
@@ -692,10 +692,10 @@ it.live("applies project grants to issue, pull request and project MCP tools", (
     const cases = [
       ["list_issues", { projectId: projectB }, "project_grant_missing"],
       ["list_thread_pull_requests", { threadId: foreignThreadId }, "project_grant_missing"],
-      ["t3_project_read", { projectId: projectB }, "project_grant_missing"],
-      ["t3_project_create", { title: "Protected create" }, "cannot create or clone a project"],
+      ["exodus_project_read", { projectId: projectB }, "project_grant_missing"],
+      ["exodus_project_create", { title: "Protected create" }, "cannot create or clone a project"],
       [
-        "t3_project_clone",
+        "exodus_project_clone",
         { remoteUrl: "https://example.test/fixture.git", destinationPath: "/fixture" },
         "cannot create or clone a project",
       ],
@@ -705,7 +705,7 @@ it.live("applies project grants to issue, pull request and project MCP tools", (
       ordinal: 1,
       cwd: "/workspace",
       modelSelection,
-      allowedToolIds: cases.map(([name]) => `mcp__t3-code__${name}`),
+      allowedToolIds: cases.map(([name]) => `mcp__exodus__${name}`),
     });
     const { config } = yield* http.issue(runId, instanceId);
     const session = yield* initializeMcp(config);
