@@ -294,7 +294,8 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       INSERT INTO exodus_conversations
         (conversation_id, kind, bot_id, room_id, version, created_at, updated_at)
       VALUES ('main:1', 'main', 'bot:001', NULL, 1, ${now}, ${now}),
-             ('room:conversation', 'room', NULL, 'room:1', 1, ${now}, ${now})
+             ('room:conversation', 'room', NULL, 'room:1', 1, ${now}, ${now}),
+             ('fork:1', 'fork', 'bot:001', NULL, 1, ${now}, ${now})
     `;
     yield* sql`
       INSERT INTO exodus_execution_bindings
@@ -303,13 +304,16 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       VALUES ('binding:main', 'main:1', 'bot:001', 'bot_main', 1, NULL, '/scratch',
               'thread:main', 'valid', 1, ${now}, ${now}),
              ('binding:member', 'room:conversation', 'bot:001', 'room_member', 1, 'project:1',
-              '/project', 'thread:member', 'valid', 1, ${now}, ${now})
+              '/project', 'thread:member', 'valid', 1, ${now}, ${now}),
+             ('binding:fork:1', 'fork:1', 'bot:001', 'bot_fork', 1, 'project:1',
+              '/project', 'thread:fork:1', 'valid', 1, ${now}, ${now})
     `;
     yield* sql`
       INSERT INTO exodus_current_bindings
         (binding_id, conversation_id, bot_id, binding_kind, scope_project_id, version, updated_at)
       VALUES ('binding:main', 'main:1', 'bot:001', 'bot_main', NULL, 1, ${now}),
-             ('binding:member', 'room:conversation', 'bot:001', 'room_member', 'project:1', 1, ${now})
+             ('binding:member', 'room:conversation', 'bot:001', 'room_member', 'project:1', 1, ${now}),
+             ('binding:fork:1', 'fork:1', 'bot:001', 'bot_fork', NULL, 1, ${now})
     `;
     yield* sql`
       INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
@@ -413,6 +417,17 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
          'user_mark', 'Removed Mark', NULL, 8, ${now}, '{}',
          ${now}, 3, ${now}, ${now})
     `;
+    yield* sql`
+      INSERT INTO exodus_forks
+        (fork_conversation_id, bot_id, origin_conversation_id, origin_binding_id, origin_thread_id,
+         origin_cut_run_id, origin_turn_item_id, origin_display_order, mode, project_id, binding_id,
+         model_override_provider_instance_id, model_override_model, model_override_effort,
+         handoff_id, title, status, failure_reason, version, created_at, updated_at)
+      VALUES
+        ('fork:1', 'bot:001', 'main:1', 'binding:main', 'thread:main',
+         'run:main:1', 'item:1', 4, 'native_fork', 'project:1', 'binding:fork:1',
+         'pi-alt', 'openai/gpt-5', 'high', NULL, 'Branch 1', 'active', NULL, 2, ${now}, ${now})
+    `;
     const obsolete = ProjectionCursor.make({ streamId: "obsolete-stream", sequence: 0 });
     assert.deepEqual(yield* subscribe({ after: obsolete }).pipe(Stream.runCollect), [
       { kind: "snapshot_required", reason: "stream_changed" },
@@ -465,15 +480,16 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
     );
     assert.deepEqual(
       pages.flatMap(({ snapshot }) => snapshot.conversations).map(({ kind }) => kind),
-      ["main", "room"],
+      ["fork", "main", "room"],
     );
     assert.deepEqual(
       pages.flatMap(({ snapshot }) => snapshot.bindings).map(({ threadId }) => threadId),
-      ["thread:main", "thread:member", "thread:worker:1"],
+      ["thread:fork:1", "thread:main", "thread:member", "thread:worker:1"],
     );
     expect(
       pages.flatMap(({ snapshot }) => snapshot.currentBindings).map(({ scope }) => scope),
     ).toEqual([
+      { kind: "conversation", conversationId: "fork:1" },
       { kind: "conversation", conversationId: "main:1" },
       { kind: "room_member", roomId: "room:1", botId: "bot:001", scopeProjectId: "project:1" },
     ]);
@@ -628,6 +644,30 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
         anchoredAt: now,
         metadata: {},
         deletedAt: null,
+        version: 2,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    expect(pages.flatMap(({ snapshot }) => snapshot.forks ?? [])).toEqual([
+      {
+        forkConversationId: "fork:1",
+        botId: "bot:001",
+        originConversationId: "main:1",
+        originBindingId: "binding:main",
+        originThreadId: "thread:main",
+        originCutRunId: "run:main:1",
+        originTurnItemId: "item:1",
+        originDisplayOrder: 4,
+        mode: "native_fork",
+        projectId: "project:1",
+        bindingId: "binding:fork:1",
+        threadId: "thread:fork:1",
+        modelOverride: { instanceId: "pi-alt", model: "openai/gpt-5", effort: "high" },
+        handoffId: null,
+        title: "Branch 1",
+        status: "active",
+        failureReason: null,
         version: 2,
         createdAt: now,
         updatedAt: now,

@@ -13,6 +13,7 @@ import type {
   DomainProjectionStreamItem,
   DomainProjectionSubscribeRequest,
   ExecutionBindingProjection,
+  ForkProjection,
   ProjectionCursor,
   RecipientDelivery,
   RecipientDeliveryStatus,
@@ -49,6 +50,7 @@ export interface DomainProjectionState {
   readonly workAttempts: Readonly<Record<string, WorkAttemptProjection>>;
   readonly workDeliveries: Readonly<Record<string, WorkDeliveryProjection>>;
   readonly chapterAnchors: Readonly<Record<string, ChapterAnchorProjection>>;
+  readonly forks: Readonly<Record<string, ForkProjection>>;
   readonly rooms: Readonly<Record<string, Room>>;
   readonly roomMembers: Readonly<Record<string, RoomMember>>;
   readonly roomMessages: Readonly<Record<string, RoomMessage>>;
@@ -72,6 +74,7 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   workAttempts: {},
   workDeliveries: {},
   chapterAnchors: {},
+  forks: {},
   rooms: {},
   roomMembers: {},
   roomMessages: {},
@@ -187,6 +190,7 @@ function applySnapshotPage(
     workAttempts: pages.flatMap((snapshot) => snapshot.workAttempts ?? []),
     workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
     chapterAnchors: pages.flatMap((snapshot) => snapshot.chapterAnchors ?? []),
+    forks: pages.flatMap((snapshot) => snapshot.forks ?? []),
     rooms: pages.flatMap((snapshot) => snapshot.rooms ?? []),
     roomMembers: pages.flatMap((snapshot) => snapshot.roomMembers ?? []),
     roomMessages: pages.flatMap((snapshot) => snapshot.roomMessages ?? []),
@@ -235,6 +239,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     (anchor) => anchor.anchorId,
     versionOf,
   );
+  const forks = indexBy(snapshot.forks ?? [], (fork) => fork.forkConversationId, versionOf);
   const rooms = indexBy(snapshot.rooms ?? [], (room) => room.roomId, revisionOf);
   const roomMembers = indexBy(
     snapshot.roomMembers ?? [],
@@ -268,6 +273,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     workAttempts,
     workDeliveries,
     chapterAnchors,
+    forks,
     rooms,
     roomMembers,
     roomMessages,
@@ -283,6 +289,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
       ...watermarkMap("work_attempt", workAttempts, versionOf),
       ...watermarkMap("work_delivery", workDeliveries, versionOf),
       ...watermarkMap("chapter_anchor", chapterAnchors, versionOf),
+      ...watermarkMap("fork", forks, versionOf),
       ...watermarkMap("room", rooms, revisionOf),
       ...watermarkMap("room_member", roomMembers, revisionOf),
       ...watermarkMap("room_message", roomMessages, revisionOf),
@@ -508,6 +515,7 @@ const projectionTables = {
   work_attempt: "workAttempts",
   work_delivery: "workDeliveries",
   chapter_anchor: "chapterAnchors",
+  fork: "forks",
   room: "rooms",
   room_member: "roomMembers",
   room_message: "roomMessages",
@@ -540,6 +548,8 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       return ("value" in entity ? entity.value : entity).deliveryId;
     case "chapter_anchor":
       return ("value" in entity ? entity.value : entity).anchorId;
+    case "fork":
+      return ("value" in entity ? entity.value : entity).forkConversationId;
     case "room":
       return ("value" in entity ? entity.value : entity).roomId;
     case "room_member": {

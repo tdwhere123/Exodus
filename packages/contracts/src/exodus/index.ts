@@ -26,4 +26,5 @@ export * from "./execution.ts";
 export * from "./authorization.ts";
 export * from "./persona.ts";
 export * from "./main/main.ts";
+export * from "./fork/fork.ts";
 export * from "./rpc.ts";

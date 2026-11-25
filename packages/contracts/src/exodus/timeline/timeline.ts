@@ -12,8 +12,10 @@ import {
   TurnItemId,
 } from "../../identity/baseSchemas.ts";
 import { OrchestrationV2TurnItem } from "../../orchestration/v2/v2TurnItems.ts";
-import { AnchorId, BindingId, ConversationId, EntityVersion } from "../ids.ts";
+import { ForkAnchorL1 } from "../fork/fork.ts";
+import { AnchorId, BindingId, BotId, ConversationId, EntityVersion, WorkItemId } from "../ids.ts";
 import { CompactionId, HandoffId } from "../segments/segments.ts";
+import { WorkItemStatus, WorkWaitingReason } from "../work/work.ts";
 
 export const ChapterCreateMarkCommand = "chapter.createMark";
 export const ChapterRenameMarkCommand = "chapter.renameMark";
@@ -32,6 +34,16 @@ export const ChapterAnchorKind = Schema.Literals([
   "compaction_hint",
 ]);
 export type ChapterAnchorKind = typeof ChapterAnchorKind.Type;
+
+export const TimelineAnchorKind = Schema.Literals([
+  "user_mark",
+  "project_switch",
+  "date_boundary",
+  "compaction_hint",
+  "fork_cut_point",
+  "worker_dispatch",
+]);
+export type TimelineAnchorKind = typeof TimelineAnchorKind.Type;
 
 export const ChapterAnchorMetadata = Schema.Struct({
   compactionId: Schema.optionalKey(CompactionId),
@@ -245,12 +257,33 @@ export const TimelineRulerBucket = Schema.Struct({
 );
 export type TimelineRulerBucket = typeof TimelineRulerBucket.Type;
 
+export const WorkerDispatchAnchorL1 = Schema.Struct({
+  anchorId: AnchorId,
+  conversationId: ConversationId,
+  bindingId: BindingId,
+  threadId: ThreadId,
+  turnItemId: Schema.NullOr(TurnItemId),
+  kind: Schema.Literal("worker_dispatch"),
+  title: TrimmedNonEmptyString,
+  projectId: Schema.NullOr(ProjectId),
+  displayOrder: NonNegativeInt,
+  anchoredAt: IsoDateTime,
+  workItemId: WorkItemId,
+  responsibleBotId: BotId,
+  workStatus: WorkItemStatus,
+  waitingReason: Schema.NullOr(WorkWaitingReason),
+});
+export type WorkerDispatchAnchorL1 = typeof WorkerDispatchAnchorL1.Type;
+
+export const TimelineAnchorL1 = Schema.Union([ChapterAnchor, ForkAnchorL1, WorkerDispatchAnchorL1]);
+export type TimelineAnchorL1 = typeof TimelineAnchorL1.Type;
+
 export const TimelineRulerResponse = Schema.Struct({
   conversationId: ConversationId,
   snapshotVersion: NonNegativeInt,
   totalVisibleTurns: NonNegativeInt,
   buckets: Schema.Array(TimelineRulerBucket),
-  anchors: Schema.Array(ChapterAnchor),
+  anchors: Schema.Array(TimelineAnchorL1),
 });
 export type TimelineRulerResponse = typeof TimelineRulerResponse.Type;
 
@@ -297,10 +330,10 @@ export const TimelineWindowAroundResponse = Schema.Struct({
   conversationId: ConversationId,
   snapshotVersion: NonNegativeInt,
   totalVisibleTurns: NonNegativeInt,
-  anchor: Schema.NullOr(ChapterAnchor),
+  anchor: Schema.NullOr(TimelineAnchorL1),
   targetDisplayOrder: NonNegativeInt,
   items: Schema.Array(TimelineWindowItem),
-  anchorsInWindow: Schema.Array(ChapterAnchor),
+  anchorsInWindow: Schema.Array(TimelineAnchorL1),
   olderCursor: Schema.NullOr(TimelineWindowCursor),
   newerCursor: Schema.NullOr(TimelineWindowCursor),
   hasOlder: Schema.Boolean,
