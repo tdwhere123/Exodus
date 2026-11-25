@@ -4,7 +4,6 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
-  WS_METHODS,
   WsRpcGroup,
   type AuthEnvironmentScope,
   type EnvironmentAuthorizationError,
@@ -20,7 +19,7 @@ import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 
 // Middleware added later wraps middleware added earlier, so instrumentation wraps authorization.
-export const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation);
+const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation);
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Near 200 methods that
@@ -41,65 +40,13 @@ export type SplitWsRpc = Extract<
 >;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-type AgentSessionWsRpc = Extract<
-  ServerWsRpc,
-  { readonly _tag: typeof WS_METHODS.agentSessionsScan | typeof WS_METHODS.agentSessionsImport }
->;
-const isAgentSessionWsRpc = (rpc: ServerWsRpc): rpc is AgentSessionWsRpc =>
-  rpc._tag === WS_METHODS.agentSessionsScan || rpc._tag === WS_METHODS.agentSessionsImport;
-export type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc | AgentSessionWsRpc>;
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc =>
-  !isSplitWsRpc(rpc) && !isAgentSessionWsRpc(rpc);
+export type OtherWsRpc = Exclude<ServerWsRpc, SplitWsRpc>;
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is OtherWsRpc => !isSplitWsRpc(rpc);
 
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 export const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
 export const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
-export const CoreWsRpcGroup = ServerWsRpcGroup.omit(
-  WS_METHODS.agentSessionsScan,
-  WS_METHODS.agentSessionsImport,
-);
-export const AgentSessionWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isAgentSessionWsRpc));
-
-export const layerAgentSessionRpcs = AgentSessionWsRpcGroup.toLayer(
-  Effect.gen(function* () {
-    const scope = yield* Effect.scope;
-    // The scanner's candidates and import read lock are shared across sockets.
-    const scanner = yield* Effect.cached(
-      Effect.gen(function* () {
-        const [Scanner, ProviderSessionRuntime] = yield* Effect.promise(() =>
-          Promise.all([
-            import("../project/AgentSessionScanner.ts"),
-            import("../persistence/ProviderSessionRuntime.ts"),
-          ]),
-        );
-        const services = yield* Layer.buildWithScope(
-          Scanner.layer.pipe(Layer.provideMerge(ProviderSessionRuntime.layer)),
-          scope,
-        );
-        return {
-          services,
-          service: Context.get(services, Scanner.AgentSessionScanner),
-        };
-      }),
-    );
-    const importer = yield* Effect.cached(
-      Effect.gen(function* () {
-        const Importer = yield* Effect.promise(() => import("../project/AgentSessionImporter.ts"));
-        const scannerContext = (yield* scanner).services;
-        const importerContext = yield* Layer.buildWithScope(
-          Importer.layer.pipe(Layer.provide(Layer.succeedContext(scannerContext))),
-          scope,
-        );
-        return Context.get(importerContext, Importer.AgentSessionImporter);
-      }),
-    );
-    return AgentSessionWsRpcGroup.of({
-      [WS_METHODS.agentSessionsScan]: () => Effect.flatMap(scanner, ({ service }) => service.scan),
-      [WS_METHODS.agentSessionsImport]: (input) =>
-        Effect.flatMap(importer, (service) => service.importRecentAgentThreads(input)),
-    });
-  }),
-);
+export const CoreWsRpcGroup = ServerWsRpcGroup;
 
 export const makeLazyMcpAppRequests = Effect.fn("ws.makeLazyMcpAppRequests")(function* () {
   return yield* Effect.cached(

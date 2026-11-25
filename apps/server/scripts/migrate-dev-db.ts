@@ -223,7 +223,6 @@ const CLEARED_TABLES: ReadonlyArray<string> = [
   "orchestration_v2_effect_outbox",
   "orchestration_v2_thread_launch_workflows",
   "orchestration_command_receipts",
-  "provider_session_runtime",
   "auth_sessions",
   "auth_pairing_links",
   "peer_environment_links",

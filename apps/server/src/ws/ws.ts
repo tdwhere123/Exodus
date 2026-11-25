@@ -54,13 +54,10 @@ import { makeOrchestrationHandlers } from "./handlers/orchestrationHandlers.ts";
 import { makeProjectWorkspaceHandlers } from "./handlers/projectWorkspaceHandlers.ts";
 import { makeSystemDevicePreviewHandlers } from "./handlers/systemDevicePreviewHandlers.ts";
 import {
-  AgentSessionWsRpcGroup,
   CoreWsRpcGroup,
   OtherWsRpcGroup,
-  ServerWsRpcGroup,
   SplitWsRpcGroup,
   hasCompatibleOrchestrationProtocol,
-  layerAgentSessionRpcs,
   readSettingsClient,
   type OtherWsRpc,
   type SplitWsRpc,
@@ -69,8 +66,6 @@ import { subscribeOrchestrationV2Shell } from "./shellStreams.ts";
 import { subscribeOrchestrationV2Thread } from "./threadStreams.ts";
 
 export {
-  AgentSessionWsRpcGroup,
-  layerAgentSessionRpcs,
   resolveOpenDiscoveryForConfig,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
@@ -141,7 +136,6 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
-    const agentSessionHandlers = yield* Layer.build(layerAgentSessionRpcs);
     const pullRequestCoordinator = Context.get(
       yield* Layer.build(PullRequestMutationCoordinator.layer),
       PullRequestMutationCoordinator.PullRequestMutationCoordinator,
@@ -184,7 +178,7 @@ export const layer = Layer.unwrap(
         const reportProfiles = yield* serverBrowser.profileReporter;
         const rpcWebSocketHttpEffect = yield* Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-          yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+          yield* RpcServer.make(CoreWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(
               Layer.merge(RpcAuthorization.layer(session.scopes), rpcInstrumentationLayer),
@@ -195,7 +189,6 @@ export const layer = Layer.unwrap(
         }).pipe(
           Effect.provide(
             layerWsRpc(session, serverBrowser, reportProfiles, readSettingsClient(url.value)).pipe(
-              Layer.merge(Layer.succeedContext(agentSessionHandlers)),
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
