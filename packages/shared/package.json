@@ -384,20 +384,20 @@
       "import": "./src/host/process/subprocessEnvironment.ts"
     },
     "./testing/gitRepositoryEnv": {
-      "types": "./src/testing/gitRepositoryEnv.ts",
-      "import": "./src/testing/gitRepositoryEnv.ts"
+      "types": "./test/testing/gitRepositoryEnv.ts",
+      "import": "./test/testing/gitRepositoryEnv.ts"
     },
     "./testing/longTempDir": {
-      "types": "./src/testing/longTempDir.ts",
-      "import": "./src/testing/longTempDir.ts"
+      "types": "./test/testing/longTempDir.ts",
+      "import": "./test/testing/longTempDir.ts"
     },
     "./testing/symlinks": {
-      "types": "./src/testing/symlinks.ts",
-      "import": "./src/testing/symlinks.ts"
+      "types": "./test/testing/symlinks.ts",
+      "import": "./test/testing/symlinks.ts"
     },
     "./testing/subprocessEnvironment": {
-      "types": "./src/testing/subprocessEnvironment.ts",
-      "import": "./src/testing/subprocessEnvironment.ts"
+      "types": "./test/testing/subprocessEnvironment.ts",
+      "import": "./test/testing/subprocessEnvironment.ts"
     },
     "./databaseMigrationLog": {
       "types": "./src/persistence/databaseMigrationLog.ts",

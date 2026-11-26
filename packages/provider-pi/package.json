@@ -24,8 +24,8 @@
       "import": "./src/server/execution/toolCeiling.ts"
     },
     "./testkit": {
-      "types": "./src/server/testkit.ts",
-      "import": "./src/server/testkit.ts"
+      "types": "./test/server/testkit.ts",
+      "import": "./test/server/testkit.ts"
     }
   },
   "scripts": {
