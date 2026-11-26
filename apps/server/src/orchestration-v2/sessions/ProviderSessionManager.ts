@@ -3223,7 +3223,7 @@ export const layerWithOptions = (
         ) {
           return {
             status: "skipped",
-            reason: "Optional idle compaction was skipped due to low host memory pressure.",
+            reason: "Optional idle compaction was skipped due to critical host memory pressure.",
           } as const;
         }
         if (providerSessionId === null) return yield* compactIdleBase(candidate);

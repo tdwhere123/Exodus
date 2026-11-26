@@ -45,6 +45,7 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
 );
 
 type PendingWake = {
+  readonly status: "pending" | "unknown";
   readonly deliveryId: string;
   readonly subscriptionId: ObservationSubscriptionId;
   readonly ruleId: string;
@@ -62,14 +63,15 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
   const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(startedAt));
   const offlineGroup = `offline:${startedAt}`;
   const wakes = yield* sql<PendingWake>`
-    SELECT delivery_id AS deliveryId, subscription_id AS subscriptionId, rule_id AS ruleId,
+    SELECT status, delivery_id AS deliveryId, subscription_id AS subscriptionId, rule_id AS ruleId,
         json_extract(coalesce_key, '$.version') AS version,
         json_extract(coalesce_key, '$.expiresAt') AS expiresAt,
         json_extract(coalesce_key, '$.dueAt') AS dueAt,
         event_ids_json AS eventIds, source_refs_json AS sourceRefs
     FROM exodus_observation_deliveries
-    WHERE status = 'pending' AND channel = 'bot_wake' AND json_valid(coalesce_key)
-      AND (created_at < ${startedAt} OR json_extract(coalesce_key, '$.group') = ${offlineGroup})
+    WHERE status IN ('pending', 'unknown') AND channel = 'bot_wake' AND json_valid(coalesce_key)
+      AND (status = 'unknown' OR created_at < ${startedAt}
+        OR json_extract(coalesce_key, '$.group') = ${offlineGroup})
     ORDER BY (json_extract(coalesce_key, '$.group') IS ${offlineGroup}) DESC,
       created_at, delivery_id
   `;
@@ -80,9 +82,22 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
   const settle = (deliveryId: string, status: string, reason: string) => sql`
     UPDATE exodus_observation_deliveries SET status = ${status}, reason = ${reason},
       updated_at = ${startedAt}
-    WHERE delivery_id = ${deliveryId} AND status = 'pending'
+    WHERE delivery_id = ${deliveryId} AND status IN ('pending', 'unknown')
   `;
   for (const wake of wakes) {
+    const receipt = yield* readReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
+    if (receipt !== undefined) {
+      // Admission is durable evidence even if authorization changed after submission.
+      yield* settle(
+        wake.deliveryId,
+        receipt.outcome.kind === "success" ? "admitted" : "denied_auth",
+        "Observation admission already has a durable receipt",
+      );
+      settledReceipts++;
+      continue;
+    }
+    if (wake.status === "unknown") continue;
+
     const subscription = yield* readSubscriptionInTx(wake.subscriptionId);
     const rule = (yield* listObservationRulesInTx(wake.subscriptionId)).find(
       ({ ruleId }) => ruleId === wake.ruleId,
@@ -99,18 +114,6 @@ const recoverPendingWakes = Effect.fn("ObservationRecovery.recoverPendingWakes")
         "Observation execution is no longer authorized",
       );
       deniedAuth++;
-      continue;
-    }
-    const receipt = yield* readReceipt(sql, RequestId.make(`observation:${wake.deliveryId}`));
-    if (receipt !== undefined) {
-      // The wake was already submitted to the admission authority. Preserve
-      // that fact without treating admission as evidence of model execution.
-      yield* settle(
-        wake.deliveryId,
-        receipt.outcome.kind === "success" ? "admitted" : "denied_auth",
-        "Observation admission already has a durable receipt",
-      );
-      settledReceipts++;
       continue;
     }
     if (

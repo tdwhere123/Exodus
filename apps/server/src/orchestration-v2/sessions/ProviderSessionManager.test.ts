@@ -6538,7 +6538,10 @@ it.effect(
           settledRunId: runSkip,
           cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
         });
-        assert.equal(skippedResult.status, "skipped");
+        assert.deepEqual(skippedResult, {
+          status: "skipped",
+          reason: "Optional idle compaction was skipped due to critical host memory pressure.",
+        });
         assert.equal((yield* Ref.get(state)).openCount, openCountBeforeSkip);
 
         yield* Deferred.succeed(releaseCompaction, undefined);
@@ -6578,6 +6581,99 @@ it.effect(
         ),
       );
     }),
+);
+
+it.effect("ProviderSessionManagerV2 tries cold compaction after a healthy pool-cap eviction", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const piDriver = ProviderDriverKind.make("pi");
+    const piInstanceId = ProviderInstanceId.make("pi");
+    const piModelSelection = { instanceId: piInstanceId, model: "pi-model" };
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-compact-after-pool-cap");
+      const newerThread = ThreadId.make("thread-pool-cap-newer");
+      const providerSessionId = ProviderSessionId.make("session-compact-after-pool-cap");
+      const newerSession = ProviderSessionId.make("session-pool-cap-newer");
+      const settledRunId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      yield* eventSink.write({
+        events: yield* Effect.forEach([threadId, newerThread], (id) =>
+          makeThreadCreatedEvent({ idAllocator, threadId: id, now }),
+        ),
+      });
+      yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection: piModelSelection,
+        runtimePolicy,
+      });
+      yield* manager.setCompactionState!({
+        providerSessionId,
+        compactionPending: true,
+        compactionInFlight: true,
+      });
+      yield* manager.open({
+        threadId: newerThread,
+        providerSessionId: newerSession,
+        modelSelection: piModelSelection,
+        runtimePolicy,
+      });
+      yield* manager.setCompactionState!({
+        providerSessionId: newerSession,
+        compactionPending: true,
+      });
+      yield* manager.setCompactionState!({ providerSessionId, compactionInFlight: false });
+
+      assert.deepEqual(
+        yield* manager.reclaimIdleSessions!({ preserveProviderSessionId: newerSession }),
+        [
+          {
+            providerSessionId,
+            reason: "pool_cap",
+            skipOptionalCompaction: false,
+            sessionIdleClass: "interactive",
+          },
+        ],
+      );
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+      const openCount = (yield* Ref.get(state)).openCount;
+      const result = yield* manager.compactIdleThread!({
+        providerThread: makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          driver: piDriver,
+          instanceId: piInstanceId,
+          nativeThreadId: "native-pool-cap-compaction",
+        }),
+        settledRunId,
+        cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+      });
+      assert.deepEqual(result, {
+        status: "skipped",
+        reason: "The Pi session could not resume for maintenance.",
+      });
+      assert.equal((yield* Ref.get(state)).openCount, openCount);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          maxWarmIdleSessions: 1,
+          driver: piDriver,
+          instanceId: piInstanceId,
+          capabilities: PiProviderCapabilitiesV2,
+          hostResourcesLayer: Layer.succeed(HostResources.HostResources, {
+            read: Effect.succeed(makeHostMemorySnapshot(8 * GiB)),
+          }),
+        }),
+      ),
+    );
+  }),
 );
 
 it.effect(

@@ -3,6 +3,7 @@ import {
   NonNegativeInt,
   type ProviderSessionId,
   type RunId,
+  type ScheduledTaskId,
   type ThreadId,
 } from "@exodus/contracts";
 import type { BotDeletionJob, BotId } from "@exodus/contracts/exodus";
@@ -24,6 +25,7 @@ import { ProviderSessionManagerV2 } from "../../orchestration-v2/sessions/Provid
 import { ThreadManagementService } from "../../orchestration-v2/threads/ThreadManagementService.ts";
 import { isWithinRoot } from "../../workspace/WorkspacePaths.ts";
 import { readBotById } from "../bots/botStore.ts";
+import { retireScheduledTaskObservationInTx } from "../observation/scheduledTaskObservation.ts";
 import { findProtectedAttachmentIdsForThreadSegments } from "../rich-content/richContentStore.ts";
 
 const privateBindings = (sql: SqlClient.SqlClient, botId: BotId) => sql`
@@ -31,18 +33,18 @@ const privateBindings = (sql: SqlClient.SqlClient, botId: BotId) => sql`
   WHERE binding.bot_id = ${botId} AND binding.kind IN ('bot_main', 'bot_fork', 'ephemeral_worker')
 `;
 
-export const deletePrivateSnapshotsInTx = Effect.fn("ExodusLifecycle.deletePrivateSnapshots")(
-  function* (botId: BotId) {
-    const sql = yield* SqlClient.SqlClient;
-    const bindings = sql`SELECT binding.binding_id ${privateBindings(sql, botId)}`;
-    yield* sql`
+export const deleteBotSnapshotsInTx = Effect.fn("ExodusLifecycle.deleteBotSnapshots")(function* (
+  botId: BotId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const bindings = sql`SELECT binding_id FROM exodus_execution_bindings WHERE bot_id = ${botId}`;
+  yield* sql`
       DELETE FROM exodus_execution_adoptions WHERE run_id IN (
         SELECT run_id FROM exodus_execution_snapshots WHERE binding_id IN (${bindings})
       )
     `;
-    yield* sql`DELETE FROM exodus_execution_snapshots WHERE binding_id IN (${bindings})`;
-  },
-);
+  yield* sql`DELETE FROM exodus_execution_snapshots WHERE binding_id IN (${bindings})`;
+});
 
 const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecords")(function* (
   botId: BotId,
@@ -50,6 +52,16 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
   const bindings = sql`SELECT binding.binding_id ${privateBindings(sql, botId)}`;
+  // Startup resumes deletion before the outbox can replay scheduled-tasks.cleanup.
+  const ownedThreads = sql`SELECT binding.thread_id ${privateBindings(sql, botId)}`;
+  yield* sql`
+    DELETE FROM scheduled_task_webhook_deliveries
+    WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id IN (${ownedThreads}))
+  `;
+  const removedTasks = yield* sql<{ task_id: ScheduledTaskId }>`
+    DELETE FROM scheduled_tasks WHERE thread_id IN (${ownedThreads}) RETURNING task_id
+  `;
+  for (const { task_id } of removedTasks) yield* retireScheduledTaskObservationInTx(task_id, now);
   yield* sql`DELETE FROM exodus_current_bindings WHERE binding_id IN (${bindings})`;
   yield* sql`
       UPDATE exodus_forks
@@ -109,16 +121,18 @@ export const checkedAttachmentConfig = Effect.fn("ExodusLifecycle.checkAttachmen
 
 const removeManagedFile = Effect.fn("ExodusLifecycle.removeManagedFile")(function* (
   candidate: string,
+  baseDir: string,
   directory: string,
   excludedRoots: ReadonlyArray<string> = [],
 ) {
-  const config = yield* ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  if (!path.isAbsolute(candidate)) return;
-  const state = yield* fs.realPath(config.stateDir);
-  const root = path.resolve(state, directory);
-  const canonicalCandidate = path.resolve(state, path.relative(config.stateDir, candidate));
+  if (!path.isAbsolute(candidate) || !isWithinRoot(path, candidate, directory)) return;
+  const base = yield* fs.realPath(baseDir);
+  const root = path.resolve(base, path.relative(baseDir, directory));
+  if (root === base || !isWithinRoot(path, root, base)) return;
+  if ((yield* realPathIfPresent(root)) !== root) return;
+  const canonicalCandidate = path.resolve(root, path.relative(directory, candidate));
   if (root === canonicalCandidate || !isWithinRoot(path, canonicalCandidate, root)) return;
   if (excludedRoots.some((workspace) => isWithinRoot(path, canonicalCandidate, workspace))) return;
   const actual = yield* realPathIfPresent(canonicalCandidate);
@@ -240,8 +254,7 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
     )).filter((cwd) => cwd !== undefined);
     for (const { sessionFile } of files) {
       if (path.extname(sessionFile) !== ".jsonl") continue;
-      const root = isWithinRoot(path, sessionFile, managedPiSessions) ? managedPiSessions : "";
-      yield* removeManagedFile(sessionFile, root, workspaces);
+      yield* removeManagedFile(sessionFile, config.baseDir, managedPiSessions, workspaces);
     }
   }
 
@@ -249,25 +262,26 @@ export const deletePrivateSessions = Effect.fn("ExodusLifecycle.deletePrivateSes
     const [native] = yield* sql`
         SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} AND deleted_at IS NULL
       `;
-    if (native === undefined) continue;
-    const records = yield* projection.getThreadRecords(threadId, [
-      "runs",
-      "attempts",
-      "nodes",
-      "runtimeRequests",
-      "subagents",
-      "providerSessions",
-    ]);
-    const commandId = CommandId.make(`bot-deletion:${job.jobId}:delete:${threadId}`);
-    // Plan only this owned thread. Generic deletion also walks native side chats.
-    const plan = yield* planThreadDeletion({
-      command: { type: "thread.delete", threadId, commandId },
-      projection: records,
-      attachmentIds: [],
-      now: yield* DateTime.now,
-      idAllocator,
-    });
-    yield* events.writeWithEffects({ commandId, ...plan });
+    if (native !== undefined) {
+      const records = yield* projection.getThreadRecords(threadId, [
+        "runs",
+        "attempts",
+        "nodes",
+        "runtimeRequests",
+        "subagents",
+        "providerSessions",
+      ]);
+      const commandId = CommandId.make(`bot-deletion:${job.jobId}:delete:${threadId}`);
+      // Plan only this owned thread. Generic deletion also walks native side chats.
+      const plan = yield* planThreadDeletion({
+        command: { type: "thread.delete", threadId, commandId },
+        projection: records,
+        attachmentIds: [],
+        now: yield* DateTime.now,
+        idAllocator,
+      });
+      yield* events.writeWithEffects({ commandId, ...plan });
+    }
   }
   yield* sql.withTransaction(cleanupPrivateRecordsInTx(job.botId));
 });
@@ -298,7 +312,7 @@ export const deleteAttachmentsAndAvatar = Effect.fn("ExodusLifecycle.deleteAttac
     `;
     if (otherBot === undefined) {
       const avatar = path.resolve(checked.stateDir, bot.avatar);
-      yield* removeManagedFile(avatar, "avatars");
+      yield* removeManagedFile(avatar, checked.stateDir, path.join(checked.stateDir, "avatars"));
     }
   },
 );

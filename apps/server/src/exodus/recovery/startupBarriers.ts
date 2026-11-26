@@ -35,6 +35,14 @@ const projectGrantKey = (botId: BotId, projectId: ProjectId) => JSON.stringify([
 export const blockedEffectReason = "Startup barrier blocked dispatch.";
 export const blockedUnknownEffectReason =
   "Startup barrier blocked dispatch. Previous execution outcome may be unknown.";
+export const teardownEffects = [
+  "provider-session.detach",
+  "scheduled-tasks.cleanup",
+  "terminal.cleanup",
+  "preview.cleanup",
+  "attachment.cleanup",
+  "delegated-tasks.stop",
+];
 
 export class StartupBarrierRegistry extends Context.Service<
   StartupBarrierRegistry,
@@ -119,14 +127,14 @@ const readBarriers = Effect.fn("StartupBarrierRegistry.read")(function* (
   `;
   const cancelled = yield* sql<{ effect_id: string }>`
     UPDATE orchestration_v2_effect_outbox AS effect
-    SET status = 'cancelled', lease_owner = NULL, completed_at = ${loadedAt},
+    SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, completed_at = ${loadedAt},
         updated_at = ${loadedAt}, last_error = CASE
           WHEN (attempt_count > 0 OR status = 'running')
             AND effect_type IN ('exodus.native.dispatch', 'exodus.worker.answer')
           THEN ${blockedUnknownEffectReason}
           ELSE ${blockedEffectReason}
         END
-    WHERE status IN ('pending', 'running') AND (
+    WHERE status IN ('pending', 'running') AND effect_type NOT IN ${sql.in(teardownEffects)} AND (
       ${blockedThread(sql, sql`effect.thread_id`)}
       OR (effect.effect_type = 'exodus.native.dispatch' AND EXISTS (
         SELECT 1 FROM exodus_recipient_deliveries delivery

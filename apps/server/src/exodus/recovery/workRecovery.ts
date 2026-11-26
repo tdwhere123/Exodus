@@ -63,13 +63,22 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
   attemptId: WorkAttemptId,
   now: string,
   workCancelled: boolean,
-  effectStatus: "failed" | "cancelled" | null,
+  effectStatus: string | null,
   effectError: string | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const attempt = yield* readWorkAttemptInTx(attemptId);
   if (attempt === undefined || attempt.phase === "result_committed") return [];
-  if (workCancelled) {
+  const dispatchUnknown =
+    (effectStatus === "failed" && !effectError?.startsWith(nativeRejectionPrefix)) ||
+    (effectStatus === "cancelled" &&
+      (effectError === unknownNativeEffectReason || effectError === blockedUnknownEffectReason));
+  if (
+    workCancelled &&
+    !dispatchUnknown &&
+    effectStatus !== "succeeded" &&
+    (attempt.phase !== "dispatch_unknown" || effectError?.startsWith(nativeRejectionPrefix))
+  ) {
     const cancelled = yield* settleUnstartedCancellationInTx(attemptId, now);
     if (cancelled !== null) return [workAttemptChange(cancelled)];
   }
@@ -94,11 +103,7 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
         failureReason: effectError ?? "Native Worker dispatch failed.",
       })).changes;
     }
-    if (
-      effectStatus === "failed" ||
-      (effectStatus === "cancelled" &&
-        (effectError === unknownNativeEffectReason || effectError === blockedUnknownEffectReason))
-    )
+    if (dispatchUnknown && attempt.phase !== "result_pending")
       return (yield* markAttemptDispatchUnknownInTx({ attemptId, now, wait: true })).changes;
     return [];
   }
@@ -169,7 +174,7 @@ export const reconcileWorkOnStartup = Effect.fn("WorkStartupRecovery.reconcile")
   const rows = yield* sql<{
     attemptId: WorkAttemptId;
     workStatus: string;
-    effectStatus: "failed" | "cancelled" | null;
+    effectStatus: string | null;
     effectError: string | null;
   }>`
     SELECT attempt.attempt_id AS attemptId, work.status AS workStatus,
