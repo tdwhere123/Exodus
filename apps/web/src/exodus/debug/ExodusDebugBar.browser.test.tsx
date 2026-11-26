@@ -395,6 +395,18 @@ function makeReadyController(
         },
       ],
     },
+    physicalResource: {
+      status: "healthy",
+      containment: "cgroup_and_host",
+      memoryDomain: "cgroup_clamped_host",
+      freshnessStatus: "fresh",
+      availableBytes: 8 * 1024 * 1024 * 1024,
+      totalBytes: 16 * 1024 * 1024 * 1024,
+      limitingHeadroomBytes: 8 * 1024 * 1024 * 1024,
+      cpuUtilization: 0.25,
+      cpuQuotaPercent: 200,
+      trackedProcessCount: 4,
+    },
     observation: {
       status: "ready",
       errorMessage: null,
@@ -416,6 +428,7 @@ function makeReadyController(
                 version: EntityVersion.make(1),
               }),
               coverageMode: "full_catchup",
+              coverageIntervals: [],
               hasHistoryGap: false,
               gapReason: null,
               isFullCatchup: true,
@@ -441,6 +454,7 @@ function makeReadyController(
                 version: EntityVersion.make(1),
               }),
               coverageMode: "history_gap",
+              coverageIntervals: [],
               hasHistoryGap: true,
               gapReason: "relay offline",
               isFullCatchup: false,
@@ -459,11 +473,15 @@ function makeReadyController(
           uninitialized: 0,
         },
         suppressed: {
+          withheldRulePaused: 1,
           suppressedOffline: 2,
           suppressedQuota: 1,
           suppressedUnauthorized: 0,
-          total: 3,
+          total: 4,
         },
+        awaitingApprovalRuleCount: 1,
+        activeAutomationGrantCount: 2,
+        activeDisclosureGrantCount: 1,
         lastRefreshedAt: T1,
       },
       refresh: vi.fn(async () => {}),
@@ -597,7 +615,10 @@ describe("ExodusDebugBar", () => {
       router: false,
     });
 
-    await expect.element(screen.getByText("obs 2 (c:1 p:0 gap:1 off:2 q:1)")).toBeVisible();
+    await expect
+      .element(screen.getByText("obs 2 (c:1 p:0 gap:1 paused:1 off:2 q:1)"))
+      .toBeVisible();
+    await expect.element(screen.getByText("res: healthy (cgroup_and_host)")).toBeVisible();
     await expect.element(screen.getByText("bind: bind-atlas-2 (v5)")).toBeVisible();
 
     await screen.getByRole("combobox", { name: "Select Bot" }).click();
@@ -641,6 +662,7 @@ describe("ExodusDebugBar", () => {
     await expect.element(dialog.getByText("bind-atlas-2")).toBeVisible();
     await expect.element(dialog.getByText("gen 2")).toBeVisible();
     await expect.element(dialog.getByText("v5")).toBeVisible();
+    await expect.element(dialog.getByText("cgroup_and_host / cgroup_clamped_host")).toBeVisible();
     await expect.element(dialog.getByText("work-1 [running]")).toBeVisible();
     await expect
       .element(dialog.getByText("Architecture Branch (summary_continuation / active)"))
@@ -658,6 +680,9 @@ describe("ExodusDebugBar", () => {
     await dialog.getByRole("button", { name: "Observation", exact: true }).click();
     await expect.element(dialog.getByText("complete: 1")).toBeVisible();
     await expect.element(dialog.getByText("history_gap: 1")).toBeVisible();
+    await expect.element(dialog.getByText("withheld paused: 1")).toBeVisible();
+    await expect.element(dialog.getByText("awaiting approval: 1")).toBeVisible();
+    await expect.element(dialog.getByText("grants: 2 auto / 1 disc")).toBeVisible();
     await expect.element(dialog.getByText("suppressed offline: 2")).toBeVisible();
     await expect.element(dialog.getByText("suppressed quota: 1")).toBeVisible();
     await expect.element(dialog.getByText(/gap: relay offline/)).toBeVisible();

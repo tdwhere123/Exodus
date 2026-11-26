@@ -2,6 +2,8 @@ import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthSessionId,
+  EventId,
   MessageId,
   ProviderInstanceId,
   RpcScopeAuthorization,
@@ -25,6 +27,7 @@ import {
   EntityVersion,
   type ExecutionCallerContext,
   ExodusRpcGroup,
+  ObservationCursor,
   ObservationRuleId,
   ObservationSubscriptionId,
   RequestId,
@@ -39,8 +42,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as RpcAuthorization from "../../auth/RpcAuthorization.ts";
 import * as EventSink from "../../orchestration-v2/commit/EventSink.ts";
@@ -52,7 +57,7 @@ import {
   botId,
   mainCaller,
   otherBotId,
-  otherCaller,
+  privateSourceId,
   projectA,
   roomCaller,
   roomId,
@@ -61,16 +66,22 @@ import {
   seedRoomMember,
   threadId,
   insertBinding,
+  insertSource,
 } from "../../exodus/authorization/Authorization.testkit.ts";
 import * as LifecycleService from "../../exodus/lifecycle/lifecycleService.ts";
 import { insertDeletionJobInTx } from "../../exodus/lifecycle/lifecycleStore.ts";
 import * as MilestoneDeepLink from "../../exodus/notifications/milestoneDeepLink.ts";
 import * as ObservationQuery from "../../exodus/observation/observationQuery.ts";
-import * as ObservationStore from "../../exodus/observation/observationStore.ts";
 import { RichContentService } from "../../exodus/rich-content/richContentService.ts";
 import { layer as personaRuntimeLayer } from "../../exodus/testkit/personaRuntime.testkit.ts";
 import * as UsageAttribution from "../../exodus/usage/UsageAttribution.ts";
-import { makeExodusQueryHandlers } from "./exodusQueryHandlers.ts";
+import { PhysicalResourceAdmission } from "../../process/resourceAdmission.ts";
+import { HostResources, HOST_RESOURCE_MAX_STALENESS_MS } from "../../resourceTelemetry/HostResources.ts";
+import {
+  VerifiedHostWsSession,
+  makeExodusQueryHandlers,
+  makePhysicalResourceQueryHandlers,
+} from "./exodusQueryHandlers.ts";
 
 const now = "2026-11-26T00:00:00.000Z";
 const later = "2026-11-26T00:01:00.000Z";
@@ -134,13 +145,30 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
 
   const makeClient = (
     scopes: ReadonlyArray<typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope>,
+    options?: { readonly verifiedSession?: boolean },
   ) =>
     RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([...scopes]))),
+      Effect.provide(
+        Layer.mergeAll(
+          handlers,
+          RpcAuthorization.layer([...scopes]),
+          ...(options?.verifiedSession === false
+            ? []
+            : [
+                Layer.succeed(VerifiedHostWsSession, {
+                  sessionId: AuthSessionId.make("ws-verified-human"),
+                  subject: "human-owner",
+                  method: "browser-session-cookie",
+                  scopes: [...scopes],
+                }),
+              ]),
+        ),
+      ),
     );
 
   return {
     none: yield* makeClient([]),
+    unverifiedSession: yield* makeClient([AuthOrchestrationReadScope], { verifiedSession: false }),
     readOnly: yield* makeClient([AuthOrchestrationReadScope]),
     operator: yield* makeClient([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
   };
@@ -210,7 +238,7 @@ it.effect(
         ],
       });
 
-      const { none, readOnly, operator } = yield* buildRpcClients();
+      const { none, unverifiedSession, readOnly, operator } = yield* buildRpcClients();
 
       // Unscoped calls fail authorization cleanly across all 8 new RPCs.
       const expectUnauthorized = <A, E extends { readonly _tag: string }, R>(
@@ -372,19 +400,39 @@ it.effect(
         detail: { _tag: "rich_view_invalidated", viewId, reason: "view_invalidated" },
       });
 
-      // milestoneDeepLink.open: same-bot thread allowed, cross-bot Room thread denied
+      // milestoneDeepLink.open derives human principal from verified WS session (ignores forged client caller, allows user_private source, denies without verified session)
+      yield* insertSource({
+        sourceId: privateSourceId,
+        ownerKind: "user_private",
+        ownerId: "user",
+        nativeKind: "environment_event",
+        scopeId: "sub:private",
+        nativeId: "evt-private-1",
+      });
       expect(
         yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
           target: { kind: "thread", threadId },
-          caller: mainCaller,
+          caller: roomCaller,
         }),
       ).toMatchObject({ status: "allowed", route: { threadId, botId } });
       expect(
         yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
-          target: { kind: "thread", threadId: otherRoomThreadId },
+          target: { kind: "source", sourceId: privateSourceId },
           caller: roomCaller,
         }),
+      ).toMatchObject({ status: "allowed", route: { sourceId: privateSourceId } });
+      expect(
+        yield* unverifiedSession[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
+          target: { kind: "thread", threadId },
+          caller: mainCaller,
+        }),
       ).toEqual({ status: "denied", reason: "source_scope_denied" });
+      expect(
+        yield* readOnly[EXODUS_MILESTONE_DEEP_LINK_METHODS.open]({
+          target: { kind: "thread", threadId: ThreadId.make("thread:missing") },
+          caller: mainCaller,
+        }),
+      ).toEqual({ status: "denied", reason: "not_found" });
 
       // usage.query
       const runId = RunId.make("run-rpc-usage");
@@ -444,84 +492,78 @@ it.effect(
       // observation.snapshot + observation.subscribe
       const subId = ObservationSubscriptionId.make("sub:rpc-1");
       const ruleId = ObservationRuleId.make("rule:rpc-1");
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          yield* ObservationStore.createSubscriptionInTx({
-            subscriptionId: subId,
-            sourceKind: "webhook",
-            targetKey: "hook:rpc",
-            credentialScopeKey: "cred:rpc",
-            filterDigest: "digest:rpc",
-            ownerKind: "bot_private",
-            ownerId: botId,
-            projectId: null,
-            exclusiveBotId: botId,
-            schedule: null,
-            nextDueAt: null,
-            status: "active",
-            createdAt: now,
-            updatedAt: now,
-          });
-          yield* ObservationStore.createRuleInTx({
-            ruleId,
-            subscriptionId: subId,
-            executorKind: "bot_worker",
-            responsibleBotId: botId,
-            targetConversationId: null,
-            targetProjectId: null,
-            workflowName: null,
-            coalesceWindowMs: 0,
-            offlineCatchupEnabled: false,
-            maxWakesPerWindow: 5,
-            quotaWindowMs: 60_000,
-            status: "active",
-            createdAt: now,
-            updatedAt: now,
-          });
-        }),
-      );
+      const ruleAction = {
+        schemaVersion: 1 as const,
+        executorKind: "bot_worker" as const,
+        subject: "Inspect webhook",
+        params: {},
+        toolIds: [],
+        audience: { kind: "bot_private" as const, botId },
+      };
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, project_id, exclusive_bot_id, schedule_json, next_due_at,
+          status, version, created_at, updated_at
+        ) VALUES (
+          ${subId}, 'webhook', 'hook:rpc', 'cred:rpc', 'digest:rpc', 'bot_private', ${botId},
+          NULL, ${botId}, NULL, NULL, 'active', 1, ${now}, ${now}
+        )
+      `;
+      yield* sql`
+        INSERT INTO exodus_observation_rules (
+          rule_id, subscription_id, executor_kind, responsible_bot_id, target_project_id,
+          workflow_name, creator_kind, grant_id, grant_revision, action_json, pending_proposal_json,
+          resume_after_sequence, coalesce_window_ms, offline_catchup_enabled, max_wakes_per_window,
+          quota_window_ms, status, version, created_at, updated_at
+        ) VALUES (
+          ${ruleId}, ${subId}, 'bot_worker', ${botId}, NULL, NULL, 'user', NULL, NULL,
+          ${JSON.stringify(ruleAction)}, NULL, NULL, 0, 0, 5, 60_000, 'active', 1, ${now}, ${now}
+        )
+      `;
       const obsSnap = yield* readOnly[EXODUS_OBSERVATION_QUERY_METHODS.snapshot]({ botId });
       expect(obsSnap.subscriptions?.map((s) => s.subscriptionId)).toEqual([subId]);
 
-      const firstObs = yield* Deferred.make<void>();
+      const syncedObs = yield* Deferred.make<void>();
       const obsFiber = yield* readOnly[EXODUS_OBSERVATION_QUERY_METHODS.subscribe]({
         subscriptionId: subId,
       }).pipe(
         Stream.tap((item) =>
-          item.kind === "snapshot" ? Deferred.succeed(firstObs, undefined) : Effect.void,
+          item.kind === "synchronized" ? Deferred.succeed(syncedObs, undefined) : Effect.void,
         ),
-        Stream.take(2),
+        Stream.take(3),
         Stream.runCollect,
         Effect.forkChild,
       );
-      yield* Deferred.await(firstObs);
-      yield* ObservationStore.recordObservationFactInTx({
+      yield* Deferred.await(syncedObs);
+      const nextCursor = Schema.decodeUnknownSync(ObservationCursor)({
         subscriptionId: subId,
-        expectedSubscriptionVersion: EntityVersion.make(1),
-        dedupeKey: "webhook:1",
-        occurredAt: later,
-        receivedAt: later,
-        relayReceivedAt: null,
-        summaryTitle: "Webhook event",
-        payload: { ok: true },
-        createdAt: later,
-        cursor: {
-          cursorValue: "v1",
-          coverageMode: "latest_snapshot",
-          coveredFromAt: null,
-          coveredThroughAt: later,
-          gapReason: null,
-          lastSyncAt: later,
-          expectedVersion: null,
-        },
-      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        cursorValue: "v1",
+        coverageMode: "latest_snapshot",
+        coveredFromAt: null,
+        coveredThroughAt: later,
+        gapReason: null,
+        lastSyncAt: later,
+        version: 1,
+      });
+      yield* sql.withTransaction(
+        ObservationQuery.appendObservationEventsInTx(sql, [
+          {
+            eventId: EventId.make("obs-rpc-evt-1"),
+            requestId: RequestId.make("req-obs-rpc-1"),
+            occurredAt: later,
+            change: { kind: "upsert", entity: { entity: "cursor", value: nextCursor } },
+          },
+        ]),
+      );
       yield* Effect.flatMap(
         OrchestrationEventStore.OrchestrationEventStore,
         (events) => events.notifyExodusCommitted,
       );
       const obsUpdates = Array.from(yield* Fiber.join(obsFiber));
       expect(obsUpdates[0]?.kind).toBe("snapshot");
-      expect(obsUpdates[1]?.kind).toBe("upsert_cursor");
+      expect(obsUpdates[1]?.kind).toBe("synchronized");
+      expect(obsUpdates[2]?.kind).toBe("upsert_cursor");
 
       // lifecycle.archiveImpact + lifecycle.deletionJob
       const impact = yield* readOnly[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({ botId });
@@ -551,5 +593,115 @@ it.effect(
         ...BotDeletionStepKinds,
       ]);
       assert.isTrue(MessageId.make("m1") !== undefined && RequestId.make("r1") !== undefined);
+    }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect(
+  "projects PhysicalResourceAdmission operations, waits, and bounded notices cleanly",
+  () =>
+    Effect.gen(function* () {
+      const admissionRef = yield* SubscriptionRef.make({
+        epoch: "epoch-res-1",
+        revision: 3,
+        operations: [
+          {
+            operationId: "op-wait-1",
+            runId: "run-wait-1",
+            phase: "waiting" as const,
+            requestedBytes: 1024 * 1024 * 1024,
+            containment: "unknown" as const,
+            waitReason: "pressure" as const,
+            queuePosition: 1,
+          },
+          {
+            operationId: "op-run-2",
+            runId: "run-run-2",
+            phase: "running" as const,
+            requestedBytes: 512 * 1024 * 1024,
+            containment: "verified" as const,
+            waitReason: null,
+            queuePosition: null,
+          },
+        ],
+        notices: [
+          {
+            sequence: 1,
+            runId: "run-wait-1",
+            operationId: "op-wait-1",
+            phase: "waiting" as const,
+            reason: "wait_entry",
+          },
+          {
+            sequence: 2,
+            runId: "run-run-2",
+            operationId: "op-run-2",
+            phase: "running" as const,
+            reason: "pressure",
+          },
+        ],
+        reservedBytes: 512 * 1024 * 1024,
+        availableBytes: 2 * 1024 * 1024 * 1024,
+      });
+
+      const hostLayer = Layer.succeed(HostResources, {
+        read: Effect.succeed({
+          epoch: "host-epoch-1",
+          revision: 1,
+          sampledAt: 1_000,
+          freshness: { status: "fresh", maxStalenessMs: HOST_RESOURCE_MAX_STALENESS_MS },
+          measurementScope: {
+            containment: "cgroup_and_host",
+            cgroupPath: "/sys/fs/cgroup/exodus",
+            memoryDomain: "cgroup_clamped_host",
+          },
+          provenance: {
+            cpuUtilization: "cgroup_v2",
+            cpuCount: "cgroup_v2",
+            availableMemoryBytes: "cgroup_v2",
+            totalMemoryBytes: "cgroup_v2",
+            cgroupHeadroom: "cgroup_v2",
+          },
+          cpuUtilization: 0.25,
+          cpuCount: 4,
+          availableMemoryBytes: 2 * 1024 * 1024 * 1024,
+          totalMemoryBytes: 4 * 1024 * 1024 * 1024,
+          limitingHeadroomBytes: 2 * 1024 * 1024 * 1024,
+          swapFreeBytes: null,
+          cpuQuotaPercent: null,
+        }),
+      });
+      const admissionLayer = Layer.succeed(PhysicalResourceAdmission, {
+        snapshot: admissionRef,
+        handle: () =>
+          Effect.succeed({ status: 200, reason: "ok", epoch: "epoch-res-1" }),
+      });
+
+      const queryHandlers = yield* makePhysicalResourceQueryHandlers().pipe(
+        Effect.provide(Layer.merge(hostLayer, admissionLayer)),
+      );
+      const snapshot = yield* queryHandlers.snapshot();
+      expect(snapshot.epoch).toBe("epoch-res-1");
+      expect(snapshot.operations).toEqual([
+        expect.objectContaining({
+          operationId: "op-wait-1",
+          phase: "waiting",
+          waitReason: "memory_headroom",
+          queuePosition: 1,
+          containmentLevel: "unknown",
+          executionRef: { runId: "run-wait-1" },
+        }),
+        expect.objectContaining({
+          operationId: "op-run-2",
+          phase: "running",
+          waitReason: null,
+          queuePosition: null,
+          containmentLevel: "cgroup",
+          executionRef: { runId: "run-run-2" },
+        }),
+      ]);
+      expect(snapshot.notices.map((n) => n.kind)).toEqual([
+        "pressure_threshold",
+        "wait_entered",
+      ]);
     }).pipe(Effect.provide(serviceLayer)),
 );

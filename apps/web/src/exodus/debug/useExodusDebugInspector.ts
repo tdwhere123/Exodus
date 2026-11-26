@@ -6,10 +6,16 @@ import {
   foldObservationProjectionUpdates,
   selectMainBindingForBot,
   selectMainBot,
+  selectPhysicalResourceWaitSummary,
   type DomainProjectionState,
   type ObservationProjectionState,
 } from "@exodus/client-runtime/exodus";
-import type { EnvironmentId, ProjectId } from "@exodus/contracts";
+import type {
+  EnvironmentId,
+  HostResourcesSnapshot,
+  ProjectId,
+  ResourceTelemetrySnapshot,
+} from "@exodus/contracts";
 import type {
   Bot,
   BotId,
@@ -40,11 +46,13 @@ import {
   buildStartWorkerDebugEnvelope,
   exodusDispatchCommand,
   exodusEvidenceQueryCommand,
+  exodusHostResourcesAtom,
   exodusObservationSnapshotCommand,
   exodusObservationSubscriptionAtom,
   exodusPersonaCurrentCommand,
   exodusPersonaHistoryCommand,
   exodusProjectionSubscriptionAtom,
+  exodusResourceTelemetryAtom,
   formatDebugFailureCause,
   formatTimestampMs,
   listBotsAndRooms,
@@ -70,6 +78,14 @@ const EMPTY_PROJECTION_ATOM = Atom.make(
 const EMPTY_OBSERVATION_ATOM = Atom.make(
   AsyncResult.initial<ObservationProjectionState, never>(false),
 ).pipe(Atom.withLabel("web-exodus-debug-observation:empty"));
+
+const EMPTY_HOST_RESOURCES_ATOM = Atom.make(
+  AsyncResult.initial<HostResourcesSnapshot, never>(false),
+).pipe(Atom.withLabel("web-exodus-debug-host-resources:empty"));
+
+const EMPTY_RESOURCE_TELEMETRY_ATOM = Atom.make(
+  AsyncResult.initial<ResourceTelemetrySnapshot, never>(false),
+).pipe(Atom.withLabel("web-exodus-debug-resource-telemetry:empty"));
 
 interface ScopedValue<T> {
   readonly environmentId: EnvironmentId;
@@ -536,6 +552,16 @@ export function useExodusDebugInspector(): ExodusDebugInspectorController {
       ? EMPTY_PROJECTION_ATOM
       : exodusProjectionSubscriptionAtom({ environmentId, input: {} }),
   );
+  const hostResourcesResult = useAtomValue(
+    environmentId === null
+      ? EMPTY_HOST_RESOURCES_ATOM
+      : exodusHostResourcesAtom({ environmentId, input: {} }),
+  );
+  const resourceTelemetryResult = useAtomValue(
+    environmentId === null
+      ? EMPTY_RESOURCE_TELEMETRY_ATOM
+      : exodusResourceTelemetryAtom({ environmentId, input: {} }),
+  );
 
   const [botOverride, setBotOverride] = useState<ScopedValue<BotId | null> | null>(null);
   const [roomOverride, setRoomOverride] = useState<ScopedValue<RoomId | null> | null>(null);
@@ -546,6 +572,10 @@ export function useExodusDebugInspector(): ExodusDebugInspectorController {
     useState<ScopedValue<DebugCommandReceiptSummary> | null>(null);
 
   const projection = AsyncResult.getOrElse(projectionResult, () => emptyDomainProjectionState);
+  const physicalResource = selectPhysicalResourceWaitSummary(
+    AsyncResult.getOrElse(hostResourcesResult, () => null),
+    AsyncResult.getOrElse(resourceTelemetryResult, () => null),
+  );
   const { bots, rooms } = listBotsAndRooms(projection);
   const environmentProjects = allProjects.filter(
     (project) => project.environmentId === environmentId && project.isScratch !== true,
@@ -637,6 +667,7 @@ export function useExodusDebugInspector(): ExodusDebugInspectorController {
       setProjectOverride({ environmentId, value: projectId });
     },
     telemetry,
+    physicalResource,
     observation,
     actions,
     evidence,

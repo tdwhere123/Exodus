@@ -1,8 +1,6 @@
 /* oxlint-disable exodus/no-untranslated-copy -- dev-only debug client produces developer diagnostic strings intentionally kept out of i18n catalogs */
 import {
-  createExodusDispatchCommand,
-  emptyObservationProjectionState,
-  foldObservationProjectionUpdates,
+  getExodusEnvironmentStreams,
   makeCreateNativeForkEnvelope,
   makeCreateSummaryContinuationEnvelope,
   makeSegmentRestartEnvelope,
@@ -10,9 +8,12 @@ import {
   makeStartWorkerEnvelope,
   selectActiveRoomMembers,
   selectAllBots,
+  selectAutomationGrants,
+  selectAwaitingApprovalRules,
   selectBotById,
   selectCurrentSegmentBindingForBot,
   selectCurrentWorkAttempt,
+  selectDisclosureGrants,
   selectForksByOrigin,
   selectLatestWorkDeliveryForItem,
   selectMainBindingForBot,
@@ -26,23 +27,15 @@ import {
   selectSegmentBindingsForConversation,
   selectSuppressedDeliveryBreakdown,
   selectWorkItemsByOriginConversation,
-  subscribeDomainProjection,
   type DomainProjectionState,
+  type ObservationCursorHealthView,
   type ObservationProjectionState,
 } from "@exodus/client-runtime/exodus";
 import { errorDisplayMessage } from "@exodus/client-runtime/errors";
-import {
-  createEnvironmentRpcCommand,
-  createEnvironmentRpcSubscriptionAtomFamily,
-  createEnvironmentSubscriptionAtomFamily,
-} from "@exodus/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import { RunId, type ProjectId } from "@exodus/contracts";
 import {
   type BindingId,
-  EXODUS_OBSERVATION_QUERY_METHODS,
-  EXODUS_PERSONA_QUERY_METHODS,
-  EXODUS_WS_METHODS,
   HandoffId,
   RequestId,
   type BotId,
@@ -51,14 +44,12 @@ import {
   type ConversationId,
   type EntityVersion,
   type EvidenceQueryRequest,
-  type ObservationCoverageMode,
   type RoomId,
   type SegmentRestartMode,
 } from "@exodus/contracts/exodus";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { m } from "../../i18n/messages";
@@ -75,53 +66,17 @@ import type {
   TriggerWorkerInput,
 } from "./exodusDebugTypes";
 
-export const exodusProjectionSubscriptionAtom = createEnvironmentSubscriptionAtomFamily(
-  connectionAtomRuntime,
-  {
-    label: "environment-data:exodus:projection",
-    subscribe: (_input: Record<string, never>) => subscribeDomainProjection(),
-  },
-);
+const exodusStreams = getExodusEnvironmentStreams(connectionAtomRuntime);
 
-export const exodusObservationSubscriptionAtom = createEnvironmentRpcSubscriptionAtomFamily(
-  connectionAtomRuntime,
-  {
-    label: "environment-data:exodus:observation-subscribe",
-    tag: EXODUS_OBSERVATION_QUERY_METHODS.subscribe,
-    transform: (stream) =>
-      stream.pipe(
-        Stream.mapAccum(
-          () => emptyObservationProjectionState,
-          (state, update) => {
-            const next = foldObservationProjectionUpdates([update], state);
-            return [next, [next]] as const;
-          },
-        ),
-      ),
-  },
-);
-
-export const exodusDispatchCommand = createExodusDispatchCommand(connectionAtomRuntime);
-
-export const exodusObservationSnapshotCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:exodus:observation-snapshot",
-  tag: EXODUS_OBSERVATION_QUERY_METHODS.snapshot,
-});
-
-export const exodusPersonaCurrentCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:exodus:persona-current",
-  tag: EXODUS_PERSONA_QUERY_METHODS.current,
-});
-
-export const exodusPersonaHistoryCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:exodus:persona-history",
-  tag: EXODUS_PERSONA_QUERY_METHODS.history,
-});
-
-export const exodusEvidenceQueryCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:exodus:evidence-query",
-  tag: EXODUS_WS_METHODS.queryEvidence,
-});
+export const exodusProjectionSubscriptionAtom = exodusStreams.domainProjection;
+export const exodusObservationSubscriptionAtom = exodusStreams.observationProjection;
+export const exodusHostResourcesAtom = exodusStreams.hostResources;
+export const exodusResourceTelemetryAtom = exodusStreams.resourceTelemetry;
+export const exodusDispatchCommand = exodusStreams.dispatchCommand;
+export const exodusObservationSnapshotCommand = exodusStreams.observationSnapshot;
+export const exodusPersonaCurrentCommand = exodusStreams.personaCurrent;
+export const exodusPersonaHistoryCommand = exodusStreams.personaHistory;
+export const exodusEvidenceQueryCommand = exodusStreams.evidenceQuery;
 
 export function formatTimestampMs(timestampMs: number | null | undefined): string | null {
   if (timestampMs === null || timestampMs === undefined || timestampMs <= 0) return null;
@@ -140,19 +95,17 @@ export function formatDebugFailureCause(cause: Cause.Cause<unknown>): string {
   return "Environment request failed.";
 }
 
-function mapObservationCoverageLabel(
-  mode: ObservationCoverageMode | "uninitialized",
-): ObservationCoverageLabel {
-  switch (mode) {
-    case "full_catchup":
-      return "complete";
-    case "latest_snapshot":
-      return "partial";
-    case "history_gap":
-      return "history_gap";
-    case "uninitialized":
-      return "uninitialized";
+function mapObservationCoverageLabel(cursorHealth: ObservationCursorHealthView): ObservationCoverageLabel {
+  if (cursorHealth.coverageMode === "uninitialized") {
+    return "uninitialized";
   }
+  if (cursorHealth.hasHistoryGap || cursorHealth.coverageMode === "history_gap") {
+    return "history_gap";
+  }
+  if (cursorHealth.coverageMode === "full_catchup") {
+    return "complete";
+  }
+  return "partial";
 }
 
 export function buildObservationHealthView(
@@ -169,7 +122,7 @@ export function buildObservationHealthView(
 
   for (const subscription of subscriptions) {
     const cursorHealth = selectObservationCursorHealth(state, subscription.subscriptionId);
-    const coverageLabel = mapObservationCoverageLabel(cursorHealth.coverageMode);
+    const coverageLabel = mapObservationCoverageLabel(cursorHealth);
     if (coverageLabel === "complete") complete += 1;
     else if (coverageLabel === "partial") partial += 1;
     else if (coverageLabel === "history_gap") historyGap += 1;
@@ -188,6 +141,13 @@ export function buildObservationHealthView(
     subscriptions: rows,
     coverageCounts: { complete, partial, historyGap, uninitialized },
     suppressed: selectSuppressedDeliveryBreakdown(state),
+    awaitingApprovalRuleCount: selectAwaitingApprovalRules(state).length,
+    activeAutomationGrantCount: selectAutomationGrants(state).filter(
+      (grant) => grant.revokedAt === null,
+    ).length,
+    activeDisclosureGrantCount: selectDisclosureGrants(state).filter(
+      (grant) => grant.revokedAt === null,
+    ).length,
     lastRefreshedAt: latestSyncAt,
   };
 }

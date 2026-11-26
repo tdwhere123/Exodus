@@ -3,11 +3,14 @@ import {
   emptyObservationProjectionState,
   foldDomainProjectionStream,
   foldObservationProjectionUpdates,
+  getExodusEnvironmentStreams,
 } from "@exodus/client-runtime/exodus";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/state/shell";
 import { PositiveInt, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts";
 import {
   AnchorId,
+  AutomationGrant,
+  AutomationGrantId,
   BindingId,
   Bot,
   BotId,
@@ -23,11 +26,13 @@ import {
   ForkProjection,
   HandoffId,
   MessageId,
+  ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,
   ObservationDeliveryId,
   ObservationEventId,
   ObservationProjectionUpdate,
+  ObservationRule,
   ObservationRuleId,
   ObservationSubscription,
   ObservationSubscriptionId,
@@ -38,7 +43,10 @@ import {
   Room,
   RoomId,
   RoomMember,
+  SourceDisclosureGrant,
+  SourceDisclosureId,
   SourceId,
+  ToolId,
   WorkAttemptId,
   WorkAttemptProjection,
   WorkDeliveryProjection,
@@ -48,6 +56,7 @@ import {
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { connectionAtomRuntime } from "../../connection/runtime";
 import { resolveExodusDebugBarEnabled } from "./debugGate";
 import {
   buildDebugRuntimeTelemetry,
@@ -56,6 +65,11 @@ import {
   buildSegmentRestartDebugEnvelope,
   buildSegmentSwitchDebugEnvelope,
   buildStartWorkerDebugEnvelope,
+  exodusHostResourcesAtom,
+  exodusObservationSnapshotCommand,
+  exodusObservationSubscriptionAtom,
+  exodusProjectionSubscriptionAtom,
+  exodusResourceTelemetryAtom,
   formatTimestampMs,
   listBotsAndRooms,
   summarizeCommandReceipt,
@@ -80,11 +94,24 @@ const decodeChapterAnchor = Schema.decodeUnknownSync(ChapterAnchorProjection);
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeObservationSubscription = Schema.decodeUnknownSync(ObservationSubscription);
 const decodeObservationCursor = Schema.decodeUnknownSync(ObservationCursor);
+const decodeObservationCoverageInterval = Schema.decodeUnknownSync(ObservationCoverageInterval);
+const decodeObservationRule = Schema.decodeUnknownSync(ObservationRule);
 const decodeObservationDelivery = Schema.decodeUnknownSync(ObservationDelivery);
+const decodeAutomationGrant = Schema.decodeUnknownSync(AutomationGrant);
+const decodeDisclosureGrant = Schema.decodeUnknownSync(SourceDisclosureGrant);
 const decodeObservationUpdate = Schema.decodeUnknownSync(ObservationProjectionUpdate);
 const decodeReceipt = Schema.decodeUnknownSync(CommandReceipt);
 
 describe("resolveExodusDebugBarEnabled", () => {
+  it("shares environment-scoped client-runtime streams and commands across debug exports", () => {
+    const shared = getExodusEnvironmentStreams(connectionAtomRuntime);
+    expect(exodusProjectionSubscriptionAtom).toBe(shared.domainProjection);
+    expect(exodusObservationSubscriptionAtom).toBe(shared.observationProjection);
+    expect(exodusHostResourcesAtom).toBe(shared.hostResources);
+    expect(exodusResourceTelemetryAtom).toBe(shared.resourceTelemetry);
+    expect(exodusObservationSnapshotCommand).toBe(shared.observationSnapshot);
+  });
+
   it("disables production bundles unless explicitly overridden with VITE_EXODUS_DEBUG_BAR=1", () => {
     expect(resolveExodusDebugBarEnabled({ DEV: false })).toBe(false);
     expect(resolveExodusDebugBarEnabled({ DEV: false, VITE_EXODUS_DEBUG_BAR: "0" })).toBe(false);
@@ -103,12 +130,24 @@ describe("resolveExodusDebugBarEnabled", () => {
 });
 
 describe("buildObservationHealthView", () => {
-  it("folds observation updates and summarizes coverage modes and suppressed deliveries", () => {
+  it("folds observation updates and summarizes coverage intervals, grants, approvals, and suppressed deliveries", () => {
     const subCompleteId = ObservationSubscriptionId.make("sub-complete");
     const subPartialId = ObservationSubscriptionId.make("sub-partial");
     const subGapId = ObservationSubscriptionId.make("sub-gap");
     const subUninitializedId = ObservationSubscriptionId.make("sub-init");
     const projectAlpha = ProjectId.make("project-alpha");
+    const botAtlasId = BotId.make("bot-atlas");
+    const rulePausedId = ObservationRuleId.make("rule-1");
+    const ruleAwaitingId = ObservationRuleId.make("rule-2");
+    const grantId = AutomationGrantId.make("grant-1");
+    const action = {
+      schemaVersion: 1 as const,
+      executorKind: "bot_worker" as const,
+      subject: "Audit recent subscription events",
+      params: {},
+      toolIds: [ToolId.make("read_file")],
+      audience: { kind: "restricted_work" as const },
+    };
 
     const updates = [
       decodeObservationUpdate({
@@ -208,23 +247,149 @@ describe("buildObservationHealthView", () => {
             decodeObservationCursor({
               subscriptionId: subGapId,
               cursorValue: "c-3",
+              coverageMode: "latest_snapshot",
+              coveredFromAt: T1,
+              coveredThroughAt: T1,
+              gapReason: null,
+              lastSyncAt: T0,
+              version: EntityVersion.make(2),
+            }),
+          ],
+          coverageIntervals: [
+            decodeObservationCoverageInterval({
+              subscriptionId: subGapId,
+              cursorVersion: Revision.make(1),
+              intervalOrdinal: 0,
               coverageMode: "history_gap",
               coveredFromAt: null,
               coveredThroughAt: null,
               gapReason: "relay offline window exceeded",
-              lastSyncAt: T0,
+              createdAt: T0,
+            }),
+          ],
+          rules: [
+            decodeObservationRule({
+              ruleId: rulePausedId,
+              subscriptionId: subPartialId,
+              executorKind: "bot_worker",
+              responsibleBotId: botAtlasId,
+              targetProjectId: projectAlpha,
+              workflowName: null,
+              creatorKind: "user",
+              grantId,
+              grantRevision: Revision.make(1),
+              action,
+              pendingProposal: null,
+              resumeAfterSequence: null,
+              coalesceWindowMs: 0,
+              offlineCatchupEnabled: false,
+              maxWakesPerWindow: PositiveInt.make(3),
+              quotaWindowMs: PositiveInt.make(60_000),
+              status: "paused",
               version: EntityVersion.make(1),
+              createdAt: T0,
+              updatedAt: T1,
+            }),
+            decodeObservationRule({
+              ruleId: ruleAwaitingId,
+              subscriptionId: subGapId,
+              executorKind: "bot_worker",
+              responsibleBotId: botAtlasId,
+              targetProjectId: null,
+              workflowName: null,
+              creatorKind: "bot",
+              grantId: null,
+              grantRevision: null,
+              action,
+              pendingProposal: {
+                schemaVersion: 1,
+                proposalDigest: "prop-2",
+                expectedRuleVersion: EntityVersion.make(1),
+                expectedGrantRevision: null,
+                requestId: RequestId.make("req-prop-2"),
+                proposedAction: action,
+              },
+              resumeAfterSequence: null,
+              coalesceWindowMs: 0,
+              offlineCatchupEnabled: false,
+              maxWakesPerWindow: PositiveInt.make(3),
+              quotaWindowMs: PositiveInt.make(60_000),
+              status: "awaiting_approval",
+              version: EntityVersion.make(1),
+              createdAt: T0,
+              updatedAt: T1,
+            }),
+          ],
+          automationGrants: [
+            decodeAutomationGrant({
+              grantId,
+              botId: botAtlasId,
+              projectId: projectAlpha,
+              ceiling: {
+                schemaVersion: 1,
+                sourceSelectors: [{ ownerKind: "project", projectId: projectAlpha }],
+                triggers: ["webhook"],
+                allowedActions: [
+                  {
+                    schemaVersion: 1,
+                    executorKind: "bot_worker",
+                    toolIds: [ToolId.make("read_file")],
+                    audience: { kind: "restricted_work" },
+                  },
+                ],
+                allowedToolIds: [ToolId.make("read_file")],
+                runtimeCeiling: { maxRuntimeMode: "auto-accept-edits" },
+                allowedAudiences: [{ kind: "restricted_work" }],
+                minIntervalMs: 1_000,
+                quotaWindowMs: PositiveInt.make(60_000),
+                maxRunsPerWindow: PositiveInt.make(5),
+                maxCostUnitsPerWindow: null,
+                maxConcurrency: PositiveInt.make(1),
+                maxDepth: 2,
+                maxFanOut: PositiveInt.make(3),
+                allowWebhook: true,
+                allowOfflineCatchup: false,
+              },
+              revision: Revision.make(1),
+              revokedAt: null,
+              commandRequestId: RequestId.make("req-grant-1"),
+              createdAt: T0,
+              updatedAt: T0,
+            }),
+          ],
+          disclosureGrants: [
+            decodeDisclosureGrant({
+              disclosureId: SourceDisclosureId.make("disc-1"),
+              targetBotId: botAtlasId,
+              ruleId: rulePausedId,
+              sourceId: SourceId.make("src-obs-1"),
+              sourceRevision: Revision.make(1),
+              subscriptionId: null,
+              expiresAt: null,
+              revokedAt: null,
+              revision: Revision.make(1),
+              commandRequestId: RequestId.make("req-disc-1"),
+              createdAt: T0,
+              updatedAt: T0,
             }),
           ],
           deliveries: [
             decodeObservationDelivery({
               deliveryId: ObservationDeliveryId.make("obs-del-1"),
               subscriptionId: subPartialId,
-              ruleId: ObservationRuleId.make("rule-1"),
-              channel: "bot_wake",
+              ruleId: rulePausedId,
+              ruleVersion: EntityVersion.make(1),
+              channel: "worker_execution",
+              grantId,
+              grantRevision: Revision.make(1),
               coalesceKey: "k-1",
               eventIds: [ObservationEventId.make("obs-evt-1")],
               sourceRefs: [{ sourceId: SourceId.make("src-obs-1"), revision: Revision.make(1) }],
+              sealedAction: null,
+              timingGeneration: null,
+              dueMonoMs: null,
+              claimGeneration: null,
+              claimedMonoMs: null,
               status: "suppressed_offline",
               executionRef: null,
               reason: "offline catchup disabled",
@@ -234,11 +399,19 @@ describe("buildObservationHealthView", () => {
             decodeObservationDelivery({
               deliveryId: ObservationDeliveryId.make("obs-del-2"),
               subscriptionId: subGapId,
-              ruleId: ObservationRuleId.make("rule-2"),
-              channel: "bot_wake",
+              ruleId: ruleAwaitingId,
+              ruleVersion: EntityVersion.make(1),
+              channel: "worker_execution",
+              grantId: null,
+              grantRevision: null,
               coalesceKey: "k-2",
               eventIds: [ObservationEventId.make("obs-evt-2")],
               sourceRefs: [{ sourceId: SourceId.make("src-obs-2"), revision: Revision.make(1) }],
+              sealedAction: null,
+              timingGeneration: null,
+              dueMonoMs: null,
+              claimGeneration: null,
+              claimedMonoMs: null,
               status: "suppressed_quota",
               executionRef: null,
               reason: "window quota reached",
@@ -248,14 +421,66 @@ describe("buildObservationHealthView", () => {
             decodeObservationDelivery({
               deliveryId: ObservationDeliveryId.make("obs-del-auth"),
               subscriptionId: subPartialId,
-              ruleId: null,
-              channel: "notification_view",
+              ruleId: ruleAwaitingId,
+              ruleVersion: EntityVersion.make(1),
+              channel: "worker_execution",
+              grantId: null,
+              grantRevision: null,
               coalesceKey: "k-auth",
               eventIds: [ObservationEventId.make("obs-evt-auth")],
               sourceRefs: [{ sourceId: SourceId.make("src-obs-auth"), revision: Revision.make(1) }],
+              sealedAction: null,
+              timingGeneration: null,
+              dueMonoMs: null,
+              claimGeneration: null,
+              claimedMonoMs: null,
               status: "denied_auth",
               executionRef: null,
               reason: "revoked grant",
+              createdAt: T1,
+              updatedAt: T1,
+            }),
+            decodeObservationDelivery({
+              deliveryId: ObservationDeliveryId.make("obs-del-paused"),
+              subscriptionId: subPartialId,
+              ruleId: rulePausedId,
+              ruleVersion: EntityVersion.make(1),
+              channel: "worker_execution",
+              grantId,
+              grantRevision: Revision.make(1),
+              coalesceKey: "k-paused",
+              eventIds: [ObservationEventId.make("obs-evt-paused")],
+              sourceRefs: [{ sourceId: SourceId.make("src-obs-paused"), revision: Revision.make(1) }],
+              sealedAction: null,
+              timingGeneration: null,
+              dueMonoMs: null,
+              claimGeneration: null,
+              claimedMonoMs: null,
+              status: "withheld_rule_paused",
+              executionRef: null,
+              reason: "automation rule paused",
+              createdAt: T1,
+              updatedAt: T1,
+            }),
+            decodeObservationDelivery({
+              deliveryId: ObservationDeliveryId.make("obs-del-view"),
+              subscriptionId: subCompleteId,
+              ruleId: null,
+              ruleVersion: null,
+              channel: "notification_view",
+              grantId: null,
+              grantRevision: null,
+              coalesceKey: "k-view",
+              eventIds: [ObservationEventId.make("obs-evt-view")],
+              sourceRefs: [{ sourceId: SourceId.make("src-obs-view"), revision: Revision.make(1) }],
+              sealedAction: null,
+              timingGeneration: null,
+              dueMonoMs: null,
+              claimGeneration: null,
+              claimedMonoMs: null,
+              status: "delivered",
+              executionRef: null,
+              reason: null,
               createdAt: T1,
               updatedAt: T1,
             }),
@@ -280,11 +505,19 @@ describe("buildObservationHealthView", () => {
         delivery: decodeObservationDelivery({
           deliveryId: ObservationDeliveryId.make("obs-del-3"),
           subscriptionId: subCompleteId,
-          ruleId: null,
-          channel: "notification_view",
+          ruleId: rulePausedId,
+          ruleVersion: EntityVersion.make(1),
+          channel: "worker_execution",
+          grantId,
+          grantRevision: Revision.make(1),
           coalesceKey: "k-3",
           eventIds: [ObservationEventId.make("obs-evt-3")],
           sourceRefs: [{ sourceId: SourceId.make("src-obs-3"), revision: Revision.make(1) }],
+          sealedAction: null,
+          timingGeneration: null,
+          dueMonoMs: null,
+          claimGeneration: null,
+          claimedMonoMs: null,
           status: "suppressed_offline",
           executionRef: null,
           reason: "client offline",
@@ -305,15 +538,21 @@ describe("buildObservationHealthView", () => {
       uninitialized: 1,
     });
     expect(view.suppressed).toEqual({
+      withheldRulePaused: 1,
       suppressedOffline: 2,
       suppressedQuota: 1,
       suppressedUnauthorized: 1,
-      total: 4,
+      total: 5,
     });
+    expect(view.awaitingApprovalRuleCount).toBe(1);
+    expect(view.activeAutomationGrantCount).toBe(1);
+    expect(view.activeDisclosureGrantCount).toBe(1);
     expect(view.lastRefreshedAt).toBe(T2);
 
     const gapRow = view.subscriptions.find((row) => row.subscription.subscriptionId === subGapId);
     expect(gapRow?.coverageLabel).toBe("history_gap");
+    expect(gapRow?.cursorHealth.hasHistoryGap).toBe(true);
+    expect(gapRow?.cursorHealth.coverageIntervals).toHaveLength(1);
     expect(gapRow?.cursorHealth.gapReason).toBe("relay offline window exceeded");
     const initRow = view.subscriptions.find(
       (row) => row.subscription.subscriptionId === subUninitializedId,

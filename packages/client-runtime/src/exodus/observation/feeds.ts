@@ -55,6 +55,8 @@ export interface ObservationNotificationFeedItem {
   readonly occurredAt: string;
   readonly updatedAt: string;
   readonly coverageMode: ObservationCoverageMode | "uninitialized";
+  readonly hasHistoryGap: boolean;
+  readonly gapReason: string | null;
   readonly primarySourceRef: SourceRevisionRef | null;
   readonly sourceRefs: ReadonlyArray<SourceRevisionRef>;
   readonly eventIds: ReadonlyArray<ObservationEventId>;
@@ -238,6 +240,8 @@ export function buildObservationNotificationFeed(
       occurredAt: latestEvent?.occurredAt ?? delivery.createdAt,
       updatedAt: delivery.updatedAt,
       coverageMode: cursorHealth.coverageMode,
+      hasHistoryGap: cursorHealth.hasHistoryGap,
+      gapReason: cursorHealth.gapReason,
       primarySourceRef: primaryLink?.sourceRef ?? null,
       sourceRefs: delivery.sourceRefs,
       eventIds: delivery.eventIds,

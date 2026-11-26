@@ -705,14 +705,14 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
     // Stale room revision is ignored while newer revision applies.
     delta(5, { kind: "upsert", entity: { entity: "room", value: room(1, "Stale delta") } }),
     delta(6, { kind: "upsert", entity: { entity: "room", value: room(3, "Renamed room") } }),
-    // Streaming update with corrupted seq preserves original seq = 2.
+    // Streaming update preserves immutable seq = 2 and interrupted publication finality.
     delta(7, {
       kind: "upsert",
       entity: {
         entity: "room_message",
         value: roomMessage({
           messageId: "msg-2",
-          seq: 99,
+          seq: 2,
           revision: 3,
           publicationStatus: "interrupted",
           bodyText: "Partial stopped",
@@ -733,7 +733,7 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
         }),
       },
     }),
-    // Versioned delivery ignores stale version and regressive status, accepts valid retry/progress.
+    // Versioned delivery ignores stale version and accepts server-authoritative retry/failure transitions.
     delta(9, {
       kind: "upsert",
       entity: {
@@ -760,12 +760,29 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
         }),
       },
     }),
-    // Unversioned delivery progresses forward and rejects backward replay.
+    // Unversioned delivery accepts monotonic progression and ignores stale replays without revision/timestamp advance.
     delta(12, {
       kind: "upsert",
       entity: {
         entity: "recipient_delivery",
-        value: delivery({ deliveryId: "del-unversioned", status: "native_accepted" }),
+        value: decodeRecipientDelivery({
+          deliveryId: "del-unversioned",
+          roomId: "room-1",
+          messageId: "msg-1",
+          messageRevision: 1,
+          recipientBotId: "bot-1",
+          bindingId: "bind-room-1",
+          frozenInput: {
+            bindingGeneration: 1,
+            modelSelection: { instanceId: "pi", model: "local/model", effort: null },
+            sources: [{ sourceId: "src-msg-1", revision: 1 }],
+          },
+          commandId: "cmd-del-unversioned",
+          status: "native_accepted",
+          nativeAcceptance: { threadId: "thread-room-1", runId: "run-1" },
+          createdAt: timestamp,
+          updatedAt: "2025-03-04T00:00:05.000Z",
+        }),
       },
     }),
     delta(13, {
@@ -797,6 +814,253 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
   expect(state.recipientDeliveries["del-versioned"]?.status).toBe("accepted");
   expect(state.recipientDeliveries["del-versioned"]?.retryCount).toBe(1);
   expect(state.recipientDeliveries["del-unversioned"]?.status).toBe("native_accepted");
+});
+
+it("accepts server-authoritative native_accepted to rejected transitions on versioned Room deliveries", () => {
+  const delivery = (input: {
+    readonly status:
+      | "accepted"
+      | "dispatching"
+      | "native_accepted"
+      | "rejected"
+      | "unknown"
+      | "cancelled";
+    readonly version: number;
+    readonly retryCount?: number;
+  }) =>
+    decodeRecipientDelivery({
+      deliveryId: "del-auth-1",
+      roomId: "room-1",
+      messageId: "msg-1",
+      messageRevision: 1,
+      recipientBotId: "bot-1",
+      bindingId: "bind-room-1",
+      frozenInput: {
+        bindingGeneration: 1,
+        modelSelection: { instanceId: "pi", model: "local/model", effort: null },
+        sources: [{ sourceId: "src-msg-1", revision: 1 }],
+      },
+      commandId: "cmd-del-auth-1",
+      status: input.status,
+      nativeAcceptance:
+        input.status === "native_accepted"
+          ? { threadId: "thread-room-1", runId: "run-1" }
+          : null,
+      ...(input.retryCount === undefined ? {} : { retryCount: input.retryCount }),
+      version: input.version,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+
+  const state = foldDomainProjectionStream([
+    snapshot(1, {
+      recipientDeliveries: [delivery({ status: "native_accepted", version: 2 })],
+    }),
+    delta(2, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: delivery({ status: "rejected", version: 3 }),
+      },
+    }),
+    delta(3, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: delivery({ status: "accepted", version: 4, retryCount: 1 }),
+      },
+    }),
+  ]);
+
+  expect(state.resync).toBeNull();
+  expect(state.cursor?.sequence).toBe(3);
+  expect(state.recipientDeliveries["del-auth-1"]?.status).toBe("accepted");
+  expect(state.recipientDeliveries["del-auth-1"]?.version).toBe(4);
+  expect(state.recipientDeliveries["del-auth-1"]?.retryCount).toBe(1);
+});
+
+it("transitions into explicit resync without advancing cursor on immutable Room identity or schema violations", () => {
+  const baseDelivery = decodeRecipientDelivery({
+    deliveryId: "del-immutable",
+    roomId: "room-1",
+    messageId: "msg-1",
+    messageRevision: 1,
+    recipientBotId: "bot-1",
+    bindingId: "bind-room-1",
+    frozenInput: {
+      bindingGeneration: 1,
+      modelSelection: { instanceId: "pi", model: "local/model", effort: null },
+      sources: [{ sourceId: "src-msg-1", revision: 1 }],
+    },
+    commandId: "cmd-1",
+    status: "accepted",
+    nativeAcceptance: null,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+
+  const mismatchedMessage = foldDomainProjectionStream([
+    snapshot(1, { recipientDeliveries: [baseDelivery] }),
+    delta(2, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: { ...baseDelivery, messageId: "msg-tampered", version: 2 },
+      },
+    }),
+  ]);
+  expect(mismatchedMessage.resync).toEqual({ reason: "gap" });
+  expect(mismatchedMessage.cursor?.sequence).toBe(1);
+  expect(mismatchedMessage.recipientDeliveries["del-immutable"]?.messageId).toBe("msg-1");
+
+  const mismatchedRoom = foldDomainProjectionStream([
+    snapshot(1, { recipientDeliveries: [baseDelivery] }),
+    delta(2, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: { ...baseDelivery, roomId: "room-other", version: 2 },
+      },
+    }),
+  ]);
+  expect(mismatchedRoom.resync).toEqual({ reason: "gap" });
+  expect(mismatchedRoom.cursor?.sequence).toBe(1);
+
+  const mismatchedBot = foldDomainProjectionStream([
+    snapshot(1, { recipientDeliveries: [baseDelivery] }),
+    delta(2, {
+      kind: "upsert",
+      entity: {
+        entity: "recipient_delivery",
+        value: { ...baseDelivery, recipientBotId: "bot-other", version: 2 },
+      },
+    }),
+  ]);
+  expect(mismatchedBot.resync).toEqual({ reason: "gap" });
+  expect(mismatchedBot.cursor?.sequence).toBe(1);
+
+  const baseMessage = decodeRoomMessage({
+    messageId: "msg-1",
+    roomId: "room-1",
+    seq: 2,
+    author: { kind: "bot", botId: "bot-1" },
+    sourceId: "src-msg-1",
+    revision: 1,
+    publicationStatus: "publishing",
+    replyToMessageId: null,
+    mentions: [],
+    bodyText: "hello",
+    nativeSource: { threadId: "thread-room-1", runId: "run-1", messageId: null },
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const corruptedSeq = foldDomainProjectionStream([
+    snapshot(1, { roomMessages: [baseMessage] }),
+    delta(2, {
+      kind: "upsert",
+      entity: {
+        entity: "room_message",
+        value: { ...baseMessage, seq: 99, revision: 2 },
+      },
+    }),
+  ]);
+  expect(corruptedSeq.resync).toEqual({ reason: "gap" });
+  expect(corruptedSeq.cursor?.sequence).toBe(1);
+  expect(corruptedSeq.roomMessages["msg-1"]?.seq).toBe(2);
+
+  const malformedItemState = applyDomainProjectionStreamItem(snapshot(1, {}), {
+    kind: "delta",
+    delta: {
+      cursor: cursor(2),
+      event: {
+        eventId: "evt-invalid" as never,
+        requestId: null,
+        occurredAt: timestamp as never,
+        change: {
+          kind: "upsert",
+          entity: {
+            entity: "binding",
+            value: {
+              ...binding(1),
+              kind: "bot_main",
+              conversationId: null,
+            } as never,
+          },
+        },
+      },
+    },
+  });
+  expect(malformedItemState.resync).toEqual({ reason: "gap" });
+  expect(malformedItemState.cursor?.sequence).toBe(1);
+});
+
+it("hydrates detached ephemeral worker bindings and nullable automation work deliveries", () => {
+  const detachedWorkerBinding = decodeBinding({
+    bindingId: "binding-worker-detached",
+    conversationId: null,
+    botId: "bot-1",
+    kind: "ephemeral_worker",
+    generation: 1,
+    projectId: null,
+    threadId: "thread-worker-detached",
+    status: "valid",
+    invalidationReason: null,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const detachedWorkItem = decodeWorkItem({
+    workItemId: "work-auto-1",
+    title: "Automated digest",
+    goal: "Summarize observation",
+    completionCondition: "Publish source",
+    origin: {
+      conversationId: null,
+      bindingId: null,
+      messageId: null,
+      initiator: { kind: "automation", deliveryId: "obs-delivery-1" },
+      audience: { kind: "user_private" },
+    },
+    responsibleBotId: "bot-1",
+    projectId: null,
+    currentAttemptId: "attempt-auto-1",
+    result: { sourceId: "src-auto-1", revision: 1 },
+    artifacts: [],
+    status: "completed",
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const detachedWorkDelivery = decodeWorkDelivery({
+    deliveryId: "work-delivery-detached",
+    workItemId: "work-auto-1",
+    attemptId: "attempt-auto-1",
+    targetConversationId: null,
+    targetBindingId: null,
+    kind: "result_published",
+    result: { sourceId: "src-auto-1", revision: 1 },
+    publishedAt: timestamp,
+    uiDeliveredAt: timestamp,
+    userViewedAt: null,
+    observedByRunId: null,
+    observedAt: null,
+    version: 1,
+  });
+
+  const state = foldDomainProjectionStream([
+    snapshot(1, {
+      bindings: [detachedWorkerBinding],
+      workItems: [detachedWorkItem],
+      workDeliveries: [detachedWorkDelivery],
+    }),
+  ]);
+
+  expect(state.resync).toBeNull();
+  expect(state.bindings["binding-worker-detached"]?.conversationId).toBeNull();
+  expect(state.workItems["work-auto-1"]?.origin.conversationId).toBeNull();
+  expect(state.workDeliveries["work-delivery-detached"]?.targetConversationId).toBeNull();
+  expect(state.workDeliveries["work-delivery-detached"]?.targetBindingId).toBeNull();
 });
 
 it("hydrates forks from snapshots and applies versioned upserts monotonically", () => {

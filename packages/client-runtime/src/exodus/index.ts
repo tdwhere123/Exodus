@@ -204,11 +204,16 @@ export {
   type RichViewLocalState,
 } from "./rich-content/selectors.ts";
 export {
+  applyObservationProjectionStreamItem,
   applyObservationProjectionUpdate,
+  coverageIntervalKey,
   emptyObservationProjectionState,
+  foldObservationProjectionStream,
   foldObservationProjectionUpdates,
+  observationProjectionSubscribeRequest,
   type ObservationProjectionSnapshot,
   type ObservationProjectionState,
+  type ObservationProjectionStreamItem,
   type ObservationProjectionUpdate,
 } from "./observation/state.ts";
 export {
@@ -216,7 +221,11 @@ export {
   classifySuppressedDelivery,
   isBotlessSubscription,
   isProjectScopedSubscription,
+  selectAutomationGrants,
+  selectAwaitingApprovalRules,
   selectBotlessSubscriptions,
+  selectCoverageIntervalsForSubscription,
+  selectDisclosureGrants,
   selectObservationCursorHealth,
   selectObservationDeliveriesByChannel,
   selectObservationRules,
@@ -227,6 +236,7 @@ export {
   selectSubscriptionsWithHistoryGap,
   selectSuppressedDeliveryBreakdown,
   selectSuppressedObservationDeliveries,
+  selectWithheldRulePausedDeliveries,
   type ObservationCursorHealthView,
   type ObservationGapSummary,
   type ObservationRuleLifecycle,
@@ -246,6 +256,16 @@ export {
   type ObservationNotificationDeepLink,
   type ObservationNotificationFeedItem,
 } from "./observation/feeds.ts";
+export {
+  createExodusEnvironmentStreams,
+  followObservationProjection,
+  getExodusEnvironmentStreams,
+  selectPhysicalResourceWaitSummary,
+  subscribeObservationProjection,
+  type ExodusEnvironmentStreams,
+  type ExodusEnvironmentStreamsOptions,
+  type PhysicalResourceWaitSummary,
+} from "./subscriptions.ts";
 export {
   aggregateAttributedUsage,
   buildUsageProjectionState,

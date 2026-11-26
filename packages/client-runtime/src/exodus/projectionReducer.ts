@@ -1,30 +1,33 @@
-import type {
-  Bot,
-  BotModelReadiness,
-  BotProjectGrant,
-  BotSkillConfig,
-  ChapterAnchorProjection,
-  Conversation,
-  CurrentBindingScope,
-  CurrentExecutionBinding,
-  DomainProjectionChange,
-  DomainProjectionKey,
-  DomainProjectionSnapshot,
+import {
   DomainProjectionStreamItem,
-  DomainProjectionSubscribeRequest,
-  ExecutionBindingProjection,
-  ForkProjection,
-  ProjectionCursor,
-  RecipientDelivery,
-  RecipientDeliveryStatus,
-  Room,
-  RoomMember,
-  RoomMessage,
-  RoomMessagePublicationStatus,
-  WorkAttemptProjection,
-  WorkDeliveryProjection,
-  WorkItemProjection,
+  type Bot,
+  type BotModelReadiness,
+  type BotProjectGrant,
+  type BotSkillConfig,
+  type ChapterAnchorProjection,
+  type Conversation,
+  type CurrentBindingScope,
+  type CurrentExecutionBinding,
+  type DomainProjectionChange,
+  type DomainProjectionKey,
+  type DomainProjectionSnapshot,
+  type DomainProjectionSubscribeRequest,
+  type ExecutionBindingProjection,
+  type ForkProjection,
+  type ProjectionCursor,
+  type RecipientDelivery,
+  type Room,
+  type RoomMember,
+  type RoomMessage,
+  type RoomMessagePublicationStatus,
+  type WorkAttemptProjection,
+  type WorkDeliveryProjection,
+  type WorkItemProjection,
 } from "@exodus/contracts/exodus";
+import * as Equal from "effect/Equal";
+import * as Schema from "effect/Schema";
+
+const isDomainProjectionStreamItem = Schema.is(DomainProjectionStreamItem);
 
 type DomainProjectionUpsert = Extract<DomainProjectionChange, { kind: "upsert" }>["entity"];
 type SnapshotPage = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
@@ -101,6 +104,9 @@ export function applyDomainProjectionStreamItem(
   state: DomainProjectionState,
   item: DomainProjectionStreamItem,
 ): DomainProjectionState {
+  if (!isDomainProjectionStreamItem(item)) {
+    return requireSnapshot(state, "gap");
+  }
   switch (item.kind) {
     case "snapshot":
       return applySnapshotPage(state, item);
@@ -166,7 +172,9 @@ function applySnapshotPage(
     return requireSnapshot(state, "gap");
   }
   if (!page.last) return { ...state, pendingSnapshot: { page, previous } };
-  if (previous === null) return replaceWithSnapshot(page.snapshot);
+  if (previous === null) {
+    return replaceWithSnapshot(page.snapshot) ?? requireSnapshot(state, "gap");
+  }
 
   const pages = [page.snapshot];
   for (
@@ -177,28 +185,31 @@ function applySnapshotPage(
     pages.push(pending.page.snapshot);
   }
   pages.reverse();
-  return replaceWithSnapshot({
-    cursor,
-    bots: pages.flatMap((snapshot) => snapshot.bots),
-    grants: pages.flatMap((snapshot) => snapshot.grants),
-    conversations: pages.flatMap((snapshot) => snapshot.conversations),
-    bindings: pages.flatMap((snapshot) => snapshot.bindings),
-    currentBindings: pages.flatMap((snapshot) => snapshot.currentBindings),
-    skillConfigs: pages.flatMap((snapshot) => snapshot.skillConfigs ?? []),
-    botReadiness: pages.flatMap((snapshot) => snapshot.botReadiness ?? []),
-    workItems: pages.flatMap((snapshot) => snapshot.workItems ?? []),
-    workAttempts: pages.flatMap((snapshot) => snapshot.workAttempts ?? []),
-    workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
-    chapterAnchors: pages.flatMap((snapshot) => snapshot.chapterAnchors ?? []),
-    forks: pages.flatMap((snapshot) => snapshot.forks ?? []),
-    rooms: pages.flatMap((snapshot) => snapshot.rooms ?? []),
-    roomMembers: pages.flatMap((snapshot) => snapshot.roomMembers ?? []),
-    roomMessages: pages.flatMap((snapshot) => snapshot.roomMessages ?? []),
-    recipientDeliveries: pages.flatMap((snapshot) => snapshot.recipientDeliveries ?? []),
-  });
+  return (
+    replaceWithSnapshot({
+      cursor,
+      bots: pages.flatMap((snapshot) => snapshot.bots),
+      grants: pages.flatMap((snapshot) => snapshot.grants),
+      conversations: pages.flatMap((snapshot) => snapshot.conversations),
+      bindings: pages.flatMap((snapshot) => snapshot.bindings),
+      currentBindings: pages.flatMap((snapshot) => snapshot.currentBindings),
+      skillConfigs: pages.flatMap((snapshot) => snapshot.skillConfigs ?? []),
+      botReadiness: pages.flatMap((snapshot) => snapshot.botReadiness ?? []),
+      workItems: pages.flatMap((snapshot) => snapshot.workItems ?? []),
+      workAttempts: pages.flatMap((snapshot) => snapshot.workAttempts ?? []),
+      workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
+      chapterAnchors: pages.flatMap((snapshot) => snapshot.chapterAnchors ?? []),
+      forks: pages.flatMap((snapshot) => snapshot.forks ?? []),
+      rooms: pages.flatMap((snapshot) => snapshot.rooms ?? []),
+      roomMembers: pages.flatMap((snapshot) => snapshot.roomMembers ?? []),
+      roomMessages: pages.flatMap((snapshot) => snapshot.roomMessages ?? []),
+      recipientDeliveries: pages.flatMap((snapshot) => snapshot.recipientDeliveries ?? []),
+    }) ?? requireSnapshot(state, "gap")
+  );
 }
 
-function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjectionState {
+function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjectionState | null {
+  let protocolError = false;
   const bots = indexBy(snapshot.bots, (bot) => bot.botId, versionOf);
   const botReadinessEntries = snapshot.botReadiness ?? [];
   const botReadiness = Object.fromEntries(botReadinessEntries.map((entry) => [entry.botId, entry]));
@@ -250,14 +261,29 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     snapshot.roomMessages ?? [],
     (message) => message.messageId,
     revisionOf,
-    mergeRoomMessage,
+    (existing, incoming) => {
+      const merged = mergeRoomMessage(existing, incoming);
+      if (merged.kind === "violation") {
+        protocolError = true;
+        return existing;
+      }
+      return merged.value;
+    },
   );
   const recipientDeliveries = indexBy(
     snapshot.recipientDeliveries ?? [],
     (delivery) => delivery.deliveryId,
     deliveryVersionOf,
-    mergeRecipientDelivery,
+    (existing, incoming) => {
+      const merged = resolveRecipientDelivery(existing, incoming, true);
+      if (merged.kind === "violation") {
+        protocolError = true;
+        return existing;
+      }
+      return merged.kind === "accept" ? merged.value : existing;
+    },
   );
+  if (protocolError) return null;
   return {
     cursor: snapshot.cursor,
     pendingSnapshot: null,
@@ -320,7 +346,9 @@ function applyDelta(
   if (state.cursor === null) return requireSnapshot(state, "gap");
   if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
   if (cursor.sequence <= state.cursor.sequence) return state;
-  return { ...applyChange(state, change), cursor };
+  const next = applyChange(state, change);
+  if (next === null) return requireSnapshot(state, "gap");
+  return { ...next, cursor };
 }
 
 function updateReadinessOnBotChange(
@@ -366,78 +394,106 @@ const allowedRoomMessageTransitions: Record<
   deleted: new Set(["deleted"]),
 };
 
-const allowedDeliveryTransitions: Record<
-  RecipientDeliveryStatus,
-  ReadonlySet<RecipientDeliveryStatus>
-> = {
-  accepted: new Set(["dispatching", "native_accepted", "rejected", "unknown", "cancelled"]),
-  dispatching: new Set(["native_accepted", "rejected", "unknown", "cancelled"]),
-  unknown: new Set(["native_accepted", "rejected", "cancelled"]),
-  native_accepted: new Set(["cancelled"]),
-  rejected: new Set(["accepted", "dispatching", "cancelled"]),
-  cancelled: new Set(),
-};
+type EntityMergeOutcome<T> =
+  | { readonly kind: "accept"; readonly value: T }
+  | { readonly kind: "stale" }
+  | { readonly kind: "violation" };
 
-function mergeRoomMessage(existing: RoomMessage, incoming: RoomMessage): RoomMessage {
-  if (incoming.roomId !== existing.roomId || incoming.revision < existing.revision) {
-    return existing;
-  }
-  if (!allowedRoomMessageTransitions[existing.publicationStatus].has(incoming.publicationStatus)) {
-    return existing;
-  }
-  return incoming.seq === existing.seq ? incoming : { ...incoming, seq: existing.seq };
+function sameAuthor(left: RoomMessage["author"], right: RoomMessage["author"]): boolean {
+  if (left.kind !== right.kind) return false;
+  return left.kind === "bot" && right.kind === "bot" ? left.botId === right.botId : true;
 }
 
-function shouldAcceptRecipientDelivery(
+function mergeRoomMessage(
+  existing: RoomMessage,
+  incoming: RoomMessage,
+): EntityMergeOutcome<RoomMessage> {
+  if (
+    incoming.messageId !== existing.messageId ||
+    incoming.roomId !== existing.roomId ||
+    incoming.seq !== existing.seq ||
+    incoming.sourceId !== existing.sourceId ||
+    !sameAuthor(existing.author, incoming.author)
+  ) {
+    return { kind: "violation" };
+  }
+  if (incoming.revision < existing.revision) {
+    return { kind: "stale" };
+  }
+  if (!allowedRoomMessageTransitions[existing.publicationStatus].has(incoming.publicationStatus)) {
+    return { kind: "stale" };
+  }
+  return { kind: "accept", value: incoming };
+}
+
+function sameImmutableDeliveryIdentity(
+  existing: RecipientDelivery,
+  incoming: RecipientDelivery,
+): boolean {
+  return (
+    incoming.deliveryId === existing.deliveryId &&
+    incoming.messageId === existing.messageId &&
+    (existing.roomId ?? null) === (incoming.roomId ?? null) &&
+    (existing.recipientBotId ?? null) === (incoming.recipientBotId ?? null)
+  );
+}
+
+function compareUnversionedDelivery(existing: RecipientDelivery, incoming: RecipientDelivery): number {
+  if (incoming.messageRevision !== existing.messageRevision) {
+    return incoming.messageRevision - existing.messageRevision;
+  }
+  const retryDelta = (incoming.retryCount ?? 0) - (existing.retryCount ?? 0);
+  if (retryDelta !== 0) return retryDelta;
+  if (incoming.updatedAt !== undefined && existing.updatedAt !== undefined) {
+    return incoming.updatedAt.localeCompare(existing.updatedAt);
+  }
+  return 0;
+}
+
+function resolveRecipientDelivery(
   existing: RecipientDelivery,
   incoming: RecipientDelivery,
   allowEqualVersion: boolean,
-): boolean {
-  if (incoming.messageId !== existing.messageId) return false;
-  if (
-    incoming.roomId !== undefined &&
-    existing.roomId !== undefined &&
-    incoming.roomId !== existing.roomId
-  ) {
-    return false;
-  }
-  if (
-    incoming.recipientBotId !== undefined &&
-    existing.recipientBotId !== undefined &&
-    incoming.recipientBotId !== existing.recipientBotId
-  ) {
-    return false;
+): EntityMergeOutcome<RecipientDelivery> {
+  if (!sameImmutableDeliveryIdentity(existing, incoming)) {
+    return { kind: "violation" };
   }
   const existingRetry = existing.retryCount ?? 0;
   const incomingRetry = incoming.retryCount ?? 0;
-  if (incomingRetry < existingRetry || incoming.messageRevision < existing.messageRevision) {
-    return false;
-  }
-  const statusValid =
-    existing.status === incoming.status ||
-    incomingRetry > existingRetry ||
-    allowedDeliveryTransitions[existing.status].has(incoming.status);
 
   if (existing.version !== undefined && incoming.version !== undefined) {
-    if (incoming.version < existing.version) return false;
-    if (incoming.version === existing.version) return allowEqualVersion && statusValid;
-    return statusValid;
+    if (incoming.version < existing.version) return { kind: "stale" };
+    if (incoming.version === existing.version) {
+      if (!allowEqualVersion) return { kind: "stale" };
+      if (incoming.messageRevision < existing.messageRevision || incomingRetry < existingRetry) {
+        return { kind: "violation" };
+      }
+      return { kind: "accept", value: incoming };
+    }
+    if (incoming.messageRevision < existing.messageRevision || incomingRetry < existingRetry) {
+      return { kind: "violation" };
+    }
+    // Server version is authoritative across all status transitions (e.g. native_accepted -> rejected).
+    return { kind: "accept", value: incoming };
   }
-  if (existing.version !== undefined) return false;
-  if (incoming.version !== undefined) {
-    return incoming.version >= existing.messageRevision && statusValid;
-  }
-  if (incoming.messageRevision > existing.messageRevision || incomingRetry > existingRetry) {
-    return true;
-  }
-  return allowedDeliveryTransitions[existing.status].has(incoming.status);
-}
 
-function mergeRecipientDelivery(
-  existing: RecipientDelivery,
-  incoming: RecipientDelivery,
-): RecipientDelivery {
-  return shouldAcceptRecipientDelivery(existing, incoming, true) ? incoming : existing;
+  if (existing.version !== undefined || incoming.version !== undefined) {
+    if (
+      existing.version === undefined &&
+      incoming.version !== undefined &&
+      incoming.version >= existing.messageRevision &&
+      incoming.messageRevision >= existing.messageRevision &&
+      incomingRetry >= existingRetry
+    ) {
+      return { kind: "accept", value: incoming };
+    }
+    return { kind: "violation" };
+  }
+
+  const order = compareUnversionedDelivery(existing, incoming);
+  if (order < 0) return { kind: "stale" };
+  if (order === 0) return allowEqualVersion ? { kind: "accept", value: incoming } : { kind: "stale" };
+  return { kind: "accept", value: incoming };
 }
 
 function applyRecipientDeliveryUpsert(
@@ -445,17 +501,17 @@ function applyRecipientDeliveryUpsert(
   id: string,
   key: string,
   incoming: RecipientDelivery,
-): DomainProjectionState {
+): DomainProjectionState | null {
   const watermark = state.watermarks[key] ?? 0;
   const existing = state.recipientDeliveries[id];
-  if (incoming.version !== undefined) {
-    if (incoming.version <= watermark) return state;
-    if (existing !== undefined && !shouldAcceptRecipientDelivery(existing, incoming, false)) {
-      return state;
-    }
-  } else if (existing === undefined) {
-    if (incoming.messageRevision <= watermark) return state;
-  } else if (!shouldAcceptRecipientDelivery(existing, incoming, false)) {
+  if (existing !== undefined) {
+    const outcome = resolveRecipientDelivery(existing, incoming, false);
+    if (outcome.kind === "violation") return null;
+    if (outcome.kind === "stale") return state;
+  } else if (deliveryVersionOf(incoming) <= watermark) {
+    return state;
+  }
+  if (incoming.version !== undefined && incoming.version <= watermark) {
     return state;
   }
   return {
@@ -468,7 +524,7 @@ function applyRecipientDeliveryUpsert(
 function applyChange(
   state: DomainProjectionState,
   change: DomainProjectionChange,
-): DomainProjectionState {
+): DomainProjectionState | null {
   const entity = change.kind === "upsert" ? change.entity : change.key;
   const id = entityKey(entity);
   const key = watermarkKey(entity.entity, id);
@@ -476,18 +532,22 @@ function applyChange(
     return applyRecipientDeliveryUpsert(state, id, key, change.entity.value);
   }
   const version = change.kind === "upsert" ? upsertVersion(change.entity) : change.version;
-  if (version <= (state.watermarks[key] ?? 0)) return state;
-
-  let upsertValue = change.kind === "upsert" ? change.entity.value : undefined;
   if (change.kind === "upsert" && change.entity.entity === "room_message") {
     const existing = state.roomMessages[id];
     if (existing !== undefined) {
       const merged = mergeRoomMessage(existing, change.entity.value);
-      if (merged === existing) return state;
-      upsertValue = merged;
+      if (merged.kind === "violation") return null;
+      if (version <= (state.watermarks[key] ?? 0) || merged.kind === "stale") return state;
+      return {
+        ...state,
+        roomMessages: { ...state.roomMessages, [id]: merged.value },
+        watermarks: { ...state.watermarks, [key]: version },
+      };
     }
   }
+  if (version <= (state.watermarks[key] ?? 0)) return state;
 
+  const upsertValue = change.kind === "upsert" ? change.entity.value : undefined;
   const table = projectionTables[entity.entity];
   const records =
     change.kind === "upsert" ? { ...state[table], [id]: upsertValue } : { ...state[table] };

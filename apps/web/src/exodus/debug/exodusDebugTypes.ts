@@ -2,6 +2,7 @@ import type { EnvironmentProject } from "@exodus/client-runtime/state/shell";
 import type {
   CurrentSegmentBindingView,
   ObservationCursorHealthView,
+  PhysicalResourceWaitSummary,
   ProjectSwitchTargetState,
   RoomCoordinatorView,
   SuppressedDeliveryBreakdown,
@@ -108,6 +109,9 @@ export interface ObservationHealthView {
     readonly uninitialized: number;
   };
   readonly suppressed: SuppressedDeliveryBreakdown;
+  readonly awaitingApprovalRuleCount: number;
+  readonly activeAutomationGrantCount: number;
+  readonly activeDisclosureGrantCount: number;
   readonly lastRefreshedAt: string | null;
 }
 
@@ -192,6 +196,7 @@ export interface ExodusDebugInspectorController {
   readonly selectedProjectId: ProjectId | null;
   readonly onSelectProjectId: (projectId: ProjectId | null) => void;
   readonly telemetry: DebugRuntimeTelemetry;
+  readonly physicalResource: PhysicalResourceWaitSummary;
   readonly observation: DebugObservationController;
   readonly actions: DebugActionsController;
   readonly evidence: DebugEvidenceController;

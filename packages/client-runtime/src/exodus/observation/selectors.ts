@@ -1,6 +1,8 @@
 import type { ProjectId } from "@exodus/contracts";
 import type {
+  AutomationGrant,
   BotId,
+  ObservationCoverageInterval,
   ObservationCoverageMode,
   ObservationCursor,
   ObservationDelivery,
@@ -9,13 +11,14 @@ import type {
   ObservationRuleId,
   ObservationSubscription,
   ObservationSubscriptionId,
+  SourceDisclosureGrant,
   SourceRevisionRef,
 } from "@exodus/contracts/exodus";
 
 import type { ObservationProjectionState } from "./state.ts";
 
 export type ObservationSubscriptionScope = "all" | "botless" | "project_scoped" | "bot_exclusive";
-export type ObservationRuleLifecycle = "active" | "paused" | "detached";
+export type ObservationRuleLifecycle = "active" | "paused" | "awaiting_approval" | "detached";
 export type ObservationSuppressionKind =
   | "suppressed_offline"
   | "suppressed_quota"
@@ -25,6 +28,7 @@ export interface ObservationCursorHealthView {
   readonly subscriptionId: ObservationSubscriptionId;
   readonly cursor: ObservationCursor | null;
   readonly coverageMode: ObservationCoverageMode | "uninitialized";
+  readonly coverageIntervals: ReadonlyArray<ObservationCoverageInterval>;
   readonly hasHistoryGap: boolean;
   readonly gapReason: string | null;
   readonly isFullCatchup: boolean;
@@ -36,7 +40,7 @@ export interface ObservationCursorHealthView {
 
 export interface ObservationGapSummary {
   readonly subscription: ObservationSubscription;
-  readonly cursor: ObservationCursor;
+  readonly cursor: ObservationCursor | null;
   readonly gapReason: string;
 }
 
@@ -48,13 +52,15 @@ export interface ObservationSubscriptionHealthSummary {
   readonly ruleCounts: {
     readonly active: number;
     readonly paused: number;
+    readonly awaitingApproval: number;
     readonly detached: number;
     readonly total: number;
   };
   readonly deliveryCounts: {
     readonly notificationView: number;
-    readonly botWake: number;
+    readonly workerExecution: number;
     readonly deterministicExecution: number;
+    readonly withheldRulePaused: number;
     readonly suppressedOffline: number;
     readonly suppressedQuota: number;
     readonly suppressedUnauthorized: number;
@@ -64,6 +70,7 @@ export interface ObservationSubscriptionHealthSummary {
 export interface ObservationRuleStatusSummary {
   readonly active: ReadonlyArray<ObservationRule>;
   readonly paused: ReadonlyArray<ObservationRule>;
+  readonly awaitingApproval: ReadonlyArray<ObservationRule>;
   readonly detached: ReadonlyArray<ObservationRule>;
   readonly revoked: ReadonlyArray<ObservationRule>;
   readonly unbound: ReadonlyArray<ObservationRule>;
@@ -84,6 +91,7 @@ export interface SuppressedObservationDeliveryView {
 }
 
 export interface SuppressedDeliveryBreakdown {
+  readonly withheldRulePaused: number;
   readonly suppressedOffline: number;
   readonly suppressedQuota: number;
   readonly suppressedUnauthorized: number;
@@ -106,6 +114,8 @@ export function classifyObservationRuleLifecycle(
       return "active";
     case "paused":
       return "paused";
+    case "awaiting_approval":
+      return "awaiting_approval";
     case "revoked":
     case "unbound":
       return "detached";
@@ -143,6 +153,41 @@ function matchesSubscriptionScope(
   }
 }
 
+function matchesBotTarget(
+  state: ObservationProjectionState,
+  sub: ObservationSubscription,
+  botId: BotId,
+): boolean {
+  if (sub.exclusiveBotId === botId || (sub.ownerKind === "bot_private" && sub.ownerId === botId)) {
+    return true;
+  }
+  if (
+    Object.values(state.rules).some(
+      (rule) => rule.subscriptionId === sub.subscriptionId && rule.responsibleBotId === botId,
+    )
+  ) {
+    return true;
+  }
+  if (
+    sub.ownerKind === "project" &&
+    sub.projectId !== null &&
+    Object.values(state.automationGrants).some(
+      (grant) =>
+        grant.botId === botId &&
+        grant.revokedAt === null &&
+        (grant.projectId === null || grant.projectId === sub.projectId),
+    )
+  ) {
+    return true;
+  }
+  return Object.values(state.disclosureGrants).some(
+    (disclosure) =>
+      disclosure.targetBotId === botId &&
+      disclosure.revokedAt === null &&
+      disclosure.subscriptionId === sub.subscriptionId,
+  );
+}
+
 export function selectObservationSubscriptions(
   state: ObservationProjectionState,
   filter?: {
@@ -164,9 +209,7 @@ export function selectObservationSubscriptions(
         (filter?.sourceKind === undefined || sub.sourceKind === filter.sourceKind) &&
         (filter?.status === undefined || sub.status === filter.status) &&
         (filter?.projectId === undefined || sub.projectId === filter.projectId) &&
-        (filter?.botId === undefined ||
-          sub.exclusiveBotId === filter.botId ||
-          (sub.ownerKind === "bot_private" && sub.ownerId === filter.botId)),
+        (filter?.botId === undefined || matchesBotTarget(state, sub, filter.botId)),
     )
     .sort(
       (left, right) =>
@@ -204,18 +247,37 @@ export function selectProjectScopedSubscriptions(
   return options?.botlessOnly ? subs.filter(isBotlessSubscription) : subs;
 }
 
+export function selectCoverageIntervalsForSubscription(
+  state: ObservationProjectionState,
+  subscriptionId: ObservationSubscriptionId,
+): ReadonlyArray<ObservationCoverageInterval> {
+  return Object.values(state.coverageIntervals)
+    .filter((interval) => interval.subscriptionId === subscriptionId)
+    .sort(
+      (left, right) =>
+        left.cursorVersion - right.cursorVersion || left.intervalOrdinal - right.intervalOrdinal,
+    );
+}
+
 export function selectObservationCursorHealth(
   state: ObservationProjectionState,
   subscriptionId: ObservationSubscriptionId,
 ): ObservationCursorHealthView {
   const cursor = state.cursors[subscriptionId] ?? null;
+  const coverageIntervals = selectCoverageIntervalsForSubscription(state, subscriptionId);
+  const gapIntervals = coverageIntervals.filter(
+    (interval) => interval.coverageMode === "history_gap" && interval.gapReason !== null,
+  );
+  const preservedGapReason = gapIntervals.at(-1)?.gapReason ?? null;
+
   if (cursor === null) {
     return {
       subscriptionId,
       cursor: null,
-      coverageMode: "uninitialized",
-      hasHistoryGap: false,
-      gapReason: null,
+      coverageMode: gapIntervals.length > 0 ? "history_gap" : "uninitialized",
+      coverageIntervals,
+      hasHistoryGap: gapIntervals.length > 0,
+      gapReason: preservedGapReason,
       isFullCatchup: false,
       isLatestSnapshotOnly: false,
       coveredFromAt: null,
@@ -223,13 +285,14 @@ export function selectObservationCursorHealth(
       lastSyncAt: null,
     };
   }
-  const hasHistoryGap = cursor.coverageMode === "history_gap";
+  const hasHistoryGap = cursor.coverageMode === "history_gap" || gapIntervals.length > 0;
   return {
     subscriptionId,
     cursor,
     coverageMode: cursor.coverageMode,
+    coverageIntervals,
     hasHistoryGap,
-    gapReason: hasHistoryGap ? cursor.gapReason : null,
+    gapReason: cursor.coverageMode === "history_gap" ? cursor.gapReason : preservedGapReason,
     isFullCatchup: cursor.coverageMode === "full_catchup",
     isLatestSnapshotOnly: cursor.coverageMode === "latest_snapshot",
     coveredFromAt: cursor.coveredFromAt,
@@ -248,9 +311,13 @@ export function selectSubscriptionsWithHistoryGap(
 ): ReadonlyArray<ObservationGapSummary> {
   const result: ObservationGapSummary[] = [];
   for (const subscription of selectObservationSubscriptions(state, options)) {
-    const cursor = state.cursors[subscription.subscriptionId];
-    if (cursor?.coverageMode === "history_gap" && cursor.gapReason !== null) {
-      result.push({ subscription, cursor, gapReason: cursor.gapReason });
+    const cursorHealth = selectObservationCursorHealth(state, subscription.subscriptionId);
+    if (cursorHealth.hasHistoryGap && cursorHealth.gapReason !== null) {
+      result.push({
+        subscription,
+        cursor: cursorHealth.cursor,
+        gapReason: cursorHealth.gapReason,
+      });
     }
   }
   return result;
@@ -292,6 +359,13 @@ export function selectObservationRules(
     );
 }
 
+export function selectAwaitingApprovalRules(
+  state: ObservationProjectionState,
+  filter?: { readonly subscriptionId?: ObservationSubscriptionId; readonly responsibleBotId?: BotId },
+): ReadonlyArray<ObservationRule> {
+  return selectObservationRules(state, { ...filter, status: "awaiting_approval" });
+}
+
 export function selectObservationRuleStatusSummary(
   state: ObservationProjectionState,
   subscriptionId?: ObservationSubscriptionId,
@@ -302,6 +376,7 @@ export function selectObservationRuleStatusSummary(
   );
   const active: ObservationRule[] = [];
   const paused: ObservationRule[] = [];
+  const awaitingApproval: ObservationRule[] = [];
   const detached: ObservationRule[] = [];
   const revoked: ObservationRule[] = [];
   const unbound: ObservationRule[] = [];
@@ -313,6 +388,9 @@ export function selectObservationRuleStatusSummary(
       case "paused":
         paused.push(rule);
         break;
+      case "awaiting_approval":
+        awaitingApproval.push(rule);
+        break;
       case "revoked":
         revoked.push(rule);
         detached.push(rule);
@@ -323,7 +401,43 @@ export function selectObservationRuleStatusSummary(
         break;
     }
   }
-  return { active, paused, detached, revoked, unbound, total: rules.length };
+  return { active, paused, awaitingApproval, detached, revoked, unbound, total: rules.length };
+}
+
+export function selectAutomationGrants(
+  state: ObservationProjectionState,
+  filter?: { readonly botId?: BotId; readonly includeRevoked?: boolean },
+): ReadonlyArray<AutomationGrant> {
+  return Object.values(state.automationGrants)
+    .filter(
+      (grant) =>
+        (filter?.includeRevoked === true || grant.revokedAt === null) &&
+        (filter?.botId === undefined || grant.botId === filter.botId),
+    )
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.grantId.localeCompare(right.grantId));
+}
+
+export function selectDisclosureGrants(
+  state: ObservationProjectionState,
+  filter?: {
+    readonly targetBotId?: BotId;
+    readonly subscriptionId?: ObservationSubscriptionId;
+    readonly includeRevoked?: boolean;
+  },
+): ReadonlyArray<SourceDisclosureGrant> {
+  return Object.values(state.disclosureGrants)
+    .filter(
+      (disclosure) =>
+        (filter?.includeRevoked === true || disclosure.revokedAt === null) &&
+        (filter?.targetBotId === undefined || disclosure.targetBotId === filter.targetBotId) &&
+        (filter?.subscriptionId === undefined ||
+          disclosure.subscriptionId === filter.subscriptionId),
+    )
+    .sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) ||
+        left.disclosureId.localeCompare(right.disclosureId),
+    );
 }
 
 export function selectObservationDeliveriesByChannel(
@@ -346,8 +460,32 @@ export function selectObservationDeliveriesByChannel(
     )
     .sort(
       (left, right) =>
-        right.updatedAt.localeCompare(left.updatedAt) ||
+        (state.deliverySequences[right.deliveryId] ?? 0) -
+          (state.deliverySequences[left.deliveryId] ?? 0) ||
         right.createdAt.localeCompare(left.createdAt) ||
+        right.deliveryId.localeCompare(left.deliveryId),
+    );
+}
+
+export function selectWithheldRulePausedDeliveries(
+  state: ObservationProjectionState,
+  filter?: {
+    readonly subscriptionId?: ObservationSubscriptionId;
+    readonly ruleId?: ObservationRuleId;
+  },
+): ReadonlyArray<ObservationDelivery> {
+  return Object.values(state.deliveries)
+    .filter(
+      (delivery) =>
+        delivery.status === "withheld_rule_paused" &&
+        (filter?.subscriptionId === undefined ||
+          delivery.subscriptionId === filter.subscriptionId) &&
+        (filter?.ruleId === undefined || delivery.ruleId === filter.ruleId),
+    )
+    .sort(
+      (left, right) =>
+        (state.deliverySequences[right.deliveryId] ?? 0) -
+          (state.deliverySequences[left.deliveryId] ?? 0) ||
         right.deliveryId.localeCompare(left.deliveryId),
     );
 }
@@ -387,7 +525,8 @@ export function selectSuppressedObservationDeliveries(
   }
   return rows.sort(
     (left, right) =>
-      right.updatedAt.localeCompare(left.updatedAt) ||
+      (state.deliverySequences[right.delivery.deliveryId] ?? 0) -
+        (state.deliverySequences[left.delivery.deliveryId] ?? 0) ||
       right.delivery.deliveryId.localeCompare(left.delivery.deliveryId),
   );
 }
@@ -401,6 +540,13 @@ export function selectSuppressedDeliveryBreakdown(
   },
 ): SuppressedDeliveryBreakdown {
   const suppressed = selectSuppressedObservationDeliveries(state, filter);
+  const withheldRulePaused = Object.values(state.deliveries).filter(
+    (delivery) =>
+      delivery.status === "withheld_rule_paused" &&
+      (filter?.channel === undefined || delivery.channel === filter.channel) &&
+      (filter?.subscriptionId === undefined || delivery.subscriptionId === filter.subscriptionId) &&
+      (filter?.ruleId === undefined || delivery.ruleId === filter.ruleId),
+  ).length;
   let suppressedOffline = 0;
   let suppressedQuota = 0;
   let suppressedUnauthorized = 0;
@@ -418,10 +564,11 @@ export function selectSuppressedDeliveryBreakdown(
     }
   }
   return {
+    withheldRulePaused,
     suppressedOffline,
     suppressedQuota,
     suppressedUnauthorized,
-    total: suppressed.length,
+    total: suppressed.length + withheldRulePaused,
   };
 }
 
@@ -449,14 +596,16 @@ export function selectObservationSubscriptionHealth(
       ruleCounts: {
         active: ruleSummary.active.length,
         paused: ruleSummary.paused.length,
+        awaitingApproval: ruleSummary.awaitingApproval.length,
         detached: ruleSummary.detached.length,
         total: ruleSummary.total,
       },
       deliveryCounts: {
         notificationView: deliveries.filter((d) => d.channel === "notification_view").length,
-        botWake: deliveries.filter((d) => d.channel === "bot_wake").length,
+        workerExecution: deliveries.filter((d) => d.channel === "worker_execution").length,
         deterministicExecution: deliveries.filter((d) => d.channel === "deterministic_execution")
           .length,
+        withheldRulePaused: suppressed.withheldRulePaused,
         suppressedOffline: suppressed.suppressedOffline,
         suppressedQuota: suppressed.suppressedQuota,
         suppressedUnauthorized: suppressed.suppressedUnauthorized,

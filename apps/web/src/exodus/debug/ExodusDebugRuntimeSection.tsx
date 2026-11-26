@@ -22,6 +22,11 @@ function TelemetryField({ label, value }: { readonly label: string; readonly val
   );
 }
 
+function formatBytesMiB(bytes: number | null): string {
+  if (bytes === null) return "unknown";
+  return `${Math.round(bytes / (1024 * 1024))} MiB`;
+}
+
 function CommandDispatchForm({
   controller,
   onInspectEvidence,
@@ -241,7 +246,7 @@ function RuntimeIdentitySection({
   readonly controller: ExodusDebugInspectorController;
   readonly onInspectEvidence: (candidate: DebugEvidenceCandidate) => void;
 }) {
-  const { telemetry } = controller;
+  const { telemetry, physicalResource } = controller;
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3">
       <h3 className="text-xs font-semibold text-foreground">Read-Only Runtime Telemetry</h3>
@@ -298,6 +303,28 @@ function RuntimeIdentitySection({
           }
         />
       </dl>
+
+      <div className="flex flex-col gap-1 border-t border-border/70 pt-2">
+        <span className="text-xs font-medium text-foreground">Physical Resources</span>
+        <dl className="flex flex-col gap-1">
+          <TelemetryField
+            label="Resource Status"
+            value={`${physicalResource.status} (${physicalResource.freshnessStatus})`}
+          />
+          <TelemetryField
+            label="Containment"
+            value={`${physicalResource.containment} / ${physicalResource.memoryDomain}`}
+          />
+          <TelemetryField
+            label="Headroom"
+            value={`${formatBytesMiB(physicalResource.limitingHeadroomBytes)} / ${formatBytesMiB(physicalResource.totalBytes)}`}
+          />
+          <TelemetryField
+            label="CPU / Processes"
+            value={`${physicalResource.cpuQuotaPercent === null ? "unbounded" : `${physicalResource.cpuQuotaPercent}% quota`} | ${physicalResource.trackedProcessCount} proc`}
+          />
+        </dl>
+      </div>
 
       {telemetry.roomDetail !== null ? (
         <div className="flex flex-col gap-1 border-t border-border/70 pt-2">

@@ -6137,11 +6137,32 @@ function makeHostMemorySnapshot(
   totalMemoryBytes = 16 * GiB,
 ): HostResourcesSnapshot {
   return {
+    epoch: "test-host-epoch",
+    revision: 1,
     sampledAt: 1,
+    freshness: {
+      status: "fresh",
+      maxStalenessMs: 6_000,
+    },
+    measurementScope: {
+      containment: "host_only",
+      cgroupPath: null,
+      memoryDomain: "host_mem_available",
+    },
+    provenance: {
+      cpuUtilization: "os_sysinfo",
+      cpuCount: "os_sysinfo",
+      availableMemoryBytes: "os_sysinfo",
+      totalMemoryBytes: "os_sysinfo",
+      cgroupHeadroom: "unknown",
+    },
     cpuUtilization: 0.1,
     cpuCount: 4,
     availableMemoryBytes,
     totalMemoryBytes,
+    limitingHeadroomBytes: availableMemoryBytes,
+    swapFreeBytes: null,
+    cpuQuotaPercent: null,
   };
 }
 

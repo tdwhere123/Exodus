@@ -1,38 +1,53 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId } from "@exodus/contracts";
+import { EventId, ProjectId } from "@exodus/contracts";
 import {
+  AutomationGrant,
+  AutomationGrantId,
   BotId,
   ConversationId,
   EntityVersion,
   ObservationCorrelation,
   ObservationCorrelationId,
+  ObservationCoverageInterval,
   ObservationCursor,
   ObservationDelivery,
   ObservationDeliveryId,
   ObservationEvent,
   ObservationEventId,
+  ObservationProjectionStreamItem,
   ObservationRule,
   ObservationRuleId,
   ObservationSubscription,
   ObservationSubscriptionId,
+  ProjectionCursor,
+  RequestId,
   Revision,
   RoomId,
+  SourceDisclosureGrant,
+  SourceDisclosureId,
   SourceId,
 } from "@exodus/contracts/exodus";
 import * as Schema from "effect/Schema";
 
 import {
+  applyObservationProjectionStreamItem,
   applyObservationProjectionUpdate,
   buildObservationNotificationFeed,
   classifyObservationRuleLifecycle,
   classifySuppressedDelivery,
+  coverageIntervalKey,
   emptyObservationProjectionState,
+  foldObservationProjectionStream,
   foldObservationProjectionUpdates,
   isBotlessSubscription,
   isProjectScopedSubscription,
+  selectAutomationGrants,
+  selectAwaitingApprovalRules,
   selectBotlessSubscriptions,
   selectCorrelatedEventsForTarget,
   selectCorrelationsForEvent,
+  selectCoverageIntervalsForSubscription,
+  selectDisclosureGrants,
   selectObservationCursorHealth,
   selectObservationDeliveriesByChannel,
   selectObservationRules,
@@ -44,15 +59,20 @@ import {
   selectSubscriptionsWithHistoryGap,
   selectSuppressedDeliveryBreakdown,
   selectSuppressedObservationDeliveries,
+  selectWithheldRulePausedDeliveries,
   type ObservationProjectionState,
 } from "../index.ts";
 
 const decodeSubscription = Schema.decodeUnknownSync(ObservationSubscription);
 const decodeCursor = Schema.decodeUnknownSync(ObservationCursor);
+const decodeInterval = Schema.decodeUnknownSync(ObservationCoverageInterval);
 const decodeEvent = Schema.decodeUnknownSync(ObservationEvent);
 const decodeCorrelation = Schema.decodeUnknownSync(ObservationCorrelation);
 const decodeRule = Schema.decodeUnknownSync(ObservationRule);
 const decodeDelivery = Schema.decodeUnknownSync(ObservationDelivery);
+const decodeGrant = Schema.decodeUnknownSync(AutomationGrant);
+const decodeDisclosure = Schema.decodeUnknownSync(SourceDisclosureGrant);
+const decodeStreamItem = Schema.decodeUnknownSync(ObservationProjectionStreamItem);
 
 const t0 = "2026-11-26T00:00:00.000Z";
 const t1 = "2026-11-26T00:01:00.000Z";
@@ -65,6 +85,45 @@ const botMain = BotId.make("bot:main");
 const botHelper = BotId.make("bot:helper");
 const convMain = ConversationId.make("conversation:main");
 const roomAlpha = RoomId.make("room:alpha");
+const grantAlphaId = AutomationGrantId.make("grant:alpha");
+const disclosureId = SourceDisclosureId.make("disclosure:alpha");
+const grantRequestId = RequestId.make("req:grant-1");
+
+const grantAlpha = decodeGrant({
+  grantId: grantAlphaId,
+  botId: botMain,
+  projectId: projectAlpha,
+  ceiling: {
+    schemaVersion: 1,
+    sourceSelectors: [{ ownerKind: "project", projectId: projectAlpha }],
+    triggers: ["webhook"],
+    allowedActions: [
+      {
+        schemaVersion: 1,
+        executorKind: "bot_worker",
+        toolIds: [],
+        audience: { kind: "project", projectId: projectAlpha },
+      },
+    ],
+    allowedToolIds: [],
+    runtimeCeiling: { maxToolCalls: 8, allowNetwork: false, allowShell: false },
+    allowedAudiences: [{ kind: "project", projectId: projectAlpha }],
+    minIntervalMs: 0,
+    quotaWindowMs: 60_000,
+    maxRunsPerWindow: 5,
+    maxCostUnitsPerWindow: null,
+    maxConcurrency: 1,
+    maxDepth: 1,
+    maxFanOut: 1,
+    allowWebhook: true,
+    allowOfflineCatchup: true,
+  },
+  revision: Revision.make(1),
+  revokedAt: null,
+  commandRequestId: grantRequestId,
+  createdAt: t0,
+  updatedAt: t0,
+});
 
 const botlessPersonalSub = decodeSubscription({
   subscriptionId: ObservationSubscriptionId.make("sub:personal"),
@@ -138,6 +197,21 @@ const botPrivateSub = decodeSubscription({
   updatedAt: t1,
 });
 
+const disclosurePersonal = decodeDisclosure({
+  disclosureId,
+  targetBotId: botMain,
+  ruleId: null,
+  sourceId: null,
+  sourceRevision: null,
+  subscriptionId: botlessPersonalSub.subscriptionId,
+  expiresAt: null,
+  revokedAt: null,
+  revision: Revision.make(1),
+  commandRequestId: grantRequestId,
+  createdAt: t0,
+  updatedAt: t0,
+});
+
 const fullCursor = decodeCursor({
   subscriptionId: botlessPersonalSub.subscriptionId,
   cursorValue: "cursor:t1",
@@ -169,6 +243,28 @@ const snapshotCursor = decodeCursor({
   gapReason: null,
   lastSyncAt: t1,
   version: EntityVersion.make(1),
+});
+
+const preservedGapInterval = decodeInterval({
+  subscriptionId: botExclusiveSub.subscriptionId,
+  cursorVersion: Revision.make(1),
+  intervalOrdinal: 0,
+  coverageMode: "history_gap",
+  coveredFromAt: null,
+  coveredThroughAt: null,
+  gapReason: "Relay downtime caused prior snapshot gap",
+  createdAt: t0,
+});
+
+const latestSnapshotInterval = decodeInterval({
+  subscriptionId: botExclusiveSub.subscriptionId,
+  cursorVersion: Revision.make(1),
+  intervalOrdinal: 1,
+  coverageMode: "latest_snapshot",
+  coveredFromAt: t1,
+  coveredThroughAt: t1,
+  gapReason: null,
+  createdAt: t1,
 });
 
 const secretWebhookPayload = {
@@ -218,14 +314,37 @@ const conversationCorrelation = decodeCorrelation({
   createdAt: t2,
 });
 
+const workflowAction = {
+  schemaVersion: 1 as const,
+  executorKind: "deterministic_workflow" as const,
+  subject: "CI triage workflow",
+  params: { branch: "main" },
+  toolIds: [],
+  audience: { kind: "project" as const, projectId: projectAlpha },
+};
+
+const workerAction = {
+  schemaVersion: 1 as const,
+  executorKind: "bot_worker" as const,
+  subject: "Inspect CI failure",
+  params: { repo: "alpha" },
+  toolIds: [],
+  audience: { kind: "project" as const, projectId: projectAlpha },
+};
+
 const activeWorkflowRule = decodeRule({
   ruleId: ObservationRuleId.make("rule:workflow-active"),
   subscriptionId: botlessProjectSub.subscriptionId,
   executorKind: "deterministic_workflow",
   responsibleBotId: null,
-  targetConversationId: null,
   targetProjectId: projectAlpha,
   workflowName: "ci-triage-workflow",
+  creatorKind: "user",
+  grantId: null,
+  grantRevision: null,
+  action: workflowAction,
+  pendingProposal: null,
+  resumeAfterSequence: null,
   coalesceWindowMs: 5_000,
   offlineCatchupEnabled: false,
   maxWakesPerWindow: 5,
@@ -239,11 +358,16 @@ const activeWorkflowRule = decodeRule({
 const pausedBotRule = decodeRule({
   ruleId: ObservationRuleId.make("rule:bot-paused"),
   subscriptionId: botlessProjectSub.subscriptionId,
-  executorKind: "bot_conversation",
+  executorKind: "bot_worker",
   responsibleBotId: botMain,
-  targetConversationId: convMain,
   targetProjectId: projectAlpha,
   workflowName: null,
+  creatorKind: "user",
+  grantId: grantAlphaId,
+  grantRevision: Revision.make(1),
+  action: workerAction,
+  pendingProposal: null,
+  resumeAfterSequence: 5,
   coalesceWindowMs: 1_000,
   offlineCatchupEnabled: true,
   maxWakesPerWindow: 2,
@@ -254,14 +378,49 @@ const pausedBotRule = decodeRule({
   updatedAt: t1,
 });
 
+const awaitingApprovalRule = decodeRule({
+  ruleId: ObservationRuleId.make("rule:bot-approval"),
+  subscriptionId: botlessProjectSub.subscriptionId,
+  executorKind: "bot_worker",
+  responsibleBotId: botHelper,
+  targetProjectId: projectAlpha,
+  workflowName: null,
+  creatorKind: "bot",
+  grantId: null,
+  grantRevision: null,
+  action: workerAction,
+  pendingProposal: {
+    schemaVersion: 1,
+    proposalDigest: "sha256:proposal",
+    expectedRuleVersion: EntityVersion.make(1),
+    expectedGrantRevision: null,
+    requestId: grantRequestId,
+    proposedAction: workerAction,
+  },
+  resumeAfterSequence: null,
+  coalesceWindowMs: 0,
+  offlineCatchupEnabled: false,
+  maxWakesPerWindow: 1,
+  quotaWindowMs: 60_000,
+  status: "awaiting_approval",
+  version: EntityVersion.make(1),
+  createdAt: t0,
+  updatedAt: t1,
+});
+
 const unboundBotRule = decodeRule({
   ruleId: ObservationRuleId.make("rule:bot-unbound"),
   subscriptionId: botlessProjectSub.subscriptionId,
   executorKind: "bot_worker",
   responsibleBotId: botHelper,
-  targetConversationId: null,
   targetProjectId: projectAlpha,
   workflowName: null,
+  creatorKind: "user",
+  grantId: null,
+  grantRevision: null,
+  action: workerAction,
+  pendingProposal: null,
+  resumeAfterSequence: null,
   coalesceWindowMs: 0,
   offlineCatchupEnabled: false,
   maxWakesPerWindow: 1,
@@ -275,11 +434,16 @@ const unboundBotRule = decodeRule({
 const revokedBotRule = decodeRule({
   ruleId: ObservationRuleId.make("rule:bot-revoked"),
   subscriptionId: botExclusiveSub.subscriptionId,
-  executorKind: "bot_conversation",
+  executorKind: "bot_worker",
   responsibleBotId: botMain,
-  targetConversationId: convMain,
   targetProjectId: projectAlpha,
   workflowName: null,
+  creatorKind: "user",
+  grantId: null,
+  grantRevision: null,
+  action: workerAction,
+  pendingProposal: null,
+  resumeAfterSequence: null,
   coalesceWindowMs: 0,
   offlineCatchupEnabled: false,
   maxWakesPerWindow: 1,
@@ -294,10 +458,18 @@ const personalNotificationDelivery = decodeDelivery({
   deliveryId: ObservationDeliveryId.make("del:notif-personal"),
   subscriptionId: botlessPersonalSub.subscriptionId,
   ruleId: null,
+  ruleVersion: null,
   channel: "notification_view",
+  grantId: null,
+  grantRevision: null,
   coalesceKey: "tick:t1",
   eventIds: [personalEvent.eventId],
   sourceRefs: [personalEvent.sourceRef],
+  sealedAction: null,
+  timingGeneration: null,
+  dueMonoMs: null,
+  claimGeneration: null,
+  claimedMonoMs: null,
   status: "pending",
   executionRef: null,
   reason: null,
@@ -309,13 +481,44 @@ const projectNotificationDelivery = decodeDelivery({
   deliveryId: ObservationDeliveryId.make("del:notif-project"),
   subscriptionId: botlessProjectSub.subscriptionId,
   ruleId: null,
+  ruleVersion: null,
   channel: "notification_view",
+  grantId: null,
+  grantRevision: null,
   coalesceKey: "webhook:delivery-2",
   eventIds: [projectEvent.eventId],
   sourceRefs: [projectEvent.sourceRef],
+  sealedAction: null,
+  timingGeneration: null,
+  dueMonoMs: null,
+  claimGeneration: null,
+  claimedMonoMs: null,
   status: "delivered",
   executionRef: null,
   reason: null,
+  createdAt: t2,
+  updatedAt: t2,
+});
+
+const withheldPausedDelivery = decodeDelivery({
+  deliveryId: ObservationDeliveryId.make("del:exec-withheld"),
+  subscriptionId: botlessProjectSub.subscriptionId,
+  ruleId: pausedBotRule.ruleId,
+  ruleVersion: EntityVersion.make(1),
+  channel: "worker_execution",
+  grantId: grantAlphaId,
+  grantRevision: Revision.make(1),
+  coalesceKey: "paused-batch-1",
+  eventIds: [projectEvent.eventId],
+  sourceRefs: [projectEvent.sourceRef],
+  sealedAction: null,
+  timingGeneration: null,
+  dueMonoMs: null,
+  claimGeneration: null,
+  claimedMonoMs: null,
+  status: "withheld_rule_paused",
+  executionRef: null,
+  reason: "Automation rule paused by human",
   createdAt: t2,
   updatedAt: t2,
 });
@@ -324,10 +527,18 @@ const offlineSuppressedDelivery = decodeDelivery({
   deliveryId: ObservationDeliveryId.make("del:wake-offline"),
   subscriptionId: botlessProjectSub.subscriptionId,
   ruleId: pausedBotRule.ruleId,
-  channel: "bot_wake",
+  ruleVersion: EntityVersion.make(1),
+  channel: "worker_execution",
+  grantId: grantAlphaId,
+  grantRevision: Revision.make(1),
   coalesceKey: "offline-batch-1",
   eventIds: [projectEvent.eventId],
   sourceRefs: [projectEvent.sourceRef],
+  sealedAction: null,
+  timingGeneration: null,
+  dueMonoMs: null,
+  claimGeneration: null,
+  claimedMonoMs: null,
   status: "suppressed_offline",
   executionRef: null,
   reason: "Offline catch-up is disabled",
@@ -339,10 +550,18 @@ const quotaSuppressedDelivery = decodeDelivery({
   deliveryId: ObservationDeliveryId.make("del:wake-quota"),
   subscriptionId: botlessProjectSub.subscriptionId,
   ruleId: pausedBotRule.ruleId,
-  channel: "bot_wake",
+  ruleVersion: EntityVersion.make(1),
+  channel: "worker_execution",
+  grantId: grantAlphaId,
+  grantRevision: Revision.make(1),
   coalesceKey: "quota-burst-1",
   eventIds: [projectEvent.eventId],
   sourceRefs: [projectEvent.sourceRef],
+  sealedAction: null,
+  timingGeneration: null,
+  dueMonoMs: null,
+  claimGeneration: null,
+  claimedMonoMs: null,
   status: "suppressed_quota",
   executionRef: null,
   reason: "Rule wake quota exhausted",
@@ -354,10 +573,18 @@ const unauthorizedSuppressedDelivery = decodeDelivery({
   deliveryId: ObservationDeliveryId.make("del:exec-unauth"),
   subscriptionId: botlessProjectSub.subscriptionId,
   ruleId: activeWorkflowRule.ruleId,
+  ruleVersion: EntityVersion.make(1),
   channel: "deterministic_execution",
+  grantId: null,
+  grantRevision: null,
   coalesceKey: "wf-1",
   eventIds: [projectEvent.eventId],
   sourceRefs: [projectEvent.sourceRef],
+  sealedAction: null,
+  timingGeneration: null,
+  dueMonoMs: null,
+  claimGeneration: null,
+  claimedMonoMs: null,
   status: "denied_auth",
   executionRef: null,
   reason: "Project authorization revoked",
@@ -369,24 +596,35 @@ function buildSampleState(): ObservationProjectionState {
   return applyObservationProjectionUpdate(emptyObservationProjectionState, {
     kind: "snapshot",
     snapshot: {
+      cursor: ProjectionCursor.make({ streamId: "exodus_observation", sequence: 10 }),
       subscriptions: [botlessPersonalSub, botlessProjectSub, botExclusiveSub, botPrivateSub],
       cursors: [fullCursor, gapCursor, snapshotCursor],
+      coverageIntervals: [preservedGapInterval, latestSnapshotInterval],
       events: [personalEvent, projectEvent],
       correlations: [roomCorrelation, conversationCorrelation],
-      rules: [activeWorkflowRule, pausedBotRule, unboundBotRule, revokedBotRule],
+      rules: [
+        activeWorkflowRule,
+        pausedBotRule,
+        awaitingApprovalRule,
+        unboundBotRule,
+        revokedBotRule,
+      ],
       deliveries: [
         personalNotificationDelivery,
         projectNotificationDelivery,
+        withheldPausedDelivery,
         offlineSuppressedDelivery,
         quotaSuppressedDelivery,
         unauthorizedSuppressedDelivery,
       ],
+      automationGrants: [grantAlpha],
+      disclosureGrants: [disclosurePersonal],
     },
   });
 }
 
 describe("client-runtime observation projections and selectors", () => {
-  it("separates botless vs project-scoped subscriptions and surfaces tri-state cursor health without conflation", () => {
+  it("separates botless vs project-scoped subscriptions and preserves history_gap intervals alongside latest_snapshot", () => {
     const state = buildSampleState();
 
     expect(isBotlessSubscription(botlessPersonalSub)).toBe(true);
@@ -429,11 +667,15 @@ describe("client-runtime observation projections and selectors", () => {
     });
     expect(selectObservationCursorHealth(state, botExclusiveSub.subscriptionId)).toMatchObject({
       coverageMode: "latest_snapshot",
-      hasHistoryGap: false,
-      gapReason: null,
+      hasHistoryGap: true,
+      gapReason: "Relay downtime caused prior snapshot gap",
       isFullCatchup: false,
       isLatestSnapshotOnly: true,
     });
+    expect(selectCoverageIntervalsForSubscription(state, botExclusiveSub.subscriptionId)).toEqual([
+      preservedGapInterval,
+      latestSnapshotInterval,
+    ]);
     expect(selectObservationCursorHealth(state, botPrivateSub.subscriptionId)).toMatchObject({
       coverageMode: "uninitialized",
       hasHistoryGap: false,
@@ -449,10 +691,144 @@ describe("client-runtime observation projections and selectors", () => {
         cursor: gapCursor,
         gapReason: "Upstream webhook backlog truncated past 100 events",
       },
+      {
+        subscription: botExclusiveSub,
+        cursor: snapshotCursor,
+        gapReason: "Relay downtime caused prior snapshot gap",
+      },
     ]);
   });
 
-  it("ignores stale versioned updates and out-of-order delivery updates without mutating prior state", () => {
+  it("folds ObservationProjectionStreamItem with cursor sequence ordering, explicit removals, grants, and resnapshot", () => {
+    const page0 = decodeStreamItem({
+      kind: "snapshot",
+      page: 0,
+      last: false,
+      snapshot: {
+        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 10 }),
+        subscriptions: [botlessProjectSub],
+        cursors: [gapCursor],
+        coverageIntervals: [preservedGapInterval],
+      },
+    });
+    const page1 = decodeStreamItem({
+      kind: "snapshot",
+      page: 1,
+      last: true,
+      snapshot: {
+        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 10 }),
+        rules: [awaitingApprovalRule],
+        deliveries: [quotaSuppressedDelivery],
+        automationGrants: [grantAlpha],
+        disclosureGrants: [disclosurePersonal],
+      },
+    });
+    const staleCursorDelta = decodeStreamItem({
+      kind: "delta",
+      delta: {
+        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 10 }),
+        eventId: EventId.make("evt-stale"),
+        requestId: null,
+        occurredAt: t3,
+        change: {
+          kind: "upsert",
+          entity: {
+            entity: "delivery",
+            value: { ...quotaSuppressedDelivery, status: "pending", reason: null },
+          },
+        },
+      },
+    });
+    // Higher sequence delivery update wins even if civil updatedAt is earlier (monotonic cursor authority).
+    const sequenceWinsDelta = decodeStreamItem({
+      kind: "delta",
+      delta: {
+        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 11 }),
+        eventId: EventId.make("evt-win"),
+        requestId: null,
+        occurredAt: t0,
+        change: {
+          kind: "upsert",
+          entity: {
+            entity: "delivery",
+            value: {
+              ...quotaSuppressedDelivery,
+              status: "admitted",
+              reason: null,
+              updatedAt: t0,
+            },
+          },
+        },
+      },
+    });
+    const removeInterval = decodeStreamItem({
+      kind: "delta",
+      delta: {
+        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 12 }),
+        eventId: EventId.make("evt-rem-int"),
+        requestId: null,
+        occurredAt: t3,
+        change: {
+          kind: "remove",
+          key: {
+            entity: "coverage_interval",
+            subscriptionId: botExclusiveSub.subscriptionId,
+            cursorVersion: Revision.make(1),
+            intervalOrdinal: 0,
+          },
+          version: 1,
+        },
+      },
+    });
+    const removeGrant = decodeStreamItem({
+      kind: "delta",
+      delta: {
+        cursor: ProjectionCursor.make({ streamId: "obs-stream", sequence: 13 }),
+        eventId: EventId.make("evt-rem-grant"),
+        requestId: null,
+        occurredAt: t3,
+        change: {
+          kind: "remove",
+          key: { entity: "automation_grant", grantId: grantAlphaId },
+          version: 2,
+        },
+      },
+    });
+
+    const folded = foldObservationProjectionStream([
+      page0,
+      page1,
+      staleCursorDelta,
+      sequenceWinsDelta,
+      removeInterval,
+      removeGrant,
+    ]);
+    expect(folded.resync).toBeNull();
+    expect(folded.cursor?.sequence).toBe(13);
+    expect(folded.deliveries[quotaSuppressedDelivery.deliveryId]?.status).toBe("admitted");
+    expect(
+      folded.coverageIntervals[
+        coverageIntervalKey(botExclusiveSub.subscriptionId, 1, 0)
+      ],
+    ).toBeUndefined();
+    expect(selectAutomationGrants(folded)).toEqual([]);
+    expect(selectAwaitingApprovalRules(folded)).toEqual([awaitingApprovalRule]);
+    expect(selectDisclosureGrants(folded)).toEqual([disclosurePersonal]);
+
+    const resynced = applyObservationProjectionStreamItem(folded, {
+      kind: "snapshot_required",
+      reason: "cursor_expired",
+    });
+    expect(resynced.resync).toEqual({ reason: "cursor_expired" });
+
+    const invalid = applyObservationProjectionStreamItem(folded, {
+      kind: "delta",
+      delta: { cursor: { streamId: "", sequence: -1 } },
+    } as never);
+    expect(invalid.resync).toEqual({ reason: "gap" });
+  });
+
+  it("ignores stale versioned updates without mutating prior state", () => {
     const initial = buildSampleState();
     const staleCursor = decodeCursor({
       ...fullCursor,
@@ -466,17 +842,10 @@ describe("client-runtime observation projections and selectors", () => {
       gapReason: "Relay offline past retention window",
       version: EntityVersion.make(3),
     });
-    const staleDelivery = {
-      ...quotaSuppressedDelivery,
-      status: "pending" as const,
-      reason: null,
-      updatedAt: t1,
-    };
 
     const next = foldObservationProjectionUpdates(
       [
         { kind: "upsert_cursor", cursor: staleCursor },
-        { kind: "upsert_delivery", delivery: staleDelivery },
         { kind: "upsert_cursor", cursor: newerGapCursor },
       ],
       initial,
@@ -490,11 +859,6 @@ describe("client-runtime observation projections and selectors", () => {
       hasHistoryGap: true,
       gapReason: "Relay offline past retention window",
     });
-    expect(
-      selectObservationDeliveriesByChannel(next, "bot_wake").find(
-        (delivery) => delivery.deliveryId === quotaSuppressedDelivery.deliveryId,
-      )?.status,
-    ).toBe("suppressed_quota");
   });
 
   it("exposes recent events and non-authorizing correlation hints without payload leakage or conversation side effects", () => {
@@ -538,31 +902,35 @@ describe("client-runtime observation projections and selectors", () => {
     expect(JSON.stringify(convHints)).not.toContain("RAW_WEBHOOK_BODY_SECRET_DO_NOT_LEAK");
   });
 
-  it("classifies rule status (active, paused, detached) and suppressed deliveries across all channels", () => {
+  it("classifies rule lifecycles (incl. awaiting_approval) and withheld/suppressed deliveries across channels", () => {
     const state = buildSampleState();
 
     expect(classifyObservationRuleLifecycle("active")).toBe("active");
     expect(classifyObservationRuleLifecycle("paused")).toBe("paused");
+    expect(classifyObservationRuleLifecycle("awaiting_approval")).toBe("awaiting_approval");
     expect(classifyObservationRuleLifecycle("unbound")).toBe("detached");
     expect(classifyObservationRuleLifecycle("revoked")).toBe("detached");
 
     expect(selectObservationRules(state, { status: "active" })).toEqual([activeWorkflowRule]);
     expect(selectObservationRules(state, { status: "paused" })).toEqual([pausedBotRule]);
+    expect(selectAwaitingApprovalRules(state)).toEqual([awaitingApprovalRule]);
     expect(
       selectObservationRules(state, { status: "detached" }).map((rule) => rule.ruleId),
     ).toEqual([unboundBotRule.ruleId, revokedBotRule.ruleId]);
 
     const summary = selectObservationRuleStatusSummary(state);
-    expect(summary.total).toBe(4);
+    expect(summary.total).toBe(5);
     expect(summary.active).toHaveLength(1);
     expect(summary.paused).toHaveLength(1);
+    expect(summary.awaitingApproval).toHaveLength(1);
     expect(summary.detached).toHaveLength(2);
     expect(summary.unbound).toEqual([unboundBotRule]);
     expect(summary.revoked).toEqual([revokedBotRule]);
 
     expect(selectObservationDeliveriesByChannel(state, "notification_view")).toHaveLength(2);
-    expect(selectObservationDeliveriesByChannel(state, "bot_wake")).toHaveLength(2);
+    expect(selectObservationDeliveriesByChannel(state, "worker_execution")).toHaveLength(3);
     expect(selectObservationDeliveriesByChannel(state, "deterministic_execution")).toHaveLength(1);
+    expect(selectWithheldRulePausedDeliveries(state)).toEqual([withheldPausedDelivery]);
 
     expect(classifySuppressedDelivery("suppressed_offline")).toBe("suppressed_offline");
     expect(classifySuppressedDelivery("suppressed_quota")).toBe("suppressed_quota");
@@ -570,10 +938,11 @@ describe("client-runtime observation projections and selectors", () => {
     expect(classifySuppressedDelivery("delivered")).toBeNull();
 
     expect(selectSuppressedDeliveryBreakdown(state)).toEqual({
+      withheldRulePaused: 1,
       suppressedOffline: 1,
       suppressedQuota: 1,
       suppressedUnauthorized: 1,
-      total: 3,
+      total: 4,
     });
     expect(
       selectSuppressedObservationDeliveries(state, { kind: "suppressed_unauthorized" }),
@@ -592,11 +961,12 @@ describe("client-runtime observation projections and selectors", () => {
     ).toMatchObject({
       isBotless: true,
       isProjectScoped: true,
-      ruleCounts: { active: 1, paused: 1, detached: 1, total: 3 },
+      ruleCounts: { active: 1, paused: 1, awaitingApproval: 1, detached: 1, total: 4 },
       deliveryCounts: {
         notificationView: 1,
-        botWake: 2,
+        workerExecution: 3,
         deterministicExecution: 1,
+        withheldRulePaused: 1,
         suppressedOffline: 1,
         suppressedQuota: 1,
         suppressedUnauthorized: 1,
@@ -604,7 +974,7 @@ describe("client-runtime observation projections and selectors", () => {
     });
   });
 
-  it("builds zero-wake notification feeds carrying sourceRef and deep-link metadata without raw event payloads", () => {
+  it("builds zero-wake notification feeds carrying sourceRef, coverage gap flags, and deep-link metadata", () => {
     const state = buildSampleState();
     const feed = buildObservationNotificationFeed(state);
 
@@ -618,6 +988,8 @@ describe("client-runtime observation projections and selectors", () => {
       occurredAt: projectEvent.occurredAt,
       updatedAt: projectNotificationDelivery.updatedAt,
       coverageMode: "history_gap",
+      hasHistoryGap: true,
+      gapReason: "Upstream webhook backlog truncated past 100 events",
       primarySourceRef: projectEvent.sourceRef,
       sourceRefs: [projectEvent.sourceRef],
       eventIds: [projectEvent.eventId],
@@ -638,6 +1010,8 @@ describe("client-runtime observation projections and selectors", () => {
       subscriptionId: botlessPersonalSub.subscriptionId,
       status: "pending",
       coverageMode: "full_catchup",
+      hasHistoryGap: false,
+      gapReason: null,
       primarySourceRef: personalEvent.sourceRef,
       deepLink: {
         target: { kind: "source", sourceId: personalEvent.sourceRef.sourceId },

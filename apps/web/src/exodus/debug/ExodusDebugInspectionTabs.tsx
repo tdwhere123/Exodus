@@ -83,6 +83,15 @@ export function ExodusDebugObservationTab({
           history_gap: {health.coverageCounts.historyGap}
         </Badge>
         <Badge size="sm" variant="outline">
+          withheld paused: {health.suppressed.withheldRulePaused}
+        </Badge>
+        <Badge size="sm" variant="outline">
+          awaiting approval: {health.awaitingApprovalRuleCount}
+        </Badge>
+        <Badge size="sm" variant="outline">
+          grants: {health.activeAutomationGrantCount} auto / {health.activeDisclosureGrantCount} disc
+        </Badge>
+        <Badge size="sm" variant="outline">
           suppressed offline: {health.suppressed.suppressedOffline}
         </Badge>
         <Badge size="sm" variant="outline">
@@ -118,6 +127,9 @@ export function ExodusDebugObservationTab({
               </div>
               <div className="font-mono text-muted-foreground">
                 cursor sync: {row.cursorHealth.lastSyncAt ?? "never"}
+                {row.cursorHealth.coverageIntervals.length > 0
+                  ? ` | intervals: ${row.cursorHealth.coverageIntervals.length}`
+                  : ""}
                 {row.cursorHealth.gapReason ? ` | gap: ${row.cursorHealth.gapReason}` : ""}
               </div>
             </div>

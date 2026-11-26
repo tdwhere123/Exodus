@@ -48,7 +48,7 @@ function statusBadgeVariant(status: DebugInspectorStatus): "success" | "warning"
 
 function summarizeObservationText(controller: ExodusDebugInspectorController): string {
   const { health } = controller.observation;
-  return `obs ${health.subscriptions.length} (c:${health.coverageCounts.complete} p:${health.coverageCounts.partial} gap:${health.coverageCounts.historyGap} off:${health.suppressed.suppressedOffline} q:${health.suppressed.suppressedQuota})`;
+  return `obs ${health.subscriptions.length} (c:${health.coverageCounts.complete} p:${health.coverageCounts.partial} gap:${health.coverageCounts.historyGap} paused:${health.suppressed.withheldRulePaused} off:${health.suppressed.suppressedOffline} q:${health.suppressed.suppressedQuota})`;
 }
 
 export function ExodusDebugBar({
@@ -283,6 +283,11 @@ export function ExodusDebugBar({
 
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
               <span>{summarizeObservationText(controller)}</span>
+              <span>|</span>
+              <span>
+                res: {controller.physicalResource.status} (
+                {controller.physicalResource.containment})
+              </span>
               <span>|</span>
               <span>
                 bind: {telemetry.mainBinding?.bindingId ?? "none"} (
