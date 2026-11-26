@@ -1,8 +1,8 @@
 # B11 — 生命周期、屏障与恢复收敛
 
-| 状态    | 依赖        | 实现                                                       | 评审                                    |
-| ------- | ----------- | ---------------------------------------------------------- | --------------------------------------- |
-| planned | B5–B10, B12 | AGY2 Gemini 4 Hydrogen xhigh + GPT-6.2 Sol high → Sol 收口 | 单评审一轮（Astra，屏障与恢复红线快检） |
+| 状态 | 依赖        | 实现                                       | 评审                             |
+| ---- | ----------- | ------------------------------------------ | -------------------------------- |
+| done | B5–B10, B12 | AGY1 Hydrogen + Sol（五片 + 6 项红线修复） | Astra 单评审一轮 + 6 P1 实测收口 |
 
 **规范**：[architecture §11](../../specs/architecture.md#11-停止恢复与生命周期)、[architecture §4](../../specs/architecture.md#4-状态域与环境观察六分离)、[conversations §1](../../specs/conversations.md#1-bot-与创建)；产品决定 D27、D28。
 
@@ -53,4 +53,12 @@
 
 ## 完成记录
 
-（待填写）
+- **合流与收口提交**：`a4e31bd7`（含 `B11a1` `ee1bcbc8`、`B11b1` `6da1bdf3`、`B11a2` `f053fcfd`、`B11b2` `aeb17df0`、`B11c` `00fd0604` 及 Astra 单评审一轮红线快检全部 6 项 P1 + 1 项 P2 实测收口）。
+- **核心落地**：
+  - `012_ExodusLifecycleAndCleanup.ts`（`exodus_bot_deletion_jobs`、`exodus_bot_deletion_steps`）、`packages/contracts/src/exodus/lifecycle/`、`apps/server/src/exodus/lifecycle/`、`packages/client-runtime/src/exodus/lifecycle/`：原子归档影响检查（Room Coordinator、未完结 `WorkItem`、待处理 `RecipientDelivery`、主 Bot 继任；唯一活跃主 Bot 无阻塞归档退回首次创建引导态）、归档屏障即时阻断与静默暂停专属订阅/规则（共享观察不断）、安全恢复绝不夺回主 Bot/Coordinator 或重开规则、单事务不可逆永久删除屏障（同步取消未启动工作与待派发效果、保留在途派发走未知对账）及 8 步幂等断点续清（调用 `B4` 人格清理、`B10` 富内容/HTML 附件清理、`B12` 观察规则清理，清 Room 执行快照以释放人格引用、严格按 `baseDir/pi/agent/sessions` 与 `stateDir` 规范边界清理 Pi 会话与头像，保留 Room 墓碑、`PRAGMA foreign_key_check` 为空、零误伤共享观察/他 Bot/外部用户项目文件）。
+  - `apps/server/src/exodus/recovery/`、`ProviderRuntimeRecoveryService.ts`、`EffectOutbox.ts`、`serverRuntimeStartup.ts`、`server.ts`、`runtimeLayer.ts`、`WorkReconciler.ts`、`ScheduledTaskService.ts`、`PullRequest{Sync,Watch}Reactor.ts`、`WorkflowRuntime.ts`、`ProviderContinuationService.ts`、`IdleCompactionService.ts`、`packages/client-runtime/src/exodus/recovery/`：严格 5 步启动顺序（Step ① 装载持久屏障并仅取消非清理类被阻断效果，放行 `scheduled-tasks.cleanup` 等幂等收尾效果；`EffectWorker`、`WorkReconciler`、`Scheduler`、PR Reactors、`WorkflowRuntime`、`ProviderContinuationService`、`IdleCompactionService` 全部门控于屏障之后；Step ② 对账原生会话/回执、使临时进程内审批及受阻线程请求失效为 `expired` 同时保留非受阻持久 `user_input` 提问转 `message`、恢复三态观察游标并默认零离线唤醒且对账 `unknown` 唤醒回执；Step ③ Room/Work/未完结删除任务断点续清；Step ④ 不盲目重发 `unknown` Exodus 效应；Step ⑤ 客户端先拉快照再续流）。
+  - `apps/server/src/orchestration-v2/sessions/{idleSessionPool,ProviderSessionManager}.ts`：本机温热空闲 Pi 上限（默认 4）、Worker 与观察规则更短空闲 TTL、`HostResources` 低内存 LRU 优先淘汰非待压缩空闲会话（仅极端低内存才跳过可选压缩，绝不中断活跃 Run 或进行中 `B6` 空闲压缩）。
+- **协调者分层快门禁验证（`a4e31bd7`，空 `HOME` 隔离 + 固定 Pi `1.6.0`）**：
+  - 全部 23 个生命周期/恢复/工作/会话/启动/outbox/接纳与真实 Pi 测试文件 **207/207** 通过（含 `lifecycleRecovery.integration.test.ts`、`workerExecution.integration.test.ts`、`piIdleCompaction.integration.test.ts`、`CommandAdmission.test.ts`、`ProviderSessionManager.test.ts` 81/81、`idleSessionPool.test.ts`、`permanentDeletion.test.ts`、`archiveLifecycle.test.ts`、`recovery.test.ts`）。
+  - `pnpm typecheck` **28/28** 通过；`pnpm lint` **0 errors**（6,999 文件）；`pnpm check:structure` **PASS**（7,008 文件 / 28 包，`errors=0 staleRatchets=0`）；`pnpm run knip:check` **3/3**（0 issues）。
+  - 正式关闭 **S26、S29、S30**。
