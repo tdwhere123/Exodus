@@ -69,7 +69,10 @@ const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
 const decodeCursor = Schema.decodeUnknownSync(ProjectionCursor);
 const decodeSkillConfig = Schema.decodeUnknownSync(BotSkillConfig);
 
-const readyProvider = (skills: ServerProvider["skills"] = []): ServerProvider => ({
+const readyProvider = (
+  skills: ServerProvider["skills"] = [],
+  workspaceSnapshots?: ServerProvider["workspaceSnapshots"],
+): ServerProvider => ({
   instanceId: piInstance,
   driver: PI_DRIVER_KIND,
   enabled: true,
@@ -83,6 +86,7 @@ const readyProvider = (skills: ServerProvider["skills"] = []): ServerProvider =>
   ],
   slashCommands: [],
   skills,
+  ...(workspaceSnapshots === undefined ? {} : { workspaceSnapshots }),
 });
 
 describe("Bot client-runtime helpers", () => {
@@ -214,7 +218,7 @@ describe("Bot client-runtime helpers", () => {
     expect(readiness[bot1Id]).toEqual({
       botId: bot1Id,
       status: "ready",
-      model: bot1.defaultModel,
+      model: { ...bot1.defaultModel!, effort: "medium" },
       reason: null,
     });
     expect(readiness[bot2Id]).toEqual({
@@ -243,7 +247,7 @@ describe("Bot client-runtime helpers", () => {
       name: "Main",
       avatar: null,
       identityColor: "sage",
-      defaultModel: null,
+      defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: null },
       lifecycle: "active",
       deletionBarrierAt: null,
       isMain: true,
@@ -277,17 +281,35 @@ describe("Bot client-runtime helpers", () => {
       }),
     );
 
-    const provider = readyProvider([
+    const discoveredSkills = [
       { name: "deploy", path: globalPath, scope: "user", enabled: true },
       { name: "deploy", path: projectPath, scope: "project", enabled: true },
       { name: "notes", path: "/home/.pi/skills/notes/SKILL.md", scope: "user", enabled: true },
+    ];
+    const provider = readyProvider(discoveredSkills, [
+      {
+        cwd: "/repo-a",
+        checkedAt: "2099-01-01T00:00:00.000Z",
+        models: [
+          {
+            slug: "anthropic/claude-sonnet",
+            name: "Claude Sonnet",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        slashCommands: [],
+        skills: discoveredSkills,
+      },
     ]);
     const available = selectAvailableSkillsForBot({
       state,
       botId: bot1Id,
       providers: [provider],
       projectId: projectA,
+      cwd: "/repo-a",
     });
+    expect(available.freshness).toBe("fresh");
     expect(available.allowedSkillIds).toEqual([
       deriveBotSkillId({
         scope: "pi_global",

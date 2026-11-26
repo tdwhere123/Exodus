@@ -117,6 +117,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
     session: yield* SubscriptionRef.make(
       Option.some({
         client: {
+          [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: () => Effect.succeed({ runs: [] }),
           [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
             Effect.gen(function* () {
               const reply = yield* Deferred.make<{ sequence: number }, Error>();

@@ -106,7 +106,7 @@ const grantAlpha = decodeGrant({
       },
     ],
     allowedToolIds: [],
-    runtimeCeiling: { maxToolCalls: 8, allowNetwork: false, allowShell: false },
+    runtimeCeiling: { maxRuntimeMode: "approval-required", allowNetwork: false },
     allowedAudiences: [{ kind: "project", projectId: projectAlpha }],
     minIntervalMs: 0,
     quotaWindowMs: 60_000,

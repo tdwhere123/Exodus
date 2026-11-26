@@ -31,6 +31,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -61,8 +62,47 @@ import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 import { PI_EXODUS_SERVICE_TIER_COMMAND } from "../../src/server/protocol/mcpExtensionSource.ts";
 import { turnItemOutputText } from "../../../client-runtime/src/work-log/itemDetail.ts";
 
+const fakeSessionFileSystemLayer = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.gen(function* () {
+    const base = yield* FileSystem.FileSystem;
+    const fakeHeader = new TextEncoder().encode(
+      `${JSON.stringify({ type: "session", version: 3, id: "fake", cwd: process.cwd() })}\n`,
+    );
+    return FileSystem.FileSystem.of({
+      ...base,
+      open: (filePath, options) => {
+        if (!filePath.startsWith("/fake/") || !filePath.endsWith(".jsonl")) {
+          return base.open(filePath, options);
+        }
+        let offset = 0;
+        const fakeFile: FileSystem.File = {
+          [FileSystem.FileTypeId]: FileSystem.FileTypeId,
+          stat: Effect.die("unused fake file stat"),
+          sync: Effect.void,
+          seek: () => Effect.die("unused fake file seek"),
+          read: () => Effect.die("unused fake file read"),
+          readAlloc: (size) =>
+            Effect.sync(() => {
+              if (offset >= fakeHeader.length) return Option.none();
+              const end = Math.min(offset + Number(size), fakeHeader.length);
+              const slice = fakeHeader.subarray(offset, end);
+              offset = end;
+              return Option.some(slice);
+            }),
+          truncate: () => Effect.die("unused fake file truncate"),
+          write: () => Effect.die("unused fake file write"),
+          writeAll: () => Effect.die("unused fake file writeAll"),
+        };
+        return Effect.succeed(fakeFile);
+      },
+    });
+  }),
+).pipe(Layer.provide(NodeServices.layer));
+
 const layerTest = Layer.mergeAll(
   NodeServices.layer,
+  fakeSessionFileSystemLayer,
   IdAllocator.layer,
   McpProviderSessions.layer,
   TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
